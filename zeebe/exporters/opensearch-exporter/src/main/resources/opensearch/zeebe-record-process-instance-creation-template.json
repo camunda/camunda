@@ -75,6 +75,9 @@
             "versionTag": {
               "type": "keyword"
             },
+            "processName": {
+              "type": "keyword"
+            },
             "elementInstanceKey": {
               "enabled": false
             }

@@ -48,9 +48,10 @@ public final class ProcessRecord extends UnifiedRecordValue implements Process {
   private final BooleanProperty deleteHistoryProp = new BooleanProperty("deleteHistory", false);
   private final ArrayProperty<IntegerValue> drainPartitionsProp =
       new ArrayProperty<>("drainPartitions", IntegerValue::new);
+  private final StringProperty processNameProp = new StringProperty("processName", "");
 
   public ProcessRecord() {
-    super(12);
+    super(13);
     declareProperty(bpmnProcessIdProp)
         .declareProperty(versionProp)
         .declareProperty(keyProp)
@@ -62,7 +63,8 @@ public final class ProcessRecord extends UnifiedRecordValue implements Process {
         .declareProperty(versionTagProp)
         .declareProperty(transformerVersionsProp)
         .declareProperty(deleteHistoryProp)
-        .declareProperty(drainPartitionsProp);
+        .declareProperty(drainPartitionsProp)
+        .declareProperty(processNameProp);
   }
 
   public ProcessRecord wrap(final ProcessMetadata metadata, final byte[] resource) {
@@ -75,6 +77,7 @@ public final class ProcessRecord extends UnifiedRecordValue implements Process {
     tenantIdProp.setValue(metadata.getTenantId());
     deploymentKeyProp.setValue(metadata.getDeploymentKey());
     versionTagProp.setValue(metadata.getVersionTag());
+    processNameProp.setValue(metadata.getProcessName());
     return this;
   }
 
@@ -109,6 +112,11 @@ public final class ProcessRecord extends UnifiedRecordValue implements Process {
   }
 
   @Override
+  public String getProcessName() {
+    return BufferUtil.bufferAsString(processNameProp.getValue());
+  }
+
+  @Override
   public byte[] getChecksum() {
     return BufferUtil.bufferAsArray(checksumProp.getValue());
   }
@@ -130,6 +138,16 @@ public final class ProcessRecord extends UnifiedRecordValue implements Process {
 
   public ProcessRecord setChecksum(final DirectBuffer checksumBuffer) {
     checksumProp.setValue(checksumBuffer);
+    return this;
+  }
+
+  public ProcessRecord setProcessName(final String name) {
+    processNameProp.setValue(name);
+    return this;
+  }
+
+  public ProcessRecord setProcessName(final DirectBuffer name) {
+    processNameProp.setValue(name);
     return this;
   }
 
