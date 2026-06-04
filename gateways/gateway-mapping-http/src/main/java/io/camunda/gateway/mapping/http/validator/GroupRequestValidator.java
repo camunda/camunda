@@ -13,15 +13,21 @@ import io.camunda.gateway.protocol.model.GroupCreateRequest;
 import io.camunda.gateway.protocol.model.GroupUpdateRequest;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.validation.GroupValidator;
+import io.camunda.security.validation.IdentifierValidator;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.http.ProblemDetail;
 
 public final class GroupRequestValidator {
 
   private final GroupValidator groupValidator;
+  private final IdentifierValidator identifierValidator;
 
-  public GroupRequestValidator(final GroupValidator groupValidator) {
+  public GroupRequestValidator(
+      final GroupValidator groupValidator, final IdentifierValidator identifierValidator) {
     this.groupValidator = groupValidator;
+    this.identifierValidator = identifierValidator;
   }
 
   public Optional<ProblemDetail> validateCreateRequest(final GroupCreateRequest request) {
@@ -31,6 +37,15 @@ public final class GroupRequestValidator {
   public Optional<ProblemDetail> validateUpdateRequest(
       final String groupId, final GroupUpdateRequest request) {
     return validate(() -> groupValidator.validate(groupId, request.getName()));
+  }
+
+  public Optional<ProblemDetail> validateGroupId(final String groupId) {
+    return validate(
+        () -> {
+          final List<String> violations = new ArrayList<>();
+          identifierValidator.validateId(groupId, "groupId", violations);
+          return violations;
+        });
   }
 
   public Optional<ProblemDetail> validateMemberRequest(

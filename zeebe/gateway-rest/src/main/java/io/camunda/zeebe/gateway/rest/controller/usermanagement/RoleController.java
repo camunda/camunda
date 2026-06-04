@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.gateway.rest.controller.usermanagement;
 
+import static io.camunda.gateway.mapping.http.validator.RequestValidator.validateWithPathParameter;
 import static io.camunda.zeebe.gateway.rest.mapper.RestErrorMapper.mapErrorToResponse;
 
 import io.camunda.gateway.mapping.http.ResponseMapper;
@@ -69,7 +70,9 @@ public class RoleController {
     this.serviceRegistry = serviceRegistry;
     this.authenticationProvider = authenticationProvider;
     this.mappingRuleMembershipPolicy = mappingRuleMembershipPolicy;
-    roleMapper = new RoleMapper(new RoleRequestValidator(new RoleValidator(identifierValidator)));
+    roleMapper =
+        new RoleMapper(
+            new RoleRequestValidator(new RoleValidator(identifierValidator), identifierValidator));
   }
 
   @CamundaPostMapping
@@ -165,7 +168,8 @@ public class RoleController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String roleId,
       @RequestBody(required = false) final RoleUserSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toRoleMemberQuery(query)
+    return validateWithPathParameter(
+            roleMapper.validateRoleId(roleId), SearchQueryRequestMapper.toRoleMemberQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             userQuery -> searchUsersInRole(physicalTenantId, roleId, userQuery));
@@ -191,7 +195,8 @@ public class RoleController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String roleId,
       @RequestBody(required = false) final RoleClientSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toRoleMemberQuery(query)
+    return validateWithPathParameter(
+            roleMapper.validateRoleId(roleId), SearchQueryRequestMapper.toRoleMemberQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             roleQuery -> searchClientsInRole(physicalTenantId, roleId, roleQuery));
@@ -224,7 +229,8 @@ public class RoleController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String roleId,
       @RequestBody(required = false) final MappingRuleSearchQueryRequest query) {
-    return SearchQueryRequestMapper.toMappingRuleQuery(query)
+    return validateWithPathParameter(
+            roleMapper.validateRoleId(roleId), SearchQueryRequestMapper.toMappingRuleQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             mappingQuery -> searchMappingRulesInRole(physicalTenantId, roleId, mappingQuery));
@@ -366,8 +372,8 @@ public class RoleController {
       @PhysicalTenantId final String physicalTenantId,
       @PathVariable final String roleId,
       @RequestBody(required = false) final RoleGroupSearchQueryRequest query) {
-
-    return SearchQueryRequestMapper.toRoleMemberQuery(query)
+    return validateWithPathParameter(
+            roleMapper.validateRoleId(roleId), SearchQueryRequestMapper.toRoleMemberQuery(query))
         .fold(
             RestErrorMapper::mapProblemToResponse,
             roleQuery -> searchGroupsInRole(physicalTenantId, roleId, roleQuery));

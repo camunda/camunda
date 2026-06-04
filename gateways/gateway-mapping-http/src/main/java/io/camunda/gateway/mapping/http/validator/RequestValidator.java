@@ -19,6 +19,7 @@ import static io.camunda.zeebe.protocol.record.RejectionType.INVALID_ARGUMENT;
 
 import io.camunda.gateway.mapping.http.GatewayErrorMapper;
 import io.camunda.gateway.protocol.model.Changeset;
+import io.camunda.zeebe.util.Either;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
@@ -58,6 +59,27 @@ public final class RequestValidator {
         : Optional.of(
             GatewayErrorMapper.createProblemDetail(
                 HttpStatus.BAD_REQUEST, problems, INVALID_ARGUMENT.name()));
+  }
+
+  /**
+   * Combines the validation of a path parameter with the mapping of the request body, so that a
+   * request with both an invalid path parameter and an invalid body reports all problems at once.
+   *
+   * @param pathProblem the result of validating the path parameter
+   * @param body the result of mapping the request body
+   * @return the mapped body, or a problem describing every violation found
+   */
+  public static <T> Either<ProblemDetail, T> validateWithPathParameter(
+      final Optional<ProblemDetail> pathProblem, final Either<ProblemDetail, T> body) {
+    if (pathProblem.isEmpty()) {
+      return body;
+    }
+    final var problem = pathProblem.get();
+    if (body.isRight() || body.getLeft().getStatus() != problem.getStatus()) {
+      return Either.left(problem);
+    }
+    problem.setDetail(problem.getDetail() + " " + body.getLeft().getDetail());
+    return Either.left(problem);
   }
 
   public static @Nullable OffsetDateTime validateDate(
