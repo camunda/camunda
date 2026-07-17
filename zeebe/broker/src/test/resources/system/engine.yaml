@@ -55,3 +55,9 @@ zeebe:
         hub:
           managed: true
           target: hub-target-a
+        loopDetection:
+          maxElementActivationCount: 500
+          elementActivationRetryCooldown: 50
+          maxElementActivationCountByType:
+            SERVICE_TASK: 300
+            USER_TASK: 0
