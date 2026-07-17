@@ -329,6 +329,7 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
   // secondary index: (jobKey, jobLeaseToken, historyItemKey) → ∅; supports prefix iteration by job
   // key or job key + lease
   AGENT_HISTORY_BY_JOB_KEY(151, PARTITION_LOCAL),
+
   // secondary index: (processInstanceKey, agentInstanceKey) → ∅; supports prefix iteration by
   // process instance key to find every agent instance still associated with it
   AGENT_INSTANCES_BY_PROCESS_INSTANCE_KEY(152, PARTITION_LOCAL),
@@ -511,7 +512,10 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * distributionKey -> referenceId: the distributions as in {@link
    * #COMMAND_DISTRIBUTION_BY_REFERENCE_ID}, by distribution. Removed with it.
    */
-  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL);
+  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL),
+
+  // tracks per-scope activation counters used for loop detection
+  ELEMENT_ACTIVATION_COUNTERS(185, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;
