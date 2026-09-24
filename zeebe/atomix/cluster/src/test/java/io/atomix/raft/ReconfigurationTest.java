@@ -2604,7 +2604,7 @@ final class ReconfigurationTest {
       try (final var metaStore = storage.openMetaStore();
           final var log = storage.openLog(metaStore, null)) {
         backup.forEach(log::append);
-        log.flush();
+        log.flushSync(log.getLastIndex());
         final var last = log.getLastEntry();
         storage.storeConfigurationAt(last.index(), last.term(), restoredMembers);
       }

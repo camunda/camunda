@@ -153,7 +153,7 @@ final class PassiveRoleTest {
         role.handleAppend(ProtocolVersionHandler.transform(request)).join();
 
     // then
-    verify(log, times(1)).flush();
+    verify(log, times(1)).flushSync(2L);
     assertThat(response.lastLogIndex()).isEqualTo(2);
   }
 
@@ -183,7 +183,7 @@ final class PassiveRoleTest {
         role.handleAppend(ProtocolVersionHandler.transform(request)).join();
 
     // then
-    verify(log, times(1)).flush();
+    verify(log, times(1)).flushSync(1L);
     assertThat(response.lastLogIndex()).isOne();
   }
 
@@ -209,7 +209,7 @@ final class PassiveRoleTest {
         role.handleAppend(ProtocolVersionHandler.transform(request)).join();
 
     // then
-    verify(log, never()).flush();
+    verify(log, never()).flushSync(anyLong());
     assertThat(response.lastLogIndex()).isZero();
   }
 
@@ -241,7 +241,7 @@ final class PassiveRoleTest {
     role.handleAppend(ProtocolVersionHandler.transform(request)).join();
 
     // then
-    verify(log, times(1)).flush();
+    verify(log, times(1)).flushSync(2L);
   }
 
   @Test
@@ -457,7 +457,7 @@ final class PassiveRoleTest {
     // then - the append is not processed any further
     assertThat(response.succeeded()).isFalse();
     verify(log, never()).append(any(ReplicatableJournalRecord.class));
-    verify(log, never()).flush();
+    verify(log, never()).flush(anyLong());
   }
 
   /** A snapshot at index 9 of term 4, and a log with the entries 10 to 12 of term 5. */
