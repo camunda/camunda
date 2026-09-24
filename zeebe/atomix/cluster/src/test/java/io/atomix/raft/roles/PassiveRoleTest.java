@@ -275,6 +275,58 @@ final class PassiveRoleTest {
   }
 
   @Test
+  void shouldFlushBeforeAckingEmptyAppendOfRecordsWhichAreNotDurable()
+      throws CheckedJournalException {
+    // given - records up to index 2 are appended, but only flushed up to index 1, e.g. because
+    // flushing them failed for the request which appended them
+    when(log.getLastFlushedIndex()).thenReturn(1L);
+    givenLastEntry(2, 1);
+
+    // an empty append, e.g. a heartbeat, which acknowledges all records up to index 2
+    final VersionedAppendRequest request =
+        VersionedAppendRequest.builder()
+            .withTerm(1)
+            .withLeader(MemberId.anonymous())
+            .withPrevLogTerm(1)
+            .withPrevLogIndex(2)
+            .withEntries(List.of())
+            .withCommitIndex(2)
+            .build();
+
+    // when
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(request)).join();
+
+    // then
+    verify(log).flushSync(2L);
+    assertThat(response.succeeded()).isTrue();
+    assertThat(response.lastLogIndex()).isEqualTo(2);
+  }
+
+  @Test
+  void shouldNotFlushBeforeAckingEmptyAppendOfDurableRecords() throws CheckedJournalException {
+    // given
+    when(log.getLastFlushedIndex()).thenReturn(2L);
+    givenLastEntry(2, 1);
+
+    final VersionedAppendRequest request =
+        VersionedAppendRequest.builder()
+            .withTerm(1)
+            .withLeader(MemberId.anonymous())
+            .withPrevLogTerm(1)
+            .withPrevLogIndex(2)
+            .withEntries(List.of())
+            .withCommitIndex(2)
+            .build();
+
+    // when
+    final var response = role.handleAppend(ProtocolVersionHandler.transform(request)).join();
+
+    // then
+    verify(log, never()).flushSync(anyLong());
+    assertThat(response.succeeded()).isTrue();
+  }
+
+  @Test
   void shouldNotAbortPendingSnapshotOnEmptyAppend() throws Exception {
     // given - a pending snapshot is in progress
     final ReceivedSnapshot receivedSnapshot = mock(ReceivedSnapshot.class);
@@ -457,7 +509,7 @@ final class PassiveRoleTest {
     // then - the append is not processed any further
     assertThat(response.succeeded()).isFalse();
     verify(log, never()).append(any(ReplicatableJournalRecord.class));
-    verify(log, never()).flush(anyLong());
+    verify(log, never()).flushSync(anyLong());
   }
 
   /** A snapshot at index 9 of term 4, and a log with the entries 10 to 12 of term 5. */
@@ -664,6 +716,13 @@ final class PassiveRoleTest {
     // understates the leader's log and cannot be used to detect data loss. The local log end never
     // trips the check, which is the point: an ex-leader demoted to PASSIVE tripped it spuriously.
     verify(ctx).setFirstCommitIndex(2, 120);
+  }
+
+  private void givenLastEntry(final long index, final long term) {
+    final var lastEntry = mock(IndexedRaftLogEntry.class);
+    when(lastEntry.index()).thenReturn(index);
+    when(lastEntry.term()).thenReturn(term);
+    when(log.getLastEntry()).thenReturn(lastEntry);
   }
 
   private void setPendingSnapshot(final ReceivedSnapshot snapshot) throws Exception {
