@@ -98,6 +98,7 @@ final class SegmentedJournalWriterTest {
 
     // then - they are not claimed as flushed, so the next flush still covers segment 2
     assertThat(writer.getLastFlushedIndex()).isEqualTo(3L);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(3L);
   }
 
   @Test
