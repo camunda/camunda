@@ -526,15 +526,26 @@ export function CREATE_ON_FLY_DOCUMENT_REQUEST_BODY_WITH_METADATA(
 }
 
 /**
+<<<<<<< HEAD
  * The content endpoint decides from the stored `metadata.contentType` and never
  * sniffs the bytes, so callers pass the type they want and the payload is
  * incidental — except where a test renders the result.
+=======
+ * Uploads a document under a caller-chosen content type. The document content
+ * endpoint decides `Content-Disposition` from the stored `metadata.contentType`
+ * alone and never sniffs the bytes, so tests that cover that decision pass the
+ * type they want to exercise and keep the payload incidental.
+>>>>>>> b2bdcb243 (test: cover how browsers treat served document content)
  */
 export function CREATE_DOCUMENT_REQUEST_WITH_CONTENT_TYPE(
   fileName: string,
   contentType: string,
+<<<<<<< HEAD
   // Bytes, not string: File re-encodes a string part as UTF-8.
   fileContent: string | Uint8Array<ArrayBuffer> = documentFileContent(fileName),
+=======
+  fileContent: string = documentFileContent(fileName),
+>>>>>>> b2bdcb243 (test: cover how browsers treat served document content)
 ) {
   const form = new FormData();
   form.append('file', new File([fileContent], fileName, {type: contentType}));
@@ -547,6 +558,7 @@ export function CREATE_DOCUMENT_REQUEST_WITH_CONTENT_TYPE(
   return form;
 }
 
+<<<<<<< HEAD
 /**
  * File part with **no** `Content-Type` header, so the server stores a null
  * content type. Hand-built because Playwright's serializer always labels a
@@ -566,6 +578,13 @@ export function CREATE_RAW_MULTIPART_WITHOUT_PART_CONTENT_TYPE(
   );
 
   return {body, contentType: `multipart/form-data; boundary=${boundary}`};
+=======
+/** Same as above, but stores no metadata part at all. */
+export function CREATE_DOCUMENT_REQUEST_WITHOUT_METADATA(fileName: string) {
+  const form = new FormData();
+  form.append('file', new File([documentFileContent(fileName)], fileName));
+  return form;
+>>>>>>> b2bdcb243 (test: cover how browsers treat served document content)
 }
 
 export function EVALUATE_DECISION_EXPECTED_BODY(
