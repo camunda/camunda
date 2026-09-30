@@ -423,6 +423,7 @@ public final class ProtocolFactory {
               .withRequestId(random.nextLong())
               .withRequestStreamId(random.nextInt())
               .withOperationReference(random.nextLong())
+              .withReceiverId(random.nextObject(String.class))
               .build();
         });
 
