@@ -147,6 +147,7 @@ Use the [`load-tester` subchart](../../../load-tester/README.md) instead for:
 * `default` runs for every storage type and version, as a StatefulSet:
   - checks the cluster topology
   - deploys a small BPMN diagram through `/v2/deployments` (sanity check, not a load test)
+  - deploys `k6/data/small_decision.dmn` and evaluates it through `/v2/decision-definitions/evaluation` at 5 req/s
 * `data-read`: reads data through the search APIs, so it needs a secondary
   storage. It is disabled when read benchmarks are off (for
   `secondary_storage=none` and when the `perform-read-benchmarks` workflow
