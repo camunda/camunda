@@ -267,6 +267,7 @@ public class ClusteringRule extends ExternalResource {
 
     // create gateway
     gatewayResource = createGateway();
+    closeables.add(gatewayResource);
 
     // create client
     client = createClient();
