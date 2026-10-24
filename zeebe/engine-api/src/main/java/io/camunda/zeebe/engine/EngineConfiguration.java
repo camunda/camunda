@@ -124,9 +124,10 @@ public final class EngineConfiguration {
 
   /**
    * Maximum number of times a single BPMN element may be activated within one process instance
-   * before a loop-detected incident is raised. Defaults to 1000.
+   * before a loop-detected incident is raised. Defaults to {@link Integer#MAX_VALUE} to preserve
+   * existing process behavior unless loop detection is explicitly configured.
    */
-  public static final int DEFAULT_MAX_ELEMENT_ACTIVATION_COUNT = 1000;
+  public static final int DEFAULT_MAX_ELEMENT_ACTIVATION_COUNT = Integer.MAX_VALUE;
 
   public static final int DEFAULT_ELEMENT_ACTIVATION_RETRY_COOLDOWN = 100;
   private int maxIdFieldLength = DEFAULT_MAX_ID_FIELD_LENGTH;
@@ -933,7 +934,7 @@ public final class EngineConfiguration {
   public EngineConfiguration setOutputComparisonMode(
       final @Nullable OutputMappingMode outputComparisonMode) {
     this.outputComparisonMode = outputComparisonMode;
-      return this;
+    return this;
   }
 
   public int getMaxElementActivationCount() {
