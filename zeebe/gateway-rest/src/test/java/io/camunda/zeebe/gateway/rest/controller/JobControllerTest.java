@@ -494,7 +494,7 @@ public class JobControllerTest extends RestControllerTest {
   @Test
   void shouldCompleteJobWithResultClearingCorrectedDates() {
     // given
-    when(jobServices.completeJob(anyLong(), any(), any(), any(), any(), any()))
+    when(jobServices.completeJob(anyLong(), any(), any(), any(), any(), any(), any()))
         .thenReturn(CompletableFuture.completedFuture(new JobRecord()));
 
     final var request =
@@ -525,7 +525,13 @@ public class JobControllerTest extends RestControllerTest {
         ArgumentCaptor.forClass(JobResult.class);
     Mockito.verify(jobServices)
         .completeJob(
-            eq(1L), eq(Map.of()), jobResultArgumentCaptor.capture(), isNull(), isNull(), any());
+            eq(1L),
+            eq(Map.of()),
+            jobResultArgumentCaptor.capture(),
+            isNull(),
+            isNull(),
+            any(),
+            any());
 
     assertThat(jobResultArgumentCaptor.getValue().getCorrections())
         .isEqualTo(new JobResultCorrections().setDueDate("").setFollowUpDate(""));
