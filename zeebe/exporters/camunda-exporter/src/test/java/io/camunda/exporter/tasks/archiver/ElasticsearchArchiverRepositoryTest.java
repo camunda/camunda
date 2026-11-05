@@ -208,7 +208,7 @@ final class ElasticsearchArchiverRepositoryTest extends AbstractArchiverReposito
         repository.moveDocumentsById(
             "from-index",
             "to-index",
-            new FilterByKeysQuery(Map.of("key", List.of("1", "2", "3"))),
+            FilterByKeysQuery.of(Map.of("key", List.of("1", "2", "3"))),
             Runnable::run);
 
     // then
@@ -242,7 +242,7 @@ final class ElasticsearchArchiverRepositoryTest extends AbstractArchiverReposito
         repository.moveDocumentsById(
             "from-index",
             "to-index",
-            new FilterByKeysQuery(Map.of("key", List.of("1", "2", "3"))),
+            FilterByKeysQuery.of(Map.of("key", List.of("1", "2", "3"))),
             Runnable::run);
 
     // then
@@ -289,7 +289,7 @@ final class ElasticsearchArchiverRepositoryTest extends AbstractArchiverReposito
         repository.moveDocumentsById(
             "from-index",
             "to-index",
-            new FilterByKeysQuery(Map.of("key", List.of("1", "2", "3"))),
+            FilterByKeysQuery.of(Map.of("key", List.of("1", "2", "3"))),
             Runnable::run);
 
     // then
@@ -314,7 +314,7 @@ final class ElasticsearchArchiverRepositoryTest extends AbstractArchiverReposito
     // when
     ((ElasticsearchArchiverRepository) repository)
         .getArchiveDocIdsBatch(
-            "source-index", new FilterByKeysQuery("key", List.of("1")), List.of(), 10)
+            "source-index", FilterByKeysQuery.of("key", List.of("1")), List.of(), 10)
         .join();
 
     // then
