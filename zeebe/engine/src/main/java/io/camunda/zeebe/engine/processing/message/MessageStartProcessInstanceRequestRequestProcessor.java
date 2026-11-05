@@ -15,6 +15,7 @@ import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.EventHandle;
 import io.camunda.zeebe.engine.processing.common.EventTriggerBehavior;
 import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSender;
+import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalAware;
 import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalProvider;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
@@ -94,7 +95,8 @@ import org.slf4j.LoggerFactory;
  */
 @ExcludeAuthorizationCheck
 public final class MessageStartProcessInstanceRequestRequestProcessor
-    implements TypedRecordProcessor<MessageStartProcessInstanceRequestRecord> {
+    implements TypedRecordProcessor<MessageStartProcessInstanceRequestRecord>,
+        StorageOrdinalAware<MessageStartProcessInstanceRequestRecord> {
 
   private static final Logger LOG =
       LoggerFactory.getLogger(MessageStartProcessInstanceRequestRequestProcessor.class);
@@ -366,5 +368,12 @@ public final class MessageStartProcessInstanceRequestRequestProcessor
         request.getBpmnProcessId(),
         request.getTenantId(),
         bannedInstanceState::isProcessInstanceBanned);
+  }
+
+  @Override
+  public void restoreStorageOrdinal(
+      final TypedRecord<MessageStartProcessInstanceRequestRecord> command,
+      final int storageOrdinal) {
+    command.getValue().setStorageOrdinal(storageOrdinal);
   }
 }
