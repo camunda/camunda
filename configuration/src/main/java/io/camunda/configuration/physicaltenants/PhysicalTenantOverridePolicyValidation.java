@@ -123,6 +123,9 @@ final class PhysicalTenantOverridePolicyValidation {
               "data.primary-storage.rocks-db.memory-allocation-strategy",
               "data.primary-storage.rocks-db.memory-fraction",
               "data.primary-storage.rocks-db.memory-minimum",
+              // caps the backup reads of the whole broker on the shared data disk; tenants with
+              // different values would each get their own budget and together exceed the cap
+              "data.primary-storage.backup.s3.max-read-rate",
               // uniform-policy call, not a technical constraint: all tenants share one heap, so a
               // tenant with soft values disabled would push GC reclamation onto the others. Bound a
               // single tenant's cache with the overridable process-cache-capacity instead
