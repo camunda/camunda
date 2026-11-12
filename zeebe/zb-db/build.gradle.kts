@@ -21,6 +21,8 @@ dependencies {
   testRuntimeOnly(libs.org.junit.vintage.junit.vintage.engine)
   testImplementation(libs.org.mockito.mockito.core)
   testImplementation(libs.net.jqwik.jqwik)
+  testImplementation(project(":zeebe-msgpack-value"))
+  testImplementation(libs.org.awaitility.awaitility)
 }
 
 description = "Zeebe DB"
