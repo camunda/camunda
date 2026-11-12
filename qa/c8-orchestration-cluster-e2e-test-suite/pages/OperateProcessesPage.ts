@@ -335,7 +335,9 @@ class OperateProcessesPage {
     let retryCount = 0;
     while (retryCount < maxRetries) {
       try {
-        await sleep(5_000);
+        // Click only once the list has finished (re)loading, so the link
+        // belongs to the filtered results rather than the previous list.
+        await expect(this.page.getByTestId('data-table-loader')).toBeHidden();
         await this.processInstanceLink.click();
         return;
       } catch {
@@ -731,11 +733,10 @@ class OperateProcessesPage {
             .getByRole('checkbox');
 
           await checkbox.waitFor({state: 'attached'});
-          await sleep(200);
           if (!(await checkbox.isChecked())) {
             await checkbox.press('Space');
           }
-          await sleep(100);
+          await expect(checkbox).toBeChecked();
           break;
         } catch (error) {
           retryCount++;
