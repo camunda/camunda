@@ -15,6 +15,7 @@ dependencies {
   api(libs.com.github.jnr.jnr.ffi)
   api(libs.io.micrometer.micrometer.commons)
   api(libs.io.micrometer.micrometer.core)
+  api(libs.com.github.ben.manes.caffeine.caffeine)
   implementation(libs.org.slf4j.slf4j.api)
   testImplementation(libs.junit.junit)
   testRuntimeOnly(libs.org.junit.vintage.junit.vintage.engine)
