@@ -18,6 +18,7 @@ import io.camunda.security.configuration.SecurityConfiguration;
 import io.camunda.security.oidc.NoopOidcClaimsProvider;
 import io.camunda.security.oidc.OidcClaimsProvider;
 import io.camunda.service.UserServices;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
@@ -294,6 +295,11 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   @Override
   public JobStreamService getJobStreamService() {
     return jobStreamService;
+  }
+
+  @Override
+  public BackupReadRateLimiter getBackupReadRateLimiter() {
+    return BackupReadRateLimiter.unlimited();
   }
 
   @Override

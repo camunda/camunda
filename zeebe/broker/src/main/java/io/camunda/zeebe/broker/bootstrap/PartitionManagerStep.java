@@ -49,6 +49,7 @@ final class PartitionManagerStep extends AbstractBrokerStartupStep {
             brokerStartupContext.getClusterConfigurationService(),
             brokerStartupContext.getMeterRegistry(),
             brokerStartupContext.getBrokerClient(),
+            brokerStartupContext.getBackupReadRateLimiter(),
             brokerStartupContext.getSecurityConfiguration(),
             brokerStartupContext.getSearchClientsProxy(),
             brokerStartupContext.getBrokerRequestAuthorizationConverter());

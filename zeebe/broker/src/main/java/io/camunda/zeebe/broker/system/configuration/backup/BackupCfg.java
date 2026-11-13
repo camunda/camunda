@@ -7,7 +7,9 @@
  */
 package io.camunda.zeebe.broker.system.configuration.backup;
 
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.schedule.Schedule;
+import io.camunda.zeebe.broker.Loggers;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ConfigurationEntry;
 import java.time.Duration;
@@ -174,6 +176,24 @@ public class BackupCfg implements ConfigurationEntry {
 
   public void setWriteTimeout(final @Nullable Duration writeTimeout) {
     this.writeTimeout = writeTimeout;
+  }
+
+  public interface BackupStoreFactory {
+    /**
+     * Creates the limiter for {@link S3BackupStoreConfig#getMaxReadRate()}. All partitions of a
+     * broker read from the same disk, so create it once per broker and pass it to every store the
+     * broker creates; each call returns a limiter with its own budget.
+     */
+    static BackupReadRateLimiter createReadRateLimiter(final BackupCfg backupCfg) {
+      final var maxReadRate = backupCfg.getS3().getMaxReadRate();
+      if (maxReadRate == null) {
+        return BackupReadRateLimiter.unlimited();
+      }
+      final var limiter = BackupReadRateLimiter.of(maxReadRate.toBytes());
+      Loggers.SYSTEM_LOGGER.info(
+          "Limiting the backup reads of this broker to {} per second", maxReadRate);
+      return limiter;
+    }
   }
 
   public enum BackupStoreType {
