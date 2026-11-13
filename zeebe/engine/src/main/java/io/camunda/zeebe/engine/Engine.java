@@ -153,11 +153,7 @@ public class Engine implements EngineProcessor {
     final TypedRecordProcessors typedRecordProcessors =
         typedRecordProcessorFactory.createProcessors(typedProcessorContext);
     bufferingBehavior =
-        new CommandBufferingBehavior(
-            processingState.getKeyGenerator(),
-            writers,
-            processingState.getElementInstanceState(),
-            suspensionMetrics);
+        new CommandBufferingBehavior(processingState.getKeyGenerator(), writers, suspensionMetrics);
 
     // Replay only rebuilds the state, so the clock is set from the state once replay is done.
     // This listener is added first, so the other listeners already see this clock when they
