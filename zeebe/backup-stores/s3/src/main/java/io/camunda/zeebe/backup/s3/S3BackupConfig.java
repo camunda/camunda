@@ -47,8 +47,6 @@ import org.apache.commons.compress.compressors.CompressorStreamFactory;
  *     still pending replication. Only used when {@code waitForReplication} is enabled.
  * @param replicationTimeout How long to wait for all objects of a backup to be replicated before
  *     the backup fails. Only used when {@code waitForReplication} is enabled.
- * @param maxReadRate Maximum rate in bytes per second at which all backups of this JVM together
- *     read local files to upload them. 0 means unlimited.
  * @see <a
  *     href=https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/region-selection.html#automatically-determine-the-aws-region-from-the-environment>
  *     Automatically determine the Region from the environment</a>
@@ -74,8 +72,7 @@ public record S3BackupConfig(
     Optional<Duration> writeTimeout,
     boolean waitForReplication,
     Duration replicationPollInterval,
-    Duration replicationTimeout,
-    long maxReadRate) {
+    Duration replicationTimeout) {
 
   public static final Duration DEFAULT_REPLICATION_POLL_INTERVAL = Duration.ofSeconds(5);
   public static final Duration DEFAULT_REPLICATION_TIMEOUT = Duration.ofMinutes(15);
@@ -97,11 +94,6 @@ public record S3BackupConfig(
             "Can't use compression algorithm %s. Only supports %s"
                 .formatted(compressionAlgorithm.get(), supported));
       }
-    }
-    if (maxReadRate < 0) {
-      throw new IllegalArgumentException(
-          "Expected maxReadRate to be 0 (unlimited) or positive, but was %d bytes per second"
-              .formatted(maxReadRate));
     }
     if (basePath.isPresent()) {
       final var prefix = basePath.get();
@@ -166,8 +158,6 @@ public record S3BackupConfig(
         + replicationPollInterval
         + ", replicationTimeout="
         + replicationTimeout
-        + ", maxReadRate="
-        + maxReadRate
         + '}';
   }
 
@@ -188,7 +178,6 @@ public record S3BackupConfig(
     private boolean waitForReplication = false;
     private Duration replicationPollInterval = DEFAULT_REPLICATION_POLL_INTERVAL;
     private Duration replicationTimeout = DEFAULT_REPLICATION_TIMEOUT;
-    private long maxReadRate;
 
     /** Default from `SdkHttpConfigurationOption.MAX_CONNECTIONS` */
     private Integer maxConcurrentConnections = 50;
@@ -281,11 +270,6 @@ public record S3BackupConfig(
       return this;
     }
 
-    public Builder withMaxReadRate(final long maxReadRate) {
-      this.maxReadRate = maxReadRate;
-      return this;
-    }
-
     public S3BackupConfig build() {
       return new S3BackupConfig(
           bucketName,
@@ -304,8 +288,7 @@ public record S3BackupConfig(
           Optional.ofNullable(writeTimeout),
           waitForReplication,
           replicationPollInterval,
-          replicationTimeout,
-          maxReadRate);
+          replicationTimeout);
     }
   }
 
