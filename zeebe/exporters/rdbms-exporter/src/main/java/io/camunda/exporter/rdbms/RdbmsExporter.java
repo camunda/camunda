@@ -309,16 +309,7 @@ public final class RdbmsExporter {
           resetIntervalFlush(exportStartNanos);
         }
       } catch (final ExporterPositionMismatchException e) {
-        LOG.warn(
-            "[RDBMS Exporter P{}] Exporter position conflict detected during flush — requesting reopen to re-sync from DB position.",
-            partitionId);
-        throw new ExporterException(
-            String.format(
-                "[RDBMS Exporter P%d] Flush failed due to exporter position conflict;"
-                    + " exporter will reopen to re-sync.",
-                partitionId),
-            e,
-            ExporterException.Compensation.REOPEN);
+        throw reopenOnPositionMismatch(e);
       } catch (final Exception e) {
         LOG.warn(
             "[RDBMS Exporter P{}] Failed to flush record for positions {} to {} to the database.",
@@ -452,6 +443,8 @@ public final class RdbmsExporter {
     final long workStartNanos = nanoClock.getAsLong();
     try {
       flushExecutionQueue();
+    } catch (final ExporterPositionMismatchException e) {
+      throw reopenOnPositionMismatch(e);
     } catch (final Exception e) {
       LOG.warn(
           "[RDBMS Exporter P{}] Failed to flush records for positions {} to {} to the database",
@@ -461,6 +454,19 @@ public final class RdbmsExporter {
     } finally {
       scheduleIntervalFlush(workStartNanos);
     }
+  }
+
+  private ExporterException reopenOnPositionMismatch(final ExporterPositionMismatchException e) {
+    LOG.warn(
+        "[RDBMS Exporter P{}] Exporter position conflict detected during flush — requesting reopen to re-sync from DB position.",
+        partitionId);
+    return new ExporterException(
+        String.format(
+            "[RDBMS Exporter P%d] Flush failed due to exporter position conflict;"
+                + " exporter will reopen to re-sync.",
+            partitionId),
+        e,
+        ExporterException.Compensation.REOPEN);
   }
 
   @VisibleForTesting
