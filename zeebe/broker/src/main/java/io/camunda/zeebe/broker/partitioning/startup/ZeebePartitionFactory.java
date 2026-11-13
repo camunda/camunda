@@ -30,6 +30,7 @@ import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService
 import io.camunda.zeebe.broker.partitioning.topology.TopologyManagerImpl;
 import io.camunda.zeebe.broker.probe.RemoteProbeNotifier;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.broker.system.configuration.RocksdbCfg;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.system.partitions.PartitionStartupAndTransitionContextImpl;
@@ -66,10 +67,12 @@ import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiServiceTransitionStep;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.AccessMetricsConfiguration;
+import io.camunda.zeebe.db.ConsistencyChecksSettings;
 import io.camunda.zeebe.db.ZeebeDbFactory;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDBSnapshotCopy;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
+import io.camunda.zeebe.db.writebehind.WriteBehindZeebeDbFactory;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.engine.api.EngineDependencies;
 import io.camunda.zeebe.engine.api.EngineFactory;
@@ -224,7 +227,11 @@ public final class ZeebePartitionFactory {
     final UploadProgress uploadProgress = openOrCleanUploadProgress(raftPartition);
     final StateController stateController =
         createStateController(
-            raftPartition, zeebeFactory, snapshotStore, snapshotStore, uploadProgress);
+            raftPartition,
+            selectDbFactory(zeebeFactory, databaseCfg, consistencyChecks.getSettings()),
+            snapshotStore,
+            snapshotStore,
+            uploadProgress);
 
     final var snapshotCopy = new RocksDBSnapshotCopy(zeebeFactory);
     final var context =
@@ -299,6 +306,23 @@ public final class ZeebePartitionFactory {
     }
     FileUploadProgress.deleteFiles(partitionDirectory);
     return UploadProgress.empty();
+  }
+
+  /**
+   * Puts the write-behind cache in front of the partition's runtime DB if it is enabled. Snapshot
+   * copies keep the RocksDB factory: they run as one bulk transaction.
+   */
+  @VisibleForTesting
+  static ZeebeDbFactory<ZbColumnFamilies> selectDbFactory(
+      final ZeebeRocksDbFactory<ZbColumnFamilies> rocksDbFactory,
+      final RocksdbCfg databaseCfg,
+      final ConsistencyChecksSettings consistencyChecks) {
+    final var writeBehind = databaseCfg.getWriteBehind();
+    if (!writeBehind.isEnabled()) {
+      return rocksDbFactory;
+    }
+    return new WriteBehindZeebeDbFactory<>(
+        rocksDbFactory, writeBehind.createWriteBehindConfiguration(), consistencyChecks);
   }
 
   private StateController createStateController(
