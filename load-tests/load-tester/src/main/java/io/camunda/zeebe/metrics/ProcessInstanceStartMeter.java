@@ -17,6 +17,7 @@ import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.starter.ProcessInstanceCreator;
 import io.camunda.zeebe.starter.StarterFinished;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
@@ -54,6 +55,7 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
   private static final Logger LOG = LoggerFactory.getLogger(ProcessInstanceStartMeter.class);
 
   private final ConcurrentHashMap<Integer, Timer> partitionToTimerMap;
+  private final ConcurrentHashMap<Integer, Counter> partitionToTimedOutCounterMap;
   private final PendingInstances pendingInstances;
   private final ScheduledExecutorService piCheckExecutorService;
   private final AvailabilityChecker availabilityChecker;
@@ -61,6 +63,7 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
   private final Duration availabilityCheckInterval;
   private final Clock clock;
   private final Timer dataAvailabilityQueryDurationTimer;
+  private final Counter fullPageCounter;
 
   @Autowired
   public ProcessInstanceStartMeter(
@@ -107,10 +110,15 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
     this.clock = clock;
     registry = meterRegistry;
     partitionToTimerMap = new ConcurrentHashMap<>();
+    partitionToTimedOutCounterMap = new ConcurrentHashMap<>();
     pendingInstances = new PendingInstances(sampler);
     piCheckExecutorService = scheduledExecutorService;
     dataAvailabilityQueryDurationTimer =
         MicrometerUtil.buildTimer(StarterLatencyMetricsDoc.DATA_AVAILABILITY_QUERY_DURATION)
+            .register(registry);
+    fullPageCounter =
+        Counter.builder(StarterLatencyMetricsDoc.DATA_AVAILABILITY_FULL_PAGE.getName())
+            .description(StarterLatencyMetricsDoc.DATA_AVAILABILITY_FULL_PAGE.getDescription())
             .register(registry);
     this.availabilityCheckInterval = availabilityCheckInterval;
     this.availabilityChecker = availabilityChecker;
@@ -221,6 +229,9 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
                   } else {
                     LOG.error("Error while checking for available process instances", error);
                   }
+                  if (resultPageFull) {
+                    fullPageCounter.increment();
+                  }
                   checkAgainImmediately = resultPageFull;
                 } catch (final Exception e) {
                   LOG.error("Failed to process availability check response. Will retry...", e);
@@ -246,13 +257,29 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
 
   private void cleanUpStaleInstances() {
     // clean up stale instances which exceeded the max duration - to save memory
-    recordRemoved(
-        pendingInstances.removeOlderThan(clock.getNanos(), MAX_DURATION),
-        "removed as stale, not retrieved");
+    final var stale = pendingInstances.removeOlderThan(clock.getNanos(), MAX_DURATION);
+    // Still record the latency so a plateau at the limit stays visible, and count the timeout
+    // separately so it is not mistaken for an instance found at the limit.
+    stale.forEach(this::recordTimedOut);
+    recordRemoved(stale, "removed as stale, not retrieved");
   }
 
   private void processAvailableInstances(final List<Long> availableInstances) {
     recordRemoved(pendingInstances.removeAvailable(availableInstances), "retrieved");
+  }
+
+  private void recordTimedOut(final PendingInstance awaitingPI) {
+    timedOutCounter(Protocol.decodePartitionId(awaitingPI.processInstanceKey())).increment();
+  }
+
+  private Counter timedOutCounter(final int partitionId) {
+    return partitionToTimedOutCounterMap.computeIfAbsent(
+        partitionId,
+        key ->
+            Counter.builder(StarterLatencyMetricsDoc.DATA_AVAILABILITY_TIMED_OUT.getName())
+                .description(StarterLatencyMetricsDoc.DATA_AVAILABILITY_TIMED_OUT.getDescription())
+                .tag(StarterMetricKeyNames.PARTITION.asString(), Integer.toString(key))
+                .register(registry));
   }
 
   private void recordRemoved(final List<PendingInstance> removed, final String outcome) {
@@ -282,7 +309,11 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
 
   /** Tracks the availability of the started instance, if the sampler selects it. */
   public void recordProcessInstanceStart(final long processInstanceKey, final long startTimeNanos) {
-    pendingInstances.recordStart(processInstanceKey, startTimeNanos);
+    if (pendingInstances.recordStart(processInstanceKey, startTimeNanos)) {
+      // Register the timeout counter at zero as soon as the partition is tracked: Prometheus can
+      // only see a first timeout as an increase if the series already exists.
+      timedOutCounter(Protocol.decodePartitionId(processInstanceKey));
+    }
   }
 
   /**
