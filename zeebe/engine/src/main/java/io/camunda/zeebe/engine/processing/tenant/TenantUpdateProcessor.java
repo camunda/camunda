@@ -128,7 +128,12 @@ public class TenantUpdateProcessor extends AbstractIdentityCommandProcessor<Tena
     commandDistributionBehavior
         .withKey(distributionKey)
         .inQueue(DistributionQueue.IDENTITY.getQueueId())
-        .distribute(ValueType.TENANT, TenantIntent.UPDATE, updatedRecord, command.getAuthInfo());
+        .distribute(
+            ValueType.TENANT,
+            TenantIntent.UPDATE,
+            updatedRecord,
+            command.getAuthInfo(),
+            command.getOperationReference());
   }
 
   private void rejectCommandWithUnauthorizedError(
