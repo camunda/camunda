@@ -19,6 +19,7 @@ import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.value.MutableStorageOrdinal;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
@@ -27,7 +28,8 @@ import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
-public final class CaseRecord extends UnifiedRecordValue implements CaseRecordValue {
+public final class CaseRecord extends UnifiedRecordValue
+    implements CaseRecordValue, MutableStorageOrdinal {
   private final LongProperty caseKeyProp = new LongProperty("caseKey", -1L);
   private final EnumProperty<CaseLifecycleState> stateProp =
       new EnumProperty<>("state", CaseLifecycleState.class, CaseLifecycleState.ACTIVE);
@@ -139,6 +141,7 @@ public final class CaseRecord extends UnifiedRecordValue implements CaseRecordVa
     return storageOrdinalProp.getValue();
   }
 
+  @Override
   public CaseRecord setStorageOrdinal(final int storageOrdinal) {
     storageOrdinalProp.setValue(storageOrdinal);
     return this;
