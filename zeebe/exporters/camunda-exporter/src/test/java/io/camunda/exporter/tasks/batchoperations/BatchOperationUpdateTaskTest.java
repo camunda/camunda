@@ -80,7 +80,7 @@ public class BatchOperationUpdateTaskTest {
       final BatchOperationState state) {
     // given a terminal batch operation that has no items, for example because every partition
     // failed to run the query
-    repository.batchOperations.add(new NotFinishedBatchOperation("1", state, 0));
+    repository.batchOperations.add(new NotFinishedBatchOperation("1", INDEX, state, 0));
 
     // when
     final var result = task.execute();
@@ -90,7 +90,8 @@ public class BatchOperationUpdateTaskTest {
         .succeedsWithin(REQUEST_TIMEOUT)
         .asInstanceOf(InstanceOfAssertFactories.type(Integer.class))
         .isEqualTo(1);
-    assertThat(repository.documentUpdates).containsExactly(new DocumentUpdate("1", 0L, 0L, 0L, 0L));
+    assertThat(repository.documentUpdates)
+        .containsExactly(new DocumentUpdate("1", INDEX, 0L, 0L, 0L, 0L));
   }
 
   @ParameterizedTest
@@ -99,7 +100,7 @@ public class BatchOperationUpdateTaskTest {
       names = {"CREATED", "ACTIVE", "SUSPENDED"})
   void shouldNotUpdateNonTerminalBatchOperationWithoutItems(final BatchOperationState state) {
     // given a batch operation that has not finished, so its empty total is not final
-    repository.batchOperations.add(new NotFinishedBatchOperation("1", state, 0));
+    repository.batchOperations.add(new NotFinishedBatchOperation("1", INDEX, state, 0));
 
     // when
     final var result = task.execute();
