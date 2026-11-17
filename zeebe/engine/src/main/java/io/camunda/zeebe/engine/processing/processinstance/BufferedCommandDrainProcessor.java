@@ -197,12 +197,6 @@ public final class BufferedCommandDrainProcessor
     return NOT_RESUMING_MESSAGE.formatted(processInstanceKey);
   }
 
-  @Override
-  public void restoreStorageOrdinal(
-      final TypedRecord<BufferedCommandRecord> command, final int storageOrdinal) {
-    command.getValue().setStorageOrdinal(storageOrdinal);
-  }
-
   /**
    * Writes the buffered command back isolated, so it is processed as if the instance had never been
    * suspended: within the resume's batch it would inherit the resume's metadata, and with a batch
