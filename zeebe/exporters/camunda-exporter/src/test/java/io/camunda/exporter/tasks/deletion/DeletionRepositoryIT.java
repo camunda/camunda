@@ -11,20 +11,26 @@ import static io.camunda.search.test.utils.SearchDBExtension.create;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.exporter.config.ExporterConfiguration;
+import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration.ProcessInstanceRetentionMode;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.search.schema.SearchEngineClient;
 import io.camunda.search.schema.config.DeleterConfiguration;
 import io.camunda.search.schema.config.IndexConfiguration;
+import io.camunda.search.schema.config.RetentionConfiguration;
 import io.camunda.search.schema.elasticsearch.ElasticsearchEngineClient;
 import io.camunda.search.schema.opensearch.OpensearchEngineClient;
 import io.camunda.search.test.utils.SearchClientAdapter;
 import io.camunda.search.test.utils.SearchDBExtension;
+import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
+import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.descriptors.template.OperationTemplate;
+import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.camunda.webapps.schema.entities.operation.OperationEntity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.apache.commons.lang3.RandomStringUtils;
@@ -35,15 +41,19 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 abstract class DeletionRepositoryIT {
   @RegisterExtension protected static SearchDBExtension searchDB = create();
+  protected static final int PARTITION_ID = 1;
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
   protected final ExporterConfiguration config;
   protected final DeleterConfiguration deleterConfig = new DeleterConfiguration();
+  protected final RetentionConfiguration retentionConfig = new RetentionConfiguration();
+  protected ProcessInstanceRetentionMode retentionMode = ProcessInstanceRetentionMode.PI;
   protected final CamundaExporterMetrics metrics =
       new CamundaExporterMetrics(new SimpleMeterRegistry());
   protected final SearchEngineClient engineClient;
   protected final SearchClientAdapter searchClientAdapter;
   protected final OperationTemplate operationTemplate;
+  protected final ListViewTemplate listViewTemplate;
   private final String datedIndexName;
 
   protected DeletionRepositoryIT(final String databaseUrl, final boolean isElastic) {
@@ -66,6 +76,9 @@ abstract class DeletionRepositoryIT {
 
     operationTemplate = new OperationTemplate(indexPrefix, isElastic);
     datedIndexName = operationTemplate.getFullQualifiedName() + "2024-01-01";
+    listViewTemplate = new ListViewTemplate(indexPrefix, isElastic);
+
+    retentionConfig.setMinimumAge("1h");
   }
 
   protected abstract DeletionRepository createRepository();
@@ -78,6 +91,9 @@ abstract class DeletionRepositoryIT {
     engineClient.createIndexTemplate(operationTemplate, indexConfig, true);
     engineClient.createIndex(operationTemplate, indexConfig);
     searchClientAdapter.createIndex(datedIndexName, 0);
+    // ordinal indices are created on demand from the template, as the exporter does
+    engineClient.createIndexTemplate(listViewTemplate, indexConfig, true);
+    engineClient.createIndex(listViewTemplate, indexConfig);
   }
 
   @AfterEach
@@ -85,6 +101,8 @@ abstract class DeletionRepositoryIT {
     engineClient.deleteIndex(operationTemplate.getFullQualifiedName());
     engineClient.deleteIndex(datedIndexName);
     searchClientAdapter.deleteIndexTemplate(operationTemplate.getTemplateName());
+    searchClientAdapter.deleteIndex(listViewTemplate.getIndexPattern());
+    searchClientAdapter.deleteIndexTemplate(listViewTemplate.getTemplateName());
   }
 
   @Test
@@ -167,6 +185,109 @@ abstract class DeletionRepositoryIT {
     assertThat(searchClientAdapter.searchAll(indexName, OperationEntity.class))
         .extracting(OperationEntity::getProcessInstanceKey)
         .containsExactly(200L);
+  }
+
+  @Test
+  void shouldReturnExpiredProcessInstancesFromOrdinalIndicesOnly() throws IOException {
+    // given
+    final var expired = OffsetDateTime.now().minusHours(2);
+    indexProcessInstance(ordinalIndex(1), 1L, PARTITION_ID, expired);
+    indexProcessInstance(ordinalIndex(2), 2L, PARTITION_ID, expired);
+    // not past the retention period
+    indexProcessInstance(ordinalIndex(1), 3L, PARTITION_ID, OffsetDateTime.now());
+    // still running
+    indexProcessInstance(ordinalIndex(1), 4L, PARTITION_ID, null);
+    // main index is not targeted
+    indexProcessInstance(listViewTemplate.getFullQualifiedName(), 5L, PARTITION_ID, expired);
+    // other partition
+    indexProcessInstance(ordinalIndex(1), 6L, PARTITION_ID + 1, expired);
+    searchClientAdapter.refresh(listViewTemplate.getFullQualifiedName());
+
+    // when
+    final var result = createRepository().getProcessInstancesNextBatch();
+
+    // then
+    assertThat(result)
+        .succeedsWithin(REQUEST_TIMEOUT)
+        .satisfies(
+            batch -> {
+              assertThat(batch.processInstanceKeys()).containsExactlyInAnyOrder(1L, 2L);
+              assertThat(batch.rootProcessInstanceKeys()).isEmpty();
+            });
+  }
+
+  @Test
+  void shouldLimitBatchToEntityBatchSizeReturningOldestFirst() throws IOException {
+    // given
+    deleterConfig.setEntityBatchSize(2);
+    final var now = OffsetDateTime.now();
+    indexProcessInstance(ordinalIndex(1), 1L, PARTITION_ID, now.minusHours(3));
+    indexProcessInstance(ordinalIndex(1), 2L, PARTITION_ID, now.minusHours(5));
+    indexProcessInstance(ordinalIndex(2), 3L, PARTITION_ID, now.minusHours(2));
+    indexProcessInstance(ordinalIndex(2), 4L, PARTITION_ID, now.minusHours(4));
+    searchClientAdapter.refresh(listViewTemplate.getFullQualifiedName());
+
+    // when
+    final var result = createRepository().getProcessInstancesNextBatch();
+
+    // then
+    assertThat(result)
+        .succeedsWithin(REQUEST_TIMEOUT)
+        .extracting(ProcessInstanceDeletionBatch::processInstanceKeys)
+        .isEqualTo(List.of(2L, 4L));
+  }
+
+  @Test
+  void shouldSplitRootAndLegacyProcessInstancesInHierarchyMode() throws IOException {
+    // given
+    retentionMode = ProcessInstanceRetentionMode.PI_HIERARCHY;
+    final var expired = OffsetDateTime.now().minusHours(2);
+    final var root = processInstance(1L, PARTITION_ID, expired).setRootProcessInstanceKey(1L);
+    final var child =
+        processInstance(2L, PARTITION_ID, expired)
+            .setRootProcessInstanceKey(1L)
+            .setParentProcessInstanceKey(1L);
+    final var legacy = processInstance(3L, PARTITION_ID, expired);
+    for (final var pi : List.of(root, child, legacy)) {
+      searchClientAdapter.index(pi.getId(), ordinalIndex(1), pi);
+    }
+    searchClientAdapter.refresh(listViewTemplate.getFullQualifiedName());
+
+    // when
+    final var result = createRepository().getProcessInstancesNextBatch();
+
+    // then
+    assertThat(result)
+        .succeedsWithin(REQUEST_TIMEOUT)
+        .satisfies(
+            batch -> {
+              assertThat(batch.rootProcessInstanceKeys()).containsExactly(1L);
+              assertThat(batch.processInstanceKeys()).containsExactly(3L);
+            });
+  }
+
+  private String ordinalIndex(final int ordinal) {
+    return listViewTemplate.getFullQualifiedName()
+        + IndexTemplateDescriptor.ORDINAL_SUFFIX_START
+        + "%05d".formatted(ordinal);
+  }
+
+  private void indexProcessInstance(
+      final String indexName, final long key, final int partitionId, final OffsetDateTime endDate)
+      throws IOException {
+    final var pi = processInstance(key, partitionId, endDate);
+    searchClientAdapter.index(pi.getId(), indexName, pi);
+  }
+
+  private ProcessInstanceForListViewEntity processInstance(
+      final long key, final int partitionId, final OffsetDateTime endDate) {
+    final var pi =
+        new ProcessInstanceForListViewEntity()
+            .setProcessInstanceKey(key)
+            .setPartitionId(partitionId)
+            .setEndDate(endDate);
+    pi.setId(String.valueOf(key));
+    return pi;
   }
 
   private OperationEntity indexOperation(final String indexName, final long processInstanceKey)
