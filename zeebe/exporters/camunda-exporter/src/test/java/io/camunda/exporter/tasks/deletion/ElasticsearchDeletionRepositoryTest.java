@@ -18,10 +18,13 @@ import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import co.elastic.clients.elasticsearch.core.bulk.OperationType;
+import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration.ProcessInstanceRetentionMode;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.util.AsyncDocumentPipeline.DocumentBatch;
 import io.camunda.exporter.tasks.util.SearchAfter;
 import io.camunda.search.schema.config.DeleterConfiguration;
+import io.camunda.search.schema.config.RetentionConfiguration;
+import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.Arrays;
@@ -36,12 +39,17 @@ import org.slf4j.LoggerFactory;
 final class ElasticsearchDeletionRepositoryTest {
   private static final Logger LOGGER =
       LoggerFactory.getLogger(ElasticsearchDeletionRepositoryTest.class);
+  private static final int PARTITION_ID = 1;
   private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
   private final ElasticsearchAsyncClient client = mock(ElasticsearchAsyncClient.class);
   private final ElasticsearchDeletionRepository repository =
       new ElasticsearchDeletionRepository(
           new DeleterConfiguration(),
+          new RetentionConfiguration(),
+          ProcessInstanceRetentionMode.PI_HIERARCHY,
+          PARTITION_ID,
+          new ListViewTemplate("", true),
           client,
           Runnable::run,
           new CamundaExporterMetrics(new SimpleMeterRegistry()),
