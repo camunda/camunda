@@ -142,7 +142,8 @@ public abstract class DocumentBasedSecondaryStorageDatabase
 
   @Override
   public String getUsername() {
-    return UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
+    // sensitive, because the username may come from a secret reference
+    return UnifiedConfigurationHelper.validateSensitiveLegacyConfiguration(
         prefix() + ".username",
         super.getUsername(),
         String.class,
