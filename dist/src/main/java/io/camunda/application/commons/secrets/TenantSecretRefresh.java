@@ -15,6 +15,7 @@ import io.camunda.secretstore.SecretErrorCode;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretResolutionResult.Resolved;
 import io.camunda.secretstore.SecretStore;
+import io.camunda.secretstore.refresh.ClientRefreshException;
 import io.camunda.secretstore.refresh.RefreshableClient;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -311,19 +312,39 @@ final class TenantSecretRefresh {
       if (Thread.currentThread().isInterrupted() || !clients.get().containsKey(client)) {
         return;
       }
+      final var reason = reasonOf(e);
       LOG.warn(
-          "Physical tenant '{}' failed to apply a change of {} to its {} client; keeping the current one",
+          "Physical tenant '{}' failed to apply a change of {} to its {} client ({}); keeping the current one",
           physicalTenantId,
           changed.keySet(),
           client.name(),
+          describe(reason),
           e);
-      final var reason = Reason.REJECTED_BY_CHECK;
       changed
           .values()
           .forEach(subject -> failures.add(new Failure(subject, client.name(), reason)));
       final var delay = repeated != null ? nextRejectedDelay(repeated.delay()) : interval;
       rejected.put(client, new Rejected(wanted, reason, delay, started.plus(delay)));
     }
+  }
+
+  private static Reason reasonOf(final Throwable failure) {
+    if (!(failure instanceof final ClientRefreshException refresh)) {
+      return Reason.REJECTED_BY_CHECK;
+    }
+    return switch (refresh.outcome()) {
+      case AUTHENTICATION_FAILED -> Reason.AUTHENTICATION_FAILED;
+      case UNREACHABLE -> Reason.SERVICE_UNREACHABLE;
+      case FAILED -> Reason.REJECTED_BY_CHECK;
+    };
+  }
+
+  private static String describe(final Reason reason) {
+    return switch (reason) {
+      case AUTHENTICATION_FAILED -> "the service rejected the new credentials";
+      case SERVICE_UNREACHABLE -> "the service couldn't be reached";
+      default -> "the new client couldn't be built or failed its check";
+    };
   }
 
   private Duration nextRejectedDelay(final Duration delay) {
