@@ -95,6 +95,16 @@ on:
         type: boolean
         required: false
         default: false
+      physical-tenant-profiles:
+        description: 'Per-tenant traffic profiles for pt1..ptN: space-separated <starter-rate>:<worker-replicas> entries, the i-th applying to pt<i> (e.g. "150:6 50:3 5:1"). Tenants without an entry use the scenario defaults.'
+        type: string
+        required: false
+        default: ""
+      use-pgbouncer:
+        description: 'Route PostgreSQL traffic through a PgBouncer pooler (only with secondary-storage-type postgresql)'
+        type: boolean
+        required: false
+        default: false
       enable-optimize-report-metrics:
         description: 'Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
         type: boolean
@@ -215,6 +225,16 @@ on:
         type: boolean
         required: false
         default: false
+      physical-tenant-profiles:
+        description: 'Per-tenant traffic profiles for pt1..ptN: space-separated <starter-rate>:<worker-replicas> entries, the i-th applying to pt<i> (e.g. "150:6 50:3 5:1"). Tenants without an entry use the scenario defaults.'
+        type: string
+        required: false
+        default: ""
+      use-pgbouncer:
+        description: 'Route PostgreSQL traffic through a PgBouncer pooler (only with secondary-storage-type postgresql)'
+        type: boolean
+        required: false
+        default: false
       enable-optimize-report-metrics:
         description: 'Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
         type: boolean
@@ -282,6 +302,8 @@ env:
   ORCHESTRATION_TAG: ${{ inputs.orchestration-tag }}
   PERFORM_READ_BENCHMARKS: ${{ inputs.perform-read-benchmarks }}
   PHYSICAL_TENANT_COUNT: ${{ inputs.physical-tenant-count }}
+  PHYSICAL_TENANT_PROFILES: ${{ inputs.physical-tenant-profiles }}
+  USE_PGBOUNCER: ${{ inputs.use-pgbouncer }}
   PLATFORM_HELM_VALUES: ${{ inputs.platform-helm-values }}
   REF: ${{ inputs.ref }}
   REUSE_TAG: ${{ inputs.reuse-tag}}
@@ -337,6 +359,8 @@ jobs:
           | Enable chaos | \`${ENABLE_CHAOS}\` |
           | Physical tenant count | \`${PHYSICAL_TENANT_COUNT}\` |
           | Dual region | \`${DUAL_REGION}\` |
+          | Physical tenant profiles | \`${PHYSICAL_TENANT_PROFILES}\` |
+          | PgBouncer | \`${USE_PGBOUNCER}\` |
           | Build frontend | \`${BUILD_FRONTEND}\` |
           | Perform read benchmarks | \`${PERFORM_READ_BENCHMARKS}\` |
           | Optimize tag | \`${OPTIMIZE_TAG:-—}\` |
@@ -651,6 +675,10 @@ jobs:
           git config user.name "${GITHUB_ACTOR}"
           # Render the load-test folder. newLoadTest.sh no longer creates the namespace — that
           # happens on `make install` via `kubectl apply -f resources/namespace.yaml`.
+          scaffold_flags=()
+          if [[ "${USE_PGBOUNCER}" == "true" ]]; then
+            scaffold_flags+=(--use-pgbouncer)
+          fi
           for namespace in ${NAMESPACES}; do
             zone_args=()
             # The two regions must run in different zones, or one zone failure takes out both.
@@ -661,7 +689,7 @@ jobs:
                 *-rb) zone_args=(--availability-zone europe-west1-c) ;;
               esac
             fi
-            ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
+            ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${scaffold_flags[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
           done
 
       - name: Install latest Camunda Platform
@@ -674,6 +702,13 @@ jobs:
           OPTIMIZE_REPO: ${{ inputs.orchestration-tag != '' && 'camunda/optimize' || 'team-zeebe/optimize' }}
           METRICS_EXPORTER_BUILT: ${{ needs.build-metrics-exporter-image.result == 'success' }}
         run: |-
+          # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
+          # before the option existed rejects it as an unknown argument.
+          profile_args=()
+          if [[ -n "${PHYSICAL_TENANT_PROFILES}" ]]; then
+            profile_args=(--physical-tenant-profiles "${PHYSICAL_TENANT_PROFILES}")
+          fi
+
           install_namespace() {
             local namespace="$1"
             shift
@@ -698,6 +733,7 @@ jobs:
               --platform-helm-values "${PLATFORM_HELM_VALUES}" \
               --load-test-setup-helm-values "${LOAD_TEST_SETUP_HELM_VALUES}" \
               --scenario "${SCENARIO}" \
+              "${profile_args[@]}" \
               "$@"
           }
 
