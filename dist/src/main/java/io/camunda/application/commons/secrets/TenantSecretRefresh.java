@@ -1,0 +1,388 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.application.commons.secrets;
+
+import io.camunda.configuration.ConfigurationSecretReference;
+import io.camunda.configuration.ConfigurationValues;
+import io.camunda.secretstore.SecretResolutionResult.Failed;
+import io.camunda.secretstore.SecretResolutionResult.Resolved;
+import io.camunda.secretstore.SecretStore;
+import io.camunda.secretstore.refresh.RefreshableClient;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Reads the secret references of one physical tenant again, and passes changed values on to the
+ * clients that use them. A value or a file that can't be read keeps its current value or content,
+ * and the next read is brought forward with exponential backoff. Values that a client failed to
+ * take are tried on it again with exponential backoff too, unless they change.
+ *
+ * <p>Not thread-safe: {@link #run} must not be called concurrently.
+ */
+final class TenantSecretRefresh {
+
+  static final Duration INITIAL_BACKOFF = Duration.ofSeconds(10);
+  static final Duration MAX_REJECTED_BACKOFF = Duration.ofHours(1);
+
+  private static final Logger LOG = LoggerFactory.getLogger(TenantSecretRefresh.class);
+
+  private final String physicalTenantId;
+  private final Duration interval;
+  private final List<Source> sources;
+  private final Map<String, ConfigurationSecretReference> references = new HashMap<>();
+  private final Supplier<Map<RefreshableClient, Map<Path, String>>> clients;
+
+  private final Map<String, String> onStartup = new HashMap<>();
+  private final Map<String, String> latest = new HashMap<>();
+  private final Map<RefreshableClient, Applied> applied = new HashMap<>();
+  private final Map<RefreshableClient, Rejected> rejected = new HashMap<>();
+  private final Map<String, String> reported = new HashMap<>();
+  private Duration backoff = Duration.ZERO;
+  private boolean fileReadFailed;
+
+  /**
+   * @param sources the stores the tenant reads its references from, with the references read from
+   *     each
+   * @param configuration the tenant's resolved configuration, which its clients were built from
+   * @param clients the tenant's clients, with the hash of each file they read when they registered
+   */
+  TenantSecretRefresh(
+      final String physicalTenantId,
+      final Duration interval,
+      final List<Source> sources,
+      final Object configuration,
+      final Supplier<Map<RefreshableClient, Map<Path, String>>> clients) {
+    this.physicalTenantId = physicalTenantId;
+    this.interval = interval;
+    this.sources = List.copyOf(sources);
+    this.clients = clients;
+    sources.forEach(source -> references.putAll(source.references()));
+    ConfigurationValues.walk(
+        configuration,
+        (property, field, value) -> {
+          if (references.containsKey(property)) {
+            onStartup.put(property, value);
+            latest.put(property, value);
+            reported.put(property, value);
+          }
+          return value;
+        });
+  }
+
+  /**
+   * Reads every reference, and refreshes the clients whose values changed.
+   *
+   * @param started when this run started, which the next run is timed from
+   * @return how long to wait until the next run
+   */
+  Duration run(final Instant started) {
+    fileReadFailed = false;
+    final var readFailed = read();
+    final var registered = clients.get();
+    applied.keySet().retainAll(registered.keySet());
+    rejected.keySet().retainAll(registered.keySet());
+    final Set<String> clientProperties = new HashSet<>();
+    for (final var entry : registered.entrySet()) {
+      if (Thread.currentThread().isInterrupted()) {
+        return interval;
+      }
+      final var client = entry.getKey();
+      try {
+        clientProperties.addAll(client.properties());
+        refresh(client, entry.getValue(), started);
+      } catch (final VirtualMachineError e) {
+        throw e;
+      } catch (final Throwable e) {
+        LOG.warn(
+            "Physical tenant '{}' failed to refresh its {} client",
+            physicalTenantId,
+            client.name(),
+            e);
+      }
+    }
+    reportChangesNoClientTakes(clientProperties);
+
+    if (!readFailed && !fileReadFailed) {
+      backoff = Duration.ZERO;
+      return interval;
+    }
+    backoff = backoff.isZero() ? INITIAL_BACKOFF : backoff.multipliedBy(2);
+    if (backoff.compareTo(interval) > 0) {
+      backoff = interval;
+    }
+    return backoff;
+  }
+
+  /** Returns whether any reference couldn't be read. */
+  private boolean read() {
+    var failed = false;
+    for (final var source : sources) {
+      failed |= read(source);
+    }
+    return failed;
+  }
+
+  private boolean read(final Source source) {
+    final Map<String, Set<String>> propertiesByName = new TreeMap<>();
+    source
+        .references()
+        .forEach(
+            (property, reference) ->
+                propertiesByName
+                    .computeIfAbsent(reference.name(), name -> new TreeSet<>())
+                    .add(property));
+    final Set<String> names = propertiesByName.keySet();
+    if (names.isEmpty()) {
+      return false;
+    }
+    final var store = source.store().get();
+    if (store.isEmpty()) {
+      LOG.warn(
+          "Physical tenant '{}' can't read {} without {}; keeping their current values",
+          physicalTenantId,
+          describe(propertiesByName),
+          source.description());
+      return true;
+    }
+    final Map<String, ?> results;
+    try {
+      results = store.get().resolve(names);
+    } catch (final VirtualMachineError e) {
+      throw e;
+    } catch (final Throwable e) {
+      if (Thread.currentThread().isInterrupted()) {
+        return true;
+      }
+      LOG.warn(
+          "Physical tenant '{}' failed to read {} from {}; keeping their current values",
+          physicalTenantId,
+          describe(propertiesByName),
+          source.description(),
+          e);
+      return true;
+    }
+    final Map<String, String> values = new HashMap<>();
+    var failed = false;
+    for (final var entry : propertiesByName.entrySet()) {
+      final var name = entry.getKey();
+      switch (results.get(name)) {
+        case final Resolved resolved when resolved.value().isBlank() -> {
+          failed = true;
+          LOG.warn(
+              "Physical tenant '{}' read a blank value for {} from {}; keeping its current value",
+              physicalTenantId,
+              describe(name, entry.getValue()),
+              source.description());
+        }
+        case final Resolved resolved -> values.put(name, resolved.value());
+        case final Failed failure -> {
+          failed = true;
+          LOG.warn(
+              "Physical tenant '{}' failed to read {} from {} ({}); keeping its current value",
+              physicalTenantId,
+              describe(name, entry.getValue()),
+              source.description(),
+              failure.code());
+        }
+        case null, default -> {
+          failed = true;
+          LOG.warn(
+              "Physical tenant '{}' got no value for {} from {}; keeping its current value",
+              physicalTenantId,
+              describe(name, entry.getValue()),
+              source.description());
+        }
+      }
+    }
+    propertiesByName.forEach(
+        (name, properties) -> {
+          final var value = values.get(name);
+          if (value != null) {
+            properties.forEach(property -> latest.put(property, value));
+          }
+        });
+    return failed;
+  }
+
+  private static List<String> describe(final Map<String, Set<String>> propertiesByName) {
+    return propertiesByName.entrySet().stream()
+        .map(entry -> describe(entry.getKey(), entry.getValue()))
+        .toList();
+  }
+
+  /** Names a reference and the properties that hold it, such as {@code secret:x for [a.b]}. */
+  private static String describe(final String name, final Set<String> properties) {
+    return "%s for %s".formatted(new ConfigurationSecretReference(name), properties);
+  }
+
+  private void refresh(
+      final RefreshableClient client,
+      final Map<Path, String> filesOnRegistration,
+      final Instant started) {
+    final var current =
+        applied.computeIfAbsent(client, c -> new Applied(builtWith(c), filesOnRegistration));
+    final var wanted = new Applied(values(client), hashes(client, current.files()));
+    if (current.equals(wanted)) {
+      rejected.remove(client);
+      return;
+    }
+    final var changed = changes(current, wanted);
+    final var previous = rejected.get(client);
+    final var repeated = previous != null && previous.values().equals(wanted) ? previous : null;
+    if (repeated != null && started.isBefore(repeated.retryAt())) {
+      return;
+    }
+    try {
+      client.refresh(wanted.values());
+      applied.put(client, wanted);
+      rejected.remove(client);
+      LOG.info(
+          "Physical tenant '{}' applied a change of {} to its {} client",
+          physicalTenantId,
+          changed,
+          client.name());
+    } catch (final VirtualMachineError e) {
+      throw e;
+    } catch (final Throwable e) {
+      if (Thread.currentThread().isInterrupted() || !clients.get().containsKey(client)) {
+        return;
+      }
+      LOG.warn(
+          "Physical tenant '{}' failed to apply a change of {} to its {} client; keeping the current one",
+          physicalTenantId,
+          changed,
+          client.name(),
+          e);
+      final var delay = repeated != null ? nextRejectedDelay(repeated.delay()) : interval;
+      rejected.put(client, new Rejected(wanted, delay, started.plus(delay)));
+    }
+  }
+
+  private Duration nextRejectedDelay(final Duration delay) {
+    final var longest =
+        MAX_REJECTED_BACKOFF.compareTo(interval) > 0 ? MAX_REJECTED_BACKOFF : interval;
+    final var next = delay.multipliedBy(2);
+    return next.compareTo(longest) > 0 ? longest : next;
+  }
+
+  /** The values a client was built with on startup, of its properties that refer to a secret. */
+  private Map<String, String> builtWith(final RefreshableClient client) {
+    return valuesOf(client, onStartup);
+  }
+
+  /** The latest values of a client's properties that refer to a secret. */
+  private Map<String, String> values(final RefreshableClient client) {
+    return valuesOf(client, latest);
+  }
+
+  private static Map<String, String> valuesOf(
+      final RefreshableClient client, final Map<String, String> byProperty) {
+    final Map<String, String> values = new LinkedHashMap<>();
+    for (final var property : client.properties()) {
+      final var value = byProperty.get(property);
+      if (value != null) {
+        values.put(property, value);
+      }
+    }
+    return values;
+  }
+
+  private Set<String> changes(final Applied current, final Applied wanted) {
+    final Set<String> changed = new TreeSet<>();
+    wanted
+        .values()
+        .forEach(
+            (property, value) -> {
+              if (!value.equals(current.values().get(property))) {
+                final var reference = references.get(property);
+                changed.add(
+                    reference != null ? "%s for %s".formatted(reference, property) : property);
+              }
+            });
+    wanted
+        .files()
+        .forEach(
+            (file, hash) -> {
+              if (!hash.equals(current.files().get(file))) {
+                changed.add(file.toString());
+              }
+            });
+    return changed;
+  }
+
+  /**
+   * Logs the changes read since the last run of the properties that no client takes. A change of a
+   * property that a client takes was logged when the client took it or failed to.
+   */
+  private void reportChangesNoClientTakes(final Set<String> clientProperties) {
+    final Map<String, ConfigurationSecretReference> changed = new TreeMap<>();
+    references.forEach(
+        (property, reference) -> {
+          final var read = reported.get(property);
+          final var now = latest.get(property);
+          if (now == null || now.equals(read)) {
+            return;
+          }
+          reported.put(property, now);
+          if (!clientProperties.contains(property)) {
+            changed.put(property, reference);
+          }
+        });
+    changed.forEach(
+        (property, reference) ->
+            LOG.info(
+                "Physical tenant '{}' read a change of {} for {}, which no client takes while running",
+                physicalTenantId,
+                reference,
+                property));
+  }
+
+  private Map<Path, String> hashes(
+      final RefreshableClient client, final Map<Path, String> previous) {
+    return FileHashes.of(
+        client.files(),
+        previous,
+        (file, e) -> {
+          fileReadFailed = true;
+          LOG.warn(
+              "Physical tenant '{}' failed to read {} for its {} client; keeping its current content",
+              physicalTenantId,
+              file,
+              client.name(),
+              e);
+        });
+  }
+
+  /**
+   * A store the tenant reads references from.
+   *
+   * @param description the store in logs, such as {@code its configuration secrets store}
+   * @param references the references read from the store, by property
+   */
+  record Source(
+      String description,
+      Supplier<Optional<SecretStore>> store,
+      Map<String, ConfigurationSecretReference> references) {}
+
+  private record Applied(Map<String, String> values, Map<Path, String> files) {}
+
+  private record Rejected(Applied values, Duration delay, Instant retryAt) {}
+}
