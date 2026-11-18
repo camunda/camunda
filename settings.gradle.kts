@@ -414,6 +414,10 @@ registerProject(":webapp-data-generator", "webapp/data-generator")
 
 registerProject(":zeebe-bpmn-model", "zeebe/bpmn-model")
 
+registerProject(":camunda-xml-model", "zeebe/xml-model")
+
+registerProject(":camunda-dmn-model", "zeebe/dmn-model")
+
 registerProject(":camunda-secret-store-api", "secret-store/secret-store-api")
 
 registerProject(":camunda-secret-store-file", "secret-store/secret-store-file")

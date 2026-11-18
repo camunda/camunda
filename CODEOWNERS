@@ -71,6 +71,10 @@
 # Workflows
 /.github/workflows/gh-inherit-core-fields.yml            @camunda/core-features
 
+# Forked Camunda 7 model APIs
+/zeebe/dmn-model/                                        @camunda/core-features
+/zeebe/xml-model/                                        @camunda/core-features
+
 ################
 ## Data Layer ##
 ################

@@ -229,6 +229,7 @@ mwnw*                       @camunda/engineering-operations
 # Zeebe engine and core processing modules (overrides for distributed-platform default)
 /zeebe/auth/                @camunda/core-features
 /zeebe/bpmn-model/          @camunda/core-features
+/zeebe/dmn-model/           @camunda/core-features
 /zeebe/dmn/                 @camunda/core-features
 /zeebe/engine/              @camunda/core-features
 /zeebe/engine-api/          @camunda/core-features
@@ -237,6 +238,7 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/feel-tagged-parameters/ @camunda/core-features
 /zeebe/exporter-api/        @camunda/core-features
 /zeebe/exporter-config-support/ @camunda/core-features
+/zeebe/xml-model/           @camunda/core-features
 /zeebe/cluster-behavior/ @camunda/zeebe-distributed-platform
 
 # Engine-expert skill
