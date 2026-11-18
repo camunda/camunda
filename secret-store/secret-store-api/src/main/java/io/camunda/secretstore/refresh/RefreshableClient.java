@@ -42,7 +42,8 @@ public interface RefreshableClient {
    * @param values the current value of each property in {@link #properties()} that refers to a
    *     secret
    * @throws ClientRefreshException if the client kept its current values, for example because the
-   *     new client couldn't be built or failed its check
+   *     new client couldn't be built or failed its check, with the {@link
+   *     ClientRefreshException#outcome() outcome} of the check where it can tell
    */
   void refresh(Map<String, String> values);
 }

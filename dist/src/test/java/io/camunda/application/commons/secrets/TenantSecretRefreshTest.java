@@ -21,6 +21,7 @@ import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretResolutionResult.Resolved;
 import io.camunda.secretstore.SecretStore;
 import io.camunda.secretstore.SecretStoreUnavailableException;
+import io.camunda.secretstore.refresh.ClientCheckException;
 import io.camunda.secretstore.refresh.ClientRefreshException;
 import io.camunda.secretstore.refresh.RefreshableClient;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
@@ -918,6 +919,59 @@ class TenantSecretRefreshTest {
   }
 
   @Test
+  void shouldReportAClientWhoseNewCredentialsAreRejected() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Resolved("new-password"));
+    client.failures = 1;
+    client.failure = ClientCheckException.authenticationFailed("rejected", null);
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:es-password", "fake", Reason.AUTHENTICATION_FAILED));
+  }
+
+  @Test
+  void shouldReportAClientThatCantReachItsService() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Resolved("new-password"));
+    client.failures = 1;
+    client.failure = ClientCheckException.unreachable("unreachable", null);
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:es-password", "fake", Reason.SERVICE_UNREACHABLE));
+  }
+
+  @Test
+  void shouldLogWhyAClientRejectedTheNewValues() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Resolved("new-password"));
+    client.failures = 1;
+    client.failure = ClientCheckException.authenticationFailed("rejected", null);
+
+    // when
+    try (final var logs = LogCapturer.capturing(TenantSecretRefresh.class, Level.WARN)) {
+      refresh.run(now.get());
+
+      // then
+      assertThat(logs.messagesAt(Level.WARN))
+          .anySatisfy(
+              warning ->
+                  assertThat(warning)
+                      .contains("its fake client (the service rejected the new credentials)"));
+    }
+  }
+
+  @Test
   void shouldKeepReportingARejectedValueWhileBackingOff() {
     // given
     final var refresh = refresh();
@@ -935,6 +989,25 @@ class TenantSecretRefreshTest {
     assertThat(client.refreshes).hasSize(2);
     assertThat(report.failing().get("tenanta"))
         .containsExactly(new Failure("secret:es-password", "fake", Reason.REJECTED_BY_CHECK));
+  }
+
+  @Test
+  void shouldReportWhyAClientLastRejectedTheNewValues() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Resolved("new-password"));
+    client.failures = Integer.MAX_VALUE;
+    client.failure = ClientCheckException.unreachable("unreachable", null);
+    refresh.run(now.get());
+    waitFor(INTERVAL);
+    client.failure = ClientCheckException.authenticationFailed("rejected", null);
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:es-password", "fake", Reason.AUTHENTICATION_FAILED));
   }
 
   @Test
@@ -1118,6 +1191,7 @@ class TenantSecretRefreshTest {
     private final List<Map<String, String>> refreshes = new ArrayList<>();
     private String name = "fake";
     private int failures;
+    private Exception failure = new IllegalStateException("rejected");
     private boolean unexpected;
     private boolean interrupts;
     private @Nullable Error error;
@@ -1169,7 +1243,7 @@ class TenantSecretRefreshTest {
       }
       if (failures > 0) {
         failures--;
-        throw new ClientRefreshException("rejected", new IllegalStateException("rejected"));
+        throw new ClientRefreshException("rejected", failure);
       }
     }
   }

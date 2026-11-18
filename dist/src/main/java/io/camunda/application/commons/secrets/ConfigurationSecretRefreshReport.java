@@ -103,6 +103,8 @@ public final class ConfigurationSecretRefreshReport {
     NOT_FOUND,
     UNREADABLE,
     BLANK,
+    AUTHENTICATION_FAILED,
+    SERVICE_UNREACHABLE,
     REJECTED_BY_CHECK;
 
     String tag() {
