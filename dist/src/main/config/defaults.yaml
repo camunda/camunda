@@ -2077,6 +2077,10 @@ camunda: # Type: io.camunda.configuration.Camunda
     # chunk ceiling at 20; for a batched store it is `ceil(20 / batchSize)`.
     # Defaults to twice the available processor count, and never below `8`.
     max-concurrency: null # Type: Integer, Env: CAMUNDA_SECRETS_MAXCONCURRENCY
+    # Whether startup fails when a credential that accepts a reference to a configuration secret holds a
+    # literal value instead, or is set in a legacy property. When off, each such credential gets a
+    # warning. Credentials in the arguments of exporters under `camunda.data.exporters` aren't checked.
+    reject-literal-credentials: false # Type: Boolean, Env: CAMUNDA_SECRETS_REJECTLITERALCREDENTIALS
     stores: # Type: io.camunda.configuration.Secrets$Stores  
       aws: null # Type: Map<String,io.camunda.configuration.Secrets$AwsSecretsManagerStore>, Env: CAMUNDA_SECRETS_STORES_AWS
       # Azure Key Vault stores, keyed by store id; the only supported id is `default`. Only one store per
