@@ -86,6 +86,8 @@ class ConfigurationSecretsTest {
         .containsEntry("license.key", new ConfigurationSecretReference("license"));
     assertThat(configurationSecrets.references().forPhysicalTenant("tenanta"))
         .doesNotContainKey("license.key");
+    assertThat(configurationSecrets.references().readFromRoot("tenanta"))
+        .containsEntry("license.key", new ConfigurationSecretReference("license"));
     assertThat(resolver.forPhysicalTenant("tenanta").getLicense().getKey())
         .isEqualTo("license-key");
     configurationSecrets.stores().close();

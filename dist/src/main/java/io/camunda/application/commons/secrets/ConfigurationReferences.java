@@ -7,6 +7,7 @@
  */
 package io.camunda.application.commons.secrets;
 
+import io.camunda.application.commons.secrets.ConfigurationSecretResolver.TenantReferences;
 import io.camunda.configuration.ConfigurationSecretReference;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,21 +18,30 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class ConfigurationReferences {
 
-  private final Map<String, Map<String, ConfigurationSecretReference>> byPhysicalTenant =
-      new ConcurrentHashMap<>();
+  private final Map<String, TenantReferences> byPhysicalTenant = new ConcurrentHashMap<>();
 
   /**
-   * Returns the references of the given physical tenant, keyed by the property that held them, such
-   * as {@code data.secondary-storage.elasticsearch.password}.
+   * Returns the references in properties read from the given physical tenant, which are read from
+   * its own store, keyed by the property that held them, such as {@code
+   * data.secondary-storage.elasticsearch.password}.
    */
   public Map<String, ConfigurationSecretReference> forPhysicalTenant(
       final String physicalTenantId) {
-    return byPhysicalTenant.getOrDefault(physicalTenantId, Map.of());
+    final var references = byPhysicalTenant.get(physicalTenantId);
+    return references == null ? Map.of() : references.own();
   }
 
-  void put(
-      final String physicalTenantId, final Map<String, ConfigurationSecretReference> references) {
-    byPhysicalTenant.put(physicalTenantId, Map.copyOf(references));
+  /**
+   * Returns the references in properties that the given physical tenant only reads from the root
+   * configuration, which are read from the store of the default physical tenant.
+   */
+  public Map<String, ConfigurationSecretReference> readFromRoot(final String physicalTenantId) {
+    final var references = byPhysicalTenant.get(physicalTenantId);
+    return references == null ? Map.of() : references.fromRoot();
+  }
+
+  void put(final String physicalTenantId, final TenantReferences references) {
+    byPhysicalTenant.put(physicalTenantId, references);
   }
 
   void remove(final String physicalTenantId) {
