@@ -3,10 +3,14 @@ plugins { id("buildlogic.server-conventions") }
 dependencies {
   implementation(project(":zeebe-feel-integration"))
   implementation(project(":zeebe-util"))
-  api(libs.org.camunda.bpm.extension.dmn.scala.dmn.engine)
+  // Exclude transitive 7.24.0 coordinates from dmn-engine so we use the forked reactor modules
+  // (:camunda-dmn-model and :camunda-xml-model) consistently with parent/pom.xml.
+  api(libs.org.camunda.bpm.extension.dmn.scala.dmn.engine) {
+    exclude(group = "org.camunda.bpm.model")
+  }
   api(libs.org.scala.lang.scala.library)
-  api(libs.org.camunda.bpm.model.camunda.dmn.model)
-  implementation(libs.org.camunda.bpm.model.camunda.xml.model)
+  api(project(":camunda-dmn-model"))
+  implementation(project(":camunda-xml-model"))
   api(libs.org.agrona.agrona)
   api(libs.org.camunda.feel.feel.engine)
   implementation(project(":zeebe-msgpack-core"))

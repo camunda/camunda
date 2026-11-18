@@ -65,7 +65,6 @@
     <dependency>
       <groupId>org.camunda.bpm.model</groupId>
       <artifactId>camunda-dmn-model</artifactId>
-      <version>${version.camunda}</version>
     </dependency>
 
     <dependency>
@@ -673,7 +672,6 @@
     <dependency>
       <groupId>org.camunda.bpm.model</groupId>
       <artifactId>camunda-xml-model</artifactId>
-      <version>${version.camunda}</version>
     </dependency>
 
     <dependency>
