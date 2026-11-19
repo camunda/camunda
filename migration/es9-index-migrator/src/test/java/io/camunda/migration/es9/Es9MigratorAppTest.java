@@ -10,22 +10,17 @@ package io.camunda.migration.es9;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.test.util.logging.LogCapturer;
-import java.nio.file.Path;
 import java.util.stream.Stream;
 import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 final class Es9MigratorAppTest {
 
-  @TempDir Path tempDir;
-
   static Stream<Arguments> modes() {
     return Stream.of(
-        Arguments.of((Object) new String[] {"prepare", "--termination-log=/dev/null"}),
         Arguments.of((Object) new String[] {"migrate", "--group=oc"}),
         Arguments.of((Object) new String[] {"migrate", "--group=optimize"}),
         Arguments.of((Object) new String[] {"recover"}));
@@ -45,18 +40,6 @@ final class Es9MigratorAppTest {
 
     // then
     assertThat(exitCode).isZero();
-  }
-
-  @Test
-  void shouldWriteEmptyGroupsTerminationMessageOnPrepare() {
-    // given
-    final var terminationLog = tempDir.resolve("termination-log");
-
-    // when
-    Es9MigratorApp.execute("prepare", "--termination-log=" + terminationLog);
-
-    // then
-    assertThat(terminationLog).hasContent("{\"groups\":[]}");
   }
 
   @Test

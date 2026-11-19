@@ -8,7 +8,6 @@
 package io.camunda.migration.es9;
 
 import java.util.Set;
-import java.util.function.Predicate;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -36,6 +35,35 @@ final class IndexClassifier {
           "tasklist-migration-steps-repository-1.1.0_",
           "tasklist-list-view-8.6.0_");
 
+  /**
+   * The {@code operate-*} and {@code tasklist-*} names of the 8.10 descriptors, which is the
+   * version of the brokers when the Job runs; dated indices only add a date after the name. Pinned
+   * here so that the answer does not depend on the version the Job was built from. Any other name
+   * of these two families is out of date.
+   */
+  static final Set<String> CURRENT_DESCRIPTOR_NAMES =
+      Set.of(
+          "operate-batch-operation-1.0.0_",
+          "operate-decision-8.3.0_",
+          "operate-decision-instance-8.3.0_",
+          "operate-decision-requirements-8.3.0_",
+          "operate-event-8.3.0_",
+          "operate-flownode-instance-8.3.1_",
+          "operate-incident-8.3.1_",
+          "operate-job-8.6.0_",
+          "operate-list-view-8.3.0_",
+          "operate-message-8.5.0_",
+          "operate-metadata-8.8.0_",
+          "operate-operation-8.4.1_",
+          "operate-post-importer-queue-8.3.0_",
+          "operate-process-8.3.0_",
+          "operate-sequence-flow-8.3.0_",
+          "operate-variable-8.3.0_",
+          "tasklist-draft-task-variable-8.3.0_",
+          "tasklist-form-8.4.0_",
+          "tasklist-task-8.8.0_",
+          "tasklist-task-variable-8.3.0_");
+
   enum Action {
     COPY,
     DELETE,
@@ -50,21 +78,23 @@ final class IndexClassifier {
 
   record Classification(IndexInfo index, Action action, @Nullable Group group) {}
 
-  private final Predicate<String> currentDescriptorName;
+  private final String indexPrefix;
 
   /**
-   * @param currentDescriptorName whether a name is one the brokers' version still uses; any other
-   *     {@code operate-*}/{@code tasklist-*} name is out of date
+   * @param indexPrefix the configured index prefix, empty for none; names carry it as {@code
+   *     <prefix>-}
    */
-  IndexClassifier(final Predicate<String> currentDescriptorName) {
-    this.currentDescriptorName = currentDescriptorName;
+  IndexClassifier(final String indexPrefix) {
+    this.indexPrefix = indexPrefix.isEmpty() ? "" : indexPrefix + "-";
   }
 
   Classification classify(final IndexInfo index) {
-    final var name = index.name();
-    if (name.startsWith(".")) {
+    final var fullName = index.name();
+    if (fullName.startsWith(".")) {
       return new Classification(index, Action.SYSTEM, Group.OPTIMIZE);
     }
+    final var name =
+        fullName.startsWith(indexPrefix) ? fullName.substring(indexPrefix.length()) : fullName;
     if (name.startsWith("optimize-process-instance-") && index.empty()) {
       return new Classification(index, Action.DELETE, Group.OPTIMIZE);
     }
@@ -78,13 +108,13 @@ final class IndexClassifier {
       return new Classification(index, Action.DELETE, Group.OC);
     }
     if (name.startsWith("operate-") || name.startsWith("tasklist-")) {
-      return classifyOcName(index);
+      return classifyOcName(index, name);
     }
     return new Classification(index, Action.BLOCKED, null);
   }
 
-  private Classification classifyOcName(final IndexInfo index) {
-    if (currentDescriptorName.test(index.name())) {
+  private Classification classifyOcName(final IndexInfo index, final String unprefixedName) {
+    if (CURRENT_DESCRIPTOR_NAMES.stream().anyMatch(unprefixedName::startsWith)) {
       return new Classification(index, Action.COPY, Group.OC);
     }
     // a non-empty one without alias is a leftover of a failed or skipped Operate/Tasklist migration

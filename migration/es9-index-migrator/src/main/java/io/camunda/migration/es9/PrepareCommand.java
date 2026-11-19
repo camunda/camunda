@@ -8,9 +8,7 @@
 package io.camunda.migration.es9;
 
 import java.nio.file.Path;
-import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.core.env.StandardEnvironment;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -20,8 +18,6 @@ import picocli.CommandLine.Option;
     description = "Detects what has to be migrated; changes no data.")
 final class PrepareCommand implements Mode {
 
-  private static final Logger LOG = LoggerFactory.getLogger(PrepareCommand.class);
-
   @Option(
       names = "--termination-log",
       description = "Where the termination message is written (default: ${DEFAULT-VALUE})")
@@ -29,8 +25,12 @@ final class PrepareCommand implements Mode {
 
   @Override
   public ModeResult run() throws Exception {
-    LOG.info("prepare: not implemented yet, nothing to migrate");
-    TerminationMessage.write(terminationLog, List.of());
-    return new ModeResult.Done();
+    final var environment = new StandardEnvironment();
+    final var indexPrefix = Es9ClientFactory.connectConfiguration(environment).getIndexPrefix();
+    try (final var client = Es9ClientFactory.create(environment)) {
+      final var classifier = new IndexClassifier(indexPrefix);
+      return new PrepareRun(new Es9Scanner(client), new Es9StateStore(client), classifier)
+          .run(terminationLog);
+    }
   }
 }
