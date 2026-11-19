@@ -14,8 +14,7 @@ import org.junit.jupiter.api.Test;
 
 final class IndexClassifierTest {
 
-  private final IndexClassifier classifier =
-      new IndexClassifier(name -> name.startsWith("operate-list-view-8.3.0_"));
+  private final IndexClassifier classifier = new IndexClassifier("");
 
   private static IndexInfo index(final String name, final long docs, final boolean aliased) {
     return new IndexInfo(name, false, docs, aliased, 1, 1);
@@ -29,6 +28,18 @@ final class IndexClassifierTest {
     // then
     assertThat(result.action()).isEqualTo(Action.DELETE);
     assertThat(result.group()).isEqualTo(Group.OPTIMIZE);
+  }
+
+  @Test
+  void shouldMatchNamesBehindTheConfiguredIndexPrefix() {
+    // given
+    final var prefixed = new IndexClassifier("dev");
+
+    // when / then
+    assertThat(prefixed.classify(index("dev-analytics_state", 0, false)).action())
+        .isEqualTo(Action.COPY);
+    assertThat(prefixed.classify(index("dev-operate-user-1.2.0_", 5, false)).action())
+        .isEqualTo(Action.DELETE);
   }
 
   @Test
@@ -79,6 +90,19 @@ final class IndexClassifierTest {
 
     // then
     assertThat(result.action()).isEqualTo(Action.COPY);
+  }
+
+  @Test
+  void shouldCopyDatedIndexOfACurrentDescriptor() {
+    assertThat(classifier.classify(index("operate-list-view-8.3.0_2023-01-01", 0, false)).action())
+        .isEqualTo(Action.COPY);
+  }
+
+  @Test
+  void shouldNotDeleteACleanupNameThatIsAlsoCurrent() {
+    assertThat(IndexClassifier.CLEANUP_LIST)
+        .noneMatch(
+            name -> IndexClassifier.CURRENT_DESCRIPTOR_NAMES.stream().anyMatch(name::startsWith));
   }
 
   @Test

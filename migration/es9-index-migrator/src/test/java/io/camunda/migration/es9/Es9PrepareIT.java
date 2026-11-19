@@ -1,0 +1,297 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.migration.es9;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.ExpandWildcard;
+import io.camunda.zeebe.test.util.testcontainers.TestSearchContainers;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Map;
+import java.util.TreeMap;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.StandardEnvironment;
+import org.testcontainers.containers.BindMode;
+import org.testcontainers.elasticsearch.ElasticsearchContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * Runs {@code prepare} against Elasticsearch 8.19 with indices that an Elasticsearch 7 created. An
+ * 8.x node cannot create such an index, so the fixtures are made on 7.17, snapshotted, and the ones
+ * a test needs are restored on 8.19, which keeps their creation version.
+ */
+final class Es9PrepareIT {
+
+  private static final String REPOSITORY_PATH = "/snapshots";
+  private static final String ES7 = "7.17.29";
+  private static final String ES8 = "8.19.23";
+
+  private static final String COPIED_OC = "zeebe-record-job_8.2.0_2023-01-01";
+  private static final String COPIED_OPTIMIZE = "optimize-position-based-import-index_v3";
+  private static final String DELETED_OC = "operate-user-1.2.0_";
+  private static final String DELETED_OPTIMIZE = "optimize-process-instance-empty_v8";
+  private static final String UNKNOWN_OUT_OF_DATE = "operate-variable-8.2.0_";
+  private static final String UNKNOWN_NO_GROUP = "stray-index";
+  private static final String CLOSED = "zeebe-record-closed_8.2.0_2023-01-02";
+  private static final String LONG_NAME = "optimize-" + "x".repeat(240);
+
+  private static final Map<String, String> FIXTURES =
+      Map.of(
+          COPIED_OC, "{\"a\":1}",
+          COPIED_OPTIMIZE, "{}",
+          DELETED_OC, "{\"a\":1}",
+          DELETED_OPTIMIZE, "{}",
+          UNKNOWN_OUT_OF_DATE, "{\"a\":1}",
+          UNKNOWN_NO_GROUP, "{\"a\":1}",
+          CLOSED, "{}",
+          LONG_NAME, "{}");
+
+  private static final HttpClient HTTP = HttpClient.newHttpClient();
+
+  private static ElasticsearchContainer elasticsearch;
+  private static ElasticsearchClient client;
+
+  @TempDir Path terminationDir;
+
+  @BeforeAll
+  static void createPre8IndicesOnEs7ThenStartEs8(@TempDir final Path repository) throws Exception {
+    Files.setPosixFilePermissions(repository, PosixFilePermissions.fromString("rwxrwxrwx"));
+
+    final var es7 = container(ES7, repository);
+    es7.start();
+    try {
+      final var url = "http://" + es7.getHttpHostAddress();
+      for (final var fixture : FIXTURES.entrySet()) {
+        http("PUT", url + "/" + fixture.getKey(), "{\"settings\":{\"number_of_replicas\":0}}");
+        http("PUT", url + "/" + fixture.getKey() + "/_doc/1?refresh=true", fixture.getValue());
+      }
+      http(
+          "PUT",
+          url + "/_snapshot/fixtures",
+          "{\"type\":\"fs\",\"settings\":{\"location\":\"" + REPOSITORY_PATH + "\"}}");
+      http(
+          "PUT",
+          url + "/_snapshot/fixtures/all?wait_for_completion=true",
+          "{\"indices\":\"*\",\"include_global_state\":false}");
+    } finally {
+      es7.stop();
+    }
+
+    elasticsearch = container(ES8, repository);
+    elasticsearch.start();
+    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    http(
+        "PUT",
+        url + "/_snapshot/fixtures",
+        "{\"type\":\"fs\",\"settings\":{\"location\":\"" + REPOSITORY_PATH + "\"}}");
+    client = Es9ClientFactory.create(environment());
+  }
+
+  @AfterAll
+  static void stopElasticsearch() throws IOException {
+    if (client != null) {
+      client._transport().close();
+    }
+    if (elasticsearch != null) {
+      elasticsearch.stop();
+    }
+  }
+
+  @AfterEach
+  void removeEverythingTheTestAdded() throws Exception {
+    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    http(
+        "DELETE",
+        url + "/" + String.join(",", FIXTURES.keySet()) + "?ignore_unavailable=true",
+        null);
+    http("DELETE", url + "/" + Es9StateStore.INDEX + "?ignore_unavailable=true", null);
+    http(
+        "PUT",
+        url + "/_cluster/settings",
+        "{\"persistent\":{\"cluster.max_shards_per_node\":null}}");
+  }
+
+  @Test
+  void shouldReportGroupsWithWorkAndChangeNothing() throws Exception {
+    // given
+    restore(COPIED_OC, COPIED_OPTIMIZE, DELETED_OC, DELETED_OPTIMIZE);
+    final var before = indicesWithDocCounts();
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"oc\",\"optimize\"]}");
+    assertThat(indicesWithDocCounts()).isEqualTo(before);
+  }
+
+  @Test
+  void shouldWriteEmptyGroupsWhenNothingIsPre8() throws Exception {
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[]}");
+  }
+
+  @Test
+  void shouldBlockNonEmptyOutOfDateIndexWithoutAliasAndIndexInNoGroup() throws Exception {
+    // given
+    restore(UNKNOWN_OUT_OF_DATE, UNKNOWN_NO_GROUP);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result))
+        .contains("unknown_index: " + UNKNOWN_OUT_OF_DATE)
+        .contains("unknown_index: " + UNKNOWN_NO_GROUP);
+  }
+
+  @Test
+  void shouldBlockClosedIndex() throws Exception {
+    // given
+    restore(CLOSED);
+    client.indices().close(c -> c.index(CLOSED));
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).contains("closed_index: " + CLOSED);
+  }
+
+  @Test
+  void shouldBlockTemporaryNameOver255Bytes() throws Exception {
+    // given
+    restore(LONG_NAME);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).contains("exceeds 255 bytes");
+  }
+
+  @Test
+  void shouldBlockWhenShardBudgetIsExceeded() throws Exception {
+    // given: the margin is 50 shards, so a limit of 51 leaves a budget of one shard
+    restore(COPIED_OC);
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
+        "{\"persistent\":{\"cluster.max_shards_per_node\":51}}");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).contains("shards, above the limit");
+  }
+
+  @Test
+  void shouldExitWithHoldReasonWhenAHoldIsSet() throws Exception {
+    // given
+    http(
+        "PUT",
+        "http://"
+            + elasticsearch.getHttpHostAddress()
+            + "/"
+            + Es9StateStore.INDEX
+            + "/_doc/state?refresh=true",
+        "{\"token\":\"t\",\"job\":\"j\",\"outcome\":\"running\",\"hold\":\"swap_conflict\",\"redo\":{}}");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).startsWith("hold_unresolved: swap_conflict");
+  }
+
+  private ModeResult prepare() throws IOException {
+    final var classifier = new IndexClassifier("");
+    return new PrepareRun(new Es9Scanner(client), new Es9StateStore(client), classifier)
+        .run(terminationDir.resolve("message"));
+  }
+
+  private static String blockedReason(final ModeResult result) {
+    assertThat(result).isInstanceOf(ModeResult.NeedsHumanUnclean.class);
+    return ((ModeResult.NeedsHumanUnclean) result).reason();
+  }
+
+  private static Map<String, Long> indicesWithDocCounts() throws IOException {
+    final var counts = new TreeMap<String, Long>();
+    for (final var name :
+        client
+            .indices()
+            .get(g -> g.index("*").expandWildcards(ExpandWildcard.All))
+            .indices()
+            .keySet()) {
+      counts.put(name, client.count(c -> c.index(name)).count());
+    }
+    return counts;
+  }
+
+  private static void restore(final String... indices) throws Exception {
+    http(
+        "POST",
+        "http://"
+            + elasticsearch.getHttpHostAddress()
+            + "/_snapshot/fixtures/all/_restore?wait_for_completion=true",
+        "{\"indices\":\"" + String.join(",", indices) + "\"}");
+  }
+
+  private static ElasticsearchContainer container(final String version, final Path repository) {
+    return TestSearchContainers.createElasticsearchContainer(
+            DockerImageName.parse("docker.elastic.co/elasticsearch/elasticsearch").withTag(version))
+        .withEnv("path.repo", REPOSITORY_PATH)
+        .withFileSystemBind(repository.toString(), REPOSITORY_PATH, BindMode.READ_WRITE);
+  }
+
+  private static void http(final String method, final String url, final String body)
+      throws Exception {
+    final var request =
+        HttpRequest.newBuilder(URI.create(url))
+            .header("Content-Type", "application/json")
+            .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
+            .build();
+    final var response = HTTP.send(request, BodyHandlers.ofString());
+    assertThat(response.statusCode()).as("%s %s: %s", method, url, response.body()).isLessThan(300);
+  }
+
+  private static StandardEnvironment environment() {
+    final var environment = new StandardEnvironment();
+    environment
+        .getPropertySources()
+        .addFirst(
+            new MapPropertySource(
+                "test",
+                Map.of(
+                    "camunda.data.secondary-storage.type",
+                    "elasticsearch",
+                    "camunda.data.secondary-storage.elasticsearch.url",
+                    "http://" + elasticsearch.getHttpHostAddress())));
+    return environment;
+  }
+}
