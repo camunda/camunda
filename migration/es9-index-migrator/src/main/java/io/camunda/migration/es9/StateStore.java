@@ -1,0 +1,285 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.migration.es9;
+
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.OpType;
+import co.elastic.clients.elasticsearch._types.Result;
+import co.elastic.clients.elasticsearch.core.GetResponse;
+import java.io.IOException;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.UnaryOperator;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.env.Environment;
+
+/**
+ * The one-document state index of the migrator: it holds the fencing token and the Job's persistent
+ * state. A pod takes the document over at once, and every write or delete applies only if the
+ * document is unchanged since this pod's own last write.
+ *
+ * <p>One instance belongs to one pod and tracks the {@code _seq_no} / {@code _primary_term} of its
+ * own last write, so it is not thread-safe. Reading never changes what the pod tracks: a pod that
+ * lost the token cannot act on the new owner's version, and a superseded pod stops: a restarted pod
+ * uses a new instance. {@link #acquire}, {@link #read} and {@link #write} throw on transient
+ * Elasticsearch errors (for example a 503), so the pod crashes and Kubernetes retries it; {@link
+ * #delete} returns them as {@link DeleteResult.Failed}.
+ *
+ * <p>The index must not be deleted during a run: a write would auto-create it with default settings
+ * and restart the sequence numbers.
+ */
+@NullMarked
+final class StateStore {
+
+  static final String INDEX = "es9-migration-state";
+  static final String DOC_ID = "state";
+  static final String JOB_UID_VARIABLE = "ES9_MIGRATION_JOB_UID";
+
+  private static final String INDEX_ACTIVE_TIMEOUT = "30s";
+  private static final int MAX_ATTEMPTS = 5;
+  private static final Logger LOG = LoggerFactory.getLogger(StateStore.class);
+
+  private final ElasticsearchClient client;
+  private final String token = UUID.randomUUID().toString();
+
+  /** This pod's own last write; null until it has acquired the document. */
+  private @Nullable Versioned owned;
+
+  /** Set once a re-read showed another token or a missing document; never cleared. */
+  private boolean superseded;
+
+  StateStore(final ElasticsearchClient client) {
+    this.client = client;
+  }
+
+  /** The Kubernetes Job UID; it is the same for the retry pods of one Job. */
+  static String jobUid(final Environment environment) {
+    final var jobUid = environment.getRequiredProperty(JOB_UID_VARIABLE);
+    if (jobUid.isBlank()) {
+      // a shared blank UID would make every Job look like the same Job
+      throw new IllegalStateException(JOB_UID_VARIABLE + " must not be blank");
+    }
+    return jobUid;
+  }
+
+  String token() {
+    return token;
+  }
+
+  /**
+   * Takes the token: creates the index and the document if missing, otherwise takes the document
+   * over. A new Job resets {@code outcome} and {@code redo}; a retry pod of the same Job keeps
+   * them. A set {@code hold} is always kept.
+   */
+  StateDoc acquire(final String job) throws IOException {
+    createIndexIfMissing();
+    for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      final var existing = get();
+      final StateDoc next;
+      if (existing == null) {
+        next = StateDoc.fresh(token, job, null);
+      } else {
+        if (existing.doc().job().equals(job)) {
+          next =
+              new StateDoc(
+                  token,
+                  job,
+                  existing.doc().outcome(),
+                  existing.doc().hold(),
+                  existing.doc().redo());
+        } else {
+          next = StateDoc.fresh(token, job, existing.doc().hold());
+        }
+      }
+      if (put(next, existing)) {
+        return next;
+      }
+    }
+    throw new IllegalStateException(
+        "Could not acquire " + INDEX + " after " + MAX_ATTEMPTS + " attempts");
+  }
+
+  /** The state, or empty when the index or the document is missing: no HOLD, nothing left. */
+  Optional<StateDoc> read() throws IOException {
+    return Optional.ofNullable(get()).map(Versioned::doc);
+  }
+
+  /**
+   * Writes the document {@code change} produces from the current one, which must keep this pod's
+   * token. A conflict triggers a re-read: the write is retried if the token is still this pod's,
+   * otherwise the pod is superseded for good.
+   */
+  WriteResult write(final UnaryOperator<StateDoc> change) throws IOException {
+    var current = acquired();
+    if (superseded) {
+      return new WriteResult.Superseded();
+    }
+    for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      final var next = change.apply(current.doc());
+      if (!next.token().equals(token)) {
+        throw new IllegalArgumentException("A write must keep this pod's token");
+      }
+      if (put(next, current)) {
+        return new WriteResult.Written(next);
+      }
+      final var reread = get();
+      if (reread == null || !reread.doc().token().equals(token)) {
+        superseded = true;
+        return new WriteResult.Superseded();
+      }
+      // the token is still ours, so the document only changed under us: continue from it
+      owned = reread;
+      current = reread;
+    }
+    throw new IllegalStateException(
+        "Could not write " + INDEX + " after " + MAX_ATTEMPTS + " attempts");
+  }
+
+  /**
+   * Deletes the document if it is unchanged since this pod's last write. A conflict or a failure is
+   * not thrown: the caller may carry on.
+   */
+  DeleteResult delete() {
+    final var current = acquired();
+    if (superseded) {
+      return new DeleteResult.Conflict();
+    }
+    try {
+      final var response =
+          client.delete(
+              d ->
+                  d.index(INDEX)
+                      .id(DOC_ID)
+                      .ifSeqNo(current.seqNo())
+                      .ifPrimaryTerm(current.primaryTerm()));
+      return response.result() == Result.Deleted
+          ? new DeleteResult.Deleted()
+          : new DeleteResult.Failed(new IllegalStateException("Unexpected " + response.result()));
+    } catch (final ElasticsearchException e) {
+      if (e.status() == 409) {
+        return new DeleteResult.Conflict();
+      }
+      LOG.warn("Could not delete {}", INDEX, e);
+      return new DeleteResult.Failed(e);
+    } catch (final IOException e) {
+      LOG.warn("Could not delete {}", INDEX, e);
+      return new DeleteResult.Failed(e);
+    }
+  }
+
+  private Versioned acquired() {
+    if (owned == null) {
+      throw new IllegalStateException("Call acquire() before writing or deleting");
+    }
+    return owned;
+  }
+
+  private void createIndexIfMissing() throws IOException {
+    try {
+      client
+          .indices()
+          .create(
+              c ->
+                  c.index(INDEX)
+                      .settings(s -> s.numberOfShards("1").autoExpandReplicas("0-1"))
+                      // the document is only ever read back whole, so its fields stay unindexed
+                      .mappings(m -> m.enabled(false)));
+    } catch (final ElasticsearchException e) {
+      // another pod created it at the same time
+      if (!"resource_already_exists_exception".equals(e.error().type())) {
+        throw e;
+      }
+    }
+    // the pod that lost the creation race must not read before the primary shard is active
+    final var health =
+        client
+            .cluster()
+            .health(
+                h ->
+                    h.index(INDEX)
+                        .waitForActiveShards(w -> w.count(1))
+                        .timeout(t -> t.time(INDEX_ACTIVE_TIMEOUT)));
+    if (health.timedOut()) {
+      throw new IllegalStateException(INDEX + " has no active shard after " + INDEX_ACTIVE_TIMEOUT);
+    }
+  }
+
+  /** Reads the document with its version; null if the index or document is missing. */
+  private @Nullable Versioned get() throws IOException {
+    final GetResponse<StateDoc> response;
+    try {
+      response = client.get(g -> g.index(INDEX).id(DOC_ID), StateDoc.class);
+    } catch (final ElasticsearchException e) {
+      if (e.status() == 404) {
+        return null;
+      }
+      throw e;
+    }
+    if (!response.found()) {
+      return null;
+    }
+    return new Versioned(
+        Objects.requireNonNull(response.source()),
+        Objects.requireNonNull(response.seqNo()),
+        Objects.requireNonNull(response.primaryTerm()));
+  }
+
+  /**
+   * Writes {@code doc} if the document is still at the {@code expected} version (or, when it was
+   * missing, still does not exist) and remembers the new version as this pod's own; false on a
+   * version conflict.
+   */
+  private boolean put(final StateDoc doc, final @Nullable Versioned expected) throws IOException {
+    try {
+      final var response =
+          client.index(
+              i -> {
+                i.index(INDEX).id(DOC_ID).document(doc);
+                return expected == null
+                    ? i.opType(OpType.Create)
+                    : i.ifSeqNo(expected.seqNo()).ifPrimaryTerm(expected.primaryTerm());
+              });
+      // a stored document always has its version
+      owned =
+          new Versioned(
+              doc,
+              Objects.requireNonNull(response.seqNo()),
+              Objects.requireNonNull(response.primaryTerm()));
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == 409) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  private record Versioned(StateDoc doc, long seqNo, long primaryTerm) {}
+
+  sealed interface WriteResult {
+    /** The write applied. */
+    record Written(StateDoc doc) implements WriteResult {}
+
+    /** Another pod took the token, or the document is gone: stop. */
+    record Superseded() implements WriteResult {}
+  }
+
+  sealed interface DeleteResult {
+    record Deleted() implements DeleteResult {}
+
+    /** The document changed since this pod's last write; nothing was removed. */
+    record Conflict() implements DeleteResult {}
+
+    record Failed(Exception cause) implements DeleteResult {}
+  }
+}
