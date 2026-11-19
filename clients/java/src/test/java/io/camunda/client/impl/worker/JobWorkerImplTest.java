@@ -1434,6 +1434,83 @@ final class JobWorkerImplTest {
   }
 
   @Test
+  void shouldNotBackOffWhenPollFailsAfterClose() {
+    // given
+    final RecordingJobPoller poller = new RecordingJobPoller();
+    final DeterministicScheduler scheduler = new AlwaysRunningDeterministicScheduler();
+    final AtomicInteger backoffs = new AtomicInteger();
+    final JobWorkerImpl worker =
+        new JobWorkerImpl(
+            MAX_JOBS_ACTIVE,
+            scheduler,
+            Duration.ofMillis(POLL_INTERVAL_IN_MS),
+            Mockito.mock(JobClient.class),
+            new RecordingJobRunnableFactory(),
+            poller,
+            new RecordingJobStreamer(),
+            delay -> {
+              backoffs.incrementAndGet();
+              return delay;
+            },
+            delay -> delay,
+            JobWorkerMetrics.noop(),
+            new BlockingExecutor(new BusyHandlerThreads(), MAX_JOBS_ACTIVE, JOB_TIMEOUT),
+            new TestNanoClock(),
+            JOB_TIMEOUT);
+    scheduler.tick(POLL_INTERVAL_IN_MS, TimeUnit.MILLISECONDS);
+    assertThat(poller.hasPollInFlight()).isTrue();
+
+    // when
+    worker.close();
+    assertThat(worker.isClosed()).isFalse();
+    poller.failPoll(new StatusRuntimeException(Status.UNAVAILABLE));
+
+    // then
+    assertThat(worker.isClosed()).isTrue();
+    assertThat(backoffs).hasValue(0);
+    assertThat(scheduler.isIdle()).isTrue();
+  }
+
+  @Test
+  void shouldNotBackOffWhenPollReturnsRefusedJobsAfterClose() {
+    // given
+    final RecordingJobPoller poller = new RecordingJobPoller();
+    final DeterministicScheduler scheduler = new AlwaysRunningDeterministicScheduler();
+    final AtomicInteger backoffs = new AtomicInteger();
+    final JobWorkerImpl worker =
+        new JobWorkerImpl(
+            MAX_JOBS_ACTIVE,
+            scheduler,
+            Duration.ofMillis(POLL_INTERVAL_IN_MS),
+            Mockito.mock(JobClient.class),
+            new RecordingJobRunnableFactory(),
+            poller,
+            new RecordingJobStreamer(),
+            delay -> {
+              backoffs.incrementAndGet();
+              return delay;
+            },
+            delay -> delay,
+            JobWorkerMetrics.noop(),
+            new BlockingExecutor(
+                DecliningExecutor.declining(Decline.REFUSES), MAX_JOBS_ACTIVE, JOB_TIMEOUT),
+            new TestNanoClock(),
+            JOB_TIMEOUT);
+    scheduler.tick(POLL_INTERVAL_IN_MS, TimeUnit.MILLISECONDS);
+    assertThat(poller.hasPollInFlight()).isTrue();
+
+    // when
+    worker.close();
+    assertThat(worker.isClosed()).isFalse();
+    poller.handOverJobs(TestData.jobs(MAX_JOBS_ACTIVE));
+
+    // then
+    assertThat(worker.isClosed()).isTrue();
+    assertThat(backoffs).hasValue(0);
+    assertThat(scheduler.isIdle()).isTrue();
+  }
+
+  @Test
   void shouldBoundANonStreamingWorkerToItsMaxJobsActive() {
     // given a non-streaming worker whose handlers all block, so every slot it has is taken
     final int maxJobsActive = 4;
@@ -1809,10 +1886,12 @@ final class JobWorkerImplTest {
   private static final class RecordingJobPoller implements JobPoller {
     private final JsonMapper jsonMapper = new CamundaObjectMapper();
     private final AtomicInteger pollCount = new AtomicInteger();
+    private final AtomicInteger answeredPollCount = new AtomicInteger();
     private final AtomicInteger lastRequestedJobCount = new AtomicInteger();
     private final AtomicReference<Consumer<io.camunda.client.api.response.ActivatedJob>>
         jobConsumer = new AtomicReference<>();
     private final AtomicReference<IntConsumer> doneCallback = new AtomicReference<>();
+    private final AtomicReference<Consumer<Throwable>> errorCallback = new AtomicReference<>();
 
     @Override
     public void poll(
@@ -1825,6 +1904,7 @@ final class JobWorkerImplTest {
       lastRequestedJobCount.set(maxJobsToActivate);
       this.jobConsumer.set(jobConsumer);
       this.doneCallback.set(doneCallback);
+      this.errorCallback.set(errorCallback);
     }
 
     private int getPollCount() {
@@ -1835,7 +1915,12 @@ final class JobWorkerImplTest {
       return lastRequestedJobCount.get();
     }
 
+    private boolean hasPollInFlight() {
+      return pollCount.get() > answeredPollCount.get();
+    }
+
     private void handOverJobs(final List<ActivatedJob> jobs) {
+      answeredPollCount.incrementAndGet();
       CompletableFuture.completedFuture(jobs)
           .thenApply(
               activatedJobs -> {
@@ -1844,6 +1929,11 @@ final class JobWorkerImplTest {
                 doneCallback.get().accept(activatedJobs.size());
                 return null;
               });
+    }
+
+    private void failPoll(final Throwable error) {
+      answeredPollCount.incrementAndGet();
+      errorCallback.get().accept(error);
     }
   }
 

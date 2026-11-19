@@ -269,6 +269,11 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   }
 
   private void onPollSuccess(final JobPoller jobPoller, final int activatedJobs) {
+    if (!isOpen()) {
+      releaseJobPoller(jobPoller);
+      return;
+    }
+
     // Read the refusals before releasing the poller: once it is free, a job that finishes can start
     // the next poll, and that poll resets the count.
     final int refusedJobs = refusedJobsInPoll.get();
@@ -307,6 +312,12 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   }
 
   private void onPollError(final JobPoller jobPoller, final Throwable error) {
+    if (!isOpen()) {
+      // no backoff or next poll: on client close, the scheduler is already shut down
+      releaseJobPoller(jobPoller);
+      return;
+    }
+
     backoff(jobPoller, backoffSupplier);
     LOG.debug(
         "Failed to activate jobs due to {}, delay retry for {} ms",
