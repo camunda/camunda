@@ -1,0 +1,83 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.migration.es9;
+
+import io.camunda.migration.es9.IndexClassifier.Action;
+import io.camunda.migration.es9.IndexClassifier.Classification;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
+
+/** The conditions under which {@code prepare} exits 20 because a migration could not succeed. */
+@NullMarked
+final class PreflightChecks {
+
+  static final String TMP_PREFIX = "es9-migration-tmp-";
+  static final int MAX_INDEX_NAME_BYTES = 255;
+
+  private PreflightChecks() {}
+
+  /**
+   * @param currentShards active, initializing and unassigned shards of open indices
+   * @param shardLimit {@code max_shards_per_node} times the non-frozen data nodes
+   * @return one reason per blocker; empty when the migration may go ahead
+   */
+  static List<String> blockers(
+      final List<Classification> classified, final int currentShards, final int shardLimit) {
+    final var blockers = new ArrayList<String>();
+    for (final var c : classified) {
+      final var name = c.index().name();
+      if (c.index().closed()) {
+        blockers.add("closed_index: " + name);
+      } else if (c.action() == Action.BLOCKED) {
+        blockers.add("unknown_index: " + name);
+      }
+      temporaryNameBlocker(c).ifPresent(blockers::add);
+    }
+    shardBudgetBlocker(classified, currentShards, shardLimit).ifPresent(blockers::add);
+    return blockers;
+  }
+
+  /** Only a copied index gets a temporary copy, and its name must still be a valid index name. */
+  private static Optional<String> temporaryNameBlocker(final Classification classified) {
+    final var name = classified.index().name();
+    final var tooLong =
+        (TMP_PREFIX + name).getBytes(StandardCharsets.UTF_8).length > MAX_INDEX_NAME_BYTES;
+    return classified.action() == Action.COPY && tooLong
+        ? Optional.of("the temporary copy name of index " + name + " exceeds 255 bytes")
+        : Optional.empty();
+  }
+
+  /**
+   * The copy is sequential, so the peak is the largest single index on top of what is left after
+   * {@code migrate} has deleted its share.
+   */
+  private static Optional<String> shardBudgetBlocker(
+      final List<Classification> classified, final int currentShards, final int shardLimit) {
+    final int freed =
+        classified.stream()
+            .filter(c -> c.action() == Action.DELETE)
+            .mapToInt(c -> c.index().totalShards())
+            .sum();
+    final int peakCopy =
+        classified.stream()
+            .filter(c -> c.action() == Action.COPY)
+            .mapToInt(c -> c.index().totalShards())
+            .max()
+            .orElse(0);
+    final int margin = Math.max(50, shardLimit / 50);
+    final int peak = currentShards - freed + peakCopy;
+    return peak > shardLimit - margin
+        ? Optional.of(
+            "the copy would need %d shards, above the limit %d minus the margin %d"
+                .formatted(peak, shardLimit, margin))
+        : Optional.empty();
+  }
+}
