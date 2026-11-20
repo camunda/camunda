@@ -9,6 +9,9 @@ package io.camunda.migration.es9;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.migration.es9.command.ExitCode;
+import io.camunda.migration.es9.command.Mode;
+import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
 import java.util.stream.Stream;
 import org.apache.logging.log4j.Level;

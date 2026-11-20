@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.es;
 
 import java.util.Map;
 import org.jspecify.annotations.NullMarked;
@@ -23,12 +23,12 @@ import org.jspecify.annotations.Nullable;
  * @param redo automatic redo count per index; cleared by each new Job
  */
 @NullMarked
-record StateDoc(
+public record StateDoc(
     String token, String job, String outcome, @Nullable String hold, Map<String, Integer> redo) {
 
-  static final String RUNNING = "running";
+  public static final String RUNNING = "running";
 
-  static StateDoc fresh(final String token, final String job, final @Nullable String hold) {
+  public static StateDoc fresh(final String token, final String job, final @Nullable String hold) {
     return new StateDoc(token, job, RUNNING, hold, Map.of());
   }
 }

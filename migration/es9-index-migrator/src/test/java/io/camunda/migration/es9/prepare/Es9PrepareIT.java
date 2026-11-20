@@ -5,12 +5,18 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.prepare;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
+import io.camunda.migration.es9.classify.IndexClassifier;
+import io.camunda.migration.es9.command.ModeResult;
+import io.camunda.migration.es9.command.ReasonCode;
+import io.camunda.migration.es9.es.ElasticsearchClientFactory;
+import io.camunda.migration.es9.es.Es9Scanner;
+import io.camunda.migration.es9.es.StateStore;
 import io.camunda.zeebe.test.util.testcontainers.TestSearchContainers;
 import java.io.IOException;
 import java.net.URI;
@@ -105,7 +111,7 @@ final class Es9PrepareIT {
         "PUT",
         url + "/_snapshot/fixtures",
         "{\"type\":\"fs\",\"settings\":{\"location\":\"" + REPOSITORY_PATH + "\"}}");
-    client = Es9ClientFactory.create(environment());
+    client = ElasticsearchClientFactory.create(environment());
   }
 
   @AfterAll
@@ -127,7 +133,7 @@ final class Es9PrepareIT {
         null);
     http("DELETE", url + "/" + COPY_OF_COPIED_OC + "?ignore_unavailable=true", null);
     http("DELETE", url + "/unrelated-index?ignore_unavailable=true", null);
-    http("DELETE", url + "/" + Es9StateStore.INDEX + "?ignore_unavailable=true", null);
+    http("DELETE", url + "/" + StateStore.INDEX + "?ignore_unavailable=true", null);
     http(
         "PUT",
         url + "/_cluster/settings",
@@ -169,8 +175,8 @@ final class Es9PrepareIT {
 
     // then
     assertThat(blockedReason(result))
-        .contains("unknown_index: " + UNKNOWN_OUT_OF_DATE)
-        .contains("unknown_index: " + UNKNOWN_NO_GROUP);
+        .contains(ReasonCode.UNKNOWN_INDEX.with(UNKNOWN_OUT_OF_DATE))
+        .contains(ReasonCode.UNKNOWN_INDEX.with(UNKNOWN_NO_GROUP));
   }
 
   @Test
@@ -183,7 +189,7 @@ final class Es9PrepareIT {
     final var result = prepare();
 
     // then
-    assertThat(blockedReason(result)).contains("closed_index: " + CLOSED);
+    assertThat(blockedReason(result)).contains(ReasonCode.CLOSED_INDEX.with(CLOSED));
   }
 
   @Test
@@ -195,7 +201,7 @@ final class Es9PrepareIT {
     final var result = prepare();
 
     // then
-    assertThat(blockedReason(result)).contains("exceeds 255 bytes");
+    assertThat(blockedReason(result)).contains(ReasonCode.TEMPORARY_NAME_TOO_LONG.code());
   }
 
   @Test
@@ -222,15 +228,18 @@ final class Es9PrepareIT {
         "http://"
             + elasticsearch.getHttpHostAddress()
             + "/"
-            + Es9StateStore.INDEX
+            + StateStore.INDEX
             + "/_doc/state?refresh=true",
-        "{\"token\":\"t\",\"job\":\"j\",\"outcome\":\"running\",\"hold\":\"swap_conflict\",\"redo\":{}}");
+        String.format(
+            """
+            {"token":"t","job":"j","outcome":"running","hold":"%s","redo":{}}""",
+            ReasonCode.SWAP_CONFLICT.code()));
 
     // when
     final var result = prepare();
 
     // then
-    assertThat(blockedReason(result)).startsWith("hold_unresolved: swap_conflict");
+    assertThat(blockedReason(result)).startsWith(ReasonCode.HOLD_UNRESOLVED.with("swap_conflict"));
   }
 
   @Test
@@ -243,7 +252,7 @@ final class Es9PrepareIT {
 
     // then
     assertThat(blockedReason(result))
-        .contains("unrecoverable_swap: " + COPIED_OC + " is missing next to its copy");
+        .contains(ReasonCode.UNRECOVERABLE_SWAP.with(COPIED_OC) + " is missing next to its copy");
   }
 
   @Test
@@ -256,7 +265,7 @@ final class Es9PrepareIT {
     final var result = prepare();
 
     // then
-    assertThat(blockedReason(result)).contains("swap_conflict: " + COPIED_OC);
+    assertThat(blockedReason(result)).contains(ReasonCode.SWAP_CONFLICT.with(COPIED_OC));
   }
 
   @Test
@@ -270,7 +279,7 @@ final class Es9PrepareIT {
     final var result = prepare();
 
     // then
-    assertThat(blockedReason(result)).contains("fresh_nonempty_index: " + COPIED_OC);
+    assertThat(blockedReason(result)).contains(ReasonCode.FRESH_NONEMPTY_INDEX.with(COPIED_OC));
   }
 
   @Test
@@ -299,8 +308,8 @@ final class Es9PrepareIT {
 
     // then
     assertThat(blockedReason(result))
-        .contains("closed_index: " + COPIED_OC)
-        .contains("swap_conflict: " + COPIED_OC);
+        .contains(ReasonCode.CLOSED_INDEX.with(COPIED_OC))
+        .contains(ReasonCode.SWAP_CONFLICT.with(COPIED_OC));
   }
 
   @Test
@@ -311,16 +320,17 @@ final class Es9PrepareIT {
     http(
         "POST",
         url + "/_aliases",
-        "{\"actions\":[{\"add\":{\"index\":\"unrelated-index\",\"alias\":\""
-            + COPIED_OC
-            + "\"}}]}");
+        String.format(
+            """
+            {"actions":[{"add":{"index":"unrelated-index","alias":"%s"}}]}""",
+            COPIED_OC));
     createCopy(false, 0);
 
     // when
     final var result = prepare();
 
     // then
-    assertThat(blockedReason(result)).contains("unrecoverable_swap: " + COPIED_OC);
+    assertThat(blockedReason(result)).contains(ReasonCode.UNRECOVERABLE_SWAP.with(COPIED_OC));
   }
 
   @Test
@@ -329,10 +339,11 @@ final class Es9PrepareIT {
     http(
         "PUT",
         "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC,
-        "{\"settings\":{\"number_of_replicas\":0},\"mappings\":{\"_meta\":{\"es9_migration\":"
-            + "{\"source_name\":\""
-            + COPIED_OC
-            + "\",\"baselines\":{\"0\":\"not-a-number\"}}}}}");
+        String.format(
+            """
+            {"settings":{"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
+            {"source_name":"%s","baselines":{"0":"not-a-number"}}}}}""",
+            COPIED_OC));
 
     // when
     final var result = prepare();
@@ -345,19 +356,16 @@ final class Es9PrepareIT {
     http(
         "PUT",
         "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC,
-        "{\"settings\":{\"number_of_replicas\":0},\"mappings\":{\"_meta\":{\"es9_migration\":"
-            + "{\"source_name\":\""
-            + COPIED_OC
-            + "\",\"baselines\":{\"0\":"
-            + baseline
-            + "},\"swap_started\":"
-            + swapStarted
-            + "}}}}");
+        String.format(
+            """
+            {"settings":{"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
+            {"source_name":"%s","baselines":{"0":%d},"swap_started":%b}}}}""",
+            COPIED_OC, baseline, swapStarted));
   }
 
   private ModeResult prepare() throws IOException {
     final var classifier = new IndexClassifier("");
-    return new PrepareRun(new Es9Scanner(client), new Es9StateStore(client), classifier)
+    return new PrepareRun(new Es9Scanner(client), new StateStore(client), classifier)
         .run(terminationDir.resolve("message"));
   }
 

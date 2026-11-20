@@ -5,10 +5,17 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.model;
 
-/** One thing the Job can be asked to do; its result is turned into an exit code by the app. */
-public interface Mode {
+import java.util.Locale;
 
-  ModeResult run() throws Exception;
+/** A set of indices that one {@code migrate} run handles. */
+public enum Group {
+  OC,
+  OPTIMIZE;
+
+  /** The name used on the command line and in the termination message. */
+  public String id() {
+    return name().toLowerCase(Locale.ROOT);
+  }
 }
