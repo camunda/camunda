@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
@@ -57,20 +58,33 @@ public final class PrepareRun {
 
   public ModeResult run(final Path terminationLog) throws IOException {
     final var version = scanner.serverVersion();
+    LOG.info("Elasticsearch version {}", version);
     if (isBelow819(version)) {
       return new ModeResult.NeedsHumanUnclean(
           ReasonCode.BLOCKED_PREFLIGHT.with("Elasticsearch " + version + " is below 8.19"));
     }
     final var hold = stateStore.read().map(StateDoc::hold);
+    LOG.debug("state document hold: {}", hold);
     if (hold.isPresent()) {
       return new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(hold.get()));
     }
 
     final var classified = scanner.pre8Indices().stream().map(classifier::classify).toList();
     classified.forEach(
-        c -> LOG.info("index {} -> {} ({})", c.index().name(), c.action(), c.group()));
+        c -> LOG.debug("index {} -> {} ({})", c.index().name(), c.action(), c.group()));
+    LOG.info(
+        "found {} pre-8 indices: {}",
+        classified.size(),
+        classified.stream()
+            .collect(
+                Collectors.groupingBy(
+                    Classification::action, TreeMap::new, Collectors.counting())));
 
     final var markers = scanner.markers();
+    markers.copies().forEach(c -> LOG.info("found temporary copy {}", c.name()));
+    markers.copies().stream()
+        .filter(c -> c.marker() == null)
+        .forEach(c -> LOG.warn("temporary copy {} has no readable marker", c.name()));
     final var copies = new ArrayList<TmpCopy>();
     for (final var tmp : markers.copies()) {
       final var marker = tmp.marker();
@@ -84,6 +98,7 @@ public final class PrepareRun {
     final var blockers = new ArrayList<>(streamBlockers(classified));
     blockers.addAll(PreflightChecks.tmpBlockers(copies));
     final var budget = scanner.shardBudget();
+    LOG.info("shards in use {} of a limit of {}", budget.currentShards(), budget.limit());
     blockers.addAll(PreflightChecks.blockers(classified, budget.currentShards(), budget.limit()));
     if (!blockers.isEmpty()) {
       blockers.forEach(b -> LOG.error("blocker: {}", b));
@@ -102,6 +117,7 @@ public final class PrepareRun {
         .filter(Objects::nonNull)
         .forEach(groups::add);
     if (scanner.systemFeaturesNeedMigration()) {
+      LOG.info("system features still need a migration");
       groups.add(Group.OPTIMIZE);
     }
     LOG.info("prepare found work for groups {}", groups);

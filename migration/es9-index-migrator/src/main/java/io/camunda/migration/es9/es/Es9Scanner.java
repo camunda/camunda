@@ -30,6 +30,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Reads what {@code prepare} needs from Elasticsearch. Every call is a read, except the refresh
@@ -45,6 +47,8 @@ public final class Es9Scanner {
 
   /** Node role letters of {@code _cat/nodes} that hold data, the frozen tier ({@code f}) apart. */
   private static final String NON_FROZEN_DATA_ROLES = "dhswc";
+
+  private static final Logger LOG = LoggerFactory.getLogger(Es9Scanner.class);
 
   private final ElasticsearchClient client;
   private final EsRetry retry;
@@ -89,6 +93,10 @@ public final class Es9Scanner {
       final var record = cat.get(name);
       final var closed = record != null && "close".equals(record.status());
       final var unreadable = record != null && "red".equals(record.health());
+      if (closed || unreadable) {
+        LOG.warn(
+            "pre-8 index {} is {} and cannot be counted", name, closed ? "closed" : "unreadable");
+      }
       indices.add(
           new IndexInfo(
               name,
@@ -100,6 +108,7 @@ public final class Es9Scanner {
               intSetting(name, "index.number_of_shards", index.numberOfShards()),
               intSetting(name, "index.number_of_replicas", index.numberOfReplicas())));
     }
+    LOG.debug("scanned {} indices, {} created before ES 8", response.size(), indices.size());
     return indices;
   }
 
@@ -119,6 +128,7 @@ public final class Es9Scanner {
         .getDataStream(g -> g.name("*").expandWildcards(ExpandWildcard.All))
         .dataStreams()
         .forEach(s -> s.indices().forEach(i -> names.add(i.indexName())));
+    LOG.debug("system indices reported by ES: {}", names);
     return names;
   }
 
@@ -223,7 +233,8 @@ public final class Es9Scanner {
     }
     final var name = map.get(TmpCopy.Marker.SOURCE_NAME);
     final var baselines = map.get(TmpCopy.Marker.BASELINES);
-    if (!(name instanceof final String sourceName) || !(baselines instanceof final Map<?, ?> shards)) {
+    if (!(name instanceof final String sourceName)
+        || !(baselines instanceof final Map<?, ?> shards)) {
       return null;
     }
     final var parsed = new HashMap<String, Long>();
@@ -261,6 +272,8 @@ public final class Es9Scanner {
     final var pre8 = createdVersion(name, indexSettings(name, state)) < FIRST_ES8_INDEX_VERSION;
     final var carriesMarker = markedIndices.contains(name);
     if (isClosedOrUnreadable(name)) {
+      LOG.warn(
+          "source index {} of a temporary copy is closed or unreadable, assuming it changed", name);
       return new TmpCopy.Source(true, pre8, true, carriesMarker, true);
     }
     return new TmpCopy.Source(
@@ -332,6 +345,11 @@ public final class Es9Scanner {
         client.cat().nodes(n -> n.h("node.role")).nodes().stream()
             .filter(n -> hasNonFrozenDataRole(n.nodeRole()))
             .count();
+    LOG.debug(
+        "shard budget: {} shards, {} per node, {} non-frozen data nodes",
+        current,
+        perNode,
+        dataNodes);
     return new ShardBudget(current, perNode * (int) dataNodes);
   }
 
