@@ -17,6 +17,7 @@ import co.elastic.clients.transport.http.TransportHttpClient;
 import io.camunda.zeebe.util.retry.RetryConfiguration;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -149,6 +150,42 @@ final class EsRetryTest {
                       throw gatewayFailure(404);
                     }))
         .isInstanceOf(TransportException.class);
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void shouldNotRetryAFailureThatCannotPass() {
+    // given
+    final var calls = new AtomicInteger();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                retry.call(
+                    "read",
+                    () -> {
+                      calls.incrementAndGet();
+                      throw new UnknownHostException("es");
+                    }))
+        .isInstanceOf(UnknownHostException.class);
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void shouldNotRetryAnUnexpectedError() {
+    // given
+    final var calls = new AtomicInteger();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                retry.call(
+                    "read",
+                    () -> {
+                      calls.incrementAndGet();
+                      throw new IllegalStateException("bug");
+                    }))
+        .isInstanceOf(IllegalStateException.class);
     assertThat(calls).hasValue(1);
   }
 

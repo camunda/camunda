@@ -81,7 +81,8 @@ public final class PrepareRun {
                     Classification::action, TreeMap::new, Collectors.counting())));
 
     final var markers = scanner.markers();
-    markers.copies().forEach(c -> LOG.info("found temporary copy {}", c.name()));
+    LOG.info("found {} temporary copies", markers.copies().size());
+    markers.copies().forEach(c -> LOG.debug("found temporary copy {}", c.name()));
     markers.copies().stream()
         .filter(c -> c.marker() == null)
         .forEach(c -> LOG.warn("temporary copy {} has no readable marker", c.name()));

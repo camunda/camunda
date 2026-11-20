@@ -13,17 +13,21 @@ import co.elastic.clients.transport.rest5_client.low_level.ResponseException;
 import io.camunda.zeebe.util.retry.RetryConfiguration;
 import io.camunda.zeebe.util.retry.RetryDecorator;
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import javax.net.ssl.SSLException;
 import org.jspecify.annotations.NullMarked;
 
 /**
  * Retries a call to Elasticsearch that failed for a reason that may pass: the connection broke, the
- * cluster is overloaded (429) or unavailable (502, 503, 504). Other statuses are not retried: a 500
- * or a 503 from a red index repeats, and the caller reports it. The defaults are those of the 8.8
- * migrators; like there, the retry count is the total number of attempts. Only reads and idempotent
- * calls may go through it: a write that timed out may have been applied.
+ * cluster is overloaded (429) or unavailable (502, 503, 504). Other statuses are not retried. A 503
+ * that is permanent, such as one from a red index, is retried briefly and then reported by the
+ * caller. Failures that cannot pass, such as an untrusted certificate or an unknown host, are not
+ * retried either. Only reads and idempotent calls may go through it: a write that timed out may
+ * have been applied.
  */
 @NullMarked
 public final class EsRetry {
@@ -51,18 +55,19 @@ public final class EsRetry {
   }
 
   static boolean isTransient(final Throwable error) {
-    if (error instanceof final ElasticsearchException e) {
-      return TRANSIENT_STATUSES.contains(e.status());
-    }
-    // a gateway answer without an ES error body, for example a 503 page from an ingress
-    if (error instanceof final TransportException e) {
-      return TRANSIENT_STATUSES.contains(e.statusCode());
-    }
-    // the low-level client throws this for statuses the transport does not turn into an ES error
-    if (error instanceof final ResponseException e) {
-      return TRANSIENT_STATUSES.contains(e.getResponse().getStatusCode());
-    }
-    return error instanceof IOException;
+    return switch (error) {
+      case final ElasticsearchException e -> TRANSIENT_STATUSES.contains(e.status());
+      // a gateway answer without an ES error body, for example a 503 page from an ingress
+      case final TransportException e -> TRANSIENT_STATUSES.contains(e.statusCode());
+      // the low-level client throws this for statuses the transport does not turn into an ES error
+      case final ResponseException e ->
+          TRANSIENT_STATUSES.contains(e.getResponse().getStatusCode());
+      default ->
+          error instanceof IOException
+              && !(error instanceof SSLException
+                  || error instanceof UnknownHostException
+                  || error instanceof InterruptedIOException);
+    };
   }
 
   private static final class Defaults extends RetryConfiguration {

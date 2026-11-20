@@ -69,21 +69,25 @@ public final class Es9Scanner {
 
   /** Every index created before ES 8, closed, hidden and system ones included. */
   public List<IndexInfo> pre8Indices() throws IOException {
-    return retry.call("scan the pre-8 indices", this::readPre8Indices);
-  }
-
-  private List<IndexInfo> readPre8Indices() throws IOException {
     final var cat =
-        client
-            .cat()
-            .indices(r -> r.index("*").expandWildcards(ExpandWildcard.All))
-            .indices()
+        retry
+            .call(
+                "list the indices",
+                () ->
+                    client
+                        .cat()
+                        .indices(r -> r.index("*").expandWildcards(ExpandWildcard.All))
+                        .indices())
             .stream()
             .collect(Collectors.toMap(IndicesRecord::index, r -> r));
     final var systemIndices = systemIndices();
     final var indices = new ArrayList<IndexInfo>();
     final var response =
-        client.indices().get(g -> g.index("*").expandWildcards(ExpandWildcard.All)).indices();
+        retry
+            .call(
+                "read the index settings",
+                () -> client.indices().get(g -> g.index("*").expandWildcards(ExpandWildcard.All)))
+            .indices();
     for (final var entry : response.entrySet()) {
       final var name = entry.getKey();
       final var index = indexSettings(name, entry.getValue());
@@ -93,10 +97,6 @@ public final class Es9Scanner {
       final var record = cat.get(name);
       final var closed = record != null && "close".equals(record.status());
       final var unreadable = record != null && "red".equals(record.health());
-      if (closed || unreadable) {
-        LOG.warn(
-            "pre-8 index {} is {} and cannot be counted", name, closed ? "closed" : "unreadable");
-      }
       indices.add(
           new IndexInfo(
               name,
@@ -118,14 +118,17 @@ public final class Es9Scanner {
    */
   private Set<String> systemIndices() throws IOException {
     final var names = new HashSet<String>();
-    client
-        .migration()
-        .getFeatureUpgradeStatus()
+    retry
+        .call("read the system features", () -> client.migration().getFeatureUpgradeStatus())
         .features()
         .forEach(f -> f.indices().forEach(i -> names.add(i.index())));
-    client
-        .indices()
-        .getDataStream(g -> g.name("*").expandWildcards(ExpandWildcard.All))
+    retry
+        .call(
+            "read the data streams",
+            () ->
+                client
+                    .indices()
+                    .getDataStream(g -> g.name("*").expandWildcards(ExpandWildcard.All)))
         .dataStreams()
         .forEach(s -> s.indices().forEach(i -> names.add(i.indexName())));
     LOG.debug("system indices reported by ES: {}", names);
@@ -171,8 +174,12 @@ public final class Es9Scanner {
    * matter.
    */
   private long exactDocCount(final String index) throws IOException {
-    client.indices().refresh(r -> r.index(index));
-    return client.count(c -> c.index(index)).count();
+    return retry.call(
+        "count " + index,
+        () -> {
+          client.indices().refresh(r -> r.index(index));
+          return client.count(c -> c.index(index)).count();
+        });
   }
 
   /** Streams with at least one backing index in {@code pre8Names}, by stream name. */
@@ -255,16 +262,18 @@ public final class Es9Scanner {
    */
   public TmpCopy.Source inspectSource(final TmpCopy.Marker marker, final Set<String> markedIndices)
       throws IOException {
-    return retry.call(
-        "inspect the source of a temporary copy", () -> readInspectSource(marker, markedIndices));
-  }
-
-  private TmpCopy.Source readInspectSource(
-      final TmpCopy.Marker marker, final Set<String> markedIndices) throws IOException {
     final var name = marker.sourceName();
+    final boolean indexExists =
+        retry
+            .call(
+                "check that " + name + " exists", () -> client.indices().exists(e -> e.index(name)))
+            .value();
     final var state =
-        client.indices().exists(e -> e.index(name)).value()
-            ? client.indices().get(g -> g.index(name)).indices().get(name)
+        indexExists
+            ? retry
+                .call("read " + name, () -> client.indices().get(g -> g.index(name)))
+                .indices()
+                .get(name)
             : null;
     if (state == null) {
       return new TmpCopy.Source(false, false, false, false, false);
@@ -285,10 +294,14 @@ public final class Es9Scanner {
   }
 
   private boolean isClosedOrUnreadable(final String index) throws IOException {
-    return client
-        .cat()
-        .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
-        .indices()
+    return retry
+        .call(
+            "list " + index,
+            () ->
+                client
+                    .cat()
+                    .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
+                    .indices())
         .stream()
         .anyMatch(r -> "close".equals(r.status()) || "red".equals(r.health()));
   }
@@ -297,7 +310,12 @@ public final class Es9Scanner {
   private boolean changedSince(final String index, final Map<String, Long> baselines)
       throws IOException {
     final var stats =
-        client.indices().stats(s -> s.index(index).level(Level.Shards)).indices().get(index);
+        retry
+            .call(
+                "read the stats of " + index,
+                () -> client.indices().stats(s -> s.index(index).level(Level.Shards)))
+            .indices()
+            .get(index);
     return stats == null
         || stats.shards().entrySet().stream()
             .anyMatch(
@@ -323,16 +341,14 @@ public final class Es9Scanner {
 
   /** Shards that count against the limit now, and the limit of the whole cluster. */
   public ShardBudget shardBudget() throws IOException {
-    return retry.call("read the shard budget", this::readShardBudget);
-  }
-
-  private ShardBudget readShardBudget() throws IOException {
-    final var health = client.cluster().health();
+    final var health = retry.call("read the cluster health", () -> client.cluster().health());
     final var current =
         health.activeShards() + health.initializingShards() + health.unassignedShards();
 
     final var settings =
-        client.cluster().getSettings(s -> s.includeDefaults(true).flatSettings(true));
+        retry.call(
+            "read the cluster settings",
+            () -> client.cluster().getSettings(s -> s.includeDefaults(true).flatSettings(true)));
     final int perNode =
         Stream.of(settings.transient_(), settings.persistent(), settings.defaults())
             .map(m -> m.get("cluster.max_shards_per_node"))
@@ -342,7 +358,10 @@ public final class Es9Scanner {
             .orElse(DEFAULT_MAX_SHARDS_PER_NODE);
 
     final long dataNodes =
-        client.cat().nodes(n -> n.h("node.role")).nodes().stream()
+        retry
+            .call("list the nodes", () -> client.cat().nodes(n -> n.h("node.role")))
+            .nodes()
+            .stream()
             .filter(n -> hasNonFrozenDataRole(n.nodeRole()))
             .count();
     LOG.debug(
