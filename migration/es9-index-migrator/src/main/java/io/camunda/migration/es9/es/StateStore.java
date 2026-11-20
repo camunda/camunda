@@ -105,8 +105,11 @@ public final class StateStore {
         }
       }
       if (put(next, existing)) {
-        LOG.info(
-            "acquired {} for job {} ({})", INDEX, job, existing == null ? "created" : "taken over");
+        final var how =
+            existing == null
+                ? "created"
+                : existing.doc().job().equals(job) ? "resumed" : "taken over";
+        LOG.info("acquired {} for job {} ({})", INDEX, job, how);
         return next;
       }
       LOG.debug("acquiring {} conflicted, attempt {}", INDEX, attempt + 1);
@@ -177,10 +180,11 @@ public final class StateStore {
                       .id(DOC_ID)
                       .ifSeqNo(current.seqNo())
                       .ifPrimaryTerm(current.primaryTerm()));
-      LOG.info("deleted {}: {}", INDEX, response.result());
-      return response.result() == Result.Deleted
-          ? new DeleteResult.Deleted()
-          : new DeleteResult.Failed(new IllegalStateException("Unexpected " + response.result()));
+      if (response.result() == Result.Deleted) {
+        LOG.info("deleted {}", INDEX);
+        return new DeleteResult.Deleted();
+      }
+      return new DeleteResult.Failed(new IllegalStateException("Unexpected " + response.result()));
     } catch (final ElasticsearchException e) {
       if (e.status() == 409) {
         LOG.warn("{} changed since this pod's last write, not deleting it", INDEX);
