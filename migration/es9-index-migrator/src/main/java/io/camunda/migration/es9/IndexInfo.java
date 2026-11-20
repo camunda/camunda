@@ -10,12 +10,20 @@ package io.camunda.migration.es9;
 /**
  * A pre-8 index as {@code prepare} sees it.
  *
+ * @param unreadable a primary shard is not allocated (health red), so it cannot be counted or
+ *     copied
  * @param docCount documents after a refresh; {@code _cat/indices} counts can be stale
  * @param aliased whether any alias points at the index
  * @param shards primary shard count
  */
 record IndexInfo(
-    String name, boolean closed, long docCount, boolean aliased, int shards, int replicas) {
+    String name,
+    boolean closed,
+    boolean unreadable,
+    long docCount,
+    boolean aliased,
+    int shards,
+    int replicas) {
 
   boolean empty() {
     return docCount == 0;

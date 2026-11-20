@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
@@ -26,9 +27,12 @@ final class PrepareRun {
 
   private static final Logger LOG = LoggerFactory.getLogger(PrepareRun.class);
 
+  private static final String ILM_HISTORY_STREAM_PREFIX = "ilm-history-5";
+  private static final String LOGS_DEPRECATION_STREAM_PREFIX = ".logs-deprecation.";
+
   /** Streams that {@code migrate} deletes; any other with a pre-8 backing index is unknown. */
   private static final Set<String> DELETABLE_STREAM_PREFIXES =
-      Set.of("ilm-history-5", ".logs-deprecation.");
+      Set.of(ILM_HISTORY_STREAM_PREFIX, LOGS_DEPRECATION_STREAM_PREFIX);
 
   private final Es9Scanner scanner;
   private final Es9StateStore stateStore;
@@ -43,7 +47,7 @@ final class PrepareRun {
 
   ModeResult run(final Path terminationLog) throws IOException {
     final var version = scanner.serverVersion();
-    if (!isAtLeast819(version)) {
+    if (isBelow819(version)) {
       return new ModeResult.NeedsHumanUnclean(
           "blocked_preflight: Elasticsearch " + version + " is below 8.19");
     }
@@ -56,7 +60,20 @@ final class PrepareRun {
     classified.forEach(
         c -> LOG.info("{} {} -> {} ({})", "index", c.index().name(), c.action(), c.group()));
 
+    final var markers = scanner.markers();
+    final var copies = new ArrayList<TmpCopy>();
+    for (final var tmp : markers.copies()) {
+      if (tmp.marker() != null) {
+        copies.add(
+            new TmpCopy(
+                tmp.name(),
+                tmp.marker(),
+                scanner.inspectSource(tmp.marker(), markers.markedIndices())));
+      }
+    }
+
     final var blockers = new ArrayList<>(streamBlockers(classified));
+    blockers.addAll(PreflightChecks.tmpBlockers(copies));
     final var budget = scanner.shardBudget();
     blockers.addAll(PreflightChecks.blockers(classified, budget.currentShards(), budget.limit()));
     if (!blockers.isEmpty()) {
@@ -64,15 +81,21 @@ final class PrepareRun {
       return new ModeResult.NeedsHumanUnclean("blocked_preflight: " + String.join("; ", blockers));
     }
 
-    final var groups =
-        classified.stream()
-            .map(Classification::group)
-            .filter(Objects::nonNull)
-            .distinct()
-            .sorted()
-            .toList();
+    final var groups = new TreeSet<Group>();
+    classified.stream().map(Classification::group).filter(Objects::nonNull).forEach(groups::add);
+    markers.copies().stream()
+        .map(t -> classifier.groupOf(t.name().substring(PreflightChecks.TMP_PREFIX.length())))
+        .filter(Objects::nonNull)
+        .forEach(groups::add);
+    markers.markedIndices().stream()
+        .map(classifier::groupOf)
+        .filter(Objects::nonNull)
+        .forEach(groups::add);
+    if (scanner.systemFeaturesNeedMigration()) {
+      groups.add(Group.OPTIMIZE);
+    }
     LOG.info("prepare found work for groups {}", groups);
-    TerminationMessage.write(terminationLog, groups);
+    TerminationMessage.write(terminationLog, List.copyOf(groups));
     return new ModeResult.Done();
   }
 
@@ -88,10 +111,10 @@ final class PrepareRun {
         .toList();
   }
 
-  private static boolean isAtLeast819(final String version) {
+  private static boolean isBelow819(final String version) {
     final var parts = version.split("\\.");
     final int major = Integer.parseInt(parts[0]);
     final int minor = Integer.parseInt(parts[1]);
-    return major > 8 || (major == 8 && minor >= 19);
+    return major < 8 || (major == 8 && minor < 19);
   }
 }

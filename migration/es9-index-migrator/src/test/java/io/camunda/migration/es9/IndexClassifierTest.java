@@ -17,7 +17,7 @@ final class IndexClassifierTest {
   private final IndexClassifier classifier = new IndexClassifier("");
 
   private static IndexInfo index(final String name, final long docs, final boolean aliased) {
-    return new IndexInfo(name, false, docs, aliased, 1, 1);
+    return new IndexInfo(name, false, false, docs, aliased, 1, 1);
   }
 
   @Test
@@ -132,5 +132,34 @@ final class IndexClassifierTest {
     assertThat(classifier.classify(index("foo", 3, false)).action()).isEqualTo(Action.BLOCKED);
     assertThat(classifier.classify(index("foo", 0, false)).action()).isEqualTo(Action.BLOCKED);
     assertThat(classifier.classify(index("foo", 3, true)).action()).isEqualTo(Action.BLOCKED);
+  }
+
+  @Test
+  void shouldBlockUnreadableIndexWhateverItsName() {
+    // when
+    final var result =
+        classifier.classify(new IndexInfo("analytics_state", false, true, -1, false, 1, 1));
+
+    // then
+    assertThat(result.action()).isEqualTo(Action.BLOCKED);
+  }
+
+  @Test
+  void shouldTellTheGroupOfAnIndexName() {
+    // given: a classifier without prefix
+
+    // when
+    final var optimize = classifier.groupOf("optimize-foo");
+    final var system = classifier.groupOf(".tasks");
+    final var analytics = classifier.groupOf("analytics_state");
+    final var operate = classifier.groupOf("operate-list-view-8.3.0_");
+    final var stray = classifier.groupOf("stray-index");
+
+    // then
+    assertThat(optimize).isEqualTo(Group.OPTIMIZE);
+    assertThat(system).isEqualTo(Group.OPTIMIZE);
+    assertThat(analytics).isEqualTo(Group.OC);
+    assertThat(operate).isEqualTo(Group.OC);
+    assertThat(stray).isNull();
   }
 }

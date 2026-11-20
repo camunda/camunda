@@ -78,6 +78,14 @@ final class IndexClassifier {
 
   record Classification(IndexInfo index, Action action, @Nullable Group group) {}
 
+  private static final String SYSTEM_PREFIX = ".";
+  private static final String OPTIMIZE_PREFIX = "optimize-";
+  private static final String OPTIMIZE_PROCESS_INSTANCE_PREFIX = "optimize-process-instance-";
+  private static final String OPERATE_PREFIX = "operate-";
+  private static final String TASKLIST_PREFIX = "tasklist-";
+  private static final String ZEEBE_RECORD_PREFIX = "zeebe-record-";
+  private static final String ANALYTICS_STATE = "analytics_state";
+
   private final String indexPrefix;
 
   /**
@@ -90,27 +98,52 @@ final class IndexClassifier {
 
   Classification classify(final IndexInfo index) {
     final var fullName = index.name();
-    if (fullName.startsWith(".")) {
+    if (index.unreadable()) {
+      return new Classification(index, Action.BLOCKED, null);
+    }
+    if (fullName.startsWith(SYSTEM_PREFIX)) {
       return new Classification(index, Action.SYSTEM, Group.OPTIMIZE);
     }
     final var name =
         fullName.startsWith(indexPrefix) ? fullName.substring(indexPrefix.length()) : fullName;
-    if (name.startsWith("optimize-process-instance-") && index.empty()) {
+    if (name.startsWith(OPTIMIZE_PROCESS_INSTANCE_PREFIX) && index.empty()) {
       return new Classification(index, Action.DELETE, Group.OPTIMIZE);
     }
-    if (name.startsWith("optimize-")) {
+    if (name.startsWith(OPTIMIZE_PREFIX)) {
       return new Classification(index, Action.COPY, Group.OPTIMIZE);
     }
-    if (name.equals("analytics_state") || name.startsWith("zeebe-record-")) {
+    if (name.equals(ANALYTICS_STATE) || name.startsWith(ZEEBE_RECORD_PREFIX)) {
       return new Classification(index, Action.COPY, Group.OC);
     }
     if (CLEANUP_LIST.contains(name)) {
       return new Classification(index, Action.DELETE, Group.OC);
     }
-    if (name.startsWith("operate-") || name.startsWith("tasklist-")) {
+    if (name.startsWith(OPERATE_PREFIX) || name.startsWith(TASKLIST_PREFIX)) {
       return classifyOcName(index, name);
     }
     return new Classification(index, Action.BLOCKED, null);
+  }
+
+  /**
+   * The group a migration of the named index belongs to, or null when no group owns the name. A
+   * deliberate superset of {@link #classify}: every {@code operate-*} and {@code tasklist-*} name
+   * is OC, because a copy or marked index there is work whether or not the name is current.
+   */
+  @Nullable Group groupOf(final String fullName) {
+    if (fullName.startsWith(SYSTEM_PREFIX)) {
+      return Group.OPTIMIZE;
+    }
+    final var name =
+        fullName.startsWith(indexPrefix) ? fullName.substring(indexPrefix.length()) : fullName;
+    if (name.startsWith(OPTIMIZE_PREFIX)) {
+      return Group.OPTIMIZE;
+    }
+    return name.equals(ANALYTICS_STATE)
+            || name.startsWith(ZEEBE_RECORD_PREFIX)
+            || name.startsWith(OPERATE_PREFIX)
+            || name.startsWith(TASKLIST_PREFIX)
+        ? Group.OC
+        : null;
   }
 
   private Classification classifyOcName(final IndexInfo index, final String unprefixedName) {

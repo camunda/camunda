@@ -9,11 +9,18 @@ package io.camunda.migration.es9;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
+import co.elastic.clients.elasticsearch._types.Level;
 import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
 import co.elastic.clients.elasticsearch.indices.DataStream;
+import co.elastic.clients.elasticsearch.indices.IndexSettings;
+import co.elastic.clients.elasticsearch.indices.IndexState;
+import co.elastic.clients.json.JsonData;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -49,42 +56,53 @@ final class Es9Scanner {
 
   /** Every index created before ES 8, closed, hidden and system ones included. */
   List<IndexInfo> pre8Indices() throws IOException {
-    final var status =
+    final var cat =
         client
             .cat()
             .indices(r -> r.index("*").expandWildcards(ExpandWildcard.All))
             .indices()
             .stream()
-            .collect(Collectors.toMap(IndicesRecord::index, r -> "close".equals(r.status())));
+            .collect(Collectors.toMap(IndicesRecord::index, r -> r));
     final var indices = new ArrayList<IndexInfo>();
     final var response =
         client.indices().get(g -> g.index("*").expandWildcards(ExpandWildcard.All)).indices();
     for (final var entry : response.entrySet()) {
       final var name = entry.getKey();
-      final var settings = entry.getValue().settings();
-      final var index = settings == null ? null : settings.index();
-      if (index == null) {
-        throw missingSetting(name, "index");
-      }
-      final var versioning = index.version();
-      if (versioning == null) {
-        throw missingSetting(name, "index.version.created");
-      }
-      if (intSetting(name, "index.version.created", versioning.created())
-          >= FIRST_ES8_INDEX_VERSION) {
+      final var index = indexSettings(name, entry.getValue());
+      if (createdVersion(name, index) >= FIRST_ES8_INDEX_VERSION) {
         continue;
       }
-      final var closed = status.getOrDefault(name, false);
+      final var record = cat.get(name);
+      final var closed = record != null && "close".equals(record.status());
+      final var unreadable = record != null && "red".equals(record.health());
       indices.add(
           new IndexInfo(
               name,
               closed,
-              closed ? -1 : exactDocCount(name),
+              unreadable,
+              closed || unreadable ? -1 : exactDocCount(name),
               !entry.getValue().aliases().isEmpty(),
               intSetting(name, "index.number_of_shards", index.numberOfShards()),
               intSetting(name, "index.number_of_replicas", index.numberOfReplicas())));
     }
     return indices;
+  }
+
+  private static IndexSettings indexSettings(final String name, final IndexState state) {
+    final var settings = state.settings();
+    final var index = settings == null ? null : settings.index();
+    if (index == null) {
+      throw missingSetting(name, "index");
+    }
+    return index;
+  }
+
+  private static int createdVersion(final String name, final IndexSettings index) {
+    final var versioning = index.version();
+    if (versioning == null) {
+      throw missingSetting(name, "index.version.created");
+    }
+    return intSetting(name, "index.version.created", versioning.created());
   }
 
   /**
@@ -104,7 +122,10 @@ final class Es9Scanner {
         "Elasticsearch returned no " + setting + " for index " + index);
   }
 
-  /** A closed index cannot be counted; it is a blocker anyway, so its count does not matter. */
+  /**
+   * A closed or unreadable index cannot be counted; it is a blocker anyway, so its count does not
+   * matter.
+   */
   private long exactDocCount(final String index) throws IOException {
     client.indices().refresh(r -> r.index(index));
     return client.count(c -> c.index(index)).count();
@@ -120,6 +141,119 @@ final class Es9Scanner {
         .filter(s -> s.indices().stream().anyMatch(i -> pre8Names.contains(i.indexName())))
         .map(DataStream::name)
         .collect(Collectors.toSet());
+  }
+
+  /**
+   * Names of indices that carry our marker, and the temporary copies with what their marker says.
+   */
+  MarkerScan markers() throws IOException {
+    final var mappings =
+        client
+            .indices()
+            .getMapping(g -> g.index("*").expandWildcards(ExpandWildcard.All))
+            .mappings();
+    final var marked = new HashSet<String>();
+    final var copies = new ArrayList<TmpMarked>();
+    for (final var entry : mappings.entrySet()) {
+      final var name = entry.getKey();
+      final var meta = entry.getValue().mappings().meta();
+      final var raw = meta.get(TmpCopy.Marker.KEY);
+      final var isCopy = name.startsWith(PreflightChecks.TMP_PREFIX);
+      if (isCopy) {
+        copies.add(new TmpMarked(name, raw == null ? null : parseMarker(raw)));
+      } else if (raw != null) {
+        marked.add(name);
+      }
+    }
+    return new MarkerScan(marked, copies);
+  }
+
+  /**
+   * A marker without the source's name or the baselines is not ours; {@code migrate} deletes it.
+   * Anything malformed counts as not ours too, so {@code prepare} reports instead of crashing.
+   */
+  private static TmpCopy.@Nullable Marker parseMarker(final JsonData json) {
+    final Map<?, ?> map;
+    try {
+      map = json.to(Map.class);
+    } catch (final RuntimeException e) {
+      return null;
+    }
+    final var name = map.get(TmpCopy.Marker.SOURCE_NAME);
+    final var baselines = map.get(TmpCopy.Marker.BASELINES);
+    if (!(name instanceof String sourceName) || !(baselines instanceof Map<?, ?> shards)) {
+      return null;
+    }
+    final var parsed = new HashMap<String, Long>();
+    for (final var shard : shards.entrySet()) {
+      if (!(shard.getValue() instanceof Number seqNo)) {
+        return null;
+      }
+      parsed.put(String.valueOf(shard.getKey()), seqNo.longValue());
+    }
+    return new TmpCopy.Marker(
+        sourceName, parsed, Boolean.TRUE.equals(map.get(TmpCopy.Marker.SWAP_STARTED)));
+  }
+
+  /**
+   * What exists under the name of a source index that a copy points at. An alias or data stream of
+   * that name is not the source. A closed or unreadable source cannot be counted or compared, so it
+   * is assumed non-empty and changed, which makes the copy a blocker.
+   */
+  TmpCopy.Source inspectSource(final TmpCopy.Marker marker, final Set<String> markedIndices)
+      throws IOException {
+    final var name = marker.sourceName();
+    final var state =
+        client.indices().exists(e -> e.index(name)).value()
+            ? client.indices().get(g -> g.index(name)).indices().get(name)
+            : null;
+    if (state == null) {
+      return new TmpCopy.Source(false, false, false, false, false);
+    }
+    final var pre8 = createdVersion(name, indexSettings(name, state)) < FIRST_ES8_INDEX_VERSION;
+    final var carriesMarker = markedIndices.contains(name);
+    if (isClosedOrUnreadable(name)) {
+      return new TmpCopy.Source(true, pre8, true, carriesMarker, true);
+    }
+    return new TmpCopy.Source(
+        true,
+        pre8,
+        exactDocCount(name) > 0,
+        carriesMarker,
+        pre8 && changedSince(name, marker.baselines()));
+  }
+
+  private boolean isClosedOrUnreadable(final String index) throws IOException {
+    return client
+        .cat()
+        .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
+        .indices()
+        .stream()
+        .anyMatch(r -> "close".equals(r.status()) || "red".equals(r.health()));
+  }
+
+  /** Whether the highest sequence number of any primary shard differs from the stored baseline. */
+  private boolean changedSince(final String index, final Map<String, Long> baselines)
+      throws IOException {
+    final var stats =
+        client.indices().stats(s -> s.index(index).level(Level.Shards)).indices().get(index);
+    return stats == null
+        || stats.shards().entrySet().stream()
+            .anyMatch(
+                shard ->
+                    shard.getValue().stream()
+                        .filter(copy -> copy.routing() == null || copy.routing().primary())
+                        .anyMatch(
+                            primary ->
+                                primary.seqNo() == null
+                                    || !Long.valueOf(primary.seqNo().maxSeqNo())
+                                        .equals(baselines.get(shard.getKey()))));
+  }
+
+  /** Whether {@code _migration/system_features} has anything left to migrate. */
+  boolean systemFeaturesNeedMigration() throws IOException {
+    return client.migration().getFeatureUpgradeStatus().features().stream()
+        .anyMatch(f -> !"NO_MIGRATION_NEEDED".equals(f.migrationStatus().jsonValue()));
   }
 
   /** Shards that count against the limit now, and the limit of the whole cluster. */
@@ -150,4 +284,8 @@ final class Es9Scanner {
   }
 
   record ShardBudget(int currentShards, int limit) {}
+
+  record TmpMarked(String name, TmpCopy.@Nullable Marker marker) {}
+
+  record MarkerScan(Set<String> markedIndices, List<TmpMarked> copies) {}
 }

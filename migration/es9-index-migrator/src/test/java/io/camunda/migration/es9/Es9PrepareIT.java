@@ -54,6 +54,8 @@ final class Es9PrepareIT {
   private static final String CLOSED = "zeebe-record-closed_8.2.0_2023-01-02";
   private static final String LONG_NAME = "optimize-" + "x".repeat(240);
 
+  private static final String COPY_OF_COPIED_OC = "es9-migration-tmp-" + COPIED_OC;
+
   private static final Map<String, String> FIXTURES =
       Map.of(
           COPIED_OC, "{\"a\":1}",
@@ -123,6 +125,8 @@ final class Es9PrepareIT {
         "DELETE",
         url + "/" + String.join(",", FIXTURES.keySet()) + "?ignore_unavailable=true",
         null);
+    http("DELETE", url + "/" + COPY_OF_COPIED_OC + "?ignore_unavailable=true", null);
+    http("DELETE", url + "/unrelated-index?ignore_unavailable=true", null);
     http("DELETE", url + "/" + Es9StateStore.INDEX + "?ignore_unavailable=true", null);
     http(
         "PUT",
@@ -227,6 +231,128 @@ final class Es9PrepareIT {
 
     // then
     assertThat(blockedReason(result)).startsWith("hold_unresolved: swap_conflict");
+  }
+
+  @Test
+  void shouldBlockWhenSourceIsMissingNextToItsCopy() throws Exception {
+    // given
+    createCopy(false, 0);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result))
+        .contains("unrecoverable_swap: " + COPIED_OC + " is missing next to its copy");
+  }
+
+  @Test
+  void shouldBlockWhenSourceChangedAfterSwapStarted() throws Exception {
+    // given: the source holds one document, so its highest sequence number is 0, not 99
+    restore(COPIED_OC);
+    createCopy(true, 99);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).contains("swap_conflict: " + COPIED_OC);
+  }
+
+  @Test
+  void shouldBlockWhenAFreshNonEmptySourceFollowsASwap() throws Exception {
+    // given: an ES 8 index of the same name, written to after the source was deleted
+    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    http("PUT", url + "/" + COPIED_OC + "/_doc/1?refresh=true", "{\"a\":1}");
+    createCopy(true, 0);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).contains("fresh_nonempty_index: " + COPIED_OC);
+  }
+
+  @Test
+  void shouldReportTheGroupOfAnInterruptedCopyWithoutBlocking() throws Exception {
+    // given: swap started, source unchanged: migrate rolls it forward
+    restore(COPIED_OC);
+    createCopy(true, 0);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"oc\"]}");
+  }
+
+  @Test
+  void shouldBlockInsteadOfFailingWhenTheSourceNextToItsCopyIsClosed() throws Exception {
+    // given
+    restore(COPIED_OC);
+    createCopy(true, 0);
+    http("POST", "http://" + elasticsearch.getHttpHostAddress() + "/" + COPIED_OC + "/_close", "");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result))
+        .contains("closed_index: " + COPIED_OC)
+        .contains("swap_conflict: " + COPIED_OC);
+  }
+
+  @Test
+  void shouldNotTakeAnAliasForTheSourceNextToItsCopy() throws Exception {
+    // given: the name of the source is an alias of an unrelated index
+    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    http("PUT", url + "/unrelated-index", "{}");
+    http(
+        "POST",
+        url + "/_aliases",
+        "{\"actions\":[{\"add\":{\"index\":\"unrelated-index\",\"alias\":\""
+            + COPIED_OC
+            + "\"}}]}");
+    createCopy(false, 0);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).contains("unrecoverable_swap: " + COPIED_OC);
+  }
+
+  @Test
+  void shouldIgnoreACopyWhoseMarkerIsMalformed() throws Exception {
+    // given
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC,
+        "{\"settings\":{\"number_of_replicas\":0},\"mappings\":{\"_meta\":{\"es9_migration\":"
+            + "{\"source_name\":\""
+            + COPIED_OC
+            + "\",\"baselines\":{\"0\":\"not-a-number\"}}}}}");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+  }
+
+  private static void createCopy(final boolean swapStarted, final long baseline) throws Exception {
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC,
+        "{\"settings\":{\"number_of_replicas\":0},\"mappings\":{\"_meta\":{\"es9_migration\":"
+            + "{\"source_name\":\""
+            + COPIED_OC
+            + "\",\"baselines\":{\"0\":"
+            + baseline
+            + "},\"swap_started\":"
+            + swapStarted
+            + "}}}}");
   }
 
   private ModeResult prepare() throws IOException {

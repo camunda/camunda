@@ -36,12 +36,41 @@ final class PreflightChecks {
       final var name = c.index().name();
       if (c.index().closed()) {
         blockers.add("closed_index: " + name);
+      } else if (c.index().unreadable()) {
+        blockers.add("unknown_index: " + name + " is unreadable, a primary shard is not allocated");
       } else if (c.action() == Action.BLOCKED) {
         blockers.add("unknown_index: " + name);
       }
       temporaryNameBlocker(c).ifPresent(blockers::add);
     }
     shardBudgetBlocker(classified, currentShards, shardLimit).ifPresent(blockers::add);
+    return blockers;
+  }
+
+  /**
+   * The states that {@code migrate} would turn into a HOLD. A HOLD is set only after an outage, so
+   * {@code prepare} reports them as blockers instead, with the reason {@code migrate} would use.
+   */
+  static List<String> tmpBlockers(final List<TmpCopy> copies) {
+    final var blockers = new ArrayList<String>();
+    for (final var copy : copies) {
+      final var source = copy.source();
+      final var name = copy.marker().sourceName();
+      if (!copy.marker().swapStarted() && !source.exists()) {
+        blockers.add(
+            "unrecoverable_swap: " + name + " is missing next to its copy " + copy.tmpName());
+      } else if (copy.marker().swapStarted() && source.exists()) {
+        if (source.pre8() && source.changedSinceBaselines()) {
+          blockers.add("swap_conflict: " + name + " changed since its copy " + copy.tmpName());
+        } else if (!source.pre8() && !source.carriesMarker() && source.nonEmpty()) {
+          blockers.add(
+              "fresh_nonempty_index: "
+                  + name
+                  + " is a new non-empty index next to its copy "
+                  + copy.tmpName());
+        }
+      }
+    }
     return blockers;
   }
 
