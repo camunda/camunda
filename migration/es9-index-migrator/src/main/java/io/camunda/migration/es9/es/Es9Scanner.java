@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.es;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
@@ -15,6 +15,9 @@ import co.elastic.clients.elasticsearch.indices.DataStream;
 import co.elastic.clients.elasticsearch.indices.IndexSettings;
 import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.json.JsonData;
+import io.camunda.migration.es9.classify.PreflightChecks;
+import io.camunda.migration.es9.model.IndexInfo;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * that makes a document count exact.
  */
 @NullMarked
-final class Es9Scanner {
+public final class Es9Scanner {
 
   /** {@code index.version.created} of the first 8.x release, {@code 8.0.0}. */
   private static final int FIRST_ES8_INDEX_VERSION = 8_000_000;
@@ -45,17 +48,17 @@ final class Es9Scanner {
 
   private final ElasticsearchClient client;
 
-  Es9Scanner(final ElasticsearchClient client) {
+  public Es9Scanner(final ElasticsearchClient client) {
     this.client = client;
   }
 
   /** The version number of the server, for example {@code 8.19.23}. */
-  String serverVersion() throws IOException {
+  public String serverVersion() throws IOException {
     return client.info().version().number();
   }
 
   /** Every index created before ES 8, closed, hidden and system ones included. */
-  List<IndexInfo> pre8Indices() throws IOException {
+  public List<IndexInfo> pre8Indices() throws IOException {
     final var cat =
         client
             .cat()
@@ -132,7 +135,7 @@ final class Es9Scanner {
   }
 
   /** Streams with at least one backing index in {@code pre8Names}, by stream name. */
-  Set<String> streamsWithPre8Backing(final Set<String> pre8Names) throws IOException {
+  public Set<String> streamsWithPre8Backing(final Set<String> pre8Names) throws IOException {
     return client
         .indices()
         .getDataStream(g -> g.name("*").expandWildcards(ExpandWildcard.All))
@@ -146,7 +149,7 @@ final class Es9Scanner {
   /**
    * Names of indices that carry our marker, and the temporary copies with what their marker says.
    */
-  MarkerScan markers() throws IOException {
+  public MarkerScan markers() throws IOException {
     final var mappings =
         client
             .indices()
@@ -200,7 +203,7 @@ final class Es9Scanner {
    * that name is not the source. A closed or unreadable source cannot be counted or compared, so it
    * is assumed non-empty and changed, which makes the copy a blocker.
    */
-  TmpCopy.Source inspectSource(final TmpCopy.Marker marker, final Set<String> markedIndices)
+  public TmpCopy.Source inspectSource(final TmpCopy.Marker marker, final Set<String> markedIndices)
       throws IOException {
     final var name = marker.sourceName();
     final var state =
@@ -251,13 +254,13 @@ final class Es9Scanner {
   }
 
   /** Whether {@code _migration/system_features} has anything left to migrate. */
-  boolean systemFeaturesNeedMigration() throws IOException {
+  public boolean systemFeaturesNeedMigration() throws IOException {
     return client.migration().getFeatureUpgradeStatus().features().stream()
         .anyMatch(f -> !"NO_MIGRATION_NEEDED".equals(f.migrationStatus().jsonValue()));
   }
 
   /** Shards that count against the limit now, and the limit of the whole cluster. */
-  ShardBudget shardBudget() throws IOException {
+  public ShardBudget shardBudget() throws IOException {
     final var health = client.cluster().health();
     final var current =
         health.activeShards() + health.initializingShards() + health.unassignedShards();
@@ -283,9 +286,9 @@ final class Es9Scanner {
     return roles != null && roles.chars().anyMatch(c -> NON_FROZEN_DATA_ROLES.indexOf(c) >= 0);
   }
 
-  record ShardBudget(int currentShards, int limit) {}
+  public record ShardBudget(int currentShards, int limit) {}
 
-  record TmpMarked(String name, TmpCopy.@Nullable Marker marker) {}
+  public record TmpMarked(String name, TmpCopy.@Nullable Marker marker) {}
 
-  record MarkerScan(Set<String> markedIndices, List<TmpMarked> copies) {}
+  public record MarkerScan(Set<String> markedIndices, List<TmpMarked> copies) {}
 }

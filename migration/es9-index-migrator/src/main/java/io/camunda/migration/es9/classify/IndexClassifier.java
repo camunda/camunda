@@ -5,18 +5,20 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.classify;
 
+import io.camunda.migration.es9.model.Group;
+import io.camunda.migration.es9.model.IndexInfo;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /** Decides what {@code migrate} will do with a pre-8 index; the first matching rule wins. */
 @NullMarked
-final class IndexClassifier {
+public final class IndexClassifier {
 
   /** Names of the apps' own {@code SchemaCleanup}; all undated and safe to delete when pre-8. */
-  static final Set<String> CLEANUP_LIST =
+  public static final Set<String> CLEANUP_LIST =
       Set.of(
           "tasklist-process-8.4.0_",
           "operate-user-1.2.0_",
@@ -41,7 +43,7 @@ final class IndexClassifier {
    * here so that the answer does not depend on the version the Job was built from. Any other name
    * of these two families is out of date.
    */
-  static final Set<String> CURRENT_DESCRIPTOR_NAMES =
+  public static final Set<String> CURRENT_DESCRIPTOR_NAMES =
       Set.of(
           "operate-batch-operation-1.0.0_",
           "operate-decision-8.3.0_",
@@ -64,7 +66,7 @@ final class IndexClassifier {
           "tasklist-task-8.8.0_",
           "tasklist-task-variable-8.3.0_");
 
-  enum Action {
+  public enum Action {
     COPY,
     DELETE,
     /**
@@ -76,7 +78,7 @@ final class IndexClassifier {
     BLOCKED
   }
 
-  record Classification(IndexInfo index, Action action, @Nullable Group group) {}
+  public record Classification(IndexInfo index, Action action, @Nullable Group group) {}
 
   private static final String SYSTEM_PREFIX = ".";
   private static final String OPTIMIZE_PREFIX = "optimize-";
@@ -92,11 +94,11 @@ final class IndexClassifier {
    * @param indexPrefix the configured index prefix, empty for none; names carry it as {@code
    *     <prefix>-}
    */
-  IndexClassifier(final String indexPrefix) {
+  public IndexClassifier(final String indexPrefix) {
     this.indexPrefix = indexPrefix.isEmpty() ? "" : indexPrefix + "-";
   }
 
-  Classification classify(final IndexInfo index) {
+  public Classification classify(final IndexInfo index) {
     final var fullName = index.name();
     if (index.unreadable()) {
       return new Classification(index, Action.BLOCKED, null);
@@ -129,7 +131,7 @@ final class IndexClassifier {
    * deliberate superset of {@link #classify}: every {@code operate-*} and {@code tasklist-*} name
    * is OC, because a copy or marked index there is work whether or not the name is current.
    */
-  @Nullable Group groupOf(final String fullName) {
+  public @Nullable Group groupOf(final String fullName) {
     if (fullName.startsWith(SYSTEM_PREFIX)) {
       return Group.OPTIMIZE;
     }

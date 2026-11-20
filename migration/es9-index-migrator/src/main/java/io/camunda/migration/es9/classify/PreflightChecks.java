@@ -5,10 +5,12 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.classify;
 
-import io.camunda.migration.es9.IndexClassifier.Action;
-import io.camunda.migration.es9.IndexClassifier.Classification;
+import io.camunda.migration.es9.classify.IndexClassifier.Action;
+import io.camunda.migration.es9.classify.IndexClassifier.Classification;
+import io.camunda.migration.es9.command.ReasonCode;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,10 +19,10 @@ import org.jspecify.annotations.NullMarked;
 
 /** The conditions under which {@code prepare} exits 20 because a migration could not succeed. */
 @NullMarked
-final class PreflightChecks {
+public final class PreflightChecks {
 
-  static final String TMP_PREFIX = "es9-migration-tmp-";
-  static final int MAX_INDEX_NAME_BYTES = 255;
+  public static final String TMP_PREFIX = "es9-migration-tmp-";
+  public static final int MAX_INDEX_NAME_BYTES = 255;
 
   private PreflightChecks() {}
 
@@ -29,17 +31,19 @@ final class PreflightChecks {
    * @param shardLimit {@code max_shards_per_node} times the non-frozen data nodes
    * @return one reason per blocker; empty when the migration may go ahead
    */
-  static List<String> blockers(
+  public static List<String> blockers(
       final List<Classification> classified, final int currentShards, final int shardLimit) {
     final var blockers = new ArrayList<String>();
     for (final var c : classified) {
       final var name = c.index().name();
       if (c.index().closed()) {
-        blockers.add("closed_index: " + name);
+        blockers.add(ReasonCode.CLOSED_INDEX.with(name));
       } else if (c.index().unreadable()) {
-        blockers.add("unknown_index: " + name + " is unreadable, a primary shard is not allocated");
+        blockers.add(
+            ReasonCode.UNKNOWN_INDEX.with(
+                name + " is unreadable, a primary shard is not allocated"));
       } else if (c.action() == Action.BLOCKED) {
-        blockers.add("unknown_index: " + name);
+        blockers.add(ReasonCode.UNKNOWN_INDEX.with(name));
       }
       temporaryNameBlocker(c).ifPresent(blockers::add);
     }
@@ -51,23 +55,23 @@ final class PreflightChecks {
    * The states that {@code migrate} would turn into a HOLD. A HOLD is set only after an outage, so
    * {@code prepare} reports them as blockers instead, with the reason {@code migrate} would use.
    */
-  static List<String> tmpBlockers(final List<TmpCopy> copies) {
+  public static List<String> tmpBlockers(final List<TmpCopy> copies) {
     final var blockers = new ArrayList<String>();
     for (final var copy : copies) {
       final var source = copy.source();
       final var name = copy.marker().sourceName();
       if (!copy.marker().swapStarted() && !source.exists()) {
         blockers.add(
-            "unrecoverable_swap: " + name + " is missing next to its copy " + copy.tmpName());
+            ReasonCode.UNRECOVERABLE_SWAP.with(
+                name + " is missing next to its copy " + copy.tmpName()));
       } else if (copy.marker().swapStarted() && source.exists()) {
         if (source.pre8() && source.changedSinceBaselines()) {
-          blockers.add("swap_conflict: " + name + " changed since its copy " + copy.tmpName());
+          blockers.add(
+              ReasonCode.SWAP_CONFLICT.with(name + " changed since its copy " + copy.tmpName()));
         } else if (!source.pre8() && !source.carriesMarker() && source.nonEmpty()) {
           blockers.add(
-              "fresh_nonempty_index: "
-                  + name
-                  + " is a new non-empty index next to its copy "
-                  + copy.tmpName());
+              ReasonCode.FRESH_NONEMPTY_INDEX.with(
+                  name + " is a new non-empty index next to its copy " + copy.tmpName()));
         }
       }
     }
@@ -80,7 +84,9 @@ final class PreflightChecks {
     final var tooLong =
         (TMP_PREFIX + name).getBytes(StandardCharsets.UTF_8).length > MAX_INDEX_NAME_BYTES;
     return classified.action() == Action.COPY && tooLong
-        ? Optional.of("the temporary copy name of index " + name + " exceeds 255 bytes")
+        ? Optional.of(
+            ReasonCode.TEMPORARY_NAME_TOO_LONG.with(
+                name + " would give a temporary copy name over 255 bytes"))
         : Optional.empty();
   }
 
@@ -105,8 +111,9 @@ final class PreflightChecks {
     final int peak = currentShards - freed + peakCopy;
     return peak > shardLimit - margin
         ? Optional.of(
-            "the copy would need %d shards, above the limit %d minus the margin %d"
-                .formatted(peak, shardLimit, margin))
+            ReasonCode.SHARD_BUDGET_EXCEEDED.with(
+                "the copy would need %d shards, above the limit %d minus the margin %d"
+                    .formatted(peak, shardLimit, margin)))
         : Optional.empty();
   }
 }

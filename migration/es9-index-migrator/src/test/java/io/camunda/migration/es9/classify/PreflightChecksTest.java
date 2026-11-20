@@ -5,12 +5,16 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.classify;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.migration.es9.IndexClassifier.Action;
-import io.camunda.migration.es9.IndexClassifier.Classification;
+import io.camunda.migration.es9.classify.IndexClassifier.Action;
+import io.camunda.migration.es9.classify.IndexClassifier.Classification;
+import io.camunda.migration.es9.command.ReasonCode;
+import io.camunda.migration.es9.model.Group;
+import io.camunda.migration.es9.model.IndexInfo;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -41,7 +45,7 @@ final class PreflightChecksTest {
     assertThat(PreflightChecks.blockers(classified, 100, 1000))
         .singleElement()
         .asString()
-        .contains("closed_index: analytics_state");
+        .contains(ReasonCode.CLOSED_INDEX.with("analytics_state"));
   }
 
   @Test
@@ -90,7 +94,7 @@ final class PreflightChecksTest {
     assertThat(PreflightChecks.blockers(classified, 10, 1000))
         .singleElement()
         .asString()
-        .contains("unknown_index: foo");
+        .contains(ReasonCode.UNKNOWN_INDEX.with("foo"));
   }
 
   private static TmpCopy copy(final boolean swapStarted, final TmpCopy.Source source) {
@@ -111,7 +115,7 @@ final class PreflightChecksTest {
     assertThat(PreflightChecks.blockers(List.of(unreadable), 10, 1000))
         .singleElement()
         .asString()
-        .contains("unknown_index: zeebe-record-job is unreadable");
+        .contains(ReasonCode.UNKNOWN_INDEX.with("zeebe-record-job is unreadable"));
   }
 
   @Test
@@ -123,7 +127,7 @@ final class PreflightChecksTest {
     assertThat(PreflightChecks.tmpBlockers(List.of(copy(false, missing))))
         .singleElement()
         .asString()
-        .startsWith("unrecoverable_swap: analytics_state");
+        .startsWith(ReasonCode.UNRECOVERABLE_SWAP.with("analytics_state"));
   }
 
   @Test
@@ -135,7 +139,7 @@ final class PreflightChecksTest {
     assertThat(PreflightChecks.tmpBlockers(List.of(copy(true, changed))))
         .singleElement()
         .asString()
-        .startsWith("swap_conflict: analytics_state");
+        .startsWith(ReasonCode.SWAP_CONFLICT.with("analytics_state"));
   }
 
   @Test
@@ -147,7 +151,7 @@ final class PreflightChecksTest {
     assertThat(PreflightChecks.tmpBlockers(List.of(copy(true, fresh))))
         .singleElement()
         .asString()
-        .startsWith("fresh_nonempty_index: analytics_state");
+        .startsWith(ReasonCode.FRESH_NONEMPTY_INDEX.with("analytics_state"));
   }
 
   @Test

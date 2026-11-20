@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.es;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
@@ -40,11 +40,11 @@ import org.springframework.core.env.Environment;
  * and restart the sequence numbers.
  */
 @NullMarked
-final class StateStore {
+public final class StateStore {
 
-  static final String INDEX = "es9-migration-state";
-  static final String DOC_ID = "state";
-  static final String JOB_UID_VARIABLE = "ES9_MIGRATION_JOB_UID";
+  public static final String INDEX = "es9-migration-state";
+  public static final String DOC_ID = "state";
+  public static final String JOB_UID_VARIABLE = "ES9_MIGRATION_JOB_UID";
 
   private static final String INDEX_ACTIVE_TIMEOUT = "30s";
   private static final int MAX_ATTEMPTS = 5;
@@ -59,12 +59,12 @@ final class StateStore {
   /** Set once a read showed another token or a missing document; never cleared. */
   private boolean superseded;
 
-  StateStore(final ElasticsearchClient client) {
+  public StateStore(final ElasticsearchClient client) {
     this.client = client;
   }
 
   /** The Kubernetes Job UID; it is the same for the retry pods of one Job. */
-  static String jobUid(final Environment environment) {
+  public static String jobUid(final Environment environment) {
     final var jobUid = environment.getRequiredProperty(JOB_UID_VARIABLE);
     if (jobUid.isBlank()) {
       // a shared blank UID would make every Job look like the same Job
@@ -73,7 +73,7 @@ final class StateStore {
     return jobUid;
   }
 
-  String token() {
+  public String token() {
     return token;
   }
 
@@ -82,7 +82,7 @@ final class StateStore {
    * over. A new Job resets {@code outcome} and {@code redo}; a retry pod of the same Job keeps
    * them. A set {@code hold} is always kept.
    */
-  StateDoc acquire(final String job) throws IOException {
+  public StateDoc acquire(final String job) throws IOException {
     createIndexIfMissing();
     for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       final var existing = get();
@@ -114,7 +114,7 @@ final class StateStore {
    * The state, or empty when the index or the document is missing: no HOLD, nothing left. An
    * acquired pod that finds another token or no document is superseded from then on.
    */
-  Optional<StateDoc> read() throws IOException {
+  public Optional<StateDoc> read() throws IOException {
     final var current = get();
     if (owned != null && (current == null || holdsOtherToken(current))) {
       superseded = true;
@@ -127,7 +127,7 @@ final class StateStore {
    * token. A conflict triggers a re-read: the write is retried if the token is still this pod's,
    * otherwise the pod is superseded for good.
    */
-  WriteResult write(final UnaryOperator<StateDoc> change) throws IOException {
+  public WriteResult write(final UnaryOperator<StateDoc> change) throws IOException {
     var current = acquired();
     if (superseded) {
       return new WriteResult.Superseded();
@@ -157,7 +157,7 @@ final class StateStore {
    * Deletes the document if it is unchanged since this pod's last write. A conflict or a failure is
    * not thrown: the caller may carry on.
    */
-  DeleteResult delete() {
+  public DeleteResult delete() {
     final var current = acquired();
     if (superseded) {
       return new DeleteResult.Conflict();
@@ -278,7 +278,7 @@ final class StateStore {
 
   private record Versioned(StateDoc doc, long seqNo, long primaryTerm) {}
 
-  sealed interface WriteResult {
+  public sealed interface WriteResult {
     /** The write applied. */
     record Written(StateDoc doc) implements WriteResult {}
 
@@ -286,7 +286,7 @@ final class StateStore {
     record Superseded() implements WriteResult {}
   }
 
-  sealed interface DeleteResult {
+  public sealed interface DeleteResult {
     record Deleted() implements DeleteResult {}
 
     /** The document changed since this pod's last write; nothing was removed. */

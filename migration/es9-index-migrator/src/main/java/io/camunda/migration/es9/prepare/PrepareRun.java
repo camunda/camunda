@@ -5,10 +5,20 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.prepare;
 
-import io.camunda.migration.es9.IndexClassifier.Action;
-import io.camunda.migration.es9.IndexClassifier.Classification;
+import io.camunda.migration.es9.classify.IndexClassifier;
+import io.camunda.migration.es9.classify.IndexClassifier.Action;
+import io.camunda.migration.es9.classify.IndexClassifier.Classification;
+import io.camunda.migration.es9.classify.PreflightChecks;
+import io.camunda.migration.es9.command.ModeResult;
+import io.camunda.migration.es9.command.ReasonCode;
+import io.camunda.migration.es9.command.TerminationMessage;
+import io.camunda.migration.es9.es.Es9Scanner;
+import io.camunda.migration.es9.es.StateStore;
+import io.camunda.migration.es9.es.StateDoc;
+import io.camunda.migration.es9.model.Group;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,7 +33,7 @@ import org.slf4j.LoggerFactory;
 
 /** The read-only part of the migration: finds what {@code migrate} has to do and what blocks it. */
 @NullMarked
-final class PrepareRun {
+public final class PrepareRun {
 
   private static final Logger LOG = LoggerFactory.getLogger(PrepareRun.class);
 
@@ -35,25 +45,25 @@ final class PrepareRun {
       Set.of(ILM_HISTORY_STREAM_PREFIX, LOGS_DEPRECATION_STREAM_PREFIX);
 
   private final Es9Scanner scanner;
-  private final Es9StateStore stateStore;
+  private final StateStore stateStore;
   private final IndexClassifier classifier;
 
-  PrepareRun(
-      final Es9Scanner scanner, final Es9StateStore stateStore, final IndexClassifier classifier) {
+  public PrepareRun(
+      final Es9Scanner scanner, final StateStore stateStore, final IndexClassifier classifier) {
     this.scanner = scanner;
     this.stateStore = stateStore;
     this.classifier = classifier;
   }
 
-  ModeResult run(final Path terminationLog) throws IOException {
+  public ModeResult run(final Path terminationLog) throws IOException {
     final var version = scanner.serverVersion();
     if (isBelow819(version)) {
       return new ModeResult.NeedsHumanUnclean(
-          "blocked_preflight: Elasticsearch " + version + " is below 8.19");
+          ReasonCode.BLOCKED_PREFLIGHT.with("Elasticsearch " + version + " is below 8.19"));
     }
     final var hold = stateStore.read().map(StateDoc::hold);
     if (hold.isPresent()) {
-      return new ModeResult.NeedsHumanUnclean("hold_unresolved: " + hold.get());
+      return new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(hold.get()));
     }
 
     final var classified = scanner.pre8Indices().stream().map(classifier::classify).toList();
@@ -78,7 +88,8 @@ final class PrepareRun {
     blockers.addAll(PreflightChecks.blockers(classified, budget.currentShards(), budget.limit()));
     if (!blockers.isEmpty()) {
       blockers.forEach(b -> LOG.error("blocker: {}", b));
-      return new ModeResult.NeedsHumanUnclean("blocked_preflight: " + String.join("; ", blockers));
+      return new ModeResult.NeedsHumanUnclean(
+          ReasonCode.BLOCKED_PREFLIGHT.with(String.join("; ", blockers)));
     }
 
     final var groups = new TreeSet<Group>();
@@ -107,7 +118,7 @@ final class PrepareRun {
             .collect(Collectors.toSet());
     return scanner.streamsWithPre8Backing(pre8).stream()
         .filter(s -> DELETABLE_STREAM_PREFIXES.stream().noneMatch(s::startsWith))
-        .map(s -> "unknown_index: data stream " + s)
+        .map(s -> ReasonCode.UNKNOWN_INDEX.with("data stream " + s))
         .toList();
   }
 
