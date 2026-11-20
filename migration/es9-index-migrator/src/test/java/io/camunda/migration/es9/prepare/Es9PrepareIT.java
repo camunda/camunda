@@ -14,10 +14,10 @@ import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import io.camunda.migration.es9.classify.IndexClassifier;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
+import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
-import io.camunda.migration.es9.es.Es9Scanner;
+import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.es.StateStore;
-import io.camunda.migration.es9.es.EsRetry;
 import io.camunda.zeebe.test.util.testcontainers.TestSearchContainers;
 import java.io.IOException;
 import java.net.URI;
@@ -365,9 +365,11 @@ final class Es9PrepareIT {
   }
 
   private ModeResult prepare() throws IOException {
-    final var retry = new EsRetry();
-    return new PrepareRun(
-            new Es9Scanner(client, retry), new StateStore(client, retry), new IndexClassifier())
+    final var retry = new Retrier();
+    return new PrepareExecutor(
+            new ClusterInspector(client, retry),
+            new StateStore(client, retry),
+            new IndexClassifier())
         .run(terminationDir.resolve("message"));
   }
 

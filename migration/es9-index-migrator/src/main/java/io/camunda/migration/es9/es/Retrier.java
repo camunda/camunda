@@ -30,18 +30,18 @@ import org.jspecify.annotations.NullMarked;
  * have been applied.
  */
 @NullMarked
-public final class EsRetry {
+public final class Retrier {
 
   private static final Set<Integer> TRANSIENT_STATUSES = Set.of(429, 502, 503, 504);
 
   private final RetryDecorator decorator;
 
-  public EsRetry() {
+  public Retrier() {
     this(new Defaults());
   }
 
-  public EsRetry(final RetryConfiguration configuration) {
-    decorator = new RetryDecorator(configuration, EsRetry::isTransient);
+  public Retrier(final RetryConfiguration configuration) {
+    decorator = new RetryDecorator(configuration, Retrier::isTransient);
   }
 
   public <T> T call(final String operation, final Callable<T> callable) throws IOException {

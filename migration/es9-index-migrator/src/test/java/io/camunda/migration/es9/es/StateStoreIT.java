@@ -88,7 +88,7 @@ final class StateStoreIT {
   @Test
   void shouldCreateTheIndexWithItsSettingsAndTheDocumentOnFirstAcquire() throws IOException {
     // given
-    final var store = new StateStore(client, new EsRetry());
+    final var store = new StateStore(client, new Retrier());
     final var job = jobUid();
 
     // when
@@ -112,8 +112,8 @@ final class StateStoreIT {
   @Timeout(30)
   void shouldLetBothInstancesContinueAndOneHoldTheTokenWhenTheyAcquireAtOnce() {
     // given no index yet, two instances starting together
-    final var first = new StateStore(client, new EsRetry());
-    final var second = new StateStore(client, new EsRetry());
+    final var first = new StateStore(client, new Retrier());
+    final var second = new StateStore(client, new Retrier());
     final var job = jobUid();
     final var start = new CountDownLatch(1);
 
@@ -135,8 +135,8 @@ final class StateStoreIT {
   @Timeout(30)
   void shouldLetOnlyTheCurrentTokenHolderWriteWhenWritesRaceAtOnce() throws IOException {
     // given the second instance took over from the first
-    final var first = new StateStore(client, new EsRetry());
-    final var second = new StateStore(client, new EsRetry());
+    final var first = new StateStore(client, new Retrier());
+    final var second = new StateStore(client, new Retrier());
     final var job = jobUid();
     first.acquire(job);
     second.acquire(job);
@@ -162,12 +162,12 @@ final class StateStoreIT {
       throws IOException {
     // given a job that recorded progress
     final var job = jobUid();
-    final var original = new StateStore(client, new EsRetry());
+    final var original = new StateStore(client, new Retrier());
     original.acquire(job);
     original.write(doc -> new StateDoc(doc.token(), job, "failed:x", "a-hold", Map.of("idx", 1)));
 
     // when a restarted instance of the same job takes over
-    final var retry = new StateStore(client, new EsRetry()).acquire(job);
+    final var retry = new StateStore(client, new Retrier()).acquire(job);
 
     // then
     assertThat(retry.outcome()).isEqualTo("failed:x");
@@ -175,7 +175,7 @@ final class StateStoreIT {
 
     // when another job takes over
     final var otherJob = jobUid();
-    final var next = new StateStore(client, new EsRetry()).acquire(otherJob);
+    final var next = new StateStore(client, new Retrier()).acquire(otherJob);
 
     // then outcome and redo are reset, the HOLD stays
     assertThat(next.job()).isEqualTo(otherJob);
@@ -187,7 +187,7 @@ final class StateStoreIT {
   @Test
   void shouldReadNoStateWhenTheIndexIsMissing() throws IOException {
     // given no index (deleted before each test)
-    final var store = new StateStore(client, new EsRetry());
+    final var store = new StateStore(client, new Retrier());
 
     // when / then
     assertThat(store.read()).isEmpty();
@@ -196,7 +196,7 @@ final class StateStoreIT {
   @Test
   void shouldReadNoStateWhenOnlyTheDocumentIsMissing() throws IOException {
     // given the index exists but its document was deleted
-    final var store = new StateStore(client, new EsRetry());
+    final var store = new StateStore(client, new Retrier());
     store.acquire(jobUid());
     assertThat(store.delete()).isInstanceOf(DeleteResult.Deleted.class);
 
@@ -207,8 +207,8 @@ final class StateStoreIT {
   @Test
   void shouldRemoveNothingWhenDeletingWithAStaleToken() throws IOException {
     // given the second instance took over from the first
-    final var stale = new StateStore(client, new EsRetry());
-    final var current = new StateStore(client, new EsRetry());
+    final var stale = new StateStore(client, new Retrier());
+    final var current = new StateStore(client, new Retrier());
     final var job = jobUid();
     stale.acquire(job);
     final var owned = current.acquire(job);
@@ -226,8 +226,8 @@ final class StateStoreIT {
   @Test
   void shouldStopAtOnceAfterReadingTheNewOwnersDocument() throws IOException {
     // given the second pod took over and the first pod then read its document
-    final var stale = new StateStore(client, new EsRetry());
-    final var current = new StateStore(client, new EsRetry());
+    final var stale = new StateStore(client, new Retrier());
+    final var current = new StateStore(client, new Retrier());
     final var job = jobUid();
     stale.acquire(job);
     final var owned = current.acquire(job);
@@ -266,8 +266,8 @@ final class StateStoreIT {
   @Test
   void shouldBeSupersededWhenTheDocumentWasDeleted() throws IOException {
     // given
-    final var first = new StateStore(client, new EsRetry());
-    final var second = new StateStore(client, new EsRetry());
+    final var first = new StateStore(client, new Retrier());
+    final var second = new StateStore(client, new Retrier());
     final var job = jobUid();
     first.acquire(job);
     second.acquire(job);
@@ -278,14 +278,14 @@ final class StateStoreIT {
 
     // then the first instance could not recreate it
     assertThat(result).isInstanceOf(WriteResult.Superseded.class);
-    assertThat(new StateStore(client, new EsRetry()).read()).isEmpty();
+    assertThat(new StateStore(client, new Retrier()).read()).isEmpty();
   }
 
   @Test
   void shouldStaySupersededAfterReadingTheNewOwnersDocument() throws IOException {
     // given the second instance took over and the first instance noticed by a conflicting write
-    final var first = new StateStore(client, new EsRetry());
-    final var second = new StateStore(client, new EsRetry());
+    final var first = new StateStore(client, new Retrier());
+    final var second = new StateStore(client, new Retrier());
     final var job = jobUid();
     first.acquire(job);
     final var owned = second.acquire(job);
@@ -306,7 +306,7 @@ final class StateStoreIT {
   @Test
   void shouldRetryAWriteWhenTheDocumentChangedButTheTokenIsStillMine() throws IOException {
     // given a document that changed under the instance without losing its token
-    final var store = new StateStore(client, new EsRetry());
+    final var store = new StateStore(client, new Retrier());
     final var acquired = store.acquire(jobUid());
     client.index(
         i ->
@@ -331,7 +331,7 @@ final class StateStoreIT {
   @Timeout(30)
   void shouldAcceptOnlyOneOfTwoConditionalWritesOfTheSameVersion() throws IOException {
     // given two writers that both read the document at the same version
-    new StateStore(client, new EsRetry()).acquire(jobUid());
+    new StateStore(client, new Retrier()).acquire(jobUid());
     final var version =
         client.get(g -> g.index(StateStore.INDEX).id(StateStore.DOC_ID), StateDoc.class);
     final var start = new CountDownLatch(1);
@@ -354,7 +354,7 @@ final class StateStoreIT {
   @Test
   void shouldRejectAWriteThatChangesTheToken() throws IOException {
     // given
-    final var store = new StateStore(client, new EsRetry());
+    final var store = new StateStore(client, new Retrier());
     store.acquire(jobUid());
 
     // when / then
@@ -370,7 +370,7 @@ final class StateStoreIT {
   @Test
   void shouldRejectAWriteBeforeAcquire() {
     // given
-    final var store = new StateStore(client, new EsRetry());
+    final var store = new StateStore(client, new Retrier());
 
     // when / then
     assertThatThrownBy(() -> store.write(doc -> doc)).isInstanceOf(IllegalStateException.class);
@@ -387,7 +387,7 @@ final class StateStoreIT {
 
   private static StateDoc readState() {
     try {
-      return new StateStore(client, new EsRetry()).read().orElseThrow();
+      return new StateStore(client, new Retrier()).read().orElseThrow();
     } catch (final IOException e) {
       throw new IllegalStateException(e);
     }
