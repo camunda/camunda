@@ -73,12 +73,11 @@ public final class PrepareRun {
     final var markers = scanner.markers();
     final var copies = new ArrayList<TmpCopy>();
     for (final var tmp : markers.copies()) {
-      if (tmp.marker() != null) {
+      final var marker = tmp.marker();
+      if (marker != null) {
         copies.add(
             new TmpCopy(
-                tmp.name(),
-                tmp.marker(),
-                scanner.inspectSource(tmp.marker(), markers.markedIndices())));
+                tmp.name(), marker, scanner.inspectSource(marker, markers.markedIndices())));
       }
     }
 

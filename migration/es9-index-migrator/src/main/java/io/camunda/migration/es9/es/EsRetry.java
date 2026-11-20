@@ -1,0 +1,90 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.migration.es9.es;
+
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.transport.TransportException;
+import co.elastic.clients.transport.rest5_client.low_level.ResponseException;
+import io.camunda.zeebe.util.retry.RetryConfiguration;
+import io.camunda.zeebe.util.retry.RetryDecorator;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import org.jspecify.annotations.NullMarked;
+
+/**
+ * Retries a call to Elasticsearch that failed for a reason that may pass: the connection broke, the
+ * cluster is overloaded (429) or unavailable (502, 503, 504). Other statuses are not retried: a 500
+ * or a 503 from a red index repeats, and the caller reports it. The defaults are those of the 8.8
+ * migrators; like there, the retry count is the total number of attempts. Only reads and idempotent
+ * calls may go through it: a write that timed out may have been applied.
+ */
+@NullMarked
+public final class EsRetry {
+
+  private static final Set<Integer> TRANSIENT_STATUSES = Set.of(429, 502, 503, 504);
+
+  private final RetryDecorator decorator;
+
+  public EsRetry() {
+    this(new Defaults());
+  }
+
+  public EsRetry(final RetryConfiguration configuration) {
+    decorator = new RetryDecorator(configuration, EsRetry::isTransient);
+  }
+
+  public <T> T call(final String operation, final Callable<T> callable) throws IOException {
+    try {
+      return decorator.decorate(operation, callable, result -> false);
+    } catch (final IOException | RuntimeException e) {
+      throw e;
+    } catch (final Exception e) {
+      throw new IllegalStateException("Unexpected failure of " + operation, e);
+    }
+  }
+
+  static boolean isTransient(final Throwable error) {
+    if (error instanceof final ElasticsearchException e) {
+      return TRANSIENT_STATUSES.contains(e.status());
+    }
+    // a gateway answer without an ES error body, for example a 503 page from an ingress
+    if (error instanceof final TransportException e) {
+      return TRANSIENT_STATUSES.contains(e.statusCode());
+    }
+    // the low-level client throws this for statuses the transport does not turn into an ES error
+    if (error instanceof final ResponseException e) {
+      return TRANSIENT_STATUSES.contains(e.getResponse().getStatusCode());
+    }
+    return error instanceof IOException;
+  }
+
+  private static final class Defaults extends RetryConfiguration {
+
+    @Override
+    protected int defaultMaxRetries() {
+      return 3;
+    }
+
+    @Override
+    protected Duration defaultMinRetryDelay() {
+      return Duration.ofSeconds(1);
+    }
+
+    @Override
+    protected Duration defaultMaxRetryDelay() {
+      return Duration.ofMinutes(1);
+    }
+
+    @Override
+    protected double defaultRetryDelayMultiplier() {
+      return 2.0;
+    }
+  }
+}

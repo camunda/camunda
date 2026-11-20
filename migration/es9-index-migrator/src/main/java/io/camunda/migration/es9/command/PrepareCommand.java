@@ -11,6 +11,7 @@ import io.camunda.migration.es9.classify.IndexClassifier;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
 import io.camunda.migration.es9.es.Es9Scanner;
 import io.camunda.migration.es9.es.StateStore;
+import io.camunda.migration.es9.es.EsRetry;
 import io.camunda.migration.es9.prepare.PrepareRun;
 import java.nio.file.Path;
 import org.springframework.core.env.StandardEnvironment;
@@ -32,8 +33,11 @@ public final class PrepareCommand implements Mode {
   public ModeResult run() throws Exception {
     final var environment = new StandardEnvironment();
     try (final var client = ElasticsearchClientFactory.create(environment)) {
-      final var classifier = new IndexClassifier();
-      return new PrepareRun(new Es9Scanner(client), new StateStore(client), classifier)
+      final var retry = new EsRetry();
+      return new PrepareRun(
+              new Es9Scanner(client, retry),
+              new StateStore(client, retry),
+              new IndexClassifier())
           .run(terminationLog);
     }
   }
