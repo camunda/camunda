@@ -12,13 +12,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.migration.es9.IndexClassifier.Action;
 import io.camunda.migration.es9.IndexClassifier.Classification;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 final class PreflightChecksTest {
 
   private static Classification of(
       final String name, final boolean closed, final int shards, final Action action) {
-    return new Classification(new IndexInfo(name, closed, 1, false, shards, 1), action, Group.OC);
+    return new Classification(
+        new IndexInfo(name, closed, false, 1, false, shards, 1), action, Group.OC);
   }
 
   @Test
@@ -89,5 +91,76 @@ final class PreflightChecksTest {
         .singleElement()
         .asString()
         .contains("unknown_index: foo");
+  }
+
+  private static TmpCopy copy(final boolean swapStarted, final TmpCopy.Source source) {
+    return new TmpCopy(
+        "es9-migration-tmp-analytics_state",
+        new TmpCopy.Marker("analytics_state", Map.of("0", 5L), swapStarted),
+        source);
+  }
+
+  @Test
+  void shouldBlockUnreadableIndex() {
+    // given
+    final var unreadable =
+        new Classification(
+            new IndexInfo("zeebe-record-job", false, true, -1, false, 1, 1), Action.BLOCKED, null);
+
+    // when / then
+    assertThat(PreflightChecks.blockers(List.of(unreadable), 10, 1000))
+        .singleElement()
+        .asString()
+        .contains("unknown_index: zeebe-record-job is unreadable");
+  }
+
+  @Test
+  void shouldBlockMissingSourceNextToCopyThatHasNoSwapStarted() {
+    // given
+    final var missing = new TmpCopy.Source(false, false, false, false, false);
+
+    // when / then
+    assertThat(PreflightChecks.tmpBlockers(List.of(copy(false, missing))))
+        .singleElement()
+        .asString()
+        .startsWith("unrecoverable_swap: analytics_state");
+  }
+
+  @Test
+  void shouldBlockSourceThatChangedAfterSwapStarted() {
+    // given
+    final var changed = new TmpCopy.Source(true, true, true, false, true);
+
+    // when / then
+    assertThat(PreflightChecks.tmpBlockers(List.of(copy(true, changed))))
+        .singleElement()
+        .asString()
+        .startsWith("swap_conflict: analytics_state");
+  }
+
+  @Test
+  void shouldBlockFreshNonEmptySourceAfterSwapStarted() {
+    // given
+    final var fresh = new TmpCopy.Source(true, false, true, false, false);
+
+    // when / then
+    assertThat(PreflightChecks.tmpBlockers(List.of(copy(true, fresh))))
+        .singleElement()
+        .asString()
+        .startsWith("fresh_nonempty_index: analytics_state");
+  }
+
+  @Test
+  void shouldNotBlockStatesThatMigrateRecoversFrom() {
+    // given: the swap did not start and the source is there; swap started and the source is
+    // unchanged; swap started and the clone carries the marker
+    final var unchanged = new TmpCopy.Source(true, true, true, false, false);
+    final var clone = new TmpCopy.Source(true, false, true, true, false);
+
+    // when / then
+    assertThat(
+            PreflightChecks.tmpBlockers(
+                List.of(copy(false, unchanged), copy(true, unchanged), copy(true, clone))))
+        .isEmpty();
   }
 }
