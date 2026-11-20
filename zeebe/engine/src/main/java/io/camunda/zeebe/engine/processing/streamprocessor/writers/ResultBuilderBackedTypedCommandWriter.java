@@ -44,6 +44,17 @@ final class ResultBuilderBackedTypedCommandWriter extends AbstractResultBuilderB
   }
 
   @Override
+  public void appendIsolatedCommand(final long key, final Intent intent, final RecordValue value) {
+    final var metadata =
+        new RecordMetadata()
+            .recordType(RecordType.COMMAND)
+            .intent(intent)
+            .rejectionType(RejectionType.NULL_VAL)
+            .rejectionReason("");
+    resultBuilder().appendIsolatedCommand(key, value, metadata);
+  }
+
+  @Override
   public boolean canWriteCommandOfLength(final int commandLength) {
     return resultBuilder().canWriteEventOfLength(commandLength);
   }
