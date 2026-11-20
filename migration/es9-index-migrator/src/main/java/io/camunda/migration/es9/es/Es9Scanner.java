@@ -66,6 +66,7 @@ public final class Es9Scanner {
             .indices()
             .stream()
             .collect(Collectors.toMap(IndicesRecord::index, r -> r));
+    final var systemIndices = systemIndices();
     final var indices = new ArrayList<IndexInfo>();
     final var response =
         client.indices().get(g -> g.index("*").expandWildcards(ExpandWildcard.All)).indices();
@@ -83,12 +84,32 @@ public final class Es9Scanner {
               name,
               closed,
               unreadable,
+              systemIndices.contains(name),
               closed || unreadable ? -1 : exactDocCount(name),
               !entry.getValue().aliases().isEmpty(),
               intSetting(name, "index.number_of_shards", index.numberOfShards()),
               intSetting(name, "index.number_of_replicas", index.numberOfReplicas())));
     }
     return indices;
+  }
+
+  /**
+   * The indices ES reports as system indices: those of the system features, and the backing indices
+   * of data streams.
+   */
+  private Set<String> systemIndices() throws IOException {
+    final var names = new HashSet<String>();
+    client
+        .migration()
+        .getFeatureUpgradeStatus()
+        .features()
+        .forEach(f -> f.indices().forEach(i -> names.add(i.index())));
+    client
+        .indices()
+        .getDataStream(g -> g.name("*").expandWildcards(ExpandWildcard.All))
+        .dataStreams()
+        .forEach(s -> s.indices().forEach(i -> names.add(i.indexName())));
+    return names;
   }
 
   private static IndexSettings indexSettings(final String name, final IndexState state) {

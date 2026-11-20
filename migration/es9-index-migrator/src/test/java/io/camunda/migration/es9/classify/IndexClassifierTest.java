@@ -16,10 +16,10 @@ import org.junit.jupiter.api.Test;
 
 final class IndexClassifierTest {
 
-  private final IndexClassifier classifier = new IndexClassifier("");
+  private final IndexClassifier classifier = new IndexClassifier();
 
   private static IndexInfo index(final String name, final long docs, final boolean aliased) {
-    return new IndexInfo(name, false, false, docs, aliased, 1, 1);
+    return new IndexInfo(name, false, false, false, docs, aliased, 1, 1);
   }
 
   @Test
@@ -33,25 +33,25 @@ final class IndexClassifierTest {
   }
 
   @Test
-  void shouldMatchNamesBehindTheConfiguredIndexPrefix() {
+  void shouldHandleIndicesThatEsReportsAsSystemAsOptimizeWork() {
     // given
-    final var prefixed = new IndexClassifier("dev");
+    final var system = new IndexInfo(".tasks", false, false, true, 0, false, 1, 1);
 
-    // when / then
-    assertThat(prefixed.classify(index("dev-analytics_state", 0, false)).action())
-        .isEqualTo(Action.COPY);
-    assertThat(prefixed.classify(index("dev-operate-user-1.2.0_", 5, false)).action())
-        .isEqualTo(Action.DELETE);
+    // when
+    final var result = classifier.classify(system);
+
+    // then
+    assertThat(result.action()).isEqualTo(Action.SYSTEM);
+    assertThat(result.group()).isEqualTo(Group.OPTIMIZE);
   }
 
   @Test
-  void shouldHandleSystemAndBackingIndicesAsOptimizeWork() {
-    // when / then
-    for (final var name : new String[] {".tasks", ".ds-ilm-history-5-2022.01.01-000001"}) {
-      final var result = classifier.classify(index(name, 0, false));
-      assertThat(result.action()).as(name).isEqualTo(Action.SYSTEM);
-      assertThat(result.group()).as(name).isEqualTo(Group.OPTIMIZE);
-    }
+  void shouldBlockADotIndexThatEsDoesNotReportAsSystem() {
+    // when
+    final var result = classifier.classify(index(".my-custom", 3, false));
+
+    // then
+    assertThat(result.action()).isEqualTo(Action.BLOCKED);
   }
 
   @Test
@@ -140,7 +140,7 @@ final class IndexClassifierTest {
   void shouldBlockUnreadableIndexWhateverItsName() {
     // when
     final var result =
-        classifier.classify(new IndexInfo("analytics_state", false, true, -1, false, 1, 1));
+        classifier.classify(new IndexInfo("analytics_state", false, true, false, -1, false, 1, 1));
 
     // then
     assertThat(result.action()).isEqualTo(Action.BLOCKED);
@@ -148,18 +148,16 @@ final class IndexClassifierTest {
 
   @Test
   void shouldTellTheGroupOfAnIndexName() {
-    // given: a classifier without prefix
+    // given: a classifier
 
     // when
     final var optimize = classifier.groupOf("optimize-foo");
-    final var system = classifier.groupOf(".tasks");
     final var analytics = classifier.groupOf("analytics_state");
     final var operate = classifier.groupOf("operate-list-view-8.3.0_");
     final var stray = classifier.groupOf("stray-index");
 
     // then
     assertThat(optimize).isEqualTo(Group.OPTIMIZE);
-    assertThat(system).isEqualTo(Group.OPTIMIZE);
     assertThat(analytics).isEqualTo(Group.OC);
     assertThat(operate).isEqualTo(Group.OC);
     assertThat(stray).isNull();

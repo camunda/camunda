@@ -31,9 +31,8 @@ public final class PrepareCommand implements Mode {
   @Override
   public ModeResult run() throws Exception {
     final var environment = new StandardEnvironment();
-    final var indexPrefix = ElasticsearchClientFactory.connectConfiguration(environment).getIndexPrefix();
     try (final var client = ElasticsearchClientFactory.create(environment)) {
-      final var classifier = new IndexClassifier(indexPrefix);
+      final var classifier = new IndexClassifier();
       return new PrepareRun(new Es9Scanner(client), new StateStore(client), classifier)
           .run(terminationLog);
     }

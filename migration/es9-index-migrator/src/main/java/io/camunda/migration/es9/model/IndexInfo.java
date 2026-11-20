@@ -12,6 +12,8 @@ package io.camunda.migration.es9.model;
  *
  * @param unreadable a primary shard is not allocated (health red), so it cannot be counted or
  *     copied
+ * @param system ES reports it as a system index, or it backs a data stream; {@code migrate} handles
+ *     it through the system features or the stream, not by copying it
  * @param docCount documents after a refresh; {@code _cat/indices} counts can be stale
  * @param aliased whether any alias points at the index
  * @param shards primary shard count
@@ -20,6 +22,7 @@ public record IndexInfo(
     String name,
     boolean closed,
     boolean unreadable,
+    boolean system,
     long docCount,
     boolean aliased,
     int shards,
