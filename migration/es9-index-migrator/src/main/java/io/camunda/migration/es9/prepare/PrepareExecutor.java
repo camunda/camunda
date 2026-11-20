@@ -14,9 +14,9 @@ import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.command.TerminationMessage;
-import io.camunda.migration.es9.es.Es9Scanner;
-import io.camunda.migration.es9.es.StateStore;
+import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.StateDoc;
+import io.camunda.migration.es9.es.StateStore;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
@@ -34,9 +34,9 @@ import org.slf4j.LoggerFactory;
 
 /** The read-only part of the migration: finds what {@code migrate} has to do and what blocks it. */
 @NullMarked
-public final class PrepareRun {
+public final class PrepareExecutor {
 
-  private static final Logger LOG = LoggerFactory.getLogger(PrepareRun.class);
+  private static final Logger LOG = LoggerFactory.getLogger(PrepareExecutor.class);
 
   private static final String ILM_HISTORY_STREAM_PREFIX = "ilm-history-5";
   private static final String LOGS_DEPRECATION_STREAM_PREFIX = ".logs-deprecation.";
@@ -45,19 +45,21 @@ public final class PrepareRun {
   private static final Set<String> DELETABLE_STREAM_PREFIXES =
       Set.of(ILM_HISTORY_STREAM_PREFIX, LOGS_DEPRECATION_STREAM_PREFIX);
 
-  private final Es9Scanner scanner;
+  private final ClusterInspector inspector;
   private final StateStore stateStore;
   private final IndexClassifier classifier;
 
-  public PrepareRun(
-      final Es9Scanner scanner, final StateStore stateStore, final IndexClassifier classifier) {
-    this.scanner = scanner;
+  public PrepareExecutor(
+      final ClusterInspector inspector,
+      final StateStore stateStore,
+      final IndexClassifier classifier) {
+    this.inspector = inspector;
     this.stateStore = stateStore;
     this.classifier = classifier;
   }
 
   public ModeResult run(final Path terminationLog) throws IOException {
-    final var version = scanner.serverVersion();
+    final var version = inspector.serverVersion();
     LOG.info("Elasticsearch version {}", version);
     if (isBelow819(version)) {
       return new ModeResult.NeedsHumanUnclean(
@@ -69,7 +71,7 @@ public final class PrepareRun {
       return new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(hold.get()));
     }
 
-    final var classified = scanner.pre8Indices().stream().map(classifier::classify).toList();
+    final var classified = inspector.pre8Indices().stream().map(classifier::classify).toList();
     classified.forEach(
         c -> LOG.debug("index {} -> {} ({})", c.index().name(), c.action(), c.group()));
     LOG.info(
@@ -80,7 +82,7 @@ public final class PrepareRun {
                 Collectors.groupingBy(
                     Classification::action, TreeMap::new, Collectors.counting())));
 
-    final var markers = scanner.markers();
+    final var markers = inspector.markers();
     LOG.info("found {} temporary copies", markers.copies().size());
     markers.copies().forEach(c -> LOG.debug("found temporary copy {}", c.name()));
     markers.copies().stream()
@@ -92,13 +94,13 @@ public final class PrepareRun {
       if (marker != null) {
         copies.add(
             new TmpCopy(
-                tmp.name(), marker, scanner.inspectSource(marker, markers.markedIndices())));
+                tmp.name(), marker, inspector.inspectSource(marker, markers.markedIndices())));
       }
     }
 
     final var blockers = new ArrayList<>(streamBlockers(classified));
     blockers.addAll(PreflightChecks.tmpBlockers(copies));
-    final var budget = scanner.shardBudget();
+    final var budget = inspector.shardBudget();
     LOG.info("shards in use {} of a limit of {}", budget.currentShards(), budget.limit());
     blockers.addAll(PreflightChecks.blockers(classified, budget.currentShards(), budget.limit()));
     if (!blockers.isEmpty()) {
@@ -117,7 +119,7 @@ public final class PrepareRun {
         .map(classifier::groupOf)
         .filter(Objects::nonNull)
         .forEach(groups::add);
-    if (scanner.systemFeaturesNeedMigration()) {
+    if (inspector.systemFeaturesNeedMigration()) {
       LOG.info("system features still need a migration");
       groups.add(Group.OPTIMIZE);
     }
@@ -132,7 +134,7 @@ public final class PrepareRun {
             .filter(c -> c.action() == Action.SYSTEM)
             .map(c -> c.index().name())
             .collect(Collectors.toSet());
-    return scanner.streamsWithPre8Backing(pre8).stream()
+    return inspector.streamsWithPre8Backing(pre8).stream()
         .filter(s -> DELETABLE_STREAM_PREFIXES.stream().noneMatch(s::startsWith))
         .map(s -> ReasonCode.UNKNOWN_INDEX.with("data stream " + s))
         .toList();

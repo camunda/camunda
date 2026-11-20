@@ -24,9 +24,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-final class EsRetryTest {
+final class RetrierTest {
 
-  private final EsRetry retry = new EsRetry(fastConfiguration());
+  private final Retrier retry = new Retrier(fastConfiguration());
 
   private static RetryConfiguration fastConfiguration() {
     final var configuration = new RetryConfiguration();
@@ -46,7 +46,7 @@ final class EsRetryTest {
     final var response =
         (TransportHttpClient.Response)
             Proxy.newProxyInstance(
-                EsRetryTest.class.getClassLoader(),
+                RetrierTest.class.getClassLoader(),
                 new Class<?>[] {TransportHttpClient.Response.class},
                 (proxy, method, args) -> "statusCode".equals(method.getName()) ? status : null);
     return new TransportException(response, "gateway", "endpoint");

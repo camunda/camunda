@@ -152,7 +152,7 @@ final class StateStoreTest {
               .build();
       final var client =
           new ElasticsearchClient(new Rest5ClientTransport(low, new JacksonJsonpMapper()));
-      return new StubEs(server, low, new StateStore(client, new EsRetry(configuration)));
+      return new StubEs(server, low, new StateStore(client, new Retrier(configuration)));
     }
 
     StateStore store() {

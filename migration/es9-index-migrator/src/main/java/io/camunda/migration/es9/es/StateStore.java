@@ -32,7 +32,7 @@ import org.springframework.core.env.Environment;
  * own last write, so it is not thread-safe. Reading never changes that version: a pod that lost the
  * token cannot act on the new owner's version, and once a read or a conflicting write shows the
  * loss the pod is superseded and stops. A restarted pod uses a new instance. Reads are retried in
- * place when Elasticsearch fails transiently (see {@link EsRetry}). {@link #acquire}, {@link
+ * place when Elasticsearch fails transiently (see {@link Retrier}). {@link #acquire}, {@link
  * #read} and {@link #write} throw once that gives up, or on a failed write, so the pod crashes and
  * Kubernetes retries it; {@link #delete} returns its failures as {@link DeleteResult.Failed}.
  *
@@ -51,7 +51,7 @@ public final class StateStore {
   private static final Logger LOG = LoggerFactory.getLogger(StateStore.class);
 
   private final ElasticsearchClient client;
-  private final EsRetry retry;
+  private final Retrier retry;
   private final String token = UUID.randomUUID().toString();
 
   /** This pod's own last write; null until it has acquired the document. */
@@ -60,7 +60,7 @@ public final class StateStore {
   /** Set once a read showed another token or a missing document; never cleared. */
   private boolean superseded;
 
-  public StateStore(final ElasticsearchClient client, final EsRetry retry) {
+  public StateStore(final ElasticsearchClient client, final Retrier retry) {
     this.client = client;
     this.retry = retry;
   }

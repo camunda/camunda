@@ -38,7 +38,7 @@ import org.slf4j.LoggerFactory;
  * that makes a document count exact.
  */
 @NullMarked
-public final class Es9Scanner {
+public final class ClusterInspector {
 
   /** {@code index.version.created} of the first 8.x release, {@code 8.0.0}. */
   private static final int FIRST_ES8_INDEX_VERSION = 8_000_000;
@@ -48,12 +48,12 @@ public final class Es9Scanner {
   /** Node role letters of {@code _cat/nodes} that hold data, the frozen tier ({@code f}) apart. */
   private static final String NON_FROZEN_DATA_ROLES = "dhswc";
 
-  private static final Logger LOG = LoggerFactory.getLogger(Es9Scanner.class);
+  private static final Logger LOG = LoggerFactory.getLogger(ClusterInspector.class);
 
   private final ElasticsearchClient client;
-  private final EsRetry retry;
+  private final Retrier retry;
 
-  public Es9Scanner(final ElasticsearchClient client, final EsRetry retry) {
+  public ClusterInspector(final ElasticsearchClient client, final Retrier retry) {
     this.client = client;
     this.retry = retry;
   }

@@ -8,11 +8,11 @@
 package io.camunda.migration.es9.command;
 
 import io.camunda.migration.es9.classify.IndexClassifier;
+import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
-import io.camunda.migration.es9.es.Es9Scanner;
+import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.es.StateStore;
-import io.camunda.migration.es9.es.EsRetry;
-import io.camunda.migration.es9.prepare.PrepareRun;
+import io.camunda.migration.es9.prepare.PrepareExecutor;
 import java.nio.file.Path;
 import org.springframework.core.env.StandardEnvironment;
 import picocli.CommandLine.Command;
@@ -33,9 +33,9 @@ public final class PrepareCommand implements Mode {
   public ModeResult run() throws Exception {
     final var environment = new StandardEnvironment();
     try (final var client = ElasticsearchClientFactory.create(environment)) {
-      final var retry = new EsRetry();
-      return new PrepareRun(
-              new Es9Scanner(client, retry),
+      final var retry = new Retrier();
+      return new PrepareExecutor(
+              new ClusterInspector(client, retry),
               new StateStore(client, retry),
               new IndexClassifier())
           .run(terminationLog);
