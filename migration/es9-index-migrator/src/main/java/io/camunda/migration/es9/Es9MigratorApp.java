@@ -65,6 +65,7 @@ public final class Es9MigratorApp {
   }
 
   static int execute(final Mode mode) {
+    LOG.info("Starting {}", mode.getClass().getSimpleName());
     try {
       return exitCodeOf(mode.run());
     } catch (final Exception e) {
@@ -81,7 +82,7 @@ public final class Es9MigratorApp {
           LOG.error("Exiting with {}: {}", exitCode.code(), reason);
       case ModeResult.NeedsHumanUnclean(final var reason) ->
           LOG.error("Exiting with {}: {}", exitCode.code(), reason);
-      case ModeResult.Done ignored -> {}
+      case final ModeResult.Done ignored -> LOG.info("Done, exiting with {}", exitCode.code());
     }
     return exitCode.code();
   }

@@ -110,8 +110,8 @@ final class StateStoreIT {
 
   @Test
   @Timeout(30)
-  void shouldLetBothPodsContinueAndOneHoldTheTokenWhenTheyAcquireAtOnce() {
-    // given no index yet, two pods starting together
+  void shouldLetBothInstancesContinueAndOneHoldTheTokenWhenTheyAcquireAtOnce() {
+    // given no index yet, two instances starting together
     final var first = new StateStore(client, new EsRetry());
     final var second = new StateStore(client, new EsRetry());
     final var job = jobUid();
@@ -134,7 +134,7 @@ final class StateStoreIT {
   @Test
   @Timeout(30)
   void shouldLetOnlyTheCurrentTokenHolderWriteWhenWritesRaceAtOnce() throws IOException {
-    // given the second pod took over from the first
+    // given the second instance took over from the first
     final var first = new StateStore(client, new EsRetry());
     final var second = new StateStore(client, new EsRetry());
     final var job = jobUid();
@@ -158,21 +158,22 @@ final class StateStoreIT {
   }
 
   @Test
-  void shouldKeepProgressForARestartedPodOfTheSameJobAndResetItForANewJob() throws IOException {
-    // given a Job that recorded progress
+  void shouldKeepProgressForARestartedInstanceOfTheSameJobAndResetItForANewJob()
+      throws IOException {
+    // given a job that recorded progress
     final var job = jobUid();
     final var original = new StateStore(client, new EsRetry());
     original.acquire(job);
     original.write(doc -> new StateDoc(doc.token(), job, "failed:x", "a-hold", Map.of("idx", 1)));
 
-    // when a retry pod of the same Job takes over
+    // when a restarted instance of the same job takes over
     final var retry = new StateStore(client, new EsRetry()).acquire(job);
 
     // then
     assertThat(retry.outcome()).isEqualTo("failed:x");
     assertThat(retry.redo()).containsEntry("idx", 1);
 
-    // when another Job takes over
+    // when another job takes over
     final var otherJob = jobUid();
     final var next = new StateStore(client, new EsRetry()).acquire(otherJob);
 
@@ -205,13 +206,13 @@ final class StateStoreIT {
 
   @Test
   void shouldRemoveNothingWhenDeletingWithAStaleToken() throws IOException {
-    // given the second pod took over from the first
+    // given the second instance took over from the first
     final var stale = new StateStore(client, new EsRetry());
     final var current = new StateStore(client, new EsRetry());
     final var job = jobUid();
     stale.acquire(job);
     final var owned = current.acquire(job);
-    // reading the new owner's document must not hand its version to the stale pod
+    // reading the new owner's document must not hand its version to the stale instance
     stale.read();
 
     // when
@@ -275,14 +276,14 @@ final class StateStoreIT {
     // when
     final var result = first.write(doc -> withOutcome(doc, "done"));
 
-    // then the first pod could not recreate it
+    // then the first instance could not recreate it
     assertThat(result).isInstanceOf(WriteResult.Superseded.class);
     assertThat(new StateStore(client, new EsRetry()).read()).isEmpty();
   }
 
   @Test
   void shouldStaySupersededAfterReadingTheNewOwnersDocument() throws IOException {
-    // given the second pod took over and the first pod noticed by a conflicting write
+    // given the second instance took over and the first instance noticed by a conflicting write
     final var first = new StateStore(client, new EsRetry());
     final var second = new StateStore(client, new EsRetry());
     final var job = jobUid();
@@ -304,7 +305,7 @@ final class StateStoreIT {
 
   @Test
   void shouldRetryAWriteWhenTheDocumentChangedButTheTokenIsStillMine() throws IOException {
-    // given a document that changed under the pod without losing its token
+    // given a document that changed under the instance without losing its token
     final var store = new StateStore(client, new EsRetry());
     final var acquired = store.acquire(jobUid());
     client.index(

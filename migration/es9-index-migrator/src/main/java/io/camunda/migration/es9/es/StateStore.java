@@ -105,8 +105,11 @@ public final class StateStore {
         }
       }
       if (put(next, existing)) {
+        LOG.info(
+            "acquired {} for job {} ({})", INDEX, job, existing == null ? "created" : "taken over");
         return next;
       }
+      LOG.debug("acquiring {} conflicted, attempt {}", INDEX, attempt + 1);
     }
     throw new IllegalStateException(
         "Could not acquire " + INDEX + " after " + MAX_ATTEMPTS + " attempts");
@@ -145,8 +148,10 @@ public final class StateStore {
       final var reread = get();
       if (reread == null || holdsOtherToken(reread)) {
         superseded = true;
+        LOG.warn("another pod took over {}, this pod stops", INDEX);
         return new WriteResult.Superseded();
       }
+      LOG.debug("write to {} conflicted, attempt {}", INDEX, attempt + 1);
       // the token is still ours, so the document only changed under us: continue from it
       owned = reread;
       current = reread;
@@ -172,11 +177,13 @@ public final class StateStore {
                       .id(DOC_ID)
                       .ifSeqNo(current.seqNo())
                       .ifPrimaryTerm(current.primaryTerm()));
+      LOG.info("deleted {}: {}", INDEX, response.result());
       return response.result() == Result.Deleted
           ? new DeleteResult.Deleted()
           : new DeleteResult.Failed(new IllegalStateException("Unexpected " + response.result()));
     } catch (final ElasticsearchException e) {
       if (e.status() == 409) {
+        LOG.warn("{} changed since this pod's last write, not deleting it", INDEX);
         return new DeleteResult.Conflict();
       }
       LOG.warn("Could not delete {}", INDEX, e);
