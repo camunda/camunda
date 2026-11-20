@@ -48,6 +48,18 @@ public interface TypedCommandWriter {
       long key, Intent intent, RecordValue value, FollowUpCommandMetadata metadata);
 
   /**
+   * Append a command as if it came from outside the current processing batch: it inherits no
+   * metadata from the batch's initial command and is processed in a batch of its own. See {@link
+   * io.camunda.zeebe.stream.api.ProcessingResultBuilder#appendIsolatedCommand}.
+   *
+   * @param intent the intent of the command
+   * @param value the record of the command
+   * @throws ExceededBatchRecordSizeException if the appended command doesn't fit into the
+   *     RecordBatch
+   */
+  void appendIsolatedCommand(long key, Intent intent, RecordValue value);
+
+  /**
    * @param commandLength the length of the command that will be written
    * @return true if a command of the given length can be written
    */
