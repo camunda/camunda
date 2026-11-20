@@ -80,7 +80,6 @@ public final class IndexClassifier {
 
   public record Classification(IndexInfo index, Action action, @Nullable Group group) {}
 
-  private static final String SYSTEM_PREFIX = ".";
   private static final String OPTIMIZE_PREFIX = "optimize-";
   private static final String OPTIMIZE_PROCESS_INSTANCE_PREFIX = "optimize-process-instance-";
   private static final String OPERATE_PREFIX = "operate-";
@@ -88,26 +87,14 @@ public final class IndexClassifier {
   private static final String ZEEBE_RECORD_PREFIX = "zeebe-record-";
   private static final String ANALYTICS_STATE = "analytics_state";
 
-  private final String indexPrefix;
-
-  /**
-   * @param indexPrefix the configured index prefix, empty for none; names carry it as {@code
-   *     <prefix>-}
-   */
-  public IndexClassifier(final String indexPrefix) {
-    this.indexPrefix = indexPrefix.isEmpty() ? "" : indexPrefix + "-";
-  }
-
   public Classification classify(final IndexInfo index) {
-    final var fullName = index.name();
+    final var name = index.name();
     if (index.unreadable()) {
       return new Classification(index, Action.BLOCKED, null);
     }
-    if (fullName.startsWith(SYSTEM_PREFIX)) {
+    if (index.system()) {
       return new Classification(index, Action.SYSTEM, Group.OPTIMIZE);
     }
-    final var name =
-        fullName.startsWith(indexPrefix) ? fullName.substring(indexPrefix.length()) : fullName;
     if (name.startsWith(OPTIMIZE_PROCESS_INSTANCE_PREFIX) && index.empty()) {
       return new Classification(index, Action.DELETE, Group.OPTIMIZE);
     }
@@ -131,12 +118,7 @@ public final class IndexClassifier {
    * deliberate superset of {@link #classify}: every {@code operate-*} and {@code tasklist-*} name
    * is OC, because a copy or marked index there is work whether or not the name is current.
    */
-  public @Nullable Group groupOf(final String fullName) {
-    if (fullName.startsWith(SYSTEM_PREFIX)) {
-      return Group.OPTIMIZE;
-    }
-    final var name =
-        fullName.startsWith(indexPrefix) ? fullName.substring(indexPrefix.length()) : fullName;
+  public @Nullable Group groupOf(final String name) {
     if (name.startsWith(OPTIMIZE_PREFIX)) {
       return Group.OPTIMIZE;
     }
@@ -148,8 +130,8 @@ public final class IndexClassifier {
         : null;
   }
 
-  private Classification classifyOcName(final IndexInfo index, final String unprefixedName) {
-    if (CURRENT_DESCRIPTOR_NAMES.stream().anyMatch(unprefixedName::startsWith)) {
+  private static Classification classifyOcName(final IndexInfo index, final String name) {
+    if (CURRENT_DESCRIPTOR_NAMES.stream().anyMatch(name::startsWith)) {
       return new Classification(index, Action.COPY, Group.OC);
     }
     // a non-empty one without alias is a leftover of a failed or skipped Operate/Tasklist migration

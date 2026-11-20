@@ -364,7 +364,7 @@ final class Es9PrepareIT {
   }
 
   private ModeResult prepare() throws IOException {
-    final var classifier = new IndexClassifier("");
+    final var classifier = new IndexClassifier();
     return new PrepareRun(new Es9Scanner(client), new StateStore(client), classifier)
         .run(terminationDir.resolve("message"));
   }

@@ -68,7 +68,7 @@ public final class PrepareRun {
 
     final var classified = scanner.pre8Indices().stream().map(classifier::classify).toList();
     classified.forEach(
-        c -> LOG.info("{} {} -> {} ({})", "index", c.index().name(), c.action(), c.group()));
+        c -> LOG.info("index {} -> {} ({})", c.index().name(), c.action(), c.group()));
 
     final var markers = scanner.markers();
     final var copies = new ArrayList<TmpCopy>();
