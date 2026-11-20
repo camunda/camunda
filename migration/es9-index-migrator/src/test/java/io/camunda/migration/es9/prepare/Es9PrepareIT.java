@@ -17,6 +17,7 @@ import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
 import io.camunda.migration.es9.es.Es9Scanner;
 import io.camunda.migration.es9.es.StateStore;
+import io.camunda.migration.es9.es.EsRetry;
 import io.camunda.zeebe.test.util.testcontainers.TestSearchContainers;
 import java.io.IOException;
 import java.net.URI;
@@ -364,8 +365,9 @@ final class Es9PrepareIT {
   }
 
   private ModeResult prepare() throws IOException {
-    final var classifier = new IndexClassifier();
-    return new PrepareRun(new Es9Scanner(client), new StateStore(client), classifier)
+    final var retry = new EsRetry();
+    return new PrepareRun(
+            new Es9Scanner(client, retry), new StateStore(client, retry), new IndexClassifier())
         .run(terminationDir.resolve("message"));
   }
 

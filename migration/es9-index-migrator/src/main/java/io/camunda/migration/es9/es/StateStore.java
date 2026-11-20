@@ -31,10 +31,10 @@ import org.springframework.core.env.Environment;
  * <p>One instance belongs to one pod and tracks the {@code _seq_no} / {@code _primary_term} of its
  * own last write, so it is not thread-safe. Reading never changes that version: a pod that lost the
  * token cannot act on the new owner's version, and once a read or a conflicting write shows the
- * loss the pod is superseded and stops. A restarted pod uses a new instance. {@link #acquire},
- * {@link #read} and {@link #write} throw on transient Elasticsearch errors (for example a 503), so
- * the pod crashes and Kubernetes retries it; {@link #delete} returns them as {@link
- * DeleteResult.Failed}.
+ * loss the pod is superseded and stops. A restarted pod uses a new instance. Reads are retried in
+ * place when Elasticsearch fails transiently (see {@link EsRetry}). {@link #acquire}, {@link
+ * #read} and {@link #write} throw once that gives up, or on a failed write, so the pod crashes and
+ * Kubernetes retries it; {@link #delete} returns its failures as {@link DeleteResult.Failed}.
  *
  * <p>The index must not be deleted during a run: a write would auto-create it with default settings
  * and restart the sequence numbers.
@@ -51,6 +51,7 @@ public final class StateStore {
   private static final Logger LOG = LoggerFactory.getLogger(StateStore.class);
 
   private final ElasticsearchClient client;
+  private final EsRetry retry;
   private final String token = UUID.randomUUID().toString();
 
   /** This pod's own last write; null until it has acquired the document. */
@@ -59,8 +60,9 @@ public final class StateStore {
   /** Set once a read showed another token or a missing document; never cleared. */
   private boolean superseded;
 
-  public StateStore(final ElasticsearchClient client) {
+  public StateStore(final ElasticsearchClient client, final EsRetry retry) {
     this.client = client;
+    this.retry = retry;
   }
 
   /** The Kubernetes Job UID; it is the same for the retry pods of one Job. */
@@ -230,7 +232,9 @@ public final class StateStore {
   private @Nullable Versioned get() throws IOException {
     final GetResponse<StateDoc> response;
     try {
-      response = client.get(g -> g.index(INDEX).id(DOC_ID), StateDoc.class);
+      response =
+          retry.call(
+              "read " + INDEX, () -> client.get(g -> g.index(INDEX).id(DOC_ID), StateDoc.class));
     } catch (final ElasticsearchException e) {
       if (e.status() == 404) {
         return null;

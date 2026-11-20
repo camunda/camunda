@@ -3,6 +3,7 @@ plugins { id("buildlogic.server-conventions") }
 dependencies {
   implementation(project(":configuration"))
   implementation(project(":camunda-search-client-connect"))
+  implementation(project(":zeebe-util"))
   implementation(libs.co.elastic.clients.elasticsearch.java)
   implementation(libs.org.springframework.boot.spring.boot)
   implementation(libs.org.springframework.spring.core)

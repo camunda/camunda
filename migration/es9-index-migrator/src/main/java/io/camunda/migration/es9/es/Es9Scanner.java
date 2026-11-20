@@ -47,18 +47,28 @@ public final class Es9Scanner {
   private static final String NON_FROZEN_DATA_ROLES = "dhswc";
 
   private final ElasticsearchClient client;
+  private final EsRetry retry;
 
-  public Es9Scanner(final ElasticsearchClient client) {
+  public Es9Scanner(final ElasticsearchClient client, final EsRetry retry) {
     this.client = client;
+    this.retry = retry;
   }
 
   /** The version number of the server, for example {@code 8.19.23}. */
   public String serverVersion() throws IOException {
+    return retry.call("read the server version", this::readServerVersion);
+  }
+
+  private String readServerVersion() throws IOException {
     return client.info().version().number();
   }
 
   /** Every index created before ES 8, closed, hidden and system ones included. */
   public List<IndexInfo> pre8Indices() throws IOException {
+    return retry.call("scan the pre-8 indices", this::readPre8Indices);
+  }
+
+  private List<IndexInfo> readPre8Indices() throws IOException {
     final var cat =
         client
             .cat()
@@ -157,6 +167,10 @@ public final class Es9Scanner {
 
   /** Streams with at least one backing index in {@code pre8Names}, by stream name. */
   public Set<String> streamsWithPre8Backing(final Set<String> pre8Names) throws IOException {
+    return retry.call("scan the data streams", () -> readStreamsWithPre8Backing(pre8Names));
+  }
+
+  private Set<String> readStreamsWithPre8Backing(final Set<String> pre8Names) throws IOException {
     return client
         .indices()
         .getDataStream(g -> g.name("*").expandWildcards(ExpandWildcard.All))
@@ -171,6 +185,10 @@ public final class Es9Scanner {
    * Names of indices that carry our marker, and the temporary copies with what their marker says.
    */
   public MarkerScan markers() throws IOException {
+    return retry.call("scan the markers", this::readMarkers);
+  }
+
+  private MarkerScan readMarkers() throws IOException {
     final var mappings =
         client
             .indices()
@@ -205,12 +223,12 @@ public final class Es9Scanner {
     }
     final var name = map.get(TmpCopy.Marker.SOURCE_NAME);
     final var baselines = map.get(TmpCopy.Marker.BASELINES);
-    if (!(name instanceof String sourceName) || !(baselines instanceof Map<?, ?> shards)) {
+    if (!(name instanceof final String sourceName) || !(baselines instanceof final Map<?, ?> shards)) {
       return null;
     }
     final var parsed = new HashMap<String, Long>();
     for (final var shard : shards.entrySet()) {
-      if (!(shard.getValue() instanceof Number seqNo)) {
+      if (!(shard.getValue() instanceof final Number seqNo)) {
         return null;
       }
       parsed.put(String.valueOf(shard.getKey()), seqNo.longValue());
@@ -226,6 +244,12 @@ public final class Es9Scanner {
    */
   public TmpCopy.Source inspectSource(final TmpCopy.Marker marker, final Set<String> markedIndices)
       throws IOException {
+    return retry.call(
+        "inspect the source of a temporary copy", () -> readInspectSource(marker, markedIndices));
+  }
+
+  private TmpCopy.Source readInspectSource(
+      final TmpCopy.Marker marker, final Set<String> markedIndices) throws IOException {
     final var name = marker.sourceName();
     final var state =
         client.indices().exists(e -> e.index(name)).value()
@@ -276,12 +300,20 @@ public final class Es9Scanner {
 
   /** Whether {@code _migration/system_features} has anything left to migrate. */
   public boolean systemFeaturesNeedMigration() throws IOException {
+    return retry.call("read the system features", this::readSystemFeaturesNeedMigration);
+  }
+
+  private boolean readSystemFeaturesNeedMigration() throws IOException {
     return client.migration().getFeatureUpgradeStatus().features().stream()
         .anyMatch(f -> !"NO_MIGRATION_NEEDED".equals(f.migrationStatus().jsonValue()));
   }
 
   /** Shards that count against the limit now, and the limit of the whole cluster. */
   public ShardBudget shardBudget() throws IOException {
+    return retry.call("read the shard budget", this::readShardBudget);
+  }
+
+  private ShardBudget readShardBudget() throws IOException {
     final var health = client.cluster().health();
     final var current =
         health.activeShards() + health.initializingShards() + health.unassignedShards();
