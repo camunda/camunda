@@ -13,6 +13,8 @@ import io.camunda.security.auth.CamundaAuthentication;
 import io.camunda.security.auth.OidcGroupsLoader;
 import io.camunda.security.auth.OidcPrincipalLoader;
 import io.camunda.security.auth.OidcPrincipalLoader.OidcPrincipals;
+import io.camunda.security.auth.TokenIssuer;
+import io.camunda.security.configuration.AuthenticationConfiguration;
 import io.camunda.security.configuration.OidcAuthenticationConfiguration;
 import io.camunda.security.oidc.OidcClaimsProvider;
 import io.camunda.service.UserServices;
@@ -24,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -55,24 +58,25 @@ public sealed interface AuthenticationHandler {
     public static final String BEARER_PREFIX = "Bearer ";
     private static final Logger LOG = LoggerFactory.getLogger(Oidc.class);
     private final JwtDecoder jwtDecoder;
+    private final AuthenticationConfiguration authenticationConfiguration;
     private final OidcAuthenticationConfiguration oidcAuthenticationConfiguration;
     private final OidcClaimsProvider claimsProvider;
     private final OidcPrincipalLoader oidcPrincipalLoader;
-    private final OidcGroupsLoader oidcGroupsLoader;
+    // Keyed by the configured groups claims, so it holds one loader per claim.
+    private final Map<String, OidcGroupsLoader> oidcGroupsLoaders = new ConcurrentHashMap<>();
 
     public Oidc(
         final JwtDecoder jwtDecoder,
-        final OidcAuthenticationConfiguration oidcAuthenticationConfiguration,
-        final OidcClaimsProvider claimsProvider) {
+        final OidcClaimsProvider claimsProvider,
+        final AuthenticationConfiguration authenticationConfiguration) {
       this.jwtDecoder = Objects.requireNonNull(jwtDecoder);
-      this.oidcAuthenticationConfiguration =
-          Objects.requireNonNull(oidcAuthenticationConfiguration);
       this.claimsProvider = Objects.requireNonNull(claimsProvider);
+      this.authenticationConfiguration = Objects.requireNonNull(authenticationConfiguration);
+      oidcAuthenticationConfiguration = authenticationConfiguration.getOidc();
       oidcPrincipalLoader =
           new OidcPrincipalLoader(
               oidcAuthenticationConfiguration.getUsernameClaim(),
               oidcAuthenticationConfiguration.getClientIdClaim());
-      oidcGroupsLoader = new OidcGroupsLoader(oidcAuthenticationConfiguration.getGroupsClaim());
     }
 
     @Override
@@ -105,12 +109,18 @@ public sealed interface AuthenticationHandler {
 
       var context = Context.current();
       context = context.withValue(IS_CAMUNDA_USERS_ENABLED, false);
+      // With several providers, only some may have a groups claim: use the one of the provider
+      // that issued the token.
+      final var groupsConfiguration =
+          authenticationConfiguration.oidcForIssuer(TokenIssuer.of(claims));
       context =
           context.withValue(
-              IS_CAMUNDA_GROUPS_ENABLED,
-              !oidcAuthenticationConfiguration.isGroupsClaimConfigured());
-      if (oidcAuthenticationConfiguration.isGroupsClaimConfigured()) {
+              IS_CAMUNDA_GROUPS_ENABLED, !groupsConfiguration.isGroupsClaimConfigured());
+      if (groupsConfiguration.isGroupsClaimConfigured()) {
         try {
+          final var oidcGroupsLoader =
+              oidcGroupsLoaders.computeIfAbsent(
+                  groupsConfiguration.getGroupsClaim(), OidcGroupsLoader::new);
           context = context.withValue(GROUPS_CLAIMS, oidcGroupsLoader.load(claims));
         } catch (final Exception e) {
           LOG.warn("Rejecting bearer token: OIDC groups loader failed", e);

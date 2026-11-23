@@ -109,8 +109,8 @@ public final class StubbedGateway {
                     new AuthenticationInterceptor(
                         new AuthenticationHandler.Oidc(
                             new FakeJwtDecoder(),
-                            securityConfiguration.getAuthentication().getOidc(),
-                            new NoopOidcClaimsProvider()))));
+                            new NoopOidcClaimsProvider(),
+                            securityConfiguration.getAuthentication()))));
     server = serverBuilder.build();
     server.start();
   }

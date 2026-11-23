@@ -422,9 +422,7 @@ public final class Gateway implements CloseableSilently {
             case BASIC -> basicAuth();
             case OIDC ->
                 new AuthenticationHandler.Oidc(
-                    jwtDecoder,
-                    securityConfiguration.getAuthentication().getOidc(),
-                    oidcClaimsProvider);
+                    jwtDecoder, oidcClaimsProvider, securityConfiguration.getAuthentication());
           };
       interceptors.add(new AuthenticationInterceptor(handler));
     }
