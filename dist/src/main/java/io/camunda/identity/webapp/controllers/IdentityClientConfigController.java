@@ -74,11 +74,7 @@ public class IdentityClientConfigController {
   }
 
   private boolean isCamundaGroupsEnabled(final SecurityConfiguration securityConfiguration) {
-    final var authentication = securityConfiguration.getAuthentication();
-    final var oidcConfig = authentication.getOidc();
-    return oidcConfig == null
-        || oidcConfig.getGroupsClaim() == null
-        || oidcConfig.getGroupsClaim().isEmpty();
+    return securityConfiguration.getAuthentication().isCamundaGroupsEnabled();
   }
 
   @GetMapping(path = "/identity/config.js", produces = "text/javascript;charset=UTF-8")
