@@ -61,6 +61,7 @@ import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
@@ -553,10 +554,12 @@ public class CamundaProcessTestContextImpl implements CamundaProcessTestContext 
         decisionOutput);
 
     final String resourceName = decisionId + ".dmn";
+    // UTF-8 to match the XML declaration, not the JVM's default charset (which isn't UTF-8 on
+    // JDK 17 and older with a non-UTF-8 locale)
+    final byte[] dmnXml = Dmn.convertToString(modelInstance).getBytes(StandardCharsets.UTF_8);
     client
         .newDeployResourceCommand()
-        .addResourceStream(
-            new ByteArrayInputStream(Dmn.convertToString(modelInstance).getBytes()), resourceName)
+        .addResourceStream(new ByteArrayInputStream(dmnXml), resourceName)
         .send()
         .join();
   }
