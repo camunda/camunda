@@ -63,7 +63,7 @@ final class PreflightChecksTest {
 
   @Test
   void shouldBlockWhenPeakExceedsLimitMinusMargin() {
-    // given: margin is max(50, 2%) = 50, so the budget is 950; peak = 900 + 2*30 = 960
+    // given: margin is 50, so the budget is 950; peak = 900 + 2*30 = 960
     final var classified = List.of(of("zeebe-record-job", false, 30, Action.COPY));
 
     // when / then
@@ -95,13 +95,6 @@ final class PreflightChecksTest {
         .singleElement()
         .asString()
         .contains(ReasonCode.UNKNOWN_INDEX.with("foo"));
-  }
-
-  private static TmpCopy copy(final boolean swapStarted, final TmpCopy.Source source) {
-    return new TmpCopy(
-        "es9-migration-tmp-analytics_state",
-        new TmpCopy.Marker("analytics_state", Map.of("0", 5L), swapStarted),
-        source);
   }
 
   @Test
@@ -168,5 +161,12 @@ final class PreflightChecksTest {
             PreflightChecks.tmpBlockers(
                 List.of(copy(false, unchanged), copy(true, unchanged), copy(true, clone))))
         .isEmpty();
+  }
+
+  private static TmpCopy copy(final boolean swapStarted, final TmpCopy.Source source) {
+    return new TmpCopy(
+        "es9-migration-tmp-analytics_state",
+        new TmpCopy.Marker("analytics_state", Map.of("0", 5L), swapStarted),
+        source);
   }
 }

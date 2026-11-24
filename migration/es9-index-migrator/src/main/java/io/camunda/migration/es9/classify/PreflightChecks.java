@@ -24,6 +24,12 @@ public final class PreflightChecks {
   public static final String TMP_PREFIX = "es9-migration-tmp-";
   public static final int MAX_INDEX_NAME_BYTES = 255;
 
+  /**
+   * Shards kept free of the limit for what is created while the copy runs, such as the dated
+   * indices of the archiver.
+   */
+  public static final int SHARD_MARGIN = 50;
+
   private PreflightChecks() {}
 
   /**
@@ -107,13 +113,12 @@ public final class PreflightChecks {
             .mapToInt(c -> c.index().totalShards())
             .max()
             .orElse(0);
-    final int margin = Math.max(50, shardLimit / 50);
     final int peak = currentShards - freed + peakCopy;
-    return peak > shardLimit - margin
+    return peak > shardLimit - SHARD_MARGIN
         ? Optional.of(
             ReasonCode.SHARD_BUDGET_EXCEEDED.with(
                 "the copy would need %d shards, above the limit %d minus the margin %d"
-                    .formatted(peak, shardLimit, margin)))
+                    .formatted(peak, shardLimit, SHARD_MARGIN)))
         : Optional.empty();
   }
 }

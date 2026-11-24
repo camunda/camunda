@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 @NullMarked
 public final class IndexClassifier {
 
-  /** Names of the apps' own {@code SchemaCleanup}; all undated and safe to delete when pre-8. */
+  /** Indices listed in {@code SchemaCleanup}; all undated and safe to delete when pre-8. */
   public static final Set<String> CLEANUP_LIST =
       Set.of(
           "tasklist-process-8.4.0_",
@@ -39,9 +39,7 @@ public final class IndexClassifier {
 
   /**
    * The {@code operate-*} and {@code tasklist-*} names of the 8.10 descriptors, which is the
-   * version of the brokers when the Job runs; dated indices only add a date after the name. Pinned
-   * here so that the answer does not depend on the version the Job was built from. Any other name
-   * of these two families is out of date.
+   * version of the brokers when the Job runs. Any other name of these two families is out of date.
    */
   public static final Set<String> CURRENT_DESCRIPTOR_NAMES =
       Set.of(
@@ -66,20 +64,6 @@ public final class IndexClassifier {
           "tasklist-task-8.8.0_",
           "tasklist-task-variable-8.3.0_");
 
-  public enum Action {
-    COPY,
-    DELETE,
-    /**
-     * A system index or data-stream backing index: {@code migrate} neither copies nor deletes it
-     * but has Elasticsearch migrate it ({@code _migration/system_features}) or deletes its stream.
-     */
-    SYSTEM,
-    /** {@code unknown_index}: no rule covers it and ES 9 would not start with it. */
-    BLOCKED
-  }
-
-  public record Classification(IndexInfo index, Action action, @Nullable Group group) {}
-
   private static final String OPTIMIZE_PREFIX = "optimize-";
   private static final String OPTIMIZE_PROCESS_INSTANCE_PREFIX = "optimize-process-instance-";
   private static final String OPERATE_PREFIX = "operate-";
@@ -88,13 +72,15 @@ public final class IndexClassifier {
   private static final String ANALYTICS_STATE = "analytics_state";
 
   public Classification classify(final IndexInfo index) {
-    final var name = index.name();
     if (index.unreadable()) {
       return new Classification(index, Action.BLOCKED, null);
     }
     if (index.system()) {
       return new Classification(index, Action.SYSTEM, Group.OPTIMIZE);
     }
+
+    final var name = index.name();
+
     if (name.startsWith(OPTIMIZE_PROCESS_INSTANCE_PREFIX) && index.empty()) {
       return new Classification(index, Action.DELETE, Group.OPTIMIZE);
     }
@@ -113,11 +99,7 @@ public final class IndexClassifier {
     return new Classification(index, Action.BLOCKED, null);
   }
 
-  /**
-   * The group a migration of the named index belongs to, or null when no group owns the name. A
-   * deliberate superset of {@link #classify}: every {@code operate-*} and {@code tasklist-*} name
-   * is OC, because a copy or marked index there is work whether or not the name is current.
-   */
+  /** The group a migration of the named index belongs to, or null when no group owns the name. */
   public @Nullable Group groupOf(final String name) {
     if (name.startsWith(OPTIMIZE_PREFIX)) {
       return Group.OPTIMIZE;
@@ -141,5 +123,19 @@ public final class IndexClassifier {
     return index.aliased()
         ? new Classification(index, Action.COPY, Group.OC)
         : new Classification(index, Action.BLOCKED, null);
+  }
+
+  public record Classification(IndexInfo index, Action action, @Nullable Group group) {}
+
+  public enum Action {
+    COPY,
+    DELETE,
+    /**
+     * A system index or data-stream backing index: {@code migrate} has Elasticsearch migrate it
+     * ({@code _migration/system_features}) or deletes its stream.
+     */
+    SYSTEM,
+    /** {@code unknown_index}: no rule covers it and ES 9 would not start with it. */
+    BLOCKED
   }
 }

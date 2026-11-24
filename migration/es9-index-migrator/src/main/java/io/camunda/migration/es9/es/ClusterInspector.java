@@ -33,10 +33,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Reads what {@code prepare} needs from Elasticsearch. Every call is a read, except the refresh
- * that makes a document count exact.
- */
+/** Reads what {@code prepare} needs from Elasticsearch. */
 @NullMarked
 public final class ClusterInspector {
 
@@ -51,16 +48,16 @@ public final class ClusterInspector {
   private static final Logger LOG = LoggerFactory.getLogger(ClusterInspector.class);
 
   private final ElasticsearchClient client;
-  private final Retrier retry;
+  private final Retrier retrier;
 
-  public ClusterInspector(final ElasticsearchClient client, final Retrier retry) {
+  public ClusterInspector(final ElasticsearchClient client, final Retrier retrier) {
     this.client = client;
-    this.retry = retry;
+    this.retrier = retrier;
   }
 
   /** The version number of the server, for example {@code 8.19.23}. */
   public String serverVersion() throws IOException {
-    return retry.call("read the server version", this::readServerVersion);
+    return retrier.call("read the server version", this::readServerVersion);
   }
 
   private String readServerVersion() throws IOException {
@@ -70,7 +67,7 @@ public final class ClusterInspector {
   /** Every index created before ES 8, closed, hidden and system ones included. */
   public List<IndexInfo> pre8Indices() throws IOException {
     final var cat =
-        retry
+        retrier
             .call(
                 "list the indices",
                 () ->
@@ -83,15 +80,15 @@ public final class ClusterInspector {
     final var systemIndices = systemIndices();
     final var indices = new ArrayList<IndexInfo>();
     final var response =
-        retry
+        retrier
             .call(
                 "read the index settings",
                 () -> client.indices().get(g -> g.index("*").expandWildcards(ExpandWildcard.All)))
             .indices();
     for (final var entry : response.entrySet()) {
       final var name = entry.getKey();
-      final var index = indexSettings(name, entry.getValue());
-      if (createdVersion(name, index) >= FIRST_ES8_INDEX_VERSION) {
+      final var indexSettings = indexSettings(name, entry.getValue());
+      if (createdVersion(name, indexSettings) >= FIRST_ES8_INDEX_VERSION) {
         continue;
       }
       final var record = cat.get(name);
@@ -105,8 +102,8 @@ public final class ClusterInspector {
               systemIndices.contains(name),
               closed || unreadable ? -1 : exactDocCount(name),
               !entry.getValue().aliases().isEmpty(),
-              intSetting(name, "index.number_of_shards", index.numberOfShards()),
-              intSetting(name, "index.number_of_replicas", index.numberOfReplicas())));
+              intSetting(name, "index.number_of_shards", indexSettings.numberOfShards()),
+              intSetting(name, "index.number_of_replicas", indexSettings.numberOfReplicas())));
     }
     LOG.debug("scanned {} indices, {} created before ES 8", response.size(), indices.size());
     return indices;
@@ -118,11 +115,11 @@ public final class ClusterInspector {
    */
   private Set<String> systemIndices() throws IOException {
     final var names = new HashSet<String>();
-    retry
+    retrier
         .call("read the system features", () -> client.migration().getFeatureUpgradeStatus())
         .features()
         .forEach(f -> f.indices().forEach(i -> names.add(i.index())));
-    retry
+    retrier
         .call(
             "read the data streams",
             () ->
@@ -174,7 +171,7 @@ public final class ClusterInspector {
    * matter.
    */
   private long exactDocCount(final String index) throws IOException {
-    return retry.call(
+    return retrier.call(
         "count " + index,
         () -> {
           client.indices().refresh(r -> r.index(index));
@@ -184,7 +181,7 @@ public final class ClusterInspector {
 
   /** Streams with at least one backing index in {@code pre8Names}, by stream name. */
   public Set<String> streamsWithPre8Backing(final Set<String> pre8Names) throws IOException {
-    return retry.call("scan the data streams", () -> readStreamsWithPre8Backing(pre8Names));
+    return retrier.call("scan the data streams", () -> readStreamsWithPre8Backing(pre8Names));
   }
 
   private Set<String> readStreamsWithPre8Backing(final Set<String> pre8Names) throws IOException {
@@ -202,7 +199,7 @@ public final class ClusterInspector {
    * Names of indices that carry our marker, and the temporary copies with what their marker says.
    */
   public MarkerScan markers() throws IOException {
-    return retry.call("scan the markers", this::readMarkers);
+    return retrier.call("scan the markers", this::readMarkers);
   }
 
   private MarkerScan readMarkers() throws IOException {
@@ -264,13 +261,13 @@ public final class ClusterInspector {
       throws IOException {
     final var name = marker.sourceName();
     final boolean indexExists =
-        retry
+        retrier
             .call(
                 "check that " + name + " exists", () -> client.indices().exists(e -> e.index(name)))
             .value();
     final var state =
         indexExists
-            ? retry
+            ? retrier
                 .call("read " + name, () -> client.indices().get(g -> g.index(name)))
                 .indices()
                 .get(name)
@@ -294,7 +291,7 @@ public final class ClusterInspector {
   }
 
   private boolean isClosedOrUnreadable(final String index) throws IOException {
-    return retry
+    return retrier
         .call(
             "list " + index,
             () ->
@@ -310,7 +307,7 @@ public final class ClusterInspector {
   private boolean changedSince(final String index, final Map<String, Long> baselines)
       throws IOException {
     final var stats =
-        retry
+        retrier
             .call(
                 "read the stats of " + index,
                 () -> client.indices().stats(s -> s.index(index).level(Level.Shards)))
@@ -331,7 +328,7 @@ public final class ClusterInspector {
 
   /** Whether {@code _migration/system_features} has anything left to migrate. */
   public boolean systemFeaturesNeedMigration() throws IOException {
-    return retry.call("read the system features", this::readSystemFeaturesNeedMigration);
+    return retrier.call("read the system features", this::readSystemFeaturesNeedMigration);
   }
 
   private boolean readSystemFeaturesNeedMigration() throws IOException {
@@ -341,12 +338,12 @@ public final class ClusterInspector {
 
   /** Shards that count against the limit now, and the limit of the whole cluster. */
   public ShardBudget shardBudget() throws IOException {
-    final var health = retry.call("read the cluster health", () -> client.cluster().health());
+    final var health = retrier.call("read the cluster health", () -> client.cluster().health());
     final var current =
         health.activeShards() + health.initializingShards() + health.unassignedShards();
 
     final var settings =
-        retry.call(
+        retrier.call(
             "read the cluster settings",
             () -> client.cluster().getSettings(s -> s.includeDefaults(true).flatSettings(true)));
     final int perNode =
@@ -358,7 +355,7 @@ public final class ClusterInspector {
             .orElse(DEFAULT_MAX_SHARDS_PER_NODE);
 
     final long dataNodes =
-        retry
+        retrier
             .call("list the nodes", () -> client.cat().nodes(n -> n.h("node.role")))
             .nodes()
             .stream()
