@@ -1159,9 +1159,12 @@ class SegmentedJournalTest {
             logDirectory.listFiles(
                 file -> SegmentFile.isDeletedSegmentFile(JOURNAL_NAME, file.getName())))
         .hasSize(2);
+    // and only the current segment is left, besides the next one, which is pre-created on another
+    // thread and may not exist yet
     assertThat(
             logDirectory.listFiles(file -> SegmentFile.isSegmentFile(JOURNAL_NAME, file.getName())))
-        .hasSize(1);
+        .contains(journal.getFirstSegment().file().file())
+        .hasSizeLessThanOrEqualTo(2);
   }
 
   @Test
