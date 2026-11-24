@@ -33,6 +33,7 @@ import io.camunda.zeebe.snapshots.SnapshotException.CorruptedSnapshotException;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotStore;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.FileUtil;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.camunda.zeebe.util.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -41,6 +42,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -72,6 +75,7 @@ class PartitionRestoreServiceTest {
   private BackupService backupService;
   private final int nodeId = 1;
   private final int partitionId = 1;
+  private RaftPartition raftPartition;
 
   @BeforeAll
   static void beforeAll() {
@@ -96,7 +100,7 @@ class PartitionRestoreServiceTest {
     final var partitionMetadata =
         new PartitionMetadata(
             PartitionId.from("raft", partitionId), Set.of(), Map.of(), 1, new MemberId("1"));
-    final var raftPartition =
+    raftPartition =
         new RaftPartition(partitionMetadata, null, dataDirectoryToRestore.toFile(), meterRegistry);
     restoreService =
         new PartitionRestoreService(
@@ -154,10 +158,11 @@ class PartitionRestoreServiceTest {
     // then
     assertThat(dataDirectoryToRestore).isNotEmptyDirectory();
 
-    final Set<String> restoredSegmentFiles = getRegularFiles(dataDirectoryToRestore);
-    assertThat(restoredSegmentFiles)
-        .describedAs("All segment files has been restored")
-        .containsExactlyInAnyOrderElementsOf(backup.segments().names());
+    // restore copies the records into a new journal, so its segment files can be named differently
+    assertThat(restoredRecords())
+        .describedAs("All records up to the checkpoint have been restored")
+        .containsExactlyElementsOf(
+            records(journal).stream().filter(record -> record.asqn() <= 4).toList());
 
     final Path snapshotsDirectory = dataDirectoryToRestore.resolve("snapshots");
     assertThat(snapshotsDirectory.toFile())
@@ -234,6 +239,30 @@ class PartitionRestoreServiceTest {
         .hasMessageContaining("Expected backup to have 2 partitions, but has 1");
   }
 
+  private List<RestoredRecord> restoredRecords() {
+    try (final var restoredJournal =
+        SegmentedJournal.builder(meterRegistry)
+            .withDirectory(dataDirectoryToRestore.toFile())
+            .withName(raftPartition.name())
+            .withMetaStore(mock(JournalMetaStore.class))
+            .build()) {
+      return records(restoredJournal);
+    }
+  }
+
+  private static List<RestoredRecord> records(final SegmentedJournal journal) {
+    final var records = new ArrayList<RestoredRecord>();
+    try (final var reader = journal.openReader()) {
+      while (reader.hasNext()) {
+        final var record = reader.next();
+        records.add(
+            new RestoredRecord(
+                record.index(), record.asqn(), BufferUtil.bufferAsString(record.data())));
+      }
+    }
+    return records;
+  }
+
   private Set<String> getRegularFiles(final Path directory) throws IOException {
     final Set<String> restoredSegmentFiles;
     try (final var stream = Files.list(directory)) {
@@ -277,4 +306,6 @@ class PartitionRestoreServiceTest {
 
     return transientSnapshot.withLastFollowupEventPosition(lastWrittenPosition).persist().join();
   }
+
+  private record RestoredRecord(long index, long asqn, String data) {}
 }

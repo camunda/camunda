@@ -133,10 +133,16 @@ public final class SegmentedJournal implements Journal {
     try {
       journalIndex.clear();
       writer.reset(nextIndex);
-      // no need to update the meta store's last flushed index as usage is that we always reset
-      // with a greater index than what we previously had. it's fine if the stored last flushed
-      // index is lower than the real flushed index. every thing will be treated as a partial write
-      // until the next flush, which is fine
+    } catch (final RuntimeException e) {
+      // a failed reset can leave a prefix of the log; readers past it must not continue there, and
+      // neither must a reader right behind it, which sits at the start of a deleted segment
+      final long firstRemovedIndex = writer.getLastIndex() + 1;
+      for (final SegmentedJournalReader reader : readers) {
+        if (reader.getNextIndex() >= firstRemovedIndex) {
+          reader.unsafeSeek(firstRemovedIndex);
+        }
+      }
+      throw e;
     } finally {
       rwlock.unlockWrite(stamp);
     }
