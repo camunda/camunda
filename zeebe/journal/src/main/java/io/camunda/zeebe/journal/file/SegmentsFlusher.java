@@ -32,6 +32,22 @@ final class SegmentsFlusher {
     metaStore.storeLastFlushedIndex(lastFlushedIndex);
   }
 
+  /**
+   * Forgets the stored index without changing the one held in memory, so that a restart treats
+   * every segment as not flushed.
+   */
+  void resetLastFlushedIndex() {
+    metaStore.resetLastFlushedIndex();
+  }
+
+  /**
+   * Sets the index the next flush continues after, without storing it: the next flush stores what
+   * it flushed.
+   */
+  void setLastFlushedIndexInMemory(final long lastFlushedIndex) {
+    this.lastFlushedIndex = lastFlushedIndex;
+  }
+
   long lastFlushedIndex() {
     return lastFlushedIndex;
   }
