@@ -41,11 +41,7 @@ import org.testcontainers.containers.BindMode;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/**
- * Runs {@code prepare} against Elasticsearch 8.19 with indices that an Elasticsearch 7 created. An
- * 8.x node cannot create such an index, so the fixtures are made on 7.17, snapshotted, and the ones
- * a test needs are restored on 8.19, which keeps their creation version.
- */
+/** Runs {@code prepare} against Elasticsearch 8.19 with indices that an Elasticsearch 7 created. */
 final class Es9PrepareIT {
 
   private static final String REPOSITORY_PATH = "/snapshots";
@@ -233,7 +229,8 @@ final class Es9PrepareIT {
             + "/_doc/state?refresh=true",
         String.format(
             """
-            {"token":"t","job":"j","outcome":"running","hold":"%s","redo":{}}""",
+            {"token":"t","job":"j","outcome":"running","hold":"%s","redo":{}}\
+            """,
             ReasonCode.SWAP_CONFLICT.code()));
 
     // when
@@ -323,7 +320,8 @@ final class Es9PrepareIT {
         url + "/_aliases",
         String.format(
             """
-            {"actions":[{"add":{"index":"unrelated-index","alias":"%s"}}]}""",
+            {"actions":[{"add":{"index":"unrelated-index","alias":"%s"}}]}\
+            """,
             COPIED_OC));
     createCopy(false, 0);
 
@@ -343,7 +341,8 @@ final class Es9PrepareIT {
         String.format(
             """
             {"settings":{"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
-            {"source_name":"%s","baselines":{"0":"not-a-number"}}}}}""",
+            {"source_name":"%s","baselines":{"0":"not-a-number"}}}}}\
+            """,
             COPIED_OC));
 
     // when
@@ -360,7 +359,8 @@ final class Es9PrepareIT {
         String.format(
             """
             {"settings":{"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
-            {"source_name":"%s","baselines":{"0":%d},"swap_started":%b}}}}""",
+            {"source_name":"%s","baselines":{"0":%d},"swap_started":%b}}}}\
+            """,
             COPIED_OC, baseline, swapStarted));
   }
 

@@ -32,8 +32,8 @@ import org.springframework.core.env.Environment;
  * own last write, so it is not thread-safe. Reading never changes that version: a pod that lost the
  * token cannot act on the new owner's version, and once a read or a conflicting write shows the
  * loss the pod is superseded and stops. A restarted pod uses a new instance. Reads are retried in
- * place when Elasticsearch fails transiently (see {@link Retrier}). {@link #acquire}, {@link
- * #read} and {@link #write} throw once that gives up, or on a failed write, so the pod crashes and
+ * place when Elasticsearch fails transiently (see {@link Retrier}). {@link #acquire}, {@link #read}
+ * and {@link #write} throw once that gives up, or on a failed write, so the pod crashes and
  * Kubernetes retries it; {@link #delete} returns its failures as {@link DeleteResult.Failed}.
  *
  * <p>The index must not be deleted during a run: a write would auto-create it with default settings

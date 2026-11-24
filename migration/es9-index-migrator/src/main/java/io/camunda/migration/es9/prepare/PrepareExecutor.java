@@ -15,6 +15,7 @@ import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.command.TerminationMessage;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.ClusterInspector.MarkerScan;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.StateStore;
 import io.camunda.migration.es9.model.Group;
@@ -24,6 +25,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -38,12 +40,9 @@ public final class PrepareExecutor {
 
   private static final Logger LOG = LoggerFactory.getLogger(PrepareExecutor.class);
 
-  private static final String ILM_HISTORY_STREAM_PREFIX = "ilm-history-5";
-  private static final String LOGS_DEPRECATION_STREAM_PREFIX = ".logs-deprecation.";
-
   /** Streams that {@code migrate} deletes; any other with a pre-8 backing index is unknown. */
   private static final Set<String> DELETABLE_STREAM_PREFIXES =
-      Set.of(ILM_HISTORY_STREAM_PREFIX, LOGS_DEPRECATION_STREAM_PREFIX);
+      Set.of("ilm-history-5", ".logs-deprecation.");
 
   private final ClusterInspector inspector;
   private final StateStore stateStore;
@@ -59,18 +58,41 @@ public final class PrepareExecutor {
   }
 
   public ModeResult run(final Path terminationLog) throws IOException {
+    final var notReady = checkClusterIsReady();
+    if (notReady.isPresent()) {
+      return notReady.get();
+    }
+
+    final var classified = classifyPre8Indices();
+    final var markers = inspector.markers();
+    final var blockers = findBlockers(classified, inspectCopies(markers));
+    if (!blockers.isEmpty()) {
+      blockers.forEach(b -> LOG.error("blocker: {}", b));
+      return new ModeResult.NeedsHumanUnclean(
+          ReasonCode.BLOCKED_PREFLIGHT.with(String.join("; ", blockers)));
+    }
+
+    final var groups = groupsWithWork(classified, markers);
+    LOG.info("prepare found work for groups {}", groups);
+    TerminationMessage.write(terminationLog, List.copyOf(groups));
+    return new ModeResult.Done();
+  }
+
+  /** The reason to stop when the Elasticsearch version is too old or a HOLD is set. */
+  private Optional<ModeResult> checkClusterIsReady() throws IOException {
     final var version = inspector.serverVersion();
     LOG.info("Elasticsearch version {}", version);
     if (isBelow819(version)) {
-      return new ModeResult.NeedsHumanUnclean(
-          ReasonCode.BLOCKED_PREFLIGHT.with("Elasticsearch " + version + " is below 8.19"));
+      return Optional.of(
+          new ModeResult.NeedsHumanUnclean(
+              ReasonCode.BLOCKED_PREFLIGHT.with("Elasticsearch " + version + " is below 8.19")));
     }
     final var hold = stateStore.read().map(StateDoc::hold);
     LOG.debug("state document hold: {}", hold);
-    if (hold.isPresent()) {
-      return new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(hold.get()));
-    }
+    return hold.map(h -> new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(h)));
+  }
 
+  private List<Classification> classifyPre8Indices() throws IOException {
     final var classified = inspector.pre8Indices().stream().map(classifier::classify).toList();
     classified.forEach(
         c -> LOG.debug("index {} -> {} ({})", c.index().name(), c.action(), c.group()));
@@ -81,34 +103,39 @@ public final class PrepareExecutor {
             .collect(
                 Collectors.groupingBy(
                     Classification::action, TreeMap::new, Collectors.counting())));
+    return classified;
+  }
 
-    final var markers = inspector.markers();
+  /** The temporary copies that carry a readable marker, each with the state of its source. */
+  private List<TmpCopy> inspectCopies(final MarkerScan markers) throws IOException {
     LOG.info("found {} temporary copies", markers.copies().size());
     markers.copies().forEach(c -> LOG.debug("found temporary copy {}", c.name()));
-    markers.copies().stream()
-        .filter(c -> c.marker() == null)
-        .forEach(c -> LOG.warn("temporary copy {} has no readable marker", c.name()));
     final var copies = new ArrayList<TmpCopy>();
     for (final var tmp : markers.copies()) {
       final var marker = tmp.marker();
-      if (marker != null) {
-        copies.add(
-            new TmpCopy(
-                tmp.name(), marker, inspector.inspectSource(marker, markers.markedIndices())));
+      if (marker == null) {
+        LOG.warn("temporary copy {} has no readable marker", tmp.name());
+        continue;
       }
+      copies.add(
+          new TmpCopy(
+              tmp.name(), marker, inspector.inspectSource(marker, markers.markedIndices())));
     }
+    return copies;
+  }
 
+  private List<String> findBlockers(
+      final List<Classification> classified, final List<TmpCopy> copies) throws IOException {
     final var blockers = new ArrayList<>(streamBlockers(classified));
     blockers.addAll(PreflightChecks.tmpBlockers(copies));
     final var budget = inspector.shardBudget();
     LOG.info("shards in use {} of a limit of {}", budget.currentShards(), budget.limit());
     blockers.addAll(PreflightChecks.blockers(classified, budget.currentShards(), budget.limit()));
-    if (!blockers.isEmpty()) {
-      blockers.forEach(b -> LOG.error("blocker: {}", b));
-      return new ModeResult.NeedsHumanUnclean(
-          ReasonCode.BLOCKED_PREFLIGHT.with(String.join("; ", blockers)));
-    }
+    return blockers;
+  }
 
+  private Set<Group> groupsWithWork(final List<Classification> classified, final MarkerScan markers)
+      throws IOException {
     final var groups = new TreeSet<Group>();
     classified.stream().map(Classification::group).filter(Objects::nonNull).forEach(groups::add);
     markers.copies().stream()
@@ -123,9 +150,7 @@ public final class PrepareExecutor {
       LOG.info("system features still need a migration");
       groups.add(Group.OPTIMIZE);
     }
-    LOG.info("prepare found work for groups {}", groups);
-    TerminationMessage.write(terminationLog, List.copyOf(groups));
-    return new ModeResult.Done();
+    return groups;
   }
 
   private List<String> streamBlockers(final List<Classification> classified) throws IOException {

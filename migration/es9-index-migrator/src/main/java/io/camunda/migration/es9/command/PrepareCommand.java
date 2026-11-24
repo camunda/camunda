@@ -33,10 +33,10 @@ public final class PrepareCommand implements Mode {
   public ModeResult run() throws Exception {
     final var environment = new StandardEnvironment();
     try (final var client = ElasticsearchClientFactory.create(environment)) {
-      final var retry = new Retrier();
+      final var retrier = new Retrier();
       return new PrepareExecutor(
-              new ClusterInspector(client, retry),
-              new StateStore(client, retry),
+              new ClusterInspector(client, retrier),
+              new StateStore(client, retrier),
               new IndexClassifier())
           .run(terminationLog);
     }
