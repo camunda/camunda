@@ -150,6 +150,11 @@ final class TestJournalFactory {
         MoreExecutors::newDirectExecutorService);
   }
 
+  SegmentsManager segmentsManager(
+      final Path directory, final SegmentLoader loader, final Executor deletionExecutor) {
+    return segmentsManager(directory, loader, metaStore, "journal", deletionExecutor);
+  }
+
   private SegmentsManager segmentsManager(
       final Path directory,
       final SegmentLoader loader,
