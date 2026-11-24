@@ -135,7 +135,8 @@ final class TestJournalFactory {
         loader,
         metrics,
         metaStore,
-        deletionExecutor);
+        deletionExecutor,
+        ForkJoinPool.commonPool());
   }
 
   SegmentedJournal journal(final SegmentsManager segments) {
