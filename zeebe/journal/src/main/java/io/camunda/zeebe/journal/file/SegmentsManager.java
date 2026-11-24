@@ -64,6 +64,7 @@ final class SegmentsManager implements AutoCloseable {
   private final String name;
   private final JournalMetaStore metaStore;
   private final Executor deletionExecutor;
+  private final Executor preparationExecutor;
 
   private volatile Segment currentSegment;
 
@@ -75,7 +76,8 @@ final class SegmentsManager implements AutoCloseable {
       final SegmentLoader segmentLoader,
       final JournalMetrics journalMetrics,
       final JournalMetaStore metaStore,
-      final Executor deletionExecutor) {
+      final Executor deletionExecutor,
+      final Executor preparationExecutor) {
     this.name = checkNotNull(name, "name cannot be null");
     this.journalIndex = journalIndex;
     this.maxSegmentSize = maxSegmentSize;
@@ -84,6 +86,7 @@ final class SegmentsManager implements AutoCloseable {
     this.journalMetrics = journalMetrics;
     this.metaStore = metaStore;
     this.deletionExecutor = deletionExecutor;
+    this.preparationExecutor = preparationExecutor;
   }
 
   @Override
@@ -390,7 +393,9 @@ final class SegmentsManager implements AutoCloseable {
             .withIndex(INITIAL_INDEX)
             .withMaxSegmentSize(maxSegmentSize)
             .build();
-    nextSegment = CompletableFuture.supplyAsync(() -> createUninitializedSegment(descriptor));
+    nextSegment =
+        CompletableFuture.supplyAsync(
+            () -> createUninitializedSegment(descriptor), preparationExecutor);
   }
 
   SortedMap<Long, Segment> getTailSegments(final long index) {
