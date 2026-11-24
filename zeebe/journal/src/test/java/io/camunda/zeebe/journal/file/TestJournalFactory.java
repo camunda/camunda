@@ -18,6 +18,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -112,6 +113,23 @@ final class TestJournalFactory {
 
   SegmentsManager segmentsManager(
       final Path directory, final SegmentLoader loader, final JournalMetaStore metaStore) {
+    return segmentsManager(directory, loader, metaStore, ForkJoinPool.commonPool());
+  }
+
+  /**
+   * A segments manager that pre-creates the next segment on the calling thread, so that a test
+   * knows what is on disk at any point.
+   */
+  SegmentsManager directSegmentsManager(
+      final Path directory, final SegmentLoader loader, final JournalMetaStore metaStore) {
+    return segmentsManager(directory, loader, metaStore, Runnable::run);
+  }
+
+  private SegmentsManager segmentsManager(
+      final Path directory,
+      final SegmentLoader loader,
+      final JournalMetaStore metaStore,
+      final Executor preparationExecutor) {
     return new SegmentsManager(
         index,
         maxSegmentSize(),
@@ -120,10 +138,14 @@ final class TestJournalFactory {
         loader,
         metrics,
         metaStore,
-        ForkJoinPool.commonPool());
+        preparationExecutor);
   }
 
   SegmentedJournal journal(final SegmentsManager segments) {
+    return journal(segments, metaStore);
+  }
+
+  SegmentedJournal journal(final SegmentsManager segments, final JournalMetaStore metaStore) {
     final var segmentsFlusher = new SegmentsFlusher(metaStore);
     return new SegmentedJournal(index, segments, metrics, segmentsFlusher);
   }
