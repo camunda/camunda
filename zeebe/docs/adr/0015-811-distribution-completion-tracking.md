@@ -4,325 +4,209 @@
 
 **Status**: Proposed (8.11)
 
-**Purpose**: Defines two observable milestones for every distributed command: acknowledged by all
-partitions, and all remaining work completed on all partitions. Developers can attach a command to
-either milestone, and the outcome of every partition is exported. This replaces per-feature
-hand-rolled "fully done" aggregation.
+**Purpose**: Defines two milestones for a distributed command, acknowledged and completed on all
+partitions, and a source hook on completion. This replaces per-feature "fully done" aggregation,
+starting with process definition deletion.
 
-**Audience**: Zeebe engineers working on command distribution, or on any feature whose distributed
-command starts work that finishes later (deletion, suspension, batch operations); and AI agents
-reasoning about cross-partition lifecycles.
+**Audience**: Zeebe engineers working on command distribution, or on a feature whose distributed
+command starts work that finishes later; and AI agents reasoning about cross-partition lifecycles.
 
 ## Context
 
-Feature request [camunda/camunda#23156](https://github.com/camunda/camunda/issues/23156) asks to
-know when a request has been processed on all partitions.
-
-Today command distribution knows one milestone per partition: the receiver processed the command
-and sent `CommandDistribution:ACKNOWLEDGE`. When all partitions have acknowledged, the source writes
-`FINISHED`. Nothing can be attached to `FINISHED` per command. The only hook,
-`afterQueue(...).continueWith(...)`, fires when a whole queue drains and has had no caller since
-46e375d0595d.
-
-Some commands start work on a partition that finishes much later:
-
-- **Process definition deletion.** Every partition marks the definition `DRAINING` and deletes it
-  locally when its last instance ends. Partition 1 writes `FULLY_DELETED` when all partitions are
-  done. This is hand-rolled: a `DELETE_COMPLETE` command sent to partition 1, the
-  `PENDING_PROCESS_DELETIONS_PER_PARTITION` column family, and a last-one-wins check.
-- **Batch operations.** The same shape, built again: `COMPLETE_PARTITION`, `finishedPartitions` and
-  a stored `followUpCommand`.
-- **Process definition suspension (#65686).** Next in line: "all instances suspended" finishes later
-  on each partition, and nothing aggregates it.
-
-Each copy re-solves the same problems: reporter identity, idempotent aggregation, retries and key
-routing (d4e45a7d575d).
+Issue [camunda/camunda#23156](https://github.com/camunda/camunda/issues/23156) asks to know when a
+request has been processed on all partitions. Today a partition's only milestone is
+`CommandDistribution:ACKNOWLEDGE`; when all partitions acknowledged, the source writes `FINISHED`.
+Some commands start work that ends much later. Process definition deletion marks the definition
+`DRAINING` on every partition and deletes it when its last instance ends. Each partition then sends
+`Process:DELETE_COMPLETE` to partition 1, which tracks them in
+`PENDING_PROCESS_DELETIONS_PER_PARTITION` and writes `FULLY_DELETED` after the last one. Batch
+operations hand-roll the same thing, and suspension (#65686) would be the third copy.
 
 ## Decisions
 
-**D1. Every distribution has two milestones per partition, ACKNOWLEDGED and COMPLETED, and both
-are observable.**
+### Core (v1): only what process definition deletion needs to be correct
 
-- ACKNOWLEDGED: the partition processed the command. This keeps today's name and meaning.
-- COMPLETED: the partition has also finished all work the command started there.
-- A command that starts no further work is COMPLETED as soon as it is ACKNOWLEDGED. This is the
-  common case: deployment, clock, identity, cluster variables, global listeners, signals.
-- There is no opt-in. Every distribution is tracked and exported, so a client or user can see when
-  every partition has acknowledged it, and when all of its work is done.
-- Exception: a distribution whose only participant is the source (a single-partition cluster, or
-  a command for the current partition only), with no hook and no deferral, writes no tracking
-  records. The command's own events already mean "done everywhere"; tracking would add four
-  records to every such command.
-- Ordered queues advance on ACKNOWLEDGED, as today. Remaining work can take hours or years (a
-  drain), and must never block the queue.
+**D1. Two milestones per partition.** ACKNOWLEDGED keeps today's meaning. COMPLETED means the
+partition also finished all work the command started there; without such work, a partition is
+COMPLETED when it acknowledges. Tracking belongs to command distribution, not to the feature, so
+retries and idempotency are solved once. Queues still advance on ACKNOWLEDGED, because a drain can
+take years and must not block deployments.
 
-**D2. Developers attach command hooks to either milestone.**
+**D2. Only distributions with a hook are tracked.** All others are written exactly as on main.
+This keeps the new records, and so the rolling-update exposure, to deletions. A single-partition
+deletion has the hook, so it is tracked too.
 
-- `withKey(k).inQueue(q).onAllAcknowledged(cmd).onAllCompleted(cmd).distribute(command)`. Both
-  hooks are optional.
-- The source writes the `onAllAcknowledged` command once every partition has ACKNOWLEDGED. It
-  writes the `onAllCompleted` command once every partition has COMPLETED.
-- Both are written with a locally minted key, so they are not mistaken for distributed commands
-  (d4e45a7d575d).
-- A hook re-reads current state when it runs, because a lot may have changed since the distribution
-  started.
-- The hook commands are stored once, in the source's state for the distribution. They are not
-  copied onto the per-partition records (`DISTRIBUTING`, `ACKNOWLEDGE`, ...), so tracking never
-  changes how large a distributed command can be.
-- New code uses `onAllAcknowledged` instead of `afterQueue(...).continueWith(...)`. The
-  `CONTINUATION_*` intents, their processor and their appliers stay: older brokers and replay of
-  an existing log can still produce them (D7).
+**D3. Receivers defer completion and report it later.**
 
-**D3. A partition defers its completion under a key the domain chooses, and acknowledges it later.**
+- A processor that starts further work calls `deferCompletion(command, completionKey)`, and later
+  `ackCompletion(valueType, completionKey)`. Deletion uses value type `RESOURCE_DELETION` and the
+  process definition key. The framework stores `[valueType | completionKey] → distributionKey`,
+  plus the reverse index `[distributionKey] → deferral` to detect redeliveries. The domain stores
+  nothing.
+- A receiver needs no hint from the source: it defers whenever the domain says so. The ACK carries a
+  new field, `completionDeferred`, computed from the framework's deferral state, so a redelivery
+  that the domain rejects as a duplicate still gets the right answer.
+- `ackCompletion` puts `COMPLETE` in an outbox, with the feature's report payload for the legacy
+  fallback (D5), resent until the source acknowledges it.
+- The source processes the command locally first and distributes it in the same step, as today. It
+  defers its own share only on a tracked distribution, and is a participant only then; its
+  `COMPLETE` is written locally.
 
-- While processing the command, a processor that starts further work calls
-  `distribution.deferCompletion(command, completionKey)`. The value type is taken from the command.
-  Without that call, the partition is COMPLETED when it acknowledges.
-- When the domain decides the work is done, it calls
-  `distribution.ackCompletion(valueType, completionKey)`. It may pass an outcome and a reason:
-  `COMPLETED`, or `CANCELLED` when a later command made the work obsolete (for example a resume
-  during a suspend).
-- The framework stores the deferral in its own column family, `[valueType | completionKey] →
-  distributionKey`. The domain persists nothing and never handles distribution keys.
-- The completion key is opaque and chosen by the domain: the process definition key for deletion
-  and suspension, the batch operation key for batch operations. The value type namespaces it, so
-  features cannot collide.
-- At most one deferral exists per (value type, completion key) on a partition:
-  - deferring again for the same distribution is a no-op;
-  - deferring for a newer distribution acknowledges the older deferral as `CANCELLED`, with the newer
-    distribution as the reason.
-- The framework does not know about entities, counts or substates. What is involved, and when it is
-  done, is up to the domain.
-- The source partition defers its own share with the same call, using the distribution key it
-  mints before distributing. Within one processing step the order of `deferCompletion` and
-  `distribute` does not matter. Processing order does not change: the source processes the command
-  locally first and distributes in the same step, without waiting for its own remaining work.
-  Distribution skips the current partition, so its `COMPLETE` command is written locally instead
-  of being sent.
-- The source can ask whether work is still open, and push it again:
-  - `isCompletionOpen(valueType, completionKey)` answers "is this still in progress somewhere",
-    for example to reject a history deletion while another partition still drains;
-  - `redistribute(valueType, completionKey)` re-sends the open distribution to the partitions that
-    have not completed. Starting a new distribution instead would cancel the open one.
+**D4. The source aggregates and runs one hook.**
 
-**D4. Receivers tell the source reliably when their work is done; the ACK says whether completion
-is deferred.**
+- `withKey(k).inQueue(q).onAllCompleted(cmd).distribute(command)`. Once every participant is
+  COMPLETED, the source writes `COMPLETED` and then the hook command with a locally minted key.
+  Deletion's hook is `Process:FULLY_DELETE`.
+- `completionDeferred = false` means COMPLETED at the ACK; `true` means wait for the report. An ACK
+  without the field comes from an old receiver and by default counts as COMPLETED, as today.
+- Per-partition state only moves forward. A report (`COMPLETE`, or a legacy one such as
+  `DELETE_COMPLETE`) that arrives before the ACK counts as both; a later ACK never moves it back.
+- `COMPLETE` is idempotent. If the source has no state for the distribution key, it answers
+  `NOT_TRACKED`: never started tracked here, or already finished.
 
-- The ACK carries `completionDeferred`. The framework computes it from its own deferral state for that
-  distribution key, not from the domain's processing result. A redelivered command therefore gets
-  the correct answer, even when the domain rejects the redelivery as a duplicate.
-- `completionDeferred = false`: the partition is ACKNOWLEDGED and COMPLETED at once.
-- When the domain acknowledges completion (`ackCompletion`), the partition sends a
-  `CommandDistribution:COMPLETE` command to the source: "my deferred work for distribution K is
-  done, with this outcome". It replaces per-feature commands such as
-  `ResourceDeletion:DELETE_COMPLETE`.
-- `COMPLETE` reuses the transport of distribution (send, retry, ACK), but it is not itself a
-  tracked distribution: it has no milestones, no hooks and no summary event of its own. Tracking it
-  like any other distribution would cost about ten records per `COMPLETE`.
-- The source handles `COMPLETE` idempotently. A `COMPLETE` that arrives before the ACK counts as both.
-- A rejected command is not a failure. It is ACKNOWLEDGED with the rejection recorded (D5), and
-  COMPLETED unless completion is deferred.
-- A command whose work already exists on the partition (redelivered, or inherited through a
-  scaling snapshot) is answered from the local entities, not rejected as a duplicate. If that work
-  is still running, the partition defers completion for the new distribution. Otherwise it would
-  count as COMPLETED while it still works, for example a new partition that inherited a `DRAINING`
-  definition.
+**D5. Legacy work goes through a per-feature adapter.** Receivers always defer, as they cannot tell
+whether a distribution is tracked; the source defers only on a tracked one. The adapter,
+registered for `RESOURCE_DELETION`, owns the old processors and column families. Nothing is
+migrated, and no old column family is reused for new work.
 
-**D5. Every partition's outcome is recorded and exported.**
+- Only a deletion sourced on partition 1 that starts a drain there is tracked, with the
+  `FULLY_DELETE` hook. Its source writes `DRAINING` with empty `drainPartitions`, so the unchanged
+  applier seeds no legacy entries. The receiver path, including partition 1 as a receiver, always
+  fills `drainPartitions`. Everything else stays legacy and untracked: deletions
+  started before the upgrade, deletions that land on another partition (D6), and the #64586
+  orphan-recovery redistribution. Tracked, its "in progress" ACKs would count as COMPLETED and
+  delete history early.
+- `ackCompletion` without a deferral (a receiver's old drain, or the source's own drain on the
+  legacy path), or a `COMPLETE` answered with `NOT_TRACKED`, means the drain is on the old path.
+  The adapter sends `DELETE_COMPLETE` to partition 1, as today; a duplicate is rejected there.
+  Because the definition may already be gone locally, `ackCompletion` takes the feature's report
+  payload (for deletion, the `ProcessRecord` built at drain end, with `deleteHistory`) and the
+  outbox keeps it; on `NOT_TRACKED` the adapter builds `DELETE_COMPLETE` from it.
+- Partition 1 applies a `DELETE_COMPLETE` to the legacy pending set if it has an entry for that
+  partition, otherwise to the open tracked distribution, which it finds through the
+  `(valueType, completionKey)` index.
+- For deletion, an ACK without `completionDeferred` keeps the partition pending: an old receiver
+  always reports its drain with `DELETE_COMPLETE`, and completing at the ACK would fully delete
+  (and delete history) while that partition still runs instances.
+- A deletion on partition 1 for a definition gone locally, while the index has an open
+  distribution for it, is rejected as in progress, plain or with `deleteHistory`. Otherwise history
+  could be deleted while instances still run elsewhere. Today, with legacy pending entries, only
+  `deleteHistory` and distributed requests are rejected; a plain re-delete is redistributed.
 
-- The ACK and `COMPLETE` records carry everything needed to trace a partition:
-  - the rejection type and reason, if the command was rejected there;
-  - whether completion was deferred, and the completion key;
-  - the outcome and reason from `ackCompletion`;
-  - timestamps.
-- The source ends every distribution with one summary event, `COMPLETED`. It names the value type
-  and intent of the distributed command, and carries the overall outcome (`CANCELLED` if any partition cancelled) and the per-partition outcomes. If any partition
-  cancelled, `onAllCompleted` is not written.
-- Where the per-partition state is exported is open. There are two options:
-  - **Source only.** The source copies the fields of every ACK and `COMPLETE` into its own events
-    (`ACKNOWLEDGED`, `PARTITION_COMPLETED`, `COMPLETED`). One distribution is one ordered stream
-    under one key, and a status read model needs no join across partitions. The drawback is that a
-    partition's state is known only once its `COMPLETE` arrives.
-  - **Source and receivers.** In addition, each receiver exports its local events (deferring and
-    acknowledging completion, with the distribution key and completion key). This shows more detail,
-    such as why a partition still defers its completion, but a read model must correlate records
-    from several partitions.
+**D6. Gateways route deletions to partition 1.** Old receivers send `DELETE_COMPLETE` to partition
+1, and a new partition after scale-up copies global state from partition 1, so only a deletion
+sourced there gets every report and is either in that copy or delivered to it. Requests are routed
+round-robin today; `BrokerDeleteResourceRequest` sets `DEPLOYMENT_PARTITION`, as deployments do.
+This is internal routing, not an API change; it also moves DRG, form and resource deletions to
+partition 1, which is harmless. A deletion that an old gateway sends to another
+partition runs on the legacy path (D5): partition 1, as a receiver, fills the legacy set, and new
+receivers get `NOT_TRACKED` and fall back to `DELETE_COMPLETE`. Until old gateways are gone,
+scale-up behaves as today. Participants are fixed at start; completion checks membership, and
+reports from non-participants are ignored. All new column families are partition-local.
 
-**D6. Delivery is unreliable; every step survives loss, duplication, reordering and failover.**
+**D7. Every step survives loss, duplication, reordering and failover.**
 
-- All state changes, on the source and on receivers (deferring, acknowledging and cancelling
-  completion, pending `COMPLETE`s), are events with appliers. Nothing is lost on replay or leader
-  change.
-- `COMPLETE` is retried from a persistent outbox on the receiver, `[distributionKey] →
-  (source partition, outcome)`, by the redistribution scheduler, until the source acknowledges it
-  with `COMPLETE_ACKNOWLEDGE`. That acknowledgement is routed by an explicit partition field, not
-  by decoding the key.
-- The source always acknowledges `COMPLETE`: also a duplicate, one for an unknown or finished
-  distribution, and one from a partition outside the distribution.
-- The outbox entry doubles as a tombstone. While a deferral or an unacknowledged `COMPLETE` exists
-  for a distribution key, a redelivered command is not processed again, `deferCompletion` is a
-  no-op, and the ACK says `completionDeferred = true`. A lost ACK followed by an early
-  `ackCompletion(CANCELLED)` therefore cannot be reported as COMPLETED.
-- A `COMPLETE` that arrives before the ACK does everything the ACK does (advance the queue,
-  finish the distribution). The late ACK is then harmless.
-- Distributions that can cancel each other's deferral use an ordered queue of their own, one per
-  feature (for example `SUSPENSION` for suspend and resume, `RESOURCE_DELETION` for deletion), and
-  come from one owning partition. The queue delivers B only after A is acknowledged, so a receiver
-  sees them in order, and a slow drain of one feature never blocks another feature's queue.
-- A queue cannot stop a retry of A that is already in flight from arriving after B. Each receiver
-  therefore keeps, per (source partition, queue), the highest distribution key it has processed.
-  A command with a lower or equal key is acknowledged without being processed again. "Newer" thus
-  means a larger key from the same source, and an older key never cancels a newer deferral.
-- Distributions that cannot cancel each other stay unordered; the tombstone (above) handles their
-  redelivery.
-- A distribution whose target partitions are only the source still creates its completion state,
-  so hooks fire also in a single-partition cluster.
-- An unexpected processing error on a distributed command is not acknowledged: the source keeps
-  retrying, as today, so the command is applied once the cause is fixed. Acknowledging it would
-  finish the distribution while the partition never applied the command (for example a deployment).
-  The receiver records the failure as a `CommandDistribution` event (distribution key, command,
-  error), written on the first failure and when the error changes, so it is exported and visible
-  while the distribution stays open (#54132).
-- A command that always fails keeps its distribution open forever, by design: there is no retry
-  limit and no FAILED outcome. It heals once the cause is fixed, for example by an upgrade. The
-  failure event, a metric, an ERROR log and the age gauge make it visible.
-- `redistribute` re-sends only to partitions that acknowledged but have not completed, and never
-  re-enqueues.
-- Scaling up: the participants of a distribution are fixed when it starts.
-  - The source persists them in `STARTED`: the target partitions plus itself, also when the only
-    target is the source. Completion checks membership in that set, never counts, so a `COMPLETE`
-    from another partition cannot stand in for a missing one.
-  - A distribution that started before the scale-up does not wait for the new partition. The new
-    partition has no instances to drain anyway: it copies global state from partition 1 (for
-    example a `DRAINING` definition, which cannot start new instances) and finishes that state
-    locally.
-  - A distribution that starts during the scale-up includes the new partition. It is delivered
-    once the partition is bootstrapped, as today.
-  - Deferral, completion and highest-processed-key column families are partition-local, so the
-    new partition starts without them. `ackCompletion` without a deferral is a no-op, and a
-    `COMPLETE` from a partition outside the participants is acknowledged and ignored.
-  - A feature whose state must hold on every partition (for example a suspension marker) must keep
-    it in state that scaling copies, or a partition added after the distribution would miss it.
-  - Such a feature must use partition 1 as its source. A new partition copies its global state from
-    partition 1 at a position after the scale-up started. A distribution from partition 1 is
-    therefore either in the copy (started before) or delivered to the new partition (started
-    during), never neither. From another source it could be neither.
-  - The feature declares this on the builder (for example `.writesSharedState()`), and
-    `distribute` throws unless it runs on partition 1. Distribution and tracking state itself is
-    never copied: it is partition-local.
-  - A distribution started during the scale-up can reach the new partition although its effect is
-    already in the copy. Domain processing must be idempotent against copied state.
-  - A distribution started during the scale-up cannot be acknowledged before the new partition is
-    bootstrapped, and never if the scale-up never finishes. A gauge shows distributions waiting on
-    scaling partitions.
-- Operators cannot change this mechanism: there is no API to cancel, complete or re-send a
-  distribution. Work that never ends (for example an instance stuck in an incident) keeps its
-  distribution open until the domain resolves it; the open-deferral gauge makes it visible. A
-  read API for distributions may follow later.
+- All state changes are events with appliers, so nothing is lost on replay or leader change.
+- While a deferral or outbox entry exists, a redelivered command is acknowledged with
+  `completionDeferred = true` without processing. A redelivery after the source confirmed the
+  report is processed again and ACKed: deletion rejects it as not found, or, with `deleteHistory`,
+  takes the history path (a no-op for distributed commands) and writes `DELETED`.
+- An unexpected processing error is not acknowledged, so the source keeps retrying, as today. Each
+  attempt writes a rejection keyed by the distribution key (`PROCESSING_ERROR`, or
+  `EXCEEDED_BATCH_RECORD_SIZE` without a reason). It is exported, but exporters index rejections
+  only if configured to (`index.rejection` is false by default).
+- Operators cannot change the mechanism: there is no API to cancel, complete or resend.
 
-**D7. Protocol and compatibility.**
+**D8. Protocol.**
 
-- New intents on `CommandDistribution`: `COMPLETE` and `COMPLETE_ACKNOWLEDGE` (commands);
-  `PARTITION_COMPLETED` and `COMPLETED` on the source, and the receiver's events for deferring,
-  acknowledging and cancelling completion (events).
-- New properties on `CommandDistributionRecord`: `completionDeferred`, `completionKey`, the
-  rejection fields, and the outcome and reason. All are small and empty by default.
-- Partition-local column families, never global: deferrals, the `COMPLETE` outbox and the
-  highest processed key on each partition; on the source, the completion state of each
-  distribution (value type, intent, hook commands, participants, partitions still pending) and the
-  index from (value type, completion key) to the open distribution. If any were global, a new
-  partition would inherit partition 1's open work and act as its source. A test pins the scope of
-  each.
-- Every new or changed event gets a new applier version. Existing appliers stay unchanged, so
-  replay of an existing log behaves as before.
-- No intent is removed. Intents that new code stops writing (`CONTINUATION_*`, and per feature its
-  old report commands such as `ResourceDeletion:DELETE_COMPLETE`) keep their processors and
-  appliers, so records from older brokers and from replay are handled as before.
-- In a mixed-version cluster, an old receiver ACKs without `completionDeferred`, so its share
-  counts as COMPLETED at once. That is today's behavior.
-- Whether a distribution is tracked is decided by the source and carried by command distribution
-  itself: a generic flag sent with every distributed command, absent meaning untracked.
-  Receivers ask `isCompletionTracked(command)`; a feature with an old path (deletion) uses it to
-  choose between `deferCompletion` and its old completion command. The flag is an optional byte
-  in the record metadata and in the inter-partition message (both protocol versions bumped); older
-  readers skip it, and a missing flag reads as untracked. A source sets the flag only once tracking
-  is enabled, so every receiver understands it. State inherited without a message (a draining definition copied on scale-up)
-  keeps its mode in the feature's own state.
-- Existing column families are not migrated or reused. A feature's old column family (such as
-  `PENDING_PROCESS_DELETIONS_PER_PARTITION`) keeps serving its old path and empties as that work
-  finishes; new work does not write it.
-- A feature moving onto `onAllCompleted` runs both paths: work started on the old path finishes
-  on it, and new work uses the new path only once every broker is upgraded.
-- The old path is hidden behind a legacy adapter that the feature registers per value type. Feature
-  code always calls `deferCompletion` and `ackCompletion`. For an untracked distribution,
-  `deferCompletion` writes nothing, `ackCompletion` hands over to the adapter (for deletion: send
-  `DELETE_COMPLETE` if the drain is a legacy one), and an untracked `distribute` lets the adapter
-  seed its old state on the source. The adapter also owns the old processors and column families.
-  Removing the old path later means deleting the adapter's processors and wiring; appliers of old
-  events stay for replay.
-- "Every broker is upgraded" is an explicit cluster-wide signal: each broker advertises a
-  completion-tracking capability through gossip, and a partition's leader enables tracking once
-  every broker of the cluster advertises it (an unknown broker counts as not supporting it). A
-  version comparison is not used, because pre-releases of the same minor version would pass it.
-  The leader records the decision as an event, so followers and replay agree and it never turns
-  off again. Until then no broker writes the new intents and no feature switches paths, so no
-  `COMPLETE` reaches a broker that cannot process it, and a new source never finishes while an old
-  receiver still works on the old path. Operators cannot change this decision.
-- Exporter templates and golden files change. This needs approval from the protocol owners.
+- Commands: `CommandDistribution:COMPLETE`, `COMPLETE_ACKNOWLEDGE` (carries `completionTracked`,
+  false for `NOT_TRACKED`), and `Process:FULLY_DELETE` with its processor. Receiver events:
+  `COMPLETION_DEFERRED`, `COMPLETION_REPORTED`, `COMPLETION_CONFIRMED`. Source events:
+  `PARTITION_COMPLETED`, `COMPLETED`. `STARTED` and `ACKNOWLEDGED` get new applier versions for
+  tracked distributions. No intent is removed or deprecated and no applier is modified.
+- New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, the hook,
+  `completionTracked`, and `reportPayload` on `COMPLETION_REPORTED`, never sent to another
+  partition) are omitted while unset. `completionTracked` defaults to false, so the source writes
+  it explicitly. Today every declared property is written even at its default, and `STARTED`
+  carries the full command, so this keeps every untracked record byte-identical. There is no
+  metadata or transport mark. The maximum command size never shrinks.
+- Exporter templates and golden files change; the protocol owners must approve. `reportPayload`
+  is exported with `COMPLETION_REPORTED`, so the templates map it as `enabled: false`, like
+  `commandValue`. The Elasticsearch and OpenSearch `PREVIOUS_VERSION_MAPPER` must ignore the new
+  getters, like `BusinessIdMixin`.
+
+### Rolling updates
+
+Per [docs/zeebe/rolling_updates.md](../../../docs/zeebe/rolling_updates.md), "Processing", new
+records and event versions are added when a feature needs them. There is no capability gate,
+version gate or operator flag. The worst case during an update:
+
+- An old follower replays a new event or event version and is unhealthy until upgraded.
+- If leadership moves back to an old broker after new events were written, that partition stalls
+  until the broker is upgraded.
+- A partition with an old receiver completes as today: at its ACK, or for deletion at its
+  `DELETE_COMPLETE` (D5).
+- An old source skips `COMPLETE`, so the receiver resends it until the source is upgraded, and
+  `FULLY_DELETED` comes late. The skip is accidental: `Intent.UNKNOWN` (255) lands on an empty slot
+  of the `RecordProcessorMap` array. A test against stable/8.10 must pin it.
+- An old broker that installs a snapshot taken by a new one can lose an old receiver's report.
+
+This is acceptable: each case is transient and ends with the upgrade, and nothing hangs once all
+brokers run the new version. The snapshot case is a rare edge we accept.
+
+### Future improvements (each built when its trigger occurs)
+
+- **`onAllAcknowledged` hook:** when a feature replaces `afterQueue(...).continueWith(...)`.
+- **Supersession by a larger key, CANCELLED outcome, per-(source, queue) highest-processed key:**
+  when an adopter's distributions cancel each other's work, such as suspend and resume.
+- **Post-completion markers and their retention:** when an adopter cannot safely reprocess a
+  redelivery after its report was confirmed.
+- **Single-shot `redistribute` and a public query API:** when drains that end unnoticed (last
+  instance banned) occur in practice.
+- **`writesStateSharedByAllPartitions()` assertion:** when a second feature writes shared state.
+- **A dedicated failure event:** when a rejection per retry is too noisy.
+- **Rejection details and outcomes on ACK and `COMPLETE`, and a FAILED outcome:** when a read model
+  or batch operations need them.
+- **Metrics and gauges** (open deferrals, age, waits on scaling): when a second adopter lands or
+  operations ask; deletion needs none for correctness.
+- **Operator read API (read-only) and the export location of per-partition state:** when #23156
+  gets a user-facing status.
+- **Other adopters** (batch operations, suspension): when each is next changed.
 
 ## Alternatives considered
 
-- **Opt-in tracking per distribution (`trackCompletion`).** Rejected. It hides the common case from
-  users, and the cost of completion for a command that starts no further work is one extra summary
-  event.
-- **Track work per entity, with counts, inside the framework.** Rejected. The domain often does not
-  know up front how many things are involved, and the distribution does not need to know. One
-  opaque completion key per deferral is enough.
-- **The domain keeps the deferral in its own state.** Rejected. Every adopter would need its own state,
-  appliers and migration for it, and open deferrals would be scattered across features instead of
-  visible in one place.
-- **The domain reports "done" on the ACK.** Rejected. The ACK is not retried. If the domain decides,
-  a redelivery that the domain rejects as a duplicate would report the wrong state. D4 avoids this
-  because the framework computes the flag from its own state.
-- **Block the queue until COMPLETED.** Rejected. This would bring back the head-of-line blocking of
-  deployments by deletion.
-- **Migrate legacy work onto the new mechanism when tracking is enabled.** Not now. A distributed
-  "adopt" step could move in-flight legacy drains over and let the next minor version drop the
-  adapter, but it adds a migration command, an adopt command and a race with in-flight legacy
-  reports. The adapter alone is enough; the old path stays until it is provably unused.
-- **Keep hand-rolling per feature.** Rejected. Suspension would be the third copy.
+- **Capability gate, version gate or operator flag.** Repo policy accepts new records during
+  rolling updates; a gate needs gossip changes and a latch, and version checks fail on pre-releases.
+- **A "tracked" mark in record metadata or the inter-partition message.** Receivers always report
+  and the source decides, so nobody needs it; it would grow every header.
+- **Track every distribution.** It adds records to every command and widens rolling-update exposure
+  without a reader.
+- **`DRAINING` v2 for new deletions.** Empty `drainPartitions` with the existing applier is enough.
+- **Deferral kept in the domain's state.** Every adopter would need its own state.
+- **The domain reports "done" on the ACK.** A redelivery rejected as a duplicate would lie.
+- **Block the queue until COMPLETED.** Deletion would block deployments.
+- **Migrate legacy work.** The adapter is enough and needs no migration commands.
+- **Keep hand-rolling per feature.** Suspension would be the third copy.
 
 ## Consequences
 
-- Deletion, batch operations and suspension keep their substates (`DRAINING`, chunk states,
-  `SUSPENDING`). New work no longer writes their own completion commands, pending-partition column
-  families and last-one-wins checks; they adopt with two calls. The old code stays only to finish
-  work started before the upgrade and to replay old logs (D7).
-- Batch operations report structured errors per partition and decide between COMPLETED and FAILED
-  from them. Whether they fit needs a FAILED outcome with a payload; this is explored in a
-  separate spike.
-- Every distribution with another participant writes one extra event (`COMPLETED`). A distribution with deferred completion
-  writes about three extra records per partition: the `COMPLETE` command, its ACK, and
-  `PARTITION_COMPLETED`.
-- Source state for a distribution with deferred completion lives until every partition has sent
-  `COMPLETE`. Drains can last years, so a gauge for open deferrals and their age is needed.
-- Issue #23156 can build a user-facing status from the exported milestones. How that status is
-  presented is decided separately.
+- Deletion keeps `DRAINING`. Tracked deletions stop using `PENDING_PROCESS_DELETIONS_PER_PARTITION`
+  and `DELETE_COMPLETE`. Both stay behind the adapter for old work, old-gateway deletions, orphan
+  recovery and replay.
+- A tracked distribution writes `COMPLETED`; a deferring partition adds about six records.
+- Source state for a deferred distribution lives until every participant completes, maybe years.
 
 ## Open questions
 
-- First adopter: suspension (#65686, new code) or deletion (proven need, needs the compatibility
-  period).
-- Retention of finished distributions for status queries: in the engine with a TTL, or only in
-  secondary storage.
-- Whether any feature needs a FAILED outcome in addition to CANCELLED.
-- Naming: `deferCompletion`/`ackCompletion`, or `completeDistribution` instead of `ackCompletion`.
-- Export of per-partition state: by the source only, or by the source and the receivers (D5).
+- Naming: `deferCompletion`/`ackCompletion`, or `completeDistribution`. Retention of finished
+  distributions for status queries: engine with a TTL, or secondary storage only.
+- Error visibility: the existing per-retry rejection, or the last error recorded on the
+  distribution record, as asked for earlier.
 
 ## Source
 
 - [Wait until request has been processed on all partitions (camunda/camunda#23156)](https://github.com/camunda/camunda/issues/23156)
 - Process definition suspension distribution (camunda/camunda#65686)
 - Receiver errors leave distributions pending (camunda/camunda#54132)
-- Draining deletion: camunda/camunda#55930, camunda/camunda#56975
+- Draining deletion: camunda/camunda#55930, #56975; orphan recovery #64586
 
