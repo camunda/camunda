@@ -60,6 +60,8 @@ public class AgentInsightsDashboardService {
   public static final String TILE_TOTAL_TOKENS = "totalTokens";
   public static final String TILE_PROCESS_DURATION = "processDuration";
   public static final String TILE_INCIDENT_RATE = "incidentRate";
+  public static final String SECTION_INVENTORY = "inventory";
+  public static final String TILE_AGENT_INVENTORY = "agentInventory";
 
   // Ids are UUIDv3 over these seed strings, so a seed is part of the persisted contract with Hub:
   // changing one orphans its report on every existing installation.
@@ -67,6 +69,14 @@ public class AgentInsightsDashboardService {
   public static final String PROCESS_DURATION_REPORT_ID =
       idFromSeed("agent-insights-process-duration");
   public static final String INCIDENT_RATE_REPORT_ID = idFromSeed("agent-insights-incident-rate");
+  public static final String AGENT_INVENTORY_REPORT_ID =
+      idFromSeed("agent-insights-agent-inventory");
+
+  // The summary tiles fill the first row side by side, and the inventory spans the row below them.
+  private static final int SUMMARY_TILE_WIDTH = 6;
+  private static final int SUMMARY_TILE_HEIGHT = 2;
+  private static final int SUMMARY_TILE_COUNT = 3;
+  private static final int INVENTORY_TILE_HEIGHT = 6;
 
   private static final Logger LOG = LoggerFactory.getLogger(AgentInsightsDashboardService.class);
 
@@ -101,6 +111,7 @@ public class AgentInsightsDashboardService {
     tiles.add(buildTotalTokensTile());
     tiles.add(buildProcessDurationTile());
     tiles.add(buildIncidentRateTile());
+    tiles.add(buildAgentInventoryTile());
 
     final DashboardDefinitionRestDto dashboard = buildDashboard(tiles);
     if (dashboardReader.getDashboard(AGENT_INSIGHTS_DASHBOARD_ID).isEmpty()) {
@@ -129,10 +140,11 @@ public class AgentInsightsDashboardService {
             List.of(
                 new AggregationDto(AggregationType.SUM),
                 new AggregationDto(AggregationType.AVERAGE)),
-            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList());
+            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList(),
+            ProcessVisualization.NUMBER);
     reportWriter.createOrUpdateSingleProcessReport(
         TOTAL_TOKENS_REPORT_ID, null, reportData, "Total tokens", null, null);
-    return buildTile(TOTAL_TOKENS_REPORT_ID, 0, TILE_TOTAL_TOKENS);
+    return buildSummaryTile(TOTAL_TOKENS_REPORT_ID, 0, TILE_TOTAL_TOKENS);
   }
 
   private DashboardReportTileDto buildProcessDurationTile() {
@@ -142,10 +154,11 @@ public class AgentInsightsDashboardService {
             List.of(
                 new AggregationDto(AggregationType.PERCENTILE, 50.0),
                 new AggregationDto(AggregationType.PERCENTILE, 95.0)),
-            completedAgenticInstances().buildList());
+            completedAgenticInstances().buildList(),
+            ProcessVisualization.NUMBER);
     reportWriter.createOrUpdateSingleProcessReport(
         PROCESS_DURATION_REPORT_ID, null, reportData, "Process duration", null, null);
-    return buildTile(PROCESS_DURATION_REPORT_ID, 6, TILE_PROCESS_DURATION);
+    return buildSummaryTile(PROCESS_DURATION_REPORT_ID, 1, TILE_PROCESS_DURATION);
   }
 
   // Share of completed agentic process instances with a resolved incident, as the Phase 1
@@ -155,10 +168,30 @@ public class AgentInsightsDashboardService {
         reportData(
             new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.PERCENTAGE),
             List.of(),
-            completedAgenticInstances().withResolvedIncident().add().buildList());
+            completedAgenticInstances().withResolvedIncident().add().buildList(),
+            ProcessVisualization.NUMBER);
     reportWriter.createOrUpdateSingleProcessReport(
         INCIDENT_RATE_REPORT_ID, null, reportData, "Incident rate", null, null);
-    return buildTile(INCIDENT_RATE_REPORT_ID, 12, TILE_INCIDENT_RATE);
+    return buildSummaryTile(INCIDENT_RATE_REPORT_ID, 2, TILE_INCIDENT_RATE);
+  }
+
+  // One row per agent with a completed run in the range, sorted by agent instances; Hub asks for
+  // every row and searches and sorts client-side.
+  private DashboardReportTileDto buildAgentInventoryTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.RAW_DATA),
+            List.of(),
+            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList(),
+            ProcessVisualization.TABLE);
+    reportWriter.createOrUpdateSingleProcessReport(
+        AGENT_INVENTORY_REPORT_ID, null, reportData, "Agent inventory", null, null);
+    return buildTile(
+        AGENT_INVENTORY_REPORT_ID,
+        new PositionDto(0, SUMMARY_TILE_HEIGHT),
+        new DimensionDto(SUMMARY_TILE_COUNT * SUMMARY_TILE_WIDTH, INVENTORY_TILE_HEIGHT),
+        SECTION_INVENTORY,
+        TILE_AGENT_INVENTORY);
   }
 
   private static ProcessFilterBuilder completedAgenticInstances() {
@@ -168,7 +201,8 @@ public class AgentInsightsDashboardService {
   private static ProcessReportDataDto reportData(
       final ProcessViewDto view,
       final List<AggregationDto> aggregations,
-      final List<ProcessFilterDto<?>> filters) {
+      final List<ProcessFilterDto<?>> filters,
+      final ProcessVisualization visualization) {
     final SingleReportConfigurationDto configuration = new SingleReportConfigurationDto();
     if (!aggregations.isEmpty()) {
       configuration.setAggregationTypes(aggregations.toArray(AggregationDto[]::new));
@@ -178,21 +212,35 @@ public class AgentInsightsDashboardService {
         .view(view)
         .groupBy(new NoneGroupByDto())
         .distributedBy(new NoneDistributedByDto())
-        .visualization(ProcessVisualization.NUMBER)
+        .visualization(visualization)
         .configuration(configuration)
         .filter(filters)
         .agentInsightsReport(true)
         .build();
   }
 
+  private static DashboardReportTileDto buildSummaryTile(
+      final String reportId, final int column, final String tile) {
+    return buildTile(
+        reportId,
+        new PositionDto(column * SUMMARY_TILE_WIDTH, 0),
+        new DimensionDto(SUMMARY_TILE_WIDTH, SUMMARY_TILE_HEIGHT),
+        SECTION_SUMMARY,
+        tile);
+  }
+
   private static DashboardReportTileDto buildTile(
-      final String reportId, final int x, final String tile) {
+      final String reportId,
+      final PositionDto position,
+      final DimensionDto dimensions,
+      final String section,
+      final String tile) {
     return DashboardReportTileDto.builder()
         .id(reportId)
         .type(DashboardTileType.OPTIMIZE_REPORT)
-        .position(new PositionDto(x, 0))
-        .dimensions(new DimensionDto(6, 2))
-        .configuration(Map.of(TILE_CONFIG_SECTION, SECTION_SUMMARY, TILE_CONFIG_TILE, tile))
+        .position(position)
+        .dimensions(dimensions)
+        .configuration(Map.of(TILE_CONFIG_SECTION, section, TILE_CONFIG_TILE, tile))
         .build();
   }
 
