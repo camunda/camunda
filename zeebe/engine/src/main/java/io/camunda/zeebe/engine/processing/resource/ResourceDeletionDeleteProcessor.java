@@ -60,7 +60,12 @@ import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.List;
 import java.util.Optional;
+<<<<<<< HEAD
 import org.agrona.DirectBuffer;
+=======
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+>>>>>>> 22401959 (refactor: move latest active version lookup into ProcessState)
 
 public class ResourceDeletionDeleteProcessor
     implements DistributedTypedRecordProcessor<ResourceDeletionRecord> {
@@ -280,8 +285,14 @@ public class ResourceDeletionDeleteProcessor
 
       // Hand the start subscription down to the latest ACTIVE version; DRAINING/deleted versions
       // reject new instances so must stay unsubscribed.
+<<<<<<< HEAD
       findLatestActiveVersionBelow(processIdBuffer, processId, latestVersion, tenantId)
           .ifPresent(this::resubscribeStartEvents);
+=======
+      processState
+          .findLatestActiveProcessVersionBefore(processIdBuffer, latestVersion, tenantId)
+          .ifPresent(startEventSubscriptions::resubscribeToStartEvents);
+>>>>>>> 22401959 (refactor: move latest active version lookup into ProcessState)
     }
 
     final var bannedInstances = bannedInstanceState.getBannedProcessInstanceKeys();
@@ -293,6 +304,7 @@ public class ResourceDeletionDeleteProcessor
     }
   }
 
+<<<<<<< HEAD
   /**
    * Latest active version (see {@link DeployedProcess#isActive()}) strictly below {@code version}.
    * Skips draining versions so they do not hold start-event subscriptions.
@@ -318,6 +330,17 @@ public class ResourceDeletionDeleteProcessor
       }
     }
     return Optional.empty();
+=======
+  private ProcessRecord toProcessRecord(final DeployedProcess process) {
+    return new ProcessRecord()
+        .setBpmnProcessId(process.getBpmnProcessId())
+        .setVersion(process.getVersion())
+        .setVersionTag(process.getVersionTag())
+        .setKey(process.getKey())
+        .setResourceName(process.getResourceName())
+        .setTenantId(process.getTenantId())
+        .setDeploymentKey(process.getDeploymentKey());
+>>>>>>> 22401959 (refactor: move latest active version lookup into ProcessState)
   }
 
   private void unsubscribeStartEvents(final DeployedProcess deployedProcess) {
