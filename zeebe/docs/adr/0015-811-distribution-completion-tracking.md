@@ -158,11 +158,11 @@ reports from non-participants are ignored. All new column families are partition
   false for `NOT_TRACKED`), and `Process:FULLY_DELETE` with its processor. Receiver events:
   `COMPLETION_DEFERRED`, `COMPLETION_REPORTED`, `COMPLETION_CONFIRMED`. Source events:
   `PARTITION_COMPLETED`, `COMPLETED`. `STARTED` and `ACKNOWLEDGED` get new applier versions for
-  tracked distributions: `STARTED` v2 records the participants, and `ACKNOWLEDGED` v2 records a
-  participant as pending when its ACK says deferred. Untracked distributions keep writing v1. No
+  tracked distributions: `STARTED` v2 stores the tracked completion and the source's own pending
+  share, and `ACKNOWLEDGED` v2 records a participant as pending when its ACK says deferred. Untracked distributions keep writing v1. No
   intent is removed or deprecated and no applier is modified.
 - Six new column families, all partition-local: the receiver's deferral, its reverse index and its
-  outbox, and the source's participant state, pending reports and index (D3).
+  outbox, and the source's tracked completion, pending participants and index (D3).
 - New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, the hook,
   `completionTracked`, and `reportPayload` on `COMPLETION_REPORTED`, never sent to another
   partition) are omitted while unset. `completionTracked` defaults to false, so the source writes
@@ -194,7 +194,7 @@ version gate or operator flag. The worst case during an update:
   before the tracked re-delete started, stays pending: nothing resends its report. Main hangs the
   same way on its legacy pending set today.
 
-This is acceptable: each case is transient and ends with the upgrade. The snapshot case and the
+This is acceptable: every other case is transient and ends with the upgrade. The snapshot case and the
 already-drained old receiver are rare edges we accept; the latter needs a re-delete racing a
 lagging partition 1 during the update.
 
