@@ -19,8 +19,19 @@ request has been processed on all partitions. Today a partition's only milestone
 Some commands start work that ends much later. Process definition deletion marks the definition
 `DRAINING` on every partition and deletes it when its last instance ends. Each partition then sends
 `Process:DELETE_COMPLETE` to partition 1, which tracks them in
-`PENDING_PROCESS_DELETIONS_PER_PARTITION` and writes `FULLY_DELETED` after the last one. Batch
-operations hand-roll the same thing, and suspension (#65686) would be the third copy.
+`PENDING_PROCESS_DELETIONS_PER_PARTITION` and writes `FULLY_DELETED` after the last one. The same
+pattern recurs:
+
+- **Batch operations.** The lead partition distributes the batch, each partition works through its
+  share and reports `BatchOperation:COMPLETE_PARTITION` or `FAIL_PARTITION` back, and the lead
+  partition counts the reports and writes `COMPLETED` once all partitions are done.
+- **Suspending and resuming a process definition** (#65686). `SUSPEND` and `RESUME` are distributed
+  to all partitions, and each partition then suspends or resumes its running instances, which can
+  take a while. Users want to know when the definition is suspended everywhere, and a resume must
+  not be overtaken by an older suspend that is still in progress. Built by hand, this would be the
+  third copy.
+
+Each copy solves retries, lost reports, idempotency and scaling again on its own.
 
 ## Decisions
 
