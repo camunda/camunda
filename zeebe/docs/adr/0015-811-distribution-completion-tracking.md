@@ -69,12 +69,18 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
   nothing.
 - A receiver needs no hint from the source: it defers whenever the domain says so. The ACK carries a
   new field, `completionDeferred`, computed from the framework's deferral state, so a redelivery
-  that the domain rejects as a duplicate still gets the right answer.
+  that the domain rejects as a duplicate still gets the right answer. For value types with a legacy
+  adapter (D5), the receiver also writes `completionDeferred = false` explicitly, even when the
+  distribution is untracked, because the source must tell a new receiver from an old one. ACKs of
+  all other value types stay byte-identical to the current release.
 - `ackCompletion` puts `COMPLETE` in an outbox, with the feature's report payload for the legacy
   fallback (D5), resent until the source acknowledges it.
 - The source processes the command locally first and distributes it in the same step, as today. It
   defers its own share only on a tracked distribution, and is a participant only then; its
   `COMPLETE` is written locally.
+- The source keeps its own index, `[valueType | completionKey] → distributionKey`, until the
+  distribution is COMPLETED. The source's own deferral is gone once its share drains, but the
+  in-progress guard and the routing of legacy reports (D5) still need to find the distribution.
 
 **D4. The source aggregates and runs one hook.**
 
@@ -107,11 +113,16 @@ migrated, and no old column family is reused for new work.
   payload (for deletion, the `ProcessRecord` built at drain end, with `deleteHistory`) and the
   outbox keeps it; on `NOT_TRACKED` the adapter builds `DELETE_COMPLETE` from it.
 - Partition 1 applies a `DELETE_COMPLETE` to the legacy pending set if it has an entry for that
-  partition, otherwise to the open tracked distribution, which it finds through the
-  `(valueType, completionKey)` index.
+  partition, otherwise to the open tracked distribution, which it finds through the source's
+  index (D3).
 - For deletion, an ACK without `completionDeferred` keeps the partition pending: an old receiver
   always reports its drain with `DELETE_COMPLETE`, and completing at the ACK would fully delete
   (and delete history) while that partition still runs instances.
+- A receiver that rejects a distributed deletion because the definition is still draining locally,
+  for example from an earlier untracked deletion, ACKs with `completionDeferred = true`. Its
+  eventual `DELETE_COMPLETE` completes it. Acknowledging it as COMPLETED would let a tracked
+  re-delete fully delete, and delete history, while that partition still runs instances. A
+  definition already gone locally is acknowledged as COMPLETED.
 - A deletion on partition 1 for a definition gone locally, while the index has an open
   distribution for it, is rejected as in progress, plain or with `deleteHistory`. Otherwise history
   could be deleted while instances still run elsewhere. Today, with legacy pending entries, only
@@ -147,13 +158,18 @@ reports from non-participants are ignored. All new column families are partition
   false for `NOT_TRACKED`), and `Process:FULLY_DELETE` with its processor. Receiver events:
   `COMPLETION_DEFERRED`, `COMPLETION_REPORTED`, `COMPLETION_CONFIRMED`. Source events:
   `PARTITION_COMPLETED`, `COMPLETED`. `STARTED` and `ACKNOWLEDGED` get new applier versions for
-  tracked distributions. No intent is removed or deprecated and no applier is modified.
+  tracked distributions: `STARTED` v2 records the participants, and `ACKNOWLEDGED` v2 records a
+  participant as pending when its ACK says deferred. Untracked distributions keep writing v1. No
+  intent is removed or deprecated and no applier is modified.
+- Six new column families, all partition-local: the receiver's deferral, its reverse index and its
+  outbox, and the source's participant state, pending reports and index (D3).
 - New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, the hook,
   `completionTracked`, and `reportPayload` on `COMPLETION_REPORTED`, never sent to another
   partition) are omitted while unset. `completionTracked` defaults to false, so the source writes
   it explicitly. Today every declared property is written even at its default, and `STARTED`
-  carries the full command, so this keeps every untracked record byte-identical. There is no
-  metadata or transport mark. The maximum command size never shrinks.
+  carries the full command, so this keeps every untracked record byte-identical. The one exception
+  is the `ACKNOWLEDGE` command of a value type with a legacy adapter (D3); the source's events for
+  it stay v1. There is no metadata or transport mark. The maximum command size never shrinks.
 - Exporter templates and golden files change; the protocol owners must approve. `reportPayload`
   is exported with `COMPLETION_REPORTED`, so the templates map it as `enabled: false`, like
   `commandValue`. The Elasticsearch and OpenSearch `PREVIOUS_VERSION_MAPPER` must ignore the new
@@ -174,9 +190,13 @@ version gate or operator flag. The worst case during an update:
   `FULLY_DELETED` comes late. The skip is accidental: `Intent.UNKNOWN` (255) lands on an empty slot
   of the `RecordProcessorMap` array. A test against stable/8.10 must pin it.
 - An old broker that installs a snapshot taken by a new one can lose an old receiver's report.
+- An old receiver that already drained, and whose only `DELETE_COMPLETE` partition 1 rejected
+  before the tracked re-delete started, stays pending: nothing resends its report. Main hangs the
+  same way on its legacy pending set today.
 
-This is acceptable: each case is transient and ends with the upgrade, and nothing hangs once all
-brokers run the new version. The snapshot case is a rare edge we accept.
+This is acceptable: each case is transient and ends with the upgrade. The snapshot case and the
+already-drained old receiver are rare edges we accept; the latter needs a re-delete racing a
+lagging partition 1 during the update.
 
 ### Future improvements (each built when its trigger occurs)
 
