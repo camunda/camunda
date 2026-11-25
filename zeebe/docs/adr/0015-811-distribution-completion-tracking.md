@@ -37,21 +37,28 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
 
 ### Core (v1): only what process definition deletion needs to be correct
 
-**D1. Two milestones per partition.** ACKNOWLEDGED keeps today's meaning. COMPLETED means the
-partition also finished all work the command started there; without such work, a partition is
-COMPLETED when it acknowledges. Tracking belongs to command distribution, not to the feature, so
-retries and idempotency are solved once. Queues still advance on ACKNOWLEDGED, because a drain can
-take years and must not block deployments.
+**D1. Two milestones per partition.**
 
-**D2. Only distributions that register a completion hook are tracked.** A completion hook is a
-command that the source partition writes once every partition is COMPLETED (D4); for deletion it
-is `Process:FULLY_DELETE`. Tracking costs extra records and new event versions, which brokers still
-on the old version cannot replay during a rolling update (see "Rolling updates"). That cost is only
-worth paying when something acts on completion. A distribution without a hook, such as a
-deployment or any other distributed command today, therefore writes exactly the records the
-current release writes: no new fields, intents or event versions. Today only deletion registers a
-hook. On a single-partition cluster a deletion is still tracked, because it registers the hook
-even though there is no other partition to distribute to.
+- **ACKNOWLEDGED** keeps today's meaning: the partition processed the command.
+- **COMPLETED** means the partition also finished all work the command started there. Without
+  such work, a partition is COMPLETED when it acknowledges.
+- Tracking belongs to command distribution, not to the feature, so retries and idempotency are
+  solved once for every adopter.
+- Queues still advance on ACKNOWLEDGED, because a drain can take years and must not block
+  deployments.
+
+**D2. Only distributions that register a completion hook are tracked.**
+
+- **Hook:** a command that the source partition writes once every partition is COMPLETED (D4).
+  For deletion it is `Process:FULLY_DELETE`. Today only deletion registers one.
+- **Why only those:** tracking costs extra records and new event versions, which brokers still on
+  the old version cannot replay during a rolling update (see "Rolling updates"). That cost is only
+  worth paying when something acts on completion.
+- **Everything else is unchanged:** a distribution without a hook, such as a deployment or any
+  other distributed command today, writes exactly the records the current release writes. No new
+  fields, intents or event versions.
+- **Single-partition clusters:** a deletion is still tracked, because it registers the hook even
+  though there is no other partition to distribute to.
 
 **D3. Receivers defer completion and report it later.**
 
