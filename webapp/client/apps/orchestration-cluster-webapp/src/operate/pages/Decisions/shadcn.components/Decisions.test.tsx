@@ -143,8 +143,8 @@ describe('<Decisions />', () => {
 		worker.use(mockInstances());
 		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 		const screen = await renderWithRouter(DecisionsWithSearch, {
-			path: '/operate-preview/decisions',
-			initialEntry: '/operate-preview/decisions?evaluationDateFrom=not-a-date',
+			path: '/operate/decisions',
+			initialEntry: '/operate/decisions?evaluationDateFrom=not-a-date',
 		});
 
 		await expect.poll(() => screen.router.state.location.search).toHaveProperty('evaluationDateFrom', 'not-a-date');
