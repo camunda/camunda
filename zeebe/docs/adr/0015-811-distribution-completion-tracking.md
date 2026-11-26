@@ -91,11 +91,9 @@ partition reports its finished drain to partition 1 with `DELETE_COMPLETE`, and 
 a pending set per deletion. Deletions already on that path when the upgrade happens finish on it.
 Nothing is migrated.
 
-- Only deletions that a new broker starts on partition 1 are tracked. Deletion requests are
-  spread round-robin today (unlike deployments), so new gateways send them to partition 1.
-  Partition 1 is where old receivers report and where new partitions copy their state from after
-  scale-up. Deletions from before the upgrade, from an old gateway, or from orphan recovery
-  (#64586) stay on today's path.
+- Deletions that a new broker starts are tracked. They start on partition 1, like today: the
+  request goes to the partition encoded in the definition key, and definitions are deployed there.
+  Deletions from before the upgrade and orphan recovery (#64586) stay on today's path.
 - Every partition reports either way. New ones send `COMPLETE`; if its source does not track the
   deletion, the adapter turns it into `DELETE_COMPLETE`. Partition 1 counts a `DELETE_COMPLETE` for
   whichever deletion waits on that partition.
@@ -182,8 +180,7 @@ lagging partition 1 during the update.
 ## Consequences
 
 - Deletion keeps `DRAINING`. Tracked deletions stop using `PENDING_PROCESS_DELETIONS_PER_PARTITION`
-  and `DELETE_COMPLETE`. Both stay behind the adapter for old work, old-gateway deletions, orphan
-  recovery and replay.
+  and `DELETE_COMPLETE`. Both stay behind the adapter for old work, orphan recovery and replay.
 - A tracked distribution writes `COMPLETED`; a deferring partition adds about ten records, most of them the `COMPLETE` distribution.
 - Source state for a deferred distribution lives until every participant completes, maybe years.
 
@@ -198,8 +195,7 @@ lagging partition 1 during the update.
 
 - Only process definition deletion adopts the mechanism. Batch operations and suspension keep
   their own aggregation until they are next changed.
-- Deletions started before the upgrade, deletions that an old gateway sends to another partition,
-  and orphan recovery stay on the legacy path. For them, scale-up behaves as today.
+- Deletions started before the upgrade and orphan recovery stay on the legacy path. For them, scale-up behaves as today.
 - Rolling-update edges: an old broker that installs a new broker's snapshot can lose an old
   receiver's report, and an already-drained old receiver whose report was rejected before a
   tracked re-delete stays pending forever, as on main.
@@ -223,9 +219,9 @@ lagging partition 1 during the update.
 
 ### Future improvements (each built when its trigger occurs)
 
-- **Remove the old deletion path:** once no 8.10 broker or gateway can join (8.12), wait out or
+- **Remove the old deletion path:** once no 8.10 broker can join (8.12), wait out or
   migrate the remaining old-path deletions, then drop the adapter's processors; appliers stay for
-  replay. Not done in 8.11, because old receivers and gateways keep creating old-path work during
+  replay. Not done in 8.11, because old receivers keep creating old-path work during
   the rolling update, and the old state has no distribution keys to convert from.
 - **Supersession and a CANCELLED outcome:** when an adopter's distributions cancel each other's
   work, such as suspend and resume.
