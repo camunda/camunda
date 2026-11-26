@@ -60,13 +60,14 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
     `afterQueue(q).continueWith(cmd)`, waits for a whole queue rather than one distribution.
   - `onAllCompleted`: written once every partition is COMPLETED (D4). For deletion it is
     `Process:FULLY_DELETE`.
-- **v1 scope:** v1 builds only `onAllCompleted`, because deletion needs it; `onAllAcknowledged`
-  is a future improvement. Only an `onAllCompleted` hook makes a distribution tracked, and today
-  only deletion registers one.
+- **Which hook tracks:** v1 builds both hooks, but only `onAllCompleted` makes a distribution
+  tracked. `onAllAcknowledged` is stored with the distribution (`STARTED` v2, D8) and written when
+  the source writes `FINISHED`; it adds no tracking state. Today only deletion registers
+  `onAllCompleted`.
 - **Why only those:** tracking costs extra records and new event versions, which brokers still on
   the old version cannot replay during a rolling update (see "Rolling updates"). That cost is only
   worth paying when something acts on completion.
-- **Everything else is unchanged:** a distribution without a hook, such as a deployment or any
+- **Everything else is unchanged:** a distribution without any hook, such as a deployment or any
   other distributed command today, writes exactly the records the current release writes. No new
   fields, intents or event versions.
 - **Single-partition clusters:** a deletion is still tracked, because it registers the hook even
@@ -94,11 +95,12 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
   distribution is COMPLETED. The source's own deferral is gone once its share drains, but the
   in-progress guard and the routing of legacy reports (D5) still need to find the distribution.
 
-**D4. The source aggregates and runs one hook.**
+**D4. The source aggregates completion and runs the hooks.**
 
-- `withKey(k).inQueue(q).onAllCompleted(cmd).distribute(command)`. Once every participant is
-  COMPLETED, the source writes `COMPLETED` and then the hook command with a locally minted key.
-  Deletion's hook is `Process:FULLY_DELETE`.
+- `withKey(k).inQueue(q).onAllAcknowledged(cmd).onAllCompleted(cmd).distribute(command)`; either
+  hook is optional. Once every partition acknowledged, the source writes `FINISHED` and then the
+  `onAllAcknowledged` command. Once every participant is COMPLETED, it writes `COMPLETED` and then
+  the `onAllCompleted` command. Deletion's `onAllCompleted` hook is `Process:FULLY_DELETE`.
 - `completionDeferred = false` means COMPLETED at the ACK; `true` means wait for the report. An ACK
   without the field comes from an old receiver and by default counts as COMPLETED, as today.
 - Per-partition state only moves forward. A report (`COMPLETE`, or a legacy one such as
@@ -171,11 +173,14 @@ reports from non-participants are ignored. All new column families are partition
   `COMPLETION_DEFERRED`, `COMPLETION_REPORTED`, `COMPLETION_CONFIRMED`. Source events:
   `PARTITION_COMPLETED`, `COMPLETED`. `STARTED` and `ACKNOWLEDGED` get new applier versions for
   tracked distributions: `STARTED` v2 stores the tracked completion and the source's own pending
-  share, and `ACKNOWLEDGED` v2 records a participant as pending when its ACK says deferred. Untracked distributions keep writing v1. No
-  intent is removed or deprecated and no applier is modified.
+  share, and `ACKNOWLEDGED` v2 records a participant as pending when its ACK says deferred.
+  A distribution with only `onAllAcknowledged` also writes `STARTED` v2, so an old broker that
+  takes over stops on it instead of finishing the distribution without writing the hook.
+  Distributions without any hook keep writing v1. No intent is removed or deprecated and no
+  applier is modified.
 - Six new column families, all partition-local: the receiver's deferral, its reverse index and its
   outbox, and the source's tracked completion, pending participants and index (D3).
-- New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, the hook,
+- New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, both hooks,
   `completionTracked`, and `reportPayload` on `COMPLETION_REPORTED`, never sent to another
   partition) are omitted while unset. `completionTracked` defaults to false, so the source writes
   it explicitly. Today every declared property is written even at its default, and `STARTED`
@@ -212,9 +217,6 @@ lagging partition 1 during the update.
 
 ### Future improvements (each built when its trigger occurs)
 
-- **`onAllAcknowledged` hook (D2):** when a feature needs to act once its command was processed
-  on every partition, such as reporting that a suspension is in effect everywhere. It reuses the
-  existing `FINISHED` step and adds no tracking state beyond the stored hook.
 - **Supersession by a larger key, CANCELLED outcome, per-(source, queue) highest-processed key:**
   when an adopter's distributions cancel each other's work, such as suspend and resume.
 - **Post-completion markers and their retention:** when an adopter cannot safely reprocess a
@@ -263,7 +265,6 @@ lagging partition 1 during the update.
 
 ## Accepted limitations in v1
 
-- Only the `onAllCompleted` hook exists; `onAllAcknowledged` comes later (Future improvements).
 - Only process definition deletion adopts the mechanism. Batch operations and suspension keep
   their own aggregation until they are next changed.
 - Deletions started before the upgrade, deletions that an old gateway sends to another partition,
