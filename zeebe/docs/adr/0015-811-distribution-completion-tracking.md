@@ -55,7 +55,8 @@ milestone is reached on every partition.
 - `onAllCompleted`: once every partition is COMPLETED (D4). For deletion, `Process:FULLY_DELETE`.
 - Only `onAllCompleted` turns on tracking (D3–D5). Tracking adds records and event versions that
   old brokers cannot replay during a rolling update, so only distributions that need it pay.
-- A distribution without hooks writes exactly what the current release writes.
+- A distribution without hooks writes exactly what the current release writes. The one exception
+  is deletion: its receivers always defer (D7).
 
 **D3. A partition can say "processed, done later" and report when its work ends.**
 
@@ -106,8 +107,9 @@ Nothing is migrated.
 **D6. Every step survives loss, duplication, reordering and failover.**
 
 - All state changes are events with appliers, so nothing is lost on replay or leader change.
-- ACK and report can arrive in either order, for example when the ACK is lost and resent. A report
-  that arrives first marks the partition COMPLETED; the later ACK changes nothing.
+- ACK and report can arrive in either order, for example when the ACK is lost and the command is
+  redelivered. A report that arrives first marks the partition COMPLETED; the later ACK changes
+  nothing.
 - A duplicate `COMPLETE` is still acknowledged, so the sender stops retrying, and changes nothing.
 - While a deferral exists, or its `COMPLETE` is not yet acknowledged, a redelivered command is
   acknowledged with `completionDeferred = true` without processing. A redelivery after the source
@@ -125,22 +127,24 @@ Nothing is migrated.
   and `Process:FULLY_DELETE` with its processor. Receiver events: `COMPLETION_DEFERRED`,
   `COMPLETION_REPORTED` (work done, `COMPLETE` sent), `COMPLETION_CONFIRMED` (written by command
   distribution when the `COMPLETE` distribution finishes). Source events: `PARTITION_COMPLETED`,
-  `COMPLETED`. `COMMAND_DISTRIBUTION` is registered as a distributable value type. `STARTED` and `ACKNOWLEDGED` get new applier versions for
-  tracked distributions: `STARTED` v2 stores the tracked completion and the source's own pending
-  share, and `ACKNOWLEDGED` v2 records a participant as pending when its ACK says deferred.
-  A distribution with only `onAllAcknowledged` also writes `STARTED` v2, so an old broker that
-  takes over stops on it instead of finishing the distribution without writing the hook.
-  Distributions without any hook keep writing v1. No intent is removed or deprecated and no
-  applier is modified.
+  `COMPLETED`. `COMMAND_DISTRIBUTION` is registered as a distributable value type. `STARTED` and
+  `ACKNOWLEDGED` get new applier versions for tracked distributions: `STARTED` v2 stores the tracked
+  completion and the source's own pending share, and `ACKNOWLEDGED` v2 records a participant as
+  pending when its ACK says deferred. A distribution with only `onAllAcknowledged` also writes
+  `STARTED` v2, so an old broker that takes over stops on it instead of finishing the distribution
+  without writing the hook. Distributions without any hook keep writing v1. No intent is removed or
+  deprecated and no applier is modified.
 - Five new column families, all partition-local. On a receiving partition: work key → distribution
-  (found again on `ackCompletion`) and distribution → open work (recognises a redelivered command; kept until the `COMPLETE` is
-  acknowledged). On the source: the tracked distribution, the partitions still pending, and work key → distribution, kept until COMPLETED for the in-progress guard and legacy report
-  routing (D5).
-- New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, both hooks,
-  and `reportPayload` on `COMPLETE`) are omitted while unset. Today every declared property is
-  written even at its default, and `STARTED` carries the full command, so this keeps every untracked record byte-identical. The one exception
-  is the `ACKNOWLEDGE` command of a value type with a legacy adapter (D5); the source's events for
-  it stay v1. There is no metadata or transport mark. The maximum command size never shrinks.
+  (found again on `ackCompletion`) and distribution → open work (recognises a redelivered command;
+  kept until the `COMPLETE` is acknowledged). On the source: the tracked distribution, the
+  partitions still pending, and work key → distribution, kept until COMPLETED for the in-progress
+  guard and legacy report routing (D5).
+- New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, both hooks, and
+  `reportPayload` on `COMPLETE`) are omitted while unset. Today every declared property is written
+  even at its default, and `STARTED` carries the full command, so this keeps every untracked record
+  byte-identical. The one exception is the `ACKNOWLEDGE` command of a value type with a legacy
+  adapter (D5); the source's events for it stay v1. There is no metadata or transport mark. The
+  maximum command size never shrinks.
 - Deletion details: receivers always defer, since they cannot tell whether a distribution is
   tracked; the source decides. A tracked source writes `DRAINING` with empty `drainPartitions`, so
   the unchanged applier adds no old-path entries. `COMPLETE` carries the `ProcessRecord` built at
@@ -148,10 +152,10 @@ Nothing is migrated.
   `COMPLETE` names the original distribution. When the adapter turns an untracked `COMPLETE` into
   `DELETE_COMPLETE`, it reuses the `COMPLETE`'s record key, which was generated on the reporting
   partition, because partition 1 reads the reporter from that key.
-- Exporter templates and golden files change; the protocol owners must approve. `reportPayload`
-  is exported with `COMPLETE` and nested in its distribution records, so the templates map it as
-  `enabled: false`, like `commandValue`. The Elasticsearch and OpenSearch `PREVIOUS_VERSION_MAPPER` must ignore the new
-  getters, like `BusinessIdMixin`.
+- Exporter templates and golden files change; the protocol owners must approve. `reportPayload` is
+  exported with `COMPLETE` and nested in its distribution records, so the templates map it as
+  `enabled: false`, like `commandValue`. The Elasticsearch and OpenSearch `PREVIOUS_VERSION_MAPPER`
+  must ignore the new getters, like `BusinessIdMixin`.
 
 ### Rolling updates
 
@@ -173,15 +177,18 @@ version gate or operator flag. The worst case during an update:
   before the tracked re-delete started, stays pending: nothing resends its report. Main hangs the
   same way on its legacy pending set today.
 
-This is acceptable: every other case is transient and ends with the upgrade. The snapshot case and the
-already-drained old receiver are rare edges we accept; the latter needs a re-delete racing a
+This is acceptable: every other case is transient and ends with the upgrade. The snapshot case and
+the already-drained old receiver are rare edges we accept; the latter needs a re-delete racing a
 lagging partition 1 during the update.
 
 ## Consequences
 
 - Deletion keeps `DRAINING`. Tracked deletions stop using `PENDING_PROCESS_DELETIONS_PER_PARTITION`
   and `DELETE_COMPLETE`. Both stay behind the adapter for old work, orphan recovery and replay.
-- A tracked distribution writes `COMPLETED`; a deferring partition adds about ten records, most of them the `COMPLETE` distribution.
+- A deferring partition's report is a single-partition distribution, the same cost as today's
+  `DELETE_COMPLETE`, plus three receiver events (`COMPLETION_DEFERRED`, `COMPLETION_REPORTED`,
+  `COMPLETION_CONFIRMED`) and `PARTITION_COMPLETED` on the source. A tracked distribution also
+  writes `COMPLETED` and its hook.
 - Source state for a deferred distribution lives until every participant completes, maybe years.
 
 ## Open questions
@@ -195,7 +202,8 @@ lagging partition 1 during the update.
 
 - Only process definition deletion adopts the mechanism. Batch operations and suspension keep
   their own aggregation until they are next changed.
-- Deletions started before the upgrade and orphan recovery stay on the legacy path. For them, scale-up behaves as today.
+- Deletions started before the upgrade and orphan recovery stay on the legacy path. For them,
+  scale-up behaves as today.
 - Rolling-update edges: an old broker that installs a new broker's snapshot can lose an old
   receiver's report, and an already-drained old receiver whose report was rejected before a
   tracked re-delete stays pending forever, as on main.
