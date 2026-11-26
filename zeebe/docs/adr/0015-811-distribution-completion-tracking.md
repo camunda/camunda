@@ -56,7 +56,7 @@ milestone is reached on every partition.
 - Only `onAllCompleted` turns on tracking (D3–D5). Tracking adds records and event versions that
   old brokers cannot replay during a rolling update, so only distributions that need it pay.
 - A distribution without hooks writes exactly what the current release writes. The one exception
-  is deletion: its receivers always defer (D7).
+  is deletion: its receivers always defer (D5).
 
 **D3. A partition can say "processed, done later" and report when its work ends.**
 
@@ -87,39 +87,13 @@ milestone is reached on every partition.
   the ACK. `true`: the source waits for that partition's `COMPLETE`. An old receiver sends no field;
   its ACK counts as COMPLETED, as today, unless the feature's adapter says otherwise (D5).
 
-**D5. Deletion keeps today's report path for the deletions that already use it.** Today every
-partition reports its finished drain to partition 1 with `DELETE_COMPLETE`, and partition 1 keeps
-a pending set per deletion. Deletions already on that path when the upgrade happens finish on it.
-Nothing is migrated.
+**D5. Deletions already in flight finish on today's path.** Deletions started before the upgrade
+and orphan recovery (#64586) keep reporting with `DELETE_COMPLETE` to partition 1. Nothing is
+migrated; a deletion adapter bridges both paths (see Addendum).
 
-- Deletions that a new broker starts are tracked. They start on partition 1, like today: the
-  request goes to the partition encoded in the definition key, and definitions are deployed there.
-  Deletions from before the upgrade and orphan recovery (#64586) stay on today's path.
-- Every partition reports either way. New ones send `COMPLETE`; if its source does not track the
-  deletion, the adapter turns it into `DELETE_COMPLETE`. Partition 1 counts a `DELETE_COMPLETE` for
-  whichever deletion waits on that partition.
-- During a rolling update an old receiver only sends `DELETE_COMPLETE`, so for deletion its ACK
-  does not count as done.
-- A partition still draining from an earlier deletion ACKs a new one as "not done yet", and
-  counts as done once that drain reports.
-- A second deletion of the same definition is rejected while a tracked one is open.
-
-**D6. Every step survives loss, duplication, reordering and failover.**
-
-- All state changes are events with appliers, so nothing is lost on replay or leader change.
-- ACK and report can arrive in either order, for example when the ACK is lost and the command is
-  redelivered. A report that arrives first marks the partition COMPLETED; the later ACK changes
-  nothing.
-- A duplicate `COMPLETE` is still acknowledged, so the sender stops retrying, and changes nothing.
-- While a deferral exists, or its `COMPLETE` is not yet acknowledged, a redelivered command is
-  acknowledged with `completionDeferred = true` without processing. A redelivery after the source
-  acknowledged the report is processed again and ACKed: deletion rejects it as not found, or, with
-  `deleteHistory`, takes the history path (a no-op for distributed commands) and writes `DELETED`.
-- An unexpected processing error is not acknowledged, so the source keeps retrying, as today. Each
-  attempt writes a rejection keyed by the distribution key (`PROCESSING_ERROR`, or
-  `EXCEEDED_BATCH_RECORD_SIZE` without a reason). It is exported, but exporters index rejections
-  only if configured to (`index.rejection` is false by default).
-- Operators cannot change the mechanism: there is no API to cancel, complete or resend.
+**D6. Robust against loss, duplication, reordering and failover.** Every state change is an
+event, reports travel as distributions with retries, and duplicate or out-of-order reports change
+nothing (see Addendum).
 
 **D7. Protocol.**
 
@@ -145,13 +119,6 @@ Nothing is migrated.
   byte-identical. The one exception is the `ACKNOWLEDGE` command of a value type with a legacy
   adapter (D5); the source's events for it stay v1. There is no metadata or transport mark. The
   maximum command size never shrinks.
-- Deletion details: receivers always defer, since they cannot tell whether a distribution is
-  tracked; the source decides. A tracked source writes `DRAINING` with empty `drainPartitions`, so
-  the unchanged applier adds no old-path entries. `COMPLETE` carries the `ProcessRecord` built at
-  drain end (with `deleteHistory`), because the definition may already be gone. `completionKey` on
-  `COMPLETE` names the original distribution. When the adapter turns an untracked `COMPLETE` into
-  `DELETE_COMPLETE`, it reuses the `COMPLETE`'s record key, which was generated on the reporting
-  partition, because partition 1 reads the reporter from that key.
 - Exporter templates and golden files change; the protocol owners must approve. `reportPayload` is
   exported with `COMPLETE` and nested in its distribution records, so the templates map it as
   `enabled: false`, like `commandValue`. The Elasticsearch and OpenSearch `PREVIOUS_VERSION_MAPPER`
@@ -224,6 +191,48 @@ lagging partition 1 during the update.
 - Draining deletion: camunda/camunda#55930, #56975; orphan recovery #64586
 
 ## Addendum
+
+### Deletion: today's path and the tracked path
+
+Today every partition reports its finished drain to partition 1 with `DELETE_COMPLETE`, and
+partition 1 keeps a pending set per deletion. Deletions already on that path when the upgrade
+happens finish on it.
+
+- Deletions that a new broker starts are tracked. They start on partition 1, like today: the
+  request goes to the partition encoded in the definition key, and definitions are deployed there.
+  Deletions from before the upgrade and orphan recovery (#64586) stay on today's path.
+- Every partition reports either way. New ones send `COMPLETE`; if its source does not track the
+  deletion, the adapter turns it into `DELETE_COMPLETE`. Partition 1 counts a `DELETE_COMPLETE` for
+  whichever deletion waits on that partition.
+- During a rolling update an old receiver only sends `DELETE_COMPLETE`, so for deletion its ACK
+  does not count as done.
+- A partition still draining from an earlier deletion ACKs a new one as "not done yet", and
+  counts as done once that drain reports.
+- A second deletion of the same definition is rejected while a tracked one is open.
+- Receivers always defer, since they cannot tell whether a distribution is tracked; the source
+  decides. A tracked source writes `DRAINING` with empty `drainPartitions`, so
+  the unchanged applier adds no old-path entries. `COMPLETE` carries the `ProcessRecord` built at
+  drain end (with `deleteHistory`), because the definition may already be gone. `completionKey` on
+  `COMPLETE` names the original distribution. When the adapter turns an untracked `COMPLETE` into
+  `DELETE_COMPLETE`, it reuses the `COMPLETE`'s record key, which was generated on the reporting
+  partition, because partition 1 reads the reporter from that key.
+
+### Failure handling
+
+- All state changes are events with appliers, so nothing is lost on replay or leader change.
+- ACK and report can arrive in either order, for example when the ACK is lost and the command is
+  redelivered. A report that arrives first marks the partition COMPLETED; the later ACK changes
+  nothing.
+- A duplicate `COMPLETE` is still acknowledged, so the sender stops retrying, and changes nothing.
+- While a deferral exists, or its `COMPLETE` is not yet acknowledged, a redelivered command is
+  acknowledged with `completionDeferred = true` without processing. A redelivery after the source
+  acknowledged the report is processed again and ACKed: deletion rejects it as not found, or, with
+  `deleteHistory`, takes the history path (a no-op for distributed commands) and writes `DELETED`.
+- An unexpected processing error is not acknowledged, so the source keeps retrying, as today. Each
+  attempt writes a rejection keyed by the distribution key (`PROCESSING_ERROR`, or
+  `EXCEEDED_BATCH_RECORD_SIZE` without a reason). It is exported, but exporters index rejections
+  only if configured to (`index.rejection` is false by default).
+- Operators cannot change the mechanism: there is no API to cancel, complete or resend.
 
 ### Future improvements (each built when its trigger occurs)
 
