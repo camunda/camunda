@@ -133,9 +133,7 @@ public final class SegmentedJournal implements Journal {
             assertNoSyncFailure();
             writer.deleteAfter(indexExclusive, hasConcurrentReaderPast(indexExclusive));
             readers.forEach(reader -> reader.onTruncatedAfter(indexExclusive));
-          } catch (final RuntimeException e) {
-            // deleting segments may have failed half-way, e.g. failing to rename one, leaving the
-            // log in a state that a flush must not publish
+          } catch (final SyncFailed e) {
             syncFailure.record(e);
             throw e;
           } finally {
@@ -169,9 +167,9 @@ public final class SegmentedJournal implements Journal {
       // a failed reset can leave a prefix of the log; readers past it must not continue there
       final long lastIndex = writer.getLastIndex();
       readers.forEach(reader -> reader.onTruncatedAfter(lastIndex));
-      // deleting segments may have failed half-way, e.g. failing to rename one, after the ones
-      // behind it were deleted already; flushing would then publish an index the log lost
-      syncFailure.record(e);
+      if (e instanceof SyncFailed) {
+        syncFailure.record(e);
+      }
       throw e;
     } finally {
       rwlock.unlockWrite(stamp);
