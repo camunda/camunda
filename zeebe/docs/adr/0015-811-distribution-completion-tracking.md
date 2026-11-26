@@ -54,8 +54,9 @@ milestone is reached on every partition.
   immediate, such as suspend. Needs no tracking: it is written when the source writes `FINISHED`.
 - `onAllCompleted`: once every partition is COMPLETED (D4). For deletion, for example, a command
   that writes `FULLY_DELETED`.
-- Only `onAllCompleted` turns on tracking (D3, D4). Tracking adds records that old brokers cannot
-  replay during a rolling update, so only distributions that need it pay.
+- Only `onAllCompleted` turns on tracking (D3, D4). Any hook makes the source write `STARTED` v2
+  (D5), and tracking adds records; old brokers cannot replay either during a rolling update, so
+  only distributions with a hook pay.
 - A distribution without hooks writes exactly what the current release writes. The one exception
   is deletion: its receivers always defer (Addendum, Deletion).
 
@@ -77,7 +78,9 @@ milestone is reached on every partition.
   the own partition is a no-op.
 - The source runs the command on its own partition too, before sending it to the others, as
   today. If its own share starts work, it defers like any other partition and is counted among
-  the partitions it waits for.
+  the partitions it waits for; `STARTED` v2, written in the same step, records that. In a cluster
+  with one partition nothing is distributed today, but a distribution with a hook still writes
+  `STARTED` v2, so its own deferral and its hooks are tracked.
 
 **D4. The source aggregates completion and runs the hooks.**
 
@@ -90,7 +93,7 @@ milestone is reached on every partition.
   its ACK counts as COMPLETED, as today, except for deletion, where an old receiver reports later
   with `DELETE_COMPLETE` (Addendum, Deletion).
 
-**D5. Protocol: one new command and five new events; existing records keep their versions.**
+**D5. Protocol: one new command, four new events and one new event version.**
 
 - New command: `CommandDistribution:COMPLETE` (a partition's report). A hook command is defined by
   its feature, for example deletion's command that writes `FULLY_DELETED`.
@@ -99,27 +102,29 @@ milestone is reached on every partition.
     distribution later, and makes a redelivered command answer "not done yet".
   - Receiver, `COMPLETION_REPORTED`: written by `ackCompletion` together with `COMPLETE`. Clears
     the deferral.
-  - Source, `HOOKS_REGISTERED`: written after `STARTED` when a distribution has a hook. Stores the
-    hooks and the participants. An old broker that takes over cannot apply it and stops, instead
-    of silently skipping the hook.
   - Source, `PARTITION_COMPLETED`: a partition is done, at a plain ACK or at its `COMPLETE`.
   - Source, `COMPLETED`: every partition is done; the `onAllCompleted` hook follows. This is the
     signal #23156 asks for.
-- Existing events are unchanged. A deferred ACK writes the usual `ACKNOWLEDGED`, so queues advance
-  and `FINISHED` is written as today. No intent is removed and no applier changes.
-- New state, five partition-local column families. Receiver: work key → distribution, and the
-  reverse to spot redelivered commands, both cleared at `COMPLETION_REPORTED`. Source: the tracked
-  distribution, its pending partitions, and work key → distribution for the in-progress check and
-  old-path reports.
+- `STARTED` v2, written instead of v1 only when a distribution has a hook: also stores the hooks
+  and the participants. An old broker that takes over cannot apply v2 and stops, instead of
+  silently skipping the hook. A deferred ACK writes the usual `ACKNOWLEDGED`, so queues advance
+  and `FINISHED` is written as today. No intent is removed and no existing applier changes.
+- New state, four column families, each on one partition:
+  - Receiver, open work by work key: `ackCompletion(valueType, key)` finds the distribution to
+    report to.
+  - Receiver, open work by distribution key: a redelivered command is recognised and answered "not
+    done yet". Both receiver entries go at `COMPLETION_REPORTED`.
+  - Source, tracked distributions: the hooks and the set of partitions not yet COMPLETED; removed
+    once both hooks are written.
+  - Source, work key → tracked distribution (for deletion, the definition key): rejects a second
+    deletion of the same definition while one is open, and lets an old receiver's
+    `DELETE_COMPLETE` find the tracked deletion.
 - New `CommandDistributionRecord` fields (`completionDeferred`, `completionKey`, both hooks,
   `reportPayload`) are written only when set, so records without a hook stay byte-identical. The
   exception: deletion ACKs always carry `completionDeferred` (Addendum, Deletion). The maximum
   record size does not change.
 - `COMMAND_DISTRIBUTION` becomes a distributable value type, so `COMPLETE` is sent like any other
   distributed command.
-- Exporters: templates and golden files change, which the protocol owners approve.
-  `reportPayload` is mapped `enabled: false` like `commandValue`, and the Elasticsearch and
-  OpenSearch `PREVIOUS_VERSION_MAPPER` ignores the new getters.
 
 ### Rolling updates
 
@@ -136,7 +141,7 @@ version gate or operator flag. The worst case during an update:
   source is upgraded, and
   `FULLY_DELETED` comes late. The skip is accidental: `Intent.UNKNOWN` (255) lands on an empty slot
   of the `RecordProcessorMap` array. A test against stable/8.10 must pin it.
-- An old broker that installs a snapshot taken by a new one can lose an old receiver's report.
+- An old broker that installs a snapshot taken by a new one can lose an old receiver's report or a pending hook.
 - An old receiver that already drained, and whose only `DELETE_COMPLETE` partition 1 rejected
   before the tracked re-delete started, stays pending: nothing resends its report. Main hangs the
   same way on its legacy pending set today.
@@ -151,8 +156,8 @@ lagging partition 1 during the update.
   and `DELETE_COMPLETE`. Both stay behind the adapter for old work, orphan recovery and replay.
 - A deferring partition's report is a single-partition distribution, the same cost as today's
   `DELETE_COMPLETE`, plus two receiver events (`COMPLETION_DEFERRED`, `COMPLETION_REPORTED`) and
-  `PARTITION_COMPLETED` on the source. A distribution with a hook also writes `HOOKS_REGISTERED`,
-  `COMPLETED` and the hook.
+  `PARTITION_COMPLETED` on the source. A distribution with a hook also writes `COMPLETED` and the
+  hook.
 - Source state for a deferred distribution lives until every participant completes, maybe years.
 
 ## Open questions
@@ -220,6 +225,9 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
 - ACK and report can arrive in either order, for example when the ACK is lost and the command is
   redelivered. A report that arrives first marks the partition COMPLETED; the later ACK changes
   nothing.
+- The two hooks are not ordered: a `COMPLETE` that arrives before the last ACK can make
+  `COMPLETED` and its hook come before `FINISHED`. The source keeps the tracking state until both
+  hooks are written.
 - A duplicate `COMPLETE` is still acknowledged, so the sender stops retrying, and changes nothing.
 - While a deferral exists, a redelivered command is acknowledged with `completionDeferred = true`
   without processing. Once the partition reported, its work is done, so a redelivery is processed
