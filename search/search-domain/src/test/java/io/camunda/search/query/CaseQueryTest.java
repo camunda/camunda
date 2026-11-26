@@ -80,8 +80,8 @@ class CaseQueryTest {
             q ->
                 q.filter(
                     f ->
-                        f.stages(s -> s.elementIds("Stage_Review").statuses("ACTIVE"))
-                            .stages(s -> s.elementIds("Stage_Intake").statuses("COMPLETED"))));
+                        f.stages(s -> s.elementIds("Stage_Review").states("ACTIVE"))
+                            .stages(s -> s.elementIds("Stage_Intake").states("COMPLETED"))));
 
     // then
     assertThat(query.filter().stageFilters())

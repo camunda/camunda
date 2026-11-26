@@ -38,11 +38,11 @@ public record CaseEntity(
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record CaseStageEntity(
-      String elementId, String name, boolean alternative, CaseStageStatus status) {
+      String elementId, String name, boolean alternative, CaseStageState state) {
     public CaseStageEntity {
       Objects.requireNonNull(elementId, "elementId");
       Objects.requireNonNull(name, "name");
-      Objects.requireNonNull(status, "status");
+      Objects.requireNonNull(state, "state");
     }
   }
 
@@ -53,7 +53,7 @@ public record CaseEntity(
     TERMINATED
   }
 
-  public enum CaseStageStatus {
+  public enum CaseStageState {
     NOT_STARTED,
     ACTIVE,
     COMPLETED,
