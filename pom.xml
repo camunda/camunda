@@ -96,6 +96,8 @@
               <exclude>.github/workflows/**</exclude>
               <exclude>load-tests/skills/**</exclude>
               <exclude>docs/monorepo-docs/**</exclude>
+              <!-- the risk files start with a YAML front matter that agents read, see docs/zeebe/risks/README.md -->
+              <exclude>docs/zeebe/risks/**/*.md</exclude>
             </excludes>
             <flexmark/>
           </markdown>
