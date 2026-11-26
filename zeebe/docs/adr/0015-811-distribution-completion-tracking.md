@@ -42,8 +42,7 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
 - **ACKNOWLEDGED** keeps today's meaning: the partition processed the command.
 - **COMPLETED** means the partition also finished all work the command started there. Without
   such work, a partition is COMPLETED when it acknowledges.
-- Tracking belongs to command distribution, not to deletion or batch operations, so retries and
-  idempotency are solved once instead of in each of them.
+- Tracking belongs to command distribution, not to deletion or batch operations.
 - Queues still advance on ACKNOWLEDGED, because a drain can take years and must not block
   deployments.
 
@@ -103,8 +102,7 @@ milestone is reached on every partition.
   - Receiver, `COMPLETION_REPORTED`: written by `ackCompletion` together with `COMPLETE`. Clears
     the deferral.
   - Source, `PARTITION_COMPLETED`: a partition is done, at a plain ACK or at its `COMPLETE`.
-  - Source, `COMPLETED`: every partition is done; the `onAllCompleted` hook follows. This is the
-    signal #23156 asks for.
+  - Source, `COMPLETED`: every partition is done; the `onAllCompleted` hook follows.
 - `STARTED` v2, written instead of v1 only when a distribution has a hook: also stores the hooks
   and the participants. An old broker that takes over cannot apply v2 and stops, instead of
   silently skipping the hook. A deferred ACK writes the usual `ACKNOWLEDGED`, so queues advance
@@ -121,16 +119,14 @@ milestone is reached on every partition.
     `DELETE_COMPLETE` find the tracked deletion.
 - New `CommandDistributionRecord` fields (`completionDeferred`, `completionKey`, both hooks,
   `reportPayload`) are written only when set, so records without a hook stay byte-identical. The
-  exception: deletion ACKs always carry `completionDeferred` (Addendum, Deletion). The maximum
-  record size does not change.
+  exception: deletion ACKs always carry `completionDeferred` (Addendum, Deletion).
 - `COMMAND_DISTRIBUTION` becomes a distributable value type, so `COMPLETE` is sent like any other
   distributed command.
 
 ### Rolling updates
 
 Per [docs/zeebe/rolling_updates.md](../../../docs/zeebe/rolling_updates.md), "Processing", new
-records and event versions are added when a feature needs them. There is no capability gate,
-version gate or operator flag. The worst case during an update:
+records and event versions are added when a feature needs them. The worst case during an update:
 
 - An old follower replays a new event or event version and is unhealthy until upgraded.
 - If leadership moves back to an old broker after new events were written, that partition stalls
@@ -138,17 +134,15 @@ version gate or operator flag. The worst case during an update:
 - A partition with an old receiver completes as today: at its ACK, or for deletion at its
   `DELETE_COMPLETE` (Addendum, Deletion).
 - An old source skips `COMPLETE` and never acknowledges it, so the distribution retries until the
-  source is upgraded, and
-  `FULLY_DELETED` comes late. The skip is accidental: `Intent.UNKNOWN` (255) lands on an empty slot
-  of the `RecordProcessorMap` array. A test against stable/8.10 must pin it.
-- An old broker that installs a snapshot taken by a new one can lose an old receiver's report or a pending hook.
+  source is upgraded, and `FULLY_DELETED` comes late. The skip is accidental: `Intent.UNKNOWN` (255)
+  lands on an empty slot of the `RecordProcessorMap` array. A test against stable/8.10 must pin it.
+- An old broker that installs a snapshot taken by a new one can lose an old receiver's report or a
+  pending hook.
 - An old receiver that already drained, and whose only `DELETE_COMPLETE` partition 1 rejected
   before the tracked re-delete started, stays pending: nothing resends its report. Main hangs the
   same way on its legacy pending set today.
 
-This is acceptable: every other case is transient and ends with the upgrade. The snapshot case and
-the already-drained old receiver are rare edges we accept; the latter needs a re-delete racing a
-lagging partition 1 during the update.
+All cases but the last two end with the upgrade; those two are accepted limitations.
 
 ## Consequences
 
@@ -165,7 +159,7 @@ lagging partition 1 during the update.
 - Naming: `deferCompletion`/`ackCompletion`, or `completeDistribution`. Retention of finished
   distributions for status queries: engine with a TTL, or secondary storage only.
 - Error visibility: the existing per-retry rejection, or the last error recorded on the
-  distribution record, as asked for earlier.
+  distribution record.
 
 ## Accepted limitations in v1
 
@@ -173,11 +167,8 @@ lagging partition 1 during the update.
   their own aggregation until they are next changed.
 - Deletions started before the upgrade and orphan recovery stay on the legacy path. For them,
   scale-up behaves as today.
-- Rolling-update edges: an old broker that installs a new broker's snapshot can lose an old
-  receiver's report, and an already-drained old receiver whose report was rejected before a
-  tracked re-delete stays pending forever, as on main.
-- An old source skips `COMPLETE` only by accident (the `Intent.UNKNOWN` slot); the test against
-  stable/8.10 that pins it is still to be written.
+- The snapshot and already-drained rolling-update edges above.
+- The stable/8.10 test that pins the old source skipping `COMPLETE` is still to be written.
 - Errors are visible only as per-retry rejections, which exporters do not index by default.
 - No cancellation or supersession: a later command for the same key does not cancel an earlier
   command's open work.
@@ -212,16 +203,15 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
   counts as done once that drain reports.
 - A second deletion of the same definition is rejected while a tracked one is open.
 - Receivers always defer, since they cannot tell whether a distribution is tracked; the source
-  decides. A tracked source writes `DRAINING` with empty `drainPartitions`, so
-  the unchanged applier adds no old-path entries. `COMPLETE` carries the `ProcessRecord` built at
-  drain end (with `deleteHistory`), because the definition may already be gone. `completionKey` on
-  `COMPLETE` names the original distribution. When the adapter turns an untracked `COMPLETE` into
-  `DELETE_COMPLETE`, it reuses the `COMPLETE`'s record key, which was generated on the reporting
-  partition, because partition 1 reads the reporter from that key.
+  decides. A tracked source writes `DRAINING` with empty `drainPartitions`, so the unchanged applier
+  adds no old-path entries. `COMPLETE` carries the `ProcessRecord` built at drain end (with
+  `deleteHistory`), because the definition may already be gone. `completionKey` on `COMPLETE` names
+  the original distribution. When the adapter turns an untracked `COMPLETE` into `DELETE_COMPLETE`,
+  it reuses the `COMPLETE`'s record key, which was generated on the reporting partition, because
+  partition 1 reads the reporter from that key.
 
 ### Failure handling
 
-- All state changes are events with appliers, so nothing is lost on replay or leader change.
 - ACK and report can arrive in either order, for example when the ACK is lost and the command is
   redelivered. A report that arrives first marks the partition COMPLETED; the later ACK changes
   nothing.
@@ -231,20 +221,19 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
 - A duplicate `COMPLETE` is still acknowledged, so the sender stops retrying, and changes nothing.
 - While a deferral exists, a redelivered command is acknowledged with `completionDeferred = true`
   without processing. Once the partition reported, its work is done, so a redelivery is processed
-  again and ACKed as done: deletion rejects it as not found, or, with
-  `deleteHistory`, takes the history path (a no-op for distributed commands) and writes `DELETED`.
+  again and ACKed as done: deletion rejects it as not found, or, with `deleteHistory`, takes the
+  history path (a no-op for distributed commands) and writes `DELETED`.
 - An unexpected processing error is not acknowledged, so the source keeps retrying, as today. Each
   attempt writes a rejection keyed by the distribution key (`PROCESSING_ERROR`, or
   `EXCEEDED_BATCH_RECORD_SIZE` without a reason). It is exported, but exporters index rejections
   only if configured to (`index.rejection` is false by default).
-- Operators cannot change the mechanism: there is no API to cancel, complete or resend.
 
-### Future improvements (each built when its trigger occurs)
+### Future improvements
 
-- **Remove the old deletion path:** once no 8.10 broker can join (8.12), wait out or
-  migrate the remaining old-path deletions, then drop the adapter's processors; appliers stay for
-  replay. Not done in 8.11, because old receivers keep creating old-path work during
-  the rolling update, and the old state has no distribution keys to convert from.
+- **Remove the old deletion path:** once no 8.10 broker can join (8.12), wait out or migrate the
+  remaining old-path deletions, then drop the adapter's processors; appliers stay for replay. Not
+  done in 8.11, because old receivers keep creating old-path work during the rolling update, and the
+  old state has no distribution keys to convert from.
 - **Supersession and a CANCELLED outcome:** when distributions cancel each other's work, for
   example a resume that must cancel a still-running suspend.
 - **Post-completion markers:** when reprocessing a redelivered command after its work is done
