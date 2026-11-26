@@ -51,11 +51,12 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
 
 - **Hooks:** a hook is a command that the source partition writes once a milestone is reached on
   every partition. There is one per milestone:
-  - `onAllAcknowledged`: written once every partition ACKNOWLEDGED, that is, processed the
-    command. It answers "has my request been processed everywhere?" (#23156) for commands that
-    start no further work, for example that a suspension now rejects new instances on every
-    partition. It needs no completion tracking: the source already knows when all partitions
-    acknowledged, because it writes `FINISHED` then. Today's closest tool,
+  - `onAllAcknowledged`: written once every partition has processed the command. It fits commands
+    whose effect is immediate, so "processed everywhere" already means "done everywhere".
+    Example: once every partition processed a suspend, none of them accepts new instances of that
+    definition, and the hook can report that. It is cheap: command distribution already notices
+    when the last partition acknowledges (that is when it writes `FINISHED` today), so it only has
+    to store the hook and write it at that moment. Today's closest tool,
     `afterQueue(q).continueWith(cmd)`, waits for a whole queue rather than one distribution.
   - `onAllCompleted`: written once every partition is COMPLETED (D4). For deletion it is
     `Process:FULLY_DELETE`.
