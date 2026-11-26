@@ -212,6 +212,15 @@ sequenceDiagram
   they bypass the authorization check of the requesting user. They carry the update's
   `policyVersion`, so every exported identity record shows which policy version it belongs to.
 
+- **Rejected identity commands.** The commands also carry the update's key as their
+  `internalOperationReference`. When an identity processor rejects a command because it cannot be
+  applied, for example adding a member to a missing role, the update ends with `FAILED`, naming the
+  command and the rejection. Its remaining commands and the version commit are then rejected. A
+  command that asks for what is already the case, like deleting a missing role or adding an
+  existing membership, is only rejected, and the update goes on. An unexpected error in an identity
+  processor fails the update as well. Commands already applied stay applied. See decision D11 of
+  the [ADR](../../zeebe/docs/adr/0014-811-hub-managed-identity-policy-updates.md).
+
 - **Distribution.** The identity processors distribute each command to all other partitions on the
   `IDENTITY` distribution queue, as they do for commands from the identity APIs. A queue delivers in
   order to each partition.
@@ -364,8 +373,6 @@ from the state.
 The [ADR](../../zeebe/docs/adr/0014-811-hub-managed-identity-policy-updates.md) tracks these as open
 questions, with options:
 
-- **Rejected identity commands.** An identity processor can reject a command of the update, and the
-  update would still be committed.
 - **Pausing the polling.** The Hub client has to learn that an update is applied or has failed.
 - **Event in progress after a leader change.** Partition 1 stores whether the event in progress is
   buffering or applying, so a new leader knows how far it got. How it continues from there is open.
