@@ -89,7 +89,7 @@ milestone is reached on every partition.
 
 - New command: `CommandDistribution:COMPLETE` (a partition's report). A hook command is defined by
   its feature, for example deletion's command that writes `FULLY_DELETED`.
-- New events, each where it is needed:
+- New events:
   - Receiver, `COMPLETION_DEFERRED`: written with the first deferred ACK of a distribution; a
     redelivery writes none. Stores the open work, so `ackCompletion` finds the distribution later.
   - Receiver, `COMPLETION_REPORTED`: written by `ackCompletion` together with `COMPLETE`. Clears
