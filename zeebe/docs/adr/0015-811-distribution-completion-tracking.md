@@ -52,7 +52,8 @@ milestone is reached on every partition.
 
 - `onAllAcknowledged`: once every partition processed the command. For commands whose effect is
   immediate, such as suspend. Needs no tracking: it is written when the source writes `FINISHED`.
-- `onAllCompleted`: once every partition is COMPLETED (D4). For deletion, `Process:FULLY_DELETE`.
+- `onAllCompleted`: once every partition is COMPLETED (D4). For deletion, for example, a command
+  that writes `FULLY_DELETED`.
 - Only `onAllCompleted` turns on tracking (D3, D4). Tracking adds records and event versions that
   old brokers cannot replay during a rolling update, so only distributions that need it pay.
 - A distribution without hooks writes exactly what the current release writes. The one exception
@@ -82,7 +83,7 @@ milestone is reached on every partition.
 - `withKey(k).inQueue(q).onAllAcknowledged(cmd).onAllCompleted(cmd).distribute(command)`; either
   hook is optional. Once every partition acknowledged, the source writes `FINISHED` and then the
   `onAllAcknowledged` command. Once every participant is COMPLETED, it writes `COMPLETED` and then
-  the `onAllCompleted` command. Deletion's `onAllCompleted` hook is `Process:FULLY_DELETE`.
+  the `onAllCompleted` command.
 - Each receiver sets `completionDeferred` on its ACK (D3). `false`: the partition is COMPLETED at
   the ACK. `true`: the source waits for that partition's `COMPLETE`. An old receiver sends no field;
   its ACK counts as COMPLETED, as today, unless the feature's adapter says otherwise (Addendum,
@@ -90,8 +91,8 @@ milestone is reached on every partition.
 
 **D5. Protocol: new records only; existing ones change only for distributions with a hook.**
 
-- New commands: `CommandDistribution:COMPLETE` (a partition's report) and `Process:FULLY_DELETE`
-  (deletion's hook).
+- New command: `CommandDistribution:COMPLETE` (a partition's report). Hook commands belong to the
+  adopting feature and are not part of this ADR.
 - New events. Receiver: `COMPLETION_DEFERRED` (work open), `COMPLETION_REPORTED` (work done,
   `COMPLETE` sent), `COMPLETION_CONFIRMED` (source acknowledged it). Source: `PARTITION_COMPLETED`,
   `COMPLETED`.
