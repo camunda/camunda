@@ -88,34 +88,29 @@ milestone is reached on every partition.
   its ACK counts as COMPLETED, as today, unless the feature's adapter says otherwise (Addendum,
   Deletion).
 
-**D5. Protocol.**
+**D5. Protocol: new records only; existing ones change only for distributions with a hook.**
 
-- Commands: `CommandDistribution:COMPLETE` (sent with the existing single-partition distribution)
-  and `Process:FULLY_DELETE` with its processor. Receiver events: `COMPLETION_DEFERRED`,
-  `COMPLETION_REPORTED` (work done, `COMPLETE` sent), `COMPLETION_CONFIRMED` (written by command
-  distribution when the `COMPLETE` distribution finishes). Source events: `PARTITION_COMPLETED`,
-  `COMPLETED`. `COMMAND_DISTRIBUTION` is registered as a distributable value type. `STARTED` and
-  `ACKNOWLEDGED` get new applier versions for tracked distributions: `STARTED` v2 stores the tracked
-  completion and the source's own pending share, and `ACKNOWLEDGED` v2 records a participant as
-  pending when its ACK says deferred. A distribution with only `onAllAcknowledged` also writes
-  `STARTED` v2, so an old broker that takes over stops on it instead of finishing the distribution
-  without writing the hook. Distributions without any hook keep writing v1. No intent is removed or
-  deprecated and no applier is modified.
-- Five new column families, all partition-local. On a receiving partition: work key → distribution
-  (found again on `ackCompletion`) and distribution → open work (recognises a redelivered command;
-  kept until the `COMPLETE` is acknowledged). On the source: the tracked distribution, the
-  partitions still pending, and work key → distribution, kept until COMPLETED for the in-progress
-  guard and legacy report routing (Addendum, Deletion).
-- New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, both hooks, and
-  `reportPayload` on `COMPLETE`) are omitted while unset. Today every declared property is written
-  even at its default, and `STARTED` carries the full command, so this keeps every untracked record
-  byte-identical. The one exception is the `ACKNOWLEDGE` command of a value type with a legacy
-  adapter (Addendum, Deletion); the source's events for it stay v1. There is no metadata or
-  transport mark. The maximum command size never shrinks.
-- Exporter templates and golden files change; the protocol owners must approve. `reportPayload` is
-  exported with `COMPLETE` and nested in its distribution records, so the templates map it as
-  `enabled: false`, like `commandValue`. The Elasticsearch and OpenSearch `PREVIOUS_VERSION_MAPPER`
-  must ignore the new getters, like `BusinessIdMixin`.
+- New commands: `CommandDistribution:COMPLETE` (a partition's report) and `Process:FULLY_DELETE`
+  (deletion's hook).
+- New events. Receiver: `COMPLETION_DEFERRED` (work open), `COMPLETION_REPORTED` (work done,
+  `COMPLETE` sent), `COMPLETION_CONFIRMED` (source acknowledged it). Source: `PARTITION_COMPLETED`,
+  `COMPLETED`.
+- New versions of existing events, written only for distributions with a hook: `STARTED` v2 marks
+  the distribution as tracked, `ACKNOWLEDGED` v2 keeps a deferring partition pending. An old broker
+  that takes over stops on v2 instead of silently skipping the hook. Everything else keeps writing
+  v1; no intent is removed and no existing applier changes.
+- New state, five partition-local column families. Receiver: work key → distribution, and the
+  reverse to spot redelivered commands. Source: the tracked distribution, its pending partitions,
+  and work key → distribution for the in-progress check and old-path reports.
+- New `CommandDistributionRecord` fields (`completionDeferred`, `completionKey`, both hooks,
+  `reportPayload`) are written only when set, so records without a hook stay byte-identical. The
+  exception: deletion ACKs always carry `completionDeferred` (Addendum, Deletion). The maximum
+  record size does not change.
+- `COMMAND_DISTRIBUTION` becomes a distributable value type, so `COMPLETE` is sent like any other
+  distributed command.
+- Exporters: templates and golden files change, which the protocol owners approve.
+  `reportPayload` is mapped `enabled: false` like `commandValue`, and the Elasticsearch and
+  OpenSearch `PREVIOUS_VERSION_MAPPER` ignores the new getters.
 
 ### Rolling updates
 
