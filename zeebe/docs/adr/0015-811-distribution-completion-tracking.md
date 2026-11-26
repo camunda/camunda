@@ -42,8 +42,8 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
 - **ACKNOWLEDGED** keeps today's meaning: the partition processed the command.
 - **COMPLETED** means the partition also finished all work the command started there. Without
   such work, a partition is COMPLETED when it acknowledges.
-- Tracking belongs to command distribution, not to the feature, so retries and idempotency are
-  solved once for every adopter.
+- Tracking belongs to command distribution, not to deletion or batch operations, so retries and
+  idempotency are solved once instead of in each of them.
 - Queues still advance on ACKNOWLEDGED, because a drain can take years and must not block
   deployments.
 
@@ -62,18 +62,19 @@ milestone is reached on every partition.
 **D3. A partition can say "processed, done later" and report when its work ends.**
 
 - Some commands start work that outlives their processing. For deletion, each partition must wait
-  until the definition's last running instance ends. The feature code then calls
+  until the definition's last running instance ends. The deletion code then calls
   `deferCompletion(command, key)`, where the key names that work (the process definition key), and
   later `ackCompletion(valueType, key)` when the work is done. Command distribution keeps all
-  bookkeeping for this (D5); the feature stores nothing extra.
+  bookkeeping for this (D5); deletion stores nothing extra.
 - The ACK tells the source whether work is still open: `completionDeferred = true` means
   "processed, not done yet". Deletion ACKs always carry the field, even when untracked, so the
   source can tell a new partition from an old one (Addendum, Deletion).
 - `ackCompletion` sends a `COMPLETE` command to the source with the existing command distribution to
   a single partition (`forPartition`, unordered), as `DELETE_COMPLETE` and batch operations already
-  do. Its retries and ACK cover loss, so there is no new resend mechanism. `COMPLETE` carries the
-  feature's report payload, which the legacy fallback needs (Addendum, Deletion). On the source
-  itself `COMPLETE` is written locally, since distributing to the own partition is a no-op.
+  do. Its retries and ACK cover loss, so there is no new resend mechanism. `COMPLETE` carries a
+  report payload, for deletion the drained `ProcessRecord`, which the legacy fallback needs
+  (Addendum, Deletion). On the source itself `COMPLETE` is written locally, since distributing to
+  the own partition is a no-op.
 - The source runs the command on its own partition too, before sending it to the others, as
   today. If its own share starts work, it defers like any other partition and is counted among
   the partitions it waits for.
@@ -86,13 +87,13 @@ milestone is reached on every partition.
   the `onAllCompleted` command.
 - Each receiver sets `completionDeferred` on its ACK (D3). `false`: the partition is COMPLETED at
   the ACK. `true`: the source waits for that partition's `COMPLETE`. An old receiver sends no field;
-  its ACK counts as COMPLETED, as today, unless the feature's adapter says otherwise (Addendum,
-  Deletion).
+  its ACK counts as COMPLETED, as today, except for deletion, where an old receiver reports later
+  with `DELETE_COMPLETE` (Addendum, Deletion).
 
 **D5. Protocol: one new command and five new events; existing records keep their versions.**
 
-- New command: `CommandDistribution:COMPLETE` (a partition's report). Hook commands belong to the
-  adopting feature and are not part of this ADR.
+- New command: `CommandDistribution:COMPLETE` (a partition's report). A hook command is defined by
+  its feature, for example deletion's command that writes `FULLY_DELETED`.
 - New events, each where it is needed:
   - Receiver, `COMPLETION_DEFERRED`: written with a deferred ACK. Lets `ackCompletion` find the
     distribution later, and makes a redelivered command answer "not done yet".
@@ -236,10 +237,10 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
   migrate the remaining old-path deletions, then drop the adapter's processors; appliers stay for
   replay. Not done in 8.11, because old receivers keep creating old-path work during
   the rolling update, and the old state has no distribution keys to convert from.
-- **Supersession and a CANCELLED outcome:** when an adopter's distributions cancel each other's
-  work, such as suspend and resume.
-- **Post-completion markers:** when an adopter cannot safely reprocess a redelivery after its
-  report was acknowledged.
+- **Supersession and a CANCELLED outcome:** when distributions cancel each other's work, for
+  example a resume that must cancel a still-running suspend.
+- **Post-completion markers:** when reprocessing a redelivered command after its work is done
+  has side effects.
 - **Single-shot `redistribute`, read-only query API, metrics:** when drains that end unnoticed occur
   in practice, or #23156 gets a user-facing status.
 - **A dedicated failure event, rejection details and a FAILED outcome:** when a rejection per retry
@@ -251,7 +252,7 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
 - **Capability gate, version gate or operator flag:** repo policy already accepts new records
   during rolling updates.
 - **Track every distribution:** extra records on every command, with no reader.
-- **The feature reports "done" on the ACK:** a redelivery rejected as a duplicate would report done
+- **Deletion reports "done" on the ACK:** a redelivery rejected as a duplicate would report done
   too early.
 - **ACK and `COMPLETE` in one queue:** the ACK is a one-shot message, not a distribution; queuing it
   would change every distribution.
