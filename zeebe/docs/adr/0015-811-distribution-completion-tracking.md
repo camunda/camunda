@@ -50,7 +50,8 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
 milestone is reached on every partition.
 
 - `onAllAcknowledged`: once every partition processed the command. For commands whose effect is
-  immediate, such as suspend. Needs no tracking: it is written when the source writes `FINISHED`.
+  immediate, such as suspend. Written right after the source writes `FINISHED`; no per-partition
+  completion is tracked.
 - `onAllCompleted`: once every partition is COMPLETED (D4). For deletion, for example, a command
   that writes `FULLY_DELETED`.
 - Only `onAllCompleted` turns on tracking (D3, D4). Any hook makes the source write a new `STARTED`
@@ -77,15 +78,23 @@ milestone is reached on every partition.
   the own partition is a no-op.
 - The source runs the command on its own partition too, before sending it to the others, as
   today. If its own share starts work, it defers like any other partition and is counted among
-  the partitions it waits for. In a cluster with one partition nothing is distributed today, but
-  a distribution with a hook is still tracked, so its own deferral and its hooks count.
+  the partitions it waits for. Its deferral happens before `distribute` is called, so the builder
+  picks it up. In a cluster with one partition nothing is distributed today, but a distribution
+  with `onAllCompleted` is still tracked, so its own deferral and its hook count.
+- Every feature that defers must, for a redelivered command:
+  - while its work is still open, call `deferCompletion` again, also on a rejection path, so the
+    ACK says "not done yet";
+  - once the work is done, process it without side effects and ACK it as done.
+- For deletion this changes the rejection of a definition that is still draining: today it ACKs
+  plainly, now it ACKs "not done yet".
 
 **D4. The source aggregates completion and runs the hooks.**
 
-- `withKey(k).inQueue(q).onAllAcknowledged(cmd).onAllCompleted(cmd).distribute(command)`; either
-  hook is optional. Once every partition acknowledged, the source writes `FINISHED` and then the
-  `onAllAcknowledged` command. Once every participant is COMPLETED, it writes `COMPLETED` and then
-  the `onAllCompleted` command.
+- `withKey(k).inQueue(q).forWork(valueType, workKey)`, then `.onAllAcknowledged(cmd)` and
+  `.onAllCompleted(cmd)`, then `.distribute(command)`; either hook is optional. `forWork` names the work, for deletion the
+  definition key, even when the source itself has nothing to wait for. Once every partition
+  acknowledged, the source writes `FINISHED` and then the `onAllAcknowledged` command. Once every
+  participant is COMPLETED, it writes `COMPLETED` and then the `onAllCompleted` command.
 - Each receiver sets `completionDeferred` on its ACK (D3). `false`: the partition is COMPLETED at
   the ACK. `true`: the source waits for that partition's `COMPLETE`. An old receiver sends no field;
   its ACK counts as COMPLETED, as today, except for deletion, where an old receiver reports later
@@ -96,19 +105,22 @@ milestone is reached on every partition.
 - New command: `CommandDistribution:COMPLETE` (a partition's report). A hook command is defined by
   its feature, for example deletion's command that writes `FULLY_DELETED`.
 - New events, each where it is needed:
-  - Receiver, `COMPLETION_DEFERRED`: written with a deferred ACK. Stores the open work, so
-    `ackCompletion` finds the distribution later.
+  - Receiver, `COMPLETION_DEFERRED`: written with the first deferred ACK of a distribution; a
+    redelivery writes none. Stores the open work, so `ackCompletion` finds the distribution later.
   - Receiver, `COMPLETION_REPORTED`: written by `ackCompletion` together with `COMPLETE`. Clears
     the open work.
   - Source, `PARTITION_COMPLETED`: a partition is done, at a plain ACK or at its `COMPLETE`.
   - Source, `COMPLETED`: every partition is done; the `onAllCompleted` hook follows.
 - New state:
-  - Receiver, open work: (value type, work key) → distribution. `ackCompletion` finds the
-    distribution to report to. `deferCompletion` for a key that is already open is a no-op, so a
-    redelivered command is simply answered "not done yet" again.
+  - Receiver, open work: (value type, work key, distribution key). `ackCompletion(valueType, key)`
+    reports to every distribution open for that work, so two distributions waiting on the same
+    drain are both told. `deferCompletion` for an entry that already exists is a no-op, so a
+    redelivered command is answered "not done yet" again.
   - Source, tracked distributions: the hooks, the work key, and the partitions not yet COMPLETED;
-    removed once both hooks are written. Deletion's two lookups by definition key (the re-delete
-    guard, and an old receiver's `DELETE_COMPLETE`) scan the few open entries.
+    removed once all registered hooks are written. Deletion's two lookups by definition key (the
+    re-delete guard, and an old receiver's `DELETE_COMPLETE`) scan the open entries: one per
+    tracked deletion whose instances still run, and only on deletes of a definition partition 1
+    no longer has, or on old receivers' reports during a rolling update.
 - The new `STARTED` version and the new record fields are in the Addendum, "Protocol details".
 
 ### Rolling updates
@@ -183,8 +195,8 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
   request goes to the partition encoded in the definition key, and definitions are deployed there.
   Deletions from before the upgrade and orphan recovery (#64586) stay on today's path.
 - Every partition reports either way. New ones send `COMPLETE`; if its source does not track the
-  deletion, the adapter turns it into `DELETE_COMPLETE`. Partition 1 counts a `DELETE_COMPLETE` for
-  whichever deletion waits on that partition.
+  deletion, the adapter turns it into `DELETE_COMPLETE`. Partition 1 counts a `DELETE_COMPLETE`
+  first for a today's-path deletion waiting on that partition, otherwise for the tracked one.
 - During a rolling update an old receiver only sends `DELETE_COMPLETE`, so for deletion its ACK
   does not count as done.
 - A partition still draining from an earlier deletion ACKs a new one as "not done yet", and
@@ -218,15 +230,13 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
   redelivered. A report that arrives first marks the partition COMPLETED; the later ACK changes
   nothing.
 - The two hooks are not ordered: a `COMPLETE` that arrives before the last ACK can make
-  `COMPLETED` and its hook come before `FINISHED`. The source keeps the tracking state until both
-  hooks are written.
+  `COMPLETED` and its hook come before `FINISHED`. The source keeps the tracking state until all
+  registered hooks are written.
 - A duplicate `COMPLETE` is still acknowledged, so the sender stops retrying, and changes nothing.
-- A redelivered command is processed again. If its work is still open, the feature calls
-  `deferCompletion` again, which is a no-op for an open key, and the ACK says "not done yet".
-  Deletion does this already: a definition still draining is ACKed as not done yet. Once the
-  partition reported, the work is done and the redelivery is ACKed as done: deletion rejects it as
-  not found, or, with `deleteHistory`, takes the history path (a no-op for distributed commands) and
-  writes `DELETED`.
+- A redelivered command is processed again, following the rules in D3: still open, it is ACKed "not
+  done yet" again. Once the partition reported, the work is done and the redelivery is ACKed as
+  done: deletion rejects it as not found, or, with `deleteHistory`, takes the history path (a no-op
+  for distributed commands) and writes `DELETED`.
 - An unexpected processing error is not acknowledged, so the source keeps retrying, as today. Each
   attempt writes a rejection keyed by the distribution key (`PROCESSING_ERROR`, or
   `EXCEEDED_BATCH_RECORD_SIZE` without a reason). It is exported, but exporters index rejections
