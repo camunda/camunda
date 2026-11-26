@@ -53,10 +53,10 @@ milestone is reached on every partition.
 - `onAllAcknowledged`: once every partition processed the command. For commands whose effect is
   immediate, such as suspend. Needs no tracking: it is written when the source writes `FINISHED`.
 - `onAllCompleted`: once every partition is COMPLETED (D4). For deletion, `Process:FULLY_DELETE`.
-- Only `onAllCompleted` turns on tracking (D3–D5). Tracking adds records and event versions that
+- Only `onAllCompleted` turns on tracking (D3, D4). Tracking adds records and event versions that
   old brokers cannot replay during a rolling update, so only distributions that need it pay.
 - A distribution without hooks writes exactly what the current release writes. The one exception
-  is deletion: its receivers always defer (D5).
+  is deletion: its receivers always defer (D6).
 
 **D3. A partition can say "processed, done later" and report when its work ends.**
 
@@ -67,11 +67,11 @@ milestone is reached on every partition.
   bookkeeping for this (D7); the feature stores nothing extra.
 - The ACK tells the source whether work is still open: `completionDeferred = true` means
   "processed, not done yet". Deletion ACKs always carry the field, even when untracked, so the
-  source can tell a new partition from an old one (D5).
+  source can tell a new partition from an old one (D6).
 - `ackCompletion` sends a `COMPLETE` command to the source with the existing command distribution
   to a single partition (`forPartition`, unordered), as `DELETE_COMPLETE` and batch operations
   already do. Its retries and ACK cover loss, so there is no new resend mechanism. `COMPLETE`
-  carries the feature's report payload, which the legacy fallback needs (D5). On the source itself
+  carries the feature's report payload, which the legacy fallback needs (D6). On the source itself
   `COMPLETE` is written locally, since distributing to the own partition is a no-op.
 - The source runs the command on its own partition too, before sending it to the others, as
   today. If its own share starts work, it defers like any other partition and is counted among
@@ -85,15 +85,15 @@ milestone is reached on every partition.
   the `onAllCompleted` command. Deletion's `onAllCompleted` hook is `Process:FULLY_DELETE`.
 - Each receiver sets `completionDeferred` on its ACK (D3). `false`: the partition is COMPLETED at
   the ACK. `true`: the source waits for that partition's `COMPLETE`. An old receiver sends no field;
-  its ACK counts as COMPLETED, as today, unless the feature's adapter says otherwise (D5).
+  its ACK counts as COMPLETED, as today, unless the feature's adapter says otherwise (D6).
 
-**D5. Deletions already in flight finish on today's path.** Deletions started before the upgrade
-and orphan recovery (#64586) keep reporting with `DELETE_COMPLETE` to partition 1. Nothing is
-migrated; a deletion adapter bridges both paths (see Addendum).
-
-**D6. Robust against loss, duplication, reordering and failover.** Every state change is an
+**D5. Robust against loss, duplication, reordering and failover.** Every state change is an
 event, reports travel as distributions with retries, and duplicate or out-of-order reports change
 nothing (see Addendum).
+
+**D6. Deletions already in flight finish on today's path.** Deletions started before the upgrade
+and orphan recovery (#64586) keep reporting with `DELETE_COMPLETE` to partition 1. Nothing is
+migrated; a deletion adapter bridges both paths (see Addendum).
 
 **D7. Protocol.**
 
@@ -112,12 +112,12 @@ nothing (see Addendum).
   (found again on `ackCompletion`) and distribution → open work (recognises a redelivered command;
   kept until the `COMPLETE` is acknowledged). On the source: the tracked distribution, the
   partitions still pending, and work key → distribution, kept until COMPLETED for the in-progress
-  guard and legacy report routing (D5).
+  guard and legacy report routing (D6).
 - New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, both hooks, and
   `reportPayload` on `COMPLETE`) are omitted while unset. Today every declared property is written
   even at its default, and `STARTED` carries the full command, so this keeps every untracked record
   byte-identical. The one exception is the `ACKNOWLEDGE` command of a value type with a legacy
-  adapter (D5); the source's events for it stay v1. There is no metadata or transport mark. The
+  adapter (D6); the source's events for it stay v1. There is no metadata or transport mark. The
   maximum command size never shrinks.
 - Exporter templates and golden files change; the protocol owners must approve. `reportPayload` is
   exported with `COMPLETE` and nested in its distribution records, so the templates map it as
@@ -134,7 +134,7 @@ version gate or operator flag. The worst case during an update:
 - If leadership moves back to an old broker after new events were written, that partition stalls
   until the broker is upgraded.
 - A partition with an old receiver completes as today: at its ACK, or for deletion at its
-  `DELETE_COMPLETE` (D5).
+  `DELETE_COMPLETE` (D6).
 - An old source skips `COMPLETE` and never acknowledges it, so the distribution retries until the
   source is upgraded, and
   `FULLY_DELETED` comes late. The skip is accidental: `Intent.UNKNOWN` (255) lands on an empty slot
