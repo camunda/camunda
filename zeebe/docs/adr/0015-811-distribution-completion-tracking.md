@@ -47,31 +47,15 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
 - Queues still advance on ACKNOWLEDGED, because a drain can take years and must not block
   deployments.
 
-**D2. Only distributions that register a completion hook are tracked.**
+**D2. Two hooks; only `onAllCompleted` is tracked.** A hook is a command the source writes once a
+milestone is reached on every partition.
 
-- **Hooks:** a hook is a command that the source partition writes once a milestone is reached on
-  every partition. There is one per milestone:
-  - `onAllAcknowledged`: written once every partition has processed the command. It fits commands
-    whose effect is immediate, so "processed everywhere" already means "done everywhere".
-    Example: once every partition processed a suspend, none of them accepts new instances of that
-    definition, and the hook can report that. It is cheap: command distribution already notices
-    when the last partition acknowledges (that is when it writes `FINISHED` today), so it only has
-    to store the hook and write it at that moment. Today's closest tool,
-    `afterQueue(q).continueWith(cmd)`, waits for a whole queue rather than one distribution.
-  - `onAllCompleted`: written once every partition is COMPLETED (D4). For deletion it is
-    `Process:FULLY_DELETE`.
-- **Which hook tracks:** v1 builds both hooks, but only `onAllCompleted` makes a distribution
-  tracked. `onAllAcknowledged` is stored with the distribution (`STARTED` v2, D8) and written when
-  the source writes `FINISHED`; it adds no tracking state. Today only deletion registers
-  `onAllCompleted`.
-- **Why only those:** tracking costs extra records and new event versions, which brokers still on
-  the old version cannot replay during a rolling update (see "Rolling updates"). That cost is only
-  worth paying when something acts on completion.
-- **Everything else is unchanged:** a distribution without any hook, such as a deployment or any
-  other distributed command today, writes exactly the records the current release writes. No new
-  fields, intents or event versions.
-- **Single-partition clusters:** a deletion is still tracked, because it registers the hook even
-  though there is no other partition to distribute to.
+- `onAllAcknowledged`: once every partition processed the command. For commands whose effect is
+  immediate, such as suspend. Needs no tracking: it is written when the source writes `FINISHED`.
+- `onAllCompleted`: once every partition is COMPLETED (D4). For deletion, `Process:FULLY_DELETE`.
+- Only `onAllCompleted` turns on tracking (D3–D5). Tracking adds records and event versions that
+  old brokers cannot replay during a rolling update, so only distributions that need it pay.
+- A distribution without hooks writes exactly what the current release writes.
 
 **D3. Receivers defer completion and report it later.**
 
