@@ -49,8 +49,19 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
 
 **D2. Only distributions that register a completion hook are tracked.**
 
-- **Hook:** a command that the source partition writes once every partition is COMPLETED (D4).
-  For deletion it is `Process:FULLY_DELETE`. Today only deletion registers one.
+- **Hooks:** a hook is a command that the source partition writes once a milestone is reached on
+  every partition. There is one per milestone:
+  - `onAllAcknowledged`: written once every partition ACKNOWLEDGED, that is, processed the
+    command. It answers "has my request been processed everywhere?" (#23156) for commands that
+    start no further work, for example that a suspension now rejects new instances on every
+    partition. It needs no completion tracking: the source already knows when all partitions
+    acknowledged, because it writes `FINISHED` then. Today's closest tool,
+    `afterQueue(q).continueWith(cmd)`, waits for a whole queue rather than one distribution.
+  - `onAllCompleted`: written once every partition is COMPLETED (D4). For deletion it is
+    `Process:FULLY_DELETE`.
+- **v1 scope:** v1 builds only `onAllCompleted`, because deletion needs it; `onAllAcknowledged`
+  is a future improvement. Only an `onAllCompleted` hook makes a distribution tracked, and today
+  only deletion registers one.
 - **Why only those:** tracking costs extra records and new event versions, which brokers still on
   the old version cannot replay during a rolling update (see "Rolling updates"). That cost is only
   worth paying when something acts on completion.
@@ -200,7 +211,9 @@ lagging partition 1 during the update.
 
 ### Future improvements (each built when its trigger occurs)
 
-- **`onAllAcknowledged` hook:** when a feature replaces `afterQueue(...).continueWith(...)`.
+- **`onAllAcknowledged` hook (D2):** when a feature needs to act once its command was processed
+  on every partition, such as reporting that a suspension is in effect everywhere. It reuses the
+  existing `FINISHED` step and adds no tracking state beyond the stored hook.
 - **Supersession by a larger key, CANCELLED outcome, per-(source, queue) highest-processed key:**
   when an adopter's distributions cancel each other's work, such as suspend and resume.
 - **Post-completion markers and their retention:** when an adopter cannot safely reprocess a
