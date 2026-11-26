@@ -5,8 +5,10 @@
 **Status**: Proposed (8.11)
 
 **Purpose**: Defines two milestones for a distributed command, acknowledged and completed on all
-partitions, and a source hook on completion. This replaces per-feature "fully done" aggregation,
-starting with process definition deletion.
+partitions. The source, the partition that distributes the command, can register a hook: a
+follow-up command that it writes once every partition reached a milestone. This replaces
+per-feature "fully done" aggregation, starting with process definition deletion and extending to
+process definition suspension and resumption.
 
 **Audience**: Zeebe engineers working on command distribution, or on a feature whose distributed
 command starts work that finishes later; and AI agents reasoning about cross-partition lifecycles.
