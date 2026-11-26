@@ -37,8 +37,6 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
 
 ## Decisions
 
-### Core (v1): only what process definition deletion needs to be correct
-
 **D1. Two milestones per partition.**
 
 - **ACKNOWLEDGED** keeps today's meaning: the partition processed the command.
@@ -261,6 +259,25 @@ lagging partition 1 during the update.
   distributions for status queries: engine with a TTL, or secondary storage only.
 - Error visibility: the existing per-retry rejection, or the last error recorded on the
   distribution record, as asked for earlier.
+
+## Accepted limitations in v1
+
+- Only the `onAllCompleted` hook exists; `onAllAcknowledged` comes later (Future improvements).
+- Only process definition deletion adopts the mechanism. Batch operations and suspension keep
+  their own aggregation until they are next changed.
+- Deletions started before the upgrade, deletions that an old gateway sends to another partition,
+  and orphan recovery stay on the legacy path. For them, scale-up behaves as today.
+- Rolling-update edges: an old broker that installs a new broker's snapshot can lose an old
+  receiver's report, and an already-drained old receiver whose report was rejected before a
+  tracked re-delete stays pending forever, as on main.
+- An old source skips `COMPLETE` only by accident (the `Intent.UNKNOWN` slot); the test against
+  stable/8.10 that pins it is still to be written.
+- Errors are visible only as per-retry rejections, which exporters do not index by default.
+- No cancellation or supersession: a later command for the same key does not cancel an earlier
+  command's open work.
+- No operator API, metrics or status query for open completions.
+- `RESOURCE_DELETION` ACK commands carry `completionDeferred` even when untracked, so they are not
+  byte-identical to the current release.
 
 ## Source
 
