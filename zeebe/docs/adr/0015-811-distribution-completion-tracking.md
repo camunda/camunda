@@ -57,27 +57,22 @@ milestone is reached on every partition.
   old brokers cannot replay during a rolling update, so only distributions that need it pay.
 - A distribution without hooks writes exactly what the current release writes.
 
-**D3. Receivers defer completion and report it later.**
+**D3. A partition can say "processed, done later" and report when its work ends.**
 
-- A processor that starts further work calls `deferCompletion(command, completionKey)`, and later
-  `ackCompletion(valueType, completionKey)`. Deletion uses value type `RESOURCE_DELETION` and the
-  process definition key. The framework stores `[valueType | completionKey] → distributionKey`,
-  plus the reverse index `[distributionKey] → deferral` to detect redeliveries. The domain stores
-  nothing.
-- A receiver needs no hint from the source: it defers whenever the domain says so. The ACK carries a
-  new field, `completionDeferred`, computed from the framework's deferral state, so a redelivery
-  that the domain rejects as a duplicate still gets the right answer. For value types with a legacy
-  adapter (D5), the receiver also writes `completionDeferred = false` explicitly, even when the
-  distribution is untracked, because the source must tell a new receiver from an old one. ACKs of
-  all other value types stay byte-identical to the current release.
-- `ackCompletion` puts `COMPLETE` in an outbox, with the feature's report payload for the legacy
-  fallback (D5), resent until the source acknowledges it.
-- The source processes the command locally first and distributes it in the same step, as today. It
-  defers its own share only on a tracked distribution, and is a participant only then; its
-  `COMPLETE` is written locally.
-- The source keeps its own index, `[valueType | completionKey] → distributionKey`, until the
-  distribution is COMPLETED. The source's own deferral is gone once its share drains, but the
-  in-progress guard and the routing of legacy reports (D5) still need to find the distribution.
+- Some commands start work that outlives their processing. For deletion, each partition must wait
+  until the definition's last running instance ends. The feature code then calls
+  `deferCompletion(command, key)`, where the key names that work (the process definition key), and
+  later `ackCompletion(valueType, key)` when the work is done. Command distribution keeps all
+  bookkeeping for this (D8); the feature stores nothing extra.
+- The ACK tells the source whether work is still open: `completionDeferred = true` means
+  "processed, not done yet". Deletion ACKs always carry the field, even when untracked, so the
+  source can tell a new partition from an old one (D5).
+- `ackCompletion` sends a `COMPLETE` command to the source. Messages between partitions can be
+  lost, so the partition keeps the report and resends it until the source confirms it with
+  `COMPLETE_ACKNOWLEDGE`. The kept report also holds the data the legacy fallback needs (D5).
+- The source runs the command on its own partition too, before sending it to the others, as
+  today. If its own share starts work, it defers like any other partition and is counted among
+  the partitions it waits for.
 
 **D4. The source aggregates completion and runs the hooks.**
 
@@ -112,7 +107,7 @@ migrated, and no old column family is reused for new work.
   outbox keeps it; on `NOT_TRACKED` the adapter builds `DELETE_COMPLETE` from it.
 - Partition 1 applies a `DELETE_COMPLETE` to the legacy pending set if it has an entry for that
   partition, otherwise to the open tracked distribution, which it finds through the source's
-  index (D3).
+  index (D8).
 - For deletion, an ACK without `completionDeferred` keeps the partition pending: an old receiver
   always reports its drain with `DELETE_COMPLETE`, and completing at the ACK would fully delete
   (and delete history) while that partition still runs instances.
@@ -162,14 +157,17 @@ reports from non-participants are ignored. All new column families are partition
   takes over stops on it instead of finishing the distribution without writing the hook.
   Distributions without any hook keep writing v1. No intent is removed or deprecated and no
   applier is modified.
-- Six new column families, all partition-local: the receiver's deferral, its reverse index and its
-  outbox, and the source's tracked completion, pending participants and index (D3).
+- Six new column families, all partition-local. On a receiving partition: work key → distribution
+  (found again on `ackCompletion`), distribution → open work (recognises a redelivered command), and
+  the unconfirmed reports. On the source: the tracked distribution, the partitions still pending,
+  and work key → distribution, kept until COMPLETED for the in-progress guard and legacy report
+  routing (D5).
 - New `CommandDistributionRecord` properties (`completionDeferred`, `completionKey`, both hooks,
   `completionTracked`, and `reportPayload` on `COMPLETION_REPORTED`, never sent to another
   partition) are omitted while unset. `completionTracked` defaults to false, so the source writes
   it explicitly. Today every declared property is written even at its default, and `STARTED`
   carries the full command, so this keeps every untracked record byte-identical. The one exception
-  is the `ACKNOWLEDGE` command of a value type with a legacy adapter (D3); the source's events for
+  is the `ACKNOWLEDGE` command of a value type with a legacy adapter (D5); the source's events for
   it stay v1. There is no metadata or transport mark. The maximum command size never shrinks.
 - Exporter templates and golden files change; the protocol owners must approve. `reportPayload`
   is exported with `COMPLETION_REPORTED`, so the templates map it as `enabled: false`, like
@@ -226,8 +224,8 @@ lagging partition 1 during the update.
 - **Track every distribution.** It adds records to every command and widens rolling-update exposure
   without a reader.
 - **`DRAINING` v2 for new deletions.** Empty `drainPartitions` with the existing applier is enough.
-- **Deferral kept in the domain's state.** Every adopter would need its own state.
-- **The domain reports "done" on the ACK.** A redelivery rejected as a duplicate would lie.
+- **Deferral kept in the feature's state.** Every adopter would need its own state.
+- **The feature reports "done" on the ACK.** A redelivery rejected as a duplicate would lie.
 - **Block the queue until COMPLETED.** Deletion would block deployments.
 - **Migrate legacy work.** The adapter is enough and needs no migration commands.
 - **Keep hand-rolling per feature.** Suspension would be the third copy.
