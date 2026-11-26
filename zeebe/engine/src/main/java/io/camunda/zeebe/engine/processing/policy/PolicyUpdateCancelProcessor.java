@@ -12,7 +12,6 @@ import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
-import io.camunda.zeebe.engine.state.immutable.PolicyUpdateState;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.PolicyUpdateIntent;
@@ -34,16 +33,16 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class PolicyUpdateCancelProcessor implements TypedRecordProcessor<PolicyUpdateRecord> {
 
-  private final PolicyUpdateState policyUpdateState;
+  private final PolicyUpdateBehavior policyUpdateBehavior;
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
   private final TypedRejectionWriter rejectionWriter;
 
   public PolicyUpdateCancelProcessor(
-      final PolicyUpdateState policyUpdateState,
+      final PolicyUpdateBehavior policyUpdateBehavior,
       final KeyGenerator keyGenerator,
       final Writers writers) {
-    this.policyUpdateState = policyUpdateState;
+    this.policyUpdateBehavior = policyUpdateBehavior;
     this.keyGenerator = keyGenerator;
     stateWriter = writers.state();
     rejectionWriter = writers.rejection();
@@ -58,10 +57,7 @@ public final class PolicyUpdateCancelProcessor implements TypedRecordProcessor<P
     }
 
     final var updateId = command.getValue().getUpdateId();
-    final var openUpdate =
-        policyUpdateState
-            .getOpenUpdate()
-            .filter(open -> open.getUpdate().getUpdateId().equals(updateId));
+    final var openUpdate = policyUpdateBehavior.findOpenUpdate(updateId);
     if (openUpdate.isEmpty()) {
       rejectionWriter.appendRejection(
           command,
