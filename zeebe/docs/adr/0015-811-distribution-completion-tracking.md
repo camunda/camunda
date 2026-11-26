@@ -179,43 +179,6 @@ This is acceptable: every other case is transient and ends with the upgrade. The
 already-drained old receiver are rare edges we accept; the latter needs a re-delete racing a
 lagging partition 1 during the update.
 
-### Future improvements (each built when its trigger occurs)
-
-- **Supersession by a larger key, CANCELLED outcome, per-(source, queue) highest-processed key:**
-  when an adopter's distributions cancel each other's work, such as suspend and resume.
-- **Post-completion markers and their retention:** when an adopter cannot safely reprocess a
-  redelivery after its report was confirmed.
-- **Single-shot `redistribute` and a public query API:** when drains that end unnoticed (last
-  instance banned) occur in practice.
-- **`writesStateSharedByAllPartitions()` assertion:** when a second feature writes shared state.
-- **A dedicated failure event:** when a rejection per retry is too noisy.
-- **Rejection details and outcomes on ACK and `COMPLETE`, and a FAILED outcome:** when a read model
-  or batch operations need them.
-- **Metrics and gauges** (open deferrals, age, waits on scaling): when a second adopter lands or
-  operations ask; deletion needs none for correctness.
-- **Operator read API (read-only) and the export location of per-partition state:** when #23156
-  gets a user-facing status.
-- **Other adopters** (batch operations, suspension): when each is next changed.
-
-## Alternatives considered
-
-- **Capability gate, version gate or operator flag.** Repo policy accepts new records during
-  rolling updates; a gate needs gossip changes and a latch, and version checks fail on pre-releases.
-- **A "tracked" mark in record metadata or the inter-partition message.** Receivers always report
-  and the source decides, so nobody needs it; it would grow every header.
-- **Track every distribution.** It adds records to every command and widens rolling-update exposure
-  without a reader.
-- **`DRAINING` v2 for new deletions.** Empty `drainPartitions` with the existing applier is enough.
-- **Deferral kept in the feature's state.** Every adopter would need its own state.
-- **The feature reports "done" on the ACK.** A redelivery rejected as a duplicate would lie.
-- **Send ACK and `COMPLETE` through one queue so they never overtake.** The ACK is a one-shot
-  message, not a distribution; a lost ACK is recovered by redelivery, so a late ACK after
-  `COMPLETE` happens anyway. Queuing ACKs would change every distribution; "report first counts
-  as both" is enough.
-- **Block the queue until COMPLETED.** Deletion would block deployments.
-- **Migrate legacy work.** The adapter is enough and needs no migration commands.
-- **Keep hand-rolling per feature.** Suspension would be the third copy.
-
 ## Consequences
 
 - Deletion keeps `DRAINING`. Tracked deletions stop using `PENDING_PROCESS_DELETIONS_PER_PARTITION`
@@ -255,4 +218,34 @@ lagging partition 1 during the update.
 - Process definition suspension distribution (camunda/camunda#65686)
 - Receiver errors leave distributions pending (camunda/camunda#54132)
 - Draining deletion: camunda/camunda#55930, #56975; orphan recovery #64586
+
+## Addendum
+
+### Future improvements (each built when its trigger occurs)
+
+- **Remove the old deletion path:** once no 8.10 broker or gateway can join (8.12), wait out or
+  migrate the remaining old-path deletions, then drop the adapter's processors; appliers stay for
+  replay. Not done in 8.11, because old receivers and gateways keep creating old-path work during
+  the rolling update, and the old state has no distribution keys to convert from.
+- **Supersession and a CANCELLED outcome:** when an adopter's distributions cancel each other's
+  work, such as suspend and resume.
+- **Post-completion markers:** when an adopter cannot safely reprocess a redelivery after its
+  report was acknowledged.
+- **Single-shot `redistribute`, read-only query API, metrics:** when drains that end unnoticed occur
+  in practice, or #23156 gets a user-facing status.
+- **A dedicated failure event, rejection details and a FAILED outcome:** when a rejection per retry
+  is too noisy, or a read model needs them.
+- **Other adopters** (batch operations, suspension): when each is next changed.
+
+### Alternatives considered
+
+- **Capability gate, version gate or operator flag:** repo policy already accepts new records
+  during rolling updates.
+- **Track every distribution:** extra records on every command, with no reader.
+- **The feature reports "done" on the ACK:** a redelivery rejected as a duplicate would report done
+  too early.
+- **ACK and `COMPLETE` in one queue:** the ACK is a one-shot message, not a distribution; queuing it
+  would change every distribution.
+- **Block the queue until COMPLETED:** deletion would block deployments.
+- **Keep hand-rolling per feature:** suspension would be the third copy.
 
