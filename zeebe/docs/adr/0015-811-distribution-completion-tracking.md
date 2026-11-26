@@ -80,12 +80,9 @@ milestone is reached on every partition.
   hook is optional. Once every partition acknowledged, the source writes `FINISHED` and then the
   `onAllAcknowledged` command. Once every participant is COMPLETED, it writes `COMPLETED` and then
   the `onAllCompleted` command. Deletion's `onAllCompleted` hook is `Process:FULLY_DELETE`.
-- `completionDeferred = false` means COMPLETED at the ACK; `true` means wait for the report. An ACK
-  without the field comes from an old receiver and by default counts as COMPLETED, as today.
-- Per-partition state only moves forward. A report (`COMPLETE`, or a legacy one such as
-  `DELETE_COMPLETE`) that arrives before the ACK counts as both; a later ACK never moves it back.
-- `COMPLETE` is idempotent. If the source has no state for the distribution key, it answers
-  `NOT_TRACKED`: never started tracked here, or already finished.
+- Each receiver sets `completionDeferred` on its ACK (D3). `false`: the partition is COMPLETED at
+  the ACK. `true`: the source waits for that partition's `COMPLETE`. An old receiver sends no field;
+  its ACK counts as COMPLETED, as today, unless the feature's adapter says otherwise (D5).
 
 **D5. Legacy work goes through a per-feature adapter.** Receivers always defer, as they cannot tell
 whether a distribution is tracked; the source defers only on a tracked one. The adapter,
@@ -135,6 +132,11 @@ reports from non-participants are ignored. All new column families are partition
 **D7. Every step survives loss, duplication, reordering and failover.**
 
 - All state changes are events with appliers, so nothing is lost on replay or leader change.
+- ACK and report can arrive in either order, for example when the ACK is lost and resent. A report
+  that arrives first marks the partition COMPLETED; the later ACK changes nothing.
+- A duplicate `COMPLETE` changes nothing. A `COMPLETE` for a distribution the source does not
+  track, because it never tracked it or already finished it, is answered `NOT_TRACKED`, so the
+  receiver stops resending (and falls back to the legacy report, D5).
 - While a deferral or outbox entry exists, a redelivered command is acknowledged with
   `completionDeferred = true` without processing. A redelivery after the source confirmed the
   report is processed again and ACKed: deletion rejects it as not found, or, with `deleteHistory`,
