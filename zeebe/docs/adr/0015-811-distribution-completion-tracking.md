@@ -86,26 +86,24 @@ milestone is reached on every partition.
   the ACK. `true`: the source waits for that partition's `COMPLETE`. An old receiver sends no field;
   its ACK counts as COMPLETED, as today, unless the feature's adapter says otherwise (D5).
 
-**D5. Deletions started the old way finish the old way.** Today partition 1 keeps a pending set
-per deletion and each partition reports with `DELETE_COMPLETE`. That path stays as is, behind a
-deletion adapter; nothing is migrated.
+**D5. Deletion keeps today's report path for the deletions that already use it.** Today every
+partition reports its finished drain to partition 1 with `DELETE_COMPLETE`, and partition 1 keeps
+a pending set per deletion. Deletions already on that path when the upgrade happens finish on it.
+Nothing is migrated.
 
-- Tracked: only a deletion that a new broker starts on partition 1. Old receivers report to
-  partition 1, and a new partition after scale-up copies its state from there, so only there does
-  tracking see every report. New gateways therefore send deletions to partition 1
-  (`DEPLOYMENT_PARTITION`, as deployments), instead of round-robin; internal routing, no API change.
-  Deletions from before the upgrade, from an old gateway, and the #64586 orphan recovery stay on
-  the old path.
-- A partition always reports; the adapter makes sure the report lands. If its drain belongs to an
-  old-path deletion, or the source does not track its `COMPLETE`, the adapter writes
-  `DELETE_COMPLETE` as today. Partition 1 counts a `DELETE_COMPLETE` for the old-path deletion
-  waiting on that partition, otherwise for the tracked one.
-- An old receiver's ACK has no `completionDeferred` and does not count as done for deletion; its
-  `DELETE_COMPLETE` does. Otherwise history could be deleted while it still runs instances.
-- A receiver whose definition is still draining from an earlier deletion ACKs deferred; its
-  report completes it.
-- While a tracked deletion is open, a new deletion of the same definition is rejected as in
-  progress.
+- Only deletions that a new broker starts on partition 1 are tracked. Deletion requests are
+  spread round-robin today (unlike deployments), so new gateways send them to partition 1.
+  Partition 1 is where old receivers report and where new partitions copy their state from after
+  scale-up. Deletions from before the upgrade, from an old gateway, or from orphan recovery
+  (#64586) stay on today's path.
+- Every partition reports either way. New ones send `COMPLETE`; if its source does not track the
+  deletion, the adapter turns it into `DELETE_COMPLETE`. Partition 1 counts a `DELETE_COMPLETE` for
+  whichever deletion waits on that partition.
+- During a rolling update an old receiver only sends `DELETE_COMPLETE`, so for deletion its ACK
+  does not count as done.
+- A partition still draining from an earlier deletion ACKs a new one as "not done yet", and
+  counts as done once that drain reports.
+- A second deletion of the same definition is rejected while a tracked one is open.
 
 **D6. Every step survives loss, duplication, reordering and failover.**
 
