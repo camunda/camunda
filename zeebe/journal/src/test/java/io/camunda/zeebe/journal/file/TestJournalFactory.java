@@ -9,6 +9,7 @@ package io.camunda.zeebe.journal.file;
 
 import com.google.common.util.concurrent.MoreExecutors;
 import io.camunda.zeebe.journal.JournalMetaStore;
+import io.camunda.zeebe.journal.StickySyncFailure;
 import io.camunda.zeebe.journal.record.RecordData;
 import io.camunda.zeebe.journal.record.SBESerializer;
 import io.camunda.zeebe.journal.util.MockJournalMetastore;
@@ -186,7 +187,8 @@ final class TestJournalFactory {
         metrics,
         metaStore,
         deletionExecutor,
-        preparationExecutors);
+        preparationExecutors,
+        new StickySyncFailure());
   }
 
   SegmentedJournal journal(final SegmentsManager segments) {
@@ -194,7 +196,7 @@ final class TestJournalFactory {
   }
 
   SegmentedJournal journal(final SegmentsManager segments, final JournalMetaStore metaStore) {
-    return new SegmentedJournal(index, segments, metrics, metaStore);
+    return new SegmentedJournal(index, segments, metrics, metaStore, segments.syncFailure());
   }
 
   DirectBuffer entryData() {
