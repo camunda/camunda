@@ -104,6 +104,9 @@ final class PhysicalTenantOverridePolicyValidation {
               // StaticConfigurationGenerator resolves it from the root BrokerCfg only, unlike
               // its partition-count sibling.
               "cluster.replication-factor",
+              // the system partition is one Raft partition shared by every broker and belongs to
+              // no physical tenant, so only the root settings apply to it
+              "cluster.system-partition",
               // camunda.system.* — system / process-wide settings
               "system.cpu-thread-count",
               "system.io-thread-count",

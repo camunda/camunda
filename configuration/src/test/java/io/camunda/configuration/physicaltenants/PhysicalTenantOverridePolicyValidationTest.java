@@ -165,6 +165,20 @@ class PhysicalTenantOverridePolicyValidationTest {
   }
 
   @Test
+  void shouldRejectTenantOverridingSystemPartition() {
+    // given
+    final MockEnvironment environment =
+        environmentWith(
+            Map.of("camunda.physical-tenants.tenanta.cluster.system-partition.enabled", true));
+
+    // when / then
+    assertThatExceptionOfType(UnifiedConfigurationException.class)
+        .isThrownBy(() -> PhysicalTenantOverridePolicyValidation.validate(environment))
+        .withMessageContaining("tenanta")
+        .withMessageContaining("cluster.system-partition");
+  }
+
+  @Test
   void shouldAllowTenantOverridingSystemClockControlled() {
     // given a tenant overriding the clock-controlled carve-out under the otherwise non-overridable
     // system subtree
