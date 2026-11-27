@@ -45,10 +45,10 @@ sequenceDiagram
     participant P as Partition
     S->>P: command
     alt done
-        P-->>S: ACK (done)
+        P-->>S: ACK (completionDeferred = false)
         Note left of S: FINISHED, COMPLETED
     else not done yet
-        P-->>S: ACK (not done yet)
+        P-->>S: ACK (completionDeferred = true)
         Note left of S: FINISHED
         Note over P: work ends
         P->>S: COMPLETE
@@ -57,9 +57,9 @@ sequenceDiagram
     end
 ```
 
-- **Done:** the command needs no further work on that partition.
-- **Not done yet:** the command left work on that partition that ends later, for example running
-  instances that must finish before the definition can be deleted.
+- **Done** (`completionDeferred = false`): the command needs no further work on that partition.
+- **Not done yet** (`completionDeferred = true`): the command left work on that partition that ends
+  later, for example running instances that must finish before the definition can be deleted.
 
 ## Decisions
 
@@ -144,7 +144,7 @@ sequenceDiagram
     Note left of P1: no instances: done
     P1->>P2: DELETE
     Note over P2: instances running
-    P2-->>P1: ACK (not done yet)
+    P2-->>P1: ACK (completionDeferred = true)
     Note left of P1: FINISHED
     Note over P2: last instance ends
     P2->>P1: COMPLETE
