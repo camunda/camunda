@@ -51,6 +51,7 @@ sequenceDiagram
         Note over S: FINISHED, onAllAcknowledged
         Note over P: later, the work ends
         P->>S: COMPLETE
+        S-->>P: ACK of COMPLETE
         Note over S: COMPLETED, onAllCompleted
     end
 ```
@@ -146,6 +147,7 @@ sequenceDiagram
     Note over P1: FINISHED
     Note over P2: last instance ends
     P2->>P1: COMPLETE
+    P1-->>P2: ACK of COMPLETE
     Note over P1: COMPLETED, then FULLY_DELETED
 ```
 
