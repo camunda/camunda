@@ -35,6 +35,20 @@ pattern recurs:
 
 Each copy solves retries, lost reports, idempotency and scaling again on its own.
 
+Proposed flow, in short:
+
+```mermaid
+sequenceDiagram
+    participant S as Source
+    participant P as Other partition
+    S->>P: distribute command
+    P-->>S: ACK (done, or "not done yet")
+    Note over S: all acknowledged: FINISHED, onAllAcknowledged
+    Note over P: later, the work ends
+    P->>S: COMPLETE
+    Note over S: all completed: COMPLETED, onAllCompleted
+```
+
 ## Decisions
 
 **D1. Two milestones per partition.**
@@ -85,24 +99,6 @@ milestone is reached on every partition.
   its ACK counts as COMPLETED, as today, except for deletion, where an old receiver reports later
   with `DELETE_COMPLETE` (Addendum, Deletion).
 
-Flow for a deletion with one receiver that defers:
-
-```mermaid
-sequenceDiagram
-    participant S as Source (partition 1)
-    participant R as Receiver (partition 2)
-    S->>S: process DELETE locally (DRAINING), STARTED v2 with hooks
-    S->>R: distribute DELETE
-    R->>R: DRAINING, COMPLETION_DEFERRED
-    R-->>S: ACKNOWLEDGE (completionDeferred = true)
-    S->>S: ACKNOWLEDGED, FINISHED, onAllAcknowledged hook if any
-    Note over R: last instance ends
-    R->>R: ackCompletion: COMPLETION_REPORTED
-    R->>S: COMPLETE (single-partition distribution)
-    S->>S: PARTITION_COMPLETED, COMPLETED, onAllCompleted hook (writes FULLY_DELETED)
-    S-->>R: ACKNOWLEDGE of COMPLETE
-```
-
 **D5. Protocol: one new command, four new events, one new column family per side.**
 
 - New command: `CommandDistribution:COMPLETE` (a partition's report). A hook command is defined by
@@ -126,6 +122,22 @@ sequenceDiagram
     tracked deletion whose instances still run, and only on deletes of a definition partition 1
     no longer has, or on old receivers' reports during a rolling update.
 - The new `STARTED` version and the new record fields are in the Addendum, "Protocol details".
+
+Example, a deletion where only partition 2 still runs instances:
+
+```mermaid
+sequenceDiagram
+    participant P1 as Partition 1 (source)
+    participant P2 as Partition 2
+    Note over P1: DELETE: no instances here, done
+    P1->>P2: DELETE
+    Note over P2: DRAINING, instances still running
+    P2-->>P1: ACK, not done yet
+    Note over P1: FINISHED
+    Note over P2: last instance ends
+    P2->>P1: COMPLETE
+    Note over P1: COMPLETED, then FULLY_DELETED
+```
 
 ### Rolling updates
 
