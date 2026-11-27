@@ -35,25 +35,29 @@ pattern recurs:
 
 Each copy solves retries, lost reports, idempotency and scaling again on its own.
 
-Proposed flow, in short:
+Proposed flow, in short, shown for one partition. The source writes `FINISHED` and `COMPLETED` once
+every partition got there.
 
 ```mermaid
 sequenceDiagram
     participant S as Source
     participant P as Other partition
     S->>P: distribute command
-    alt no follow-up work
-        P-->>S: ACK (done)
-    else follow-up work starts
-        P-->>S: ACK (not done yet)
-    end
-    Note over S: all acknowledged: FINISHED, onAllAcknowledged
-    opt follow-up work started
+    alt nothing left to do, e.g. no instances to drain
+        P-->>S: ACK, done
+        Note over S: FINISHED, onAllAcknowledged<br/>COMPLETED, onAllCompleted
+    else work continues, e.g. instances still draining
+        P-->>S: ACK, not done yet
+        Note over S: FINISHED, onAllAcknowledged
         Note over P: later, the work ends
         P->>S: COMPLETE
+        Note over S: COMPLETED, onAllCompleted
     end
-    Note over S: all completed: COMPLETED, onAllCompleted
 ```
+
+- **Done:** the partition processed the command and nothing it started there is still running.
+- **Not done yet:** the partition processed the command, but work it started there still runs. It
+  sends `COMPLETE` when that work ends.
 
 ## Decisions
 
