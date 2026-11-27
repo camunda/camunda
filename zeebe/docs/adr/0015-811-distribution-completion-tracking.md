@@ -35,30 +35,31 @@ pattern recurs:
 
 Each copy solves retries, lost reports, idempotency and scaling again on its own.
 
-Proposed flow, in short, shown for one partition. The source writes `FINISHED` and `COMPLETED` once
-every partition got there.
+Proposed flow for one partition. The source writes `FINISHED` once every partition acknowledged,
+followed by the `onAllAcknowledged` hook, and `COMPLETED` once every partition is done, followed by
+the `onAllCompleted` hook.
 
 ```mermaid
 sequenceDiagram
     participant S as Source
-    participant P as Other partition
-    S->>P: distribute command
-    alt nothing left to do, e.g. no instances to drain
-        P-->>S: ACK, done
-        Note over S: FINISHED, onAllAcknowledged<br/>COMPLETED, onAllCompleted
-    else work continues, e.g. instances still draining
-        P-->>S: ACK, not done yet
-        Note over S: FINISHED, onAllAcknowledged
-        Note over P: later, the work ends
+    participant P as Partition
+    S->>P: command
+    alt done
+        P-->>S: ACK (done)
+        Note over S,P: source: FINISHED, COMPLETED
+    else not done yet
+        P-->>S: ACK (not done yet)
+        Note over S,P: source: FINISHED
+        Note over P: work ends
         P->>S: COMPLETE
-        S-->>P: ACK of COMPLETE
-        Note over S: COMPLETED, onAllCompleted
+        S-->>P: ACK
+        Note over S,P: source: COMPLETED
     end
 ```
 
-- **Done:** the partition processed the command and nothing it started there is still running.
-- **Not done yet:** the partition processed the command, but work it started there still runs. It
-  sends `COMPLETE` when that work ends.
+- **Done:** the command needs no further work on that partition.
+- **Not done yet:** the command left work on that partition that ends later, for example running
+  instances that must finish before the definition can be deleted.
 
 ## Decisions
 
@@ -140,15 +141,15 @@ Example, a deletion where only partition 2 still runs instances:
 sequenceDiagram
     participant P1 as Partition 1 (source)
     participant P2 as Partition 2
-    Note over P1: DELETE: no instances here, done
+    Note over P1: no instances: done
     P1->>P2: DELETE
-    Note over P2: DRAINING, instances still running
-    P2-->>P1: ACK, not done yet
-    Note over P1: FINISHED
+    Note over P2: instances running
+    P2-->>P1: ACK (not done yet)
+    Note over P1,P2: P1: FINISHED
     Note over P2: last instance ends
     P2->>P1: COMPLETE
-    P1-->>P2: ACK of COMPLETE
-    Note over P1: COMPLETED, then FULLY_DELETED
+    P1-->>P2: ACK
+    Note over P1,P2: P1: COMPLETED, FULLY_DELETED
 ```
 
 ### Rolling updates
