@@ -29,6 +29,7 @@ import io.camunda.zeebe.broker.system.management.BrokerAdminServiceImpl;
 import io.camunda.zeebe.broker.system.management.CheckpointSchedulingService;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
+import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
@@ -199,6 +200,11 @@ public interface BrokerStartupContext {
   void setCheckpointSchedulingService(CheckpointSchedulingService checkpointSchedulingService);
 
   NodeIdProvider getNodeIdProvider();
+
+  /** Returns the system partition, or {@code null} if it is disabled or not started. */
+  @Nullable SystemPartition getSystemPartition();
+
+  void setSystemPartition(@Nullable SystemPartition systemPartition);
 
   /** Returns the physical tenant IDs this broker should run. */
   PhysicalTenantIds getPhysicalTenantIds();
