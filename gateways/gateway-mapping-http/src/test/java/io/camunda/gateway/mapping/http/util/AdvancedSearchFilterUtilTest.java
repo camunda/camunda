@@ -11,8 +11,11 @@ import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESS
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_INVALID_KEY_FORMAT;
 import static org.assertj.core.api.Assertions.*;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.gateway.mapping.http.converters.CustomConverter;
 import io.camunda.gateway.mapping.http.converters.ProcessInstanceStateConverter;
+import io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.ValueIssue;
 import io.camunda.gateway.protocol.model.AdvancedDateTimeFilter;
 import io.camunda.gateway.protocol.model.AdvancedIntegerFilter;
 import io.camunda.gateway.protocol.model.AdvancedMetadataValueFilter;
@@ -21,6 +24,7 @@ import io.camunda.gateway.protocol.model.BasicStringFilter;
 import io.camunda.gateway.protocol.model.DecisionDefinitionTypeEnum;
 import io.camunda.search.filter.Operation;
 import io.camunda.search.filter.Operator;
+import java.io.UncheckedIOException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -31,8 +35,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AdvancedSearchFilterUtilTest {
+
+  private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
   private static final List<List<Operation<Long>>> BASIC_LONG_OPERATIONS =
       List.of(
@@ -506,63 +513,80 @@ class AdvancedSearchFilterUtilTest {
     assertThat(notExists).containsExactly(Operation.exists(false));
   }
 
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("provideEmptyFilters")
-  void shouldTreatFilterWithoutUsableValueAsEmpty(final String name, final Object filter) {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"{}", "{\"$in\": []}", "{\"$notIn\": []}", "{\"$in\": [], \"$notIn\": []}"})
+  void shouldReportEmptyWhenNoOperatorYieldsAValue(final String json) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.isEmptyAdvancedFilter(filter)).isTrue();
+    assertThat(AdvancedSearchFilterUtil.findValueIssue(basicStringFilter(json)))
+        .contains(ValueIssue.EMPTY);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        // the null drops the whole list, a sibling operator alone then decides what matches
+        "{\"$in\": [null]}",
+        "{\"$notIn\": [null]}",
+        "{\"$in\": [null], \"$notIn\": [null]}",
+        "{\"$in\": [null], \"$notIn\": []}",
+        "{\"$in\": [null, \"123\"], \"$notIn\": []}",
+        "{\"$in\": [], \"$notIn\": [null]}",
+        "{\"$in\": [], \"$notIn\": [null, \"123\"]}",
+        "{\"$in\": [null, \"1\"], \"$eq\": \"2\"}",
+        "{\"$in\": [null, \"1\"], \"$neq\": \"2\"}",
+        "{\"$in\": [null, \"1\"], \"$exists\": true}",
+        "{\"$notIn\": [\"1\", null], \"$eq\": \"2\"}",
+        "{\"$notIn\": [\"1\", null], \"$exists\": true}"
+      })
+  void shouldReportNullListValue(final String json) {
+    // when / then
+    assertThat(AdvancedSearchFilterUtil.findValueIssue(basicStringFilter(json)))
+        .contains(ValueIssue.NULL_LIST_VALUE);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"$eq\": \"123\"}",
+        "{\"$in\": [\"1\", \"2\"]}",
+        "{\"$notIn\": [\"1\", \"2\"]}",
+        "{\"$in\": [\"123\"], \"$notIn\": [\"456\"]}",
+        "{\"$exists\": false}",
+        // an explicit empty list cannot be told from an absent one, the model defaults both to
+        // [], so it stays accepted next to another operator
+        "{\"$in\": [\"123\"], \"$notIn\": []}",
+        "{\"$in\": [], \"$notIn\": [\"123\"]}",
+        "{\"$neq\": \"1\", \"$in\": []}",
+        "{\"$eq\": \"123\", \"$in\": []}",
+        "{\"$eq\": \"123\", \"$notIn\": []}"
+      })
+  void shouldReportNoIssueForUsableFilter(final String json) {
+    // when / then
+    assertThat(AdvancedSearchFilterUtil.findValueIssue(basicStringFilter(json))).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("provideNonEmptyValues")
-  void shouldNotTreatFilterWithUsableValueOrPlainValueAsEmpty(
-      final String name, final Object value) {
+  @MethodSource("providePlainValues")
+  void shouldReportNoIssueForPlainValue(final String name, final Object value) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.isEmptyAdvancedFilter(value)).isFalse();
+    assertThat(AdvancedSearchFilterUtil.findValueIssue(value)).isEmpty();
   }
 
-  private static Stream<Arguments> provideEmptyFilters() {
-    final var onlyEmptyIn = BasicStringFilter.Builder.create().build();
-    onlyEmptyIn.set$In(List.of());
-
-    final var emptyInAndNotIn = BasicStringFilter.Builder.create().build();
-    emptyInAndNotIn.set$In(List.of());
-    emptyInAndNotIn.set$NotIn(List.of());
-
-    final var onlyNullIn = BasicStringFilter.Builder.create().build();
-    onlyNullIn.set$In(nullableList((String) null));
-
+  private static Stream<Arguments> providePlainValues() {
     return Stream.of(
-        Arguments.of("{\"$in\": []}", onlyEmptyIn),
-        Arguments.of("{\"$in\": [], \"$notIn\": []}", emptyInAndNotIn),
-        Arguments.of("{\"$in\": [null]}", onlyNullIn),
-        Arguments.of("{}", BasicStringFilter.Builder.create().build()));
-  }
-
-  private static Stream<Arguments> provideNonEmptyValues() {
-    final var eq = BasicStringFilter.Builder.create().build();
-    eq.set$Eq("123");
-
-    final var nonEmptyIn = BasicStringFilter.Builder.create().build();
-    nonEmptyIn.set$In(List.of("1", "2"));
-
-    final var existsFalse = BasicStringFilter.Builder.create().build();
-    existsFalse.set$Exists(false);
-
-    // the empty $in is dropped but $neq remains, so it cannot be told from {"$neq": "1"}
-    final var neqWithEmptyIn = BasicStringFilter.Builder.create().build();
-    neqWithEmptyIn.set$Neq("1");
-    neqWithEmptyIn.set$In(List.of());
-
-    return Stream.of(
-        Arguments.of("{\"$eq\": \"123\"}", eq),
-        Arguments.of("{\"$in\": [\"1\", \"2\"]}", nonEmptyIn),
-        Arguments.of("{\"$exists\": false}", existsFalse),
-        Arguments.of("{\"$neq\": \"1\", \"$in\": []}", neqWithEmptyIn),
-        Arguments.of("plain string", "ACTIVE"),
-        Arguments.of("plain boolean", true),
-        Arguments.of("plain list", List.of()),
+        Arguments.of("string", "ACTIVE"),
+        Arguments.of("boolean", true),
+        Arguments.of("list", nullableList((String) null)),
         Arguments.of("enum", DecisionDefinitionTypeEnum.DECISION_TABLE));
+  }
+
+  private static BasicStringFilter basicStringFilter(final String json) {
+    try {
+      return OBJECT_MAPPER.readValue(json, BasicStringFilter.class);
+    } catch (final JsonProcessingException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   /** Creates an ArrayList that allows null elements (unlike List.of). */
