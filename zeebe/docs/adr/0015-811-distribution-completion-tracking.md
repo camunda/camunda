@@ -42,10 +42,16 @@ sequenceDiagram
     participant S as Source
     participant P as Other partition
     S->>P: distribute command
-    P-->>S: ACK (done, or "not done yet")
+    alt no follow-up work
+        P-->>S: ACK (done)
+    else follow-up work starts
+        P-->>S: ACK (not done yet)
+    end
     Note over S: all acknowledged: FINISHED, onAllAcknowledged
-    Note over P: later, the work ends
-    P->>S: COMPLETE
+    opt follow-up work started
+        Note over P: later, the work ends
+        P->>S: COMPLETE
+    end
     Note over S: all completed: COMPLETED, onAllCompleted
 ```
 
