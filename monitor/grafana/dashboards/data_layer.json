@@ -7729,7 +7729,7 @@
             "text": "All",
             "value": "$__all"
           },
-          "definition": "label_values(zeebe_health{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"},physicalTenant)",
+          "definition": "label_values(zeebe_health{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant!=\"_system\"},physicalTenant)",
           "hide": "dontHide",
           "includeAll": true,
           "multi": true,
@@ -7740,7 +7740,7 @@
             "kind": "DataQuery",
             "spec": {
               "qryType": 1,
-              "query": "label_values(zeebe_health{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"},physicalTenant)",
+              "query": "label_values(zeebe_health{cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", physicalTenant!=\"_system\"},physicalTenant)",
               "refId": "PrometheusVariableQueryEditor-VariableQuery"
             },
             "version": "v0"

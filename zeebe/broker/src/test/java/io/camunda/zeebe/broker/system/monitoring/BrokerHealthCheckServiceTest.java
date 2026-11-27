@@ -74,6 +74,78 @@ public class BrokerHealthCheckServiceTest {
   }
 
   @Test
+  public void shouldNotBeReadyUntilSystemPartitionIsInstalled() {
+    // given a broker whose only physical tenant has installed its partition
+    final var healthCheckService = newStartedHealthCheckService(DEFAULT_PHYSICAL_TENANT_ID);
+    final var systemPartitionId = new PartitionId(PartitionId.SYSTEM_PARTITION_GROUP, 0);
+    healthCheckService.registerBootstrapPartitions(
+        DEFAULT_PHYSICAL_TENANT_ID, List.of(partition(DEFAULT_PHYSICAL_TENANT_ID, 1)));
+    healthCheckService.onBecameRaftLeader(new PartitionId(DEFAULT_PHYSICAL_TENANT_ID, 1), 1);
+
+    // when
+    healthCheckService.registerSystemPartition(systemPartitionId);
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(healthCheckService.isBrokerReady()).isFalse();
+  }
+
+  @Test
+  public void shouldBeReadyOnceSystemPartitionIsInstalled() {
+    // given a broker whose only physical tenant has installed its partition
+    final var healthCheckService = newStartedHealthCheckService(DEFAULT_PHYSICAL_TENANT_ID);
+    final var systemPartitionId = new PartitionId(PartitionId.SYSTEM_PARTITION_GROUP, 0);
+    healthCheckService.registerSystemPartition(systemPartitionId);
+    healthCheckService.registerBootstrapPartitions(
+        DEFAULT_PHYSICAL_TENANT_ID, List.of(partition(DEFAULT_PHYSICAL_TENANT_ID, 1)));
+    healthCheckService.onBecameRaftLeader(new PartitionId(DEFAULT_PHYSICAL_TENANT_ID, 1), 1);
+
+    // when
+    healthCheckService.onSystemPartitionInstalled(systemPartitionId);
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(healthCheckService.isBrokerReady()).isTrue();
+  }
+
+  @Test
+  public void shouldNotCountSystemPartitionAsPhysicalTenant() {
+    // given
+    final var healthCheckService = newStartedHealthCheckService(DEFAULT_PHYSICAL_TENANT_ID);
+
+    // when
+    healthCheckService.registerSystemPartition(
+        new PartitionId(PartitionId.SYSTEM_PARTITION_GROUP, 0));
+    scheduler.workUntilDone();
+
+    // then no physical tenant has registered its partitions yet
+    final var partitionId = new PartitionId(DEFAULT_PHYSICAL_TENANT_ID, 1);
+    assertThatThrownBy(() -> healthCheckService.onBecameRaftFollower(partitionId, 0))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  public void shouldNotWaitForUnregisteredSystemPartition() {
+    // given a ready broker apart from its system partition, which is not installed
+    final var healthCheckService = newStartedHealthCheckService(DEFAULT_PHYSICAL_TENANT_ID);
+    final var systemPartitionId = new PartitionId(PartitionId.SYSTEM_PARTITION_GROUP, 0);
+    healthCheckService.registerSystemPartition(systemPartitionId);
+    healthCheckService.registerBootstrapPartitions(
+        DEFAULT_PHYSICAL_TENANT_ID, List.of(partition(DEFAULT_PHYSICAL_TENANT_ID, 1)));
+    healthCheckService.onBecameRaftLeader(new PartitionId(DEFAULT_PHYSICAL_TENANT_ID, 1), 1);
+    scheduler.workUntilDone();
+
+    // when
+    healthCheckService.unregisterSystemPartition(systemPartitionId);
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(healthCheckService.isBrokerReady()).isTrue();
+    assertThat(healthCheckService.getHealthReport().children())
+        .doesNotContainKey(ZeebePartition.componentName(systemPartitionId));
+  }
+
+  @Test
   public void shouldNotBeReadyUntilPartitionsFromAllPhysicalTenantsAreInstalled() {
     // given a broker started with one partition in each of two physical tenants. Each physical
     // tenant registers its own partitions, mirroring how PartitionManagerImpl#start does it.
