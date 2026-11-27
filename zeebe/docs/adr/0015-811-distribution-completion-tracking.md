@@ -49,9 +49,9 @@ Each copy solves retries, lost reports, idempotency and scaling again on its own
 **D2. Two hooks; only `onAllCompleted` is tracked.** A hook is a command the source writes once a
 milestone is reached on every partition.
 
-- `onAllAcknowledged`: once every partition processed the command. For commands whose effect is
-  immediate, such as suspend. Written right after the source writes `FINISHED`; no per-partition
-  completion is tracked.
+- `onAllAcknowledged`: once every partition acknowledged the command. For commands whose effect
+  is immediate, such as suspend. The source writes it right after `FINISHED`, which it already
+  writes today once the last ACK arrived; nothing more is tracked.
 - `onAllCompleted`: once every partition is COMPLETED (D4). For deletion, for example, a command
   that writes `FULLY_DELETED`.
 - Only `onAllCompleted` turns on tracking (D3, D4). Any hook makes the source write a new `STARTED`
@@ -62,7 +62,8 @@ milestone is reached on every partition.
 
 **D3. A partition can say "processed, done later" and report when its work ends.**
 
-- A command whose work outlives its processing calls `deferCompletion(command, key)`, and later
+- A command whose work outlives the processing of the distributed command itself (for example
+  draining instances after a deletion) calls `deferCompletion(command, key)`, and later
   `ackCompletion(valueType, key)`. The key names the work; for deletion, the definition key, and
   the work ends with the definition's last instance. Command distribution keeps the bookkeeping.
 - The ACK says whether work is still open (`completionDeferred`).
@@ -74,16 +75,33 @@ milestone is reached on every partition.
 
 **D4. The source aggregates completion and runs the hooks.**
 
-- `withKey(k).inQueue(q).forWork(valueType, workKey)`, then `.onAllAcknowledged(cmd)` and
-  `.onAllCompleted(cmd)`, then `.distribute(command)`; either hook is optional. `forWork` names the
-  work, for deletion the definition key, even when the source itself has nothing to wait for. Once
-  every partition acknowledged, the source writes `FINISHED` and then the `onAllAcknowledged`
-  command. Once every participant is COMPLETED, it writes `COMPLETED` and then the `onAllCompleted`
-  command.
+- `withKey(k).inQueue(q).onAllAcknowledged(cmd).onAllCompleted(cmd).distribute(command)`; either
+  hook is optional. Once every partition acknowledged, the source writes `FINISHED` and then the
+  `onAllAcknowledged` command. Once every participant is COMPLETED, it writes `COMPLETED` and then
+  the `onAllCompleted` command. If no partition deferred, for example because no instances ran
+  anywhere, `COMPLETED` and the `onAllCompleted` command follow `FINISHED` directly.
 - Each receiver sets `completionDeferred` on its ACK (D3). `false`: the partition is COMPLETED at
   the ACK. `true`: the source waits for that partition's `COMPLETE`. An old receiver sends no field;
   its ACK counts as COMPLETED, as today, except for deletion, where an old receiver reports later
   with `DELETE_COMPLETE` (Addendum, Deletion).
+
+Flow for a deletion with one receiver that defers:
+
+```mermaid
+sequenceDiagram
+    participant S as Source (partition 1)
+    participant R as Receiver (partition 2)
+    S->>S: process DELETE locally (DRAINING), STARTED v2 with hooks
+    S->>R: distribute DELETE
+    R->>R: DRAINING, COMPLETION_DEFERRED
+    R-->>S: ACKNOWLEDGE (completionDeferred = true)
+    S->>S: ACKNOWLEDGED, FINISHED, onAllAcknowledged hook if any
+    Note over R: last instance ends
+    R->>R: ackCompletion: COMPLETION_REPORTED
+    R->>S: COMPLETE (single-partition distribution)
+    S->>S: PARTITION_COMPLETED, COMPLETED, onAllCompleted hook (writes FULLY_DELETED)
+    S-->>R: ACKNOWLEDGE of COMPLETE
+```
 
 **D5. Protocol: one new command, four new events, one new column family per side.**
 
@@ -101,9 +119,10 @@ milestone is reached on every partition.
     reports to every distribution open for that work, so two distributions waiting on the same
     drain are both told. `deferCompletion` for an entry that already exists is a no-op, so a
     redelivered command is answered "not done yet" again.
-  - Source, tracked distributions: the hooks, the work key, and the partitions not yet COMPLETED;
-    removed once all registered hooks are written. Deletion's two lookups by definition key (the
-    re-delete guard, and an old receiver's `DELETE_COMPLETE`) scan the open entries: one per
+  - Source, tracked distributions: the hooks and the partitions not yet COMPLETED; removed once
+    all registered hooks are written. Deletion's two lookups by definition key (the re-delete
+    guard, and an old receiver's `DELETE_COMPLETE`) scan the open entries and match the definition
+    key in the stored `onAllCompleted` command: one per
     tracked deletion whose instances still run, and only on deletes of a definition partition 1
     no longer has, or on old receivers' reports during a rolling update.
 - The new `STARTED` version and the new record fields are in the Addendum, "Protocol details".
@@ -145,6 +164,10 @@ All cases but the last two end with the upgrade; those two are accepted limitati
   distributions for status queries: engine with a TTL, or secondary storage only.
 - Error visibility: the existing per-retry rejection, or the last error recorded on the
   distribution record.
+- Write `COMPLETED` for every distribution, not only for those with `onAllCompleted`? It would give
+  exporters one consistent end event, at the cost of one more record per distribution and
+  rolling-update exposure for all of them. A flag on `FINISHED` covers only distributions where
+  nothing was deferred; a deferred one completes after `FINISHED` and needs its own event anyway.
 
 ## Accepted limitations in v1
 
@@ -201,8 +224,8 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
 
 ### Protocol details
 
-- `STARTED` v2, written instead of v1 only when a distribution has a hook: also stores the hooks,
-  the work key and the participants, including the source's own deferral. An old broker that takes
+- `STARTED` v2, written instead of v1 only when a distribution has a hook: also stores the hooks
+  and the participants, including the source's own deferral. An old broker that takes
   over cannot apply v2 and stops, instead of silently skipping the hook. A deferred ACK writes the
   usual `ACKNOWLEDGED`, so queues advance and `FINISHED` is written as today. No intent is removed
   and no existing applier changes.
