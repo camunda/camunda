@@ -46,14 +46,14 @@ sequenceDiagram
     S->>P: command
     alt done
         P-->>S: ACK (done)
-        Note over S,P: source: FINISHED, COMPLETED
+        Note left of S: FINISHED, COMPLETED
     else not done yet
         P-->>S: ACK (not done yet)
-        Note over S,P: source: FINISHED
+        Note left of S: FINISHED
         Note over P: work ends
         P->>S: COMPLETE
         S-->>P: ACK
-        Note over S,P: source: COMPLETED
+        Note left of S: COMPLETED
     end
 ```
 
@@ -141,15 +141,15 @@ Example, a deletion where only partition 2 still runs instances:
 sequenceDiagram
     participant P1 as Partition 1 (source)
     participant P2 as Partition 2
-    Note over P1: no instances: done
+    Note left of P1: no instances: done
     P1->>P2: DELETE
     Note over P2: instances running
     P2-->>P1: ACK (not done yet)
-    Note over P1,P2: P1: FINISHED
+    Note left of P1: FINISHED
     Note over P2: last instance ends
     P2->>P1: COMPLETE
     P1-->>P2: ACK
-    Note over P1,P2: P1: COMPLETED, FULLY_DELETED
+    Note left of P1: COMPLETED, FULLY_DELETED
 ```
 
 ### Rolling updates
