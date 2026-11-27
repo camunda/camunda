@@ -20,6 +20,8 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
@@ -147,15 +149,71 @@ public class AdvancedSearchFilterUtil {
     return operations;
   }
 
+  /** Why the value of an advanced filter property cannot be used as given. */
+  public enum ValueIssue {
+    /** No operator yields an operation, for example {@code {"$in": []}}. */
+    EMPTY,
+    /**
+     * An operator list holds {@code null}, for example {@code {"$in": [null]}}. The mapping drops
+     * the whole list, so a sibling operator such as {@code $exists: true} or {@code $neq} would
+     * decide alone what matches.
+     */
+    NULL_LIST_VALUE
+  }
+
   /**
-   * True for an advanced filter object, one with operator getters such as {@code get$In}, that
-   * yields no operations, for example {@code {"$in": []}}. Any other value is not empty.
+   * Reads the operators of an advanced filter object, one with operator getters such as {@code
+   * get$In}, once and reports what is wrong with it. Any other value, and a usable filter, has no
+   * issue.
    */
-  public static boolean isEmptyAdvancedFilter(final Object value) {
-    final boolean isAdvancedFilter =
+  public static Optional<ValueIssue> findValueIssue(final Object value) {
+    return readOperands(value).flatMap(AdvancedSearchFilterUtil::classify);
+  }
+
+  private static Optional<ValueIssue> classify(final List<Object> operands) {
+    if (operands.stream().anyMatch(AdvancedSearchFilterUtil::isListWithNull)) {
+      return Optional.of(ValueIssue.NULL_LIST_VALUE);
+    }
+    if (operands.stream().noneMatch(AdvancedSearchFilterUtil::isUsableOperand)) {
+      return Optional.of(ValueIssue.EMPTY);
+    }
+    return Optional.empty();
+  }
+
+  /** The non-null operator values of the filter, empty when it has no operator getters. */
+  private static Optional<List<Object>> readOperands(final Object filter) {
+    final var getters =
         Arrays.stream(Operator.values())
-            .anyMatch(operator -> findOperatorGetter(value.getClass(), operator) != null);
-    return isAdvancedFilter && mapToUntypedOperations().apply(value).isEmpty();
+            .map(operator -> findOperatorGetter(filter.getClass(), operator))
+            .filter(Objects::nonNull)
+            .toList();
+    if (getters.isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        getters.stream()
+            .map(getter -> readOperand(getter, filter))
+            .filter(Objects::nonNull)
+            .toList());
+  }
+
+  private static @Nullable Object readOperand(final Method getter, final Object filter) {
+    try {
+      getter.setAccessible(true);
+      return getter.invoke(filter);
+    } catch (final InvocationTargetException | IllegalAccessException e) {
+      LOG.error(e.getMessage(), e);
+      return null;
+    }
+  }
+
+  /** An operand without null elements yields an operation unless it is an empty list. */
+  private static boolean isUsableOperand(final Object operand) {
+    return !(operand instanceof final List<?> list) || !list.isEmpty();
+  }
+
+  private static boolean isListWithNull(final Object operand) {
+    return operand instanceof final List<?> list && list.stream().anyMatch(Objects::isNull);
   }
 
   private static @Nullable Method findOperatorGetter(
