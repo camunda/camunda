@@ -106,7 +106,9 @@ describe('<ProcessOperations /> (design system)', () => {
 
 		const screen = await renderOperations();
 
-		await expect.element(screen.getByRole('button', {name: `Delete. ${RUNNING_INSTANCES_TITLE}`})).toBeDisabled();
+		await expect
+			.element(screen.getByRole('button', {name: `Delete. ${RUNNING_INSTANCES_TITLE}`, exact: true}))
+			.toBeDisabled();
 	});
 
 	it('should keep deletion enabled while running instances are unknown', async ({worker}) => {
