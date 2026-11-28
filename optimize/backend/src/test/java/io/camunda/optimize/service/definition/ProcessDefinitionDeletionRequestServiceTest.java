@@ -56,7 +56,7 @@ public class ProcessDefinitionDeletionRequestServiceTest {
 
   @BeforeEach
   void stubJobCreation() {
-    when(jobRegistryWriter.createJobEntry(any(), any(), any()))
+    when(jobRegistryWriter.createJobEntry(any(), any(), any(), any()))
         .thenAnswer(
             invocation ->
                 new JobRegistryEntryDto(
@@ -77,7 +77,7 @@ public class ProcessDefinitionDeletionRequestServiceTest {
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID);
     queuedJob.setId("queued-job-id");
     when(jobRegistryWriter.createJobEntry(
-            JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID))
+            JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID, REQUESTED_BY))
         .thenReturn(queuedJob);
 
     // when
@@ -113,7 +113,8 @@ public class ProcessDefinitionDeletionRequestServiceTest {
 
     // then
     verify(jobRegistryWriter)
-        .createJobEntry(JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID);
+        .createJobEntry(
+            JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID, REQUESTED_BY);
   }
 
   @Test
@@ -132,7 +133,8 @@ public class ProcessDefinitionDeletionRequestServiceTest {
     // then: both requests are allowed to queue their own job; concurrent duplicate deletion
     // requests are accepted
     verify(jobRegistryWriter, times(2))
-        .createJobEntry(JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID);
+        .createJobEntry(
+            JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID, REQUESTED_BY);
   }
 
   @Test
@@ -144,7 +146,7 @@ public class ProcessDefinitionDeletionRequestServiceTest {
 
     // then
     assertThat(thrown).isInstanceOf(BadRequestException.class);
-    verify(jobRegistryWriter, never()).createJobEntry(any(), any(), any());
+    verify(jobRegistryWriter, never()).createJobEntry(any(), any(), any(), any());
   }
 
   @Test
@@ -159,7 +161,7 @@ public class ProcessDefinitionDeletionRequestServiceTest {
 
     // then
     assertThat(thrown).isInstanceOf(NotFoundException.class);
-    verify(jobRegistryWriter, never()).createJobEntry(any(), any(), any());
+    verify(jobRegistryWriter, never()).createJobEntry(any(), any(), any(), any());
   }
 
   @Test
@@ -181,7 +183,7 @@ public class ProcessDefinitionDeletionRequestServiceTest {
 
     // then
     assertThat(thrown).isInstanceOf(OptimizeConflictException.class);
-    verify(jobRegistryWriter, never()).createJobEntry(any(), any(), any());
+    verify(jobRegistryWriter, never()).createJobEntry(any(), any(), any(), any());
   }
 
   @ParameterizedTest
@@ -205,6 +207,7 @@ public class ProcessDefinitionDeletionRequestServiceTest {
 
     // then
     verify(jobRegistryWriter)
-        .createJobEntry(JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID);
+        .createJobEntry(
+            JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID, REQUESTED_BY);
   }
 }

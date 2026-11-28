@@ -55,7 +55,7 @@ public class ProcessDefinitionDeletionRequestService {
 
     final JobRegistryEntryDto job =
         jobRegistryWriter.createJobEntry(
-            JobType.DELETE, EntityType.PROCESS_DEFINITION, processDefinitionId);
+            JobType.DELETE, EntityType.PROCESS_DEFINITION, processDefinitionId, requestedBy);
     LOG.info(
         "Queued deletion job [{}] for process definition [{}] requested by client [{}].",
         job.getId(),

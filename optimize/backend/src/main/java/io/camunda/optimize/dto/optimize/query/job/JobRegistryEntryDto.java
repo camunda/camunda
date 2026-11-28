@@ -19,6 +19,7 @@ public class JobRegistryEntryDto {
   private String entityId;
   private JobStatus status;
   private String errorMessage;
+  private String requestedBy;
   private OffsetDateTime createdAt;
   private OffsetDateTime updatedAt;
 
@@ -80,6 +81,14 @@ public class JobRegistryEntryDto {
 
   public void setErrorMessage(final String errorMessage) {
     this.errorMessage = errorMessage;
+  }
+
+  public String getRequestedBy() {
+    return requestedBy;
+  }
+
+  public void setRequestedBy(final String requestedBy) {
+    this.requestedBy = requestedBy;
   }
 
   public OffsetDateTime getCreatedAt() {

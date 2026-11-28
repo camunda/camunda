@@ -43,8 +43,12 @@ public class JobRegistryWriterES implements JobRegistryWriter {
 
   @Override
   public JobRegistryEntryDto createJobEntry(
-      final JobType jobType, final EntityType entityType, final String entityId) {
+      final JobType jobType,
+      final EntityType entityType,
+      final String entityId,
+      final String requestedBy) {
     final JobRegistryEntryDto entry = new JobRegistryEntryDto(jobType, entityType, entityId);
+    entry.setRequestedBy(requestedBy);
     LOG.debug(
         "Creating job registry entry with id [{}] for [{}] entity [{}].",
         entry.getId(),

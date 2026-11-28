@@ -14,7 +14,17 @@ import io.camunda.optimize.dto.optimize.query.job.JobType;
 
 public interface JobRegistryWriter {
 
-  JobRegistryEntryDto createJobEntry(JobType jobType, EntityType entityType, String entityId);
+  /**
+   * @param requestedBy the API client that requested the job, or null when the requester is not
+   *     tracked
+   */
+  JobRegistryEntryDto createJobEntry(
+      JobType jobType, EntityType entityType, String entityId, String requestedBy);
+
+  default JobRegistryEntryDto createJobEntry(
+      final JobType jobType, final EntityType entityType, final String entityId) {
+    return createJobEntry(jobType, entityType, entityId, null);
+  }
 
   void updateJobStatus(String id, JobStatus status, String errorMessage);
 }

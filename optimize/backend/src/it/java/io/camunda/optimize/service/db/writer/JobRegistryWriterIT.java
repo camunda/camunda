@@ -33,7 +33,7 @@ public class JobRegistryWriterIT extends AbstractBrokerlessZeebeCCSMIT {
     // given
     final JobRegistryEntryDto created =
         jobRegistryWriter.createJobEntry(
-            JobType.DELETE, EntityType.PROCESS_DEFINITION, "2251799813685251");
+            JobType.DELETE, EntityType.PROCESS_DEFINITION, "2251799813685251", "test-client");
 
     // when
     final List<JobRegistryEntryDto> stored =
@@ -50,7 +50,29 @@ public class JobRegistryWriterIT extends AbstractBrokerlessZeebeCCSMIT {
               assertThat(jobRegistry.getEntityType()).isEqualTo(EntityType.PROCESS_DEFINITION);
               assertThat(jobRegistry.getEntityId()).isEqualTo("2251799813685251");
               assertThat(jobRegistry.getStatus()).isEqualTo(JobStatus.QUEUED);
+              assertThat(jobRegistry.getRequestedBy()).isEqualTo("test-client");
               assertThat(jobRegistry.getUpdatedAt()).isNull();
+            });
+  }
+
+  @Test
+  void shouldCreateJobEntryWithoutRequester() {
+    // given
+    final JobRegistryEntryDto created =
+        jobRegistryWriter.createJobEntry(JobType.DELETE, EntityType.PROCESS_DEFINITION, "1");
+
+    // when
+    final List<JobRegistryEntryDto> stored =
+        databaseIntegrationTestExtension.getAllDocumentsOfIndexAs(
+            JOB_REGISTRY_INDEX_NAME, JobRegistryEntryDto.class);
+
+    // then: entries written without a requester, like those predating the field, read back as null
+    assertThat(stored)
+        .singleElement()
+        .satisfies(
+            jobRegistry -> {
+              assertThat(jobRegistry.getId()).isEqualTo(created.getId());
+              assertThat(jobRegistry.getRequestedBy()).isNull();
             });
   }
 
