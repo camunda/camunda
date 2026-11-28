@@ -22,6 +22,44 @@ describe('<DangerButton />', () => {
 		await expect.element(screen.getByText('Delete', {exact: true})).toBeVisible();
 	});
 
+	it('should include both the custom visible label and the title in the accessible name', async () => {
+		const screen = await render(
+			<DangerButton
+				type="DELETE"
+				onClick={vi.fn()}
+				title='DRD "Orders" und alle Instanzen löschen'
+				label="DRD löschen"
+			/>,
+		);
+
+		const button = screen.getByRole('button', {
+			name: 'DRD löschen. DRD "Orders" und alle Instanzen löschen',
+			exact: true,
+		});
+
+		await expect.element(button).toBeVisible();
+		await expect.element(button).toHaveAttribute('title', 'DRD "Orders" und alle Instanzen löschen');
+	});
+
+	it('should prefix the default label when the title does not contain it', async () => {
+		const screen = await render(
+			<DangerButton
+				type="DELETE"
+				onClick={vi.fn()}
+				title="Only definitions without running instances can be deleted."
+			/>,
+		);
+
+		await expect
+			.element(
+				screen.getByRole('button', {
+					name: 'Delete. Only definitions without running instances can be deleted.',
+					exact: true,
+				}),
+			)
+			.toBeVisible();
+	});
+
 	it('should execute the delete action when clicked', async () => {
 		const onClick = vi.fn();
 		const screen = await render(<DangerButton type="DELETE" onClick={onClick} title="Delete Instance 123" />);
