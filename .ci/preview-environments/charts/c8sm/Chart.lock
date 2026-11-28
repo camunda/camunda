@@ -4,6 +4,6 @@ dependencies:
   version: 1.2.0
 - name: camunda-platform
   repository: https://helm.camunda.io
-  version: 15.4.4
-digest: sha256:a39002851d29a524694f87fbb3c7529e0453f88204df27e71f3ec98fb12d6f80
-generated: "2026-11-28T08:47:51.991231699Z"
+  version: 15.4.5
+digest: sha256:59f8c9da216240c66b6d9950493bc7a4d8ad6e0e822be1cfda52076c2e5ff44a
+generated: "2026-11-28T15:59:47.226007869Z"
