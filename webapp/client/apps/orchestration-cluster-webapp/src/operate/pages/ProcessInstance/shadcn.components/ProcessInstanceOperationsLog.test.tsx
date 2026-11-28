@@ -17,6 +17,7 @@ import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
 	mockGetElementInstanceEndpoint,
 	mockGetProcessDefinitionXmlEndpoint,
+	mockQueryAgentInstancesEndpoint,
 	mockQueryAuditLogsEndpoint,
 	mockQueryBatchOperationItemsEndpoint,
 	mockQueryElementInstanceInspectionEndpoint,
@@ -194,6 +195,7 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 			}),
 			mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(selectedElementInstance)}),
 			mockQueryJobsEndpoint({successResponse: HttpResponse.json(createQueryJobsResponse())}),
+			mockQueryAgentInstancesEndpoint({successResponse: HttpResponse.json(createPaginatedResponse())}),
 			mockQueryElementInstanceInspectionEndpoint({
 				successResponse: HttpResponse.json(createQueryElementInstanceInspectionResponse()),
 			}),
