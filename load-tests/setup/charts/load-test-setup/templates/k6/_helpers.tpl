@@ -24,6 +24,8 @@ The input is the root context.
   value: "true"
 - name: K6_SUMMARY_MODE
   value: disabled
+- name: K6_DNS # reduce DNS cache TTL to avoid stale DNS entries (headless services).
+  value: ttl=10s,select=random
 - name: K6_FEATURES
   value: native-histograms
 - name: DATA_DIR
