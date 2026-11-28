@@ -29,6 +29,8 @@ type Props = {
 	search: DecisionsSearch;
 };
 
+const EMPTY_VALUE = '--';
+
 const TableLink: React.FC<React.ComponentProps<'a'>> = (props) => <Link {...props} />;
 const ProcessInstanceLink = createLink(TableLink);
 const DecisionInstanceLink = createLink(TableLink);
@@ -120,7 +122,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 						key: 'businessId',
 						sortKey: 'businessId',
 						label: t('operate.decisions.instancesTable.businessId'),
-						render: (row: DecisionInstance) => row.businessId ?? '--',
+						render: (row: DecisionInstance) => row.businessId ?? EMPTY_VALUE,
 					},
 				]
 			: []),
@@ -155,7 +157,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 						{row.processInstanceKey}
 					</ProcessInstanceLink>
 				) : (
-					t('operate.decisions.instancesTable.none')
+					EMPTY_VALUE
 				),
 		},
 	];
@@ -182,6 +184,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 				rows={decisionInstances}
 				rowKey={(row) => row.decisionEvaluationInstanceKey}
 				ariaLabel={t('operate.decisions.instancesTable.tableLabel')}
+				className="[&_[data-slot=table-container]]:overflow-x-auto [&_[data-slot=table]]:min-w-[48rem]"
 				isFetching={isRefreshing}
 				emptyState={emptyState}
 				selectionType={filter === undefined ? undefined : 'checkbox'}
