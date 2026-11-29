@@ -8,11 +8,11 @@
 
 import {createFileRoute} from '@tanstack/react-router';
 import {t} from 'i18next';
-import {BatchOperation, BatchOperationSkeleton} from '#/operate/pages/BatchOperation/BatchOperation';
+import {BatchOperation, BatchOperationSkeleton} from '#/operate/pages/BatchOperation/shadcn.components/BatchOperation';
 import {getBatchOperationOptions} from '#/operate/pages/BatchOperation/batchOperation.queries';
 import {formatOperationType} from '#/operate/pages/BatchOperation/utils';
 
-export const Route = createFileRoute('/_carbon/_auth/operate/batch-operations/$batchOperationKey')({
+export const Route = createFileRoute('/_shadcn/_auth/operate/batch-operations/$batchOperationKey')({
 	loader: async ({context: {queryClient}, params: {batchOperationKey}}) => {
 		try {
 			return await queryClient.ensureQueryData(getBatchOperationOptions(batchOperationKey));

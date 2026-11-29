@@ -6,7 +6,6 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
 import {useTranslation} from 'react-i18next';
 import {
 	Button,
@@ -41,7 +40,7 @@ const BatchOperationActions: React.FC<Props> = ({batchOperationKey, batchOperati
 	const {t} = useTranslation();
 	const {suspend, resume, cancel, isSuspendPending, isResumePending, isCancelPending} = useBatchOperationActions(
 		batchOperationKey,
-		`${OPERATE_BASE}/batch-operations`,
+		'/operate/batch-operations',
 	);
 
 	const allowedActions = ACTIONS_BY_STATE[batchOperationState];

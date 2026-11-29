@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {Heading, InlineCode, Link, Sheet, SheetContent, SheetHeader, SheetTitle} from '@camunda/design-system';
 import {
 	ArrowRight,
@@ -121,7 +121,7 @@ function renderEntityKey(
 
 		return (
 			<EntityLink
-				to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
+				to={'/operate/batch-operations/$batchOperationKey'}
 				params={{batchOperationKey: auditLog.batchOperationKey}}
 				title={entityKeyData.linkLabel}
 				aria-label={entityKeyData.linkLabel}
@@ -176,7 +176,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							<Layers aria-hidden="true" className="size-4 shrink-0" />
 							<span>{t('operate.operationsLog.modal.partOfBatch')}</span>
 							<EntityLink
-								to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
+								to={'/operate/batch-operations/$batchOperationKey'}
 								params={{batchOperationKey: auditLog.batchOperationKey}}
 							>
 								{t('operate.operationsLog.modal.viewBatchOperationDetailsLink')}
@@ -296,7 +296,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 								>
 									{auditLog.batchOperationKey ? (
 										<EntityLink
-											to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
+											to={'/operate/batch-operations/$batchOperationKey'}
 											params={{batchOperationKey: auditLog.batchOperationKey}}
 											aria-label={t('operate.operationsLog.entityLinks.viewBatchOperation', {
 												key: auditLog.batchOperationKey,

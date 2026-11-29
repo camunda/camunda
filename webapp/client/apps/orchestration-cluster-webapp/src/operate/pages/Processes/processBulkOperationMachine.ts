@@ -42,8 +42,7 @@ type SubmissionResponse =
 	| ResumeProcessInstancesBatchOperationResponseBody
 	| CreateModificationBatchOperationResponseBody;
 type Navigate = ReturnType<typeof useNavigate>;
-type BatchOperationRoute =
-	'/operate/batch-operations/$batchOperationKey' | '/operate-preview/batch-operations/$batchOperationKey';
+type BatchOperationRoute = '/operate/batch-operations/$batchOperationKey';
 type TrackingInput = {
 	queryClient: QueryClient;
 	batchOperationKey: string;

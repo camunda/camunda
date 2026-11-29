@@ -21,7 +21,7 @@ const lowercaseSortOrder: SearchMiddleware<ReturnType<typeof batchOperationsSear
 		: {...result, sort: result.sort.replace(/\+(ASC|DESC)$/, (order) => order.toLowerCase())};
 };
 
-export const Route = createFileRoute('/_shadcn/_auth/operate-preview/batch-operations/')({
+export const Route = createFileRoute('/_shadcn/_auth/operate/batch-operations/')({
 	validateSearch: batchOperationsSearchSchema,
 	search: {middlewares: [lowercaseSortOrder, stripSearchParams(batchOperationsSearchSchema.parse({}))]},
 	loaderDeps: ({search}) => ({...search}),

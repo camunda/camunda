@@ -19,7 +19,6 @@ import {DeleteDefinitionModal} from '#/operate/shared/DeleteDefinitionModal/shad
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {request, type RequestError} from '#/shared/http/request';
 import {endpoints} from '#/shared/http/endpoints';
-import {OPERATE_BASE} from '#/shared/operateBase';
 import {handleOperationError} from '#/operate/shared/utils/handleOperationError';
 
 type Props = {
@@ -70,7 +69,7 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 							actionButtonLabel: t('operate.decisions.ds.toolbar.deleteSuccessActionLabel'),
 							onActionButtonClick: () => {
 								void router.navigate({
-									to: `${OPERATE_BASE}/batch-operations/$batchOperationKey` as const,
+									to: '/operate/batch-operations/$batchOperationKey',
 									params: {batchOperationKey},
 								});
 							},
