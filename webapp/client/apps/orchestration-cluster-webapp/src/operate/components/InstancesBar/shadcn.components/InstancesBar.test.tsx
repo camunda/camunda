@@ -32,6 +32,15 @@ describe('<InstancesBar />', () => {
 		await expect.element(screen.getByTestId('active-instances-badge')).toHaveTextContent('5');
 	});
 
+	it('should expose the counts with accessible names', async () => {
+		const screen = await renderWithTooltipProvider(
+			<InstancesBar incidentsCount={2} activeInstancesCount={5} size="medium" />,
+		);
+
+		await expect.element(screen.getByRole('img', {name: '2 instances with incidents'})).toBeVisible();
+		await expect.element(screen.getByRole('img', {name: '5 active instances'})).toBeVisible();
+	});
+
 	it('should render neither the active instances count nor the bar when the count is undefined', async () => {
 		const screen = await renderWithTooltipProvider(<InstancesBar incidentsCount={2} size="medium" />);
 

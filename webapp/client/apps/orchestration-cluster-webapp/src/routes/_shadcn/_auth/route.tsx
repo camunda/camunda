@@ -19,18 +19,19 @@ import {storeSessionState} from '#/shared/browser-storage/session-storage';
 import {Header} from '#/shared/header/shadcn.components/Header';
 import type {CurrentApp} from '#/shared/c3/components/C3Provider';
 import {fetchSaasToken} from '#/shared/c3/fetchSaasToken';
-import {OPERATE_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
+import {OPERATE_BASE, OPERATE_DASHBOARD_BASE} from '#/shared/operateBase';
 import {getBootConfig} from '#/shared/config/getBootConfig';
 import {NotFoundPage} from '#/shared/pages/shadcn.components/NotFoundPage';
 import {PageLayout} from '@camunda/design-system';
 
 type FileRouteTypes = RegisteredRouter['routeTree']['types']['fileRouteTypes'];
 
+// The remaining Operate pages still live at /operate-preview, so it is
+// listed alongside /operate to keep Operate nav highlighting correct.
 const APP_ROUTES = [
 	{app: 'tasklist', to: '/tasklist'},
+	{app: 'operate', to: OPERATE_DASHBOARD_BASE},
 	{app: 'operate', to: OPERATE_BASE},
-	{app: 'operate', to: OPERATE_DECISIONS_BASE},
-	{app: 'operate', to: OPERATE_PROCESSES_BASE},
 	{app: 'admin', to: '/admin'},
 ] as const satisfies ReadonlyArray<{app: CurrentApp; to: FileRouteTypes['to']}>;
 
