@@ -111,6 +111,7 @@ const Header: React.FC<Props> = ({children, currentApp, initialSaasToken}) => {
 								{isSaas && initialSaasToken !== null ? (
 									<SaasAccountMenu
 										displayName={currentUser.displayName ?? currentUser.username}
+										email={currentUser.email}
 										canLogout={canLogout}
 										onLogout={handleLogout}
 										onOpenCookiePreferences={handleCookiePreferences}
@@ -118,6 +119,7 @@ const Header: React.FC<Props> = ({children, currentApp, initialSaasToken}) => {
 								) : (
 									<AccountMenu
 										displayName={currentUser.displayName ?? currentUser.username}
+										email={currentUser.email}
 										canLogout={canLogout}
 										onLogout={handleLogout}
 										onOpenCookiePreferences={handleCookiePreferences}

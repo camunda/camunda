@@ -29,6 +29,16 @@ describe('User info', () => {
 		await expect.element(screen.getByText('Demo User')).toBeVisible();
 	});
 
+	it('should render user email', async () => {
+		const screen = await render(
+			<AccountMenu displayName="Demo User" email="demo@example.com" canLogout onLogout={() => {}} />,
+		);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Settings'}));
+
+		await expect.element(screen.getByText('demo@example.com')).toBeVisible();
+	});
+
 	it('should render language selection dropdown', async () => {
 		const screen = await render(<AccountMenu displayName="Demo User" canLogout onLogout={() => {}} />);
 
