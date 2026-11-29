@@ -129,6 +129,19 @@ describe('<Decisions />', () => {
 		await expect.element(screen.getByLabelText('Business ID', {exact: true})).toHaveValue('order-1');
 	});
 
+	it('should not rewrite malformed evaluation date bounds on mount', async ({worker}) => {
+		worker.use(mockInstances());
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+		const screen = await renderWithRouter(DecisionsWithSearch, {
+			path: '/operate-preview/decisions',
+			initialEntry: '/operate-preview/decisions?evaluationDateFrom=not-a-date',
+		});
+
+		await expect.poll(() => screen.router.state.location.search).toHaveProperty('evaluationDateFrom', 'not-a-date');
+		await vi.advanceTimersByTimeAsync(1000);
+		await expect.poll(() => screen.router.state.location.search).toHaveProperty('evaluationDateFrom', 'not-a-date');
+	});
+
 	it('should enable reset when optional filters are active in the URL', async ({worker}) => {
 		worker.use(mockInstances());
 		const screen = await renderWithRouter(DecisionsWithSearch, {

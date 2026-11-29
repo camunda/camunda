@@ -16,6 +16,7 @@ import {FilterSidebar} from '#/operate/shared/FilterSidebar/shadcn.components/Fi
 import {ResizablePanel, SplitDirection} from '#/operate/shared/ResizablePanel/shadcn.components/ResizablePanel';
 import {Frame} from '#/operate/shared/Frame/shadcn.components/Frame';
 import {AutoSubmit} from '#/operate/shared/AutoSubmit/AutoSubmit';
+import {stripUnparseableDateTimeBounds} from '#/operate/shared/DateTimeRangePickerField/shadcn.components/dateTimeRangeBounds';
 import type {ProcessesSearch} from '../processesFilter';
 import type {BatchModificationScope} from '../useBatchModificationStatistics';
 import {setVariableConditions, useVariableConditions} from '../VariablesFilter/variableFilterStore';
@@ -192,26 +193,32 @@ const Processes: React.FC<Props> = ({search}) => {
 					<Form<FilterFormValues>
 						decorators={filterFormDecorators}
 						onSubmit={(values) => {
+							const sanitizedValues = stripUnparseableDateTimeBounds(values, [
+								'startDateFrom',
+								'startDateTo',
+								'endDateFrom',
+								'endDateTo',
+							]);
 							void navigate({
 								to: '.',
 								search: (prev) => ({
 									...prev,
-									...((values.tenantId || undefined) !== prev.tenantId
+									...((sanitizedValues.tenantId || undefined) !== prev.tenantId
 										? {process: undefined, version: undefined, elementId: undefined}
 										: {}),
-									tenantId: values.tenantId || undefined,
-									processInstanceKey: values.processInstanceKey || undefined,
-									parentProcessInstanceKey: values.parentProcessInstanceKey || undefined,
-									businessId: values.businessId || undefined,
-									batchOperationKey: values.batchOperationKey || undefined,
-									errorMessage: values.errorMessage || undefined,
+									tenantId: sanitizedValues.tenantId || undefined,
+									processInstanceKey: sanitizedValues.processInstanceKey || undefined,
+									parentProcessInstanceKey: sanitizedValues.parentProcessInstanceKey || undefined,
+									businessId: sanitizedValues.businessId || undefined,
+									batchOperationKey: sanitizedValues.batchOperationKey || undefined,
+									errorMessage: sanitizedValues.errorMessage || undefined,
 									incidentErrorHashCode:
-										values.errorMessage === prev.errorMessage ? prev.incidentErrorHashCode : undefined,
-									hasRetriesLeft: values.hasRetriesLeft || undefined,
-									startDateFrom: values.startDateFrom || undefined,
-									startDateTo: values.startDateTo || undefined,
-									endDateFrom: values.endDateFrom || undefined,
-									endDateTo: values.endDateTo || undefined,
+										sanitizedValues.errorMessage === prev.errorMessage ? prev.incidentErrorHashCode : undefined,
+									hasRetriesLeft: sanitizedValues.hasRetriesLeft || undefined,
+									startDateFrom: sanitizedValues.startDateFrom || undefined,
+									startDateTo: sanitizedValues.startDateTo || undefined,
+									endDateFrom: sanitizedValues.endDateFrom || undefined,
+									endDateTo: sanitizedValues.endDateTo || undefined,
 								}),
 							});
 						}}
