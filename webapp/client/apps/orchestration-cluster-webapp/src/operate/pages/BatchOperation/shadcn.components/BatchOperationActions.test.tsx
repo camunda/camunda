@@ -37,8 +37,8 @@ function mockBatchOperation(state: State, options?: {once?: boolean; delay?: 'in
 
 function renderPage() {
 	return renderWithRouter(() => <BatchOperation batchOperationKey={BATCH_OPERATION_KEY} />, {
-		path: '/operate-preview/batch-operations/$batchOperationKey',
-		initialEntry: `/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`,
+		path: '/operate/batch-operations/$batchOperationKey',
+		initialEntry: `/operate/batch-operations/${BATCH_OPERATION_KEY}`,
 	});
 }
 

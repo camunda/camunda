@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useEffect, useMemo, useState, type Dispatch, type SetStateAction} from 'react';
 import {createPortal} from 'react-dom';
 import {createLink, useNavigate} from '@tanstack/react-router';
@@ -168,10 +168,10 @@ const InstancesTable: React.FC<Props> = ({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const [operation, send] = useMachine(processBulkOperationMachine, {
-		input: {queryClient, navigate, batchOperationRoute: `${OPERATE_BASE}/batch-operations/$batchOperationKey`},
+		input: {queryClient, navigate, batchOperationRoute: '/operate/batch-operations/$batchOperationKey'},
 	});
 	const [modification, sendModification] = useMachine(processBulkOperationMachine, {
-		input: {queryClient, navigate, batchOperationRoute: `${OPERATE_BASE}/batch-operations/$batchOperationKey`},
+		input: {queryClient, navigate, batchOperationRoute: '/operate/batch-operations/$batchOperationKey'},
 	});
 	const isSubmitting = operation.matches('submitting') || modification.matches('submitting');
 	const {acceptedKey, acceptedIdentity} = operation.context;
