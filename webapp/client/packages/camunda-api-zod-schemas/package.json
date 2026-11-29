@@ -836,7 +836,7 @@
 		"changelogen": "0.6.2",
 		"kubb": "5.27.0",
 		"typescript": "7.0.2",
-		"vite": "8.3.8",
+		"vite": "8.4.0",
 		"vite-plugin-circular-dependency": "0.6.0",
 		"vite-plugin-dts": "5.1.2",
 		"yaml": "2.9.1",
