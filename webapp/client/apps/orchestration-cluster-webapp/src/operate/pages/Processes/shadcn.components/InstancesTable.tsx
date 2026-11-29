@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useEffect, useMemo, useState, type Dispatch, type SetStateAction} from 'react';
 import {createPortal} from 'react-dom';
 import {createLink, useNavigate} from '@tanstack/react-router';
@@ -311,7 +311,7 @@ const InstancesTable: React.FC<Props> = ({
 				label: t('operate.processes.ds.instancesTable.processInstanceKey'),
 				render: (row: ProcessInstance) => (
 					<InstanceLink
-						to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+						to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 						params={{processInstanceId: row.processInstanceKey}}
 						title={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
 						aria-label={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
@@ -376,7 +376,7 @@ const InstancesTable: React.FC<Props> = ({
 				render: (row: ProcessInstance) =>
 					row.parentProcessInstanceKey ? (
 						<InstanceLink
-							to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+							to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 							params={{processInstanceId: row.parentProcessInstanceKey}}
 							title={t('operate.processes.instancesTable.viewParentInstance', {key: row.parentProcessInstanceKey})}
 							aria-label={t('operate.processes.instancesTable.viewParentInstance', {

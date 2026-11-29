@@ -32,7 +32,7 @@ import {useRouterState} from '@tanstack/react-router';
 import {InstanceHistory} from './InstanceHistory';
 
 const instance = createProcessInstance({processDefinitionName: 'Order process'});
-const path = '/operate-preview/processes/$processInstanceId/variables';
+const path = '/operate/processes/$processInstanceId/variables';
 const subprocess = createElementInstance({
 	elementId: 'subprocess',
 	elementInstanceKey: '2251799813800101',
@@ -103,7 +103,7 @@ function renderHistory(
 	);
 	return renderWithRouter(Harness, {
 		path,
-		initialEntry: `/operate-preview/processes/${instance.processInstanceKey}/variables${query}`,
+		initialEntry: `/operate/processes/${instance.processInstanceKey}/variables${query}`,
 	});
 }
 

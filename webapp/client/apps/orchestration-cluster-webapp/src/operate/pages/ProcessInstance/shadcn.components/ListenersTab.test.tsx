@@ -70,8 +70,8 @@ function renderListeners(search = '') {
 	}
 
 	return renderWithRouter(Listeners, {
-		path: '/operate-preview/processes/$processInstanceId/listeners',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/listeners${search}`,
+		path: '/operate/processes/$processInstanceId/listeners',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/listeners${search}`,
 	});
 }
 
@@ -95,8 +95,8 @@ function renderListenersWithHistory(search: string) {
 	}
 
 	return renderWithRouter(ListenersWithHistory, {
-		path: '/operate-preview/processes/$processInstanceId/listeners',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/listeners${search}`,
+		path: '/operate/processes/$processInstanceId/listeners',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/listeners${search}`,
 	});
 }
 

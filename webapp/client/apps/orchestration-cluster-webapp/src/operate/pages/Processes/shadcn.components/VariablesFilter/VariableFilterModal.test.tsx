@@ -13,7 +13,7 @@ import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {setVariableConditions} from '../../VariablesFilter/variableFilterStore';
 import {VariableFilterModal} from './VariableFilterModal';
 
-const PATH = '/operate-preview/processes/filters/variables';
+const PATH = '/operate/processes/filters/variables';
 
 async function renderModal() {
 	const screen = await renderWithRouter(VariableFilterModal, {path: PATH});

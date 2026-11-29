@@ -31,7 +31,7 @@ const BASE_SEARCH: ProcessesSearch = {
 	completed: false,
 	canceled: false,
 };
-const PATH = '/operate-preview/processes';
+const PATH = '/operate/processes';
 
 function renderInstancesTable(search: ProcessesSearch = BASE_SEARCH) {
 	return renderWithRouter(

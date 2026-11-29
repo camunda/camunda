@@ -23,7 +23,7 @@ type WithEmptyMessageProps = {
 	status: 'error' | 'empty' | 'loading' | 'content';
 	contentLabel?: string;
 	onRetry?: () => void;
-	emptyMessage: {heading: string; description: string};
+	emptyMessage: {heading: string; description: string; headingLevel?: 2 | 3};
 };
 
 const DiagramShell: React.FC<DefaultProps | WithEmptyMessageProps> = ({
@@ -64,7 +64,7 @@ const DiagramShell: React.FC<DefaultProps | WithEmptyMessageProps> = ({
 			{status === 'empty' && 'emptyMessage' in props && (
 				<EmptyState
 					size="sm"
-					headingLevel={3}
+					headingLevel={props.emptyMessage.headingLevel ?? 3}
 					icon={<Workflow aria-hidden />}
 					className="self-center"
 					heading={props.emptyMessage.heading}

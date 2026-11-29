@@ -31,7 +31,7 @@ const DEFINITION = createProcessDefinition({
 
 function renderHeader(processDefinitionSelection: ProcessDefinitionSelection) {
 	return renderWithRouter(() => <DiagramHeader processDefinitionSelection={processDefinitionSelection} />, {
-		path: '/operate-preview/processes',
+		path: '/operate/processes',
 	});
 }
 

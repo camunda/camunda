@@ -70,8 +70,8 @@ function renderOperationsLog(search = '') {
 	}
 
 	return renderWithRouter(OperationsLog, {
-		path: '/operate-preview/processes/$processInstanceId/operations-log',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
+		path: '/operate/processes/$processInstanceId/operations-log',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
 	});
 }
 
@@ -96,8 +96,8 @@ function renderOperationsLogWithHistory(search: string) {
 	}
 
 	return renderWithRouter(OperationsLogWithHistory, {
-		path: '/operate-preview/processes/$processInstanceId/operations-log',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
+		path: '/operate/processes/$processInstanceId/operations-log',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
 	});
 }
 
@@ -151,7 +151,7 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View process instance 9001'}))
-			.toHaveAttribute('href', '/operate-preview/processes/9001?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/processes/9001?tenantId=tenant-a');
 		await expect
 			.element(screen.getByRole('link', {name: 'View decision instance 9002'}))
 			.toHaveAttribute('href', '/operate/decisions/9002?tenantId=tenant-a');

@@ -44,8 +44,8 @@ function renderSelection(search: string) {
 	}
 
 	return renderWithRouter(Selection, {
-		path: '/operate-preview/processes/$processInstanceId/variables',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables?${search}`,
+		path: '/operate/processes/$processInstanceId/variables',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables?${search}`,
 	});
 }
 

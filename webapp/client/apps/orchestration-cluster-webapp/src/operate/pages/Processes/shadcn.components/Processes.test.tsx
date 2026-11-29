@@ -40,7 +40,7 @@ import {setVariableConditions} from '../VariablesFilter/variableFilterStore';
 import {processesSearchSchema} from '../processesFilter';
 import {Processes} from './Processes';
 
-const PATH = '/operate-preview/processes';
+const PATH = '/operate/processes';
 
 const Harness = () => {
 	const search = processesSearchSchema.parse(useSearch({strict: false}));

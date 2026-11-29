@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useMemo, useState} from 'react';
 import {
 	Button,
@@ -60,7 +60,7 @@ function useHeaderOperation(action: HeaderAction, processInstanceKey: string) {
 			queryClient,
 			onDeleted: () => {
 				void navigate({
-					to: `${OPERATE_BASE}/processes` as const,
+					to: OPERATE_PROCESSES_BASE,
 					search: {active: true, incidents: true, suspended: true, completed: false, canceled: false},
 					replace: true,
 				});

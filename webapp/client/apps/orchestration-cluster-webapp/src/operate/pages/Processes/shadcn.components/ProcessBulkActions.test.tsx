@@ -62,7 +62,7 @@ function renderTable(basepath = '') {
 				<Toaster />
 			</div>
 		),
-		{path: '/operate-preview/processes', basepath},
+		{path: '/operate/processes', basepath},
 	);
 }
 

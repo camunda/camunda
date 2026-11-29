@@ -345,7 +345,7 @@ describe('<Operations />', () => {
 					processInstanceKey={PROCESS_INSTANCE_KEY}
 				/>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await userEvent.click(screen.getByRole('button', {name: /cancel instance/i}));
@@ -375,13 +375,13 @@ describe('<Operations />', () => {
 					processInstanceKey={PROCESS_INSTANCE_KEY}
 				/>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await userEvent.click(screen.getByRole('button', {name: /cancel instance/i}));
 		await userEvent.click(screen.getByRole('link', {name: '3'}));
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/processes/3');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/3');
 	});
 
 	it('should move focus into the root instance warning modal once the call hierarchy check resolves', async ({
@@ -402,7 +402,7 @@ describe('<Operations />', () => {
 					processInstanceKey={PROCESS_INSTANCE_KEY}
 				/>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await userEvent.click(screen.getByRole('button', {name: /cancel instance/i}));
@@ -428,7 +428,7 @@ describe('<Operations />', () => {
 					processInstanceKey={PROCESS_INSTANCE_KEY}
 				/>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await userEvent.click(screen.getByRole('button', {name: /cancel instance/i}));

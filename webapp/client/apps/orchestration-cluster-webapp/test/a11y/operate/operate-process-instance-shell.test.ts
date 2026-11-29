@@ -85,6 +85,9 @@ test('should have no accessibility violations on the process instance shell page
 	await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
 	await expect(page.getByRole('heading', {name: 'Operate Process Instance'})).toBeAttached();
 	await expect(page.getByRole('button', {name: 'Copy orderId'})).toBeVisible();
-	await page.getByRole('link', {name: 'Dashboard', exact: true}).hover();
 	expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
+
+	await page.getByRole('link', {name: 'Dashboard', exact: true}).hover();
+	await expect(page.getByRole('tooltip')).toBeVisible();
+	expect((await makeAxeBuilder().include('[role="tooltip"]').analyze()).violations).toEqual([]);
 });

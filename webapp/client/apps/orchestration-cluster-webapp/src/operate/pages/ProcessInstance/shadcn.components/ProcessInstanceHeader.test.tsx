@@ -38,8 +38,8 @@ function renderHeader(instance: ReturnType<typeof createProcessInstance>) {
 			</ProcessInstanceContext>
 		),
 		{
-			path: '/operate-preview/processes/$processInstanceId',
-			initialEntry: `/operate-preview/processes/${instance.processInstanceKey}`,
+			path: '/operate/processes/$processInstanceId',
+			initialEntry: `/operate/processes/${instance.processInstanceKey}`,
 		},
 	);
 }

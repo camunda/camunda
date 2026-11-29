@@ -67,4 +67,3 @@ const StateOverlay: React.FC<Props> = observer(
 );
 
 export {StateOverlay};
-export type {ElementState};
