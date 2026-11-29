@@ -8,14 +8,18 @@
 
 import {type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
+import {Header} from '#/pages/Header';
 
-class OperatePreviewPage extends BasePage {
+class OperateDashboardPage extends BasePage {
+	readonly header: Header;
+
 	constructor(page: Page) {
 		super(page);
+		this.header = new Header(page, 'Camunda Operate');
 	}
 
 	async goto() {
-		return this.page.goto('/operate-preview');
+		return this.page.goto('/operate');
 	}
 
 	get heading() {
@@ -62,9 +66,17 @@ class OperatePreviewPage extends BasePage {
 		return this.page.getByTestId('incidents-by-error-list').getByRole('button', {name: 'Expand row'});
 	}
 
+	instancesByProcessLink(name: RegExp) {
+		return this.page.getByRole('link', {name});
+	}
+
+	incidentsByErrorLink(errorMessage: string) {
+		return this.page.getByRole('link').filter({hasText: errorMessage});
+	}
+
 	get expandedRowDetail() {
 		return this.page.locator('[data-row-kind="detail"]');
 	}
 }
 
-export {OperatePreviewPage};
+export {OperateDashboardPage};

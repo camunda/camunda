@@ -29,7 +29,7 @@ class Header extends View {
 	}
 
 	get userMenuButton() {
-		return this.page.getByRole('button', {name: /^User menu/});
+		return this.page.getByRole('button', {name: 'Settings', exact: true});
 	}
 
 	get menu() {

@@ -13,6 +13,10 @@ class Notifications extends View {
 		return this.page.getByRole('status').filter({hasText: title});
 	}
 
+	getByToastTitle(title: string) {
+		return this.page.locator('[data-sonner-toast]').filter({hasText: title});
+	}
+
 	getByActionableNotificationTitle(title: string) {
 		return this.page.getByRole('alertdialog').filter({hasText: title});
 	}
