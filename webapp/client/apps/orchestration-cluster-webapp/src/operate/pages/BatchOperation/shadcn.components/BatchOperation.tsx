@@ -6,7 +6,6 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
 import {useEffect} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useNavigate} from '@tanstack/react-router';
@@ -106,7 +105,7 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 					autoRemove: false,
 				}),
 			);
-			void navigate({to: `${OPERATE_BASE}/batch-operations` as const, replace: true});
+			void navigate({to: '/operate/batch-operations', replace: true});
 		}
 	}, [isNotFound, batchOperationKey, navigate, t]);
 
@@ -137,7 +136,7 @@ const BatchOperation: React.FC<Props> = ({batchOperationKey}) => {
 							icon={ArrowLeft}
 							label={t('operate.batchOperation.backButton')}
 							tooltipSide="bottom"
-							onClick={() => navigate({to: `${OPERATE_BASE}/batch-operations` as const})}
+							onClick={() => navigate({to: '/operate/batch-operations'})}
 						/>
 						<Heading as="h2" variant="heading-md">
 							{formatOperationType(data?.batchOperationType)}
