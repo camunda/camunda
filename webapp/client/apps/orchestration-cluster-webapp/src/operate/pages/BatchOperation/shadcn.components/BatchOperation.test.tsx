@@ -25,8 +25,8 @@ const EMPTY_ITEMS_RESPONSE = HttpResponse.json(createQueryBatchOperationItemsRes
 
 function renderPage() {
 	return renderWithRouter(() => <BatchOperation batchOperationKey={BATCH_OPERATION_KEY} />, {
-		path: '/operate-preview/batch-operations/$batchOperationKey',
-		initialEntry: `/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`,
+		path: '/operate/batch-operations/$batchOperationKey',
+		initialEntry: `/operate/batch-operations/${BATCH_OPERATION_KEY}`,
 	});
 }
 
@@ -106,7 +106,7 @@ describe('<BatchOperation />', () => {
 
 		const screen = await renderPage();
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/batch-operations');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/batch-operations');
 		await expect.element(screen.getByText('Summary of items')).not.toBeInTheDocument();
 		await expect.element(screen.getByText('Failed to load batch operation details')).not.toBeInTheDocument();
 	});

@@ -6,7 +6,6 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
 import {useEffect, useMemo} from 'react';
 import {keepPreviousData, useQuery} from '@tanstack/react-query';
 import {createLink, useNavigate} from '@tanstack/react-router';
@@ -20,7 +19,7 @@ import {BatchStateIndicator} from '#/operate/shared/BatchStateIndicator/shadcn.c
 import {ForbiddenError} from '#/shared/errors';
 import {ForbiddenPage} from '#/shared/pages/shadcn.components/ForbiddenPage';
 import {GenericErrorPage} from '#/shared/pages/shadcn.components/GenericErrorPage';
-import {batchOperationsOptions} from '../batchOperations.queries';
+import {batchOperationsOptions, PAGE_SIZES} from '../batchOperations.queries';
 import {formatOperationType, formatStartDate} from '../utils';
 
 type Props = {
@@ -28,9 +27,6 @@ type Props = {
 	pageSize: number;
 	sort: string;
 };
-
-const PAGE_SIZES = [20, 50, 100];
-const DEFAULT_PAGE_SIZE = 20;
 
 const TableLink: React.FC<React.ComponentProps<'a'>> = (props) => <Link {...props} />;
 const BatchOperationLink = createLink(TableLink);
@@ -61,7 +57,7 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 				defaultOrder: 'DESC' as const,
 				render: (row: BatchOperation) => (
 					<BatchOperationLink
-						to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
+						to={'/operate/batch-operations/$batchOperationKey'}
 						params={{batchOperationKey: row.batchOperationKey}}
 					>
 						{formatOperationType(row.batchOperationType)}
@@ -123,10 +119,9 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 	const rows = query.data?.items ?? [];
 	const isLoading = query.isFetching || query.isPending;
 	const totalItems = query.data?.page.totalItems ?? 0;
-	const displayPageSize = PAGE_SIZES.includes(pageSize) ? pageSize : DEFAULT_PAGE_SIZE;
-	const pageCount = Math.ceil(totalItems / displayPageSize);
-	const rangeStart = Math.min((page - 1) * displayPageSize + 1, totalItems);
-	const rangeEnd = Math.min(page * displayPageSize, totalItems);
+	const pageCount = Math.ceil(totalItems / pageSize);
+	const rangeStart = Math.min((page - 1) * pageSize + 1, totalItems);
+	const rangeEnd = Math.min(page * pageSize, totalItems);
 	const pageOfLabel = [
 		t('operate.batchOperations.itemRange', {min: rangeStart, max: rangeEnd, count: totalItems}),
 		page <= pageCount ? t('operate.batchOperations.pageOf', {page, count: pageCount}) : null,
@@ -181,13 +176,13 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 						page={page}
 						pageCount={pageCount}
 						pageOfLabel={pageOfLabel}
-						pageSize={displayPageSize}
+						pageSize={pageSize}
 						pageSizes={PAGE_SIZES}
 						rowsPerPageLabel={t('operate.batchOperations.itemsPerPage')}
 						previousPageLabel={t('operate.batchOperations.previousPage')}
 						nextPageLabel={t('operate.batchOperations.nextPage')}
 						onPageChange={(newPage) => {
-							void navigate({to: '.', search: (prev) => ({...prev, page: newPage, pageSize: displayPageSize})});
+							void navigate({to: '.', search: (prev) => ({...prev, page: newPage, pageSize})});
 						}}
 						onPageSizeChange={(newPageSize) => {
 							void navigate({to: '.', search: (prev) => ({...prev, page: 1, pageSize: newPageSize})});
