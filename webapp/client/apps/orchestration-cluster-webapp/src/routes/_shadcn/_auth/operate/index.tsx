@@ -8,10 +8,12 @@
 
 import {createFileRoute} from '@tanstack/react-router';
 import {t} from 'i18next';
+import {operateRouteGuard} from '#/operate/shared/OperateRouteGuard/operateRouteGuard';
 import {runningInstancesCountQuery} from '#/operate/pages/Dashboard/useRunningInstancesCount';
 import {Dashboard} from '#/operate/pages/Dashboard/shadcn.components/Dashboard';
 
-export const Route = createFileRoute('/_shadcn/_auth/operate-preview/')({
+export const Route = createFileRoute('/_shadcn/_auth/operate/')({
+	...operateRouteGuard,
 	loader: ({context: {queryClient}}) => {
 		queryClient.prefetchQuery(runningInstancesCountQuery());
 	},

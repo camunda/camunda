@@ -140,7 +140,7 @@ describe('<Header /> (V2)', () => {
 					Page content
 				</Header>
 			),
-			{path: '/operate-preview'},
+			{path: '/operate'},
 		);
 
 		await expect.element(screen.getByRole('link', {name: 'Dashboard'})).toBeVisible();
@@ -166,7 +166,7 @@ describe('<Header /> (V2)', () => {
 					Page content
 				</Header>
 			),
-			{path: '/operate-preview'},
+			{path: '/operate'},
 		);
 
 		await expect.element(screen.getByRole('link', {name: 'Dashboard'})).not.toBeInTheDocument();
@@ -185,7 +185,7 @@ describe('<Header /> (V2)', () => {
 					Page content
 				</Header>
 			),
-			{path: '/operate-preview'},
+			{path: '/operate'},
 		);
 
 		await expect.element(screen.getByRole('link', {name: 'Dashboard'})).toHaveAttribute('aria-current', 'page');
