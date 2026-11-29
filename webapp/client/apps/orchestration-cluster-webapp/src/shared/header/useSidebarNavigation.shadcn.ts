@@ -35,6 +35,7 @@ import {isAdminSectionAvailable, useAdminSectionConfig, type AdminSectionKey} fr
 import {
 	OPERATE_BASE,
 	OPERATE_DASHBOARD_BASE,
+	OPERATE_BATCH_OPERATIONS_BASE,
 	OPERATE_DECISIONS_BASE,
 	OPERATE_PROCESSES_BASE,
 } from '#/shared/operateBase';
@@ -51,7 +52,7 @@ const tabRoutes = {
 	operateProcesses: OPERATE_PROCESSES_BASE,
 	operateDecisions: OPERATE_DECISIONS_BASE,
 	operateOperationsLog: `${OPERATE_BASE}/operations-log`,
-	operateBatchOperations: `${OPERATE_BASE}/batch-operations`,
+	operateBatchOperations: OPERATE_BATCH_OPERATIONS_BASE,
 	adminIndex: '/admin',
 	adminUsers: '/admin/users',
 	adminGroups: '/admin/groups',

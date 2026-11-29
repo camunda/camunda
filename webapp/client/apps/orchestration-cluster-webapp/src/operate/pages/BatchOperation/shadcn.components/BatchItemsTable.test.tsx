@@ -32,8 +32,8 @@ function renderBatchItemsTable(batchOperationType: React.ComponentProps<typeof B
 			</div>
 		),
 		{
-			path: '/operate-preview/batch-operations/$batchOperationKey',
-			initialEntry: `/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`,
+			path: '/operate/batch-operations/$batchOperationKey',
+			initialEntry: `/operate/batch-operations/${BATCH_OPERATION_KEY}`,
 		},
 	);
 }
@@ -298,8 +298,8 @@ describe('<BatchItemsTable />', () => {
 				</div>
 			),
 			{
-				path: '/operate-preview/batch-operations/$batchOperationKey',
-				initialEntry: `/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`,
+				path: '/operate/batch-operations/$batchOperationKey',
+				initialEntry: `/operate/batch-operations/${BATCH_OPERATION_KEY}`,
 			},
 		);
 		const table = screen.getByRole('table');

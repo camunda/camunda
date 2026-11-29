@@ -22,7 +22,7 @@ import {
 } from '#/shared-test-modules/api-mocks/batch-operations';
 import {BatchOperations} from './BatchOperations';
 
-const PATH = '/operate-preview/batch-operations';
+const PATH = '/operate/batch-operations';
 
 const EMPTY_RESPONSE = HttpResponse.json(createQueryBatchOperationsResponse());
 
@@ -174,7 +174,13 @@ describe('<BatchOperations /> (DS)', () => {
 	});
 
 	it('should display the first supported page size when the URL carries an unsupported one', async ({worker}) => {
-		worker.use(mockQueryBatchOperationsEndpoint({successResponse: RESPONSE_EXCEEDING_PAGE_SIZE}));
+		worker.use(
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({page: z.object({from: z.literal(0), limit: z.literal(20)})}),
+				successResponse: RESPONSE_EXCEEDING_PAGE_SIZE,
+				failureResponse: HttpResponse.json({}, {status: 500}),
+			}),
+		);
 
 		const screen = await renderRoute(`${PATH}?pageSize=15`);
 
