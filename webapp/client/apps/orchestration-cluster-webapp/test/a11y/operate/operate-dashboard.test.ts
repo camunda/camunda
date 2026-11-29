@@ -26,10 +26,22 @@ import {
 	createIncidentProcessInstanceStatisticsByDefinition,
 	createIncidentProcessInstanceStatisticsByError,
 } from '#/shared-test-modules/api-mocks/incident-statistics';
-import {createQueryProcessDefinitionsResponse} from '#/shared-test-modules/api-mocks/process-definitions';
+import {
+	createProcessDefinition,
+	createQueryProcessDefinitionsResponse,
+} from '#/shared-test-modules/api-mocks/process-definitions';
 
-test.beforeEach(({network}) => {
+test('should have no accessibility violations in the no-instances empty state', async ({
+	network,
+	operateDashboardPage,
+	makeAxeBuilder,
+}) => {
 	network.use(
+		mockCurrentUserEndpoint({
+			successResponse: HttpResponse.json(
+				createCurrentUser({authorizedComponents: ['operate'], c8Links: {modeler: 'https://modeler.example.com'}}),
+			),
+		}),
 		mockSystemConfigurationEndpoint({
 			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
 		}),
@@ -46,48 +58,31 @@ test.beforeEach(({network}) => {
 			successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
 		}),
 	);
+
+	await operateDashboardPage.goto();
+	await expect(operateDashboardPage.noInstancesModelerButton).toBeVisible();
+
+	// Scoped to the empty state itself: the rest of the preview shell still has
+	// unbuilt placeholder tiles (InstancesByProcess/IncidentsByError land in later PRs)
+	// that a full-page scan would flag for content this PR doesn't touch.
+	const results = await makeAxeBuilder().include('[data-slot="empty-state"]').analyze();
+	expect(results.violations).toEqual([]);
 });
 
-test('should match the no-instances empty state snapshot', async ({network, operatePreviewPage, page}) => {
-	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
-		}),
-	);
-
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.noInstancesEmptyState).toBeVisible();
-
-	await expect(page).toHaveScreenshot();
-});
-
-test('should match the no-instances empty state snapshot with a modeler link', async ({
+test('should have no accessibility violations in the list tiles with real process rows and real incident rows', async ({
 	network,
-	operatePreviewPage,
-	page,
-}) => {
-	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(
-				createCurrentUser({authorizedComponents: ['operate'], c8Links: {modeler: 'https://modeler.example.com'}}),
-			),
-		}),
-	);
-
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.noInstancesModelerButton).toBeVisible();
-
-	await expect(page).toHaveScreenshot();
-});
-
-test('should match the list tiles snapshot with real process rows and real incident rows', async ({
-	network,
-	operatePreviewPage,
-	page,
+	operateDashboardPage,
+	makeAxeBuilder,
 }) => {
 	network.use(
 		mockCurrentUserEndpoint({
 			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
+		}),
+		mockSystemConfigurationEndpoint({
+			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
+		}),
+		mockLicenseEndpoint({
+			successResponse: HttpResponse.json(createLicense()),
 		}),
 		mockGetProcessDefinitionInstanceStatisticsEndpoint({
 			successResponse: HttpResponse.json(
@@ -117,54 +112,13 @@ test('should match the list tiles snapshot with real process rows and real incid
 				}),
 			),
 		}),
-		mockQueryProcessDefinitionsEndpoint({successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse())}),
-	);
-
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.processesByNameRow('My Process')).toBeVisible();
-	await expect(operatePreviewPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
-
-	await expect(page).toHaveScreenshot();
-});
-
-test('should match the incidents by error definitions drill-down snapshot', async ({
-	network,
-	operatePreviewPage,
-	page,
-}) => {
-	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
-		}),
-		mockGetProcessDefinitionInstanceStatisticsEndpoint({
+		mockQueryProcessDefinitionsEndpoint({
 			successResponse: HttpResponse.json(
-				createPaginatedResponse({
-					items: [
-						createProcessDefinitionInstanceStatistics({
-							processDefinitionId: 'process-1',
-							activeInstancesWithoutIncidentCount: 10,
-							activeInstancesWithIncidentCount: 3,
-						}),
-					],
-					page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+				createQueryProcessDefinitionsResponse({
+					items: [createProcessDefinition({processDefinitionId: 'process-1', state: 'DRAINING'})],
 				}),
 			),
 		}),
-		mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
-			successResponse: HttpResponse.json(
-				createPaginatedResponse({
-					items: [
-						createIncidentProcessInstanceStatisticsByError({
-							errorHashCode: 1,
-							errorMessage: 'Payment gateway request timed out',
-							activeInstancesWithErrorCount: 5,
-						}),
-					],
-					page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
-				}),
-			),
-		}),
-		mockQueryProcessDefinitionsEndpoint({successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse())}),
 		mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({
 			successResponse: HttpResponse.json(
 				createPaginatedResponse({
@@ -180,19 +134,32 @@ test('should match the incidents by error definitions drill-down snapshot', asyn
 		}),
 	);
 
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
+	await operateDashboardPage.goto();
+	await expect(operateDashboardPage.processesByNameRow('My Process')).toBeVisible();
+	await expect(operateDashboardPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
 
-	await operatePreviewPage.expandIncidentRowButton.click();
-	await expect(operatePreviewPage.expandedRowDetail.getByText('My Process', {exact: false})).toBeVisible();
+	// Expand the incident row so the definitions drill-down it reveals is part of
+	// the scanned DOM too, not just the collapsed error-message row.
+	await operateDashboardPage.expandIncidentRowButton.click();
 
-	await expect(page).toHaveScreenshot();
+	const results = await makeAxeBuilder().include('[data-slot="data-table"]').analyze();
+	expect(results.violations).toEqual([]);
 });
 
-test('should match the healthy processes empty state snapshot', async ({network, operatePreviewPage, page}) => {
+test('should have no accessibility violations in the metric panel with running instances', async ({
+	network,
+	operateDashboardPage,
+	makeAxeBuilder,
+}) => {
 	network.use(
 		mockCurrentUserEndpoint({
 			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
+		}),
+		mockSystemConfigurationEndpoint({
+			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
+		}),
+		mockLicenseEndpoint({
+			successResponse: HttpResponse.json(createLicense()),
 		}),
 		mockGetProcessDefinitionInstanceStatisticsEndpoint({
 			successResponse: HttpResponse.json(
@@ -200,19 +167,26 @@ test('should match the healthy processes empty state snapshot', async ({network,
 					items: [
 						createProcessDefinitionInstanceStatistics({
 							processDefinitionId: 'process-1',
+							latestProcessDefinitionName: 'Process One',
 							activeInstancesWithoutIncidentCount: 10,
-							activeInstancesWithIncidentCount: 0,
+							activeInstancesWithIncidentCount: 3,
 						}),
 					],
 					page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
 				}),
 			),
 		}),
+		mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
+			successResponse: HttpResponse.json(createPaginatedResponse()),
+		}),
 		mockQueryProcessDefinitionsEndpoint({successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse())}),
 	);
 
-	await operatePreviewPage.goto();
-	await expect(operatePreviewPage.healthyProcessesEmptyState).toBeVisible();
+	await operateDashboardPage.goto();
+	await expect(operateDashboardPage.metricPanel).toBeVisible();
 
-	await expect(page).toHaveScreenshot();
+	// Scoped to the metric panel itself: IncidentsByError is still an unbuilt
+	// placeholder tile that a full-page scan would flag for content this PR doesn't touch.
+	const results = await makeAxeBuilder().include('[data-testid="metric-panel"]').analyze();
+	expect(results.violations).toEqual([]);
 });
