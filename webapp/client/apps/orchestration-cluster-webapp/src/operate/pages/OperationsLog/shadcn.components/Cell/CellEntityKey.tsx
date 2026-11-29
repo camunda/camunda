@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
+import {OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {createLink} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@camunda/design-system';
@@ -55,7 +55,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 		if (item.entityType === 'BATCH' && item.batchOperationKey) {
 			return (
 				<EntityLink
-					to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
+					to={'/operate/batch-operations/$batchOperationKey'}
 					params={{batchOperationKey: String(item.batchOperationKey)}}
 					title={linkLabel}
 					aria-label={linkLabel}

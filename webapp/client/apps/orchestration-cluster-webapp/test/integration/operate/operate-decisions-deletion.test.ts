@@ -151,7 +151,7 @@ test('should link to the created batch operation after deleting a DRD', async ({
 	await operateDecisionsPage.deleteDefinition();
 	await page.getByRole('button', {name: 'Go to operation details'}).click();
 
-	await expect(page).toHaveURL('/operate-preview/batch-operations/decision-delete-2');
+	await expect(page).toHaveURL('/operate/batch-operations/decision-delete-2');
 });
 
 test('should open the started batch operation from the decision instance deletion notification within a deployment prefix', async ({

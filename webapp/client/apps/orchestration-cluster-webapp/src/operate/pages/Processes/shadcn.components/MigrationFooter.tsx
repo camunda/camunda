@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useMutation} from '@tanstack/react-query';
@@ -76,7 +76,7 @@ const MigrationFooter: React.FC<Props> = ({source, target, scope, mapping, step,
 				actionButtonLabel: t('operate.processes.toolbar.details'),
 				onActionButtonClick: () =>
 					void navigate({
-						to: `${OPERATE_BASE}/batch-operations/$batchOperationKey` as const,
+						to: '/operate/batch-operations/$batchOperationKey',
 						params: {batchOperationKey},
 					}),
 			});
