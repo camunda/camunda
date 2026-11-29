@@ -25,25 +25,27 @@ export class OperateBatchOperationsPage {
     this.page = page;
     this.heading = page.getByRole('heading', {
       name: 'Batch Operations',
-      level: 3,
+      level: 1,
     });
     this.table = page.getByRole('table');
     this.tableRows = this.table.getByRole('row');
-    this.emptyStateMessage = page.getByText('No batch operations found');
+    this.emptyStateMessage = page.getByText('No batch operations yet');
     this.forbiddenMessage = page.getByText(/403 - You do not have permission/);
-    this.operationColumnHeader = page.getByRole('columnheader', {
-      name: 'Sort by Operation',
+    // The DS table renders each sortable header as a button named by its label.
+    this.operationColumnHeader = this.table.getByRole('button', {
+      name: /^(Sort by )?Operation$/,
     });
-    this.batchStateColumnHeader = page.getByRole('columnheader', {
-      name: 'Sort by Batch state',
+    this.batchStateColumnHeader = this.table.getByRole('button', {
+      name: /^(Sort by )?Batch state$/,
     });
-    this.actorColumnHeader = page.getByRole('columnheader', {
-      name: 'Sort by Actor',
+    this.actorColumnHeader = this.table.getByRole('button', {
+      name: /^(Sort by )?Actor$/,
     });
-    this.startDateColumnHeader = page.getByRole('columnheader', {
-      name: 'Sort by Start date',
+    this.startDateColumnHeader = this.table.getByRole('button', {
+      name: /^(Sort by )?Start date$/,
     });
-    this.itemsColumnHeader = page.getByRole('columnheader', {name: 'Items'});
+    // Items is not sortable, so it has no button.
+    this.itemsColumnHeader = this.table.getByText('Items', {exact: true});
   }
 
   async goto(options?: {searchParams?: Record<string, string>}): Promise<void> {
