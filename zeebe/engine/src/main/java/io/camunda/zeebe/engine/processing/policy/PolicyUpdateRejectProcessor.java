@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.policy;
 
 import io.camunda.zeebe.engine.processing.ExcludeAuthorizationCheck;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.SideEffectWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
@@ -26,7 +27,8 @@ import org.jspecify.annotations.NullMarked;
  * example because it cannot be split into chunks. Nothing of it is buffered, so the processor only
  * writes {@code REJECTED} with the reason. Unlike a failed update, which may be tried again, this
  * finishes the Hub event as rejected, so a new leader neither receives it again nor rejects it with
- * another reason.
+ * another reason; and once the event is committed in the log, partition 1 tells the {@link
+ * PolicyUpdateOutcomeListener}, which reports it to Hub.
  *
  * <p>The command is rejected if its Hub event is finished already, or if an update is open, since
  * the scheduler writes it only while no update is open.
@@ -42,17 +44,22 @@ public final class PolicyUpdateRejectProcessor implements TypedRecordProcessor<P
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
   private final TypedRejectionWriter rejectionWriter;
+  private final SideEffectWriter sideEffectWriter;
+  private final PolicyUpdateOutcomeListener outcomeListener;
 
   public PolicyUpdateRejectProcessor(
       final PolicyUpdateState policyUpdateState,
       final HubEventState hubEventState,
       final KeyGenerator keyGenerator,
-      final Writers writers) {
+      final Writers writers,
+      final PolicyUpdateOutcomeListener outcomeListener) {
     this.policyUpdateState = policyUpdateState;
     this.hubEventState = hubEventState;
     this.keyGenerator = keyGenerator;
+    this.outcomeListener = outcomeListener;
     stateWriter = writers.state();
     rejectionWriter = writers.rejection();
+    sideEffectWriter = writers.sideEffect();
   }
 
   @Override
@@ -97,5 +104,7 @@ public final class PolicyUpdateRejectProcessor implements TypedRecordProcessor<P
 
     final var rejected = PolicyUpdateRecords.withoutPolicyData(reject, 0).setErrorMessage(reason);
     stateWriter.appendFollowUpEvent(keyGenerator.nextKey(), PolicyUpdateIntent.REJECTED, rejected);
+    final var updateId = reject.getUpdateId();
+    sideEffectWriter.appendSideEffect(() -> outcomeListener.onRejected(updateId, seqNo, reason));
   }
 }
