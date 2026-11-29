@@ -13,7 +13,7 @@ import {
 	type ProcessDefinition,
 	type ProcessInstance,
 } from '@camunda/camunda-api-zod-schemas/8.11';
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {getClientConfig} from '#/shared/config/getClientConfig';
 import {getMigrationFilter, getMigrationStatisticsFilter, type MigrationScope} from './getMigrationFilter';
 import type {ProcessesSearch} from './processesFilter';
@@ -55,7 +55,7 @@ function getInstanceMigrationLocation(processInstance: ProcessInstance) {
 function getPreviewInstanceMigrationLocation(processInstance: ProcessInstance) {
 	const handoff = instanceMigrationSchema.parse(processInstance);
 	return linkOptions({
-		to: `${OPERATE_BASE}/processes` as const,
+		to: OPERATE_PROCESSES_BASE,
 		search: getSourceSearch(handoff),
 		state: {operateInstanceMigration: handoff},
 	});
