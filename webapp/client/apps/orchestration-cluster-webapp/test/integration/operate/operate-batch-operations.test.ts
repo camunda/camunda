@@ -10,8 +10,6 @@ import {test, expect} from '#/pw-modules/test-extend';
 import {HttpResponse} from 'msw';
 import {
 	mockCurrentUserEndpoint,
-	mockGetIncidentProcessInstanceStatisticsByErrorEndpoint,
-	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockLicenseEndpoint,
 	mockQueryBatchOperationsEndpoint,
 	mockSystemConfigurationEndpoint,
@@ -23,12 +21,11 @@ import {
 	createBatchOperation,
 	createQueryBatchOperationsResponse,
 } from '#/shared-test-modules/api-mocks/batch-operations';
-import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 
 test.beforeEach(({network}) => {
 	network.use(
 		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser()),
+			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
 		}),
 		mockSystemConfigurationEndpoint({
 			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
@@ -36,17 +33,11 @@ test.beforeEach(({network}) => {
 		mockLicenseEndpoint({
 			successResponse: HttpResponse.json(createLicense()),
 		}),
-		mockGetProcessDefinitionInstanceStatisticsEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
-		mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
 	);
 });
 
-test.describe('Operate batch operations page', () => {
-	test('should render batch operations table with items', async ({network, operateBatchOperationsPage}) => {
+test.describe('Operate Batch Operations (/operate/batch-operations)', () => {
+	test('should render batch operations with state and item counts', async ({network, operateBatchOperationsPage}) => {
 		network.use(
 			mockQueryBatchOperationsEndpoint({
 				successResponse: HttpResponse.json(
@@ -57,6 +48,9 @@ test.describe('Operate batch operations page', () => {
 								batchOperationType: 'CANCEL_PROCESS_INSTANCE',
 								state: 'COMPLETED',
 								actorId: 'demo',
+								operationsTotalCount: 5,
+								operationsCompletedCount: 5,
+								operationsFailedCount: 0,
 							}),
 						],
 						page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
@@ -67,12 +61,16 @@ test.describe('Operate batch operations page', () => {
 
 		await operateBatchOperationsPage.goto();
 
-		await expect(operateBatchOperationsPage.table).toBeVisible();
+		await expect(operateBatchOperationsPage.heading).toBeVisible();
 		await expect(operateBatchOperationsPage.cellByText('Cancel process instance')).toBeVisible();
 		await expect(operateBatchOperationsPage.cellByText('demo')).toBeVisible();
+		await expect(operateBatchOperationsPage.cellByText('Batch operation status: Completed')).toBeVisible();
 	});
 
-	test('should render empty state when no batch operations exist', async ({network, operateBatchOperationsPage}) => {
+	test('should render the empty state when no batch operations exist', async ({
+		network,
+		operateBatchOperationsPage,
+	}) => {
 		network.use(
 			mockQueryBatchOperationsEndpoint({
 				successResponse: HttpResponse.json(createQueryBatchOperationsResponse()),
@@ -84,7 +82,10 @@ test.describe('Operate batch operations page', () => {
 		await expect(operateBatchOperationsPage.emptyState).toBeVisible();
 	});
 
-	test('should render pagination when totalItems exceeds page size', async ({network, operateBatchOperationsPage}) => {
+	test('should render pagination when totalItems exceeds the page size', async ({
+		network,
+		operateBatchOperationsPage,
+	}) => {
 		network.use(
 			mockQueryBatchOperationsEndpoint({
 				successResponse: HttpResponse.json(
@@ -98,6 +99,6 @@ test.describe('Operate batch operations page', () => {
 
 		await operateBatchOperationsPage.goto();
 
-		await expect(operateBatchOperationsPage.pagination).toBeVisible();
+		await expect(operateBatchOperationsPage.pageIndicator).toBeVisible();
 	});
 });
