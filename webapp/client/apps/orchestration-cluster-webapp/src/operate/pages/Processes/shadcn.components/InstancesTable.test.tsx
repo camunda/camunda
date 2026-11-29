@@ -212,6 +212,33 @@ describe('<InstancesTable /> (design system)', () => {
 		await expect.element(screen.getByText('To see results, select at least one instance state')).toBeVisible();
 	});
 
+	it('should not ask for a state when only suspended is selected and nothing matches', async ({worker}) => {
+		worker.use(mockInstances([]));
+
+		const screen = await renderInstancesTable({
+			...BASE_SEARCH,
+			active: false,
+			incidents: false,
+			suspended: true,
+		});
+
+		await expect.element(screen.getByText('No running instances yet')).toBeVisible();
+		await expect.element(screen.getByText('Select an instance state')).not.toBeInTheDocument();
+	});
+
+	it('should keep polling a suspended-only view, since a resume elsewhere can change it', async ({worker}) => {
+		vi.useFakeTimers({shouldAdvanceTime: true});
+		worker.use(mockInstances([createProcessInstance({processInstanceKey: '1', state: 'SUSPENDED'})]));
+
+		const screen = await renderInstancesTable({...BASE_SEARCH, active: false, incidents: false, suspended: true});
+		await expect.element(screen.getByRole('row', {name: /Suspended/})).toBeVisible();
+
+		worker.use(mockInstances([]));
+		await vi.advanceTimersByTimeAsync(5000);
+
+		await expect.element(screen.getByText('No running instances yet')).toBeVisible();
+	});
+
 	it('should not show the empty message while the first page is loading', async ({worker}) => {
 		worker.use(
 			mockQueryProcessInstancesEndpoint({

@@ -88,7 +88,7 @@ test.beforeEach(({network}) => {
 });
 
 async function enterMigrationMode(page: import('@playwright/test').Page) {
-	await page.goto('/operate-preview/processes?process=my_simple_process&version=1&active=true');
+	await page.goto('/operate/processes?process=my_simple_process&version=1&active=true');
 	await page.getByRole('checkbox', {name: `Select instance ${INSTANCE_KEY}`}).click({force: true});
 	await page.getByRole('button', {name: 'Migrate'}).click();
 	await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
