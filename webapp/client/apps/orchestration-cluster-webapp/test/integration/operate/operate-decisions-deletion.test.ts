@@ -199,7 +199,7 @@ test('should open the started batch operation from the decision instance deletio
 	await page.getByRole('alertdialog').getByRole('button', {name: 'Delete', exact: true}).click();
 	await page.getByRole('button', {name: 'Go to operation details'}).click();
 
-	await expect(page).toHaveURL('/deployment/operate-preview/batch-operations/decision-deletion-1');
+	await expect(page).toHaveURL('/deployment/operate/batch-operations/decision-deletion-1');
 	await expect(page.getByRole('heading', {name: 'Delete Decision Instance', exact: true})).toBeVisible();
 	await expect(page.getByText('deletion-actor', {exact: true})).toBeVisible();
 });

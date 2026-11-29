@@ -21,7 +21,6 @@ import {
 	createBatchOperation,
 	createQueryBatchOperationsResponse,
 } from '#/shared-test-modules/api-mocks/batch-operations';
-import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 
 test.beforeEach(({network}) => {
 	network.use(
@@ -37,10 +36,10 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test('should match the DS batch operations page snapshot with items', async ({
+test('should have no accessibility violations on the batch operations list', async ({
 	network,
-	operatePreviewBatchOperationsPage,
-	page,
+	operateBatchOperationsPage,
+	makeAxeBuilder,
 }) => {
 	network.use(
 		mockQueryBatchOperationsEndpoint({
@@ -69,17 +68,17 @@ test('should match the DS batch operations page snapshot with items', async ({
 		}),
 	);
 
-	await operatePreviewBatchOperationsPage.goto();
-	await expect(operatePreviewBatchOperationsPage.cellByText('Cancel process instance')).toBeVisible();
+	await operateBatchOperationsPage.goto();
+	await expect(operateBatchOperationsPage.cellByText('Cancel process instance')).toBeVisible();
 
-	await movePointerAwayFromNavigation(page);
-	await expect(page).toHaveScreenshot();
+	const results = await makeAxeBuilder().analyze();
+	expect(results.violations).toEqual([]);
 });
 
-test('should match the DS batch operations page snapshot with empty state', async ({
+test('should have no accessibility violations in the batch operations empty state', async ({
 	network,
-	operatePreviewBatchOperationsPage,
-	page,
+	operateBatchOperationsPage,
+	makeAxeBuilder,
 }) => {
 	network.use(
 		mockQueryBatchOperationsEndpoint({
@@ -87,9 +86,9 @@ test('should match the DS batch operations page snapshot with empty state', asyn
 		}),
 	);
 
-	await operatePreviewBatchOperationsPage.goto();
-	await expect(operatePreviewBatchOperationsPage.emptyState).toBeVisible();
+	await operateBatchOperationsPage.goto();
+	await expect(operateBatchOperationsPage.emptyState).toBeVisible();
 
-	await movePointerAwayFromNavigation(page);
-	await expect(page).toHaveScreenshot();
+	const results = await makeAxeBuilder().analyze();
+	expect(results.violations).toEqual([]);
 });
