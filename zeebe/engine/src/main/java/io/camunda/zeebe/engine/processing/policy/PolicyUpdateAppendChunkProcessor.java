@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.policy;
 
 import io.camunda.zeebe.engine.processing.ExcludeAuthorizationCheck;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.SideEffectWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
@@ -39,6 +40,9 @@ import org.jspecify.annotations.NullMarked;
  * be written, and nothing can undo them. A chunk of it is then only rejected, and the update never
  * fails, whatever is wrong with the chunk.
  *
+ * <p>Once a failed update is committed in the log, partition 1 tells the {@link
+ * PolicyUpdateOutcomeListener} why, which reports the update to Hub as rejected.
+ *
  * <p>The processor checks no user authorization; see {@link PolicyUpdateGuard}.
  */
 @ExcludeAuthorizationCheck
@@ -52,15 +56,20 @@ public final class PolicyUpdateAppendChunkProcessor
   private final StateWriter stateWriter;
   private final TypedCommandWriter commandWriter;
   private final TypedRejectionWriter rejectionWriter;
+  private final SideEffectWriter sideEffectWriter;
+  private final PolicyUpdateOutcomeListener outcomeListener;
 
   public PolicyUpdateAppendChunkProcessor(
       final PolicyUpdateState policyUpdateState,
       final HubEventState hubEventState,
       final KeyGenerator keyGenerator,
-      final Writers writers) {
+      final Writers writers,
+      final PolicyUpdateOutcomeListener outcomeListener) {
     this.policyUpdateState = policyUpdateState;
     this.hubEventState = hubEventState;
     this.keyGenerator = keyGenerator;
+    this.outcomeListener = outcomeListener;
+    sideEffectWriter = writers.sideEffect();
     stateWriter = writers.state();
     commandWriter = writers.command();
     rejectionWriter = writers.rejection();
@@ -181,6 +190,9 @@ public final class PolicyUpdateAppendChunkProcessor
             .setErrorMessage(reason);
     stateWriter.appendFollowUpEvent(keyGenerator.nextKey(), PolicyUpdateIntent.FAILED, failed);
     rejectionWriter.appendRejection(command, rejectionType, reason);
+    final var updateId = openUpdate.getUpdateId();
+    final long seqNo = openUpdate.getSeqNo();
+    sideEffectWriter.appendSideEffect(() -> outcomeListener.onFailed(updateId, seqNo, reason));
   }
 
   /** The open update, if every one of its chunks is buffered. */
