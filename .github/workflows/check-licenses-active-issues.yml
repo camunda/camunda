@@ -42,21 +42,21 @@ jobs:
 
     - name: Get Issues for camunda/camunda@single-app (all tracked branches)
       # Tracked branches are defiened in FOSSA UI
-      uses: camunda/infra-global-github-actions/fossa/get-issues@405ecc95af077cd030bfe3249511e802fd9e4585 # fossa-1.1.2
+      uses: camunda/infra-global-github-actions/fossa/get-issues@20cb58c9ce170db539d649284bae2c35440ababd # fossa-1.1.3
       id: single-app
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         project-locator: custom+50756/camunda/camunda@single-app
 
     - name: Get Issues for camunda/camunda@optimize (all tracked branches)
-      uses: camunda/infra-global-github-actions/fossa/get-issues@405ecc95af077cd030bfe3249511e802fd9e4585 # fossa-1.1.2
+      uses: camunda/infra-global-github-actions/fossa/get-issues@20cb58c9ce170db539d649284bae2c35440ababd # fossa-1.1.3
       id: optimize
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         project-locator: custom+50756/camunda/camunda@optimize
 
     - name: Get Issues for camunda/camunda@c8run (all tracked branches)
-      uses: camunda/infra-global-github-actions/fossa/get-issues@405ecc95af077cd030bfe3249511e802fd9e4585 # fossa-1.1.2
+      uses: camunda/infra-global-github-actions/fossa/get-issues@20cb58c9ce170db539d649284bae2c35440ababd # fossa-1.1.3
       id: c8run
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
