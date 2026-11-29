@@ -9,9 +9,9 @@
 import {createFileRoute} from '@tanstack/react-router';
 import {operateRouteGuard} from '#/operate/shared/OperateRouteGuard/operateRouteGuard';
 
-// Migration-time only: the Dashboard's DS port lives at /operate-preview so it can run
-// alongside the live Carbon /operate routes without colliding with them. Decisions is
-// already at /operate/decisions; the Dashboard moves once the remaining Operate pages do.
+// Migration-time only: the remaining DS pages live at /operate-preview so they can run
+// alongside the live Carbon /operate routes without colliding with them. The Dashboard and
+// Decisions are already at /operate; the rest move as each page is cut over.
 export const Route = createFileRoute('/_shadcn/_auth/operate-preview')({
 	...operateRouteGuard,
 	head: () => ({
