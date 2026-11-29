@@ -28,7 +28,7 @@ import {
 import {createLink} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
 import {type ProcessInstance} from '@camunda/camunda-api-zod-schemas/8.11';
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useCallHierarchy} from '#/operate/shared/Operations/Operations.queries';
 
 type Props = {
@@ -67,7 +67,7 @@ const CancelConfirmationModal: React.FC<Props> = ({processInstanceKey, open, onC
 						<DialogDescription className="text-sm leading-5 text-foreground">
 							{t('operate.shared.operations.cancelRootInstanceModal.bodyBeforeLink')}{' '}
 							<RootInstanceLink
-								to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+								to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 								params={{processInstanceId: rootInstanceId}}
 								title={t('operate.shared.operations.cancelRootInstanceModal.linkTitle', {rootInstanceId})}
 							>
