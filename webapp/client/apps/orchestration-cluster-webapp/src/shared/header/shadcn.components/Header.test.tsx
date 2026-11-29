@@ -204,7 +204,7 @@ describe('<Header /> (V2)', () => {
 					Page content
 				</Header>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await expect.element(screen.getByRole('link', {name: 'Processes'})).toHaveAttribute('aria-current', 'page');

@@ -19,9 +19,9 @@ import {useSelectionIncidentsCount} from '../useSelectionIncidentsCount';
 import {getHiddenTabRedirect, getVisibleProcessInstanceTabs, type ProcessInstanceTab} from './processInstanceTabs';
 
 const REDIRECT_PATHS = {
-	incidents: '/operate-preview/processes/$processInstanceId/incidents',
-	details: '/operate-preview/processes/$processInstanceId/details',
-	variables: '/operate-preview/processes/$processInstanceId/variables',
+	incidents: '/operate/processes/$processInstanceId/incidents',
+	details: '/operate/processes/$processInstanceId/details',
+	variables: '/operate/processes/$processInstanceId/variables',
 } as const;
 
 function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop: boolean) {

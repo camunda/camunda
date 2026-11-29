@@ -8,7 +8,6 @@
 
 import styled from 'styled-components';
 import {styles} from '@carbon/type';
-import {UnorderedList as BaseUnorderedList} from '@carbon/react';
 
 const Description = styled.p`
 	margin: 0;
@@ -19,8 +18,4 @@ const WarningContainer = styled.section`
 	margin-top: var(--cds-spacing-06);
 `;
 
-const UnorderedList = styled(BaseUnorderedList)`
-	${styles.bodyShort01};
-`;
-
-export {Description, WarningContainer, UnorderedList};
+export {Description, WarningContainer};

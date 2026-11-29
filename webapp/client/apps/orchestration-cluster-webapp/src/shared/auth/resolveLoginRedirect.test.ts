@@ -57,7 +57,7 @@ describe('resolveLoginRedirect', () => {
 
 	it('should omit the redirect outside any known app, which no login page would accept', () => {
 		expect(resolveLoginRedirect(at('/')).search).toEqual({});
-		expect(resolveLoginRedirect(at('/operate-preview/processes')).search).toEqual({});
+		expect(resolveLoginRedirect(at('/operate-preview/batch-operations')).search).toEqual({});
 	});
 });
 

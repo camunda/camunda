@@ -103,8 +103,8 @@ function renderDetails(search = '') {
 	}
 
 	return renderWithRouter(Details, {
-		path: '/operate-preview/processes/$processInstanceId/details',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/details${search}`,
+		path: '/operate/processes/$processInstanceId/details',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/details${search}`,
 	});
 }
 

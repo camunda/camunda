@@ -35,7 +35,7 @@ describe('<CellEntityKey /> (design system)', () => {
 			entityKey: '2251799813685280',
 			batchOperationKey: null,
 			linkName: 'View process instance 2251799813685280',
-			href: '/operate-preview/processes/2251799813685280',
+			href: '/operate/processes/2251799813685280',
 		},
 		{
 			entityType: 'DECISION',
@@ -74,6 +74,6 @@ describe('<CellEntityKey /> (design system)', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View process instance 2251799813685280'}))
-			.toHaveAttribute('href', '/operate-preview/processes/2251799813685280?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/processes/2251799813685280?tenantId=tenant-a');
 	});
 });

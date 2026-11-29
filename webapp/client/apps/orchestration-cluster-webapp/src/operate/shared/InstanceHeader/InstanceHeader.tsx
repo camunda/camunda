@@ -108,4 +108,3 @@ const InstanceHeader: React.FC<InstanceHeaderProps> = ({
 };
 
 export {InstanceHeader};
-export type {Column};

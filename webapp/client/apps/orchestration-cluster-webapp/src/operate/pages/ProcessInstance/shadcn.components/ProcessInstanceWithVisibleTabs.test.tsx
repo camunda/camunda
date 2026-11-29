@@ -67,8 +67,8 @@ const noWaitStates = mockGetProcessInstanceWaitStateStatisticsEndpoint({
 
 const renderShell = (props: ShellProps, tab = '') =>
 	renderWithRouter(() => <ProcessInstanceShell {...props} />, {
-		path: '/operate-preview/processes/$processInstanceId',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}${tab}`,
+		path: '/operate/processes/$processInstanceId',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}${tab}`,
 	});
 
 const ProcessInstanceWithResolvableIncidents: React.FC = () => {
@@ -104,8 +104,8 @@ describe('<ProcessInstanceWithVisibleTabs /> (design system)', () => {
 			}),
 		);
 		const screen = await renderWithRouter(ProcessInstanceWithResolvableIncidents, {
-			path: '/operate-preview/processes/$processInstanceId',
-			initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}`,
+			path: '/operate/processes/$processInstanceId',
+			initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}`,
 		});
 		await expect.element(screen.getByRole('tab', {name: 'Incidents 3'})).toBeVisible();
 
@@ -181,7 +181,7 @@ describe('<ProcessInstanceWithVisibleTabs /> (design system)', () => {
 
 		await expect
 			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables`);
+			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
 		await expect.element(screen.getByText('Tab content')).not.toBeInTheDocument();
 	});
 
@@ -195,6 +195,6 @@ describe('<ProcessInstanceWithVisibleTabs /> (design system)', () => {
 
 		await expect
 			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables`);
+			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
 	});
 });

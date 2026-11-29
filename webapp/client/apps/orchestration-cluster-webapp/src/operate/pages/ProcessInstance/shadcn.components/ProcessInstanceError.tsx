@@ -40,7 +40,7 @@ const ProcessInstanceError: React.FC<Props> = ({error, processInstanceId, onRetr
 			autoRemove: false,
 		});
 		void navigate({
-			to: '/operate-preview/processes',
+			to: '/operate/processes',
 			search: {active: true, incidents: true, suspended: true, completed: false, canceled: false},
 			replace: true,
 		});

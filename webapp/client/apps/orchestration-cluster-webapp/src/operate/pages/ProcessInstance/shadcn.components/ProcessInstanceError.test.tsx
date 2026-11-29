@@ -14,12 +14,12 @@ import {ForbiddenError} from '#/shared/errors';
 import {ProcessInstanceError} from './ProcessInstanceError';
 
 const PROCESS_INSTANCE_ID = '2251799813685249';
-const PATH = '/operate-preview/processes/$processInstanceId';
+const PATH = '/operate/processes/$processInstanceId';
 
 function renderError(error: unknown) {
 	return renderWithRouter(
 		() => <ProcessInstanceError error={error} processInstanceId={PROCESS_INSTANCE_ID} onRetry={() => {}} />,
-		{path: PATH, initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}`},
+		{path: PATH, initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}`},
 	);
 }
 
@@ -47,7 +47,7 @@ describe('<ProcessInstanceError /> (DS)', () => {
 				networkError: null,
 			});
 
-			await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/processes');
+			await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes');
 		},
 	);
 

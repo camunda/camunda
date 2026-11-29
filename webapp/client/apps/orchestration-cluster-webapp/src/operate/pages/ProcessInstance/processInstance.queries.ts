@@ -176,22 +176,6 @@ function getProcessInstanceErrorKind(error: unknown): 'forbidden' | 'notFound' |
 	return status === 400 || status === 404 ? 'notFound' : 'generic';
 }
 
-function useProcessInstance(processInstanceKey: string) {
-	const query = useQuery({
-		...processInstanceQuery(processInstanceKey),
-		retry: (failureCount, error) =>
-			isNumericKey(processInstanceKey) && getResponseStatus(error) !== 400 && failureCount < 3,
-	});
-	const errorKind = query.isError ? getProcessInstanceErrorKind(query.error) : null;
-
-	return {
-		query,
-		isUnauthorized: errorKind === 'forbidden',
-		isNotFound: errorKind === 'notFound',
-		isGenericError: errorKind === 'generic',
-	};
-}
-
 function isProcessInstanceWaitStateStatisticsEnabled(processInstance: ProcessInstance) {
 	return getClientConfig().deployment.isWaitStatesEnabled && isInstanceRunning(processInstance);
 }
@@ -218,6 +202,5 @@ export {
 	selectionIncidentsCountQuery,
 	processInstanceWaitStateStatisticsQuery,
 	isProcessInstanceWaitStateStatisticsEnabled,
-	useProcessInstance,
 	useProcessInstanceWaitStateStatistics,
 };
