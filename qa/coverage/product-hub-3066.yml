@@ -123,7 +123,7 @@ specs:
   # ---------------------------------------------------------------------------
   # Component — already covered, and the basis for the exclusions below
   #
-  # 52 tests against a mocked API. They are why most of this epic's scenarios
+  # 66 tests against a mocked API. They are why most of this epic's scenarios
   # need no E2E case: what they cannot see is whether the real backend agrees,
   # and the UI cases above cover that.
   # ---------------------------------------------------------------------------
@@ -171,7 +171,7 @@ specs:
           Suspend, resume and cancel converge on their outcome, warn on a
           forbidden action, and survive transient polling failures
         surface: component
-        count: 11
+        count: 25
         status: automated
         notes: >
           These pass while BOM-UI-10 and BOM-UI-11 are skipped, and that is not a
