@@ -52,7 +52,7 @@ import {storeStateLocally} from '#/shared/browser-storage/local-storage';
 import {processesSearchSchema} from '../processesFilter';
 import {Processes} from './Processes';
 
-const PATH = '/operate-preview/processes';
+const PATH = '/operate/processes';
 const HELPER_STORAGE_KEY = 'operate.hideMoveModificationHelperModal';
 const DEFAULT_SEARCH = 'process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1';
 

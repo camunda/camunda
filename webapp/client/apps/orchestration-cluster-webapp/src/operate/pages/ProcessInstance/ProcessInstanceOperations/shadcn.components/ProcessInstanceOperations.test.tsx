@@ -48,8 +48,8 @@ function renderOperations(instance: ProcessInstance) {
 		);
 	}
 	return renderWithRouter(Preview, {
-		path: '/operate-preview/processes/$processInstanceId/variables',
-		initialEntry: `/operate-preview/processes/${instance.processInstanceKey}/variables`,
+		path: '/operate/processes/$processInstanceId/variables',
+		initialEntry: `/operate/processes/${instance.processInstanceKey}/variables`,
 	});
 }
 

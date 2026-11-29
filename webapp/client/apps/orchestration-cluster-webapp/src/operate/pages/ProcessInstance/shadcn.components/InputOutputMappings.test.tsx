@@ -67,8 +67,8 @@ function renderMappings(Tab: typeof InputMappingsTab, search: string) {
 	}
 
 	return renderWithRouter(Mappings, {
-		path: '/operate-preview/processes/$processInstanceId/input-mappings',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/input-mappings${search}`,
+		path: '/operate/processes/$processInstanceId/input-mappings',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/input-mappings${search}`,
 	});
 }
 
