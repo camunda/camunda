@@ -64,10 +64,10 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
+test.describe('Operate Dashboard', () => {
 	test('should render the shell with both list tiles when there are running instances', async ({
 		network,
-		operatePreviewPage,
+		operateDashboardPage,
 		page,
 	}) => {
 		network.use(
@@ -85,18 +85,18 @@ test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
 			}),
 		);
 
-		await operatePreviewPage.goto();
+		await operateDashboardPage.goto();
 
-		await expect(operatePreviewPage.heading).toBeAttached();
+		await expect(operateDashboardPage.heading).toBeAttached();
 		await expect(page).toHaveTitle('Operate: Dashboard');
-		await expect(operatePreviewPage.metricPanel).toBeAttached();
-		await expect(operatePreviewPage.processesByNameTile).toBeVisible();
-		await expect(operatePreviewPage.incidentsByErrorTile).toBeVisible();
+		await expect(operateDashboardPage.metricPanel).toBeAttached();
+		await expect(operateDashboardPage.processesByNameTile).toBeVisible();
+		await expect(operateDashboardPage.incidentsByErrorTile).toBeVisible();
 	});
 
 	test('should render the no-instances empty state when there are no running instances', async ({
 		network,
-		operatePreviewPage,
+		operateDashboardPage,
 	}) => {
 		network.use(
 			mockGetProcessDefinitionInstanceStatisticsEndpoint({
@@ -107,17 +107,17 @@ test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
 			}),
 		);
 
-		await operatePreviewPage.goto();
+		await operateDashboardPage.goto();
 
-		await expect(operatePreviewPage.incidentsByErrorTile).not.toBeAttached();
-		await expect(operatePreviewPage.noInstancesEmptyState).toBeVisible();
-		await expect(operatePreviewPage.noInstancesLearnMoreLink).toBeVisible();
-		await expect(operatePreviewPage.noInstancesModelerButton).not.toBeAttached();
+		await expect(operateDashboardPage.incidentsByErrorTile).not.toBeAttached();
+		await expect(operateDashboardPage.noInstancesEmptyState).toBeVisible();
+		await expect(operateDashboardPage.noInstancesLearnMoreLink).toBeVisible();
+		await expect(operateDashboardPage.noInstancesModelerButton).not.toBeAttached();
 	});
 
 	test('should render the go-to-modeler button in the empty state when the user has a modeler link', async ({
 		network,
-		operatePreviewPage,
+		operateDashboardPage,
 	}) => {
 		network.use(
 			mockCurrentUserEndpoint({
@@ -133,13 +133,13 @@ test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
 			}),
 		);
 
-		await operatePreviewPage.goto();
+		await operateDashboardPage.goto();
 
-		await expect(operatePreviewPage.noInstancesModelerButton).toBeVisible();
-		await expect(operatePreviewPage.noInstancesModelerButton).toHaveAttribute('href', 'https://modeler.example.com');
+		await expect(operateDashboardPage.noInstancesModelerButton).toBeVisible();
+		await expect(operateDashboardPage.noInstancesModelerButton).toHaveAttribute('href', 'https://modeler.example.com');
 	});
 
-	test('should show real process rows and real incident rows', async ({network, operatePreviewPage}) => {
+	test('should show real process rows and real incident rows', async ({network, operateDashboardPage}) => {
 		network.use(
 			mockGetProcessDefinitionInstanceStatisticsEndpoint({
 				successResponse: HttpResponse.json(STATS_WITH_INSTANCES),
@@ -152,13 +152,16 @@ test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
 			}),
 		);
 
-		await operatePreviewPage.goto();
+		await operateDashboardPage.goto();
 
-		await expect(operatePreviewPage.processesByNameRow('Process One')).toBeVisible();
-		await expect(operatePreviewPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
+		await expect(operateDashboardPage.processesByNameRow('Process One')).toBeVisible();
+		await expect(operateDashboardPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
 	});
 
-	test('should keep the Dashboard visible when the process statistics fail', async ({network, operatePreviewPage}) => {
+	test('should keep the Dashboard visible when the process statistics fail', async ({
+		network,
+		operateDashboardPage,
+	}) => {
 		network.use(
 			mockGetProcessDefinitionInstanceStatisticsEndpoint({
 				successResponse: new HttpResponse(null, {status: 500}),
@@ -171,12 +174,12 @@ test.describe('Operate Dashboard DS preview (/operate-preview)', () => {
 			}),
 		);
 
-		await operatePreviewPage.goto();
+		await operateDashboardPage.goto();
 
-		await expect(operatePreviewPage.metricPanel.getByText('Process statistics could not be fetched')).toBeVisible({
+		await expect(operateDashboardPage.metricPanel.getByText('Process statistics could not be fetched')).toBeVisible({
 			timeout: 15_000,
 		});
-		await expect(operatePreviewPage.processesByNameTile).toBeVisible();
-		await expect(operatePreviewPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
+		await expect(operateDashboardPage.processesByNameTile).toBeVisible();
+		await expect(operateDashboardPage.incidentsByErrorRow('Payment gateway request timed out')).toBeVisible();
 	});
 });
