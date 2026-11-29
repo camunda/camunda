@@ -101,7 +101,7 @@ test('should have no accessibility violations in the process instance diagram wi
 		...processInstanceHeaderHandlers(createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID})),
 	);
 
-	await page.goto(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables?elementId=task-1`);
+	await page.goto(`/operate/processes/${PROCESS_INSTANCE_ID}/variables?elementId=task-1`);
 	await expect(operatePreviewProcessInstancePage.stateOverlay('Review invoice, Incidents: 1')).toBeVisible();
 
 	const results = await makeAxeBuilder().analyze();
@@ -296,7 +296,7 @@ test.describe('Details tab', () => {
 		);
 
 		await page.goto(
-			`/operate-preview/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
+			`/operate/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
 		);
 		await expect(operatePreviewProcessInstancePage.elementInstanceDetailsList).toBeVisible();
 		await expect(operatePreviewProcessInstancePage.elementInstanceDetailsList).toContainText('email-worker');
@@ -354,7 +354,7 @@ test.describe('Details tab', () => {
 		);
 
 		await page.goto(
-			`/operate-preview/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
+			`/operate/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
 		);
 		await expect(operatePreviewProcessInstancePage.tabPanel).toBeVisible();
 		await expect(page.getByRole('heading', {name: 'Agent Instance'})).toBeVisible();

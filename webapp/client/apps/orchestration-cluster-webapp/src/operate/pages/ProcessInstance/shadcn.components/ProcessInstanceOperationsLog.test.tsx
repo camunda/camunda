@@ -188,6 +188,7 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 		worker.use(
 			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
 			mockQueryBatchOperationItemsEndpoint({successResponse: HttpResponse.json(createPaginatedResponse())}),
+			mockQueryAgentInstancesEndpoint({successResponse: HttpResponse.json(createPaginatedResponse())}),
 			mockQueryElementInstancesEndpoint({
 				successResponse: HttpResponse.json(
 					createQueryElementInstancesResponse([selectedElementInstance, otherElementInstance]),
