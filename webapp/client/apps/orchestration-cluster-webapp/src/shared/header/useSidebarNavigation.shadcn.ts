@@ -32,7 +32,12 @@ import {
 import {camundaAppIcons, type NavIcon, type SidebarNode} from '@camunda/design-system';
 import type {AuthenticatedCurrentUser} from '@camunda/camunda-api-zod-schemas/8.11';
 import {isAdminSectionAvailable, useAdminSectionConfig, type AdminSectionKey} from '#/admin/adminSections';
-import {OPERATE_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
+import {
+	OPERATE_BASE,
+	OPERATE_DASHBOARD_BASE,
+	OPERATE_DECISIONS_BASE,
+	OPERATE_PROCESSES_BASE,
+} from '#/shared/operateBase';
 import {hasComponentAccess} from '#/shared/componentAccess';
 import {ENABLE_CASE_MANAGEMENT} from '#/shared/feature-flags';
 import {useActiveComponentHomeRoute} from '#/shared/useActiveComponentHomeRoute';
@@ -42,7 +47,7 @@ const tabRoutes = {
 	tasklistIndex: '/tasklist',
 	tasklistProcesses: '/tasklist/processes',
 	tasklistCases: '/tasklist/cases',
-	operateDashboard: OPERATE_BASE,
+	operateDashboard: OPERATE_DASHBOARD_BASE,
 	operateProcesses: OPERATE_PROCESSES_BASE,
 	operateDecisions: OPERATE_DECISIONS_BASE,
 	operateOperationsLog: `${OPERATE_BASE}/operations-log`,
