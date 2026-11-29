@@ -830,7 +830,7 @@
 		"@kubb/cli": "5.28.0",
 		"@kubb/core": "5.28.0",
 		"@kubb/parser-ts": "5.28.0",
-		"@kubb/plugin-ts": "5.7.4",
+		"@kubb/plugin-ts": "6.0.2",
 		"@kubb/plugin-zod": "5.13.3",
 		"@types/node": "26.6.11",
 		"changelogen": "0.6.2",
