@@ -17,7 +17,6 @@ import {TasklistProcessesPage} from '#/pages/tasklist/TasklistProcesses.page';
 import {TasklistCasesPage} from '#/pages/tasklist/TasklistCases.page';
 import {TaskDetailPage} from '#/pages/tasklist/TaskDetail.page';
 import {OperateDashboardPage} from '#/pages/operate/OperateDashboard.page';
-import {OperatePreviewBatchOperationsPage} from '#/pages/operate/OperatePreviewBatchOperations.page';
 import {OperatePreviewOperationsLogPage} from '#/pages/operate/OperatePreviewOperationsLog.page';
 import {OperatePreviewProcessesPage} from '#/pages/operate/OperatePreviewProcesses.page';
 import {OperatePreviewProcessInstancePage} from '#/pages/operate/OperatePreviewProcessInstance.page';
@@ -61,7 +60,6 @@ type Fixtures = {
 	operateDashboardPage: OperateDashboardPage;
 	operatePreviewOperationsLogPage: OperatePreviewOperationsLogPage;
 	operatePreviewProcessesPage: OperatePreviewProcessesPage;
-	operatePreviewBatchOperationsPage: OperatePreviewBatchOperationsPage;
 	operatePreviewProcessInstancePage: OperatePreviewProcessInstancePage;
 	operateBatchOperationsPage: OperateBatchOperationsPage;
 	operateDecisionsPage: OperateDecisionsPage;
@@ -121,9 +119,6 @@ const test = base.extend<Fixtures>({
 	},
 	operatePreviewProcessesPage: async ({page}, use) => {
 		await use(new OperatePreviewProcessesPage(page));
-	},
-	operatePreviewBatchOperationsPage: async ({page}, use) => {
-		await use(new OperatePreviewBatchOperationsPage(page));
 	},
 	operatePreviewProcessInstancePage: async ({page}, use) => {
 		await use(new OperatePreviewProcessInstancePage(page));
