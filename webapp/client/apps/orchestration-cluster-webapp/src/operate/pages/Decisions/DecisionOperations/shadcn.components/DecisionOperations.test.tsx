@@ -149,7 +149,7 @@ describe('<DecisionOperations />', () => {
 		await submit(screen);
 		await userEvent.click(screen.getByRole('button', {name: 'Go to operation details'}));
 
-		expect(screen.router.state.location.pathname).toBe('/operate-preview/batch-operations/decision-delete-1');
+		expect(screen.router.state.location.pathname).toBe('/operate/batch-operations/decision-delete-1');
 	});
 
 	it.for([

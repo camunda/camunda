@@ -51,7 +51,7 @@ describe('<CellEntityKey /> (design system)', () => {
 			entityKey: '2251799813685282',
 			batchOperationKey: '2251799813685282',
 			linkName: 'View batch operation 2251799813685282',
-			href: '/operate-preview/batch-operations/2251799813685282',
+			href: '/operate/batch-operations/2251799813685282',
 		},
 	] as const)('should keep the $entityType entity link inside the design system preview', async (testCase) => {
 		const screen = await renderEntityKey(
