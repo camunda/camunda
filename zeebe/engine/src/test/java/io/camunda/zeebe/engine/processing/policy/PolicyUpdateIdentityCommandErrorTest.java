@@ -93,7 +93,8 @@ public final class PolicyUpdateIdentityCommandErrorTest {
                           policyUpdateState,
                           state.getHubEventState(),
                           state.getKeyGenerator(),
-                          writers))
+                          writers,
+                          PolicyUpdateOutcomeListener.NOOP))
                   .onCommand(
                       ValueType.POLICY_UPDATE,
                       PolicyUpdateIntent.APPLY_CHUNK,

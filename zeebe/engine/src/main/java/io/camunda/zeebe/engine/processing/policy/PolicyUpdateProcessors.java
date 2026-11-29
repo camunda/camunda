@@ -30,12 +30,17 @@ public final class PolicyUpdateProcessors {
     final var policyUpdateState = processingState.getPolicyUpdateState();
     final var commandMapper = new PolicyUpdateCommandMapper(processingState);
     final var policyUpdateBehavior = new PolicyUpdateBehavior(policyUpdateState, writers.state());
+    final var outcomeListener = PolicyUpdateOutcomeListener.NOOP;
     typedRecordProcessors
         .onCommand(
             ValueType.POLICY_UPDATE,
             PolicyUpdateIntent.APPEND_CHUNK,
             new PolicyUpdateAppendChunkProcessor(
-                policyUpdateState, processingState.getHubEventState(), keyGenerator, writers))
+                policyUpdateState,
+                processingState.getHubEventState(),
+                keyGenerator,
+                writers,
+                outcomeListener))
         .onCommand(
             ValueType.POLICY_UPDATE,
             PolicyUpdateIntent.APPLY_CHUNK,
@@ -45,7 +50,7 @@ public final class PolicyUpdateProcessors {
             ValueType.POLICY_UPDATE,
             PolicyUpdateIntent.COMMIT_VERSION,
             new PolicyUpdateCommitVersionProcessor(
-                policyUpdateBehavior, keyGenerator, distributionBehavior, writers))
+                policyUpdateBehavior, keyGenerator, distributionBehavior, writers, outcomeListener))
         .onCommand(
             ValueType.POLICY_UPDATE,
             PolicyUpdateIntent.CANCEL,
@@ -54,6 +59,10 @@ public final class PolicyUpdateProcessors {
             ValueType.POLICY_UPDATE,
             PolicyUpdateIntent.REJECT,
             new PolicyUpdateRejectProcessor(
-                policyUpdateState, processingState.getHubEventState(), keyGenerator, writers));
+                policyUpdateState,
+                processingState.getHubEventState(),
+                keyGenerator,
+                writers,
+                outcomeListener));
   }
 }
