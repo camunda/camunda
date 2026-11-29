@@ -23,9 +23,9 @@ import {
 	createBatchOperationItem,
 	createQueryBatchOperationItemsResponse,
 } from '#/shared-test-modules/api-mocks/batch-operations';
+import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 
-const BATCH_OPERATION_KEY = 'batch-operation-a11y';
-const DS_EXPAND_COLUMN_HEADER_RULE = 'empty-table-header';
+const BATCH_OPERATION_KEY = 'batch-operation-visual';
 
 test.beforeEach(({network}) => {
 	network.use(
@@ -61,20 +61,20 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test('should have no accessibility violations on the batch operation page', async ({page, makeAxeBuilder}) => {
-	await page.goto(`/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`);
+test('should match the DS batch operation page snapshot', async ({page}) => {
+	await page.goto(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
 	await expect(page.getByRole('heading', {name: 'Cancel Process Instance'})).toBeVisible();
 	await expect(page.getByRole('table')).toBeVisible();
 
-	const results = await makeAxeBuilder().disableRules([DS_EXPAND_COLUMN_HEADER_RULE]).analyze();
-	expect(results.violations).toEqual([]);
+	await movePointerAwayFromNavigation(page);
+	await expect(page).toHaveScreenshot();
 });
 
-test('should have no accessibility violations with a failure row expanded', async ({page, makeAxeBuilder}) => {
-	await page.goto(`/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`);
+test('should match the DS batch operation page snapshot with a failure row expanded', async ({page}) => {
+	await page.goto(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
 	await page.getByRole('button', {name: /Show failure details/}).click();
 	await expect(page.getByText('Failure reason: Something went wrong')).toBeVisible();
 
-	const results = await makeAxeBuilder().disableRules([DS_EXPAND_COLUMN_HEADER_RULE]).analyze();
-	expect(results.violations).toEqual([]);
+	await movePointerAwayFromNavigation(page);
+	await expect(page).toHaveScreenshot();
 });

@@ -8,18 +8,20 @@
 
 import {type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
-import {Header} from '#/pages/Header';
 
 class OperateBatchOperationsPage extends BasePage {
-	readonly header: Header;
+	readonly batchOperationsUrl = '/operate/batch-operations';
 
 	constructor(page: Page) {
 		super(page);
-		this.header = new Header(page, 'Camunda Operate');
 	}
 
 	async goto() {
-		return this.page.goto('/operate/batch-operations');
+		return this.page.goto(this.batchOperationsUrl);
+	}
+
+	get heading() {
+		return this.page.getByRole('heading', {name: 'Batch Operations', level: 1});
 	}
 
 	get table() {
@@ -27,11 +29,11 @@ class OperateBatchOperationsPage extends BasePage {
 	}
 
 	get emptyState() {
-		return this.page.getByText('No batch operations found');
+		return this.page.getByText('No batch operations yet');
 	}
 
-	get pagination() {
-		return this.page.getByRole('combobox', {name: 'Items per page:'});
+	get pageIndicator() {
+		return this.page.getByText('Page 1 of 3');
 	}
 
 	cellByText(text: string) {
