@@ -89,7 +89,7 @@ test.beforeEach(async ({network}) => {
 	);
 });
 
-test.describe('Operate Process Instance DS preview (/operate-preview/processes/:processInstanceId)', () => {
+test.describe('Operate Process Instance DS preview (/operate/processes/:processInstanceId)', () => {
 	test('should render the instance diagram with state overlays', async ({operatePreviewProcessInstancePage}) => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
 
@@ -99,6 +99,13 @@ test.describe('Operate Process Instance DS preview (/operate-preview/processes/:
 		await expect(operatePreviewProcessInstancePage.stateOverlay('Review invoice, Active: 1')).toBeVisible();
 		await expect(operatePreviewProcessInstancePage.stateOverlay('Review invoice, Incidents: 1')).toBeVisible();
 		await expect(operatePreviewProcessInstancePage.variablesTab).toBeVisible();
+	});
+
+	test('should redirect an unknown sub path to the default tab', async ({operatePreviewProcessInstancePage, page}) => {
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/foo');
+
+		await expect(operatePreviewProcessInstancePage.variablesTab).toBeVisible();
+		await expect(page).toHaveURL(new RegExp(`/operate/processes/${PROCESS_INSTANCE_ID}/variables$`));
 	});
 
 	test('should download the BPMN of the instance as a named file', async ({
@@ -327,11 +334,11 @@ test.describe('Operate Process Instance DS preview (/operate-preview/processes/:
 		);
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
 
-		await expect(page).toHaveURL(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/incidents`);
+		await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/incidents`);
 
 		await page.getByRole('tab', {name: 'Variables'}).click();
 
-		await expect(page).toHaveURL(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables`);
+		await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
 		await expect(page.getByRole('tab', {name: 'Variables'})).toHaveAttribute('aria-selected', 'true');
 	});
 
@@ -357,7 +364,7 @@ test.describe('Operate Process Instance DS preview (/operate-preview/processes/:
 
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
 
-		await expect(page).toHaveURL(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/details`);
+		await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/details`);
 		await expect(
 			operatePreviewProcessInstancePage.tabPanel.getByText('Waiting for message: payment-received'),
 		).toBeVisible();
@@ -410,7 +417,7 @@ test.describe('Operate Process Instance DS preview (/operate-preview/processes/:
 		);
 
 		await page.goto(
-			`/operate-preview/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
+			`/operate/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
 		);
 
 		await expect(page.getByRole('heading', {name: 'Agent Instance'})).toBeVisible();
@@ -453,7 +460,7 @@ test.describe('Operate Process Instance DS preview (/operate-preview/processes/:
 
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
 
-		await expect(page).toHaveURL(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables`);
+		await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
 		expect(statisticsRequests.filter((url) => url.endsWith('/statistics/wait-states'))).toHaveLength(0);
 	});
 
@@ -484,7 +491,7 @@ test.describe('Operate Process Instance DS preview (/operate-preview/processes/:
 
 		await operatePreviewProcessInstancePage.diagram.click({position: {x: 5, y: 5}});
 
-		await expect(page).toHaveURL(`/operate-preview/processes/${PROCESS_INSTANCE_ID}/variables`);
+		await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
 		await expect(operatePreviewProcessInstancePage.variablesTab).toHaveAttribute('aria-selected', 'true');
 	});
 
@@ -782,7 +789,7 @@ test.describe('Operate Process Instance DS preview (/operate-preview/processes/:
 
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
 
-		await expect(page).toHaveURL(/\/operate-preview\/processes\?/);
+		await expect(page).toHaveURL(/\/operate\/processes\?/);
 		await expect(page.getByText(`Instance ${PROCESS_INSTANCE_ID} could not be found`)).toBeVisible();
 	});
 

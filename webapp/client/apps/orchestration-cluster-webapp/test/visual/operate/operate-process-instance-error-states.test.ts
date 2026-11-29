@@ -26,7 +26,7 @@ test('should match the process instance forbidden page snapshot', async ({networ
 		}),
 	);
 
-	await page.goto(`/operate-preview/processes/${PROCESS_INSTANCE_ID}`);
+	await page.goto(`/operate/processes/${PROCESS_INSTANCE_ID}`);
 
 	await expect(page.getByRole('heading', {name: 'You do not have permission to view this information'})).toBeVisible();
 	await expect(page.getByRole('main')).toHaveScreenshot();
@@ -35,7 +35,7 @@ test('should match the process instance forbidden page snapshot', async ({networ
 test('should match the process instance generic error page snapshot', async ({network, page}) => {
 	network.use(mockGetProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 
-	await page.goto(`/operate-preview/processes/${PROCESS_INSTANCE_ID}`);
+	await page.goto(`/operate/processes/${PROCESS_INSTANCE_ID}`);
 
 	await expect(page.getByRole('button', {name: 'Try again'})).toBeVisible();
 	await expect(page.getByRole('main')).toHaveScreenshot();
@@ -48,7 +48,7 @@ test('should match the process list snapshot after a not found process instance 
 		}),
 	);
 
-	await page.goto(`/operate-preview/processes/${PROCESS_INSTANCE_ID}`);
+	await page.goto(`/operate/processes/${PROCESS_INSTANCE_ID}`);
 
 	await expect(page.getByText(`Instance ${PROCESS_INSTANCE_ID} could not be found`)).toBeVisible();
 	await expect(page).toHaveScreenshot();
