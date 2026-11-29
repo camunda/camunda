@@ -709,5 +709,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/46116489435",
     "updated_at": "2026-11-28T07:24:20Z",
     "cooldown_until": "2026-12-05T07:24:20Z"
+  },
+  "3c28c295": {
+    "version": "8.8",
+    "file": "tasklist/task-details.spec.ts",
+    "titlePath": [
+      "task details page",
+      "task completion with select form"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 20 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/46233271388",
+    "updated_at": "2026-11-29T06:39:18Z",
+    "cooldown_until": "2026-12-02T06:39:18Z"
   }
 }
