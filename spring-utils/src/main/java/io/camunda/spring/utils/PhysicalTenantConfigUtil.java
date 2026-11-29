@@ -142,8 +142,10 @@ public final class PhysicalTenantConfigUtil {
           tenantIdViolation(uniformId).isPresent()
               ? violation.get()
               : violation.get()
-                  + " Rename it to '%s', the id earlier versions registered it under."
-                      .formatted(uniformId));
+                  + (" Rename it to '%s', the id earlier versions registered it under."
+                          + " Renaming it to any other id creates a new, empty tenant and"
+                          + " leaves the data stored under '%s' behind.")
+                      .formatted(uniformId, uniformId));
     }
   }
 

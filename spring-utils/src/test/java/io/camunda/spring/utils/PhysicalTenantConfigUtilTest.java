@@ -147,7 +147,10 @@ class PhysicalTenantConfigUtilTest {
                       assertThatExceptionOfType(InvalidPhysicalTenantIdException.class)
                           .isThrownBy(() -> PhysicalTenantConfigUtil.discover(environment))
                           .withMessageContaining("Invalid physical tenant id '" + tenantId + "'")
-                          .withMessageContaining("Rename it to 'tenanta'");
+                          .withMessageContaining(
+                              "Rename it to 'tenanta', the id earlier versions registered it"
+                                  + " under. Renaming it to any other id creates a new, empty"
+                                  + " tenant and leaves the data stored under 'tenanta' behind.");
                     }));
   }
 
@@ -173,7 +176,8 @@ class PhysicalTenantConfigUtilTest {
     assertThatExceptionOfType(InvalidPhysicalTenantIdException.class)
         .isThrownBy(() -> PhysicalTenantConfigUtil.discover(environment))
         .withMessageContaining("Invalid physical tenant id")
-        .withMessageNotContaining("Rename it to");
+        .withMessageNotContaining("Rename it to")
+        .withMessageNotContaining("empty tenant");
   }
 
   @Test
