@@ -29,7 +29,7 @@ import {
 	TableRow,
 } from '@camunda/design-system';
 import {ChevronDown, ChevronRight} from '@camunda/design-system/icons';
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {getProcessDefinitionName} from '#/operate/shared/utils/processInstance';
 import {TruncatedText} from '#/operate/shared/TruncatedText/shadcn.components/TruncatedText';
 import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
@@ -77,14 +77,14 @@ const ChildInstanceError: React.FC = () => {
 					components={{
 						parentLink: (
 							<ProcessInstanceLink
-								to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+								to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 								params={{processInstanceId: parentProcess.processInstanceKey}}
 								target="_blank"
 							/>
 						),
 						rootLink: (
 							<ProcessInstanceLink
-								to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+								to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 								params={{processInstanceId: rootProcess.processInstanceKey}}
 								target="_blank"
 							/>

@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE, OPERATE_DECISIONS_BASE} from '#/shared/operateBase';
+import {OPERATE_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {createLink} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@camunda/design-system';
@@ -42,7 +42,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 		if (item.entityType === 'PROCESS_INSTANCE') {
 			return (
 				<EntityLink
-					to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+					to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 					params={{processInstanceId: item.entityKey}}
 					search={{tenantId}}
 					title={linkLabel}

@@ -81,8 +81,8 @@ function Page() {
 
 function renderPage(search = '') {
 	return renderWithRouter(() => <Page />, {
-		path: '/operate-preview/processes/$processInstanceId/details',
-		initialEntry: `/operate-preview/processes/${INSTANCE_ID}/details${search}`,
+		path: '/operate/processes/$processInstanceId/details',
+		initialEntry: `/operate/processes/${INSTANCE_ID}/details${search}`,
 	});
 }
 
@@ -246,7 +246,7 @@ describe('<InstanceDiagram /> (DS)', () => {
 
 		await userEvent.dblClick(screen.getByRole('button', {name: 'call activity'}));
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/processes/child-1/details');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1/details');
 		expect(screen.router.state.location.search).toEqual({});
 	});
 
