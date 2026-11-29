@@ -45,7 +45,7 @@ import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {processesSearchSchema} from '../processesFilter';
 import {Processes} from './Processes';
 
-const PATH = '/operate-preview/processes';
+const PATH = '/operate/processes';
 const SEARCH = 'process=my_simple_process&version=1&tenantId=tenant-a&active=true&completed=true';
 
 const SOURCE = createProcessDefinition({

@@ -82,7 +82,7 @@ const ElementName: React.FC<{
 		const label = `${incident.elementId} - ${incident.processDefinitionName} - ${incident.processInstanceKey}`;
 		return (
 			<Link
-				to="/operate-preview/processes/$processInstanceId"
+				to="/operate/processes/$processInstanceId"
 				params={{processInstanceId: incident.processInstanceKey}}
 				search={{elementId: incident.elementId, tenantId}}
 				className={cn(linkVariants(), 'block min-w-0')}
@@ -194,7 +194,7 @@ const IncidentsTable: React.FC<Props> = ({
 					/>
 					{type === 'process' ? (
 						<Link
-							to="/operate-preview/processes/$processInstanceId"
+							to="/operate/processes/$processInstanceId"
 							params={{processInstanceId: key}}
 							search={{tenantId}}
 							title={label}

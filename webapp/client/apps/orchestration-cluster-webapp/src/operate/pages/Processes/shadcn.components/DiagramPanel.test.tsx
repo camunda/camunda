@@ -45,7 +45,7 @@ function renderDiagramPanel({search = {}, variable, onElementSelection = vi.fn()
 				onElementSelection={onElementSelection}
 			/>
 		),
-		{path: '/operate-preview/processes'},
+		{path: '/operate/processes'},
 	);
 }
 
