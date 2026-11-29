@@ -100,6 +100,9 @@ test.describe('Operate Process Definition Draining', () => {
 
     await waitForAssertion({
       assertion: async () => {
+        await operateDashboardPage.scrollToInstancesByProcessItem(
+          processDefinitionId,
+        );
         await expect(
           operateDashboardPage.drainingIndicatorFromItem(item),
         ).toBeVisible({timeout: UI_REFRESH_TIMEOUT});
@@ -177,6 +180,9 @@ test.describe('Operate Process Definition Draining', () => {
 
     await waitForAssertion({
       assertion: async () => {
+        await operateDashboardPage.scrollToInstancesByProcessItem(
+          processDefinitionId,
+        );
         await expect(dashboardIndicator).toBeVisible({
           timeout: UI_REFRESH_TIMEOUT,
         });
@@ -279,6 +285,9 @@ test.describe('Operate Process Definition Draining — lifecycle and incidents',
     );
     await waitForAssertion({
       assertion: async () => {
+        await operateDashboardPage.scrollToInstancesByProcessItem(
+          deletedProcessDefinitionId,
+        );
         await expect(
           operateDashboardPage.drainingIndicatorFromItem(item),
         ).toBeVisible({timeout: UI_REFRESH_TIMEOUT});
@@ -355,6 +364,9 @@ test.describe('Operate Process Definition Draining — lifecycle and incidents',
 
     await waitForAssertion({
       assertion: async () => {
+        await operateDashboardPage.scrollToInstancesByProcessItem(
+          incidentProcessDefinitionId,
+        );
         await expect(
           operateDashboardPage.drainingIndicatorFromItem(item),
         ).toBeVisible({timeout: UI_REFRESH_TIMEOUT});

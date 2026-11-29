@@ -34,6 +34,7 @@ const themeOptions = [
 
 type Props = {
 	displayName: string;
+	email?: string | null;
 	canLogout: boolean;
 	onLogout: () => void;
 	onOpenCookiePreferences?: () => void;
@@ -41,7 +42,7 @@ type Props = {
 };
 
 const AccountMenu: React.FC<Props> = observer(
-	({displayName, canLogout, onLogout, onOpenCookiePreferences, onThemeChange}) => {
+	({displayName, email, canLogout, onLogout, onOpenCookiePreferences, onThemeChange}) => {
 		const {t, i18n} = useTranslation();
 		const {selectedTheme, changeTheme} = themeStore;
 		const selectedLanguage = i18n.language.split('-')[0];
@@ -55,7 +56,14 @@ const AccountMenu: React.FC<Props> = observer(
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-56">
-					<DropdownMenuLabel className="font-normal">{displayName}</DropdownMenuLabel>
+					<DropdownMenuLabel className="flex flex-col gap-0.5 font-normal">
+						<span>{displayName}</span>
+						{email ? (
+							<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle">
+								{email}
+							</Text>
+						) : null}
+					</DropdownMenuLabel>
 					<DropdownMenuSeparator />
 					<div className="px-2 py-1.5">
 						<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle">

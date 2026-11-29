@@ -62,7 +62,9 @@ class OperateHomePage {
       .getByTestId('variable-operation-spinner')
       .locator('circle')
       .nth(1);
-    this.userMenuButton = page.getByRole('button', {name: /^User menu/});
+    this.userMenuButton = page.getByRole('button', {
+      name: /^(User menu|Settings$)/,
+    });
     this.logoutButton = page.getByRole('menuitem', {name: /log out/i});
     this.openButton = page
       .getByTestId('variable-testVariable')

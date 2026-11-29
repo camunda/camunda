@@ -8,8 +8,10 @@
 
 const OPERATE_BASE = '/operate-preview' as const;
 
+const OPERATE_DASHBOARD_BASE = '/operate' as const;
+
 const OPERATE_DECISIONS_BASE = '/operate/decisions' as const;
 
 const OPERATE_PROCESSES_BASE = '/operate/processes' as const;
 
-export {OPERATE_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE};
+export {OPERATE_BASE, OPERATE_DASHBOARD_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE};

@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {Page, Locator} from '@playwright/test';
+import {Page, Locator, expect} from '@playwright/test';
 
 export class OperateDashboardPage {
   private page: Page;
@@ -50,21 +50,22 @@ export class OperateDashboardPage {
     );
     this.incidentsByError = page.getByTestId('incident-byError');
 
+    const dataRows = (list: Locator) =>
+      list
+        .locator('[data-slot="table-body"] [data-slot="table-row"]')
+        .filter({hasNot: page.locator('[data-row-kind="detail"]')});
+
     this.instancesByProcessItem = (index: number) =>
-      page.getByTestId(`instances-by-process-definition-${index}`);
+      dataRows(this.instancesByProcess).nth(index);
 
     this.instancesByProcessItemByName = (name: string) =>
-      this.instancesByProcess
-        .locator('[data-testid^="instances-by-process-definition-"]')
-        .filter({hasText: name});
+      dataRows(this.instancesByProcess).filter({hasText: name});
 
     this.incidentsByErrorItem = (index: number) =>
-      page.getByTestId(`incident-byError-${index}`);
+      dataRows(this.incidentsByError).nth(index);
 
     this.incidentsByErrorItemByMessage = (message: string | RegExp) =>
-      this.incidentsByError
-        .locator('[data-testid^="incident-byError-"]')
-        .filter({hasText: message});
+      dataRows(this.incidentsByError).filter({hasText: message});
 
     this.activeInstancesBadge = page
       .getByTestId('active-instances-badge')
@@ -91,7 +92,7 @@ export class OperateDashboardPage {
 
     this.expandRowButton = () =>
       page.getByRole('button', {
-        name: 'Expand current row',
+        name: 'Expand row',
       });
 
     this.incidentBadgeFromItem = (item) =>
@@ -105,10 +106,19 @@ export class OperateDashboardPage {
 
     this.expandRowButtonFromItem = (item) =>
       item.getByRole('button', {
-        name: 'Expand current row',
+        name: 'Expand row',
       });
 
     this.firstLinkFromItem = (item) => item.getByRole('link').nth(0);
+  }
+
+  async scrollToInstancesByProcessItem(name: string): Promise<Locator> {
+    const item = this.instancesByProcessItemByName(name);
+    await expect(async () => {
+      await this.instancesByProcessItem(-1).scrollIntoViewIfNeeded();
+      await expect(item).toHaveCount(1, {timeout: 1_000});
+    }).toPass({timeout: 30_000});
+    return item;
   }
 
   async gotoDashboardPage(options?: Parameters<Page['goto']>[1]) {
