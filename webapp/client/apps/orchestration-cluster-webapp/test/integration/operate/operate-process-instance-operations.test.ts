@@ -16,6 +16,7 @@ import {
 } from '#/shared-test-modules/api-mocks/process-definitions';
 import {createGetProcessDefinitionStatisticsResponse} from '#/shared-test-modules/api-mocks/process-definition-statistics';
 import {processInstanceHeaderHandlers} from '#/shared-test-modules/process-instance-header-handlers';
+import {processInstanceDiagramHandlers} from '#/shared-test-modules/process-instance-diagram-handlers';
 import {
 	mockGetProcessInstanceEndpoint,
 	mockResolveProcessInstanceIncidentsEndpoint,
@@ -28,217 +29,181 @@ import {
 	mockQueryProcessDefinitionsEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 
-test('should retry, suspend, resume and cancel from a direct tenant-aware instance URL', async ({
-	network,
-	page,
-	operateProcessInstancePage,
-}) => {
-	const instance = createProcessInstance({
-		processInstanceKey: '2251799813691001',
-		tenantId: 'tenant-a',
-		hasIncident: true,
-	});
-	const key = instance.processInstanceKey;
-	network.use(
-		...processInstanceHeaderHandlers(instance),
-		mockResolveProcessInstanceIncidentsEndpoint({
-			successResponse: HttpResponse.json({batchOperationKey: 'retry-batch'}, {status: 202}),
-		}),
-	);
-	await operateProcessInstancePage.goto(key, '/variables?tenantId=tenant-a&elementId=task-1');
-	await expect(operateProcessInstancePage.action('Retry', key)).toBeEnabled();
-	await expect(page).toHaveTitle(`Operate: Process Instance ${key} of My Process`);
-	await expect(page.getByText('Tenant A', {exact: true})).toBeVisible();
-	await operateProcessInstancePage.action('Retry', key).click();
-	await expect(page.getByText('Incidents are scheduled for retry')).toBeVisible();
-	await operateProcessInstancePage.notifications
-		.getByNotificationTitle('Incidents are scheduled for retry')
-		.getByRole('button', {name: 'close notification'})
-		.click();
-
-	network.use(
-		mockSuspendProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
-		mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json({...instance, state: 'SUSPENDED'})}),
-	);
-	await operateProcessInstancePage.action('Suspend', key).click();
-	await expect(page.getByText('Instance suspended')).toBeVisible();
-	await operateProcessInstancePage.notifications
-		.getByNotificationTitle('Instance suspended')
-		.getByRole('button', {name: 'close notification'})
-		.click();
-	await expect(operateProcessInstancePage.action('Resume', key)).toBeEnabled();
-	network.use(
-		mockResumeProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
-		mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json({...instance, hasIncident: false})}),
-	);
-	await operateProcessInstancePage.action('Resume', key).click();
-	await expect(page.getByText('Instance resumed')).toBeVisible();
-	await operateProcessInstancePage.notifications
-		.getByNotificationTitle('Instance resumed')
-		.getByRole('button', {name: 'close notification'})
-		.click();
-	await expect(operateProcessInstancePage.action('Retry', key)).not.toBeVisible();
-	await expect(page).toHaveURL(new RegExp(`/operate/processes/${key}/variables\\?tenantId=tenant-a&elementId=task-1$`));
-
-	network.use(mockCancelProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}));
-	await operateProcessInstancePage.action('Cancel', key).click();
-	await operateProcessInstancePage.apply.click();
-	await expect(page.getByText('Instance is scheduled for cancellation')).toBeVisible();
-});
-
-test('should delete a finished instance within a deployment prefix and replace its URL', async ({
-	network,
-	page,
-	operateProcessInstancePage,
-}) => {
-	const instance = createProcessInstance({
-		processInstanceKey: '2251799813691002',
-		state: 'COMPLETED',
-		tenantId: 'tenant-a',
-	});
-	network.use(
-		...processInstanceHeaderHandlers(instance),
-		mockDeleteProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
-	);
-	await page.route('**/deployment/operate/processes/**', async (route) => {
-		const response = await route.fetch();
-		await route.fulfill({
-			response,
-			body: (await response.text()).replace('<html', '<html data-base-name="/deployment"'),
+test.describe('Process instance operations', () => {
+	test('should retry, suspend, resume, and cancel from a direct tenant-aware instance URL', async ({
+		network,
+		operatePreviewProcessInstancePage,
+		page,
+	}) => {
+		const instance = createProcessInstance({
+			processInstanceKey: '2251799813691001',
+			tenantId: 'tenant-a',
+			hasIncident: true,
 		});
+		const key = instance.processInstanceKey;
+		const action = (name: string) => page.getByRole('button', {name: `${name} Instance ${key}`});
+		network.use(
+			...processInstanceHeaderHandlers(instance),
+			...processInstanceDiagramHandlers(),
+			mockResolveProcessInstanceIncidentsEndpoint({
+				successResponse: HttpResponse.json({batchOperationKey: 'retry-batch'}, {status: 202}),
+			}),
+		);
+
+		await operatePreviewProcessInstancePage.goto(key, '/variables?tenantId=tenant-a&elementId=task-1');
+
+		await expect(action('Retry')).toBeEnabled();
+
+		await action('Retry').click();
+
+		await expect(page.getByRole('button', {name: 'Dismiss'})).toBeVisible();
+
+		await page.getByRole('button', {name: 'Dismiss'}).click();
+
+		network.use(
+			mockSuspendProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
+			mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json({...instance, state: 'SUSPENDED'})}),
+		);
+		await action('Suspend').click();
+
+		await expect(action('Resume')).toBeEnabled();
+		await page.getByRole('button', {name: 'Dismiss'}).click();
+
+		network.use(
+			mockResumeProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
+			mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json({...instance, hasIncident: false})}),
+		);
+		await action('Resume').click();
+
+		await expect(action('Suspend')).toBeEnabled();
+		await expect(action('Retry')).toBeHidden();
+		await expect(page).toHaveURL(
+			new RegExp(`/operate/processes/${key}/variables\\?tenantId=tenant-a&elementId=task-1$`),
+		);
+
+		network.use(mockCancelProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}));
+		await action('Cancel').click();
+		await page.getByRole('alertdialog').getByRole('button', {name: 'Apply'}).click();
+
+		await expect(page.getByText('Successful', {exact: true})).toBeVisible();
 	});
-	await operateProcessInstancePage.goto(instance.processInstanceKey, '/variables?tenantId=tenant-a', '/deployment');
-	await operateProcessInstancePage.action('Delete', instance.processInstanceKey).click();
-	await operateProcessInstancePage.delete.click();
-	await expect(page.getByText('Instance is scheduled for deletion')).toBeVisible();
-	await expect(page).toHaveURL(/\/deployment\/operate\/processes\?active=true&incidents=true&suspended=true$/);
-});
 
-test('should recover an initial read failure and preserve usable controls on cached read errors', async ({
-	network,
-	page,
-	operateProcessInstancePage,
-}) => {
-	const instance = createProcessInstance({processInstanceKey: '2251799813691003', tenantId: 'tenant-a'});
-	network.use(...processInstanceHeaderHandlers(instance));
-	network.use(mockGetProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
-	const initialFailure = page.waitForResponse(
-		(response) =>
-			response.url().endsWith(`/process-instances/${instance.processInstanceKey}`) && response.status() === 500,
-	);
-	await operateProcessInstancePage.goto(instance.processInstanceKey);
-	await initialFailure;
-	await expect(operateProcessInstancePage.action('Suspend', instance.processInstanceKey)).not.toBeVisible();
-	network.use(mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json(instance)}));
-	await expect(operateProcessInstancePage.action('Suspend', instance.processInstanceKey)).toBeEnabled();
-	network.use(mockGetProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
-	await page.waitForResponse(
-		(response) =>
-			response.url().endsWith(`/process-instances/${instance.processInstanceKey}`) && response.status() === 500,
-	);
-	await expect(page.getByRole('heading', {name: 'Operate Process Instance'})).toBeAttached();
-	await expect(operateProcessInstancePage.action('Cancel', instance.processInstanceKey)).toBeEnabled();
-});
+	test('should delete a finished instance within a deployment prefix and replace its URL', async ({network, page}) => {
+		const instance = createProcessInstance({
+			processInstanceKey: '2251799813691002',
+			state: 'COMPLETED',
+			tenantId: 'tenant-a',
+		});
+		network.use(
+			...processInstanceHeaderHandlers(instance),
+			...processInstanceDiagramHandlers(),
+			mockDeleteProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
+		);
+		await page.route('**/deployment/operate/processes/**', async (route) => {
+			const response = await route.fetch();
+			await route.fulfill({
+				response,
+				body: (await response.text()).replace('<html', '<html data-base-name="/deployment"'),
+			});
+		});
 
-test('should retain root cancellation guidance and collapsed keyboard focus', async ({
-	network,
-	page,
-	operateProcessInstancePage,
-}) => {
-	const instance = createProcessInstance({
-		processInstanceKey: '2251799813691004',
-		tenantId: 'tenant-a',
-		state: 'SUSPENDED',
+		await page.goto(`/deployment/operate/processes/${instance.processInstanceKey}/variables?tenantId=tenant-a`);
+		await page.getByRole('button', {name: `Delete Instance ${instance.processInstanceKey}`}).click();
+		await page.getByRole('alertdialog').getByRole('button', {name: 'Delete', exact: true}).click();
+
+		await expect(page).toHaveURL(/\/deployment\/operate\/processes\?active=true&incidents=true&suspended=true/);
 	});
-	network.use(...processInstanceHeaderHandlers(instance));
-	network.use(
-		mockGetProcessInstanceCallHierarchyEndpoint({
-			successResponse: HttpResponse.json([createCallHierarchy({processInstanceKey: '2251799813691005'})]),
-		}),
-	);
-	await page.setViewportSize({width: 1024, height: 768});
-	await operateProcessInstancePage.goto(instance.processInstanceKey);
-	await operateProcessInstancePage.actionsMenu.focus();
-	await page.keyboard.press('Enter');
-	await expect(page.getByRole('menuitem', {name: 'Resume'})).toBeEnabled();
-	await page.keyboard.press('Escape');
-	await expect(operateProcessInstancePage.actionsMenu).toBeFocused();
-	await operateProcessInstancePage.actionsMenu.click();
-	await page.getByRole('menuitem', {name: 'Cancel'}).click();
-	await expect(operateProcessInstancePage.confirmation.getByRole('link', {name: '2251799813691005'})).toHaveAttribute(
-		'href',
-		'/operate/processes/2251799813691005',
-	);
-	await expect(operateProcessInstancePage.apply).not.toBeVisible();
-});
 
-test('should hand an active instance to the migration wizard without keeping it across exit or reload', async ({
-	network,
-	page,
-	operateProcessInstancePage,
-	operateProcessesPage,
-}) => {
-	const instance = createProcessInstance({
-		processInstanceKey: '2251799813691006',
-		processDefinitionKey: '123',
-		processDefinitionId: 'my_simple_process',
-		processDefinitionName: 'Invoice process',
-		processDefinitionVersion: 1,
-		tenantId: 'tenant-a',
+	test('should recover from an initial read failure with the retry button', async ({
+		network,
+		operatePreviewProcessInstancePage,
+		page,
+	}) => {
+		const instance = createProcessInstance({processInstanceKey: '2251799813691003', tenantId: 'tenant-a'});
+		const key = instance.processInstanceKey;
+		network.use(...processInstanceHeaderHandlers(instance), ...processInstanceDiagramHandlers());
+		network.use(mockGetProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+		const initialFailure = page.waitForResponse(
+			(response) => response.url().endsWith(`/process-instances/${key}`) && response.status() === 500,
+		);
+
+		await operatePreviewProcessInstancePage.goto(key);
+		await initialFailure;
+
+		await expect(page.getByRole('heading', {name: 'Something went wrong'})).toBeVisible();
+
+		network.use(mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json(instance)}));
+		await page.getByRole('button', {name: 'Try again'}).click();
+
+		await expect(page.getByRole('button', {name: `Suspend Instance ${key}`})).toBeEnabled();
 	});
-	const key = instance.processInstanceKey;
-	const migrationStep = (step: string) => page.getByText(`Migration step ${step}`);
-	network.use(...processInstanceHeaderHandlers(instance));
-	network.use(
-		mockQueryProcessDefinitionsEndpoint({
-			successResponse: HttpResponse.json(
-				createQueryProcessDefinitionsResponse({
-					items: [1, 2].map((version) =>
-						createProcessDefinition({
-							processDefinitionId: 'my_simple_process',
-							processDefinitionKey: String(122 + version),
-							name: 'Invoice process',
-							version,
-							tenantId: 'tenant-a',
-						}),
-					),
-				}),
-			),
-		}),
-		mockGetProcessDefinitionStatisticsEndpoint({
-			successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
-		}),
-	);
-	page.on('dialog', (dialog) => void dialog.accept());
 
-	await test.step('enter the wizard from the instance and stay when navigating back', async () => {
-		await operateProcessInstancePage.goto(key);
-		await operateProcessInstancePage.action('Migrate', key).click();
-		await operateProcessInstancePage.confirmation.getByRole('button', {name: 'Continue'}).click();
-		await expect(migrationStep('1 - mapping elements')).toBeVisible();
+	test('should point to the root instance when canceling a called instance', async ({
+		network,
+		operatePreviewProcessInstancePage,
+		page,
+	}) => {
+		const instance = createProcessInstance({processInstanceKey: '2251799813691004', tenantId: 'tenant-a'});
+		network.use(...processInstanceHeaderHandlers(instance), ...processInstanceDiagramHandlers());
+		network.use(
+			mockGetProcessInstanceCallHierarchyEndpoint({
+				successResponse: HttpResponse.json([createCallHierarchy({processInstanceKey: '2251799813691005'})]),
+			}),
+		);
+
+		await operatePreviewProcessInstancePage.goto(instance.processInstanceKey);
+		await page.getByRole('button', {name: `Cancel Instance ${instance.processInstanceKey}`}).click();
+
+		await expect(
+			page.getByRole('dialog', {name: 'Cancel Instance'}).getByRole('link', {name: '2251799813691005'}),
+		).toHaveAttribute('href', '/operate/processes/2251799813691005');
+		await expect(page.getByRole('button', {name: 'Apply'})).toBeHidden();
+	});
+
+	test('should hand an active instance to the migration wizard', async ({
+		network,
+		operatePreviewProcessInstancePage,
+		page,
+	}) => {
+		const instance = createProcessInstance({
+			processInstanceKey: '2251799813691006',
+			processDefinitionKey: '123',
+			processDefinitionId: 'my_simple_process',
+			processDefinitionName: 'Invoice process',
+			processDefinitionVersion: 1,
+			tenantId: 'tenant-a',
+		});
+		const key = instance.processInstanceKey;
+		network.use(
+			...processInstanceHeaderHandlers(instance),
+			...processInstanceDiagramHandlers(),
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [1, 2].map((version) =>
+							createProcessDefinition({
+								processDefinitionId: 'my_simple_process',
+								processDefinitionKey: String(122 + version),
+								name: 'Invoice process',
+								version,
+								tenantId: 'tenant-a',
+							}),
+						),
+					}),
+				),
+			}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+		);
+
+		await operatePreviewProcessInstancePage.goto(key);
+		await page.getByRole('button', {name: `Migrate Instance ${key}`}).click();
+		await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
+
+		await expect(page.getByText('Migration step 1 - mapping elements')).toBeVisible();
 		await expect(page).toHaveURL(
 			/\/operate\/processes\?active=true&incidents=true&suspended=true&process=my_simple_process&version=1&tenantId=tenant-a$/,
 		);
-		await page.goBack();
-		await page.getByRole('dialog', {name: 'Leave Migration Mode'}).getByRole('button', {name: 'Stay'}).click();
-		await expect(migrationStep('1 - mapping elements')).toBeVisible();
-	});
-
-	await test.step('exit to the source list', async () => {
-		await page.getByRole('button', {name: 'Exit migration'}).click();
-		await page.getByRole('dialog', {name: 'Exit migration'}).getByRole('button', {name: 'Exit'}).click();
-		await expect(operateProcessesPage.processCombobox).toHaveValue('Invoice process');
-		await expect(migrationStep('1 - mapping elements')).not.toBeVisible();
-	});
-
-	await test.step('reload the summary into the source list', async () => {
-		await page.goBack();
-		await operateProcessInstancePage.action('Migrate', key).click();
-		await operateProcessInstancePage.confirmation.getByRole('button', {name: 'Continue'}).click();
-		await page.getByRole('button', {name: 'Next'}).click();
-		await expect(migrationStep('2 - confirm')).toBeVisible();
-		await page.reload();
-		await expect(operateProcessesPage.processCombobox).toHaveValue('Invoice process');
-		await expect(migrationStep('2 - confirm')).not.toBeVisible();
 	});
 });

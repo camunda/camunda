@@ -370,16 +370,26 @@ describe('<Processes /> (design system)', () => {
 		await expect.element(screen.getByRole('group', {name: 'Variables'})).toHaveFocus();
 	});
 
-	it('should summarize a single stored variable condition with an edit entry point after a reload', async () => {
-		setVariableConditions([{name: 'status', operator: 'equals', value: '"open"'}]);
+	it('should summarize a single stored non-equals condition with an edit entry point after a reload', async () => {
+		setVariableConditions([{name: 'status', operator: 'notEqual', value: '"open"'}]);
 
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
 		await expect
-			.element(screen.getByRole('list', {name: 'Active variable filters'}).getByText('status equals "open"'))
+			.element(screen.getByRole('list', {name: 'Active variable filters'}).getByText('status not equal "open"'))
 			.toBeVisible();
 		await expect.element(screen.getByRole('button', {name: 'Edit conditions'})).toBeVisible();
 		await expect.element(screen.getByRole('textbox', {name: 'Name'})).not.toBeInTheDocument();
+	});
+
+	it('should show a single stored equals condition in the inline fields after a reload', async () => {
+		setVariableConditions([{name: 'status', operator: 'equals', value: '"open"'}]);
+
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+
+		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('status');
+		await expect.element(screen.getByRole('textbox', {name: 'Value'})).toHaveValue('"open"');
+		await expect.element(screen.getByRole('list', {name: 'Active variable filters'})).not.toBeInTheDocument();
 	});
 
 	it('should show the contains warning next to the stored conditions', async () => {
@@ -390,15 +400,87 @@ describe('<Processes /> (design system)', () => {
 		await expect.element(screen.getByText(/"contains" searches only the first/)).toBeVisible();
 	});
 
-	it('should offer to add a condition when the variables filter has no stored conditions', async () => {
+	it('should offer inline fields and an add condition button when the variables filter has no stored conditions', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
 		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Variables'}));
 
+		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toBeVisible();
+		await expect.element(screen.getByRole('textbox', {name: 'Value'})).toBeVisible();
 		await expect.element(screen.getByRole('button', {name: 'Add condition'})).toBeVisible();
 		await expect.element(screen.getByRole('button', {name: 'Edit conditions'})).not.toBeInTheDocument();
 		await expect.element(screen.getByRole('list', {name: 'Active variable filters'})).not.toBeInTheDocument();
+	});
+
+	it('should send the typed inline variable condition in the instances request', async ({worker}) => {
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?process=order&version=2&active=true`,
+		});
+		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Variables'}));
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				schema: z.object({
+					filter: z.object({
+						variables: z.tuple([
+							z.strictObject({name: z.literal('status'), value: z.strictObject({$eq: z.literal('"open"')})}),
+						]),
+					}),
+				}),
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2251799813685249'})],
+					}),
+				),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+		);
+
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'status');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Value'}), '"open"');
+
+		await expect.element(screen.getByRole('link', {name: /View instance 2251799813685249/})).toBeVisible();
+	});
+
+	it('should stop sending the variable condition when the inline fields are cleared', async ({worker}) => {
+		setVariableConditions([{name: 'status', operator: 'equals', value: '"open"'}]);
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?process=order&version=2&active=true`,
+		});
+		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('status');
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				schema: z.object({filter: z.object({variables: z.never().optional()})}),
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2251799813685250'})],
+					}),
+				),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+		);
+
+		await userEvent.clear(screen.getByRole('textbox', {name: 'Name'}));
+		await userEvent.clear(screen.getByRole('textbox', {name: 'Value'}));
+
+		await expect.element(screen.getByRole('link', {name: /View instance 2251799813685250/})).toBeVisible();
+	});
+
+	it('should switch from the inline fields to the condition list when the modal stores several conditions', async () => {
+		setVariableConditions([{name: 'status', operator: 'equals', value: '"open"'}]);
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('status');
+
+		setVariableConditions([
+			{name: 'status', operator: 'equals', value: '"open"'},
+			{name: 'retries', operator: 'exists', value: ''},
+		]);
+
+		await expect.element(screen.getByRole('list', {name: 'Active variable filters'})).toBeVisible();
+		await expect.element(screen.getByRole('textbox', {name: 'Name'})).not.toBeInTheDocument();
 	});
 
 	it('should warn about filtering by many variable conditions', async () => {
@@ -419,7 +501,7 @@ describe('<Processes /> (design system)', () => {
 	});
 
 	it('should clear the variable conditions when filters are reset', async () => {
-		setVariableConditions([{name: 'status', operator: 'equals', value: '"open"'}]);
+		setVariableConditions([{name: 'status', operator: 'notEqual', value: '"open"'}]);
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 		await expect.element(screen.getByRole('list', {name: 'Active variable filters'})).toBeVisible();
 
@@ -427,6 +509,17 @@ describe('<Processes /> (design system)', () => {
 
 		await expect.element(screen.getByRole('button', {name: 'More filters'})).toBeVisible();
 		await expect.element(screen.getByRole('list', {name: 'Active variable filters'})).not.toBeInTheDocument();
+	});
+
+	it('should remove the inline variable fields when filters are reset', async () => {
+		setVariableConditions([{name: 'status', operator: 'equals', value: '"open"'}]);
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('status');
+
+		await userEvent.click(screen.getByRole('button', {name: 'Reset filters'}));
+
+		await expect.element(screen.getByRole('button', {name: 'More filters'})).toBeVisible();
+		await expect.element(screen.getByRole('textbox', {name: 'Name'})).not.toBeInTheDocument();
 	});
 
 	it('should send the variable conditions in the instances request until the filters are reset', async ({worker}) => {

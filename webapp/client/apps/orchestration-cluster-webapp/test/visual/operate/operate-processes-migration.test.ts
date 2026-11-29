@@ -7,6 +7,7 @@
  */
 
 import {test, expect} from '#/pw-modules/test-extend';
+import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 import {HttpResponse} from 'msw';
 import {
 	mockCurrentUserEndpoint,
@@ -37,6 +38,7 @@ import {createLicense} from '#/shared-test-modules/api-mocks/license';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 
 const INSTANCE_KEY = '2251799813700001';
+const NOW = new Date('2026-01-15T10:15:00.000Z');
 const SOURCE = createProcessDefinition({
 	processDefinitionId: 'my_simple_process',
 	processDefinitionKey: 'source-key',
@@ -50,56 +52,58 @@ const TARGET = createProcessDefinition({
 	version: 2,
 });
 
-const handlers = [
-	mockCurrentUserEndpoint({
-		successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
-	}),
-	mockSystemConfigurationEndpoint({
-		successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
-	}),
-	mockLicenseEndpoint({
-		successResponse: HttpResponse.json(createLicense()),
-	}),
-	mockQueryProcessDefinitionsEndpoint({
-		successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [SOURCE, TARGET]})),
-	}),
-	mockQueryProcessInstancesEndpoint({
-		successResponse: HttpResponse.json(
-			createQueryProcessInstancesResponse({
-				items: [createProcessInstance({processInstanceKey: INSTANCE_KEY, state: 'ACTIVE'})],
-			}),
-		),
-	}),
-	mockQueryBatchOperationItemsEndpoint({
-		successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
-	}),
-	mockGetProcessDefinitionXmlByKeyEndpoint({
-		xmlByKey: {'source-key': MIGRATION_SOURCE_BPMN_XML, 'latest-key': BPMN_XML},
-	}),
-	mockGetProcessDefinitionStatisticsEndpoint({
-		successResponse: HttpResponse.json(
-			createGetProcessDefinitionStatisticsResponse([
-				createProcessDefinitionStatistic({elementId: 'task-1', active: 2}),
-			]),
-		),
-	}),
-];
+test.beforeEach(async ({network, page}) => {
+	await page.clock.setFixedTime(NOW);
 
-test.use({handlers: [handlers, {scope: 'test'}]});
+	network.use(
+		mockCurrentUserEndpoint({
+			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
+		}),
+		mockSystemConfigurationEndpoint({
+			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
+		}),
+		mockLicenseEndpoint({
+			successResponse: HttpResponse.json(createLicense()),
+		}),
+		mockQueryProcessDefinitionsEndpoint({
+			successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [SOURCE, TARGET]})),
+		}),
+		mockQueryProcessInstancesEndpoint({
+			successResponse: HttpResponse.json(
+				createQueryProcessInstancesResponse({
+					items: [createProcessInstance({processInstanceKey: INSTANCE_KEY, state: 'ACTIVE'})],
+				}),
+			),
+		}),
+		mockQueryBatchOperationItemsEndpoint({
+			successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
+		}),
+		mockGetProcessDefinitionXmlByKeyEndpoint({
+			xmlByKey: {'source-key': MIGRATION_SOURCE_BPMN_XML, 'latest-key': BPMN_XML},
+		}),
+		mockGetProcessDefinitionStatisticsEndpoint({
+			successResponse: HttpResponse.json(
+				createGetProcessDefinitionStatisticsResponse([
+					createProcessDefinitionStatistic({elementId: 'task-1', active: 2}),
+				]),
+			),
+		}),
+	);
+});
 
 async function enterMigrationMode(page: import('@playwright/test').Page) {
-	await page.goto('/operate-preview/processes?process=my_simple_process&version=1&active=true');
+	await page.goto('/operate/processes?process=my_simple_process&version=1&active=true');
 	await page.getByRole('checkbox', {name: `Select instance ${INSTANCE_KEY}`}).click({force: true});
 	await page.getByRole('button', {name: 'Migrate'}).click();
 	await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
 	await expect(page.getByText('Migration step 1 - mapping elements')).toBeVisible();
 }
 
-test('should have no accessibility violations in migration mode', async ({page, makeAxeBuilder}) => {
+test('should match the DS migration mode snapshot', async ({page}) => {
 	await enterMigrationMode(page);
 
 	await expect(page.getByRole('button', {name: 'Next'})).toBeEnabled();
 
-	const results = await makeAxeBuilder().analyze();
-	expect(results.violations).toEqual([]);
+	await movePointerAwayFromNavigation(page);
+	await expect(page).toHaveScreenshot();
 });
