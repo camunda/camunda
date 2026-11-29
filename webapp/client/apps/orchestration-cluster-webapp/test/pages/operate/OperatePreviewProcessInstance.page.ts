@@ -16,7 +16,7 @@ class OperatePreviewProcessInstancePage extends BasePage {
 	}
 
 	async goto(processInstanceId: string, path = '') {
-		return this.page.goto(`/operate-preview/processes/${processInstanceId}${path}`);
+		return this.page.goto(`/operate/processes/${processInstanceId}${path}`);
 	}
 
 	get heading() {

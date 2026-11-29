@@ -10,7 +10,7 @@ import {type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
 
 class OperatePreviewProcessesPage extends BasePage {
-	readonly processesUrl = '/operate-preview/processes';
+	readonly processesUrl = '/operate/processes';
 
 	constructor(page: Page) {
 		super(page);
