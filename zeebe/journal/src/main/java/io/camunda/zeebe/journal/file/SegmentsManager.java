@@ -576,6 +576,8 @@ final class SegmentsManager implements AutoCloseable {
                   .formatted(lastFlushedIndex, segment.lastIndex()));
         }
 
+        verifySegmentRecords(segment, Math.min(segment.descriptor().lastIndex(), lastFlushedIndex));
+
         segments.add(segment);
         previousSegment = segment;
       } catch (final CorruptedJournalException e) {
@@ -583,11 +585,55 @@ final class SegmentsManager implements AutoCloseable {
           return segments;
         }
 
+        // the segment failed to load although it should contain flushed records; the segments
+        // that did load may already fall short of the flushed index, which is the likelier
+        // cause, and the one worth reporting
+        if (!segments.isEmpty()) {
+          verifySegmentRecords(segments.getLast(), lastFlushedIndex);
+        }
+
         throw e;
       }
     }
 
     return segments;
+  }
+
+  /**
+   * Reads the records of the segment from its first to the required last index, and fails when one
+   * of them is missing: a range of the segment that reads back as zeros, as after a lost writeback,
+   * looks exactly like the end of its records, so loading the segment cannot notice the loss on its
+   * own. The records after the last flushed index are not required, because they were never
+   * promised to be durable.
+   *
+   * <p>The tradeoff is the read of every flushed record on startup. Records beyond the flushed
+   * index are never read, and a restart already pays for the checksums of the last segment's
+   * records, so the added cost is one sequential pass over the journal, without any of the
+   * per-record persistence costs.
+   */
+  private void verifySegmentRecords(final Segment segment, final long requiredLastIndex) {
+    if (requiredLastIndex < segment.index()) {
+      return;
+    }
+
+    final var reader = segment.createReader();
+    try {
+      long index = segment.index();
+      while (index <= requiredLastIndex) {
+        if (!reader.hasNext()) {
+          throw new CorruptedJournalException(
+              ("Expected to read the record at index %d, but the segment %s ends before it; the"
+                      + " journal is likely corrupted")
+                  .formatted(index, segment));
+        }
+        // the reader fails on a record that does not match the expected index, so the records
+        // cannot be skipped silently
+        reader.next();
+        index++;
+      }
+    } finally {
+      reader.close();
+    }
   }
 
   private void checkForIndexGaps(final Segment prevSegment, final Segment segment) {
