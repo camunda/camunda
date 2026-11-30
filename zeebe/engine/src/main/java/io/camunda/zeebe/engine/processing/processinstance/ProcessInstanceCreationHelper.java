@@ -32,11 +32,13 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationStartInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.TagUtil;
@@ -101,7 +103,12 @@ public class ProcessInstanceCreationHelper {
     this.elementInstanceState = elementInstanceState;
     this.bannedInstanceState = bannedInstanceState;
     this.cslCheck = cslCheck;
-    variableBehavior = bpmnBehaviors.variableBehavior();
+    variableBehavior =
+        bpmnBehaviors
+            .variableBehavior()
+            .withVariableSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.PROCESS_INSTANCE_CREATION));
     elementActivationBehavior = bpmnBehaviors.elementActivationBehavior();
     this.storageOrdinalProvider = storageOrdinalProvider;
     this.businessIdUniquenessEnabled = businessIdUniquenessEnabled;
