@@ -1,10 +1,10 @@
 {
   "metadata": {
     "sourceRepo": "https://github.com/camunda/camunda",
-    "commit": "d0114bbb807da0427a44163b22a6c3938497b6ea",
-    "generatedAt": "2026-11-26T11:01:41.046Z",
+    "commit": "bf89032e7f2e9e13d54953c4117e4fccc0de66d1",
+    "generatedAt": "2026-11-30T12:08:46.994Z",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "f0bc39925bcb98db3dc65a755e1df7fa14e9dd1c0f25f421b1828047624033e6"
+    "specSha256": "77d211af2ebd568c318ed76589290a33e427ab83568de531727deb6699c5d021"
   },
   "responses": [
     {
@@ -12628,7 +12628,7 @@
         "required": [
           {
             "name": "items",
-            "type": "array<object>",
+            "type": "array<0>",
             "children": {
               "required": [
                 {
@@ -12780,6 +12780,131 @@
               ],
               "optional": []
             }
+          }
+        ],
+        "optional": []
+      }
+    },
+    {
+      "path": "/variables/history/{variableHistoryItemKey}",
+      "method": "GET",
+      "status": "200",
+      "schema": {
+        "required": [
+          {
+            "name": "actorId",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "actorType",
+            "type": "string",
+            "enumValues": [
+              "USER",
+              "CLIENT",
+              "ENGINE",
+              "UNKNOWN"
+            ]
+          },
+          {
+            "name": "agentElementId",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "elementId",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "elementInstanceKey",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "operationType",
+            "type": "string",
+            "enumValues": [
+              "CREATE",
+              "UPDATE"
+            ]
+          },
+          {
+            "name": "processDefinitionId",
+            "type": "string"
+          },
+          {
+            "name": "processDefinitionKey",
+            "type": "string"
+          },
+          {
+            "name": "processInstanceKey",
+            "type": "string"
+          },
+          {
+            "name": "rootProcessInstanceKey",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "scopeKey",
+            "type": "string"
+          },
+          {
+            "name": "tenantId",
+            "type": "string"
+          },
+          {
+            "name": "timestamp",
+            "type": "string"
+          },
+          {
+            "name": "value",
+            "type": "string"
+          },
+          {
+            "name": "variableHistoryItemKey",
+            "type": "string"
+          },
+          {
+            "name": "variableKey",
+            "type": "string"
+          },
+          {
+            "name": "variableOperationType",
+            "type": "string",
+            "enumValues": [
+              "API",
+              "USER_TASK_COMPLETION",
+              "PROCESS_INSTANCE_CREATION",
+              "PROCESS_INSTANCE_MODIFICATION",
+              "JOB_COMPLETION",
+              "JOB_FAILURE",
+              "JOB_ERROR",
+              "EXECUTION_LISTENER_COMPLETION",
+              "MESSAGE_CORRELATION",
+              "SIGNAL_BROADCAST",
+              "CONDITIONAL_EVALUATION",
+              "AD_HOC_SUB_PROCESS_ACTIVATION",
+              "INPUT_MAPPING",
+              "OUTPUT_MAPPING",
+              "SCRIPT_RESULT",
+              "DECISION_RESULT",
+              "CALL_ACTIVITY_INPUT",
+              "CALL_ACTIVITY_OUTPUT",
+              "MULTI_INSTANCE_INPUT_ELEMENT",
+              "MULTI_INSTANCE_LOOP_COUNTER",
+              "MULTI_INSTANCE_OUTPUT_ELEMENT",
+              "MULTI_INSTANCE_OUTPUT_COLLECTION",
+              "AD_HOC_SUB_PROCESS_METADATA",
+              "AD_HOC_SUB_PROCESS_OUTPUT_ELEMENT",
+              "AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION",
+              "UNKNOWN"
+            ]
           }
         ],
         "optional": []
