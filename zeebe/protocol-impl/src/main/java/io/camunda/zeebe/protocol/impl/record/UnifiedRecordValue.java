@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.protocol.impl.record;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.camunda.zeebe.msgpack.UnpackedObject;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
@@ -104,6 +105,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+// An empty nested command uses this base type directly and must serialize as {}.
+@JsonFormat(shape = JsonFormat.Shape.OBJECT)
 public class UnifiedRecordValue extends UnpackedObject implements RecordValue {
 
   /**
