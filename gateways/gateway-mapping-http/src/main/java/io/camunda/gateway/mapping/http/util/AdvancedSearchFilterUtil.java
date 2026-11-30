@@ -8,11 +8,16 @@
 package io.camunda.gateway.mapping.http.util;
 
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_DATE_PARSING;
+import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_EMPTY_FILTER_PROPERTY;
 import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_INVALID_KEY_FORMAT;
+import static io.camunda.gateway.mapping.http.validator.ErrorMessages.ERROR_MESSAGE_NULL_FILTER_PROPERTY_VALUE;
 
 import io.camunda.gateway.mapping.http.converters.CustomConverter;
 import io.camunda.search.filter.Operation;
 import io.camunda.search.filter.Operator;
+import java.beans.IntrospectionException;
+import java.beans.Introspector;
+import java.beans.PropertyDescriptor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.time.OffsetDateTime;
@@ -147,6 +152,57 @@ public class AdvancedSearchFilterUtil {
       }
     }
     return operations;
+  }
+
+  /**
+   * One violation per property of the filter whose advanced filter object is empty, such as {@code
+   * {"$in": []}}, or holds {@code null} in an operator list, such as {@code {"$in": [null, "1"]}}.
+   * The mapping drops both, which would widen a batch operation to everything the remaining
+   * criteria match. The model cannot tell an explicit empty {@code $in} from an absent one, so next
+   * to another operator an empty list stays accepted.
+   */
+  public static List<String> findPropertyViolations(final Object filter) {
+    return Arrays.stream(propertyDescriptors(filter.getClass()))
+        .map(property -> propertyViolation(property, filter))
+        .flatMap(Optional::stream)
+        .toList();
+  }
+
+  private static Optional<String> propertyViolation(
+      final PropertyDescriptor property, final Object filter) {
+    final var value = readProperty(property, filter);
+    if (value == null) {
+      return Optional.empty();
+    }
+    return findValueIssue(value).map(issue -> violationMessage(issue, property.getName()));
+  }
+
+  private static String violationMessage(final ValueIssue issue, final String property) {
+    return switch (issue) {
+      case EMPTY -> ERROR_MESSAGE_EMPTY_FILTER_PROPERTY.formatted(property);
+      case NULL_LIST_VALUE -> ERROR_MESSAGE_NULL_FILTER_PROPERTY_VALUE.formatted(property);
+    };
+  }
+
+  private static PropertyDescriptor[] propertyDescriptors(final Class<?> type) {
+    try {
+      return Introspector.getBeanInfo(type, Object.class).getPropertyDescriptors();
+    } catch (final IntrospectionException e) {
+      throw new IllegalStateException("Failed to introspect " + type.getName(), e);
+    }
+  }
+
+  private static @Nullable Object readProperty(
+      final PropertyDescriptor property, final Object filter) {
+    final var getter = property.getReadMethod();
+    if (getter == null) {
+      return null;
+    }
+    try {
+      return getter.invoke(filter);
+    } catch (final ReflectiveOperationException e) {
+      throw new IllegalStateException("Failed to read filter property " + property.getName(), e);
+    }
   }
 
   /** Why the value of an advanced filter property cannot be used as given. */
