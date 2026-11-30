@@ -35,8 +35,10 @@ public class System {
    * is to leave 1-2 cores for IO threads and the operating system (it has to run somewhere). For
    * example, when running Zeebe on a machine which has 4 cores, a good value would be 2.
    *
-   * <p>When not set, the broker derives the value from the number of partitions assigned to it,
-   * with a minimum of 2, whether or not dedicated tenant pools are enabled.
+   * <p>When not set and {@code camunda.system.actor-pool.enabled} is false, the broker derives the
+   * value from the number of partitions assigned to it, with a minimum of 2. When it is true, the
+   * value is not derived: the partition actors run on the pools of their tenants, so the shared
+   * pool keeps the minimum of 2.
    */
   private @Nullable Integer cpuThreadCount;
 
@@ -47,8 +49,10 @@ public class System {
    * the shared pool for actors that are not specific to a physical tenant; each tenant's pool is
    * additional.
    *
-   * <p>When not set, the broker derives the value from the number of partitions assigned to it,
-   * with a minimum of 2, whether or not dedicated tenant pools are enabled.
+   * <p>When not set and {@code camunda.system.actor-pool.enabled} is false, the broker derives the
+   * value from the number of partitions assigned to it, with a minimum of 2. When it is true, the
+   * value is not derived: the partition actors run on the pools of their tenants, so the shared
+   * pool keeps the minimum of 2.
    */
   private @Nullable Integer ioThreadCount;
 
