@@ -35,8 +35,15 @@ public class VariableHistoryDocumentReader extends DocumentBasedReader
   @Override
   public VariableHistoryItemEntity getByKey(
       final long key, final ResourceAccessChecks resourceAccessChecks) {
-    throw new UnsupportedOperationException(
-        "VariableHistoryDocumentReader#getByKey() not implemented yet, see"
-            + " camunda/pdp-3517-variable-trace#183");
+    return getSearchExecutor()
+        .getByQuery(
+            VariableHistoryItemQuery.of(
+                b ->
+                    b.filter(f -> f.variableHistoryItemKeys(key))
+                        // the search leaves the full value out of the result by default, but the
+                        // get returns the complete value
+                        .resultConfig(r -> r.includeFullValue(true))
+                        .singleResult()),
+            io.camunda.webapps.schema.entities.variablehistory.VariableHistoryEntity.class);
   }
 }
