@@ -230,7 +230,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 	// (dropping focus and closing tooltips) on each refetch. Keep it stable and read the latest render from the ref.
 	const dataColumns: DataTableColumn<TRow>[] = useMemo(
 		() =>
-			columnsRef.current.map((column, columnIndex) => ({
+			columns.map((column, columnIndex) => ({
 				id: column.sortKey ?? `col-${column.key}`,
 				header: isCompactLoad ? '' : column.label,
 				enableSorting: column.sortKey !== undefined && !isCompactLoad,
