@@ -174,6 +174,14 @@ public abstract class AbstractProcessGroupByProcessInstanceDateInterpreterOS
     return ((DateGroupByValueDto) processReportData.getGroupBy().getValue()).getUnit();
   }
 
+  /**
+   * Whether the split needs a sibling aggregation over the whole date range, so every date bucket
+   * can list all split keys, including the ones without data in that bucket.
+   */
+  protected boolean needsAllDistributedByKeys(final DistributedByType distributedByType) {
+    return DistributedByType.VARIABLE.equals(distributedByType);
+  }
+
   private DistributedByType getDistributedByType(final ProcessReportDataDto processReportDataDto) {
     return processReportDataDto.getDistributedBy().getType();
   }
@@ -182,9 +190,8 @@ public abstract class AbstractProcessGroupByProcessInstanceDateInterpreterOS
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context,
       final Query baseQuery,
       final Pair<String, Aggregation> aggregation) {
-    // add sibling distributedBy aggregation to enrich context with all distributed by keys,
-    // required for variable distribution
-    if (DistributedByType.VARIABLE.equals(getDistributedByType(context.getReportData()))) {
+    // add sibling distributedBy aggregation to enrich context with all distributed by keys
+    if (needsAllDistributedByKeys(getDistributedByType(context.getReportData()))) {
       final Map<String, Aggregation> subAggregations =
           MapUtil.combineUniqueMaps(
               aggregation.getValue().aggregations(),
