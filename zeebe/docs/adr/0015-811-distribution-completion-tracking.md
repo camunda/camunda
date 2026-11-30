@@ -207,8 +207,6 @@ All cases but the last two end with the upgrade; those two are accepted limitati
 - No cancellation or supersession: a later command for the same key does not cancel an earlier
   command's open work.
 - No operator API, metrics or status query for open completions.
-- `RESOURCE_DELETION` ACK commands carry `completionDeferred` even when untracked, so they are not
-  byte-identical to the current release.
 
 ## Source
 
@@ -255,10 +253,11 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
   over cannot apply v2 and stops, instead of silently skipping the hook. A deferred ACK writes the
   usual `ACKNOWLEDGED`, so queues advance and `FINISHED` is written as today. No intent is removed
   and no existing applier changes.
-- New `CommandDistributionRecord` fields, written only when set, so records without a hook stay
-  byte-identical: `completionDeferred` (ACK), the two hooks (`STARTED`), and `completionKey` plus
-  `reportPayload` (`COMPLETE`: the original distribution and the feature's report). The exception:
-  deletion ACKs always carry `completionDeferred` (Addendum, Deletion).
+- New `CommandDistributionRecord` fields: `hooks` (`STARTED`; one list, each entry a trigger and
+  a command, so the second hook adds no field), `completionDeferred` (ACK), and `completionKey`
+  plus `reportPayload` (`COMPLETE`: the original distribution and the feature's report). Msgpack
+  writes every declared field, so every distribution record grows by a few bytes, with or without
+  a hook. The hooks are not exported.
 - `COMPLETE` is distributed unordered with `forPartition`, as `DELETE_COMPLETE` and batch
   operations already are, and carries the feature's report payload. On the source itself it is
   written locally, since distributing to the own partition is a no-op. The source's own deferral
