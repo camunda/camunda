@@ -681,6 +681,46 @@ final class ClusterRestoreTest {
   }
 
   @Nested
+  class RestoredMembersDecision {
+
+    @Test
+    void shouldStoreRestoredMembersOnAFreshRestoreCoveringEveryTenant() {
+      // when
+      final var store = ClusterRestore.shouldStoreRestoredMembers(REQUIRE_EMPTY, true);
+
+      // then
+      assertThat(store).isTrue();
+    }
+
+    @Test
+    void shouldNotStoreRestoredMembersWhenReplacingTheOnlyConfiguredTenant() {
+      // when
+      final var store = ClusterRestore.shouldStoreRestoredMembers(REPLACE_SELECTED, true);
+
+      // then
+      assertThat(store).isFalse();
+    }
+
+    @Test
+    void shouldNotStoreRestoredMembersWhenRestoringPartOfTheCluster() {
+      // when
+      final var store = ClusterRestore.shouldStoreRestoredMembers(REQUIRE_EMPTY, false);
+
+      // then
+      assertThat(store).isFalse();
+    }
+
+    @Test
+    void shouldNotStoreRestoredMembersOnATargetedReplacement() {
+      // when
+      final var store = ClusterRestore.shouldStoreRestoredMembers(REPLACE_SELECTED, false);
+
+      // then
+      assertThat(store).isFalse();
+    }
+  }
+
+  @Nested
   class TenantSelection {
 
     @Test
