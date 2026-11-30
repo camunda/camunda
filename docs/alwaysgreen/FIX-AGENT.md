@@ -175,9 +175,9 @@ upstream, that is expected — say so in `reason` and open nothing.
 ## When the surface is helm-install
 
 There is no Playwright report: the install never got far enough to run tests. Your evidence
-is the failing job's log (`gh api repos/camunda/camunda/actions/jobs/<id>/logs` — the
-job-level endpoint returns plain text, unlike the run-level one which returns a zip — or
-`gh run view <run> --log-failed`) and the `diagnostics-e2e*` dump in
+is the failing job's log, staged for you at
+`./.alwaysgreen-data/artifacts/job-logs/failed-steps.log` — you have no shell and no token,
+so there is no `gh` call to make here — and the `diagnostics-e2e*` dump in
 `./.alwaysgreen-data/artifacts/`, which holds the pod list, events and component logs.
 
 Triage has already withheld the cluster-side failures — scheduling, capacity, volume
@@ -192,8 +192,10 @@ configured correctly and still crashes on startup is a product bug, and belongs 
 `camunda`. Say which of the two you concluded, and why, in the PR body.
 
 `camunda-platform-helm` has no release branches: the version is the directory, so the PR
-targets that repo's default branch. Chart goldens are generated — regenerate them with the
-repo's `make` targets rather than hand-editing, or the PR will be rejected on review.
+targets that repo's default branch. Chart goldens are generated, and you cannot regenerate
+them from here — there is no shell, so no `make`. Never hand-edit one either: change the
+template, and say in `fix` that the goldens still need regenerating, so the reviewer runs
+the repo's `make` target before merging.
 
 If the log points at neither — the install simply timed out with healthy pods — that is the
 cluster, not the chart. Write `not-determined` rather than inventing a values change.
