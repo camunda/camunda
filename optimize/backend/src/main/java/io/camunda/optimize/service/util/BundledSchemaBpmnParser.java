@@ -23,7 +23,9 @@ import org.xml.sax.SAXException;
  * Parses BPMN models and validates them only against the BPMN schema bundled with the model API.
  * Unlike {@link org.camunda.bpm.model.bpmn.Bpmn#readModelFromStream(InputStream)}, it ignores the
  * {@code xsi:schemaLocation} and {@code xsi:noNamespaceSchemaLocation} hints in the model, so a
- * model parses the same way whatever hints it carries.
+ * model parses the same way whatever hints it carries. When {@link
+ * io.camunda.zeebe.model.bpmn.Bpmn#FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY} is {@code true}, it reads
+ * models with {@link org.camunda.bpm.model.bpmn.Bpmn#readModelFromStream(InputStream)} instead.
  */
 public final class BundledSchemaBpmnParser extends BpmnParser {
 
@@ -37,6 +39,10 @@ public final class BundledSchemaBpmnParser extends BpmnParser {
   private BundledSchemaBpmnParser() {}
 
   public static BpmnModelInstance readModelFromStream(final InputStream stream) {
+    if (Boolean.getBoolean(
+        io.camunda.zeebe.model.bpmn.Bpmn.FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY)) {
+      return org.camunda.bpm.model.bpmn.Bpmn.readModelFromStream(stream);
+    }
     return INSTANCE.parseModelFromStream(stream);
   }
 
