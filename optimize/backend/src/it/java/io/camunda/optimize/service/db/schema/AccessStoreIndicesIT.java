@@ -8,6 +8,7 @@
 package io.camunda.optimize.service.db.schema;
 
 import static io.camunda.optimize.service.db.DatabaseConstants.AUTHORIZATION_INDEX_NAME;
+import static io.camunda.optimize.service.db.DatabaseConstants.GROUP_INDEX_NAME;
 import static io.camunda.optimize.service.db.DatabaseConstants.MAPPING_RULE_INDEX_NAME;
 import static io.camunda.optimize.service.db.DatabaseConstants.ROLE_INDEX_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,6 +24,7 @@ class AccessStoreIndicesIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // then
     assertThat(databaseIntegrationTestExtension.indexExists(ROLE_INDEX_NAME)).isTrue();
+    assertThat(databaseIntegrationTestExtension.indexExists(GROUP_INDEX_NAME)).isTrue();
     assertThat(databaseIntegrationTestExtension.indexExists(MAPPING_RULE_INDEX_NAME)).isTrue();
     assertThat(databaseIntegrationTestExtension.indexExists(AUTHORIZATION_INDEX_NAME)).isTrue();
   }

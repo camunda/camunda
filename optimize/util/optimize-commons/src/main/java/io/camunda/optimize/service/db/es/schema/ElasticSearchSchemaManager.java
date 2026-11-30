@@ -34,6 +34,7 @@ import io.camunda.optimize.service.db.es.schema.index.DashboardIndexES;
 import io.camunda.optimize.service.db.es.schema.index.DashboardShareIndexES;
 import io.camunda.optimize.service.db.es.schema.index.DecisionDefinitionIndexES;
 import io.camunda.optimize.service.db.es.schema.index.ExternalProcessVariableIndexES;
+import io.camunda.optimize.service.db.es.schema.index.GroupIndexES;
 import io.camunda.optimize.service.db.es.schema.index.InstantPreviewDashboardMetadataIndexES;
 import io.camunda.optimize.service.db.es.schema.index.JobRegistryIndexES;
 import io.camunda.optimize.service.db.es.schema.index.MappingRuleIndexES;
@@ -402,6 +403,7 @@ public class ElasticSearchSchemaManager
         new SettingsIndexES(),
         new TenantIndexES(),
         new RoleIndexES(),
+        new GroupIndexES(),
         new MappingRuleIndexES(),
         new AuthorizationIndexES(),
         new TerminatedUserSessionIndexES(),

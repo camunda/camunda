@@ -12,9 +12,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import co.elastic.clients.elasticsearch._types.mapping.Property;
 import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
 import io.camunda.optimize.service.db.es.schema.index.AuthorizationIndexES;
+import io.camunda.optimize.service.db.es.schema.index.GroupIndexES;
 import io.camunda.optimize.service.db.es.schema.index.MappingRuleIndexES;
 import io.camunda.optimize.service.db.es.schema.index.RoleIndexES;
 import io.camunda.optimize.service.db.os.schema.index.AuthorizationIndexOS;
+import io.camunda.optimize.service.db.os.schema.index.GroupIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.MappingRuleIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.RoleIndexOS;
 import io.camunda.optimize.service.db.schema.BackupPriority;
@@ -57,6 +59,37 @@ class AccessStoreIndexMappingTest {
   }
 
   @Test
+  void shouldMapTheGroupFieldsOfTheOrchestrationClusterGroupIndex() {
+    // when
+    final Map<String, Property.Kind> kinds = kinds(new GroupIndexES());
+
+    // then
+    assertThat(kinds)
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                "groupId", Property.Kind.Keyword,
+                "name", Property.Kind.Keyword,
+                "description", Property.Kind.Text,
+                "memberId", Property.Kind.Keyword,
+                "memberType", Property.Kind.Keyword,
+                "join", Property.Kind.Join));
+  }
+
+  @Test
+  void shouldRelateGroupMembersToTheirGroup() {
+    // when
+    final Property join =
+        new GroupIndexES()
+            .addProperties(new TypeMapping.Builder())
+            .build()
+            .properties()
+            .get("join");
+
+    // then
+    assertThat(join.join().relations()).containsExactly(Map.entry("group", List.of("member")));
+  }
+
+  @Test
   void shouldMapTheMappingRuleFieldsOfTheOrchestrationClusterMappingRuleIndex() {
     // when
     final Map<String, Property.Kind> kinds = kinds(new MappingRuleIndexES());
@@ -91,7 +124,12 @@ class AccessStoreIndexMappingTest {
   @Test
   void shouldBackUpAllAccessStoreIndicesInTheSameSnapshot() {
     // then memberships and grants are restored from the same point in time
-    assertThat(List.of(new RoleIndexES(), new MappingRuleIndexES(), new AuthorizationIndexES()))
+    assertThat(
+            List.of(
+                new RoleIndexES(),
+                new GroupIndexES(),
+                new MappingRuleIndexES(),
+                new AuthorizationIndexES()))
         .extracting(IndexMappingCreator::getBackupPriority)
         .containsOnly(BackupPriority.PRIORITY2);
   }
@@ -100,11 +138,21 @@ class AccessStoreIndexMappingTest {
   void shouldConvertTheAccessStoreIndicesBetweenElasticsearchAndOpenSearch() {
     // when
     final List<IndexMappingCreator> toOpenSearch =
-        List.of(new RoleIndexES(), new MappingRuleIndexES(), new AuthorizationIndexES()).stream()
+        List.of(
+                new RoleIndexES(),
+                new GroupIndexES(),
+                new MappingRuleIndexES(),
+                new AuthorizationIndexES())
+            .stream()
             .map(index -> IndexLookupUtil.convertIndexForDatabase(index, DatabaseType.OPENSEARCH))
             .toList();
     final List<IndexMappingCreator> toElasticsearch =
-        List.of(new RoleIndexOS(), new MappingRuleIndexOS(), new AuthorizationIndexOS()).stream()
+        List.of(
+                new RoleIndexOS(),
+                new GroupIndexOS(),
+                new MappingRuleIndexOS(),
+                new AuthorizationIndexOS())
+            .stream()
             .map(
                 index -> IndexLookupUtil.convertIndexForDatabase(index, DatabaseType.ELASTICSEARCH))
             .toList();
@@ -112,10 +160,16 @@ class AccessStoreIndexMappingTest {
     // then
     assertThat(toOpenSearch)
         .hasExactlyElementsOfTypes(
-            RoleIndexOS.class, MappingRuleIndexOS.class, AuthorizationIndexOS.class);
+            RoleIndexOS.class,
+            GroupIndexOS.class,
+            MappingRuleIndexOS.class,
+            AuthorizationIndexOS.class);
     assertThat(toElasticsearch)
         .hasExactlyElementsOfTypes(
-            RoleIndexES.class, MappingRuleIndexES.class, AuthorizationIndexES.class);
+            RoleIndexES.class,
+            GroupIndexES.class,
+            MappingRuleIndexES.class,
+            AuthorizationIndexES.class);
   }
 
   @Test
