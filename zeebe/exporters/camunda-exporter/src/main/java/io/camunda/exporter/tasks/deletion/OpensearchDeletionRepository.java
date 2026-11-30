@@ -68,6 +68,7 @@ public class OpensearchDeletionRepository extends OpensearchRepository
             .query(query)
             .size(batchSize)
             .source(s -> s.fetch(false))
+            .seqNoPrimaryTerm(true)
             .sort(sort -> sort.field(field -> field.field("id").order(SortOrder.Asc)))
             // the same id can exist in several indices matched by the pattern (e.g. runtime and
             // dated); without a tiebreaker, search_after would skip the remaining ones
@@ -89,7 +90,10 @@ public class OpensearchDeletionRepository extends OpensearchRepository
 
                 return DocumentBatch.from(
                     hits.stream()
-                        .map(h -> new DocToDelete(h.id(), h.routing(), h.index()))
+                        .map(
+                            h ->
+                                new DocToDelete(
+                                    h.id(), h.routing(), h.index(), h.seqNo(), h.primaryTerm()))
                         .toList(),
                     new SearchAfterOS(hits.getLast().sort()));
               });
@@ -111,7 +115,14 @@ public class OpensearchDeletionRepository extends OpensearchRepository
             .map(
                 d ->
                     BulkOperation.of(
-                        b -> b.delete(del -> del.id(d.id()).routing(d.routing()).index(d.index()))))
+                        b ->
+                            b.delete(
+                                del ->
+                                    del.id(d.id())
+                                        .routing(d.routing())
+                                        .index(d.index())
+                                        .ifSeqNo(d.seqNo())
+                                        .ifPrimaryTerm(d.primaryTerm()))))
             .toList();
 
     final BulkRequest request = BulkRequest.of(b -> b.operations(operations));
@@ -136,7 +147,7 @@ public class OpensearchDeletionRepository extends OpensearchRepository
           "There were %d errors deleting %d docs from %s"
               .formatted(failedItems.size(), response.items().size(), indexes);
       if (failedItems.stream()
-          .allMatch(item -> DeleteByIdSupport.isTransientBulkItemFailure(item.status()))) {
+          .allMatch(item -> DeleteByIdSupport.isRetryableBulkItemFailure(item.status()))) {
         throw new IncompleteDocumentDeletionException(message);
       }
       throw new IllegalStateException(message);

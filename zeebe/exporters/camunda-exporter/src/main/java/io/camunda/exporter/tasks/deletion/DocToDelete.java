@@ -7,4 +7,9 @@
  */
 package io.camunda.exporter.tasks.deletion;
 
-record DocToDelete(String id, String routing, String index) {}
+/**
+ * A document found by the deletion search. The sequence number and primary term identify the
+ * version that matched the filter, so the delete only applies if the document was not changed in
+ * the meantime.
+ */
+record DocToDelete(String id, String routing, String index, Long seqNo, Long primaryTerm) {}

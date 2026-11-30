@@ -49,7 +49,7 @@ final class OpensearchDeletionRepositoryTest {
           LOGGER);
 
   @ParameterizedTest
-  @ValueSource(ints = {429, 500, 503})
+  @ValueSource(ints = {409, 429, 500, 503})
   void shouldReportTransientItemFailuresAsRetryable(final int status) throws IOException {
     // given
     mockBulkResponse(200, status);
@@ -106,7 +106,9 @@ final class OpensearchDeletionRepositoryTest {
 
   private static DocumentBatch<DocToDelete, SearchAfter> batchOf(final int size) {
     final List<DocToDelete> docs =
-        IntStream.range(0, size).mapToObj(i -> new DocToDelete("id-" + i, null, "index")).toList();
+        IntStream.range(0, size)
+            .mapToObj(i -> new DocToDelete("id-" + i, null, "index", 1L, 1L))
+            .toList();
     return DocumentBatch.from(docs, null);
   }
 }
