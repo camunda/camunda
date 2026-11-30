@@ -158,7 +158,9 @@ public final class RaftMemberContext {
 
   private RaftLogReader newReader(final RaftLog log) {
     return switch (member.getType()) {
-      case PASSIVE -> log.openCommittedReader();
+      // a passive member is only ever sent committed entries, so a committed entry missing from
+      // the log of this replica is corruption, not a follower that is behind on appends
+      case PASSIVE -> log.openCommittedReaderFailingOnMissingEntries();
       case PROMOTABLE, ACTIVE -> log.openUncommittedReader();
       case INACTIVE -> {
         LoggerFactory.getLogger(RaftMemberContext.class)

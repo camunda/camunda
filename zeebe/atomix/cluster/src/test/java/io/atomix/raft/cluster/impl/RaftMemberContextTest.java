@@ -8,6 +8,7 @@
 package io.atomix.raft.cluster.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -19,13 +20,33 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogReader;
+import io.atomix.raft.storage.log.entry.RaftLogEntry;
+import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
+import io.camunda.zeebe.journal.CorruptedJournalException;
+import io.camunda.zeebe.journal.JournalMetaStore.InMemory;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.SnapshotChunkReader;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class RaftMemberContextTest {
+
+  private @TempDir Path directory;
+  private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
+  private RaftLog raftLog;
+  private long zeroFrom;
+  private long zeroUntil;
 
   @Test
   void shouldStartWithZeroLogReplicationLag() {
@@ -373,6 +394,122 @@ final class RaftMemberContextTest {
 
     // then
     assertThat(context.hasAckedAppend()).isFalse();
+  }
+
+  @AfterEach
+  void tearDown() {
+    if (raftLog != null) {
+      raftLog.close();
+    }
+  }
+
+  /**
+   * Regression test for https://github.com/camunda/camunda/issues/69499: committed entries of a
+   * leader's journal that read back as zeros, after the leader's own readers already passed them,
+   * look like the end of the log to the replication reader of a passive member.
+   */
+  @Test
+  void shouldFailWhenACommittedEntryIsMissingForAPassiveMember() throws IOException {
+    // given - the member's reader is positioned before entries 4 to 6, which then read back as
+    // zeros while all of it is committed; the leader's own readers will not read 4 to 6 again
+    setupLogWithZeroedRange();
+    raftLog.setCommitIndex(9);
+
+    final var member = new DefaultRaftMember(MemberId.from("1"), Type.PASSIVE, Instant.now());
+    final var context = new RaftMemberContext(member, mock(RaftClusterContext.class), 1);
+    context.openReplicationContext(raftLog);
+    context.reset(4); // the passive member receives entries from index 4 on
+    zeroRange();
+
+    // when / then - the corruption is reported while the leader reads for the passive member,
+    // and the member is never silently told it is up to date at the gap
+    assertThatThrownBy(context::hasNextEntry)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4");
+  }
+
+  /**
+   * The reader of an active member does not fail: entries after its position may be legitimately
+   * absent, for example because they were truncated after a leader change. Whether the leader
+   * itself can detect a gap in its uncommitted log is a separate concern.
+   */
+  @Test
+  void shouldNotFailWhenAMissingEntryIsNotCommittedForAnActiveMember() throws IOException {
+    // given - the same zeroed range, but only up to index 3 is committed
+    setupLogWithZeroedRange();
+    raftLog.setCommitIndex(3);
+
+    final var member = new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now());
+    final var context = new RaftMemberContext(member, mock(RaftClusterContext.class), 1);
+    context.openReplicationContext(raftLog);
+    context.reset(4);
+    zeroRange();
+
+    // when / then
+    assertThat(context.hasNextEntry()).isFalse();
+  }
+
+  /**
+   * Appends entries 1 to 3 and 7 to 9, and remembers where entries 4 to 6 land in the segment file,
+   * so a test can {@link #zeroRange()} them afterwards by writing through the segment file while
+   * the log keeps its mapping, as after a lost writeback.
+   */
+  private void setupLogWithZeroedRange() throws IOException {
+    raftLog =
+        RaftLog.builder(meterRegistry)
+            .withDirectory(directory.toFile())
+            .withName("test")
+            .withMaxSegmentSize(8 * 1024)
+            .withMetaStore(new InMemory())
+            .build();
+    final var data = ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(7);
+    appendEntries(data, 3);
+    final var segment = onlySegment();
+    zeroFrom = endOfData(segment);
+    appendEntries(data, 3);
+    zeroUntil = endOfData(segment);
+    appendEntries(data, 3);
+  }
+
+  /** Zeroes entries 4 to 6, whose byte range {@link #setupLogWithZeroedRange()} remembered. */
+  private void zeroRange() throws IOException {
+    zero(onlySegment(), zeroFrom, zeroUntil);
+  }
+
+  private void appendEntries(final ByteBuffer data, final int count) {
+    for (int i = 0; i < count; i++) {
+      final long position = raftLog.getLastIndex() + 1;
+      data.rewind();
+      final var applicationEntry = new SerializedApplicationEntry(position, position, data);
+      raftLog.append(new RaftLogEntry(1, applicationEntry));
+    }
+  }
+
+  private Path onlySegment() throws IOException {
+    try (final var files = Files.list(directory)) {
+      final var segments = files.filter(file -> file.toString().endsWith(".log")).toList();
+      assertThat(segments).hasSize(1);
+      return segments.getFirst();
+    }
+  }
+
+  private static long endOfData(final Path segment) throws IOException {
+    final byte[] bytes = Files.readAllBytes(segment);
+    int end = bytes.length;
+    while (end > 0 && bytes[end - 1] == 0) {
+      end--;
+    }
+    return end;
+  }
+
+  private static void zero(final Path segment, final long from, final long until)
+      throws IOException {
+    try (final var channel = FileChannel.open(segment, StandardOpenOption.WRITE)) {
+      final var zeros = ByteBuffer.allocate(Math.toIntExact(until - from));
+      while (zeros.hasRemaining()) {
+        channel.write(zeros, from + zeros.position());
+      }
+    }
   }
 
   private RaftMemberContext newContext() {
