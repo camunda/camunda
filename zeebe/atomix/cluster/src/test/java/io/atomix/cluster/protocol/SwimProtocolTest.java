@@ -272,6 +272,29 @@ public class SwimProtocolTest extends ConcurrentTestCase {
                     .isEqualTo("published"));
   }
 
+  @Test
+  public void shouldIncrementIncarnationNumberWhenPublishingPropertyChange() throws Exception {
+    // given - a single member, so that no peer can dispute its incarnation number
+    reset(false);
+    final var protocol = startProtocol(member1, member1.id().toString());
+    final long initialIncarnation = incarnationNumber(protocol, member1);
+    final var published = new CountDownLatch(1);
+    protocol.addListener(
+        event -> {
+          if (event.type() == METADATA_CHANGED
+              && "bar".equals(event.member().properties().getProperty("foo"))) {
+            published.countDown();
+          }
+        });
+
+    // when
+    member1.properties().setProperty("foo", "bar");
+
+    // then - peers adopt the published properties only with a higher incarnation number
+    assertThat(published.await(10, TimeUnit.SECONDS)).isTrue();
+    assertThat(incarnationNumber(protocol, member1)).isGreaterThan(initialIncarnation);
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   public void shouldReceiveMultipleEventsOnTwoNodeCluster(final boolean withVersions)
