@@ -114,7 +114,6 @@ jobs:
           exportEnv: false
           secrets: |
             secret/data/products/qa/ci/common CLAUDE_API_KEY | ANTHROPIC_API_KEY ;
-            secret/data/products/qa/ci/common GH_TOKEN | GH_PAT ;
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -122,15 +121,52 @@ jobs:
           go-version: '1.27'
           cache: false
 
+      # camunda/workspace-cli-v2 rejects classic PATs, so GH_PAT 403s on the Go
+      # module fetch. Minted separately and read-only rather than added to the
+      # App token the agent pushes with: widening that one would hand the agent
+      # workspace-cli-v2 access with that token's own write permissions.
+      - name: Generate workspace-cli token
+        id: github-token-workspace-cli
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
+        with:
+          github-app-id-vault-key: GITHUB_APP_ID
+          github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          github-app-private-key-vault-key: GITHUB_APP_SECRET
+          github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          owner: camunda
+          repositories: workspace-cli-v2
+          # Only the Go module fetch needs this token; `contents: read` is
+          # enough for it and is less than the App itself is granted.
+          read-only: true
+
       - name: Install workspace-cli
         env:
           GOPRIVATE: github.com/camunda/*
           GOTOOLCHAIN: auto
-          GH_PAT: ${{ steps.secrets.outputs.GH_PAT }}
+          WORKSPACE_CLI_TOKEN: ${{ steps.github-token-workspace-cli.outputs.token }}
         run: |
-          # workspace-cli is private; this credential is removed again before the
-          # agent runs.
-          git config --global url."https://x-access-token:${GH_PAT}@github.com/camunda/workspace-cli-v2".insteadOf "https://github.com/camunda/workspace-cli-v2"
+          # Read-only, but it must not outlive the fetch either. A failed
+          # revocation is not a soft error: the agent phase would otherwise
+          # start with a live credential for a private repo in the environment.
+          cleanup() {
+            rc=$?
+            git config --global --remove-section \
+              "url.https://x-access-token:${WORKSPACE_CLI_TOKEN}@github.com/camunda/workspace-cli-v2" 2>/dev/null || true
+            if ! GH_TOKEN="${WORKSPACE_CLI_TOKEN}" gh api --method DELETE /installation/token >/dev/null 2>&1; then
+              echo "::error::Could not revoke the workspace-cli installation token; failing rather than continuing with a live credential."
+              exit 1
+            fi
+            exit $rc
+          }
+          trap cleanup EXIT
+          # Git selects the longest-matching insteadOf, so this wins over any
+          # global github.com rewrite.
+          git config --global url."https://x-access-token:${WORKSPACE_CLI_TOKEN}@github.com/camunda/workspace-cli-v2".insteadOf "https://github.com/camunda/workspace-cli-v2"
           go install github.com/camunda/workspace-cli-v2/cmd/workspace@latest
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 

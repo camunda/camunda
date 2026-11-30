@@ -99,6 +99,28 @@ def walk_specs(node, acc):
     walk_specs(node.get("suites", []) or [], acc)
 
 
+def suite_relative(spec_file, root_dir, suite_dir):
+    """Rewrite a `--list` path into the suite-relative form the scope uses.
+
+    Playwright reports `file` relative to the report's own `rootDir`, which it
+    derives from `testDir`: with `testDir: './tests/'` (stable/8.8) the report
+    says `common-flows/x.spec.ts` where the scope says
+    `tests/common-flows/x.spec.ts`. Branches with `testDir: './'` already agree.
+    """
+    if not spec_file:
+        return spec_file
+    if os.path.isabs(spec_file):
+        absolute = spec_file
+    elif root_dir:
+        absolute = os.path.join(root_dir, spec_file)
+    else:
+        return spec_file
+    try:
+        return os.path.relpath(absolute, suite_dir)
+    except ValueError:
+        return spec_file
+
+
 def plan(scope, listing, category):
     """Return the cell plan: which paths run here, and under which projects.
 
@@ -119,10 +141,15 @@ def plan(scope, listing, category):
     found = []
     walk_specs(listing.get("suites", []), found)
     allowed = set(candidates)
+    root_dir = (listing.get("config") or {}).get("rootDir") or ""
+    suite_dir = os.getcwd()
     by_file = {}
     for spec_file, project in found:
-        if spec_file in allowed:
-            by_file.setdefault(spec_file, set()).add(project)
+        key = spec_file
+        if key not in allowed:
+            key = suite_relative(spec_file, root_dir, suite_dir)
+        if key in allowed:
+            by_file.setdefault(key, set()).add(project)
 
     spec_paths, projects, unsupported = set(), set(), []
     for spec_file, listed in by_file.items():
