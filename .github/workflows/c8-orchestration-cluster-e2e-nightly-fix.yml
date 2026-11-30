@@ -450,9 +450,9 @@ jobs:
           cache: false
 
       # camunda/workspace-cli-v2 rejects classic PATs, so GH_PAT 403s on the Go
-      # module fetch. Minted separately rather than added to the App token the
-      # agent pushes with: widening that one would hand the agent write access
-      # to workspace-cli-v2.
+      # module fetch. Minted separately and read-only rather than added to the
+      # App token the agent pushes with: widening that one would hand the agent
+      # workspace-cli-v2 access with that token's own write permissions.
       - name: Generate workspace-cli token
         id: github-token-workspace-cli
         uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
@@ -468,6 +468,9 @@ jobs:
           vault-url: ${{ secrets.VAULT_ADDR }}
           owner: camunda
           repositories: workspace-cli-v2
+          # Only the Go module fetch needs this token; `contents: read` is
+          # enough for it and is less than the App itself is granted.
+          read-only: true
 
       - name: Install workspace-cli
         env:
@@ -475,15 +478,15 @@ jobs:
           GOTOOLCHAIN: auto
           WORKSPACE_CLI_TOKEN: ${{ steps.github-token-workspace-cli.outputs.token }}
         run: |
-          # This token can write to workspace-cli-v2, so it must not outlive the
-          # fetch. A failed revocation is not a soft error: the agent phase would
-          # otherwise start with a live write credential in the environment.
+          # Read-only, but it must not outlive the fetch either. A failed
+          # revocation is not a soft error: the agent phase would otherwise
+          # start with a live credential for a private repo in the environment.
           cleanup() {
             rc=$?
             git config --global --remove-section \
               "url.https://x-access-token:${WORKSPACE_CLI_TOKEN}@github.com/camunda/workspace-cli-v2" 2>/dev/null || true
             if ! GH_TOKEN="${WORKSPACE_CLI_TOKEN}" gh api --method DELETE /installation/token >/dev/null 2>&1; then
-              echo "::error::Could not revoke the workspace-cli installation token; failing rather than continuing with a live write credential."
+              echo "::error::Could not revoke the workspace-cli installation token; failing rather than continuing with a live credential."
               exit 1
             fi
             exit $rc
