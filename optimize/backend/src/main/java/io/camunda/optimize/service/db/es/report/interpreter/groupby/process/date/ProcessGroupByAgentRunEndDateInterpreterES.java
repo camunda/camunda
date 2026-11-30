@@ -10,6 +10,7 @@ package io.camunda.optimize.service.db.es.report.interpreter.groupby.process.dat
 import static io.camunda.optimize.service.db.DatabaseConstants.AGENT_INSTANCE_INDEX_NAME;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessGroupBy.PROCESS_GROUP_BY_AGENT_RUN_END_DATE;
 
+import io.camunda.optimize.dto.optimize.query.report.single.configuration.DistributedByType;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.service.db.es.filter.AgentRunQueryFilterEnhancerES;
 import io.camunda.optimize.service.db.es.report.interpreter.distributedby.process.ProcessDistributedByInterpreterFacadeES;
@@ -60,6 +61,11 @@ public class ProcessGroupByAgentRunEndDateInterpreterES
   @Override
   public Set<ProcessGroupBy> getSupportedGroupBys() {
     return Set.of(PROCESS_GROUP_BY_AGENT_RUN_END_DATE);
+  }
+
+  @Override
+  protected boolean needsAllDistributedByKeys(final DistributedByType distributedByType) {
+    return DistributedByType.AGENT_MODEL.equals(distributedByType);
   }
 
   @Override

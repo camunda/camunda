@@ -9,9 +9,10 @@ package io.camunda.optimize.service.db.report.interpreter.agentmodel;
 
 /**
  * How agentRun reports key a model. The key is {@code provider:model}, so the same model served by
- * two providers stays two entries; the label is the model as the connector reports it. A run
- * without a provider or model is counted under {@link #UNKNOWN}, so per-model sums still add up to
- * the total.
+ * two providers stays two entries; the label is the model as the connector reports it. A missing
+ * provider or model is replaced by {@link #UNKNOWN} on its own: a run without either is keyed
+ * {@code unknown:unknown}, one with only the model missing {@code openai:unknown}. Per-model sums
+ * then still add up to the total.
  */
 public final class AgentModelKeys {
 

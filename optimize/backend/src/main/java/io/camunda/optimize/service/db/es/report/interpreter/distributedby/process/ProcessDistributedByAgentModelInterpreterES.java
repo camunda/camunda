@@ -16,6 +16,7 @@ import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
 import co.elastic.clients.elasticsearch.core.search.ResponseBody;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.service.db.es.report.interpreter.agentmodel.AgentModelAggregationES;
+import io.camunda.optimize.service.db.es.report.interpreter.agentmodel.AgentModelAggregationES.ModelBucket;
 import io.camunda.optimize.service.db.es.report.interpreter.view.process.ProcessViewInterpreterFacadeES;
 import io.camunda.optimize.service.db.report.ExecutionContext;
 import io.camunda.optimize.service.db.report.plan.process.ProcessDistributedBy;
@@ -23,6 +24,7 @@ import io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan;
 import io.camunda.optimize.service.db.report.result.CompositeCommandResult.DistributedByResult;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.condition.ElasticSearchCondition;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,8 +33,8 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
 /**
- * Splits agent runs by {@code provider:model}, labelled with the model. A group only lists the
- * models that have runs in it.
+ * Splits agent runs by {@code provider:model}, labelled with the model. When grouped by date, every
+ * date bucket lists all models of the date range, with an empty value where a model has no runs.
  */
 @Component
 @Conditional(ElasticSearchCondition.class)
@@ -68,14 +70,42 @@ public class ProcessDistributedByAgentModelInterpreterES
       final ResponseBody<?> response,
       final Map<String, Aggregate> aggregations,
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    return AgentModelAggregationES.modelBuckets(aggregations).stream()
+    final List<DistributedByResult> results =
+        AgentModelAggregationES.modelBuckets(aggregations).stream()
+            .map(
+                bucket ->
+                    createDistributedByResult(
+                        bucket.key(),
+                        bucket.label(),
+                        viewInterpreter.retrieveResult(response, bucket.aggregations(), context)))
+            .collect(Collectors.toList());
+    addEmptyResultsForMissingModels(results, context);
+    return results;
+  }
+
+  @Override
+  public void enrichContextWithAllExpectedDistributedByKeys(
+      final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context,
+      final Map<String, Aggregate> aggregations) {
+    context.setAllDistributedByKeysAndLabels(
+        AgentModelAggregationES.modelBuckets(aggregations).stream()
+            .collect(
+                Collectors.toMap(
+                    ModelBucket::key, ModelBucket::label, (first, second) -> first, HashMap::new)));
+  }
+
+  private void addEmptyResultsForMissingModels(
+      final List<DistributedByResult> results,
+      final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
+    final Set<String> presentKeys =
+        results.stream().map(DistributedByResult::getKey).collect(Collectors.toSet());
+    context.getAllDistributedByKeysAndLabels().entrySet().stream()
+        .filter(model -> !presentKeys.contains(model.getKey()))
         .map(
-            bucket ->
+            model ->
                 createDistributedByResult(
-                    bucket.key(),
-                    bucket.label(),
-                    viewInterpreter.retrieveResult(response, bucket.aggregations(), context)))
-        .collect(Collectors.toList());
+                    model.getKey(), model.getValue(), viewInterpreter.createEmptyResult(context)))
+        .forEach(results::add);
   }
 
   @Override

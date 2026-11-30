@@ -299,6 +299,8 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
     return ((List<HyperMapResultEntryDto>) measure.getData())
         .stream()
             .flatMap(bucket -> bucket.getValue().stream())
+            // a week without runs of a model lists it with no value
+            .filter(entry -> entry.getValue() != null)
             .collect(
                 Collectors.toMap(
                     MapResultEntryDto::getKey, MapResultEntryDto::getValue, Double::sum));

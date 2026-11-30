@@ -80,6 +80,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -270,7 +271,8 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
 
   @Test
   void shouldSumTokensPerModelKeyedByProviderAndModel() {
-    // given the same model through two providers, another model, and a run without a model
+    // given the same model through two providers, another model, a run without a model, and one
+    // without provider or model
     final String processKey = uniqueKey();
     persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
     persistAgentRuns(
@@ -278,7 +280,8 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
         completedRun(processKey, 2L, "anthropic", "claude-sonnet-5"),
         completedRun(processKey, 4L, "bedrock", "claude-sonnet-5"),
         completedRun(processKey, 8L, "openai", "gpt-4o"),
-        completedRun(processKey, 16L, null, null),
+        completedRun(processKey, 16L, "openai", null),
+        completedRun(processKey, 32L, null, null),
         withModel(runningRun(processKey, 100L), "openai", "gpt-4o"));
     final List<ViewProperty> properties =
         List.of(INPUT_TOKENS, OUTPUT_TOKENS, TOTAL_TOKENS, CACHE_READ_TOKENS, CACHE_WRITE_TOKENS);
@@ -304,13 +307,14 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
                       tuple("anthropic:claude-sonnet-5", "claude-sonnet-5", factor * 3),
                       tuple("bedrock:claude-sonnet-5", "claude-sonnet-5", factor * 4),
                       tuple("openai:gpt-4o", "gpt-4o", factor * 8),
-                      tuple("unknown:unknown", "unknown", factor * 16));
+                      tuple("openai:unknown", "unknown", factor * 16),
+                      tuple("unknown:unknown", "unknown", factor * 32));
             });
   }
 
   @Test
   void shouldSumTotalTokensPerEndDayAndModelWithinTheDateRange() {
-    // given runs on two days in the range, and one before it
+    // given runs on two days in the range, and a run of another model before it
     final String processKey = uniqueKey();
     persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
     final OffsetDateTime recently = OffsetDateTime.now(ZoneOffset.UTC).minusHours(1);
@@ -319,27 +323,39 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
         endedAt(completedRun(processKey, 1L, "anthropic", "claude-sonnet-5"), recently),
         endedAt(completedRun(processKey, 2L, "openai", "gpt-4o"), recently),
         endedAt(completedRun(processKey, 4L, "anthropic", "claude-sonnet-5"), threeDaysAgo),
-        endedAt(
-            completedRun(processKey, 8L, "anthropic", "claude-sonnet-5"), recently.minusDays(30)));
+        endedAt(completedRun(processKey, 8L, "mistral", "large"), recently.minusDays(30)));
     final String reportId = createTokensByModelOverTimeReport();
 
     // when
     final List<HyperMapResultEntryDto> buckets =
         hyperMapData(evaluateMeasures(reportId, endedInLast(7, DateUnit.DAYS)));
 
-    // then only the two days with runs have models, each with its own runs' total tokens
+    // then each day sums its own runs' total tokens per model
     final double factor = tokenFactor(TOTAL_TOKENS);
-    assertThat(buckets).isNotEmpty();
     assertThat(buckets)
-        .filteredOn(bucket -> !bucket.getValue().isEmpty())
+        .filteredOn(
+            bucket ->
+                bucket.getKey().equals(dayKey(threeDaysAgo))
+                    || bucket.getKey().equals(dayKey(recently)))
         .extracting(HyperMapResultEntryDto::getKey, bucket -> modelTotals(bucket))
         .containsExactly(
-            tuple(dayKey(threeDaysAgo), List.of(tuple("anthropic:claude-sonnet-5", factor * 4))),
+            tuple(
+                dayKey(threeDaysAgo),
+                List.of(
+                    tuple("anthropic:claude-sonnet-5", factor * 4), tuple("openai:gpt-4o", null))),
             tuple(
                 dayKey(recently),
                 List.of(
                     tuple("anthropic:claude-sonnet-5", factor * 1),
                     tuple("openai:gpt-4o", factor * 2))));
+    // and every day, also one without runs, lists all models of the range and only those
+    assertThat(buckets)
+        .hasSizeGreaterThan(2)
+        .allSatisfy(
+            bucket ->
+                assertThat(bucket.getValue())
+                    .extracting(MapResultEntryDto::getKey)
+                    .containsExactly("anthropic:claude-sonnet-5", "openai:gpt-4o"));
     // and no bucket starts before the date range
     assertThat(buckets)
         .allSatisfy(
@@ -374,7 +390,9 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
     assertThat(
             buckets.stream()
                 .flatMap(bucket -> bucket.getValue().stream())
-                .mapToDouble(MapResultEntryDto::getValue)
+                .map(MapResultEntryDto::getValue)
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
                 .sum())
         .isEqualTo(tokenFactor(TOTAL_TOKENS) * 3);
   }
