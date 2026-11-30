@@ -163,7 +163,12 @@
     <version.failsafe>2.4.4</version.failsafe>
     <version.dev-failsafe>3.3.2</version.dev-failsafe>
     <version.jetbrains-annotations>26.1.0</version.jetbrains-annotations>
-    <version.jqwik>1.10.2</version.jqwik>
+    <!-- jqwik >= 1.10.0 prints a prompt-injection payload to stdout during test
+       execution, hidden by ANSI escapes on TTYs but visible to agents and CI
+       logs (see https://github.com/jqwik-team/jqwik/issues/708). Do not bump
+       past 1.9.x; the Renovate pin is in .github/renovate.json5.
+       See https://github.com/camunda/camunda/issues/54280. -->
+    <version.jqwik>1.9.3</version.jqwik>
     <version.jmock>2.13.1</version.jmock>
     <version.jmh>1.37</version.jmh>
     <version.lincheck>3.7</version.lincheck>
