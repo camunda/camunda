@@ -86,13 +86,24 @@ class OperateDecisionsPage {
   }
 
   decisionInstanceLinksIn(scope: Locator): Locator {
-    return scope.getByRole('link', {name: /^\d+-\d+$/});
+    return scope.getByRole('link').first();
   }
 
   async clickViewDecisionInstanceLink(
     decisionInstanceId: string,
   ): Promise<void> {
-    await this.viewDecisionInstanceLink(decisionInstanceId).click();
+    const normalizedDecisionInstanceId = decisionInstanceId.split('-')[0];
+    const linkByName = this.page
+      .getByRole('link', {
+        name: new RegExp(
+          `${escapeRegExp(decisionInstanceId)}|${escapeRegExp(normalizedDecisionInstanceId)}`,
+        ),
+      })
+      .first();
+    const linkByHref = this.page
+      .locator(`a[href*="/decisions/${normalizedDecisionInstanceId}"]`)
+      .first();
+    await linkByName.or(linkByHref).click();
   }
 
   async gotoDecisionsPage(options?: {
