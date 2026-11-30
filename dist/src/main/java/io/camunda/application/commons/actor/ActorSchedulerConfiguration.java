@@ -16,6 +16,7 @@ import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Objects;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -75,16 +76,21 @@ public final class ActorSchedulerConfiguration {
    * The schedulers of the physical tenants. With the tenant pool disabled, all tenants use the
    * scheduler of the broker. Otherwise each tenant gets a scheduler of its own, named after the
    * broker-wide one and the tenant, when its first partition actor is submitted.
+   *
+   * <p>The sizing is taken as an {@link ObjectProvider} because the pools can only be enabled from
+   * the broker configuration, which a standalone gateway does not have: the gateway runs without
+   * the {@code broker} profile, so it has no {@link ActorPoolSizing} bean and must not need one.
    */
   @Bean
   public PhysicalTenantActorSchedulers physicalTenantActorSchedulers(
       final ActorScheduler scheduler,
       final PhysicalTenantResolver physicalTenantResolver,
-      final ActorPoolSizing actorPoolSizing) {
+      final ObjectProvider<ActorPoolSizing> actorPoolSizingProvider) {
     if (!schedulerConfiguration.tenantActorPoolEnabled()) {
       return PhysicalTenantActorSchedulers.shared(scheduler);
     }
 
+    final var actorPoolSizing = actorPoolSizingProvider.getObject();
     // a fixed parent keeps the tenant groups siblings, whichever thread creates them
     final var tenantThreadGroups = new ThreadGroup("physical-tenants");
     return PhysicalTenantActorSchedulers.dedicated(

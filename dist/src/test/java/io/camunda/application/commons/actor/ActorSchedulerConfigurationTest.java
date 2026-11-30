@@ -8,6 +8,9 @@
 package io.camunda.application.commons.actor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import io.camunda.application.commons.actor.ActorIdleStrategyConfiguration.IdleStrategySupplier;
 import io.camunda.application.commons.configuration.ActorPoolSizing;
@@ -31,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.mock.env.MockEnvironment;
@@ -105,7 +109,7 @@ final class ActorSchedulerConfigurationTest {
     sharedScheduler = actorSchedulerConfiguration.scheduler();
     tenantSchedulers =
         actorSchedulerConfiguration.physicalTenantActorSchedulers(
-            sharedScheduler, tenantResolver, sizingOf("tenanta", localPartitions));
+            sharedScheduler, tenantResolver, providerOf(sizingOf("tenanta", localPartitions)));
 
     // when
     final var tenantScheduler = tenantSchedulers.schedulingService("tenanta");
@@ -146,7 +150,7 @@ final class ActorSchedulerConfigurationTest {
     sharedScheduler = actorSchedulerConfiguration.scheduler();
     tenantSchedulers =
         actorSchedulerConfiguration.physicalTenantActorSchedulers(
-            sharedScheduler, tenantResolver, sizingOf("tenanta", 0));
+            sharedScheduler, tenantResolver, providerOf(sizingOf("tenanta", 0)));
 
     // when an actor of a tenant is submitted
     final var tenantThread = threadNameOf(tenantSchedulers.schedulingService("default"));
@@ -195,7 +199,7 @@ final class ActorSchedulerConfigurationTest {
     sharedScheduler = actorSchedulerConfiguration.scheduler();
     tenantSchedulers =
         actorSchedulerConfiguration.physicalTenantActorSchedulers(
-            sharedScheduler, tenantResolver, sizingOf("tenanta", 0));
+            sharedScheduler, tenantResolver, providerOf(sizingOf("tenanta", 0)));
 
     // when each tenant's first actor is submitted from a thread group of its own
     final var first =
@@ -208,6 +212,36 @@ final class ActorSchedulerConfigurationTest {
     assertThat(first.getParent()).isSameAs(second.getParent());
   }
 
+  @Test
+  void shouldNotRequireASizingBeanWhenTheTenantPoolsAreDisabled() throws Exception {
+    // given a gateway-like context: it has no broker properties, so no ActorPoolSizing bean, and
+    // it cannot enable the tenant pools
+    final var environment = new MockEnvironment();
+    UnifiedConfigurationHelper.setCustomEnvironment(environment);
+
+    final var rootConfig = new Camunda();
+    Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(rootConfig));
+    final var actorSchedulerConfiguration =
+        new ActorSchedulerConfiguration(
+            new ActorSchedulerConfiguration.SchedulerConfiguration(
+                1, 1, 0, false, "Gateway", "node", false),
+            IdleStrategySupplier.ofDefault(),
+            new ActorClockConfiguration(false),
+            new SimpleMeterRegistry());
+    sharedScheduler = actorSchedulerConfiguration.scheduler();
+
+    // when the schedulers are created from a provider that resolves nothing
+    final ObjectProvider<ActorPoolSizing> noSizing = mock(ObjectProvider.class);
+    tenantSchedulers =
+        actorSchedulerConfiguration.physicalTenantActorSchedulers(
+            sharedScheduler, PhysicalTenantResolver.of(environment, rootConfig), noSizing);
+
+    // then the tenants run on the broker-wide pool, and the sizing is never asked for
+    assertThat(threadNameOf(tenantSchedulers.schedulingService("default")))
+        .isEqualTo("zb-actors-0");
+    verifyNoInteractions(noSizing);
+  }
+
   /**
    * The sizing of a broker whose tenant holds the given number of partitions, with nothing
    * persisted: the default count of its pool is derived from the static distribution.
@@ -216,6 +250,13 @@ final class ActorSchedulerConfigurationTest {
     final var config = new BrokerCfg();
     config.getData().setDirectory(dataDirectory.toString());
     return new ActorPoolSizing(config, Map.of(tenantId, partitionCount));
+  }
+
+  private static ObjectProvider<ActorPoolSizing> providerOf(final ActorPoolSizing sizing) {
+    @SuppressWarnings("unchecked")
+    final ObjectProvider<ActorPoolSizing> provider = mock(ObjectProvider.class);
+    when(provider.getObject()).thenReturn(sizing);
+    return provider;
   }
 
   private static String threadNameOf(final ActorSchedulingService schedulingService)
