@@ -665,6 +665,35 @@ public class ProcessDefinitionSuspensionTest {
         .isEqualTo(BatchOperationType.SUSPEND_PROCESS_INSTANCE);
   }
 
+  @Test
+  public void shouldCreateResumeBatchDirectlyOnSinglePartition() {
+    // given - no other partition acknowledges a distribution, so none is finished
+    final var v1 = deploy(processModel(helper.getBpmnProcessId(), "v1"));
+    engine
+        .processDefinitionSuspension()
+        .withProcessDefinitionKey(v1.getProcessDefinitionKey())
+        .suspend();
+
+    // when
+    final var resumed =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(v1.getProcessDefinitionKey())
+            .withIncludeProcessInstances(true)
+            .resume();
+
+    // then
+    final long batchOperationKey = resumed.getValue().getBatchOperationKey();
+    assertThat(batchOperationKey).isPositive();
+    assertThat(
+            RecordingExporter.batchOperationCreationRecords(BatchOperationIntent.CREATED)
+                .withBatchOperationKey(batchOperationKey)
+                .getFirst()
+                .getValue()
+                .getBatchOperationType())
+        .isEqualTo(BatchOperationType.RESUME_PROCESS_INSTANCE);
+  }
+
   private static BpmnModelInstance processModel(final String processId, final String endEventId) {
     return Bpmn.createExecutableProcess(processId)
         .startEvent()

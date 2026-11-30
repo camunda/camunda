@@ -1012,7 +1012,8 @@ public final class EngineProcessors {
             writers,
             cslCheck,
             tenantCheck,
-            commandDistributionBehavior));
+            commandDistributionBehavior,
+            includeProcessInstancesBehavior));
   }
 
   private static void addResourceFetchProcessors(
