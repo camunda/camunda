@@ -44,7 +44,7 @@ export class OperateOperationsDetailsPage {
     });
     this.suspendButton = page.getByRole('button', {name: /^Suspend$/i});
     this.resumeButton = page.getByRole('button', {name: /^Resume$/i});
-    this.optionsMenuButton = page.getByRole('button', {name: /Options/i});
+    this.optionsMenuButton = page.getByRole('button', {name: /More actions/i});
     this.itemsTable = page.getByRole('table');
     this.itemsTableRows = this.itemsTable.getByRole('row');
     this.stateBadge = this.state;

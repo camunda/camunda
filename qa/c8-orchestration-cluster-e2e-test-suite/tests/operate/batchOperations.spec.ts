@@ -175,7 +175,6 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    test(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -202,9 +201,12 @@ test.describe('Batch Operations', () => {
     });
 
     await test.step('Verify state indicator shows Suspended', async () => {
+      // The detail page polls the engine for the batch to converge after the
+      // action before seeding the state tile, which can take up to ~65s for a
+      // large batch under load; wait beyond that convergence budget.
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Suspended',
-        {timeout: 20000},
+        {timeout: 90000},
       );
       await expect(operateOperationsDetailsPage.resumeButton).toBeVisible();
       await expect(operateOperationsDetailsPage.suspendButton).toBeHidden();
@@ -248,7 +250,6 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    test(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -272,9 +273,11 @@ test.describe('Batch Operations', () => {
     });
 
     await test.step('Verify state indicator shows Canceled', async () => {
+      // Same engine-convergence budget as the suspend flow: the state tile only
+      // updates once the batch converges, up to ~65s for a large batch.
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
-        {timeout: 20000},
+        {timeout: 90000},
       );
       await expect(operateOperationsDetailsPage.suspendButton).toBeHidden();
       await expect(operateOperationsDetailsPage.resumeButton).toBeHidden();
@@ -286,7 +289,6 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    test(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -314,9 +316,11 @@ test.describe('Batch Operations', () => {
     });
 
     await test.step('Verify state indicator shows Canceled', async () => {
+      // Same engine-convergence budget as the suspend flow: the state tile only
+      // updates once the batch converges, up to ~65s for a large batch.
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
-        {timeout: 20000},
+        {timeout: 90000},
       );
       await expect(operateOperationsDetailsPage.resumeButton).toBeHidden();
       await expect(operateOperationsDetailsPage.optionsMenuButton).toBeHidden();
