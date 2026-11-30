@@ -9,6 +9,7 @@ package io.camunda.optimize;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -27,7 +28,9 @@ class FollowSchemaLocationHintsConfigTest {
   @Test
   void shouldNotFollowSchemaLocationHintsByDefault() {
     // when
-    runner.run(context -> {});
+    runner
+        .withBean(ConfigurationService.class, ConfigurationService::createDefault)
+        .run(context -> {});
 
     // then
     assertThat(System.getProperty(Bpmn.FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY)).isNull();
@@ -37,8 +40,22 @@ class FollowSchemaLocationHintsConfigTest {
   void shouldFollowSchemaLocationHintsWhenConfigured() {
     // when
     runner
+        .withBean(ConfigurationService.class, ConfigurationService::createDefault)
         .withPropertyValues("camunda.security.bpmn.follow-schema-location-hints=true")
         .run(context -> {});
+
+    // then
+    assertThat(System.getProperty(Bpmn.FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY)).isEqualTo("true");
+  }
+
+  @Test
+  void shouldFollowSchemaLocationHintsWhenConfiguredWithLegacyKey() {
+    // given
+    final ConfigurationService configurationService = ConfigurationService.createDefault();
+    configurationService.getConfiguredZeebe().setFollowSchemaLocationHints(true);
+
+    // when
+    runner.withBean(ConfigurationService.class, () -> configurationService).run(context -> {});
 
     // then
     assertThat(System.getProperty(Bpmn.FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY)).isEqualTo("true");
