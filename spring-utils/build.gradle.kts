@@ -10,6 +10,7 @@ dependencies {
   compileOnly(libs.org.springframework.spring.web)
   compileOnly(libs.org.springframework.spring.webmvc)
   compileOnly(libs.jakarta.servlet.jakarta.servlet.api)
+  testImplementation(libs.io.camunda.security.library.api)
   testImplementation(libs.org.springframework.spring.web)
   testImplementation(libs.org.springframework.spring.webmvc)
   testImplementation(libs.jakarta.servlet.jakarta.servlet.api)
