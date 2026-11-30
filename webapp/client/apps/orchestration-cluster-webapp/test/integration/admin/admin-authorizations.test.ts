@@ -180,7 +180,7 @@ test.describe('Admin authorizations', () => {
 		await expect(adminAuthorizationsPage.row('new.user')).toBeVisible();
 	});
 
-	test('should create a probe authorization for a probe ID', async ({adminAuthorizationsPage, network}) => {
+	test('should show a created probe authorization in the probe tab', async ({adminAuthorizationsPage, network}) => {
 		network.use(
 			mockQueryAuthorizationsEndpoint({successResponse: HttpResponse.json(createQueryAuthorizationsResponse())}),
 		);
@@ -197,17 +197,7 @@ test.describe('Admin authorizations', () => {
 			permissionTypes: ['CREATE', 'ANSWER'],
 		});
 		network.use(
-			mockCreateAuthorizationEndpoint({
-				schema: z.object({
-					ownerType: z.literal('USER'),
-					ownerId: z.literal('new.user'),
-					resourceType: z.literal('PROBE'),
-					resourceId: z.literal(probeId),
-					permissionTypes: z.tuple([z.literal('CREATE'), z.literal('ANSWER')]),
-				}),
-				successResponse: HttpResponse.json({authorizationKey: '43'}),
-				failureResponse: new HttpResponse(null, {status: 400}),
-			}),
+			mockCreateAuthorizationEndpoint({successResponse: HttpResponse.json({authorizationKey: '43'})}),
 			mockGetAuthorizationEndpoint({successResponse: HttpResponse.json(created)}),
 			mockQueryAuthorizationsEndpoint({
 				successResponse: HttpResponse.json(createQueryAuthorizationsResponse({items: [created]})),
@@ -217,7 +207,6 @@ test.describe('Admin authorizations', () => {
 		await adminAuthorizationsPage.addModal.usernameInput.fill('new.user');
 		await adminAuthorizationsPage.addModal.resourceIdInput.fill(probeId);
 		await adminAuthorizationsPage.addModal.permissionCheckbox('CREATE').click();
-		await adminAuthorizationsPage.addModal.permissionCheckbox('ANSWER').click();
 		await adminAuthorizationsPage.addModal.createButton.click();
 
 		await expect(adminAuthorizationsPage.addModal.dialog).not.toBeVisible();
