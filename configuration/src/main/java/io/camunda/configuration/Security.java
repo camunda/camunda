@@ -7,6 +7,7 @@
  */
 package io.camunda.configuration;
 
+import io.camunda.configuration.security.Bpmn;
 import io.camunda.configuration.security.ClusterAdmin;
 import io.camunda.configuration.security.Tls;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
@@ -19,6 +20,17 @@ public class Security extends CamundaSecurityLibraryProperties {
 
   /** Configuration for the dedicated cluster-admin security chain. */
   @NestedConfigurationProperty private ClusterAdmin clusterAdmin = new ClusterAdmin();
+
+  /** BPMN parsing configuration. */
+  @NestedConfigurationProperty private Bpmn bpmn = new Bpmn();
+
+  public Bpmn getBpmn() {
+    return bpmn;
+  }
+
+  public void setBpmn(final Bpmn bpmn) {
+    this.bpmn = bpmn == null ? new Bpmn() : bpmn;
+  }
 
   public Tls getTransportLayerSecurity() {
     return transportLayerSecurity;

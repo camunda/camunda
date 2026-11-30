@@ -2146,6 +2146,16 @@ camunda: # Type: io.camunda.configuration.Camunda
         assigned: null # Type: List<String>, Env: CAMUNDA_SECURITY_AUTHENTICATION_PROVIDERS_ASSIGNED
     
     authorizations: null # Type: io.camunda.security.api.model.config.AuthorizationsConfiguration, Env: CAMUNDA_SECURITY_AUTHORIZATIONS
+    bpmn: # Type: io.camunda.configuration.security.Bpmn  
+      # Whether parsing a BPMN model follows the `xsi:schemaLocation` hints in it. By default, models are
+      # validated only against the bundled schemas. Enable this to parse models the way earlier versions
+      # did, for example to recover models that only parsed because a hinted schema defaulted an attribute.
+      # Enabling it lets a model make the parser fetch the schemas its hints point at, including remote
+      # ones. To limit the protocols used, set the `javax.xml.accessExternalSchema` system property to a
+      # value that still allows the bundled schemas, for example `file`. Disable it again once the affected
+      # models are redeployed.
+      follow-schema-location-hints: false # Type: Boolean, Env: CAMUNDA_SECURITY_BPMN_FOLLOWSCHEMALOCATIONHINTS
+    
     client: null # Type: Map<String,io.camunda.security.api.model.config.client.OutboundClientConfiguration>, Env: CAMUNDA_SECURITY_CLIENT
     cluster-admin: # Type: io.camunda.configuration.security.ClusterAdmin  
       basic: # Type: io.camunda.configuration.security.clusteradmin.ClusterAdminBasic  

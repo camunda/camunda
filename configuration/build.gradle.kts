@@ -82,6 +82,8 @@ dependencies {
   implementation(project(":zeebe-exporter-config-support"))
   implementation(project(":dynamic-node-id-provider"))
   implementation(project(":zeebe-util"))
+  implementation(project(":zeebe-bpmn-model"))
+  implementation(libs.jakarta.annotation.jakarta.annotation.api)
   implementation(project(":camunda-search-domain"))
   implementation(project(":document-store"))
   implementation(project(":document-api"))
