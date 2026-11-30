@@ -87,6 +87,7 @@ final class ProbeWorkerImpl implements ProbeWorker, Closeable {
   private final AtomicBoolean polling = new AtomicBoolean(false);
   private final AtomicInteger activeProbes = new AtomicInteger(0);
   private volatile long pollInterval;
+  private volatile HttpCamundaFuture<ProbeActivationResult> pendingPoll;
 
   ProbeWorkerImpl(
       final HttpClient httpClient,
@@ -137,9 +138,18 @@ final class ProbeWorkerImpl implements ProbeWorker, Closeable {
     return !open.get() && !polling.get() && activeProbes.get() == 0;
   }
 
+  /**
+   * Stops polling and aborts the poll in flight, which closes its connection: the gateway then
+   * cannot send it a probe, and yields any probe it collected for it to the next poll (D41). Probes
+   * already handed to a handler are still answered.
+   */
   @Override
   public void close() {
     open.set(false);
+    final HttpCamundaFuture<ProbeActivationResult> poll = pendingPoll;
+    if (poll != null) {
+      poll.cancel(true, null);
+    }
   }
 
   private int freeCapacity() {
@@ -193,6 +203,7 @@ final class ProbeWorkerImpl implements ProbeWorker, Closeable {
                     ? new ArrayList<>(tenantIds)
                     : new ArrayList<>());
     final HttpCamundaFuture<ProbeActivationResult> result = new HttpCamundaFuture<>();
+    pendingPoll = result;
     // the response carries the injected secret values, so it must never reach an error message
     httpClient.postWithSensitiveResponse(
         "/probes/activation",
@@ -205,6 +216,10 @@ final class ProbeWorkerImpl implements ProbeWorker, Closeable {
         ProbeActivationResult.class,
         response -> response,
         result);
+    if (!open.get()) {
+      // closed while this poll was being sent: close() may have missed it
+      result.cancel(true, null);
+    }
     result.whenComplete(
         (response, error) -> {
           if (error != null) {

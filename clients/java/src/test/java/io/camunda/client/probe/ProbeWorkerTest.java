@@ -49,6 +49,7 @@ import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.logging.log4j.Level;
@@ -665,6 +666,41 @@ public final class ProbeWorkerTest extends ClientRestTest {
         .during(Duration.ofMillis(200))
         .atMost(Duration.ofSeconds(2))
         .untilAsserted(() -> assertThat(activationCount()).isEqualTo(polls));
+  }
+
+  @Test
+  void shouldAbortTheHeldPollWhenClosed() {
+    // given - the gateway holds the poll, and would hand it a probe much later
+    final long key = nextProbeKey++;
+    wireMock
+        .getWireMock()
+        .register(
+            post(urlPathEqualTo(ACTIVATION_URL))
+                .willReturn(
+                    okJson("{\"probes\":[" + probe(key, awsProbeId, "{}", "[]") + "]}")
+                        .withFixedDelay(30_000)));
+    final AtomicInteger handled = new AtomicInteger();
+    worker =
+        client
+            .newProbeWorker()
+            .probeId(
+                awsProbeId,
+                probe -> {
+                  handled.incrementAndGet();
+                  return ProbeAnswer.unsupported();
+                })
+            .open();
+    await().untilAsserted(() -> assertThat(activationCount()).isOne());
+
+    // when
+    worker.close();
+
+    // then - the poll's connection is closed instead of waiting for the probe, so the gateway
+    // cannot hand the probe to a closed worker and yields it to another one
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() -> assertThat(worker.isClosed()).isTrue());
+    assertThat(handled).hasValue(0);
   }
 
   @Test
