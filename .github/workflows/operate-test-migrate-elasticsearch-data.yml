@@ -21,3 +21,6 @@ jobs:
     with:
       command: ./mvnw -B -pl operate/qa/migration-tests/migration-test -DskipChecks -DskipTests=false verify
     secrets: inherit
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login

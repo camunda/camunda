@@ -43,6 +43,9 @@ jobs:
         -Dfailsafe.rerunFailingTestsCount=1
         -DincludeITNames="${{ matrix.group.include }}"
     secrets: inherit
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
   run-zeebe-integration-tests:
     name: Operate zeebe integration tests (${{ matrix.group.name }})
     strategy:
@@ -65,3 +68,6 @@ jobs:
         -Dfailsafe.rerunFailingTestsCount=1
         -DincludeITNames="${{ matrix.group.include }}"
     secrets: inherit
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
