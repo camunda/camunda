@@ -425,6 +425,7 @@
 				"globalTaskListenerIdFieldHelperText": "Un identificador único para este listener",
 				"globalTaskListenerIdRequiredError": "El ID del listener es obligatorio",
 				"globalTaskListenerIdInvalidError": "El ID del listener debe tener 256 caracteres o menos y contener solo letras, números y _ ~ @ . + -",
+				"globalTaskListenerIdAlreadyExistsError": "Ya existe un listener global de tareas con este ID",
 				"listenerTypeFieldLabel": "Tipo de listener",
 				"listenerTypeFieldPlaceholder": "Ingrese un tipo de listener",
 				"listenerTypeFieldHelperText": "Tipo de trabajo que se creará",

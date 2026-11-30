@@ -425,6 +425,7 @@
 				"globalTaskListenerIdFieldHelperText": "Un identifiant unique pour cet écouteur",
 				"globalTaskListenerIdRequiredError": "L'ID de l'écouteur est requis",
 				"globalTaskListenerIdInvalidError": "L'ID de l'écouteur doit comporter au maximum 256 caractères et ne contenir que des lettres, des chiffres et _ ~ @ . + -",
+				"globalTaskListenerIdAlreadyExistsError": "Un écouteur de tâche global avec cet ID existe déjà",
 				"listenerTypeFieldLabel": "Type d'écouteur",
 				"listenerTypeFieldPlaceholder": "Saisissez un type d'écouteur",
 				"listenerTypeFieldHelperText": "Type de tâche à créer",

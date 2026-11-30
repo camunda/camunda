@@ -425,6 +425,7 @@
 				"globalTaskListenerIdFieldHelperText": "A unique identifier for this listener",
 				"globalTaskListenerIdRequiredError": "Listener ID is required",
 				"globalTaskListenerIdInvalidError": "Listener ID must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -",
+				"globalTaskListenerIdAlreadyExistsError": "A global task listener with this ID already exists",
 				"listenerTypeFieldLabel": "Listener type",
 				"listenerTypeFieldPlaceholder": "Enter a listener type",
 				"listenerTypeFieldHelperText": "Job type to be created",

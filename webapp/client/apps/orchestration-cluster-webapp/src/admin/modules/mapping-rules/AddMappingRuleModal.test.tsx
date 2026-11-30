@@ -105,6 +105,19 @@ describe('<AddMappingRuleModal />', () => {
 			.toBeVisible();
 	});
 
+	it('should show a validation error for an invalid mapping rule ID on blur', async () => {
+		const screen = await render(<AddMappingRuleModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'invalid id!');
+		await userEvent.tab();
+
+		await expect
+			.element(screen.getByText('ID must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -'))
+			.toBeVisible();
+	});
+
 	it('should keep the readable message when the server serves the default pattern', async () => {
 		// given
 		const screen = await render(<AddMappingRuleModal idPattern="^[a-zA-Z0-9_~@.+-]+$" isOpen onClose={() => {}} />, {
