@@ -96,7 +96,7 @@ const VARIABLES = [
 	},
 ];
 
-test.beforeEach(async ({network, operateProcessInstancePage, page}) => {
+test.beforeEach(async ({network, operatePreviewProcessInstancePage, page}) => {
 	network.use(
 		mockQueryElementInstancesEndpoint({
 			successResponse: HttpResponse.json(
@@ -142,14 +142,14 @@ test.beforeEach(async ({network, operateProcessInstancePage, page}) => {
 		localStorage.setItem('operate.panelStates', JSON.stringify({'process-detail-vertical-panel': [30, 70]})),
 	);
 
-	await operateProcessInstancePage.goto(PROCESS_INSTANCE_KEY, '/variables');
+	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_KEY, '/variables');
 
-	await expect(operateProcessInstancePage.stateOverlay('Active: 1')).toBeVisible();
-	await expect(operateProcessInstancePage.variableByName('truncated_docs')).toContainText('20+ documents');
+	await expect(operatePreviewProcessInstancePage.stateOverlay('Active: 1')).toBeVisible();
+	await expect(operatePreviewProcessInstancePage.variableByName('truncated_docs')).toContainText('20+ documents');
 	const resetDiagramZoom = page.getByRole('button', {name: 'Reset diagram zoom'});
 	await resetDiagramZoom.click();
 	await resetDiagramZoom.blur();
-	await expect(operateProcessInstancePage.stateOverlay('Active: 1')).toBeVisible();
+	await expect(operatePreviewProcessInstancePage.stateOverlay('Active: 1')).toBeVisible();
 });
 
 test('should match the variables panel with document references snapshot', async ({page}) => {
@@ -157,29 +157,29 @@ test('should match the variables panel with document references snapshot', async
 	await expect(page).toHaveScreenshot();
 });
 
-test('should match the document list modal snapshot', async ({operateProcessInstancePage, page}) => {
-	await operateProcessInstancePage
+test('should match the document list modal snapshot', async ({operatePreviewProcessInstancePage, page}) => {
+	await operatePreviewProcessInstancePage
 		.variableByName('multiple_docs')
 		.getByRole('button', {name: 'View documents'})
 		.click();
 
-	const dialog = operateProcessInstancePage.dialog('4 documents in multiple_docs');
+	const dialog = operatePreviewProcessInstancePage.dialog('4 documents in multiple_docs');
 	await expect(dialog.getByRole('listitem', {name: 'expired_json.json'})).toBeVisible();
 	await expect(dialog.locator('..')).toHaveCSS('opacity', '1');
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();
 });
 
-test('should match the JSON preview snapshot', async ({network, operateProcessInstancePage, page}) => {
+test('should match the JSON preview snapshot', async ({network, operatePreviewProcessInstancePage, page}) => {
 	network.use(
 		mockGetDocumentEndpoint({
 			successResponse: new HttpResponse(JSON_DOCUMENT, {headers: {'Content-Type': 'application/json'}}),
 		}),
 	);
 
-	await operateProcessInstancePage.variableByName('json_doc').getByRole('button', {name: 'Preview'}).click();
+	await operatePreviewProcessInstancePage.variableByName('json_doc').getByRole('button', {name: 'Preview'}).click();
 
-	const dialog = operateProcessInstancePage.dialog('Preview: test_json.json');
+	const dialog = operatePreviewProcessInstancePage.dialog('Preview: test_json.json');
 	await expect(dialog.getByText('johndoe@example.com')).toBeVisible();
 	await expect(dialog.locator('..')).toHaveCSS('opacity', '1');
 	await dialog.getByRole('textbox').evaluate((element) => element.blur());
@@ -191,60 +191,70 @@ test('should match the JSON preview snapshot', async ({network, operateProcessIn
 	await expect(page).toHaveScreenshot();
 });
 
-test('should match the JSON preview error state snapshot', async ({network, operateProcessInstancePage, page}) => {
+test('should match the JSON preview error state snapshot', async ({
+	network,
+	operatePreviewProcessInstancePage,
+	page,
+}) => {
 	network.use(mockGetDocumentEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 
-	await operateProcessInstancePage.variableByName('json_doc').getByRole('button', {name: 'Preview'}).click();
+	await operatePreviewProcessInstancePage.variableByName('json_doc').getByRole('button', {name: 'Preview'}).click();
 
-	const dialog = operateProcessInstancePage.dialog('Preview: test_json.json');
+	const dialog = operatePreviewProcessInstancePage.dialog('Preview: test_json.json');
 	await expect(dialog.getByText('Failed to load JSON preview for "test_json.json".')).toBeVisible({timeout: 20_000});
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();
 });
 
-test('should match the image preview snapshot', async ({network, operateProcessInstancePage, page}) => {
+test('should match the image preview snapshot', async ({network, operatePreviewProcessInstancePage, page}) => {
 	network.use(
 		mockGetDocumentEndpoint({
 			successResponse: new HttpResponse(IMAGE_DOCUMENT, {headers: {'Content-Type': 'image/png'}}),
 		}),
 	);
 
-	await operateProcessInstancePage.variableByName('image_doc').getByRole('button', {name: 'Preview'}).click();
+	await operatePreviewProcessInstancePage.variableByName('image_doc').getByRole('button', {name: 'Preview'}).click();
 
-	const dialog = operateProcessInstancePage.dialog('Preview: test_image.png');
+	const dialog = operatePreviewProcessInstancePage.dialog('Preview: test_image.png');
 	await expect(dialog.getByRole('img', {name: 'test_image.png'})).toHaveJSProperty('complete', true);
 	await expect(dialog.locator('..')).toHaveCSS('opacity', '1');
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();
 });
 
-test('should match the image preview error state snapshot', async ({network, operateProcessInstancePage, page}) => {
+test('should match the image preview error state snapshot', async ({
+	network,
+	operatePreviewProcessInstancePage,
+	page,
+}) => {
 	network.use(mockGetDocumentEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 
-	await operateProcessInstancePage.variableByName('image_doc').getByRole('button', {name: 'Preview'}).click();
+	await operatePreviewProcessInstancePage.variableByName('image_doc').getByRole('button', {name: 'Preview'}).click();
 
-	const dialog = operateProcessInstancePage.dialog('Preview: test_image.png');
+	const dialog = operatePreviewProcessInstancePage.dialog('Preview: test_image.png');
 	await expect(dialog.getByText('Failed to load image preview for "test_image.png".')).toBeVisible();
 	await expect(dialog.locator('..')).toHaveCSS('opacity', '1');
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();
 });
 
-test('should show the PDF preview', async ({network, operateProcessInstancePage}) => {
+test('should show the PDF preview', async ({network, operatePreviewProcessInstancePage}) => {
 	network.use(
 		mockGetDocumentEndpoint({
 			successResponse: new HttpResponse(PDF_DOCUMENT, {headers: {'Content-Type': 'application/pdf'}}),
 		}),
 	);
 
-	await operateProcessInstancePage.variableByName('pdf_doc').getByRole('button', {name: 'Preview'}).click();
+	await operatePreviewProcessInstancePage.variableByName('pdf_doc').getByRole('button', {name: 'Preview'}).click();
 
-	const preview = operateProcessInstancePage.dialog('Preview: test_document.pdf').getByTitle('test_document.pdf');
+	const preview = operatePreviewProcessInstancePage
+		.dialog('Preview: test_document.pdf')
+		.getByTitle('test_document.pdf');
 	await expect(preview).toBeVisible();
 	await expect(preview).toHaveAttribute('src', /^blob:/);
 });
 
-test('should match the document download snapshot', async ({network, operateProcessInstancePage, page}) => {
+test('should match the document download snapshot', async ({network, operatePreviewProcessInstancePage, page}) => {
 	network.use(
 		mockGetDocumentEndpoint({
 			successResponse: new HttpResponse('document contents', {headers: {'Content-Type': 'application/pdf'}}),
@@ -252,7 +262,7 @@ test('should match the document download snapshot', async ({network, operateProc
 	);
 
 	const downloadPromise = page.waitForEvent('download');
-	await operateProcessInstancePage.variableByName('pdf_doc').getByRole('link', {name: 'Download'}).click();
+	await operatePreviewProcessInstancePage.variableByName('pdf_doc').getByRole('link', {name: 'Download'}).click();
 	const download = await downloadPromise;
 
 	expect(await download.failure()).toBeNull();
