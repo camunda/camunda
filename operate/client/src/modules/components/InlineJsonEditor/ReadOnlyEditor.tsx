@@ -43,6 +43,7 @@ const ReadOnlyEditor: React.FC<Props> = ({
   'data-testid': dataTestId,
   onCopy,
 }) => {
+  const displayedValue = value || placeholder;
   const [isCopying, setIsCopying] = useState(false);
 
   const handleCopy = useCallback(async () => {
@@ -118,12 +119,14 @@ const ReadOnlyEditor: React.FC<Props> = ({
           }
           tabIndex={0}
           role={isReadOnly ? 'button' : undefined}
-          aria-label={isReadOnly ? `Copy ${label}` : undefined}
+          aria-label={
+            isReadOnly ? `Copy ${label}: ${displayedValue}` : undefined
+          }
           aria-disabled={isReadOnly && isCopying ? true : undefined}
           onClick={isReadOnly ? handleCopy : undefined}
           onKeyDown={isReadOnly ? handleCopyKeyDown : undefined}
         >
-          {value || placeholder}
+          {displayedValue}
         </ReadOnlyEditorContent>
         {renderButton && renderButton()}
       </ReadOnlyEditorWrapper>

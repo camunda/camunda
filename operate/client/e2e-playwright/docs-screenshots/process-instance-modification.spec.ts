@@ -65,15 +65,10 @@ test.describe('process instance modification', () => {
 
     await processInstancePage.diagram.getFlowNodeById('messageTask').click();
 
-    await expect(
-      page.getByRole('button', {
-        name: /cancel selected instance in this element/i,
-      }),
-    ).toBeVisible();
-
-    const cancelTokenButton = await page.getByRole('button', {
-      name: /cancel selected instance in this element/i,
-    });
+    const cancelTokenButton = page.getByTitle(
+      /cancel selected instance in this element/i,
+    );
+    await expect(cancelTokenButton).toBeVisible();
 
     await commonPage.addRightArrow(cancelTokenButton);
 
@@ -154,15 +149,8 @@ test.describe('process instance modification', () => {
 
     await processInstancePage.diagram.getFlowNodeById('messageTask').click();
 
-    await expect(
-      page.getByRole('button', {
-        name: /move selected instance/i,
-      }),
-    ).toBeVisible();
-
-    const moveTokenButton = page.getByRole('button', {
-      name: /move selected instance/i,
-    });
+    const moveTokenButton = page.getByTitle(/move selected instance/i);
+    await expect(moveTokenButton).toBeVisible();
 
     await commonPage.addLeftArrow(moveTokenButton);
 

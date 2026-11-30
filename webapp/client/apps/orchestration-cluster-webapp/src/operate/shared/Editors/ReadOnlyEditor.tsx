@@ -24,6 +24,7 @@ type Props = {
 
 const ReadOnlyEditor = ({value, placeholder, label, height, isInvalid, renderButton, onCopy}: Props) => {
 	const {t} = useTranslation();
+	const displayedValue = value || placeholder;
 	const [isCopying, setIsCopying] = useState(false);
 	const isCopyingRef = useRef(false);
 	const notify = (kind: 'success' | 'error', title: string) =>
@@ -63,7 +64,7 @@ const ReadOnlyEditor = ({value, placeholder, label, height, isInvalid, renderBut
 				$height={height}
 				tabIndex={0}
 				role="button"
-				aria-label={t('operate.shared.editors.copyValue', {label})}
+				aria-label={t('operate.shared.editors.copyValue', {label, value: displayedValue})}
 				aria-disabled={isCopying}
 				onClick={handleCopy}
 				onKeyDown={(event) => {
@@ -73,7 +74,7 @@ const ReadOnlyEditor = ({value, placeholder, label, height, isInvalid, renderBut
 					}
 				}}
 			>
-				{value || placeholder}
+				{displayedValue}
 			</ReadOnlyContent>
 			{renderButton?.()}
 			{isCopying ? (

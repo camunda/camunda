@@ -66,6 +66,8 @@ const FilterSelect: React.FC<Props> = ({
 		return getCustomFilterLabel(filter, getStateLocally('tasklist.customFilters')?.[filter]?.name);
 	}
 
+	const triggerLabel = getTriggerLabel();
+
 	return (
 		<DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
 			<DropdownMenuTrigger asChild>
@@ -73,10 +75,10 @@ const FilterSelect: React.FC<Props> = ({
 					id="filter-select"
 					variant="secondary"
 					disabled={disabled}
-					aria-label={t('tasklist.taskFiltersHeaderAria')}
+					aria-label={t('tasklist.taskFiltersHeaderAria', {filter: triggerLabel})}
 					className="min-w-0 justify-between"
 				>
-					<span className="truncate">{getTriggerLabel()}</span>
+					<span className="truncate">{triggerLabel}</span>
 					<ChevronDown aria-hidden />
 				</Button>
 			</DropdownMenuTrigger>

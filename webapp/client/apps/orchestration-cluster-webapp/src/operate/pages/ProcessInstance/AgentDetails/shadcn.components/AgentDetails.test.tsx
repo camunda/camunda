@@ -298,7 +298,7 @@ describe('<AgentDetails />', () => {
 				}),
 			],
 		});
-		const usage = screen.getByRole('button', {name: 'Usage'});
+		const usage = screen.getByRole('button', {name: /^Usage/});
 
 		await expect.element(usage).toMatchTextContent('4 model calls');
 		await expect.element(usage).toMatchTextContent(/200\stokens/);
@@ -332,7 +332,7 @@ describe('<AgentDetails />', () => {
 				}),
 			],
 		});
-		const usage = screen.getByRole('button', {name: 'Nutzung'});
+		const usage = screen.getByRole('button', {name: /^Nutzung/});
 
 		await expect.element(usage).toMatchTextContent('1.234 Modellaufrufe');
 		await expect.element(usage).toMatchTextContent(/1\.500\sTokens/);

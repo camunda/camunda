@@ -628,16 +628,15 @@ describe('InstanceHistory', () => {
 		await expect.element(rootItem).toHaveAttribute('aria-expanded', 'true');
 		await expect.element(subprocessItem).toHaveAttribute('aria-expanded', 'false');
 		await expect.element(leafItem).not.toHaveAttribute('aria-expanded');
-		const tabStops = () =>
-			Array.from(tree.element().querySelectorAll('[tabindex="0"]'), (element) => element.getAttribute('aria-label'));
-		expect(tabStops()).toEqual(['My Process']);
+		const tabStops = () => Array.from(tree.element().querySelectorAll('[tabindex="0"]'));
+		expect(tabStops()).toEqual([rootItem.element()]);
 
 		screen.getByRole('button', {name: 'Incidents'}).element().focus();
 		await userEvent.tab();
 		await expect.element(rootItem).toHaveFocus();
 		await userEvent.keyboard('{ArrowDown}');
 		await expect.element(subprocessItem).toHaveFocus();
-		expect(tabStops()).toEqual(['Subprocess']);
+		expect(tabStops()).toEqual([subprocessItem.element()]);
 
 		await userEvent.keyboard('{ArrowRight}');
 		await expect.element(subprocessItem).toHaveAttribute('aria-expanded', 'true');
@@ -667,7 +666,7 @@ describe('InstanceHistory', () => {
 		await expect.element(screen.getByRole('button', {name: 'Incidents'})).toHaveFocus();
 		await userEvent.tab();
 		await expect.element(leafItem).toHaveFocus();
-		expect(tabStops()).toEqual(['Leaf']);
+		expect(tabStops()).toEqual([leafItem.element()]);
 
 		await userEvent.keyboard(' ');
 		await expect
@@ -726,7 +725,7 @@ describe('InstanceHistory', () => {
 			),
 			{path, initialEntry: `/operate/processes/${instance.processInstanceKey}/variables`},
 		);
-		const item = screen.getByRole('treeitem', {name: label, exact: true});
+		const item = screen.getByRole('treeitem', {name: new RegExp(`^${label}`)});
 		await expect.element(item).toBeVisible();
 		expect(row(item.element()).getBoundingClientRect().height).toBe(32);
 		await userEvent.click(screen.getByText('End date', {exact: true}));
