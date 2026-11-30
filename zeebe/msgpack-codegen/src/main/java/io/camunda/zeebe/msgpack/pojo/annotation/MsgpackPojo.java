@@ -46,9 +46,9 @@ import java.lang.annotation.Target;
  * parameters.
  *
  * <p>A property without default, like a legacy property declared without one, is a {@link
- * RequiredLong} or {@link RequiredInt}, a {@link Required} {@code long} or {@code int}, or a
- * {@code @Nullable} {@code DirectBuffer}, enum, {@code Boolean}, {@code Long} or {@code Integer}.
- * Writing it while unset, and reading a message without its key, fails.
+ * RequiredLong} or {@link RequiredInt}, or a {@code @Nullable} {@code DirectBuffer}, enum, {@code
+ * Boolean}, {@code Long} or {@code Integer}. Writing it while unset, and reading a message without
+ * its key, fails.
  *
  * <p>String, binary and raw fields need an initializer, which is the default of every instance: the
  * default buffer is shared, so it must never be modified.
