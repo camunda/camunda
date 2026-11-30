@@ -49,6 +49,13 @@ inputs:
     description: A modifier to use for maven cache key
     required: false
     default: "shared"
+  test-run-order-key-modifier:
+    description: >
+      Passed to setup-maven-cache. Tells apart jobs that run different tests but share a workflow, job id, matrix and Maven
+      cache modifier, e.g. one reusable workflow called with different test suites. Jobs with the
+      same value share one set of test run-order statistics, so set it to whatever selects the tests.
+    default: ""
+    required: false
   maven-cache-download-timeout-mins:
     description: |
       Upper bound, in minutes, on how long the Maven cache restore may spend downloading a
@@ -91,6 +98,15 @@ inputs:
     required: false
   vault-secret-id:
     description: Vault Secret ID to use
+    required: false
+  vault-jwt-role:
+    description: 'Vault JWT role; when set, the action logs in via JWT/OIDC and the job needs id-token: write'
+    required: false
+  vault-jwt-path:
+    description: 'Vault JWT auth backend path'
+    required: false
+  vault-jwt-audience:
+    description: 'GitHub OIDC audience for the Vault JWT login'
     required: false
 
 outputs: {}
@@ -157,9 +173,12 @@ runs:
     uses: ./.github/actions/vault-action-with-retry
     with:
       url: ${{ inputs.vault-address }}
-      method: approle
-      roleId: ${{ inputs.vault-role-id }}
-      secretId: ${{ inputs.vault-secret-id }}
+      method: ${{ inputs.vault-jwt-role != '' && 'jwt' || 'approle' }}
+      path: ${{ inputs.vault-jwt-role != '' && inputs.vault-jwt-path || '' }}
+      role: ${{ inputs.vault-jwt-role }}
+      jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
+      roleId: ${{ inputs.vault-jwt-role == '' && inputs.vault-role-id || '' }}
+      secretId: ${{ inputs.vault-jwt-role == '' && inputs.vault-secret-id || '' }}
       secrets: |
         secret/data/github.com/organizations/camunda NEXUS_PSW | ci-account-password;
         secret/data/github.com/organizations/camunda NEXUS_USR | ci-account-username;
@@ -183,6 +202,7 @@ runs:
     uses: ./.github/actions/setup-maven-cache
     with:
       maven-cache-key-modifier: ${{ inputs.maven-cache-key-modifier }}
+      test-run-order-key-modifier: ${{ inputs.test-run-order-key-modifier }}
       cache-download-timeout-mins: ${{ inputs.maven-cache-download-timeout-mins }}
   # Camunda Nexus and extra mirrors/servers must be merged on ids (extra values have precedence).
   - name: Get Maven mirrors and servers to use
@@ -255,7 +275,7 @@ runs:
   # success -- so a mirror outage cannot fail an otherwise-ready runner.
   - name: Install tzdata
     if: inputs.time-zone != '' && runner.os == 'Linux'
-    uses: ./.github/actions/apt-install
+    uses: camunda/infra-global-github-actions/apt-install@35bad6aafa9872fbbe53725eab8e5365f2691897 # apt-install-1.0.0
     with:
       packages: tzdata
       no-install-recommends: "false"

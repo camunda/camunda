@@ -12,10 +12,13 @@ import static io.camunda.zeebe.protocol.record.RecordMetadataDecoder.operationRe
 
 import io.camunda.zeebe.protocol.impl.encoding.AgentInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
+import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.record.Agent;
 import io.camunda.zeebe.protocol.record.ChannelType;
+import io.camunda.zeebe.protocol.record.RecordType;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 public interface ProcessingSession {
@@ -41,10 +44,40 @@ public interface ProcessingSession {
     }
   }
 
+  /**
+   * Marks the follow-ups as part of the internal operation of the command being processed when they
+   * are appended. A follow-up that already names an internal operation keeps it.
+   *
+   * @param processedCommandInternalOperation the internal operation of the command being processed;
+   *     a supplier because one session can process several commands of a batch
+   */
+  default void appendInternalOperationReferenceToFollowUps(
+      final Supplier<InternalOperationReference> processedCommandInternalOperation) {
+    appendMetadataToFollowUps(
+        metadata -> {
+          final var internalOperation = processedCommandInternalOperation.get();
+          if (internalOperation.isPresent() && !metadata.getInternalOperation().isPresent()) {
+            metadata.internalOperation(internalOperation);
+          }
+        });
+  }
+
   default void appendAuthInfoToFollowUps(final @Nullable AuthInfo authInfo) {
     if (authInfo != null && authInfo.hasAnyClaims()) {
-      appendMetadataToFollowUps(metadata -> metadata.authorization(authInfo));
+      // Create it once, so that all follow-ups of this command share one encoding.
+      final var actorAuthInfo = authInfo.withActorClaimsOnly();
+      appendMetadataToFollowUps(
+          metadata -> metadata.authorization(needsFullClaims(metadata) ? authInfo : actorAuthInfo));
     }
+  }
+
+  /**
+   * The engine checks the claims of a batch operation command. For other follow-ups, only the actor
+   * has a reader: the engine does not check the claims of internal commands.
+   */
+  private static boolean needsFullClaims(final RecordMetadata metadata) {
+    return metadata.getRecordType() == RecordType.COMMAND
+        && metadata.getBatchOperationReference() != batchOperationReferenceNullValue();
   }
 
   default void appendAgentInfoToFollowUps(final @Nullable Agent agentInfo) {

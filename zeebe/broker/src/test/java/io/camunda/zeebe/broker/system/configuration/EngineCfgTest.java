@@ -9,6 +9,7 @@ package io.camunda.zeebe.broker.system.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.broker.system.configuration.engine.EngineCfg;
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.GlobalListenerConfiguration;
 import java.time.Duration;
@@ -93,12 +94,27 @@ final class EngineCfgTest {
         .isEqualTo(EngineConfiguration.DEFAULT_SECRET_RESOLUTION_BATCH_LIMIT);
     assertThat(configuration.isArchiverlessEnabled())
         .isEqualTo(EngineConfiguration.DEFAULT_ENGINE_STORAGE_ORDINALS_ENABLE_ARCHIVERLESS);
-    assertThat(configuration.getFixedStorageOrdinal())
-        .isEqualTo(EngineConfiguration.DEFAULT_ENGINE_STORAGE_ORDINALS_FIXED_STORAGE_ORDINAL);
+    assertThat(configuration.getFixedStorageOrdinals())
+        .isEqualTo(EngineConfiguration.DEFAULT_ENGINE_STORAGE_ORDINALS_FIXED_STORAGE_ORDINALS);
     assertThat(configuration.getInputMappingMode())
         .isEqualTo(EngineConfiguration.InputMappingMode.COMBINED);
     assertThat(configuration.getOutputMappingMode())
         .isEqualTo(EngineConfiguration.OutputMappingMode.COMBINED);
+    assertThat(configuration.getDeploymentCacheTtl())
+        .isEqualTo(EngineConfiguration.DEFAULT_DEPLOYMENT_CACHE_TTL);
+  }
+
+  @Test
+  void shouldSetDeploymentCacheTtl() {
+    // given
+    final var engineCfg = new EngineCfg();
+    engineCfg.getCaches().setDeploymentCacheTtl(Duration.ofMinutes(5));
+
+    // when
+    final var configuration = engineCfg.createEngineConfiguration();
+
+    // then
+    assertThat(configuration.getDeploymentCacheTtl()).isEqualTo(Duration.ofMinutes(5));
   }
 
   @Test
@@ -142,7 +158,7 @@ final class EngineCfgTest {
     assertThat(configuration.getGroupNameCacheCapacity()).isEqualTo(2000);
     assertThat(configuration.isCandidateGroupNameResolution()).isFalse();
     assertThat(configuration.isArchiverlessEnabled()).isTrue();
-    assertThat(configuration.getFixedStorageOrdinal()).isEqualTo(1001);
+    assertThat(configuration.getFixedStorageOrdinals()).containsExactly(1001, 1002);
   }
 
   void assertListenerCfg(

@@ -20,6 +20,15 @@ inputs:
   vault-secret-id:
     description: Vault Secret ID to use
     required: false
+  vault-jwt-role:
+    description: 'Vault JWT role; when set, the action logs in via JWT/OIDC and the job needs id-token: write'
+    required: false
+  vault-jwt-path:
+    description: 'Vault JWT auth backend path'
+    required: false
+  vault-jwt-audience:
+    description: 'GitHub OIDC audience for the Vault JWT login'
+    required: false
   source-build:
     description: true if the camunda build should be built from source, false will build from latest camunda release
     required: false
@@ -83,9 +92,12 @@ runs:
       uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
       with:
         url: ${{ inputs.vault-address }}
-        method: approle
-        roleId: ${{ inputs.vault-role-id }}
-        secretId: ${{ inputs.vault-secret-id }}
+        method: ${{ inputs.vault-jwt-role != '' && 'jwt' || 'approle' }}
+        path: ${{ inputs.vault-jwt-role != '' && inputs.vault-jwt-path || '' }}
+        role: ${{ inputs.vault-jwt-role }}
+        jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
+        roleId: ${{ inputs.vault-jwt-role == '' && inputs.vault-role-id || '' }}
+        secretId: ${{ inputs.vault-jwt-role == '' && inputs.vault-secret-id || '' }}
         secrets: |
           secret/data/products/distribution/ci/nexus USER | NEXUS_USERNAME;
           secret/data/products/distribution/ci/nexus PASSWORD | NEXUS_PASSWORD;
@@ -94,13 +106,42 @@ runs:
       run: arch
       shell: bash
 
-    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: c8run/go.mod
-        cache: false # disabling since not working anyways without a cache-dependency-path specified
+        cache: false
+
+    - name: Check if cache is enabled
+      id: is-cache-enabled
+      uses: camunda/infra-global-github-actions/is-cache-enabled@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # is-cache-enabled-1.0.0
+
+    - name: Locate Go module cache
+      id: go-mod-cache
+      shell: bash
+      run: echo "path=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Go modules
+      if: ${{ startsWith(github.ref_name, 'stable/') || github.ref_name == 'main' }}
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: 3
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go-mod-cache.outputs.path }}
+        key: c8run-go-mod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('c8run/go.sum') }}
+        restore-keys: c8run-go-mod-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Restore Go modules
+      if: ${{ !startsWith(github.ref_name, 'stable/') && github.ref_name != 'main' && steps.is-cache-enabled.outputs.is-cache-enabled == 'true' }}
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: 3
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go-mod-cache.outputs.path }}
+        key: c8run-go-mod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('c8run/go.sum') }}
+        restore-keys: c8run-go-mod-${{ runner.os }}-${{ runner.arch }}-
 
     - name: Setup Java 21
-      uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: "temurin"
         java-version: "21"
@@ -111,13 +152,16 @@ runs:
         vault-secret-id: ${{ inputs.vault-secret-id }}
         vault-address: ${{ inputs.vault-address }}
         vault-role-id: ${{ inputs.vault-role-id }}
+        vault-jwt-role: ${{ inputs.vault-jwt-role }}
+        vault-jwt-path: ${{ inputs.vault-jwt-path }}
+        vault-jwt-audience: ${{ inputs.vault-jwt-audience }}
 
     - name: Setup Node
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: 26
 
-    - uses: camunda/infra-global-github-actions/setup-yarn-cache@main
+    - uses: camunda/infra-global-github-actions/setup-yarn-cache@20cb58c9ce170db539d649284bae2c35440ababd # setup-yarn-cache-1.0.3
       if: ${{ inputs.source-build == 'true' }}
       with:
         directory: identity/client
@@ -163,7 +207,7 @@ runs:
       working-directory: ./c8run
 
     - name: Set up Java 25 for C8Run packaging
-      uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: "temurin"
         java-version: "25"

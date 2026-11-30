@@ -7,6 +7,7 @@
  */
 
 import {useTranslation} from 'react-i18next';
+import {format} from 'date-fns';
 import {Form} from 'react-final-form';
 import {
 	Button,
@@ -98,6 +99,12 @@ const DateRangeModal: React.FC<Props> = ({defaultValues, onApply, onCancel, titl
 										numberOfMonths={1}
 										fixedWeeks
 										showOutsideDays
+										// react-day-picker's default day label uses an ordinal ("January 1st"), which doesn't
+										// contain the visible day number and fails WCAG 2.5.3 (Label in Name)
+										labels={{
+											labelDayButton: (date, {today, selected}, options) =>
+												`${today ? 'Today, ' : ''}${format(date, 'EEEE, d MMMM yyyy', options)}${selected ? ', selected' : ''}`,
+										}}
 										// Without this, react-day-picker v10 treats a click against an existing
 										// complete range as moving one boundary instead of starting a fresh
 										// selection, so a single click would otherwise fill both dates/times

@@ -10,6 +10,7 @@ import {format, parseISO} from 'date-fns';
 import {stringifySearchWith, useSearch} from '@tanstack/react-router';
 import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
 import {userEvent} from 'vitest/browser';
 import {Toaster, toast} from '@camunda/design-system';
 import {it} from '#/vitest-modules/test-extend';
@@ -46,6 +47,19 @@ const NO_DECISION_DEFINITIONS = HttpResponse.json(createQueryDecisionDefinitions
 const OPERATIONS_LOG_PATH = '/operate-preview/operations-log';
 const AUDIT_LOG_ERROR = new HttpResponse(null, {status: 500});
 const DECISION_LOOKUP_ERROR = new HttpResponse(null, {status: 503});
+// The table loads the next page as soon as its last row is in view, so later pages must come back empty with a terminal total
+function mockAuditLogsFirstPageOnly(items: ReturnType<typeof createAuditLog>[], totalItems: number) {
+	return mockQueryAuditLogsEndpoint({
+		schema: z.object({page: z.object({from: z.literal(0)})}),
+		successResponse: HttpResponse.json(
+			createQueryAuditLogsResponse({items, page: {totalItems, hasMoreTotalItems: true}}),
+		),
+		failureResponse: HttpResponse.json(
+			createQueryAuditLogsResponse({items: [], page: {totalItems: 0, hasMoreTotalItems: false}}),
+		),
+	});
+}
+
 const DECISION_LOG = createAuditLog({
 	auditLogKey: 'decision-log',
 	entityKey: '888',
@@ -84,6 +98,7 @@ describe('<OperationsLog />', () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		sessionStorage.clear();
 		notificationsStore.reset();
 		toast.dismiss();
@@ -96,14 +111,7 @@ describe('<OperationsLog />', () => {
 			worker.use(
 				mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
 				mockQueryDecisionDefinitionsEndpoint({successResponse: DECISION_LOOKUP_ERROR}),
-				mockQueryAuditLogsEndpoint({
-					successResponse: HttpResponse.json(
-						createQueryAuditLogsResponse({
-							items: [DECISION_LOG],
-							page: {totalItems: 51, hasMoreTotalItems: true},
-						}),
-					),
-				}),
+				mockAuditLogsFirstPageOnly([DECISION_LOG], 51),
 			);
 
 			const screen = await renderPage();
@@ -208,16 +216,16 @@ describe('<OperationsLog />', () => {
 
 			await expect.element(screen.getByRole('table', {name: 'Operations log'})).toBeVisible();
 			await expect.element(screen.getByText('No operation log items yet')).not.toBeInTheDocument();
-			await expect.element(screen.getByText('No operations log found')).not.toBeInTheDocument();
+			await expect.element(screen.getByText('No operations match these filters')).not.toBeInTheDocument();
 		});
 
-		it('should offer sorting only once the first audit response has arrived', async ({worker}) => {
+		it('should not offer sorting before the first audit response has arrived', async ({worker}) => {
 			worker.use(
 				mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
 				mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
 				mockQueryAuditLogsEndpoint({
 					successResponse: HttpResponse.json(createQueryAuditLogsResponse({items: [DECISION_LOG]})),
-					delay: 1000,
+					delay: 'infinite',
 				}),
 			);
 
@@ -225,6 +233,19 @@ describe('<OperationsLog />', () => {
 
 			await expect.element(screen.getByRole('table', {name: 'Operations log'})).toBeVisible();
 			await expect.element(screen.getByRole('button', {name: 'Operation type'})).not.toBeInTheDocument();
+		});
+
+		it('should offer sorting once the first audit response has arrived', async ({worker}) => {
+			worker.use(
+				mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
+				mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
+				mockQueryAuditLogsEndpoint({
+					successResponse: HttpResponse.json(createQueryAuditLogsResponse({items: [DECISION_LOG]})),
+				}),
+			);
+
+			const screen = await renderPage();
+
 			await expect.element(screen.getByRole('button', {name: 'Operation type'})).toBeVisible();
 		});
 
@@ -237,7 +258,7 @@ describe('<OperationsLog />', () => {
 
 			const screen = await renderPage({search: {actorId: 'unknown'}});
 
-			await expect.element(screen.getByText('No operations log found')).toBeVisible();
+			await expect.element(screen.getByText('No operations match these filters')).toBeVisible();
 			await expect.element(screen.getByText('No operation log items yet')).not.toBeInTheDocument();
 		});
 
@@ -261,39 +282,33 @@ describe('<OperationsLog />', () => {
 
 			await expect.element(screen.getByText('No operation log items yet')).not.toBeInTheDocument();
 			await expect.element(screen.getByRole('table', {name: 'Operations log'})).toBeVisible();
-			await expect.element(screen.getByText('No operations log found')).not.toBeInTheDocument();
+			await expect.element(screen.getByText('No operations match these filters')).not.toBeInTheDocument();
 		});
 
 		it('should notify a failing audit log poll once until it recovers', async ({worker}) => {
-			vi.useFakeTimers({
-				toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
-				shouldAdvanceTime: true,
-			});
-			try {
-				worker.use(
-					mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
-					mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
-					mockQueryAuditLogsEndpoint({successResponse: AUDIT_LOG_ERROR}),
-				);
-				const screen = await renderPage();
-				const fetchFailedToast = screen
-					.getByRole('region', {name: /notifications/i})
-					.getByText("Couldn't fetch audit logs");
+			vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+			worker.use(
+				mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
+				mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
+				mockQueryAuditLogsEndpoint({successResponse: AUDIT_LOG_ERROR}),
+			);
+			const screen = await renderPage();
+			const fetchFailedToast = screen
+				.getByRole('region', {name: /notifications/i})
+				.getByText("Couldn't fetch audit logs");
 
-				await expect.element(fetchFailedToast).toBeVisible();
-				await vi.advanceTimersByTimeAsync(20_000);
-				await expect.element(fetchFailedToast).not.toBeInTheDocument();
+			await expect.element(fetchFailedToast).toBeVisible();
+			await vi.advanceTimersByTimeAsync(20_000);
+			await expect.element(fetchFailedToast).not.toBeInTheDocument();
 
-				worker.use(mockQueryAuditLogsEndpoint({successResponse: HttpResponse.json(createQueryAuditLogsResponse())}));
-				await expect.element(screen.getByText('No operation log items yet'), {timeout: 6000}).toBeVisible();
+			worker.use(mockQueryAuditLogsEndpoint({successResponse: HttpResponse.json(createQueryAuditLogsResponse())}));
+			await vi.advanceTimersByTimeAsync(5_000);
+			await expect.element(screen.getByText('No operation log items yet')).toBeVisible();
 
-				worker.use(mockQueryAuditLogsEndpoint({successResponse: AUDIT_LOG_ERROR}));
-				await vi.advanceTimersByTimeAsync(5_000);
+			worker.use(mockQueryAuditLogsEndpoint({successResponse: AUDIT_LOG_ERROR}));
+			await vi.advanceTimersByTimeAsync(5_000);
 
-				await expect.element(fetchFailedToast).toBeVisible();
-			} finally {
-				vi.useRealTimers();
-			}
+			await expect.element(fetchFailedToast).toBeVisible();
 		});
 
 		it('should show an initial fetch error with a notification and recover on retry', async ({worker}) => {
@@ -372,14 +387,10 @@ describe('<OperationsLog />', () => {
 			worker.use(
 				mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
 				mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
-				mockQueryAuditLogsEndpoint({
-					successResponse: HttpResponse.json(
-						createQueryAuditLogsResponse({
-							items: [createAuditLog({entityType: 'PROCESS_INSTANCE', entityKey: '42', processInstanceKey: '42'})],
-							page: {totalItems: 10000, hasMoreTotalItems: true},
-						}),
-					),
-				}),
+				mockAuditLogsFirstPageOnly(
+					[createAuditLog({entityType: 'PROCESS_INSTANCE', entityKey: '42', processInstanceKey: '42'})],
+					10000,
+				),
 			);
 
 			const screen = await renderPage();
@@ -445,7 +456,7 @@ describe('<OperationsLog />', () => {
 
 		const screen = await renderPage({search: {actorId: 'demo'}});
 
-		await expect.element(screen.getByText('No operations log found')).toBeVisible();
+		await expect.element(screen.getByText('No operations match these filters')).toBeVisible();
 	});
 
 	it('should render audit log rows with humanized operation and entity type labels', async ({worker}) => {

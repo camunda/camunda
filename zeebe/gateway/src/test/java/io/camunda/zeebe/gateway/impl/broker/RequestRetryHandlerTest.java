@@ -28,7 +28,12 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.util.buffer.BufferWriter;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
 import java.net.ConnectException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -88,6 +93,20 @@ final class RequestRetryHandlerTest {
     // then - the error is propagated without retrying on other partitions
     assertThat(error.get()).isInstanceOf(ConnectException.class);
     assertThat(brokerClient.sendCount.get()).isEqualTo(1);
+  }
+
+  @Test
+  void shouldResendToFixedPartitionLeaderOnLeaderMismatch() {
+    // given
+    final var request = new TestBrokerRequest(Optional.of((__, partitionGroup) -> 2));
+    brokerClient.setResponse(new BrokerResponse<>("result", 2, 1));
+
+    // when
+    retryHandler.sendRequest(request, (key, response) -> {}, error -> {});
+    retryHandler.sendRequest(request, (key, response) -> {}, error -> {}, Duration.ofSeconds(5));
+
+    // then
+    assertThat(brokerClient.sendWithRetryCount).hasValue(2);
   }
 
   @Test
@@ -228,8 +247,51 @@ final class RequestRetryHandlerTest {
     assertThat(groups).containsExactly("tenant-b");
   }
 
-  private static final class TestBrokerClient implements BrokerClient {
+  @Test
+  void shouldPropagateSampledTraceContextAcrossPartitionRetries() {
+    // given - attempt 1 completes asynchronously without the caller's thread-local context
+    final var traceId = "0af7651916cd43dd8448eb211c80319c";
+    final var sampledParent =
+        Span.wrap(
+            SpanContext.create(
+                traceId, "b7ad6b7169203331", TraceFlags.getSampled(), TraceState.getDefault()));
+    final var firstAttempt = new CompletableFuture<BrokerResponse<String>>();
+    final var seenTraceIds = new ArrayList<String>();
+    final var request = new TestBrokerRequest(Optional.empty());
+    final var handler =
+        new RequestRetryHandler(
+            new TestBrokerClient() {
+              @Override
+              @SuppressWarnings("unchecked")
+              public <T> CompletableFuture<BrokerResponse<T>> sendRequest(
+                  final BrokerRequest<T> req) {
+                seenTraceIds.add(Span.current().getSpanContext().getTraceId());
+                if (sendCount.incrementAndGet() == 1) {
+                  return (CompletableFuture<BrokerResponse<T>>) (CompletableFuture<?>) firstAttempt;
+                }
+                return CompletableFuture.completedFuture(
+                    (BrokerResponse<T>) new BrokerResponse<>("ok", req.getPartitionId(), 1));
+              }
+            },
+            topologyManager,
+            new RoundRobinDispatchStrategy(0));
+
+    // when - send under a sampled span, then complete attempt 1 outside that scope
+    final var result = new AtomicReference<String>();
+    try (final var ignored = sampledParent.makeCurrent()) {
+      handler.sendRequest(request, (key, response) -> result.set(response), error -> {});
+    }
+    firstAttempt.complete(
+        new BrokerErrorResponse<>(new BrokerError(ErrorCode.RESOURCE_EXHAUSTED, "backpressure")));
+
+    // then - both attempts ran with the sampled parent context
+    assertThat(result.get()).isEqualTo("ok");
+    assertThat(seenTraceIds).containsExactly(traceId, traceId);
+  }
+
+  private static class TestBrokerClient implements BrokerClient {
     final AtomicInteger sendCount = new AtomicInteger(0);
+    final AtomicInteger sendWithRetryCount = new AtomicInteger(0);
     final List<Integer> partitionsHit = new ArrayList<>();
     private BrokerResponse<String> response;
     private Throwable error;
@@ -282,12 +344,14 @@ final class RequestRetryHandlerTest {
     @Override
     public <T> CompletableFuture<BrokerResponse<T>> sendRequestWithRetry(
         final BrokerRequest<T> request) {
+      sendWithRetryCount.incrementAndGet();
       return sendRequest(request);
     }
 
     @Override
     public <T> CompletableFuture<BrokerResponse<T>> sendRequestWithRetry(
         final BrokerRequest<T> request, final java.time.Duration requestTimeout) {
+      sendWithRetryCount.incrementAndGet();
       return sendRequest(request);
     }
 

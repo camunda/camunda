@@ -18,6 +18,8 @@ import io.camunda.zeebe.broker.client.api.RequestRetriesExhaustedException;
 import io.camunda.zeebe.broker.client.api.dto.BrokerRequest;
 import io.camunda.zeebe.broker.client.api.dto.BrokerResponse;
 import io.camunda.zeebe.protocol.record.ErrorCode;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.context.Context;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -27,6 +29,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -63,10 +66,12 @@ public final class RequestRetryHandler {
       final BrokerRequest<BrokerResponseT> request,
       final BrokerResponseConsumer<BrokerResponseT> responseConsumer,
       final Consumer<Throwable> throwableConsumer) {
-    final Function<
-            BrokerRequest<BrokerResponseT>, CompletableFuture<BrokerResponse<BrokerResponseT>>>
-        requestSender = brokerClient::sendRequest;
-    sendRequestInternal(request, requestSender, responseConsumer, throwableConsumer);
+    sendRequestInternal(
+        request,
+        brokerClient::sendRequest,
+        brokerClient::sendRequestWithRetry,
+        responseConsumer,
+        throwableConsumer);
   }
 
   public <BrokerResponseT> void sendRequest(
@@ -74,10 +79,30 @@ public final class RequestRetryHandler {
       final BrokerResponseConsumer<BrokerResponseT> responseConsumer,
       final Consumer<Throwable> throwableConsumer,
       final Duration requestTimeout) {
-    final Function<
-            BrokerRequest<BrokerResponseT>, CompletableFuture<BrokerResponse<BrokerResponseT>>>
-        requestSender = r -> brokerClient.sendRequest(r, requestTimeout);
-    sendRequestInternal(request, requestSender, responseConsumer, throwableConsumer);
+    sendRequestInternal(
+        request,
+        r -> brokerClient.sendRequest(r, requestTimeout),
+        r -> brokerClient.sendRequestWithRetry(r, requestTimeout),
+        responseConsumer,
+        throwableConsumer);
+  }
+
+  /**
+   * Like {@link #sendRequest(BrokerRequest, BrokerResponseConsumer, Consumer, Duration)}, but asks
+   * for the timeout before each attempt, so a request with an absolute deadline does not wait
+   * longer on a retry than on its first attempt.
+   */
+  public <BrokerResponseT> void sendRequest(
+      final BrokerRequest<BrokerResponseT> request,
+      final BrokerResponseConsumer<BrokerResponseT> responseConsumer,
+      final Consumer<Throwable> throwableConsumer,
+      final Supplier<Duration> requestTimeout) {
+    sendRequestInternal(
+        request,
+        r -> brokerClient.sendRequest(r, requestTimeout.get()),
+        r -> brokerClient.sendRequestWithRetry(r, requestTimeout.get()),
+        responseConsumer,
+        throwableConsumer);
   }
 
   private <BrokerResponseT> void sendRequestInternal(
@@ -85,6 +110,9 @@ public final class RequestRetryHandler {
       final Function<
               BrokerRequest<BrokerResponseT>, CompletableFuture<BrokerResponse<BrokerResponseT>>>
           requestSender,
+      final Function<
+              BrokerRequest<BrokerResponseT>, CompletableFuture<BrokerResponse<BrokerResponseT>>>
+          fixedPartitionRequestSender,
       final BrokerResponseConsumer<BrokerResponseT> responseConsumer,
       final Consumer<Throwable> throwableConsumer) {
     final var topology = topologyManager.getTopology(request.getPartitionGroup());
@@ -100,13 +128,32 @@ public final class RequestRetryHandler {
     final var requestStrategy = request.requestDispatchStrategy();
     if (requestStrategy.isPresent()) {
       sendRequestToFixedPartition(
-          request, requestSender, requestStrategy.get(), responseConsumer, throwableConsumer);
+          request,
+          fixedPartitionRequestSender,
+          requestStrategy.get(),
+          responseConsumer,
+          throwableConsumer);
       return;
     }
 
+    // Retries run on the broker client's actor thread, which has no OTel context. Capture the
+    // caller's context once so retry attempts stay under the same gateway span.
+    final var traceContext = Span.current().getSpanContext().isSampled() ? Context.current() : null;
+    final var tracedSender =
+        traceContext == null
+            ? requestSender
+            : (Function<
+                    BrokerRequest<BrokerResponseT>,
+                    CompletableFuture<BrokerResponse<BrokerResponseT>>>)
+                r -> {
+                  try (final var ignored = traceContext.makeCurrent()) {
+                    return requestSender.apply(r);
+                  }
+                };
+
     sendRequestWithRetry(
         request,
-        requestSender,
+        tracedSender,
         topology.getPartitionsCount(),
         new HashSet<>(),
         responseConsumer,
@@ -116,9 +163,9 @@ public final class RequestRetryHandler {
 
   /**
    * Sends a request to a fixed partition determined by the given dispatch strategy, without
-   * retrying on other partitions. This is used when the request must be routed to a specific
-   * partition (e.g., based on a business ID or correlation key hash) to preserve routing
-   * guarantees.
+   * retrying on other partitions (a leader mismatch is still resent to the partition's new leader).
+   * This is used when the request must be routed to a specific partition (e.g., based on a business
+   * ID or correlation key hash) to preserve routing guarantees.
    */
   private <BrokerResponseT> void sendRequestToFixedPartition(
       final BrokerRequest<BrokerResponseT> request,

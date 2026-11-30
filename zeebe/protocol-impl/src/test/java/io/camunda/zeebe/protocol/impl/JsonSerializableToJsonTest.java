@@ -15,6 +15,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.zeebe.protocol.impl.encoding.AgentInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
+import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.CopiedRecord;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
@@ -42,6 +43,7 @@ import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperation
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationLifecycleManagementRecord;
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationProcessInstanceMigrationPlan;
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationProcessInstanceModificationPlan;
+import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clock.ClockRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clustervariable.ClusterVariableRecord;
 import io.camunda.zeebe.protocol.impl.record.value.compensation.CompensationSubscriptionRecord;
@@ -136,6 +138,8 @@ import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
 import io.camunda.zeebe.protocol.record.value.BatchOperationType;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.BpmnEventType;
+import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
+import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableKind;
 import io.camunda.zeebe.protocol.record.value.EntityType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
@@ -155,6 +159,7 @@ import io.camunda.zeebe.protocol.record.value.UsageMetricRecordValue.EventType;
 import io.camunda.zeebe.protocol.record.value.UsageMetricRecordValue.IntervalType;
 import io.camunda.zeebe.protocol.record.value.UserTaskLifecycleState;
 import io.camunda.zeebe.protocol.record.value.VariableDocumentUpdateSemantic;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.test.util.JsonUtil;
 import io.camunda.zeebe.util.buffer.BufferUtil;
@@ -251,7 +256,8 @@ final class JsonSerializableToJsonTest {
                   .requestChannelType(ChannelType.MCP)
                   .requestToolName("myTool")
                   .operationReference(1234)
-                  .batchOperationReference(5678);
+                  .batchOperationReference(5678)
+                  .internalOperation(InternalOperationReference.policyUpdate(9012));
 
               final String resourceName = "resource";
               final DirectBuffer resource = wrapString("contents");
@@ -306,6 +312,8 @@ final class JsonSerializableToJsonTest {
                   "recordVersion": 10,
                   "operationReference": 1234,
                   "batchOperationReference": 5678,
+                  "internalOperationReference": 9012,
+                  "internalOperationType": 1,
                   "sourceRecordPosition": 231,
                   "value": {
                     "processesMetadata": [
@@ -376,6 +384,8 @@ final class JsonSerializableToJsonTest {
                   "recordVersion": 1,
                   "operationReference": -1,
                   "batchOperationReference": -1,
+                  "internalOperationReference": -1,
+                  "internalOperationType": 0,
                   "value": {
                       "resources": [],
                       "decisionRequirementsMetadata": [],
@@ -1771,7 +1781,9 @@ final class JsonSerializableToJsonTest {
                   "storageOrdinal": 6,
                   "elementInstanceKey": 3,
                   "source": {
-                    "type":"API"
+                    "type":"API",
+                    "elementInstanceKey": -1,
+                    "elementId": ""
                   }
                 }
                 """
@@ -1817,7 +1829,60 @@ final class JsonSerializableToJsonTest {
                   "storageOrdinal": 6,
                   "elementInstanceKey": 3,
                   "source": {
-                    "type":"API"
+                    "type":"API",
+                    "elementInstanceKey": -1,
+                    "elementId": ""
+                  }
+                }
+                """
+      },
+
+      // with the element that caused the variable operation
+      {
+        "VariableRecord",
+        (Supplier<UnifiedRecordValue>)
+            () -> {
+              final String name = "x";
+              final String value = "1";
+              final long scopeKey = 3;
+              final long processInstanceKey = 2;
+              final long processDefinitionKey = 4;
+              final String bpmnProcessId = "process";
+              final long rootProcessInstanceKey = 5;
+              final int storageOrdinal = 6;
+              final VariableSourceRecord source =
+                  new VariableSourceRecord()
+                      .setType(VariableOperationType.JOB_COMPLETION)
+                      .setElementInstanceKey(7)
+                      .setElementId("ChargeCard");
+
+              return new VariableRecord()
+                  .setName(wrapString(name))
+                  .setValue(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(value)))
+                  .setScopeKey(scopeKey)
+                  .setProcessInstanceKey(processInstanceKey)
+                  .setProcessDefinitionKey(processDefinitionKey)
+                  .setBpmnProcessId(wrapString(bpmnProcessId))
+                  .setSource(source)
+                  .setRootProcessInstanceKey(rootProcessInstanceKey)
+                  .setStorageOrdinal(storageOrdinal);
+            },
+        """
+                {
+                  "scopeKey": 3,
+                  "processInstanceKey": 2,
+                  "processDefinitionKey": 4,
+                  "bpmnProcessId": "process",
+                  "name": "x",
+                  "value": "1",
+                  "tenantId": "<default>",
+                  "rootProcessInstanceKey": 5,
+                  "storageOrdinal": 6,
+                  "elementInstanceKey": 3,
+                  "source": {
+                    "type":"JOB_COMPLETION",
+                    "elementInstanceKey": 7,
+                    "elementId": "ChargeCard"
                   }
                 }
                 """
@@ -5821,6 +5886,45 @@ final class JsonSerializableToJsonTest {
         """
       },
       /////////////////////////////////////////////////////////////////////////////////////////////
+      ////////////////////////////////////////// CaseRecord ///////////////////////////////////////
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      {
+        "CaseRecord",
+        (Supplier<CaseRecord>)
+            () ->
+                new CaseRecord()
+                    .setCaseKey(124L)
+                    .setState(CaseLifecycleState.ACTIVE)
+                    .setProcessInstanceKey(123L)
+                    .setProcessDefinitionKey(456L)
+                    .setBpmnProcessId("order-process")
+                    .setTenantId("tenant-1")
+                    .setBusinessId("order-42")
+                    .setTitle("Order #42 for ACME")
+                    .addStage("review", "Review", CaseStageState.ACTIVE)
+                    .setStorageOrdinal(1001),
+        """
+        {
+          "caseKey": 124,
+          "state": "ACTIVE",
+          "processInstanceKey": 123,
+          "processDefinitionKey": 456,
+          "bpmnProcessId": "order-process",
+          "tenantId": "tenant-1",
+          "businessId": "order-42",
+          "title": "Order #42 for ACME",
+          "stages": [
+            {
+              "elementId": "review",
+              "name": "Review",
+              "state": "ACTIVE"
+            }
+          ],
+          "storageOrdinal": 1001
+        }
+        """
+      },
+      /////////////////////////////////////////////////////////////////////////////////////////////
       //////////////////////////////////////// ResourceRecord //////////////////////////////////////
       /////////////////////////////////////////////////////////////////////////////////////////////
       {
@@ -6437,7 +6541,8 @@ final class JsonSerializableToJsonTest {
           "storeId": "default",
           "secretReference": "",
           "resolutionState": "UNSPECIFIED",
-          "jobKeys": []
+          "jobKeys": [],
+          "probeKeys": []
         }
         """
       },
@@ -6451,6 +6556,7 @@ final class JsonSerializableToJsonTest {
               record.setResolutionState(ResolutionState.SUCCESS);
               record.addJobKey(100L);
               record.addJobKey(200L);
+              record.addProbeKey(300L);
               return record;
             },
         """
@@ -6458,7 +6564,8 @@ final class JsonSerializableToJsonTest {
           "storeId": "my-store",
           "secretReference": "my-secret",
           "resolutionState": "SUCCESS",
-          "jobKeys": [100, 200]
+          "jobKeys": [100, 200],
+          "probeKeys": [300]
         }
         """
       },

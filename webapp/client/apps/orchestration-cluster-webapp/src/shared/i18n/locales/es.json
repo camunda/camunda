@@ -84,7 +84,30 @@
 		"relativeDateYearsFmt_time_speech": "d 'de' MMMM, yyyy 'a las' p",
 		"relativeDateUnknown": "'Desconocido'",
 		"admin": {
+			"configuredIdPatternInvalidError": "Debe tener como máximo 256 caracteres y coincidir con el patrón de ID configurado para este clúster: {{pattern}}",
 			"adminPanelNavAria": "Navegación de Admin",
+			"setup": {
+				"title": "Crear usuario administrador",
+				"username": "Nombre de usuario",
+				"usernamePlaceholder": "Introduzca el nombre de usuario",
+				"usernameRequired": "Se requiere nombre de usuario",
+				"password": "Contraseña",
+				"passwordPlaceholder": "Introduzca la contraseña",
+				"passwordRequirements": "La contraseña debe tener al menos 6 caracteres e incluir al menos un número.",
+				"passwordRequired": "Se requiere contraseña",
+				"confirmPassword": "Confirmar contraseña",
+				"confirmPasswordPlaceholder": "Confirme la contraseña",
+				"confirmPasswordRequired": "Se requiere confirmar la contraseña",
+				"passwordsDoNotMatch": "Las contraseñas no coinciden",
+				"name": "Nombre completo",
+				"namePlaceholder": "Introduzca el nombre completo",
+				"email": "Correo electrónico",
+				"emailPlaceholder": "Introduzca el correo electrónico",
+				"emailInvalid": "Introduzca un correo electrónico válido",
+				"submit": "Crear usuario",
+				"submitting": "Creando usuario",
+				"genericError": "Se produjo un error al crear el usuario administrador. Inténtelo de nuevo."
+			},
 			"headerNavItemUsers": "Usuarios",
 			"headerNavItemGroups": "Grupos",
 			"headerNavItemRoles": "Roles",
@@ -372,6 +395,8 @@
 				"createClusterVariableError": "No se pudo crear la variable de clúster",
 				"updateClusterVariableError": "No se pudo actualizar la variable de clúster",
 				"deleteClusterVariableError": "No se pudo eliminar la variable de clúster",
+				"changeNotConfirmed": "No se pudo confirmar que el cambio se aplicó",
+				"changeNotConfirmedDescription": "Actualice la página para ver el estado más reciente.",
 				"resourceSingular": "variable de clúster",
 				"resourcePlural": "variables de clúster"
 			},
@@ -469,6 +494,32 @@
 				"ownerRequiredError": "El propietario es obligatorio",
 				"ownerInvalidError": "Introduzca un ID válido de como máximo 256 caracteres que coincida con el patrón {{pattern}}",
 				"resourceTypeFieldLabel": "Tipo de recurso",
+				"resourceTypes": {
+					"AUDIT_LOG": "Registro de auditoría",
+					"AUTHORIZATION": "Autorización",
+					"BACKUP": "Copia de seguridad",
+					"BATCH": "Operación en lote",
+					"CLUSTER_VARIABLE": "Variable del clúster",
+					"COMPONENT": "Componente",
+					"DECISION_DEFINITION": "Definición de decisión",
+					"DECISION_REQUIREMENTS_DEFINITION": "Definición de requisitos de decisión",
+					"DOCUMENT": "Documento",
+					"EXPORTER": "Exportador",
+					"EXPRESSION": "Expresión",
+					"GLOBAL_LISTENER": "Listener global",
+					"GROUP": "Grupo",
+					"MAPPING_RULE": "Regla de asignación",
+					"MESSAGE": "Mensaje",
+					"PROBE": "Sonda",
+					"PROCESS_DEFINITION": "Definición de proceso",
+					"RESOURCE": "Recurso",
+					"ROLE": "Rol",
+					"SECRET": "Secreto",
+					"SYSTEM": "Sistema",
+					"TENANT": "Inquilino",
+					"USER": "Usuario",
+					"USER_TASK": "Tarea de usuario"
+				},
 				"resourcePropertyNameFieldLabel": "Nombre de la propiedad del recurso",
 				"resourceIdFieldLabel": "ID de recurso",
 				"resourceIdFieldPlaceholder": "Introduzca el ID de recurso, o * para todos los recursos",
@@ -603,6 +654,12 @@
 				"createTenant": "Crear inquilino",
 				"editTenant": "Editar",
 				"deleteTenant": "Eliminar",
+				"tenantCreatedTitle": "Inquilino creado",
+				"tenantCreatedDescription": "«{{name}}» se creó correctamente.",
+				"nextStepHeading": "Siguiente paso: asigna entidades a tu nuevo inquilino",
+				"gotItButton": "Entendido",
+				"connectorRoleInfo": "Asigna el rol «connector» a este inquilino para asignar automáticamente todos los clientes con el mismo rol.",
+				"connectorRoleInfoLink": "Más información sobre los inquilinos",
 				"addTenantModalTitle": "Crear inquilino",
 				"editTenantModalTitle": "Editar inquilino",
 				"deleteTenantModalTitle": "Eliminar inquilino",
@@ -634,6 +691,8 @@
 				"roleNameColumn": "Nombre",
 				"mappingRuleIdColumn": "ID de regla de mapeo",
 				"mappingRuleNameColumn": "Nombre",
+				"mappingRuleClaimNameColumn": "Nombre del claim",
+				"mappingRuleClaimValueColumn": "Valor del claim",
 				"clientIdColumn": "ID de cliente",
 				"members": {
 					"candidatesLoadError": "No se pudieron cargar las opciones",
@@ -703,6 +762,7 @@
 				"learnMore": "Más información sobre {{resources}}"
 			},
 			"members": {
+				"usernameCaseSensitiveHint": "Los nombres de usuario distinguen entre mayúsculas y minúsculas. Introduzca el nombre de usuario exactamente como lo conoce el proveedor de identidad.",
 				"kinds": {
 					"users": "usuarios",
 					"groups": "grupos",
@@ -721,6 +781,31 @@
 			"tasksPanelLabel": "Panel lateral de tareas",
 			"headerNavItemTasks": "Tareas",
 			"headerNavItemProcesses": "Procesos",
+			"headerNavItemCases": "Casos",
+			"casesTitle": "Casos",
+			"casesOpenCount_one": "{{count}} caso abierto",
+			"casesOpenCount_other": "{{count}} casos abiertos",
+			"casesSearchLabel": "Buscar por ID de negocio",
+			"casesClearSearch": "Borrar búsqueda",
+			"casesColumnCase": "Caso",
+			"casesColumnBusinessId": "ID de negocio",
+			"casesColumnStarted": "Iniciado",
+			"casesColumnStatus": "Estado",
+			"casesStartedRelativeLabel": "Iniciado",
+			"casesStartedAbsoluteLabel": "Iniciado el",
+			"casesStatusActive": "Activo",
+			"casesStatusIncident": "Incidente",
+			"casesStatusSuspended": "Suspendido",
+			"casesStatusCompleted": "Completado",
+			"casesStatusTerminated": "Terminado",
+			"casesCaseLinkLabel": "{{title}}, {{businessId}}",
+			"casesNoOpenCasesHeading": "No hay casos abiertos",
+			"casesNoOpenCasesDescription": "Aquí aparecen los casos en los que puede trabajar.",
+			"casesNoMatchingCasesHeading": "No hay casos coincidentes",
+			"casesNoMatchingCasesDescription": "Ningún caso abierto tiene un ID de negocio que contenga «{{search}}».",
+			"casesPageOutOfRangeHeading": "No hay casos en esta página",
+			"casesPageOutOfRangeDescription": "Es posible que la lista tenga menos casos que cuando se guardó este enlace.",
+			"casesGoToFirstPage": "Ir a la primera página",
 			"taskPanelNavAria": "Navegación de Tasklist",
 			"headerThemeLabel": "Tema",
 			"headerThemeSystem": "Sistema",
@@ -889,10 +974,6 @@
 			"availableTasksDueAbsoluteLabel": "Vence el",
 			"availableTasksCompletedRelativeLabel": "Completada",
 			"availableTasksCompletedAbsoluteLabel": "Completada la",
-			"availableTasksNavLinkAssignedToMe": "Tarea asignada a mí: {{name}}",
-			"availableTasksNavLinkAssignedTask": "Tarea asignada: {{name}}",
-			"availableTasksNavLinkUnassignedTask": "Tarea no asignada: {{name}}",
-			"availableTasksNavLinkSuspendedTask": "{{label}} (suspendida)",
 			"customFiltersModalDeleteModalHeading": "Eliminar filtro",
 			"customFiltersModalDeleteModalBody": "El filtro personalizado <strong>{{name}}</strong> será eliminado.",
 			"customFiltersModalConfirmDeletionButton": "Confirmar eliminación",
@@ -984,7 +1065,7 @@
 			"taskEmptyTaskAvailablePrompt": "Seleccione una tarea para ver sus detalles.",
 			"taskEmptyTutorial": "Siga nuestro tutorial para <2>aprender a crear tareas.</2>",
 			"taskEmptyTutorialCta": "Ver tutorial",
-			"taskFiltersHeaderAria": "Filtros",
+			"taskFiltersHeaderAria": "Filtros: {{filter}}",
 			"taskFiltersCustomFilter": "Filtro personalizado",
 			"taskFiltersUnassigned": "No asignada",
 			"taskFiltersCompleted": "Completada",
@@ -1128,13 +1209,66 @@
 					"filters": {
 						"searchByName": "Buscar por nombre de proceso",
 						"selectVersion": "Seleccionar una versión de proceso",
-						"searchByElement": "Buscar por elemento de proceso"
+						"searchByElement": "Buscar por elemento de proceso",
+						"batchOperationKey": "Clave de operación por lotes",
+						"endDateRange": "Rango de fecha de fin",
+						"errorMessage": "Mensaje de error",
+						"finishedInstances": "Instancias finalizadas",
+						"instancesStates": "Estados de instancias",
+						"parentProcessInstanceKey": "Clave de la instancia de proceso padre",
+						"processInstanceKey": "Clave(s) de instancia de proceso",
+						"removeFilter": "Eliminar filtro: {{label}}",
+						"runningInstances": "Instancias en ejecución",
+						"startDateRange": "Rango de fecha de inicio"
+					},
+					"instancesTable": {
+						"title": "Instancias de proceso",
+						"panelLabel": "Panel de instancias de proceso",
+						"processInstanceKey": "Clave de instancia de proceso",
+						"parentProcessInstanceKey": "Clave de instancia de proceso principal",
+						"versionTag": "Etiqueta de versión",
+						"startDate": "Fecha de inicio",
+						"endDate": "Fecha de fin",
+						"operationState": "Estado de la operación",
+						"operationStateLoading": "Cargando estados de las operaciones",
+						"emptyMessage": "Ninguna instancia coincide con estos filtros",
+						"emptyAdditionalInfo": "Para ver resultados, seleccione al menos un estado de instancia",
+						"emptyFilteredDescription": "Cambie o borre los filtros para ver más instancias.",
+						"emptyNoStateHeading": "Seleccione un estado de instancia",
+						"emptyDefaultHeading": "Aún no hay instancias en ejecución",
+						"emptyDefaultDescription": "Las instancias aparecen aquí cuando se inicia un proceso. Para ver las instancias finalizadas, selecciónelas en los filtros."
+					},
+					"toolbar": {
+						"selectAll": "Seleccionar todas las instancias",
+						"selected": "{{total}} instancias seleccionadas",
+						"selected_other": "{{total}} instancias seleccionadas",
+						"selected_one": "{{total}} instancia seleccionada"
+					},
+					"diagramPanel": {
+						"ariaLabel": "Panel del diagrama",
+						"multipleTenantsSelected": "El proceso \"{{name}}\" existe en varios inquilinos",
+						"multipleVersionsSelected": "Hay más de una versión seleccionada para el proceso \"{{name}}\"",
+						"noProcessSelected": "Seleccione un proceso",
+						"selectProcessInFilters": "Para ver un diagrama, seleccione un proceso en el panel de filtros",
+						"selectSingleTenant": "Para ver un diagrama, seleccione un solo inquilino",
+						"selectSingleVersion": "Para ver un diagrama, seleccione una única versión"
+					},
+					"diagramHeader": {
+						"copyButtonDescription": "ID del proceso / Clic para copiar",
+						"copyButtonTitle": "Copiar ID del proceso: {{id}}"
+					},
+					"migration": {
+						"noElementsHeading": "No hay elementos que asignar",
+						"noElementsDescription": "El proceso de origen no tiene elementos ni flujos de secuencia asignables. Salga de la migración y seleccione otro proceso.",
+						"selectTargetDescription": "Elija un destino para ver su diagrama y asignar los elementos de origen."
 					}
 				},
 				"migration": {
 					"migrate": "Migrar",
 					"selectSource": "Para iniciar la migración, elija primero un proceso y una versión.",
 					"diagramError": "Error al obtener el diagrama. Póngase en contacto con el administrador si el problema persiste.",
+					"targetsError": "No se pudieron cargar los procesos o versiones de destino.",
+					"retry": "Reintentar",
 					"runningOnly": "Solo puede migrar instancias en estado activo o con incidente.",
 					"helperTitle": "Migrar versiones de instancias de proceso",
 					"helperPurpose": "Migrar se utiliza para migrar instancias de proceso en ejecución a otra definición de proceso.",
@@ -1218,7 +1352,15 @@
 					"summaryDescription": "Modificaciones previstas para «{{processName}}». Haga clic en «Aplicar» para continuar.",
 					"summaryHeading": "Modificaciones de elementos",
 					"affectedInstances": "Instancias afectadas",
-					"batchMove": "Movimiento por lotes"
+					"batchMove": "Movimiento por lotes",
+					"targetScheduledDs_one": "Mover {{count}} instancia de «{{source}}» a «{{target}}». Revise la modificación para confirmarla.",
+					"targetScheduledDs_other": "Mover {{count}} instancias de «{{source}}» a «{{target}}». Revise la modificación para confirmarla.",
+					"targetPendingDs": "Mover instancias de «{{source}}» a «{{target}}». Revise la modificación para confirmarla.",
+					"reviewDs": "Revisar modificación",
+					"helperReviewDs": "2. Haga clic en «Revisar modificación».",
+					"exitDescriptionDs": "Al salir se descarta el movimiento planificado.",
+					"exitDescriptionEmptyDs": "Salir del modo de modificación por lotes.",
+					"undoAriaDs": "Deshacer el movimiento a «{{target}}»"
 				},
 				"toolbar": {
 					"delete": "Eliminar",
@@ -1373,8 +1515,6 @@
 					"emptyMessage": "No hay instancias que coincidan con este conjunto de filtros",
 					"emptyAdditionalInfo": "Para ver resultados, seleccione al menos un estado de instancia",
 					"tableLabel": "Instancias de proceso",
-					"loadingPreviousPage": "Cargando instancias de proceso anteriores",
-					"loadingNextPage": "Cargando instancias de proceso siguientes",
 					"errorTitle": "No se pudieron obtener los datos",
 					"errorDescription": "Algo salió mal al cargar las instancias. Inténtalo de nuevo."
 				},
@@ -1477,9 +1617,7 @@
 					"selectRow": "Seleccionar fila {{key}}",
 					"stateEvaluated": "Evaluada",
 					"stateFailed": "Fallida",
-					"tableLabel": "Instancias de decisión",
-					"loadingPreviousPage": "Cargando instancias de decisión anteriores",
-					"loadingNextPage": "Cargando instancias de decisión siguientes"
+					"tableLabel": "Instancias de decisión"
 				},
 				"toolbar": {
 					"delete": "Eliminar",
@@ -1521,7 +1659,7 @@
 					"diagramPanel": {
 						"multipleTenantsSelected": "La decisión \"{{name}}\" existe en más de un inquilino",
 						"multipleVersionsSelected": "Hay más de una versión seleccionada para la decisión \"{{name}}\"",
-						"noDecisionSelected": "No hay ninguna decisión seleccionada",
+						"noDecisionSelected": "Seleccione una decisión",
 						"selectDecisionInFilters": "Para ver una tabla de decisión o una expresión literal, seleccione una decisión en el panel de filtros",
 						"selectSingleTenant": "Para ver una tabla de decisión o una expresión literal, seleccione un solo inquilino",
 						"selectSingleVersion": "Para ver una tabla de decisión o una expresión literal, seleccione una sola versión"
@@ -1598,6 +1736,8 @@
 					"unknownEvaluationFailure": "La evaluación falló con un error desconocido"
 				},
 				"ds": {
+					"title": "Instancia de decisión de Operate",
+					"pageTitle": "Operate: Instancia de decisión {{decisionInstanceId}} de {{name}}",
 					"drd": {
 						"title": "Diagrama de requisitos de decisión",
 						"resize": "Cambiar tamaño del panel DRD",
@@ -1619,7 +1759,12 @@
 					},
 					"variablesPanel": {
 						"tabsLabel": "Pestañas del panel de variables",
-						"inputsAndOutputs": "Entradas y salidas"
+						"inputsAndOutputs": "Entradas y salidas",
+						"loadingResult": "Cargando resultado",
+						"noResultHeading": "No hay resultado disponible",
+						"noInputHeading": "No hay entrada disponible",
+						"noOutputHeading": "No hay salida disponible",
+						"evaluationFailedDescription": "La evaluación falló. Revise el mensaje de error de arriba y la definición de decisión."
 					},
 					"forbidden": {
 						"heading": "No tiene permiso para ver esta información"
@@ -1632,9 +1777,56 @@
 				}
 			},
 			"processInstance": {
-				"scaffold": {
-					"diagramPanelPlaceholder": "Marcador de posición del panel de diagrama",
-					"bottomPanelPlaceholder": "Marcador de posición del panel inferior"
+				"ds": {
+					"forbidden": {
+						"heading": "No tiene permiso para ver esta información"
+					},
+					"incidents": {
+						"noMatchesHeading": "Ningún incidente coincide con estos tipos de error",
+						"noMatchesDescription": "Borre el filtro de tipo de error para ver todos los incidentes.",
+						"emptyHeading": "Sin incidentes abiertos",
+						"emptyDescription": "Los incidentes aparecen aquí cuando falla un elemento de esta instancia.",
+						"noElementIncidentsHeading": "Sin incidentes en este elemento",
+						"noElementIncidentsDescription": "Seleccione otro elemento o borre la selección para ver todos los incidentes."
+					},
+					"operationsLog": {
+						"multiInstanceHeading": "Seleccione una sola instancia de elemento",
+						"noInstancesHeading": "Este elemento aún no se ha ejecutado",
+						"noInstancesDescription": "Las operaciones aparecen aquí cuando se ejecuta el elemento. Seleccione otro elemento en el historial de la instancia.",
+						"emptyHeading": "Aún no hay operaciones",
+						"emptyDescription": "Las operaciones sobre esta instancia, como reintentos o cambios de variables, aparecen aquí.",
+						"noMatchesHeading": "Ninguna operación coincide con estos filtros",
+						"noMatchesDescription": "Cambie el filtro de tipo de operación o de tipo de entidad para ver más operaciones."
+					},
+					"listeners": {
+						"emptyAllHeading": "Ningún listener en este elemento",
+						"emptyTaskHeading": "Ningún listener de tarea de usuario en este elemento",
+						"emptyExecutionHeading": "Ningún listener de ejecución en este elemento",
+						"emptyDescription": "Seleccione otro elemento del diagrama para ver sus listeners."
+					},
+					"variables": {
+						"emptyHeading": "Este elemento no tiene variables",
+						"emptyDescription": "Las variables aparecen aquí cuando el elemento las define. Seleccione otro elemento para ver sus variables.",
+						"multiInstanceDescription": "Para ver las variables, seleccione una única instancia de elemento en el historial de la instancia.",
+						"noSearchResultsHeading": "Ninguna variable coincide con su búsqueda",
+						"noSearchResultsDescription": "Cambie o borre el término de búsqueda para ver más variables.",
+						"noDocumentsHeading": "Aún no hay variables de documento",
+						"noDocumentsDescription": "Las variables de documento aparecen aquí cuando la instancia recibe documentos."
+					},
+					"mappings": {
+						"noInputHeading": "No hay mapeos de entrada definidos",
+						"noInputDescription": "Defina mapeos de entrada para este elemento en el modelo de proceso para asignar variables a su ámbito.",
+						"noOutputHeading": "No hay mapeos de salida definidos",
+						"noOutputDescription": "Defina mapeos de salida para este elemento en el modelo de proceso para asignar variables fuera de su ámbito."
+					},
+					"details": {
+						"noElementHeading": "Ningún elemento seleccionado",
+						"noElementDescription": "Seleccione un elemento del diagrama para ver sus detalles.",
+						"multiInstanceDescription": "Para ver los detalles, seleccione una única instancia de elemento en el historial de la instancia."
+					},
+					"diagram": {
+						"noDiagramDescription": "La definición de proceso no tiene ningún diagrama que mostrar. Revise el modelo en Modeler."
+					}
 				},
 				"history": {
 					"title": "Historial de la instancia",
@@ -1648,6 +1840,7 @@
 					"operationsLog": "Registro de operaciones",
 					"timestamps": "Fecha de finalización",
 					"executionCount": "Número de ejecuciones",
+					"loadingMore": "Cargando más elementos",
 					"multiInstance": " (Multiinstancia)",
 					"migrated": "Migrada {{date}}",
 					"forbidden": "No tiene permiso para ver el historial de la instancia",
@@ -1752,8 +1945,10 @@
 					"table": {
 						"operationType": "Tipo de operación",
 						"entityType": "Tipo de entidad",
-						"entityKey": "Clave de entidad"
-					}
+						"entityKey": "Clave de entidad",
+						"result": "Resultado"
+					},
+					"list": "Lista del registro de operaciones"
 				},
 				"variables": {
 					"search": "Buscar variables por nombre",
@@ -1942,7 +2137,8 @@
 					"noOutput": "No hay mapeos de salida definidos",
 					"localVariableName": "Nombre de la variable local",
 					"processVariableName": "Nombre de la variable de proceso",
-					"assignmentValue": "Valor de asignación de la variable"
+					"assignmentValue": "Valor de asignación de la variable",
+					"loading": "Cargando asignaciones"
 				},
 				"listeners": {
 					"filter": {
@@ -1959,7 +2155,8 @@
 					"time": "Hora",
 					"emptyAll": "Este elemento no tiene listeners de ejecución ni listeners de tareas de usuario",
 					"emptyTask": "Este elemento no tiene listeners de tareas de usuario",
-					"emptyExecution": "Este elemento no tiene listeners de ejecución"
+					"emptyExecution": "Este elemento no tiene listeners de ejecución",
+					"loading": "Cargando listeners"
 				},
 				"modification": {
 					"pageHeading": "Operate Instancia de proceso - Modo de modificación",
@@ -1971,6 +2168,7 @@
 					"discard": "Descartar",
 					"discardDescription": "Se van a descartar todas las modificaciones añadidas para la instancia {{processInstanceKey}}.",
 					"discardHint": "Haz clic en «Descartar» para continuar.",
+					"applying": "Aplicando modificaciones",
 					"leaveTitle": "Salir del modo de modificación",
 					"stay": "Quedarse",
 					"leave": "Salir",
@@ -2051,6 +2249,7 @@
 					"imageAlt": "Página de detalles de la instancia de proceso con la pestaña de incidentes y el diagrama"
 				},
 				"incidents": {
+					"list": "Lista de incidentes",
 					"filterByType": "Filtrar por tipo de incidente",
 					"resetFilters": "Restablecer filtros",
 					"errorMessage": "Mensaje de error",
@@ -2060,6 +2259,8 @@
 					"operations": "Operaciones",
 					"retryIncident": "Reintentar incidente",
 					"expandRow": "Expandir fila",
+					"collapseRow": "Contraer fila",
+					"selectedRow": "Seleccionado",
 					"jobId": "ID del job",
 					"more": "Más",
 					"errorModalTitle": "Error del elemento \"{{name}}\"",
@@ -2108,9 +2309,7 @@
 					"date": "Fecha",
 					"result": "Resultado",
 					"actions": "Acciones",
-					"tableLabel": "Registro de operaciones",
-					"loadingPreviousPage": "Cargando entradas anteriores del registro",
-					"loadingNextPage": "Cargando entradas siguientes del registro"
+					"tableLabel": "Registro de operaciones"
 				},
 				"emptyState": {
 					"noItemsTitle": "Aún no hay elementos en el registro de operaciones",
@@ -2158,6 +2357,7 @@
 					"processDefinitions": "definiciones de proceso",
 					"variables": "variables"
 				},
+				"noActor": "Sin actor",
 				"actorTooltip": {
 					"aiAgentOnBehalfOf": "Agente de IA en nombre de {{actorType}}",
 					"mcpToolCall": "Llamada de herramienta MCP"
@@ -2182,6 +2382,12 @@
 				},
 				"notifications": {
 					"fetchFailed": "No se pudieron recuperar los registros de auditoría"
+				},
+				"ds": {
+					"emptyState": {
+						"noResultsTitle": "Ninguna operación coincide con estos filtros",
+						"noResultsDescription": "Cambie o borre los filtros para ver más operaciones."
+					}
 				}
 			},
 			"batchOperations": {
@@ -2212,7 +2418,11 @@
 				"pageSelectLabel_one": "Página de {{count}} página",
 				"pageSelectLabel_other": "Página de {{count}} páginas",
 				"pageText": "página {{page}}",
-				"pageOf": "Página {{page}} de {{count}}"
+				"pageOf": "Página {{page}} de {{count}}",
+				"ds": {
+					"emptyHeading": "Aún no hay operaciones por lotes",
+					"emptyDescription": "Seleccione instancias en la página Procesos o Decisiones y aplique una acción para iniciar una operación por lotes."
+				}
 			},
 			"batchOperation": {
 				"title": "Operaciones en lote",
@@ -2243,7 +2453,6 @@
 					"noDecisionInstance": "Sin instancia de decisión",
 					"noIncident": "Sin incidente",
 					"viewProcessInstance": "Ver instancia de proceso {{key}}",
-					"viewDecisionInstance": "Ver instancia de decisión {{key}}",
 					"failureReason": "Motivo del fallo:",
 					"failureDetails": "Detalles del fallo",
 					"expandFailure": "Mostrar los detalles del fallo del elemento {{key}}",
@@ -2255,11 +2464,11 @@
 				"ds": {
 					"itemsTable": {
 						"tableLabel": "Elementos de la operación por lotes",
-						"loadingPreviousPage": "Cargando elementos anteriores",
-						"loadingNextPage": "Cargando más elementos",
 						"expandFailure": "Mostrar los detalles del fallo",
 						"collapseFailure": "Ocultar los detalles del fallo",
-						"itemStatusPrefix": "Estado del elemento"
+						"itemStatusPrefix": "Estado del elemento",
+						"emptyHeading": "Aún no hay elementos",
+						"emptyDescription": "Los elementos aparecen aquí a medida que la operación por lotes los procesa."
 					}
 				},
 				"actions": {
@@ -2344,6 +2553,7 @@
 				},
 				"validators": {
 					"ids": "La clave debe ser un número de 16 a 19 dígitos, separado por un espacio o una coma",
+					"decisionIds": "La clave debe ser un número de 16 a 20 dígitos con un índice, p. ej. 2251799813702856-1",
 					"parentInstanceId": "La clave debe ser un número de 16 a 19 dígitos",
 					"batchOperationKey": "La clave debe ser un número de 16 a 19 dígitos o un UUID",
 					"time": "La hora debe tener el formato hh:mm:ss",
@@ -2375,28 +2585,19 @@
 					"cancel": "Cancelar",
 					"apply": "Aplicar"
 				},
-				"dateTimeRangeField": {
-					"requiredDateTime": "Introduzca una fecha y hora",
+				"dateTimeRangePicker": {
 					"endBeforeStart": "El fin no puede ser anterior al inicio",
 					"timeZone": "Zona horaria: {{timeZone}}",
-					"invalidDateTime": "Introduzca una fecha y hora con el formato YYYY-MM-DD HH:mm:ss",
-					"from": "Desde",
-					"to": "Hasta",
-					"time": "Hora",
+					"clearRange": "Borrar el intervalo de fecha y hora",
+					"selectEndDate": "Elegir la fecha de fin",
+					"pickDayFirst": "Elija primero una fecha",
 					"quickRanges": "Rangos rápidos",
-					"selectQuickRange": "Seleccionar un rango rápido",
 					"lastMinutes_one": "Último {{count}} minuto",
 					"lastMinutes_other": "Últimos {{count}} minutos",
 					"lastHours_one": "Última {{count}} hora",
 					"lastHours_other": "Últimas {{count}} horas",
 					"lastDays_one": "Último {{count}} día",
 					"lastDays_other": "Últimos {{count}} días"
-				},
-				"dateTimeRangePicker": {
-					"clearRange": "Borrar el intervalo de fecha y hora",
-					"selectEndDate": "Elegir la fecha de fin",
-					"pickDayFirst": "Elija primero una fecha",
-					"pickEndDay": "Elegir la fecha de fin"
 				},
 				"advancedStringFilter": {
 					"operatorEquals": "es igual a",
@@ -2419,7 +2620,7 @@
 					"value": "Valor",
 					"valueLabel": "valor",
 					"loading": "Cargando el editor",
-					"copyValue": "Copiar {{label}}",
+					"copyValue": "Copiar {{label}}: {{value}}",
 					"copying": "Copiando el valor",
 					"copied": "{{label}} copiado al portapapeles",
 					"copyFailed": "No se pudo copiar {{label}} al portapapeles",
@@ -2523,6 +2724,7 @@
 						"inclusiveGateway": "pasarela inclusiva",
 						"eventBasedGateway": "pasarela basada en eventos"
 					},
+					"drillDownHint": "Pulsa Mayús+Intro para profundizar.",
 					"elementLabel": "{{name}} ({{type}})",
 					"keyboardHint": "Usa las teclas de flecha para moverte entre elementos y Intro para seleccionar."
 				},
@@ -2558,6 +2760,17 @@
 				},
 				"sortableTable": {
 					"sortBy": "Ordenar por {{label}}"
+				},
+				"ds": {
+					"operations": {
+						"retryTitle": "Reintentar instancia {{processInstanceKey}}",
+						"cancelTitle": "Cancelar instancia {{processInstanceKey}}",
+						"modifyTitle": "Modificar instancia {{processInstanceKey}}",
+						"deleteTitle": "Eliminar instancia {{processInstanceKey}}",
+						"suspendTitle": "Suspender instancia {{processInstanceKey}}",
+						"resumeTitle": "Reanudar instancia {{processInstanceKey}}"
+					},
+					"clearFilters": "Borrar filtros"
 				}
 			}
 		}

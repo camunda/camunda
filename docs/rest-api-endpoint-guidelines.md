@@ -66,7 +66,7 @@ v2/
 
 ### 2.2 Naming and terminology
 
-All descriptive text (summaries, descriptions, property docs) should follow the [Camunda style guide](https://confluence.camunda.com/display/HAN/Camunda+style+guide).
+All descriptive text (summaries, descriptions, property docs) should follow the [Camunda style guide](https://github.com/camunda/camunda-docs/blob/main/howtos/technical-writing-styleguide.md).
 
 |                           Rule                           |                              Example                               |
 |----------------------------------------------------------|--------------------------------------------------------------------|
@@ -538,7 +538,7 @@ Use consistent response codes across endpoints. Reuse `common-responses.yaml` de
 | `400` | Invalid request data                     | `$ref: 'common-responses.yaml#/components/responses/InvalidData'`         |
 | `401` | Missing/invalid authentication           | `$ref: 'common-responses.yaml#/components/responses/Unauthorized'`        |
 | `403` | Authorization failure / disabled feature | `$ref: 'common-responses.yaml#/components/responses/Forbidden'`           |
-| `404` | Resource not found                       | Inline with `ProblemDetail` schema                                        |
+| `404` | Resource not found / other tenant        | Inline with `ProblemDetail` schema                                        |
 | `409` | Conflict / wrong state                   | Inline with `ProblemDetail` schema                                        |
 | `500` | Internal server error                    | `$ref: 'common-responses.yaml#/components/responses/InternalServerError'` |
 | `503` | Backpressure / unavailable               | `$ref: 'common-responses.yaml#/components/responses/ServiceUnavailable'`  |
@@ -1333,9 +1333,13 @@ say *how* the endpoint behaves when the caller lacks it. That deny outcome is no
 uniform:
 
 - **`reject`** (the default when the marker is absent) — the caller receives a
-  `4xx` and no data. Writes return `403 Forbidden`; single-resource point reads
-  (`get…ByKey`) return `404 Not Found`, because an unauthorized resource is
-  indistinguishable from a missing one.
+  `4xx` and no data. Writes and single-resource point reads (`get…ByKey`) both
+  return `403 Forbidden` when the authenticated caller lacks the permission:
+  the caller's identity is known, and they may learn that the resource exists.
+  `404 Not Found` is returned when the resource does not exist or belongs to a
+  tenant the caller cannot access (tenant denial is deliberately
+  indistinguishable from not found). A point read checks existence and tenant
+  first, then the permission.
 - **`filter`** — the caller receives `200 OK` with the result set **scoped to the
   resources they are authorized for** (possibly empty). This is the contract of
   collection/aggregate reads backed directly by the search client, where
@@ -1349,8 +1353,9 @@ uniform:
 Note that **not every `search…` endpoint filters.** Sub-resource searches that
 gate on a parent point-read first (e.g. `searchProcessInstanceIncidents`,
 `searchUserTaskVariables`, `searchUserTaskAuditLogs` call `getByKey` on the parent
-before querying) **reject** with the parent's `404` when the caller cannot read
-the parent — so they are left at the default `reject`.
+before querying) **reject** with the parent point read's outcome (`403` on permission denial,
+`404` when the parent is missing or in another tenant) when the caller cannot
+read the parent — so they are left at the default `reject`.
 
 ```yaml
 operationId: searchUsers
@@ -1637,11 +1642,12 @@ The ruleset lives in `zeebe/gateway-protocol/.spectral.yaml`. Custom functions a
 |                    Rule                    | Severity |                                                                  What it checks                                                                   |
 |--------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------|
 | `operation-tag-defined`                    | error    | Every operation must have at least one tag                                                                                                        |
+| `operation-operationId`                    | error    | Every operation must have an `operationId` (see §2.3)                                                                                             |
 | `no-period-in-summary`                     | error    | Path summaries must not end with a period                                                                                                         |
 | `no-flow-node-in-*` (5 rules)              | error    | "flow node" terminology is banned; use "element"                                                                                                  |
 | `require-property-descriptions`            | error    | Every schema property must have a `description`                                                                                                   |
-| `operation-key-properties-must-be-strings` | warn     | Path parameters ending in `Key` must be `type: string`                                                                                            |
-| `schema-key-properties-must-be-strings`    | warn     | Schema properties ending in `Key` must be `type: string` (or compose `BasicStringFilterProperty`)                                                 |
+| `operation-key-properties-must-be-strings` | error    | Path parameters ending in `Key` must be `type: string`                                                                                            |
+| `schema-key-properties-must-be-strings`    | error    | Schema properties ending in `Key` must be `type: string` (or compose `BasicStringFilterProperty`)                                                 |
 | `required-properties-must-exist`           | error    | Every entry in `required` must exist in `properties` or `allOf`                                                                                   |
 | `array-properties-must-be-required`        | error    | Response array properties must be `required` and not `nullable`                                                                                   |
 | `no-nullable-request-properties`           | error    | Request body fields must not be `nullable` (see §2.4). Released contracts and approved PATCH "null erases" fields are allowlisted                 |
@@ -2173,7 +2179,7 @@ MySchema:
 | Public REST API reference    | [docs.camunda.io](https://docs.camunda.io/docs/next/apis-tools/orchestration-cluster-api-rest/specifications/orchestration-cluster-rest-api/)                                 |
 | OpenAPI 3.0.3 specification  | [spec.openapis.org](https://spec.openapis.org/oas/v3.0.3)                                                                                                                     |
 | OpenAPI guide                | [learn.openapis.org](https://learn.openapis.org/)                                                                                                                             |
-| Camunda style guide          | [Confluence](https://confluence.camunda.com/display/HAN/Camunda+style+guide)                                                                                                  |
+| Camunda style guide          | [camunda-docs](https://github.com/camunda/camunda-docs/blob/main/howtos/technical-writing-styleguide.md)                                                                      |
 | OpenAPI spec (v2)            | `zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml`                                                                                                                      |
 | Spectral ruleset             | `zeebe/gateway-protocol/.spectral.yaml`                                                                                                                                       |
 | Custom Spectral functions    | `zeebe/gateway-protocol/spectral-functions/`                                                                                                                                  |

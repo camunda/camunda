@@ -90,8 +90,10 @@ export default defineConfig({
 		'typescript/no-array-delete': 'error',
 		'typescript/no-for-in-array': 'error',
 		'typescript/no-implied-eval': 'error',
+		'typescript/no-meaningless-void-operator': 'error',
 		'typescript/no-misused-spread': 'error',
 		'typescript/no-unsafe-unary-minus': 'error',
+		'typescript/no-useless-default-assignment': 'error',
 		'typescript/require-array-sort-compare': 'error',
 		'for-direction': 'error',
 		'no-async-promise-executor': 'error',
@@ -244,7 +246,7 @@ export default defineConfig({
 			excludeFiles: ocTestFiles,
 			rules: {
 				...camundaDsPlugin.configs.recommended.rules,
-				'react/only-export-components': ['error', {allowConstantExport: true}],
+				'react/only-export-components': ['error', {allowConstantExport: true, customHOCs: ['observer']}],
 			},
 		},
 		{
@@ -257,6 +259,7 @@ export default defineConfig({
 			rules: {
 				'vitest/expect-expect': 'error',
 				'vitest/no-commented-out-tests': 'error',
+				'vitest/no-conditional-expect': 'error',
 				'vitest/no-disabled-tests': 'warn',
 				'vitest/no-focused-tests': 'error',
 				'vitest/no-identical-title': 'error',

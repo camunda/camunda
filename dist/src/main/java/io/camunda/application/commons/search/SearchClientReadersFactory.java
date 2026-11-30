@@ -16,6 +16,7 @@ import io.camunda.search.clients.reader.AuditLogDocumentReader;
 import io.camunda.search.clients.reader.AuthorizationDocumentReader;
 import io.camunda.search.clients.reader.BatchOperationDocumentReader;
 import io.camunda.search.clients.reader.BatchOperationItemDocumentReader;
+import io.camunda.search.clients.reader.CaseDocumentReader;
 import io.camunda.search.clients.reader.ClusterVariableDocumentReader;
 import io.camunda.search.clients.reader.CorrelatedMessageSubscriptionDocumentReader;
 import io.camunda.search.clients.reader.DecisionDefinitionDocumentReader;
@@ -52,6 +53,7 @@ import io.camunda.search.clients.reader.UsageMetricsTUDocumentReader;
 import io.camunda.search.clients.reader.UserDocumentReader;
 import io.camunda.search.clients.reader.UserTaskDocumentReader;
 import io.camunda.search.clients.reader.VariableDocumentReader;
+import io.camunda.search.clients.reader.VariableHistoryDocumentReader;
 import io.camunda.search.clients.reader.WaitStateDocumentReader;
 import io.camunda.search.clients.reader.WaitStateStatisticsDocumentReader;
 import io.camunda.search.clients.reader.utils.IncidentErrorHashCodeNormalizer;
@@ -87,6 +89,7 @@ import io.camunda.webapps.schema.descriptors.template.SequenceFlowTemplate;
 import io.camunda.webapps.schema.descriptors.template.TaskTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTUTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTemplate;
+import io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.VariableTemplate;
 import io.camunda.webapps.schema.descriptors.template.WaitStateTemplate;
 
@@ -170,6 +173,9 @@ public final class SearchClientReadersFactory {
         new VariableDocumentReader(executor, descriptors.get(VariableTemplate.class));
     final var clusterVariableReader =
         new ClusterVariableDocumentReader(executor, descriptors.get(ClusterVariableIndex.class));
+    final var variableHistoryReader =
+        new VariableHistoryDocumentReader(executor, descriptors.get(VariableHistoryTemplate.class));
+    final var caseReader = new CaseDocumentReader();
     final var auditLogReader =
         new AuditLogDocumentReader(executor, descriptors.get(AuditLogTemplate.class));
     final var globalListenerReader =
@@ -262,6 +268,8 @@ public final class SearchClientReadersFactory {
         userTaskReader,
         variableReader,
         clusterVariableReader,
+        variableHistoryReader,
+        caseReader,
         auditLogReader,
         incidentProcessInstanceStatisticsByErrorReader,
         incidentProcessInstanceStatisticsByDefinitionReader,

@@ -236,12 +236,30 @@ public final class FilterBuilders {
     return fn.apply(new AuditLogFilter.Builder()).build();
   }
 
+  public static VariableHistoryItemFilter.Builder variableHistoryItem() {
+    return new VariableHistoryItemFilter.Builder();
+  }
+
+  public static VariableHistoryItemFilter variableHistoryItem(
+      final Function<VariableHistoryItemFilter.Builder, ObjectBuilder<VariableHistoryItemFilter>>
+          fn) {
+    return fn.apply(variableHistoryItem()).build();
+  }
+
   public static VariableFilter.Builder variable() {
     return new VariableFilter.Builder();
   }
 
   public static ClusterVariableFilter.Builder clusterVariable() {
     return new ClusterVariableFilter.Builder();
+  }
+
+  public static CaseFilter.Builder caseFilter() {
+    return new CaseFilter.Builder();
+  }
+
+  public static CaseStageFilter.Builder caseStage() {
+    return new CaseStageFilter.Builder();
   }
 
   public static VariableFilter variable(
@@ -252,6 +270,16 @@ public final class FilterBuilders {
   public static ClusterVariableFilter clusterVariable(
       final Function<ClusterVariableFilter.Builder, ObjectBuilder<ClusterVariableFilter>> fn) {
     return fn.apply(clusterVariable()).build();
+  }
+
+  public static CaseFilter caseFilter(
+      final Function<CaseFilter.Builder, ObjectBuilder<CaseFilter>> fn) {
+    return fn.apply(caseFilter()).build();
+  }
+
+  public static CaseStageFilter caseStage(
+      final Function<CaseStageFilter.Builder, ObjectBuilder<CaseStageFilter>> fn) {
+    return fn.apply(caseStage()).build();
   }
 
   public static VariableValueFilter.Builder variableValue() {

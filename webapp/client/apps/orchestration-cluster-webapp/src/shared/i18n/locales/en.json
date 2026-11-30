@@ -84,7 +84,30 @@
 		"relativeDateYearsFmt_time_speech": "do 'of' MMMM, yyyy 'at' p",
 		"relativeDateUnknown": "'Unknown'",
 		"admin": {
+			"configuredIdPatternInvalidError": "Must be at most 256 characters and match the ID pattern configured for this cluster: {{pattern}}",
 			"adminPanelNavAria": "Admin navigation",
+			"setup": {
+				"title": "Create admin user",
+				"username": "Username",
+				"usernamePlaceholder": "Enter username",
+				"usernameRequired": "Username is required",
+				"password": "Password",
+				"passwordPlaceholder": "Enter password",
+				"passwordRequirements": "Password must be at least 6 characters long and include at least one number.",
+				"passwordRequired": "Password is required",
+				"confirmPassword": "Confirm password",
+				"confirmPasswordPlaceholder": "Confirm password",
+				"confirmPasswordRequired": "Confirm password is required",
+				"passwordsDoNotMatch": "Passwords do not match",
+				"name": "Full name",
+				"namePlaceholder": "Enter full name",
+				"email": "Email",
+				"emailPlaceholder": "Enter email",
+				"emailInvalid": "Please enter a valid email",
+				"submit": "Create user",
+				"submitting": "Creating user",
+				"genericError": "An error occurred while creating the admin user. Please try again."
+			},
 			"headerNavItemUsers": "Users",
 			"headerNavItemGroups": "Groups",
 			"headerNavItemRoles": "Roles",
@@ -372,6 +395,8 @@
 				"createClusterVariableError": "Failed to create cluster variable",
 				"updateClusterVariableError": "Failed to update cluster variable",
 				"deleteClusterVariableError": "Failed to delete cluster variable",
+				"changeNotConfirmed": "Couldn't confirm the change took effect",
+				"changeNotConfirmedDescription": "Refresh the page to see the latest state.",
 				"resourceSingular": "cluster variable",
 				"resourcePlural": "cluster variables"
 			},
@@ -469,6 +494,32 @@
 				"ownerRequiredError": "Owner is required",
 				"ownerInvalidError": "Enter a valid ID of at most 256 characters matching the pattern {{pattern}}",
 				"resourceTypeFieldLabel": "Resource type",
+				"resourceTypes": {
+					"AUDIT_LOG": "Audit log",
+					"AUTHORIZATION": "Authorization",
+					"BACKUP": "Backup",
+					"BATCH": "Batch operation",
+					"CLUSTER_VARIABLE": "Cluster variable",
+					"COMPONENT": "Component",
+					"DECISION_DEFINITION": "Decision definition",
+					"DECISION_REQUIREMENTS_DEFINITION": "Decision requirements definition",
+					"DOCUMENT": "Document",
+					"EXPORTER": "Exporter",
+					"EXPRESSION": "Expression",
+					"GLOBAL_LISTENER": "Global listener",
+					"GROUP": "Group",
+					"MAPPING_RULE": "Mapping rule",
+					"MESSAGE": "Message",
+					"PROBE": "Probe",
+					"PROCESS_DEFINITION": "Process definition",
+					"RESOURCE": "Resource",
+					"ROLE": "Role",
+					"SECRET": "Secret",
+					"SYSTEM": "System",
+					"TENANT": "Tenant",
+					"USER": "User",
+					"USER_TASK": "User task"
+				},
 				"resourcePropertyNameFieldLabel": "Resource property name",
 				"resourceIdFieldLabel": "Resource ID",
 				"resourceIdFieldPlaceholder": "Enter resource ID, or * for all resources",
@@ -603,6 +654,12 @@
 				"createTenant": "Create tenant",
 				"editTenant": "Edit",
 				"deleteTenant": "Delete",
+				"tenantCreatedTitle": "Tenant created",
+				"tenantCreatedDescription": "“{{name}}” was created successfully.",
+				"nextStepHeading": "Next step: assign entities to your new tenant",
+				"gotItButton": "Got it",
+				"connectorRoleInfo": "Assign the “connector” role to this tenant to automatically assign all clients with the same role.",
+				"connectorRoleInfoLink": "Learn more about tenants",
 				"addTenantModalTitle": "Create tenant",
 				"editTenantModalTitle": "Edit tenant",
 				"deleteTenantModalTitle": "Delete tenant",
@@ -634,6 +691,8 @@
 				"roleNameColumn": "Name",
 				"mappingRuleIdColumn": "Mapping rule ID",
 				"mappingRuleNameColumn": "Name",
+				"mappingRuleClaimNameColumn": "Claim name",
+				"mappingRuleClaimValueColumn": "Claim value",
 				"clientIdColumn": "Client ID",
 				"members": {
 					"candidatesLoadError": "Options could not be loaded",
@@ -703,6 +762,7 @@
 				"learnMore": "Learn more about {{resources}}"
 			},
 			"members": {
+				"usernameCaseSensitiveHint": "Usernames are case-sensitive. Enter the username exactly as it is known to the identity provider.",
 				"kinds": {
 					"users": "users",
 					"groups": "groups",
@@ -721,6 +781,31 @@
 			"tasksPanelLabel": "Tasks side panel",
 			"headerNavItemTasks": "Tasks",
 			"headerNavItemProcesses": "Processes",
+			"headerNavItemCases": "Cases",
+			"casesTitle": "Cases",
+			"casesOpenCount_one": "{{count}} open case",
+			"casesOpenCount_other": "{{count}} open cases",
+			"casesSearchLabel": "Search by business ID",
+			"casesClearSearch": "Clear search",
+			"casesColumnCase": "Case",
+			"casesColumnBusinessId": "Business ID",
+			"casesColumnStarted": "Started",
+			"casesColumnStatus": "Status",
+			"casesStartedRelativeLabel": "Started",
+			"casesStartedAbsoluteLabel": "Started on",
+			"casesStatusActive": "Active",
+			"casesStatusIncident": "Incident",
+			"casesStatusSuspended": "Suspended",
+			"casesStatusCompleted": "Completed",
+			"casesStatusTerminated": "Terminated",
+			"casesCaseLinkLabel": "{{title}}, {{businessId}}",
+			"casesNoOpenCasesHeading": "No open cases",
+			"casesNoOpenCasesDescription": "Cases that you can work on appear here.",
+			"casesNoMatchingCasesHeading": "No matching cases",
+			"casesNoMatchingCasesDescription": "No open case has a business ID that contains \"{{search}}\".",
+			"casesPageOutOfRangeHeading": "No cases on this page",
+			"casesPageOutOfRangeDescription": "The list may have fewer cases than when this link was saved.",
+			"casesGoToFirstPage": "Go to the first page",
 			"taskPanelNavAria": "Tasklist navigation",
 			"headerThemeLabel": "Theme",
 			"headerThemeSystem": "System",
@@ -889,10 +974,6 @@
 			"availableTasksDueAbsoluteLabel": "Due on",
 			"availableTasksCompletedRelativeLabel": "Completed",
 			"availableTasksCompletedAbsoluteLabel": "Completed on",
-			"availableTasksNavLinkAssignedToMe": "Task assigned to me: {{name}}",
-			"availableTasksNavLinkAssignedTask": "Assigned task: {{name}}",
-			"availableTasksNavLinkUnassignedTask": "Unassigned task: {{name}}",
-			"availableTasksNavLinkSuspendedTask": "{{label}} (suspended)",
 			"customFiltersModalDeleteModalHeading": "Delete filter",
 			"customFiltersModalDeleteModalBody": "The custom filter <strong>{{name}}</strong> will be deleted.",
 			"customFiltersModalConfirmDeletionButton": "Confirm deletion",
@@ -989,7 +1070,7 @@
 			"taskEmptyTaskAvailablePrompt": "Select a task to view its details.",
 			"taskEmptyTutorial": "Follow our tutorial to <2>learn how to create tasks.</2>",
 			"taskEmptyTutorialCta": "View tutorial",
-			"taskFiltersHeaderAria": "Filters",
+			"taskFiltersHeaderAria": "Filters: {{filter}}",
 			"taskFiltersUnassigned": "Unassigned",
 			"taskFiltersCompleted": "Completed",
 			"taskFiltersAssignedToMe": "Assigned to me",
@@ -1140,13 +1221,66 @@
 					"filters": {
 						"searchByName": "Search by process name",
 						"selectVersion": "Select a process version",
-						"searchByElement": "Search by process element"
+						"searchByElement": "Search by process element",
+						"batchOperationKey": "Batch operation key",
+						"endDateRange": "End date range",
+						"errorMessage": "Error message",
+						"finishedInstances": "Finished instances",
+						"instancesStates": "Instance states",
+						"parentProcessInstanceKey": "Parent process instance key",
+						"processInstanceKey": "Process instance key(s)",
+						"removeFilter": "Remove filter: {{label}}",
+						"runningInstances": "Running instances",
+						"startDateRange": "Start date range"
+					},
+					"instancesTable": {
+						"title": "Process instances",
+						"panelLabel": "Process instances panel",
+						"processInstanceKey": "Process instance key",
+						"parentProcessInstanceKey": "Parent process instance key",
+						"versionTag": "Version tag",
+						"startDate": "Start date",
+						"endDate": "End date",
+						"operationState": "Operation state",
+						"operationStateLoading": "Loading operation states",
+						"emptyMessage": "No instances match these filters",
+						"emptyAdditionalInfo": "To see results, select at least one instance state",
+						"emptyFilteredDescription": "Change the filters or clear them to see more instances.",
+						"emptyNoStateHeading": "Select an instance state",
+						"emptyDefaultHeading": "No running instances yet",
+						"emptyDefaultDescription": "Instances appear here once a process starts. To see finished instances, select them in the filters."
+					},
+					"toolbar": {
+						"selectAll": "Select all instances",
+						"selected": "{{total}} instances selected",
+						"selected_other": "{{total}} instances selected",
+						"selected_one": "{{total}} instance selected"
+					},
+					"diagramPanel": {
+						"ariaLabel": "Diagram panel",
+						"multipleTenantsSelected": "Process \"{{name}}\" exists in more than one tenant",
+						"multipleVersionsSelected": "There is more than one version selected for process \"{{name}}\"",
+						"noProcessSelected": "Select a process",
+						"selectProcessInFilters": "To see a diagram, select a process in the filters panel",
+						"selectSingleTenant": "To see a diagram, select a single tenant",
+						"selectSingleVersion": "To see a diagram, select a single version"
+					},
+					"diagramHeader": {
+						"copyButtonDescription": "Process ID / click to copy",
+						"copyButtonTitle": "Copy process ID: {{id}}"
+					},
+					"migration": {
+						"noElementsHeading": "No elements to map",
+						"noElementsDescription": "The source process has no mappable elements or sequence flows. Exit the migration and select a different process.",
+						"selectTargetDescription": "Choose a target to see its diagram and map the source elements."
 					}
 				},
 				"migration": {
 					"migrate": "Migrate",
 					"selectSource": "To start the migration process, choose a process and version first.",
 					"diagramError": "Issue fetching diagram, contact admin if problem persists.",
+					"targetsError": "Failed to load the target processes or versions.",
+					"retry": "Retry",
 					"runningOnly": "You can only migrate instances in active or incident state.",
 					"helperTitle": "Migrate process instance versions",
 					"helperPurpose": "Migrate is used to migrate running process instances to a different process definition.",
@@ -1230,7 +1364,15 @@
 					"summaryDescription": "Planned modifications for \"{{processName}}\". Click \"Apply\" to proceed.",
 					"summaryHeading": "Element Modifications",
 					"affectedInstances": "Affected instances",
-					"batchMove": "Batch move"
+					"batchMove": "Batch move",
+					"targetScheduledDs_one": "Move {{count}} instance from “{{source}}” to “{{target}}”. Review the modification to confirm it.",
+					"targetScheduledDs_other": "Move {{count}} instances from “{{source}}” to “{{target}}”. Review the modification to confirm it.",
+					"targetPendingDs": "Move instances from “{{source}}” to “{{target}}”. Review the modification to confirm it.",
+					"reviewDs": "Review modification",
+					"helperReviewDs": "2. Click “Review modification”.",
+					"exitDescriptionDs": "Exiting discards your planned move.",
+					"exitDescriptionEmptyDs": "Exit batch modification mode.",
+					"undoAriaDs": "Undo move to “{{target}}”"
 				},
 				"toolbar": {
 					"delete": "Delete",
@@ -1385,8 +1527,6 @@
 					"emptyMessage": "There are no Instances matching this filter set",
 					"emptyAdditionalInfo": "To see some results, select at least one Instance state",
 					"tableLabel": "Process instances",
-					"loadingPreviousPage": "Loading previous process instances",
-					"loadingNextPage": "Loading next process instances",
 					"errorTitle": "Couldn't fetch data",
 					"errorDescription": "Something went wrong while loading the instances. Try again."
 				},
@@ -1489,9 +1629,7 @@
 					"selectRow": "Select row {{key}}",
 					"stateEvaluated": "Evaluated",
 					"stateFailed": "Failed",
-					"tableLabel": "Decision instances",
-					"loadingPreviousPage": "Loading previous decision instances",
-					"loadingNextPage": "Loading next decision instances"
+					"tableLabel": "Decision instances"
 				},
 				"toolbar": {
 					"delete": "Delete",
@@ -1531,7 +1669,7 @@
 						"selectSingleVersion": "To see a decision table or a literal expression, select a single version",
 						"multipleTenantsSelected": "Decision \"{{name}}\" exists in more than one tenant",
 						"selectSingleTenant": "To see a decision table or a literal expression, select a single tenant",
-						"noDecisionSelected": "There is no decision selected",
+						"noDecisionSelected": "Select a decision",
 						"selectDecisionInFilters": "To see a decision table or a literal expression, select a decision in the filters panel"
 					},
 					"filters": {
@@ -1610,6 +1748,8 @@
 					"unknownEvaluationFailure": "Evaluation failed with unknown error"
 				},
 				"ds": {
+					"title": "Operate decision instance",
+					"pageTitle": "Operate: Decision instance {{decisionInstanceId}} of {{name}}",
 					"drd": {
 						"title": "Decision requirements diagram",
 						"resize": "Resize DRD panel",
@@ -1631,7 +1771,12 @@
 					},
 					"variablesPanel": {
 						"tabsLabel": "Variable panel tabs",
-						"inputsAndOutputs": "Inputs and outputs"
+						"inputsAndOutputs": "Inputs and outputs",
+						"loadingResult": "Loading result",
+						"noResultHeading": "No result available",
+						"noInputHeading": "No input available",
+						"noOutputHeading": "No output available",
+						"evaluationFailedDescription": "The evaluation failed. Check the failure message above and the decision definition."
 					},
 					"forbidden": {
 						"heading": "You do not have permission to view this information"
@@ -1644,9 +1789,56 @@
 				}
 			},
 			"processInstance": {
-				"scaffold": {
-					"diagramPanelPlaceholder": "Diagram panel placeholder",
-					"bottomPanelPlaceholder": "Bottom panel placeholder"
+				"ds": {
+					"forbidden": {
+						"heading": "You do not have permission to view this information"
+					},
+					"incidents": {
+						"noMatchesHeading": "No incidents match these error types",
+						"noMatchesDescription": "Clear the error type filter to see all incidents.",
+						"emptyHeading": "No open incidents",
+						"emptyDescription": "Incidents appear here when an element in this instance fails.",
+						"noElementIncidentsHeading": "No incidents on this element",
+						"noElementIncidentsDescription": "Select another element, or clear the selection to see all incidents."
+					},
+					"operationsLog": {
+						"multiInstanceHeading": "Select a single element instance",
+						"noInstancesHeading": "This element has not run yet",
+						"noInstancesDescription": "Operations appear here once the element runs. Select another element in the instance history.",
+						"emptyHeading": "No operations yet",
+						"emptyDescription": "Operations on this instance, such as retries or variable changes, appear here.",
+						"noMatchesHeading": "No operations match these filters",
+						"noMatchesDescription": "Change the operation type or entity type filter to see more operations."
+					},
+					"listeners": {
+						"emptyAllHeading": "No listeners on this element",
+						"emptyTaskHeading": "No user task listeners on this element",
+						"emptyExecutionHeading": "No execution listeners on this element",
+						"emptyDescription": "Select another element in the diagram to see its listeners."
+					},
+					"variables": {
+						"emptyHeading": "This element has no variables",
+						"emptyDescription": "Variables appear here once the element sets them. Select another element to see its variables.",
+						"multiInstanceDescription": "To view the variables, select one element instance in the instance history.",
+						"noSearchResultsHeading": "No variables match your search",
+						"noSearchResultsDescription": "Change or clear the search term to see more variables.",
+						"noDocumentsHeading": "No document variables yet",
+						"noDocumentsDescription": "Document variables appear here once the instance receives documents."
+					},
+					"mappings": {
+						"noInputHeading": "No input mappings defined",
+						"noInputDescription": "Define input mappings on this element in the process model to map variables into its scope.",
+						"noOutputHeading": "No output mappings defined",
+						"noOutputDescription": "Define output mappings on this element in the process model to map variables out of its scope."
+					},
+					"details": {
+						"noElementHeading": "No element selected",
+						"noElementDescription": "Select an element in the diagram to see its details.",
+						"multiInstanceDescription": "To view the details, select one element instance in the instance history."
+					},
+					"diagram": {
+						"noDiagramDescription": "The process definition has no diagram to display. Check the model in Modeler."
+					}
 				},
 				"history": {
 					"title": "Instance History",
@@ -1660,6 +1852,7 @@
 					"operationsLog": "Operations Log",
 					"timestamps": "End date",
 					"executionCount": "Execution count",
+					"loadingMore": "Loading more elements",
 					"multiInstance": " (Multi Instance)",
 					"migrated": "Migrated {{date}}",
 					"forbidden": "You do not have permission to view instance history",
@@ -1764,8 +1957,10 @@
 					"table": {
 						"operationType": "Operation Type",
 						"entityType": "Entity Type",
-						"entityKey": "Entity Key"
-					}
+						"entityKey": "Entity Key",
+						"result": "Result"
+					},
+					"list": "Operations Log List"
 				},
 				"variables": {
 					"search": "Search variables by name",
@@ -1954,7 +2149,8 @@
 					"noOutput": "No Output Mappings defined",
 					"localVariableName": "Local Variable Name",
 					"processVariableName": "Process Variable Name",
-					"assignmentValue": "Variable Assignment Value"
+					"assignmentValue": "Variable Assignment Value",
+					"loading": "Loading mappings"
 				},
 				"listeners": {
 					"filter": {
@@ -1971,7 +2167,8 @@
 					"time": "Time",
 					"emptyAll": "This element has no execution listeners nor user task listeners",
 					"emptyTask": "This element has no user task listeners",
-					"emptyExecution": "This element has no execution listeners"
+					"emptyExecution": "This element has no execution listeners",
+					"loading": "Loading listeners"
 				},
 				"modification": {
 					"pageHeading": "Operate Process Instance - Modification Mode",
@@ -1983,6 +2180,7 @@
 					"discard": "Discard",
 					"discardDescription": "About to discard all added modifications for instance {{processInstanceKey}}.",
 					"discardHint": "Click \"Discard\" to proceed.",
+					"applying": "Applying modifications",
 					"leaveTitle": "Leave Modification Mode",
 					"stay": "Stay",
 					"leave": "Leave",
@@ -2063,6 +2261,7 @@
 					"imageAlt": "Process instance details page with incidents tab and diagram"
 				},
 				"incidents": {
+					"list": "Incidents list",
 					"filterByType": "Filter by Incident Type",
 					"resetFilters": "Reset Filters",
 					"errorMessage": "Error message",
@@ -2072,6 +2271,8 @@
 					"operations": "Operations",
 					"retryIncident": "Retry Incident",
 					"expandRow": "Expand row",
+					"collapseRow": "Collapse row",
+					"selectedRow": "Selected",
 					"jobId": "Job ID",
 					"more": "More",
 					"errorModalTitle": "Element \"{{name}}\" Error",
@@ -2120,9 +2321,7 @@
 					"date": "Date",
 					"result": "Result",
 					"actions": "Actions",
-					"tableLabel": "Operations log",
-					"loadingPreviousPage": "Loading previous operations log entries",
-					"loadingNextPage": "Loading next operations log entries"
+					"tableLabel": "Operations log"
 				},
 				"emptyState": {
 					"noItemsTitle": "No operation log items yet",
@@ -2170,6 +2369,7 @@
 					"processDefinitions": "process definitions",
 					"variables": "variables"
 				},
+				"noActor": "No actor",
 				"actorTooltip": {
 					"aiAgentOnBehalfOf": "AI Agent on behalf of {{actorType}}",
 					"mcpToolCall": "MCP tool call"
@@ -2194,6 +2394,12 @@
 				},
 				"notifications": {
 					"fetchFailed": "Couldn't fetch audit logs"
+				},
+				"ds": {
+					"emptyState": {
+						"noResultsTitle": "No operations match these filters",
+						"noResultsDescription": "Change the filters or clear them to see more operations."
+					}
 				}
 			},
 			"batchOperations": {
@@ -2224,7 +2430,11 @@
 				"pageSelectLabel_one": "Page of {{count}} page",
 				"pageSelectLabel_other": "Page of {{count}} pages",
 				"pageText": "page {{page}}",
-				"pageOf": "Page {{page}} of {{count}}"
+				"pageOf": "Page {{page}} of {{count}}",
+				"ds": {
+					"emptyHeading": "No batch operations yet",
+					"emptyDescription": "Select instances on the Processes or Decisions page and apply an action to start a batch operation."
+				}
 			},
 			"batchOperation": {
 				"title": "Batch Operations",
@@ -2255,7 +2465,6 @@
 					"noDecisionInstance": "No decision instance",
 					"noIncident": "No incident",
 					"viewProcessInstance": "View process instance {{key}}",
-					"viewDecisionInstance": "View decision instance {{key}}",
 					"failureReason": "Failure reason:",
 					"failureDetails": "Failure details",
 					"expandFailure": "Show failure details for item {{key}}",
@@ -2267,11 +2476,11 @@
 				"ds": {
 					"itemsTable": {
 						"tableLabel": "Batch operation items",
-						"loadingPreviousPage": "Loading previous items",
-						"loadingNextPage": "Loading more items",
 						"expandFailure": "Show failure details",
 						"collapseFailure": "Hide failure details",
-						"itemStatusPrefix": "Item status"
+						"itemStatusPrefix": "Item status",
+						"emptyHeading": "No items yet",
+						"emptyDescription": "Items appear here as the batch operation processes them."
 					}
 				},
 				"actions": {
@@ -2356,6 +2565,7 @@
 				},
 				"validators": {
 					"ids": "Key has to be a 16 to 19 digit number, separated by a space or a comma",
+					"decisionIds": "Key has to be a 16 to 20 digit number with an index, e.g. 2251799813702856-1",
 					"parentInstanceId": "Key has to be a 16 to 19 digit number",
 					"batchOperationKey": "Key has to be a 16 to 19 digit number or a UUID",
 					"time": "Time has to be in the format hh:mm:ss",
@@ -2387,28 +2597,19 @@
 					"cancel": "Cancel",
 					"apply": "Apply"
 				},
-				"dateTimeRangeField": {
-					"requiredDateTime": "Enter a date and time",
+				"dateTimeRangePicker": {
 					"endBeforeStart": "The end must not be before the start",
 					"timeZone": "Time zone: {{timeZone}}",
-					"invalidDateTime": "Enter a date and time as YYYY-MM-DD HH:mm:ss",
-					"from": "From",
-					"to": "To",
-					"time": "Time",
+					"clearRange": "Clear date and time range",
+					"selectEndDate": "Pick end date",
+					"pickDayFirst": "Pick a date first",
 					"quickRanges": "Quick ranges",
-					"selectQuickRange": "Select a quick range",
 					"lastMinutes_one": "Last {{count}} minute",
 					"lastMinutes_other": "Last {{count}} minutes",
 					"lastHours_one": "Last {{count}} hour",
 					"lastHours_other": "Last {{count}} hours",
 					"lastDays_one": "Last {{count}} day",
 					"lastDays_other": "Last {{count}} days"
-				},
-				"dateTimeRangePicker": {
-					"clearRange": "Clear date and time range",
-					"selectEndDate": "Pick end date",
-					"pickDayFirst": "Pick a date first",
-					"pickEndDay": "Pick end date"
 				},
 				"advancedStringFilter": {
 					"operatorEquals": "equals",
@@ -2431,7 +2632,7 @@
 					"value": "Value",
 					"valueLabel": "value",
 					"loading": "Loading editor",
-					"copyValue": "Copy {{label}}",
+					"copyValue": "Copy {{label}}: {{value}}",
 					"copying": "Copying value",
 					"copied": "Copied {{label}} to clipboard",
 					"copyFailed": "Failed to copy {{label}} to clipboard",
@@ -2535,6 +2736,7 @@
 						"inclusiveGateway": "inclusive gateway",
 						"eventBasedGateway": "event-based gateway"
 					},
+					"drillDownHint": "Press Shift+Enter to drill down.",
 					"elementLabel": "{{name}} ({{type}})",
 					"keyboardHint": "Use the arrow keys to move between elements and Enter to select."
 				},
@@ -2570,6 +2772,17 @@
 				},
 				"sortableTable": {
 					"sortBy": "Sort by {{label}}"
+				},
+				"ds": {
+					"operations": {
+						"retryTitle": "Retry instance {{processInstanceKey}}",
+						"cancelTitle": "Cancel instance {{processInstanceKey}}",
+						"modifyTitle": "Modify instance {{processInstanceKey}}",
+						"deleteTitle": "Delete instance {{processInstanceKey}}",
+						"suspendTitle": "Suspend instance {{processInstanceKey}}",
+						"resumeTitle": "Resume instance {{processInstanceKey}}"
+					},
+					"clearFilters": "Clear filters"
 				}
 			}
 		}

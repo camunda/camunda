@@ -229,6 +229,15 @@ registerProject(":zeebe-cluster-config-impl", "zeebe/dynamic-config/impl")
 registerProject(":zeebe-cluster-config-openapi", "zeebe/dynamic-config/openapi")
 registerProject(":zeebe-cluster-config-rest", "zeebe/dynamic-config/rest")
 
+registerProject(":zeebe-metadata-store-api", "zeebe/metadata-store/api")
+registerProject(":zeebe-metadata-store-impl", "zeebe/metadata-store/impl")
+registerProject(":zeebe-metadata-store-in-memory", "zeebe/metadata-store/metadata-stores/in-memory")
+registerProject(":zeebe-metadata-store-testkit", "zeebe/metadata-store/metadata-stores/testkit")
+
+registerProject(":zeebe-cluster-gossip-api", "zeebe/cluster-gossip/api")
+registerProject(":zeebe-cluster-gossip-testkit", "zeebe/cluster-gossip/testkit")
+registerProject(":zeebe-cluster-gossip-swim", "zeebe/cluster-gossip/swim")
+
 registerProject(":zeebe-qa-integration-tests", "zeebe/qa/integration-tests")
 
 registerProject(":dynamic-node-id-provider", "zeebe/dynamic-node-id-provider")
@@ -262,6 +271,8 @@ registerProject(":zeebe-expression-language", "zeebe/expression-language")
 registerProject(":zeebe-backup-testkit", "zeebe/backup-stores/testkit")
 
 registerProject(":zeebe-workflow-engine", "zeebe/engine")
+
+registerProject(":zeebe-workflow-engine-api", "zeebe/engine-api")
 
 registerProject(":document-api", "document/api")
 
@@ -335,6 +346,8 @@ registerProject(":zeebe-feel-tagged-parameters", "zeebe/feel-tagged-parameters")
 
 include(":debug-cli")
 
+registerProject(":es9-index-migrator", "migration/es9-index-migrator")
+
 registerProject(":zeebe-opensearch-exporter", "zeebe/exporters/opensearch-exporter")
 
 registerProject(":zeebe-msgpack-core", "zeebe/msgpack-core")
@@ -356,6 +369,8 @@ registerProject(":camunda-testcontainer", "qa/testcontainer")
 registerProject(":zeebe-exporter-common", "zeebe/exporter-common")
 
 registerProject(":zeebe-exporter-config-support", "zeebe/exporter-config-support")
+
+registerProject(":zeebe-cluster-behavior", "zeebe/cluster-behavior")
 
 registerProject(":zeebe-backup-store-gcs", "zeebe/backup-stores/gcs")
 

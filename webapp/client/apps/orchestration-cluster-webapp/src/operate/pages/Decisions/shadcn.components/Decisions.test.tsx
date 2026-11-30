@@ -6,12 +6,13 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {afterEach, describe, expect, onTestFinished} from 'vitest';
+import {afterEach, describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {useSearch} from '@tanstack/react-router';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {HttpResponse} from 'msw';
+import {Toaster, toast} from '@camunda/design-system';
 import {
 	mockDeleteResourceEndpoint,
 	mockGetDecisionDefinitionXmlEndpoint,
@@ -26,16 +27,52 @@ import {DMN_XML} from '#/shared-test-modules/api-mocks/decision-definition-xmls'
 import {createQueryDecisionInstancesResponse} from '#/shared-test-modules/api-mocks/decision-instances';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
+import {Notifications} from '#/shared/notifications/shadcn.components/Notifications';
 import {Decisions} from './Decisions';
 
 const DecisionsWithSearch = () => {
 	const search = useSearch({strict: false});
-	return <Decisions search={{evaluated: true, failed: true, ...search}} />;
+	return (
+		<>
+			<Decisions search={{evaluated: true, failed: true, ...search}} />
+			<Toaster />
+			<Notifications />
+		</>
+	);
 };
+
+const DecisionsInFullHeightShell = () => (
+	<div style={{height: '100vh'}}>
+		<DecisionsWithSearch />
+	</div>
+);
 
 function mockInstances() {
 	return mockQueryDecisionInstancesEndpoint({
 		successResponse: HttpResponse.json(createQueryDecisionInstancesResponse()),
+	});
+}
+
+function mockTwoInvoiceVersions() {
+	return mockQueryDecisionDefinitionsEndpoint({
+		successResponse: HttpResponse.json(
+			createQueryDecisionDefinitionsResponse({
+				items: [
+					createDecisionDefinition({
+						name: 'Invoice Classification',
+						decisionDefinitionId: 'invoice',
+						decisionDefinitionKey: 'key-1',
+						version: 1,
+					}),
+					createDecisionDefinition({
+						name: 'Invoice Classification',
+						decisionDefinitionId: 'invoice',
+						decisionDefinitionKey: 'key-2',
+						version: 2,
+					}),
+				],
+			}),
+		),
 	});
 }
 
@@ -50,8 +87,10 @@ describe('<Decisions />', () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		sessionStorage.clear();
 		notificationsStore.reset();
+		toast.dismiss();
 	});
 
 	it('should render the sr-only decisions title', async ({worker}) => {
@@ -65,16 +104,6 @@ describe('<Decisions />', () => {
 		await expect.element(screen.getByRole('heading', {name: 'Decisions'})).toBeInTheDocument();
 	});
 
-	it('should focus the page heading when returning from a decision requirements diagram', async ({worker}) => {
-		worker.use(mockInstances());
-		const screen = await renderWithRouter(DecisionsWithSearch, {path: '/operate-preview/decisions'});
-		await expect.element(screen.getByRole('heading', {name: 'Decisions'})).toBeInTheDocument();
-
-		await screen.router.navigate({to: '.', state: {operateDecisionFocus: 'list'}});
-
-		await expect.element(screen.getByRole('heading', {name: 'Decisions'})).toHaveFocus();
-	});
-
 	it('should render the filters panel with the optional filters menu, the decision panel and the instances table', async ({
 		worker,
 	}) => {
@@ -86,7 +115,7 @@ describe('<Decisions />', () => {
 		const screen = await renderWithRouter(DecisionsWithSearch, {path: '/operate-preview/decisions'});
 
 		await expect.element(screen.getByRole('button', {name: 'More filters'})).toBeVisible();
-		await expect.element(screen.getByText('There is no decision selected')).toBeVisible();
+		await expect.element(screen.getByText('Select a decision')).toBeVisible();
 		await expect.element(screen.getByText('Decision instances')).toBeVisible();
 	});
 
@@ -98,6 +127,19 @@ describe('<Decisions />', () => {
 		});
 
 		await expect.element(screen.getByLabelText('Business ID', {exact: true})).toHaveValue('order-1');
+	});
+
+	it('should not rewrite malformed evaluation date bounds on mount', async ({worker}) => {
+		worker.use(mockInstances());
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+		const screen = await renderWithRouter(DecisionsWithSearch, {
+			path: '/operate-preview/decisions',
+			initialEntry: '/operate-preview/decisions?evaluationDateFrom=not-a-date',
+		});
+
+		await expect.poll(() => screen.router.state.location.search).toHaveProperty('evaluationDateFrom', 'not-a-date');
+		await vi.advanceTimersByTimeAsync(1000);
+		await expect.poll(() => screen.router.state.location.search).toHaveProperty('evaluationDateFrom', 'not-a-date');
 	});
 
 	it('should enable reset when optional filters are active in the URL', async ({worker}) => {
@@ -137,7 +179,10 @@ describe('<Decisions />', () => {
 			initialEntry: '/operate-preview/decisions?businessId=eq_order-1&tenantId=tenant-a&failed=false',
 		});
 
+		await expect.element(screen.getByLabelText('Business ID', {exact: true})).toHaveValue('order-1');
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 		await userEvent.fill(screen.getByLabelText('Business ID', {exact: true}), 'order-2');
+		await vi.advanceTimersByTimeAsync(750);
 
 		await expect
 			.poll(() => screen.router.state.location.search)
@@ -148,13 +193,14 @@ describe('<Decisions />', () => {
 			});
 
 		await userEvent.clear(screen.getByLabelText('Business ID', {exact: true}));
+		await vi.advanceTimersByTimeAsync(750);
 
 		await expect.poll(() => screen.router.state.location.search).toEqual({tenantId: 'tenant-a', failed: false});
 	});
 
 	it('should clear a removed filter from the URL even when another filter field is invalid', async ({worker}) => {
 		worker.use(mockInstances());
-		const screen = await renderWithRouter(DecisionsWithSearch, {
+		const screen = await renderWithRouter(DecisionsInFullHeightShell, {
 			path: '/operate-preview/decisions',
 			initialEntry: '/operate-preview/decisions?businessId=eq_order-1&processInstanceKey=%22123%22',
 		});
@@ -163,7 +209,7 @@ describe('<Decisions />', () => {
 		await expect
 			.element(screen.getByLabelText('Process instance key', {exact: true}))
 			.toHaveAttribute('aria-invalid', 'true');
-		(screen.getByRole('button', {name: 'Remove Business ID filter'}).element() as HTMLElement).click();
+		await userEvent.click(screen.getByRole('button', {name: 'Remove Business ID filter'}));
 
 		await expect.element(screen.getByLabelText('Business ID', {exact: true})).not.toBeInTheDocument();
 		await expect.poll(() => screen.router.state.location.search).not.toHaveProperty('businessId');
@@ -171,13 +217,13 @@ describe('<Decisions />', () => {
 
 	it('should keep unrelated edits when another filter is removed', async ({worker}) => {
 		worker.use(mockInstances());
-		const screen = await renderWithRouter(DecisionsWithSearch, {
+		const screen = await renderWithRouter(DecisionsInFullHeightShell, {
 			path: '/operate-preview/decisions',
 			initialEntry: '/operate-preview/decisions?businessId=eq_order-1&processInstanceKey=%22123%22',
 		});
 
 		await userEvent.fill(screen.getByLabelText('Process instance key', {exact: true}), 'abc');
-		(screen.getByRole('button', {name: 'Remove Business ID filter'}).element() as HTMLElement).click();
+		await userEvent.click(screen.getByRole('button', {name: 'Remove Business ID filter'}));
 
 		await expect.element(screen.getByLabelText('Business ID', {exact: true})).not.toBeInTheDocument();
 		await expect.element(screen.getByLabelText('Process instance key', {exact: true})).toHaveValue('abc');
@@ -189,8 +235,11 @@ describe('<Decisions />', () => {
 			initialEntry: '/operate-preview/decisions?businessId=eq_order-1',
 		});
 		await expect.element(screen.getByLabelText('Business ID', {exact: true})).toHaveValue('order-1');
-		await screen.router.navigate({to: '.', search: (prev) => ({...prev, businessId: 'eq_order-2'})});
-		await expect.element(screen.getByLabelText('Business ID', {exact: true})).toHaveValue('order-2');
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+		await userEvent.fill(screen.getByLabelText('Business ID', {exact: true}), 'order-2');
+		await vi.advanceTimersByTimeAsync(750);
+		vi.useRealTimers();
+		await expect.poll(() => screen.router.state.location.search).toHaveProperty('businessId', 'eq_order-2');
 
 		await userEvent.fill(screen.getByLabelText('Business ID', {exact: true}), 'order-3');
 		screen.router.history.back();
@@ -201,20 +250,17 @@ describe('<Decisions />', () => {
 
 	it('should discard an invalid draft when resetting after removing an empty filter', async ({worker}) => {
 		worker.use(mockInstances());
-		const screen = await renderWithRouter(DecisionsWithSearch, {path: '/operate-preview/decisions'});
+		const screen = await renderWithRouter(DecisionsInFullHeightShell, {path: '/operate-preview/decisions'});
+		const moreFilters = screen.getByRole('button', {name: 'More filters'});
 
-		await expect.element(screen.getByRole('button', {name: 'More filters'})).toBeVisible();
-		(screen.getByRole('button', {name: 'More filters'}).element() as HTMLElement).focus();
-		await userEvent.keyboard('{Enter}');
+		await userEvent.click(moreFilters);
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Process instance key'}));
 		await userEvent.fill(screen.getByLabelText('Process instance key', {exact: true}), 'abc');
-		(screen.getByRole('button', {name: 'More filters'}).element() as HTMLElement).focus();
-		await userEvent.keyboard('{Enter}');
+		await userEvent.click(moreFilters);
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Business ID'}));
-		(screen.getByRole('button', {name: 'Remove Business ID filter'}).element() as HTMLElement).click();
-		(screen.getByRole('button', {name: 'Reset filters'}).element() as HTMLElement).click();
-		(screen.getByRole('button', {name: 'More filters'}).element() as HTMLElement).focus();
-		await userEvent.keyboard('{Enter}');
+		await userEvent.click(screen.getByRole('button', {name: 'Remove Business ID filter'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Reset filters'}));
+		await userEvent.click(moreFilters);
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Process instance key'}));
 
 		await expect.element(screen.getByLabelText('Process instance key', {exact: true})).toHaveValue('');
@@ -222,16 +268,13 @@ describe('<Decisions />', () => {
 
 	it('should discard an invalid draft when resetting', async ({worker}) => {
 		worker.use(mockInstances());
-		const screen = await renderWithRouter(DecisionsWithSearch, {path: '/operate-preview/decisions'});
+		const screen = await renderWithRouter(DecisionsInFullHeightShell, {path: '/operate-preview/decisions'});
 
-		await expect.element(screen.getByRole('button', {name: 'More filters'})).toBeVisible();
-		(screen.getByRole('button', {name: 'More filters'}).element() as HTMLElement).focus();
-		await userEvent.keyboard('{Enter}');
+		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Process instance key'}));
 		await userEvent.fill(screen.getByLabelText('Process instance key', {exact: true}), 'abc');
-		(screen.getByRole('button', {name: 'Reset filters'}).element() as HTMLElement).click();
-		(screen.getByRole('button', {name: 'More filters'}).element() as HTMLElement).focus();
-		await userEvent.keyboard('{Enter}');
+		await userEvent.click(screen.getByRole('button', {name: 'Reset filters'}));
+		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Process instance key'}));
 
 		await expect.element(screen.getByLabelText('Process instance key', {exact: true})).toHaveValue('');
@@ -258,10 +301,10 @@ describe('<Decisions />', () => {
 
 	it('should write the instance state checkboxes to the URL', async ({worker}) => {
 		worker.use(mockInstances());
-		const screen = await renderWithRouter(DecisionsWithSearch, {path: '/operate-preview/decisions'});
+		const screen = await renderWithRouter(DecisionsInFullHeightShell, {path: '/operate-preview/decisions'});
 
 		await expect.element(screen.getByLabelText('Failed')).toBeVisible();
-		await (screen.getByLabelText('Failed').element() as HTMLElement).click();
+		await userEvent.click(screen.getByLabelText('Failed'));
 
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({failed: false});
 	});
@@ -281,50 +324,32 @@ describe('<Decisions />', () => {
 				),
 			}),
 		);
-		const screen = await renderWithRouter(DecisionsWithSearch, {
+		const screen = await renderWithRouter(DecisionsInFullHeightShell, {
 			path: '/operate-preview/decisions',
 			initialEntry: '/operate-preview/decisions?decisionDefinitionId=invoice',
 		});
 
 		await expect.element(screen.getByLabelText('Version')).toBeEnabled();
-		await (screen.getByLabelText('Version').element() as HTMLElement).click();
+		await userEvent.click(screen.getByLabelText('Version'));
 		await expect.element(screen.getByRole('option', {name: '2'})).toBeVisible();
-		await (screen.getByRole('option', {name: '2'}).element() as HTMLElement).click();
+		await userEvent.click(screen.getByRole('option', {name: '2'}));
 
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({decisionDefinitionVersion: 2});
 	});
 
 	it('should remove a single optional filter from the URL when its remove button is clicked', async ({worker}) => {
 		worker.use(mockInstances());
-		const screen = await renderWithRouter(DecisionsWithSearch, {
+		const screen = await renderWithRouter(DecisionsInFullHeightShell, {
 			path: '/operate-preview/decisions',
 			initialEntry: '/operate-preview/decisions?businessId=eq_order-1&failed=false',
 		});
 
 		await expect.element(screen.getByRole('button', {name: 'Remove Business ID filter'})).toBeVisible();
-		await (screen.getByRole('button', {name: 'Remove Business ID filter'}).element() as HTMLElement).click();
+		await userEvent.click(screen.getByRole('button', {name: 'Remove Business ID filter'}));
 
 		await expect.element(screen.getByLabelText('Business ID', {exact: true})).not.toBeInTheDocument();
 		expect(screen.router.state.location.search).not.toHaveProperty('businessId');
 		expect(screen.router.state.location.search).toMatchObject({failed: false});
-	});
-
-	it('should place the remove button beside the filter input without overlapping it', async ({worker}) => {
-		// The test stylesheet has no Tailwind preflight, so inputs would otherwise render content-box
-		const borderBox = document.head.appendChild(document.createElement('style'));
-		borderBox.textContent = '*, ::before, ::after {box-sizing: border-box;}';
-		onTestFinished(() => borderBox.remove());
-		worker.use(mockInstances());
-		const screen = await renderWithRouter(DecisionsWithSearch, {
-			path: '/operate-preview/decisions',
-			initialEntry: '/operate-preview/decisions?businessId=eq_order-1',
-		});
-
-		await expect.element(screen.getByRole('button', {name: 'Remove Business ID filter'})).toBeVisible();
-		const input = screen.getByLabelText('Business ID', {exact: true}).element().getBoundingClientRect();
-		const button = screen.getByRole('button', {name: 'Remove Business ID filter'}).element().getBoundingClientRect();
-
-		expect(button.left).toBeGreaterThanOrEqual(input.right);
 	});
 
 	it('should remove active optional filters when resetting', async ({worker}) => {
@@ -436,45 +461,27 @@ describe('<Decisions />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(DecisionsWithSearch, {
+		const screen = await renderWithRouter(DecisionsInFullHeightShell, {
 			path: '/operate-preview/decisions',
 			initialEntry: '/operate-preview/decisions?decisionDefinitionId=invoice&decisionDefinitionVersion=1',
 		});
 
 		await expect.element(screen.getByRole('button', {name: /Delete decision definition/})).toBeVisible();
 
-		await screen.router.navigate({to: '.', search: {decisionDefinitionId: 'invoice'}});
+		await userEvent.click(screen.getByLabelText('Version'));
+		await userEvent.click(screen.getByRole('option', {name: 'All versions'}));
 
 		await expect.element(screen.getByRole('button', {name: /Delete decision definition/})).not.toBeInTheDocument();
 	});
 
-	it('should keep a newly selected version blocked until the previous deletion finishes', async ({worker}) => {
+	it('should keep a newly selected version blocked while the previous deletion is pending', async ({worker}) => {
 		worker.use(
 			mockInstances(),
 			mockGetDecisionDefinitionXmlEndpoint({successResponse: HttpResponse.text(DMN_XML)}),
-			mockDeleteResourceEndpoint({successResponse: HttpResponse.json({}), delay: 500}),
-			mockQueryDecisionDefinitionsEndpoint({
-				successResponse: HttpResponse.json(
-					createQueryDecisionDefinitionsResponse({
-						items: [
-							createDecisionDefinition({
-								name: 'Invoice Classification',
-								decisionDefinitionId: 'invoice',
-								decisionDefinitionKey: 'key-1',
-								version: 1,
-							}),
-							createDecisionDefinition({
-								name: 'Invoice Classification',
-								decisionDefinitionId: 'invoice',
-								decisionDefinitionKey: 'key-2',
-								version: 2,
-							}),
-						],
-					}),
-				),
-			}),
+			mockDeleteResourceEndpoint({successResponse: HttpResponse.json({}), delay: 'infinite'}),
+			mockTwoInvoiceVersions(),
 		);
-		const screen = await renderWithRouter(DecisionsWithSearch, {
+		const screen = await renderWithRouter(DecisionsInFullHeightShell, {
 			path: '/operate-preview/decisions',
 			initialEntry: '/operate-preview/decisions?decisionDefinitionId=invoice&decisionDefinitionVersion=1',
 		});
@@ -482,16 +489,11 @@ describe('<Decisions />', () => {
 		await userEvent.click(screen.getByRole('button', {name: /Delete decision definition/}));
 		await userEvent.click(screen.getByText(/Yes, I confirm I want to delete this DRD/));
 		await userEvent.click(screen.getByRole('button', {name: 'Delete', exact: true}));
-		await screen.router.navigate({to: '.', search: {decisionDefinitionId: 'invoice', decisionDefinitionVersion: 2}});
+		await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+		await userEvent.click(screen.getByLabelText('Version'));
+		await userEvent.click(screen.getByRole('option', {name: '2'}));
 
+		await expect.poll(() => screen.router.state.location.search).toMatchObject({decisionDefinitionVersion: 2});
 		await expect.element(screen.getByRole('button', {name: /Delete decision definition/})).toBeDisabled();
-		await expect
-			.poll(() => notificationsStore.notifications.some(({title}) => title === 'Operation created'))
-			.toBe(true);
-		await expect.element(screen.getByRole('button', {name: /Delete decision definition/})).toBeEnabled();
-		expect(screen.router.state.location.search).toMatchObject({
-			decisionDefinitionId: 'invoice',
-			decisionDefinitionVersion: 2,
-		});
 	});
 });

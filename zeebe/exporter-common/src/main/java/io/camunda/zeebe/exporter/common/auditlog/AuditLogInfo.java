@@ -27,6 +27,7 @@ import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.MappingRuleIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceMigrationIntent;
@@ -42,7 +43,10 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
+@NullMarked
 public record AuditLogInfo(
     AuditLogOperationCategory category,
     AuditLogEntityType entityType,
@@ -111,6 +115,8 @@ public record AuditLogInfo(
           // the deleter's command; DELETED is deferred until the definition finishes draining and
           // would otherwise be attributed to whoever finished the last instance.
           Map.entry(ProcessIntent.DRAINING, AuditLogOperationType.DELETE),
+          Map.entry(ProcessIntent.SUSPENDED, AuditLogOperationType.SUSPEND),
+          Map.entry(ProcessIntent.RESUMED, AuditLogOperationType.RESUME),
 
           // ProcessInstanceCreation
           Map.entry(ProcessInstanceCreationIntent.CREATED, AuditLogOperationType.CREATE),
@@ -122,6 +128,10 @@ public record AuditLogInfo(
           Map.entry(ProcessInstanceIntent.SUSPEND, AuditLogOperationType.SUSPEND),
           Map.entry(ProcessInstanceIntent.RESUMED, AuditLogOperationType.RESUME),
           Map.entry(ProcessInstanceIntent.RESUME, AuditLogOperationType.RESUME),
+
+          // ProcessDefinitionSuspension
+          Map.entry(ProcessDefinitionSuspensionIntent.SUSPEND, AuditLogOperationType.SUSPEND),
+          Map.entry(ProcessDefinitionSuspensionIntent.RESUME, AuditLogOperationType.RESUME),
 
           // ProcessInstanceMigration
           Map.entry(ProcessInstanceMigrationIntent.MIGRATED, AuditLogOperationType.MIGRATE),
@@ -180,6 +190,9 @@ public record AuditLogInfo(
           Map.entry(ValueType.INCIDENT, AuditLogOperationCategory.DEPLOYED_RESOURCES),
           Map.entry(ValueType.JOB, AuditLogOperationCategory.DEPLOYED_RESOURCES),
           Map.entry(
+              ValueType.PROCESS_DEFINITION_SUSPENSION,
+              AuditLogOperationCategory.DEPLOYED_RESOURCES),
+          Map.entry(
               ValueType.PROCESS_INSTANCE_CREATION, AuditLogOperationCategory.DEPLOYED_RESOURCES),
           Map.entry(
               ValueType.PROCESS_INSTANCE_MIGRATION, AuditLogOperationCategory.DEPLOYED_RESOURCES),
@@ -221,15 +234,25 @@ public record AuditLogInfo(
           Map.entry(ValueType.FORM, AuditLogEntityType.RESOURCE),
           Map.entry(ValueType.HISTORY_DELETION, AuditLogEntityType.RESOURCE),
           Map.entry(ValueType.PROCESS, AuditLogEntityType.RESOURCE),
+          Map.entry(ValueType.PROCESS_DEFINITION_SUSPENSION, AuditLogEntityType.RESOURCE),
           Map.entry(ValueType.RESOURCE, AuditLogEntityType.RESOURCE),
           Map.entry(ValueType.USER_TASK, AuditLogEntityType.USER_TASK));
 
   public static AuditLogInfo of(final Record<?> record) {
+    return of(record, AuditLogActor.of(record));
+  }
+
+  /**
+   * Creates the info with the given actor instead of the one from the record's identity. This lets
+   * a caller check a record against the configuration as another actor, such as {@link
+   * AuditLogActor#ENGINE}.
+   */
+  public static AuditLogInfo of(final Record<?> record, final AuditLogActor actor) {
     return new AuditLogInfo(
         getOperationCategory(record),
         getEntityType(record),
         getOperationType(record),
-        AuditLogActor.of(record),
+        actor,
         AuditLogTenant.of(record));
   }
 
@@ -267,11 +290,12 @@ public record AuditLogInfo(
     return OPERATION_TYPE_MAP.getOrDefault(intent, AuditLogOperationType.UNKNOWN);
   }
 
-  public record AuditLogActor(AuditLogActorType actorType, String actorId) {
+  public record AuditLogActor(AuditLogActorType actorType, @Nullable String actorId) {
 
     public static final AuditLogActor ANONYMOUS =
         new AuditLogActor(AuditLogActorType.ANONYMOUS, null);
     public static final AuditLogActor UNKNOWN = new AuditLogActor(AuditLogActorType.UNKNOWN, null);
+    public static final AuditLogActor ENGINE = new AuditLogActor(AuditLogActorType.ENGINE, null);
 
     public static AuditLogActor unknown() {
       return UNKNOWN;

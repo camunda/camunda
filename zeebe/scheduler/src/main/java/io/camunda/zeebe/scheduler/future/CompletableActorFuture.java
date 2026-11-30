@@ -16,6 +16,9 @@ import io.camunda.zeebe.scheduler.ActorTask;
 import io.camunda.zeebe.scheduler.ActorThread;
 import io.camunda.zeebe.scheduler.FutureUtil;
 import io.camunda.zeebe.util.Loggers;
+import io.camunda.zeebe.util.error.FatalErrorHandler;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.Collection;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -29,14 +32,14 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.agrona.UnsafeApi;
 import org.agrona.concurrent.ManyToOneConcurrentLinkedQueue;
 import org.jspecify.annotations.Nullable;
 
 /** Completable future implementation that is garbage free and reusable */
-@SuppressWarnings("restriction")
 public final class CompletableActorFuture<V extends @Nullable Object> implements ActorFuture<V> {
-  private static final long STATE_OFFSET;
+  private static final FatalErrorHandler FATAL_ERROR_HANDLER =
+      FatalErrorHandler.withLogger(Loggers.ACTOR_LOGGER);
+  private static final VarHandle STATE;
 
   private static final int AWAITING_RESULT = 1;
   private static final int COMPLETING = 2;
@@ -46,10 +49,10 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
 
   static {
     try {
-      STATE_OFFSET =
-          UnsafeApi.objectFieldOffset(CompletableActorFuture.class.getDeclaredField("state"));
-    } catch (final Exception ex) {
-      throw new RuntimeException(ex);
+      STATE =
+          MethodHandles.lookup().findVarHandle(CompletableActorFuture.class, "state", int.class);
+    } catch (final ReflectiveOperationException ex) {
+      throw new ExceptionInInitializerError(ex);
     }
   }
 
@@ -209,7 +212,7 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
 
   @Override
   public void complete(final V value) {
-    if (UnsafeApi.compareAndSetInt(this, STATE_OFFSET, AWAITING_RESULT, COMPLETING)) {
+    if (STATE.compareAndSet(this, AWAITING_RESULT, COMPLETING)) {
       this.value = value;
       state = COMPLETED;
       completedAt = System.nanoTime();
@@ -230,7 +233,7 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
     // important for other actors that consume this by #runOnCompletion
     ensureValidThrowable(throwable);
 
-    if (UnsafeApi.compareAndSetInt(this, STATE_OFFSET, AWAITING_RESULT, COMPLETING)) {
+    if (STATE.compareAndSet(this, AWAITING_RESULT, COMPLETING)) {
       this.failure = failure;
       failureCause = throwable;
       completedAt = System.nanoTime();
@@ -318,7 +321,7 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
       // Due to happens-before order guarantee between write to volatile field state and
       // non-volatile fields value and failureCause, we can read value and failureCause without
       // locks.
-      checkedConsumer.accept(value, failureCause);
+      notifyCallback(checkedConsumer);
     }
   }
 
@@ -373,16 +376,19 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
   public <U extends @Nullable Object> ActorFuture<U> andThen(
       final BiFunction<V, @Nullable Throwable, ActorFuture<U>> next, final Executor executor) {
     final ActorFuture<U> nextFuture = new CompletableActorFuture<>();
-    onComplete(
+    continueOn(
+        this,
         (thisResult, thisError) -> {
           try {
             final var future = next.apply(thisResult, thisError);
-            future.onComplete(nextFuture, executor);
-          } catch (final Exception e) {
+            continueOn(future, nextFuture, executor, nextFuture);
+          } catch (final Throwable e) {
+            FATAL_ERROR_HANDLER.handleError(e);
             nextFuture.completeExceptionally(e);
           }
         },
-        executor);
+        executor,
+        nextFuture);
     return nextFuture;
   }
 
@@ -390,7 +396,8 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
   public <U extends @Nullable Object> ActorFuture<U> thenApply(
       final Function<V, U> next, final Executor executor) {
     final ActorFuture<U> nextFuture = new CompletableActorFuture<>();
-    onComplete(
+    continueOn(
+        this,
         (value, error) -> {
           if (error != null) {
             nextFuture.completeExceptionally(error);
@@ -399,12 +406,32 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
 
           try {
             nextFuture.complete(next.apply(value));
-          } catch (final Exception e) {
+          } catch (final Throwable e) {
+            FATAL_ERROR_HANDLER.handleError(e);
             nextFuture.completeExceptionally(new CompletionException(e));
           }
         },
-        executor);
+        executor,
+        nextFuture);
     return nextFuture;
+  }
+
+  /** Fails the dependent future if the executor rejects the continuation. */
+  private static <T extends @Nullable Object> void continueOn(
+      final ActorFuture<T> source,
+      final BiConsumer<T, @Nullable Throwable> continuation,
+      final Executor executor,
+      final ActorFuture<?> dependent) {
+    source.onComplete(
+        (value, error) -> {
+          try {
+            executor.execute(() -> continuation.accept(value, error));
+          } catch (final Throwable e) {
+            FATAL_ERROR_HANDLER.handleError(e);
+            dependent.completeExceptionally(e);
+          }
+        },
+        Runnable::run);
   }
 
   @Override
@@ -444,14 +471,23 @@ public final class CompletableActorFuture<V extends @Nullable Object> implements
     while (!blockedCallbacks.isEmpty()) {
       final var callBack = blockedCallbacks.poll();
       if (callBack != null) {
-        callBack.accept(value, failureCause);
+        notifyCallback(callBack);
       }
+    }
+  }
+
+  private void notifyCallback(final BiConsumer<V, @Nullable Throwable> callback) {
+    try {
+      callback.accept(value, failureCause);
+    } catch (final Throwable e) {
+      FATAL_ERROR_HANDLER.handleError(e);
+      Loggers.ACTOR_LOGGER.error("Uncaught exception in a callback of a completed future", e);
     }
   }
 
   /** future is reusable after close */
   public boolean close() {
-    final int prevState = UnsafeApi.getAndSetInt(this, STATE_OFFSET, CLOSED);
+    final int prevState = (int) STATE.getAndSet(this, CLOSED);
 
     if (prevState != CLOSED) {
       value = null;

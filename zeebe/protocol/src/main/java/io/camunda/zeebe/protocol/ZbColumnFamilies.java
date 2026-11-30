@@ -440,7 +440,43 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * Global, so a partition added by scaling starts with the current policy version. An update that
    * is still being applied is not part of it: that only exists on partition 1.
    */
-  POLICY(172, GLOBAL);
+  POLICY(172, GLOBAL),
+
+  /**
+   * Reserved for the committed cluster behavior: a single entry, the set of enabled capabilities
+   * and the behavior version. Global, so a partition added by scaling starts with the current set;
+   * each partition still commits independently. Not used yet.
+   */
+  COMMITTED_CLUSTER_BEHAVIOR(173, GLOBAL),
+
+  /**
+   * [probeKey | [storeId | secretReference]] -> ∅: the secret references a parked probe waits for,
+   * as {@link #SECRET_REFERENCES_BY_JOB} for jobs. Cleared when the probe becomes activatable again
+   * or ends.
+   */
+  SECRET_REFERENCES_BY_PROBE(174, PARTITION_LOCAL),
+
+  /**
+   * [[storeId | secretReference] | probeKey] -> ∅: the probes parked on a secret reference, as
+   * {@link #JOBS_BY_SECRET_REFERENCE} for jobs. Cleared with {@link #SECRET_REFERENCES_BY_PROBE}.
+   */
+  PROBES_BY_SECRET_REFERENCE(175, PARTITION_LOCAL),
+
+  /**
+   * Marker for suspended process definitions: processDefinitionKey -> nil. An entry means the
+   * definition is suspended; it is only set and removed by event appliers. Global, so a partition
+   * added by scaling starts with the same suspended definitions.
+   */
+  SUSPENDED_PROCESS_DEFINITIONS(176, GLOBAL),
+
+  /** caseKey -> case: the cases, the primary storage of the case. */
+  CASE(177, PARTITION_LOCAL),
+
+  /**
+   * rootProcessInstanceKey -> caseKey: finds the case of a root process instance. Cleared with
+   * {@link #CASE}.
+   */
+  CASE_KEY_BY_ROOT_PROCESS_INSTANCE_KEY(178, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

@@ -365,6 +365,10 @@ camunda: # Type: io.camunda.configuration.Camunda
         excludes: null # Type: Set<io.camunda.search.entities.AuditLogEntity$AuditLogEntityType>, Env: CAMUNDA_DATA_AUDITLOG_CLIENT_EXCLUDES
       
       enabled: true # Type: Boolean, Env: CAMUNDA_DATA_AUDITLOG_ENABLED
+      engine: # Type: io.camunda.configuration.data.auditlog.AuditLogEntry  
+        categories: null # Type: Set<io.camunda.search.entities.AuditLogEntity$AuditLogOperationCategory>, Env: CAMUNDA_DATA_AUDITLOG_ENGINE_CATEGORIES
+        excludes: null # Type: Set<io.camunda.search.entities.AuditLogEntity$AuditLogEntityType>, Env: CAMUNDA_DATA_AUDITLOG_ENGINE_EXCLUDES
+      
       unknown: # Type: io.camunda.configuration.data.auditlog.AuditLogEntry  
         categories: null # Type: Set<io.camunda.search.entities.AuditLogEntity$AuditLogOperationCategory>, Env: CAMUNDA_DATA_AUDITLOG_UNKNOWN_CATEGORIES
         excludes: null # Type: Set<io.camunda.search.entities.AuditLogEntity$AuditLogEntityType>, Env: CAMUNDA_DATA_AUDITLOG_UNKNOWN_EXCLUDES
@@ -372,6 +376,9 @@ camunda: # Type: io.camunda.configuration.Camunda
       user: # Type: io.camunda.configuration.data.auditlog.AuditLogEntry  
         categories: null # Type: Set<io.camunda.search.entities.AuditLogEntity$AuditLogOperationCategory>, Env: CAMUNDA_DATA_AUDITLOG_USER_CATEGORIES
         excludes: null # Type: Set<io.camunda.search.entities.AuditLogEntity$AuditLogEntityType>, Env: CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES
+      
+      # Whether the variable history is recorded. It has no effect when the audit log is disabled.
+      variable-history-enabled: false # Type: Boolean, Env: CAMUNDA_DATA_AUDITLOG_VARIABLEHISTORYENABLED
     
     export: # Type: io.camunda.configuration.data.Export  
       # Configures the rate at which exporter positions are distributed to the followers. This is useful for
@@ -380,6 +387,20 @@ camunda: # Type: io.camunda.configuration.Camunda
       # need to replay and export everything. It can for example can start from the last exported position
       # it has received by the distribution mechanism.
       distribution-interval: null # Type: Duration, Env: CAMUNDA_DATA_EXPORT_DISTRIBUTIONINTERVAL
+      # When enabled, exporters only receive records that are already contained in a confirmed backup common
+      # to all partitions of the physical tenant. The exporter reader never advances past this partition's
+      # checkpoint position for that backup, so no record reaches secondary storage before it can be
+      # restored from primary storage backups.
+      # Requires a configured backup store (`camunda.data.primary-storage.backup.store`) and regular
+      # backups; nothing is exported until a backup completes across all partitions, and exporting stalls
+      # whenever backups stop completing.
+      # Interferes with write-rate throttling (`camunda.processing.flow-control.write.throttle`), because
+      # delaying exporting grows the exporting backlog between backups and can trigger backpressure.
+      # After restoring from a backup, exporting stalls until a new backup completes across all partitions.
+      # A backup's confirmation record is written after its checkpoint position and is therefore truncated
+      # by the restore, so records already contained in the restored backup are held back until a new common
+      # backup is confirmed.
+      export-only-backed-up-records: false # Type: Boolean, Env: CAMUNDA_DATA_EXPORT_EXPORTONLYBACKEDUPRECORDS
       # The maximum number of not-yet-exported records to scan, starting from the oldest one still pending,
       # when checking whether every pending record on a partition is on the current application version.
       # This backs the `exporterMigrated` upgrade-readiness condition: if the backlog of not-yet-exported
@@ -541,6 +562,12 @@ camunda: # Type: io.camunda.configuration.Camunda
           # https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/region-selection.html#automatically-
           # determine-the-aws-region-from-the-environment
           region: null # Type: String, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_REGION
+          # How often to check the replication status of backup objects that are still pending replication. Only
+          # used when wait-for-replication is enabled.
+          replication-poll-interval: null # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_REPLICATIONPOLLINTERVAL
+          # How long to wait for all objects of a backup to be replicated before the backup fails. Only used
+          # when wait-for-replication is enabled.
+          replication-timeout: null # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_REPLICATIONTIMEOUT
           # Configure access credentials. If either accessKey or secretKey is not provided, the credentials will
           # be determined as documented in
           # https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/credentials.html#credentials-chain
@@ -552,6 +579,12 @@ camunda: # Type: io.camunda.configuration.Camunda
           ssec-key: null # Type: String, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_SSECKEY
           # Enable s3 md5 plugin for legacy support
           support-legacy-md5: false # Type: Boolean, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_SUPPORTLEGACYMD5
+          # When enabled, a backup is only confirmed once every object of the backup has been replicated by the
+          # bucket's own replication (S3 replication or MinIO bucket replication) to the replica site, as
+          # reported by each object's replication status. If replication of an object fails, or does not
+          # complete within replication-timeout, the backup fails. Requires replication to be configured on the
+          # bucket.
+          wait-for-replication: false # Type: Boolean, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_WAITFORREPLICATION
         
         schedule: null # Type: String, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_SCHEDULE
         # Set the backup store type. Supported values are [NONE, S3, GCS, AZURE, FILESYSTEM]. Default value is
@@ -872,6 +905,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           user: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_USER
           # Primary shards for the variable index (variable).
           variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_VARIABLE
+          # Primary shards for the variable history index (variable-history).
+          variable-history: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_VARIABLEHISTORY
           # Primary shards for the wait state index (wait-state).
           wait-state: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_WAITSTATE
           # Primary shards for the persistent web session index (web-session).
@@ -1120,6 +1155,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           user: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_USER
           # Primary shards for the variable index (variable).
           variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_VARIABLE
+          # Primary shards for the variable history index (variable-history).
+          variable-history: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_VARIABLEHISTORY
           # Primary shards for the wait state index (wait-state).
           wait-state: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_WAITSTATE
           # Primary shards for the persistent web session index (web-session).
@@ -1235,6 +1272,28 @@ camunda: # Type: io.camunda.configuration.Camunda
         # to true, this ensures that the items are available when the batch operation is created, but it may
         # lead to a delay in the creation of the batch operation if there are many items to create.
         export-batch-operation-items-on-creation: null # Type: Boolean, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_EXPORTBATCHOPERATIONITEMSONCREATION
+        exporter-connection-pool: # Type: io.camunda.configuration.data.secondarystorage.rdbms.RdbmsConnectionPool  
+          # Maximum time the pool waits for a connection before throwing.
+          connection-timeout: "30000ms" # Type: Duration, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_EXPORTERCONNECTIONPOOL_CONNECTIONTIMEOUT
+          # Maximum time a connection is allowed to sit idle in the pool before being evicted.
+          idle-timeout: "600000ms" # Type: Duration, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_EXPORTERCONNECTIONPOOL_IDLETIMEOUT
+          # Interval at which the pool probes idle connections for aliveness, evicting dead ones before they are
+          # handed out. Set to {@link Duration#ZERO} (the HikariCP default) to disable. Useful with
+          # failover-aware JDBC drivers (e.g. AWS Aurora) so connections bound to a demoted writer are discarded
+          # proactively instead of only on borrow.
+          keepalive-time: 0 # Type: Duration, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_EXPORTERCONNECTIONPOOL_KEEPALIVETIME
+          # Threshold for logging a possible connection leak. Set to {@link Duration#ZERO} (the HikariCP
+          # default) to disable leak detection.
+          leak-detection-threshold: 0 # Type: Duration, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_EXPORTERCONNECTIONPOOL_LEAKDETECTIONTHRESHOLD
+          # Maximum lifetime of a connection in the pool.
+          max-lifetime: "1800000ms" # Type: Duration, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_EXPORTERCONNECTIONPOOL_MAXLIFETIME
+          # Maximum number of connections kept by the pool.
+          maximum-pool-size: 10 # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_EXPORTERCONNECTIONPOOL_MAXIMUMPOOLSIZE
+          # Minimum number of idle connections kept by the pool.
+          minimum-idle: 2 # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_EXPORTERCONNECTIONPOOL_MINIMUMIDLE
+          # Maximum time the pool waits for a connection to be validated as alive.
+          validation-timeout: "5000ms" # Type: Duration, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_EXPORTERCONNECTIONPOOL_VALIDATIONTIMEOUT
+        
         # The interval at which the exporters execution queue is flushed.
         flush-interval: null # Type: Duration, Env: CAMUNDA_DATA_SECONDARYSTORAGE_RDBMS_FLUSHINTERVAL
         history: # Type: io.camunda.configuration.data.secondarystorage.rdbms.RdbmsHistory  
@@ -1686,6 +1745,9 @@ camunda: # Type: io.camunda.configuration.Camunda
         authorizations-cache-ttl: null # Type: Duration, Env: CAMUNDA_PROCESSING_ENGINE_CACHES_AUTHORIZATIONSCACHETTL
         # Configures whether candidate group names are resolved.
         candidate-group-name-resolution: null # Type: Boolean, Env: CAMUNDA_PROCESSING_ENGINE_CACHES_CANDIDATEGROUPNAMERESOLUTION
+        # Configures how long a cached deployed resource (process, decision model, form, resource) stays
+        # cached after its last use.
+        deployment-cache-ttl: null # Type: Duration, Env: CAMUNDA_PROCESSING_ENGINE_CACHES_DEPLOYMENTCACHETTL
         # Configures the maximum number of parsed decision requirements graphs to cache.
         drg-cache-capacity: null # Type: Integer, Env: CAMUNDA_PROCESSING_ENGINE_CACHES_DRGCACHECAPACITY
         # Configures the maximum number of parsed forms to cache.
@@ -1755,9 +1817,11 @@ camunda: # Type: io.camunda.configuration.Camunda
       storage-ordinals: # Type: io.camunda.configuration.processing.engine.EngineStorageOrdinals  
         # Controls whether the archiverless mode is enabled.
         enable-archiverless: null # Type: Boolean, Env: CAMUNDA_PROCESSING_ENGINE_STORAGEORDINALS_ENABLEARCHIVERLESS
-        # Override default storage ordinal with fixed value, mainly used during initial testing. The default
-        # value of -1 means no override is applied.
-        fixed-storage-ordinal: null # Type: Integer, Env: CAMUNDA_PROCESSING_ENGINE_STORAGEORDINALS_FIXEDSTORAGEORDINAL
+        # Override default storage ordinals with a fixed set of values, given as a comma-separated list of
+        # integers (e.g. 1001,1002), mainly used during initial testing. When more than one value is given,
+        # one is chosen in a round-robin fashion for new process instances. The default value of -1 means no
+        # override is applied.
+        fixed-storage-ordinals: null # Type: List<Integer>, Env: CAMUNDA_PROCESSING_ENGINE_STORAGEORDINALS_FIXEDSTORAGEORDINALS
       
       validators: # Type: io.camunda.configuration.processing.engine.EngineValidators  
         # Configures the maximum size, in bytes, of the validation error output produced when deploying an
@@ -1888,6 +1952,7 @@ camunda: # Type: io.camunda.configuration.Camunda
     
     max-cluster-variable-metadata-size: null # Type: Integer, Env: CAMUNDA_REST_MAXCLUSTERVARIABLEMETADATASIZE
     max-name-field-length: null # Type: Integer, Env: CAMUNDA_REST_MAXNAMEFIELDLENGTH
+    wait-states-enabled: null # Type: Boolean, Env: CAMUNDA_REST_WAITSTATESENABLED
   
   secrets: # Type: io.camunda.configuration.Secrets  
     cache: # Type: io.camunda.configuration.Secrets$Cache  
@@ -1930,6 +1995,11 @@ camunda: # Type: io.camunda.configuration.Camunda
     max-concurrency: null # Type: Integer, Env: CAMUNDA_SECRETS_MAXCONCURRENCY
     stores: # Type: io.camunda.configuration.Secrets$Stores  
       aws: null # Type: Map<String,io.camunda.configuration.Secrets$AwsSecretsManagerStore>, Env: CAMUNDA_SECRETS_STORES_AWS
+      # Azure Key Vault stores, keyed by store id; the only supported id is `default`. Only one store per
+      # physical tenant is supported, across all store types. Sign-in is meant to be identity-based (managed
+      # identity, workload identity, or a service principal from the `AZURE_*` environment variables), but
+      # signing in and reading the vault are not implemented yet: until then every reference resolves as not
+      # found. Empty by default, so no Azure store is configured.
       azure: null # Type: Map<String,io.camunda.configuration.Secrets$AzureKeyVaultStore>, Env: CAMUNDA_SECRETS_STORES_AZURE
       env: null # Type: Map<String,io.camunda.configuration.Secrets$EnvStore>, Env: CAMUNDA_SECRETS_STORES_ENV
       file: null # Type: Map<String,io.camunda.configuration.Secrets$FileStore>, Env: CAMUNDA_SECRETS_STORES_FILE
@@ -1944,6 +2014,7 @@ camunda: # Type: io.camunda.configuration.Camunda
         assigned: null # Type: List<String>, Env: CAMUNDA_SECURITY_AUTHENTICATION_PROVIDERS_ASSIGNED
     
     authorizations: null # Type: io.camunda.security.api.model.config.AuthorizationsConfiguration, Env: CAMUNDA_SECURITY_AUTHORIZATIONS
+    client: null # Type: Map<String,io.camunda.security.api.model.config.client.OutboundClientConfiguration>, Env: CAMUNDA_SECURITY_CLIENT
     cluster-admin: # Type: io.camunda.configuration.security.ClusterAdmin  
       basic: # Type: io.camunda.configuration.security.clusteradmin.ClusterAdminBasic  
         # Statically configured cluster-admin users for HTTP Basic authentication.
@@ -1986,16 +2057,34 @@ camunda: # Type: io.camunda.configuration.Camunda
         max-yields: null # Type: Long, Env: CAMUNDA_SYSTEM_ACTOR_IDLE_MAXYIELDS
         min-park-period: null # Type: Duration, Env: CAMUNDA_SYSTEM_ACTOR_IDLE_MINPARKPERIOD
     
+    actor-pool: # Type: io.camunda.configuration.system.ActorPool  
+      # The default number of CPU-bound actor threads in each physical tenant's pool. A physical tenant can
+      # override this value in its own configuration. Must be positive when the pool is enabled.
+      # Experimental.
+      cpu-thread-count: 2 # Type: Integer, Env: CAMUNDA_SYSTEM_ACTORPOOL_CPUTHREADCOUNT
+      # Whether each physical tenant with partitions on this broker gets its own actor thread pool, in
+      # addition to the shared pool sized by cpu-thread-count and io-thread-count of the system. This switch
+      # applies to the whole broker. Experimental.
+      enabled: false # Type: Boolean, Env: CAMUNDA_SYSTEM_ACTORPOOL_ENABLED
+      # The default number of IO-bound actor threads in each physical tenant's pool. A physical tenant can
+      # override this value in its own configuration. Must be positive when the pool is enabled.
+      # Experimental.
+      io-thread-count: 2 # Type: Integer, Env: CAMUNDA_SYSTEM_ACTORPOOL_IOTHREADCOUNT
+    
     # Controls whether the system clock or mutable one. When enabled, time progression can be controlled
     # programmatically for testing purposes.
     clock-controlled: false # Type: Boolean, Env: CAMUNDA_SYSTEM_CLOCKCONTROLLED
-    # Controls the number of non-blocking CPU threads to be used. WARNING: You should never specify a
-    # value that is larger than the number of physical cores available. Good practice is to leave 1-2
-    # cores for IO threads and the operating system (it has to run somewhere). For example, when running
-    # Zeebe on a machine which has 4 cores, a good value would be 2.
+    # Controls the number of non-blocking CPU threads in the broker-wide actor pool. When
+    # `camunda.system.actor-pool.enabled` is true, this still sizes the shared pool for actors that are
+    # not specific to a physical tenant; each tenant's pool is additional. WARNING: You should never
+    # specify a value that is larger than the number of physical cores available. Good practice is to
+    # leave 1-2 cores for IO threads and the operating system (it has to run somewhere). For example, when
+    # running Zeebe on a machine which has 4 cores, a good value would be 2.
     cpu-thread-count: 2 # Type: Integer, Env: CAMUNDA_SYSTEM_CPUTHREADCOUNT
-    # Controls the number of io threads to be used. These threads are used for workloads that write data
-    # to disk. While writing, these threads are blocked which means that they yield the CPU.
+    # Controls the number of IO threads in the broker-wide actor pool. These threads are used for
+    # workloads that write data to disk. While writing, these threads are blocked which means that they
+    # yield the CPU. When `camunda.system.actor-pool.enabled` is true, this still sizes the shared pool
+    # for actors that are not specific to a physical tenant; each tenant's pool is additional.
     io-thread-count: 2 # Type: Integer, Env: CAMUNDA_SYSTEM_IOTHREADCOUNT
     legacy-query-api: # Type: io.camunda.configuration.system.LegacyQueryApi  
       # Enables the broker's internal legacy query API.
@@ -2052,7 +2141,7 @@ zeebe: # Type:
     exporters: null # Type: Map<String,io.camunda.zeebe.broker.system.configuration.ExporterCfg>, Env: ZEEBE_BROKER_EXPORTERS
     exporting: null # Type: io.camunda.zeebe.broker.system.configuration.ExportingCfg, Env: ZEEBE_BROKER_EXPORTING
     flow-control: null # Type: io.camunda.zeebe.broker.system.configuration.FlowControlCfg, Env: ZEEBE_BROKER_FLOWCONTROL
-    gateway: null # Type: io.camunda.zeebe.broker.system.configuration.EmbeddedGatewayCfg, Env: ZEEBE_BROKER_GATEWAY
+    gateway: null # Type: io.camunda.configuration.beans.EmbeddedGatewayCfg, Env: ZEEBE_BROKER_GATEWAY
     license-key: null # Type: String, Env: ZEEBE_BROKER_LICENSEKEY
     network: null # Type: io.camunda.zeebe.broker.system.configuration.NetworkCfg, Env: ZEEBE_BROKER_NETWORK
     processing: null # Type: io.camunda.zeebe.broker.system.configuration.ProcessingCfg, Env: ZEEBE_BROKER_PROCESSING

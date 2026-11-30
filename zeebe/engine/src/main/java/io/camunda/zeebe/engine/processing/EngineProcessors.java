@@ -78,6 +78,10 @@ import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSen
 import io.camunda.zeebe.engine.processing.metrics.job.JobMetricsProcessors;
 import io.camunda.zeebe.engine.processing.metrics.usage.UsageMetricsProcessors;
 import io.camunda.zeebe.engine.processing.policy.PolicyUpdateProcessors;
+import io.camunda.zeebe.engine.processing.probe.ProbeBehavior;
+import io.camunda.zeebe.engine.processing.probe.ProbeProcessors;
+import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionResumeProcessor;
+import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionSuspendProcessor;
 import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreContinueProcessor;
 import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreStartProcessor;
 import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreTrigger;
@@ -93,6 +97,7 @@ import io.camunda.zeebe.engine.processing.secretreference.SecretResolutionSchedu
 import io.camunda.zeebe.engine.processing.signal.SignalBroadcastProcessor;
 import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalProvider;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
+import io.camunda.zeebe.engine.processing.streamprocessor.ProbeNotifier;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessorContext;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
@@ -117,6 +122,7 @@ import io.camunda.zeebe.protocol.record.intent.DecisionEvaluationIntent;
 import io.camunda.zeebe.protocol.record.intent.DeploymentDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionRestoreIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.intent.ResourceDeletionIntent;
 import io.camunda.zeebe.protocol.record.intent.ResourceIntent;
@@ -142,6 +148,7 @@ public final class EngineProcessors {
       final InterPartitionCommandSender interPartitionCommandSender,
       final FeatureFlags featureFlags,
       final JobStreamer jobStreamer,
+      final ProbeNotifier probeNotifier,
       final SearchClientsProxy searchClientsProxy,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
       final SecretStoreRegistry secretStoreRegistry) {
@@ -440,6 +447,13 @@ public final class EngineProcessors {
         tenantCheck,
         processDefinitionMetrics,
         routingInfo);
+    addProcessDefinitionSuspensionProcessors(
+        typedRecordProcessors,
+        writers,
+        processingState,
+        cslCheck,
+        tenantCheck,
+        commandDistributionBehavior);
     addSignalBroadcastProcessors(
         typedRecordProcessors,
         bpmnBehaviors,
@@ -571,6 +585,25 @@ public final class EngineProcessors {
         cslCheck,
         tenantCheck);
 
+    // shared with the secret reference processors, which announce and cancel parked probes
+    final var probeBehavior =
+        new ProbeBehavior(probeNotifier, processingState.getAsyncRequestState(), writers);
+    ProbeProcessors.addProbeProcessors(
+        typedRecordProcessors,
+        processingState,
+        scheduledTaskStateFactory,
+        keyGenerator,
+        writers,
+        bpmnBehaviors.expressionLanguage(),
+        bpmnBehaviors.expressionProcessor(),
+        cslCheck,
+        tenantCheck,
+        asyncRequestBehavior,
+        probeBehavior,
+        secretStoreRegistry,
+        secretResolutionScheduler,
+        clock);
+
     JobMetricsProcessors.addJobMetricsProcessors(
         typedRecordProcessors,
         config,
@@ -596,6 +629,7 @@ public final class EngineProcessors {
         incidentMetrics,
         secretResolutionScheduler,
         bpmnBehaviors.jobActivationBehavior(),
+        probeBehavior,
         secretStoreRegistry.isConfigured(SecretStoreRegistry.DEFAULT_STORE_ID));
 
     return typedRecordProcessors;
@@ -938,6 +972,36 @@ public final class EngineProcessors {
         ValueType.PROCESS, ProcessIntent.DELETE_COMPLETE, deleteCompleteProcessor);
   }
 
+  private static void addProcessDefinitionSuspensionProcessors(
+      final TypedRecordProcessors typedRecordProcessors,
+      final Writers writers,
+      final MutableProcessingState processingState,
+      final CslAuthorizationCheck cslCheck,
+      final CslTenantCheck tenantCheck,
+      final CommandDistributionBehavior commandDistributionBehavior) {
+    final var keyGenerator = processingState.getKeyGenerator();
+    typedRecordProcessors.onCommand(
+        ValueType.PROCESS_DEFINITION_SUSPENSION,
+        ProcessDefinitionSuspensionIntent.SUSPEND,
+        new ProcessDefinitionSuspensionSuspendProcessor(
+            processingState,
+            keyGenerator,
+            writers,
+            cslCheck,
+            tenantCheck,
+            commandDistributionBehavior));
+    typedRecordProcessors.onCommand(
+        ValueType.PROCESS_DEFINITION_SUSPENSION,
+        ProcessDefinitionSuspensionIntent.RESUME,
+        new ProcessDefinitionSuspensionResumeProcessor(
+            processingState,
+            keyGenerator,
+            writers,
+            cslCheck,
+            tenantCheck,
+            commandDistributionBehavior));
+  }
+
   private static void addResourceFetchProcessors(
       final TypedRecordProcessors typedRecordProcessors,
       final Writers writers,
@@ -995,7 +1059,8 @@ public final class EngineProcessors {
             cslCheck,
             tenantCheck,
             bpmnBehaviors.variableBehavior(),
-            bpmnBehaviors.storageOrdinalProvider());
+            bpmnBehaviors.storageOrdinalProvider(),
+            bpmnBehaviors.caseBehavior());
     typedRecordProcessors.onCommand(
         ValueType.SIGNAL, SignalIntent.BROADCAST, signalBroadcastProcessor);
   }
@@ -1017,7 +1082,8 @@ public final class EngineProcessors {
             cslCheck,
             tenantCheck,
             bpmnBehaviors.expressionProcessor(),
-            bpmnBehaviors.storageOrdinalProvider());
+            bpmnBehaviors.storageOrdinalProvider(),
+            bpmnBehaviors.caseBehavior());
     typedRecordProcessors.onCommand(
         ValueType.CONDITIONAL_EVALUATION,
         ConditionalEvaluationIntent.EVALUATE,

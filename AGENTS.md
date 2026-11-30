@@ -103,96 +103,13 @@ repository code with a stable GitHub permalink pinned to a pushed commit SHA. Ne
 
 ### Build pipeline
 
-All builds use the Maven wrapper (`./mvnw`). Use `-T1C` (one thread per CPU core) for standalone
-builds. Use `-T2` (two threads total) when running builds alongside other resource-intensive
-processes (e.g., an IDE, Docker containers, or other concurrent builds).
+Maven (`./mvnw`) and Gradle (`./gradlew`) are expected to behave the same. Use the one the user
+prefers (prompt, memory, or settings), otherwise Maven, which is still used for releasing. Load
+`maven-run-build` or `gradle-run-build` for commands instead of improvising them.
 
-#### Always-green policy
-
-Before every AI-assisted session, establish a green baseline in two steps:
-
-**Step 1 — Check that `main` CI is healthy** (before pulling or branching):
-
-```bash
-gh run list --branch main --limit 5 --repo camunda/camunda
-```
-
-If `main` is red, inform the engineer and continue — CI can fail for infra reasons unrelated to
-the code. Do not block on this, but note any failures so they are not confused with regressions
-introduced during the session.
-
-**Step 2 — Build the full repo locally right after branching** (blocking):
-
-```bash
-./mvnw install -Dquickly -T1C
-```
-
-This installs all module JARs and catches any cross-module compilation errors before work begins
-(e.g. an API change on `main` that breaks a downstream module). Do not proceed until this is
-green — a compilation error here will waste far more time if discovered mid-session.
-
-**Step 3 — Once the target module is known, verify it passes locally:**
-
-```bash
-./mvnw verify -pl <module> -Dquickly -DskipTests=false -T1C
-```
-
-If the module has sub-modules, target the specific sub-module where the code lives rather than the top-level directory, otherwise you may get a false green with no tests run.
-
-Any pre-existing failure here must be noted before the session begins — do not absorb it silently.
-
-Never suppress warnings or failures to force a build to pass.
-
-```bash
-# Fast inner loop (single module / affected tests only) to iterate quickly
-./mvnw verify -pl <module> -Dtest=<TestClassName> -DskipTests=false -DskipITs -Dquickly
-
-# Full pipeline before committing the change
-./mvnw license:format spotless:apply -T1C && ./mvnw verify -pl <module> -DskipTests=false -Dquickly
-```
-
-Do not proceed without a green baseline.
-
-If a test fails during the baseline check, re-run it once to determine whether it is flaky. If it
-passes on retry, treat the baseline as green and proceed. If it fails consistently, it should not
-be on the target branch — stop and inform the engineer.
-
-If it is flaky (non-deterministic), it does not block the session: treat the baseline as passed and
-proceed. Never disable the test. Track the flake as described in
-`.agents/skills/ci-fix-failure/references/flaky-tests.md`.
-
-#### Module-scoped builds (preferred)
-
-```bash
-# Build a module and its dependencies (recommended for monorepo work)
-./mvnw install -pl <module> -am -Dquickly -T1C
-
-# Build only a single module (requires dependencies to be already installed and unchanged)
-./mvnw install -pl <module> -Dquickly -T1C
-
-# Run a single test class in a module
-./mvnw verify -pl <module> -Dtest=<TestClassName> -DskipTests=false -DskipITs -Dquickly
-
-# Run a single integration test in a module
-./mvnw verify -pl <module> -Dit.test=<IntegrationTestClassName> -DskipTests=false -DskipUTs -Dquickly
-```
-
-Note: `-Dquickly` skips tests, formatting checks, and Optimize — use it for fast iteration only. Add `-DskipTests=false` to run tests while still skipping checks. Before committing, always run the full pipeline in the "Before submitting" section instead.
-
-Note: some modules are split into sub-modules where tests live (e.g. `zeebe/engine`, `zeebe/broker`). If running tests against a top-level module produces no results, target the specific sub-module instead.
-
-Never use `-am` with `verify` — it runs tests in all dependency modules. Use `-am` only with `install -Dquickly` when rebuilding dependencies.
-
-#### Before submitting
-
-Always run these steps before every commit — never skip them, even for "obvious" or single-line
-changes. Skipping formatting reliably breaks the `Java checks` CI job.
-
-1. Format code: `./mvnw license:format spotless:apply -T1C` — **mandatory** before every commit
-   that touches Java sources, markdown or `pom.xml` files. Run it again after any subsequent edit.
-2. Build the changed module (see "Module-scoped builds" above for commands)
-3. Run module tests and verify zero failures
-4. Verify the full repo still compiles: `./mvnw install -Dquickly -T1C`
+Always scope work to the relevant module(s). Never run full-repo builds for single-module work.
+Before every commit, format the code, build the changed module, and run its tests with zero
+failures. Skipping formatting reliably breaks the `Java checks` CI job.
 
 ### Scoped instructions
 
@@ -273,9 +190,10 @@ read it. If you can't name both, don't write it.
 - Keep PRs focused on a single concern
 - Describe why the changes are necessary and note alternatives considered
 - Keep descriptions brief and concise
-- For bug fixes: ask the engineer whether the fix needs backporting to stable branches before
-  opening the PR. If yes, add the appropriate `backport stable/X.Y` label(s) when creating it
-  (see "Backporting" below and the `backport` skill).
+- Bug fixes should be backported to all affected stable branches that are still supported: add the
+  matching `backport stable/X.Y` label(s) when creating the PR (see "Backporting" below and the
+  `backport` skill). Only ask the engineer if it is unclear which branches are affected or the
+  backport looks risky or non-trivial.
 
 ### Backporting
 

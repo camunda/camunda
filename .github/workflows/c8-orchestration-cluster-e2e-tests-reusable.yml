@@ -49,7 +49,8 @@ jobs:
     name: C8 Orchestration Cluster API Tests (Mode ${{ matrix.camunda_mode }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     strategy:
       fail-fast: false
       matrix:
@@ -71,10 +72,9 @@ jobs:
           ref: ${{ inputs.ref }}
       - name: Print metadata
         uses: ./.github/actions/print-metadata
-      # The base re-run's scripts: the checkout above is the tested branch,
-      # which does not carry them when a stable branch's PR is tested.
+      # The suite's CI scripts (job summary, base re-run): the checkout above
+      # is the tested branch, which does not carry them on stable branches.
       - name: Check out the suite CI scripts
-        if: inputs.compare-base-sha != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.scripts-ref || github.workflow_sha }}
@@ -314,6 +314,16 @@ jobs:
             printf '%s\t%s\n' "$LEG" "$GITHUB_RUN_ATTEMPT" > json-report/leg.txt
           fi
 
+      # This job's counts and failing tests on the run's summary page.
+      - name: Write the job summary
+        if: always()
+        continue-on-error: true
+        shell: bash
+        working-directory: qa/c8-orchestration-cluster-e2e-test-suite
+        env:
+          TITLE: C8 Orchestration Cluster API Tests (Mode ${{ matrix.camunda_mode }})
+        run: node "$GITHUB_WORKSPACE/.suite-ci/.github/scripts/c8-e2e-suite-triage.mjs" run-summary json-report/results.json "$TITLE" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload JSON report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -335,6 +345,9 @@ jobs:
           build_status: ${{ job.status }}
           job_name: ${{ format('{0} (Mode {1})', github.job, matrix.camunda_mode) }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
           secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
@@ -343,7 +356,8 @@ jobs:
     name: C8 Orchestration Cluster API Tests (H2/RDBMS, Mode ${{ matrix.camunda_mode }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     strategy:
       fail-fast: false
       matrix:
@@ -366,10 +380,9 @@ jobs:
           ref: ${{ inputs.ref }}
       - name: Print metadata
         uses: ./.github/actions/print-metadata
-      # The base re-run's scripts: the checkout above is the tested branch,
-      # which does not carry them when a stable branch's PR is tested.
+      # The suite's CI scripts (job summary, base re-run): the checkout above
+      # is the tested branch, which does not carry them on stable branches.
       - name: Check out the suite CI scripts
-        if: inputs.compare-base-sha != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.scripts-ref || github.workflow_sha }}
@@ -381,6 +394,9 @@ jobs:
         with:
           maven-cache-key-modifier: e2e-h2-api-tests
           vault-address: ${{ secrets.VAULT_ADDR }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
 
@@ -461,6 +477,11 @@ jobs:
 
           # Business ID uniqueness enforcement toggle
           export CAMUNDA_PROCESSINSTANCECREATION_BUSINESSIDUNIQUENESSENABLED="true"
+
+          # Gateway response validation: contract-violating responses become 5xx.
+          # On across the suite; this job starts the binary directly, not via
+          # docker-compose, so set it explicitly here.
+          export CAMUNDA_REST_RESPONSEVALIDATION_ENABLED="true"
 
           dev-dist/bin/camunda > dev-dist/camunda.log 2>&1 &
           echo $! > dev-dist/camunda.pid
@@ -558,6 +579,16 @@ jobs:
             printf '%s\t%s\n' "$LEG" "$GITHUB_RUN_ATTEMPT" > json-report/leg.txt
           fi
 
+      # This job's counts and failing tests on the run's summary page.
+      - name: Write the job summary
+        if: always()
+        continue-on-error: true
+        shell: bash
+        working-directory: qa/c8-orchestration-cluster-e2e-test-suite
+        env:
+          TITLE: C8 Orchestration Cluster API Tests (H2-RDBMS, Mode ${{ matrix.camunda_mode }})
+        run: node "$GITHUB_WORKSPACE/.suite-ci/.github/scripts/c8-e2e-suite-triage.mjs" run-summary json-report/results.json "$TITLE" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload JSON report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -587,6 +618,9 @@ jobs:
           build_status: ${{ job.status }}
           job_name: ${{ format('{0} (Mode {1})', github.job, matrix.camunda_mode) }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
           secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
@@ -598,7 +632,8 @@ jobs:
         include: ${{ fromJSON( inputs.base == 'main' && '[{"camunda_mode":"profiles"},{"camunda_mode":"all-in-one"}]' || (inputs.base == 'stable/8.6' || inputs.base == 'stable/8.7') && '[{"camunda_mode":"profiles","tasklist_mode":"v1"}]' || inputs.base == 'stable/8.9' && '[{"camunda_mode":"profiles","tasklist_mode":"v1"},{"camunda_mode":"all-in-one","tasklist_mode":"v1"},{"camunda_mode":"profiles","tasklist_mode":"v2"},{"camunda_mode":"all-in-one","tasklist_mode":"v2"}]' || inputs.base == 'stable/8.8' && '[{"camunda_mode":"profiles","tasklist_mode":"v1"},{"camunda_mode":"profiles","tasklist_mode":"v2"}]' || '[{"camunda_mode":"profiles","tasklist_mode":"v2"}]' ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     steps:
       - name: Print input and base branch
         shell: bash
@@ -621,10 +656,9 @@ jobs:
           ref: ${{ inputs.ref }}
       - name: Print metadata
         uses: ./.github/actions/print-metadata
-      # The base re-run's scripts: the checkout above is the tested branch,
-      # which does not carry them when a stable branch's PR is tested.
+      # The suite's CI scripts (job summary, base re-run): the checkout above
+      # is the tested branch, which does not carry them on stable branches.
       - name: Check out the suite CI scripts
-        if: inputs.compare-base-sha != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.scripts-ref || github.workflow_sha }}
@@ -930,6 +964,16 @@ jobs:
             printf '%s\t%s\n' "$LEG" "$GITHUB_RUN_ATTEMPT" > json-report/leg.txt
           fi
 
+      # This job's counts and failing tests on the run's summary page.
+      - name: Write the job summary
+        if: always()
+        continue-on-error: true
+        shell: bash
+        working-directory: qa/c8-orchestration-cluster-e2e-test-suite
+        env:
+          TITLE: C8 Orchestration Cluster E2E Tests (Mode ${{ matrix.camunda_mode }}${{ matrix.tasklist_mode && format(', Tasklist {0}', matrix.tasklist_mode) || '' }})
+        run: node "$GITHUB_WORKSPACE/.suite-ci/.github/scripts/c8-e2e-suite-triage.mjs" run-summary json-report/results.json "$TITLE" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload JSON report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -951,5 +995,8 @@ jobs:
           job_name: "c8-orchestration-cluster-e2e-tests${{ matrix.tasklist_mode && format('/{0}', matrix.tasklist_mode) || '' }}"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
           secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}

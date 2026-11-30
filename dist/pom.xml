@@ -110,6 +110,16 @@
 
     <dependency>
       <groupId>io.camunda</groupId>
+      <artifactId>zeebe-workflow-engine</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-workflow-engine-api</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
       <artifactId>zeebe-gateway</artifactId>
     </dependency>
 
@@ -318,6 +328,11 @@
     <dependency>
       <groupId>com.nimbusds</groupId>
       <artifactId>oauth2-oidc-sdk</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>com.nimbusds</groupId>
+      <artifactId>nimbus-jose-jwt</artifactId>
     </dependency>
 
     <dependency>
@@ -605,6 +620,22 @@
     </dependency>
 
     <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-oauth2-core</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-oauth2-client</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>com.nimbusds</groupId>
+          <artifactId>oauth2-oidc-sdk</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
+    <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-transport</artifactId>
     </dependency>
@@ -617,6 +648,16 @@
     <dependency>
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-core</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-api</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-context</artifactId>
     </dependency>
 
     <dependency>
@@ -669,15 +710,25 @@
     </dependency>
 
     <dependency>
+      <groupId>io.prometheus</groupId>
+      <artifactId>prometheus-metrics-tracer-common</artifactId>
+    </dependency>
+
+    <dependency>
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-registry-otlp</artifactId>
-      <scope>runtime</scope>
     </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-opentelemetry</artifactId>
+      <artifactId>spring-boot-starter-opentelemetry</artifactId>
       <scope>runtime</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>io.opentelemetry</groupId>
+          <artifactId>opentelemetry-exporter-sender-okhttp</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
 
     <dependency>
@@ -819,6 +870,11 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>debug-cli</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>es9-index-migrator</artifactId>
     </dependency>
 
     <!-- /end -->
@@ -1090,6 +1146,10 @@
               <id>cdbg</id>
               <mainClass>io.camunda.debug.cli.Main</mainClass>
             </program>
+            <program>
+              <id>es9-migrator</id>
+              <mainClass>io.camunda.migration.es9.Es9MigratorApp</mainClass>
+            </program>
           </programs>
           <repositoryLayout>flat</repositoryLayout>
           <repositoryName>lib</repositoryName>
@@ -1194,6 +1254,11 @@
                  at runtime (see PR #52064). -->
             <ignoredNonTestScopedDependency>org.springframework.security:spring-security-web</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>org.springframework.security:spring-security-config</ignoredNonTestScopedDependency>
+            <!-- Only MigratingWebSessionAttributeConverterTest references them directly. Declaring
+                 them test-scope would shadow the transitive compile scope and drop them from the
+                 distribution, which breaks the OIDC login at runtime. -->
+            <ignoredNonTestScopedDependency>org.springframework.security:spring-security-oauth2-core</ignoredNonTestScopedDependency>
+            <ignoredNonTestScopedDependency>org.springframework.security:spring-security-oauth2-client</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>io.camunda:camunda-search-domain</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>io.camunda:zeebe-backup-store-filesystem</ignoredNonTestScopedDependency>
           </ignoredNonTestScopedDependencies>
@@ -1201,6 +1266,9 @@
           <usedDependencies>
             <!-- Needed for the debug CLI tool -->
             <dependency>io.camunda:debug-cli</dependency>
+
+            <!-- Needed for the ES9 index migrator Job -->
+            <dependency>io.camunda:es9-index-migrator</dependency>
 
             <!-- Needed for Spring Actuators, and REST API -->
             <dependency>org.springframework.boot:spring-boot-starter-web</dependency>
@@ -1223,8 +1291,7 @@
             <dependency>org.bouncycastle:bcpkix-jdk18on</dependency>
 
             <!-- Micrometer Exporters/Registries -->
-            <dependency>io.micrometer:micrometer-registry-otlp</dependency>
-            <dependency>org.springframework.boot:spring-boot-opentelemetry</dependency>
+            <dependency>org.springframework.boot:spring-boot-starter-opentelemetry</dependency>
 
             <!-- App Integrations Exporter -->
             <dependency>io.camunda:app-integrations-exporter</dependency>
@@ -1250,6 +1317,11 @@
             <dep>org.springframework.security:spring-security-web</dep>
             <dep>org.springframework.security:spring-security-config</dep>
             <dep>io.camunda:zeebe-backup-store-filesystem</dep>
+            <!-- Referenced directly only by AzureSignInLoggingTest; they reach dist at compile
+                 scope via camunda-secret-store-azure, which a test scope would shadow -->
+            <dep>com.azure:azure-core</dep>
+            <dep>com.azure:azure-identity</dep>
+            <dep>io.projectreactor:reactor-core</dep>
           </ignoredUsedUndeclaredDependencies>
         </configuration>
       </plugin>

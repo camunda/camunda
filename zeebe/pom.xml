@@ -25,6 +25,7 @@
     <module>bpmn-model</module>
     <module>logstreams</module>
     <module>stream-platform</module>
+    <module>engine-api</module>
     <module>engine</module>
     <module>transport</module>
     <module>util</module>
@@ -40,6 +41,7 @@
     <module>exporter-api</module>
     <module>exporter-common</module>
     <module>exporter-config-support</module>
+    <module>cluster-behavior</module>
     <module>exporter-filter</module>
     <module>exporter-test</module>
     <module>protocol-asserts</module>
@@ -69,6 +71,8 @@
     <module>restore</module>
     <module>restore-standalone</module>
     <module>dynamic-config</module>
+    <module>metadata-store</module>
+    <module>cluster-gossip</module>
     <module>rebalance</module>
     <module>dynamic-node-id-provider</module>
   </modules>

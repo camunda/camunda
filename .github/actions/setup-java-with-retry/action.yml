@@ -26,11 +26,13 @@ runs:
   #
   # The last attempt deliberately omits `continue-on-error` so an exhausted
   # retry fails the job.
+  #
+  # Waits grow (30s, 60s) so retries outlast short DNS blips (INC-9252).
   steps:
     - name: Setup Java (attempt 1 of 3)
       id: attempt-1
       continue-on-error: true
-      uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: ${{ inputs.distribution }}
         java-version: ${{ inputs.java-version }}
@@ -39,13 +41,13 @@ runs:
     - name: Wait before attempt 2
       if: steps.attempt-1.outcome == 'failure'
       shell: bash
-      run: sleep 10
+      run: sleep 30
 
     - name: Setup Java (attempt 2 of 3)
       id: attempt-2
       if: steps.attempt-1.outcome == 'failure'
       continue-on-error: true
-      uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: ${{ inputs.distribution }}
         java-version: ${{ inputs.java-version }}
@@ -54,11 +56,11 @@ runs:
     - name: Wait before attempt 3
       if: steps.attempt-2.outcome == 'failure'
       shell: bash
-      run: sleep 10
+      run: sleep 60
 
     - name: Setup Java (attempt 3 of 3)
       if: steps.attempt-2.outcome == 'failure'
-      uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: ${{ inputs.distribution }}
         java-version: ${{ inputs.java-version }}

@@ -157,5 +157,11 @@ public interface MutableProcessingState extends ProcessingState {
   @Override
   MutablePolicyUpdateState getPolicyUpdateState();
 
+  @Override
+  MutableProbeState getProbeState();
+
+  @Override
+  MutableCaseState getCaseState();
+
   KeyGenerator getKeyGenerator();
 }

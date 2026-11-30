@@ -26,6 +26,7 @@ import io.camunda.optimize.service.security.SessionService;
 import io.camunda.optimize.service.security.UserIdMigrationService;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.ConfigurationServiceBuilder;
+import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.Either;
 import jakarta.servlet.Filter;
@@ -34,6 +35,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -97,6 +99,14 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class CslChainIntegrationTest {
 
   private static final Map<String, Session> SESSION_STORE = new ConcurrentHashMap<>();
+  // The client id claims Self-Managed (Keycloak) and SaaS deployments configure, so the public API
+  // sees the classification it gets in production.
+  private static final String CCSM_CLIENT_ID_CLAIM = "client_id";
+  private static final String CCSAAS_CLIENT_ID_CLAIM = "https://camunda.com/clientId";
+  // The audiences public API clients' tokens carry: the Helm chart's Optimize audience, and the
+  // SaaS one. Neither is configured on the filter, which must not depend on it.
+  private static final String CCSM_TOKEN_AUDIENCE = "optimize-api";
+  private static final String CCSAAS_TOKEN_AUDIENCE = "optimize.example.com";
   private static final MapSessionRepository SESSION_REPO = new MapSessionRepository(SESSION_STORE);
   private static JwksTestServer server;
 
@@ -160,6 +170,48 @@ class CslChainIntegrationTest {
   @Test
   void shouldAuthenticateSessionOnApiPathForCcsm() {
     assertSessionAuthenticatesApiPath(ccsmRunner());
+  }
+
+  @Test
+  void shouldRejectSessionOnPublicApiPathsForCcsm() {
+    assertSessionRejectedOnPublicApiPaths(ccsmRunner());
+  }
+
+  @Test
+  void shouldAuthenticateClientTokenOnPublicApiForCcsm() throws Exception {
+    // the Helm chart's audience is not the 'api.audience' default: the public API recognizes the
+    // client by its client id claim, whatever audience the chain accepted
+    assertBearerAuthenticatesOnPublicApi(
+        ccsmRunner(), clientToken(CCSM_CLIENT_ID_CLAIM, CCSM_TOKEN_AUDIENCE, null));
+  }
+
+  @Test
+  void shouldResolveClientIdOfClientTokenBehindPublicApiForCcsm() throws Exception {
+    // the process definition deletion endpoint attributes a request to this very value
+    assertClientIdResolvedBehindPublicApi(
+        ccsmRunner(), clientToken(CCSM_CLIENT_ID_CLAIM, CCSM_TOKEN_AUDIENCE, null), "client-1");
+  }
+
+  @Test
+  void shouldRejectUserTokenOnPublicApiForCcsm() throws Exception {
+    // a user's token with the very audience the former audience check accepted
+    assertBearerRejectedOnPublicApi(
+        ccsmRunner(), userToken("optimize", null), "a user's bearer token");
+  }
+
+  // The two tests below pin that OptimizePublicApiAccessFilter is what rejects these requests:
+  // without it on the chain, the shared API chain itself lets both through. This is the isolation
+  // the rejection tests above rely on, made executable rather than observed by hand.
+
+  @Test
+  void shouldReachPublicApiPathWithSessionWhenFilterAbsentForCcsm() {
+    assertSessionReachesPublicApiPath(ccsmRunnerWithoutPublicApiFilter(baseRunner()));
+  }
+
+  @Test
+  void shouldReachPublicApiPathWithUserTokenWhenFilterAbsentForCcsm() throws Exception {
+    assertBearerAuthenticatesOnPublicApi(
+        ccsmRunnerWithoutPublicApiFilter(baseRunner()), userToken("optimize", null));
   }
 
   @Test
@@ -229,6 +281,64 @@ class CslChainIntegrationTest {
   @Test
   void shouldAuthenticateSessionOnApiPathForCcsaas() {
     assertSessionAuthenticatesApiPath(ccsaasRunner());
+  }
+
+  @Test
+  void shouldRejectSessionOnPublicApiPathsForCcsaas() {
+    assertSessionRejectedOnPublicApiPaths(ccsaasRunner());
+  }
+
+  @Test
+  void shouldAuthenticateClientTokenOnPublicApiForCcsaas() throws Exception {
+    // camunda/camunda#69726: an API client's SaaS token, with no public API audience configured
+    assertBearerAuthenticatesOnPublicApi(
+        ccsaasRunner(), clientToken(CCSAAS_CLIENT_ID_CLAIM, CCSAAS_TOKEN_AUDIENCE, "cluster-1"));
+  }
+
+  @Test
+  void shouldResolveClientIdOfClientTokenBehindPublicApiForCcsaas() throws Exception {
+    assertClientIdResolvedBehindPublicApi(
+        ccsaasRunner(),
+        clientToken(CCSAAS_CLIENT_ID_CLAIM, CCSAAS_TOKEN_AUDIENCE, "cluster-1"),
+        "client-1");
+  }
+
+  @Test
+  void shouldRejectUserTokenOnPublicApiForCcsaas() throws Exception {
+    // a user's token that carries this cluster's id, so only the client check can reject it
+    assertBearerRejectedOnPublicApi(
+        ccsaasRunner(), userToken(CCSAAS_TOKEN_AUDIENCE, "cluster-1"), "a user's bearer token");
+  }
+
+  @Test
+  void shouldRejectClientTokenWithoutClusterIdOnPublicApiForCcsaas() throws Exception {
+    // the shared chain accepts a token without the cluster id claim; the public API does not
+    assertBearerRejectedOnPublicApi(
+        ccsaasRunner(),
+        clientToken(CCSAAS_CLIENT_ID_CLAIM, CCSAAS_TOKEN_AUDIENCE, null),
+        "client token without the cluster id claim");
+  }
+
+  // As for CCSM, these pin OptimizePublicApiAccessFilter as the sole cause of the rejections above,
+  // including the SaaS-only cluster id check, which the shared chain's lenient validator does not
+  // enforce.
+
+  @Test
+  void shouldReachPublicApiPathWithSessionWhenFilterAbsentForCcsaas() {
+    assertSessionReachesPublicApiPath(ccsaasRunnerWithoutPublicApiFilter());
+  }
+
+  @Test
+  void shouldReachPublicApiPathWithUserTokenWhenFilterAbsentForCcsaas() throws Exception {
+    assertBearerAuthenticatesOnPublicApi(
+        ccsaasRunnerWithoutPublicApiFilter(), userToken(CCSAAS_TOKEN_AUDIENCE, "cluster-1"));
+  }
+
+  @Test
+  void shouldReachPublicApiPathWithoutClusterIdWhenFilterAbsentForCcsaas() throws Exception {
+    assertBearerAuthenticatesOnPublicApi(
+        ccsaasRunnerWithoutPublicApiFilter(),
+        clientToken(CCSAAS_CLIENT_ID_CLAIM, CCSAAS_TOKEN_AUDIENCE, null));
   }
 
   @Test
@@ -570,6 +680,144 @@ class CslChainIntegrationTest {
         });
   }
 
+  /**
+   * The public API and ingestion endpoints serve machine clients without per-user checks, so the
+   * session that the rest of the API chain accepts must not reach them.
+   */
+  private void assertSessionRejectedOnPublicApiPaths(final WebApplicationContextRunner runner) {
+    runner.run(
+        ctx -> {
+          final Filter proxy = resolveSecurityFilter(ctx);
+          // Spring decodes path segments before routing, so the encoded forms reach the same
+          // endpoints and must be rejected too.
+          for (final String path :
+              List.of(
+                  "/api/public/collection",
+                  "/api/ingestion/variable",
+                  "/api/p%75blic/collection",
+                  "/api/ingestion/vari%61ble")) {
+            final MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            request.setCookies(authenticatedSessionCookie());
+            final MockHttpServletResponse response = new MockHttpServletResponse();
+            final MockFilterChain downstream = new MockFilterChain();
+
+            proxy.doFilter(request, response, downstream);
+
+            assertThat(response.getStatus())
+                .as("session (no bearer) on %s, body: %s", path, response.getContentAsString())
+                .isEqualTo(401);
+            assertThat(downstream.getRequest()).isNull();
+          }
+        });
+  }
+
+  /**
+   * A bearer token that the public API must reject, such as a user's. Bound to the request context,
+   * as a deployment always is, so CSL can classify the token rather than fail and deny it for the
+   * wrong reason.
+   */
+  private void assertBearerRejectedOnPublicApi(
+      final WebApplicationContextRunner runner, final String token, final String description) {
+    runner.run(
+        ctx -> {
+          final MockHttpServletRequest request =
+              new MockHttpServletRequest("GET", "/api/public/collection");
+          request.addHeader("Authorization", "Bearer " + token);
+          final MockHttpServletResponse response = new MockHttpServletResponse();
+          final MockFilterChain downstream = new MockFilterChain();
+
+          doFilterWithRequestContext(ctx, request, response, downstream);
+
+          assertThat(response.getStatus())
+              .as("%s, body: %s", description, response.getContentAsString())
+              .isEqualTo(401);
+          assertThat(downstream.getRequest()).isNull();
+        });
+  }
+
+  /**
+   * Without {@link OptimizePublicApiAccessFilter} on the chain, the API chain's session-or-bearer
+   * rule lets a session reach a public API path — which is exactly why the filter is needed.
+   */
+  private void assertSessionReachesPublicApiPath(final WebApplicationContextRunner runner) {
+    runner.run(
+        ctx -> {
+          final Filter proxy = resolveSecurityFilter(ctx);
+          final MockHttpServletRequest request =
+              new MockHttpServletRequest("GET", "/api/public/collection");
+          request.setCookies(authenticatedSessionCookie());
+          final MockHttpServletResponse response = new MockHttpServletResponse();
+          final MockFilterChain downstream = new MockFilterChain();
+
+          proxy.doFilter(request, response, downstream);
+
+          assertThat(response.getStatus())
+              .as(
+                  "session on public API path without the filter, body: %s",
+                  response.getContentAsString())
+              .isEqualTo(200);
+          assertThat(downstream.getRequest()).isNotNull();
+        });
+  }
+
+  /**
+   * The control for the rejections above: the bearer token reaches the public API. Bound to the
+   * request context, as {@link #assertBearerRejectedOnPublicApi} is.
+   */
+  private void assertBearerAuthenticatesOnPublicApi(
+      final WebApplicationContextRunner runner, final String token) {
+    runner.run(
+        ctx -> {
+          final MockHttpServletRequest request =
+              new MockHttpServletRequest("GET", "/api/public/collection");
+          request.addHeader("Authorization", "Bearer " + token);
+          final MockHttpServletResponse response = new MockHttpServletResponse();
+          final MockFilterChain downstream = new MockFilterChain();
+
+          doFilterWithRequestContext(ctx, request, response, downstream);
+
+          assertThat(response.getStatus())
+              .as("bearer token on the public API, body: %s", response.getContentAsString())
+              .isEqualTo(200);
+          assertThat(downstream.getRequest()).isNotNull();
+        });
+  }
+
+  /**
+   * Reads the client id from the authentication provider while the request is inside the real
+   * chain, which is where a controller on the public API reads it.
+   */
+  private void assertClientIdResolvedBehindPublicApi(
+      final WebApplicationContextRunner runner, final String token, final String expectedClientId) {
+    runner.run(
+        ctx -> {
+          final MockHttpServletRequest request =
+              new MockHttpServletRequest("DELETE", "/api/public/process-definition/123456789");
+          request.addHeader("Authorization", "Bearer " + token);
+          final MockHttpServletResponse response = new MockHttpServletResponse();
+          final AtomicReference<String> resolvedClientId = new AtomicReference<>();
+          final var provider = ctx.getBean(CamundaAuthenticationProvider.class);
+          final MockFilterChain downstream =
+              new MockFilterChain(
+                  new jakarta.servlet.GenericServlet() {
+                    @Override
+                    public void service(
+                        final jakarta.servlet.ServletRequest req,
+                        final jakarta.servlet.ServletResponse res) {
+                      resolvedClientId.set(
+                          provider.getCamundaAuthentication().authenticatedClientId());
+                    }
+                  });
+
+          doFilterWithRequestContext(ctx, request, response, downstream);
+
+          assertThat(response.getStatus())
+              .as("client token on the public API, body: %s", response.getContentAsString())
+              .isEqualTo(200);
+          assertThat(resolvedClientId).hasValue(expectedClientId);
+        });
+  }
+
   private void assertUnprotectedPathPermitsAll(final WebApplicationContextRunner runner) {
     runner.run(
         ctx -> {
@@ -900,7 +1148,19 @@ class CslChainIntegrationTest {
   }
 
   private WebApplicationContextRunner ccsmRunner(final WebApplicationContextRunner base) {
-    return base.withPropertyValues("spring.profiles.active=ccsm")
+    return ccsmRunnerWithoutPublicApiFilter(base)
+        .withUserConfiguration(OptimizePublicApiAccessConfiguration.class);
+  }
+
+  /**
+   * The CCSM chain without {@link OptimizePublicApiAccessConfiguration}, so a test can prove the
+   * filter is what rejects a request on the public API paths rather than the surrounding chain.
+   */
+  private WebApplicationContextRunner ccsmRunnerWithoutPublicApiFilter(
+      final WebApplicationContextRunner base) {
+    return base.withPropertyValues(
+            "spring.profiles.active=ccsm",
+            "camunda.security.authentication.oidc.client-id-claim=" + CCSM_CLIENT_ID_CLAIM)
         .withBean(
             ConfigurationService.class, ConfigurationServiceBuilder::createDefaultConfiguration)
         .withBean(
@@ -914,8 +1174,18 @@ class CslChainIntegrationTest {
   }
 
   private WebApplicationContextRunner ccsaasRunner() {
+    return ccsaasRunnerWithoutPublicApiFilter()
+        .withUserConfiguration(OptimizePublicApiAccessConfiguration.class);
+  }
+
+  /** The CCSaaS counterpart of {@link #ccsmRunnerWithoutPublicApiFilter}. */
+  private WebApplicationContextRunner ccsaasRunnerWithoutPublicApiFilter() {
     return baseRunner()
-        .withPropertyValues("spring.profiles.active=cloud")
+        .withPropertyValues(
+            "spring.profiles.active=cloud",
+            // the principal claims SaaS configures on Optimize
+            "camunda.security.authentication.oidc.username-claim=sub",
+            "camunda.security.authentication.oidc.client-id-claim=" + CCSAAS_CLIENT_ID_CLAIM)
         .withBean(ConfigurationService.class, CslChainIntegrationTest::cloudConfiguration)
         .withBean(
             CustomPreAuthenticatedAuthenticationProvider.class,
@@ -940,6 +1210,7 @@ class CslChainIntegrationTest {
     // access control must not silently fail open), so both must be set for the chain to build.
     cloudAuthConfiguration.setOrganizationId("org-1");
     cloudAuthConfiguration.setClusterId("cluster-1");
+    // No cloud audience: SaaS does not configure one on Optimize images that run CSL.
     return configurationService;
   }
 
@@ -1056,15 +1327,46 @@ class CslChainIntegrationTest {
     }
   }
 
+  /** A user's bearer token without an audience or a cluster id. */
   private static String signBearerToken() throws Exception {
+    return userToken(null, null);
+  }
+
+  /**
+   * An API client's bearer token, recognized as a client by the given client id claim, as SaaS and
+   * Self-Managed deployments configure it. The SaaS cluster id claim is left out when it is null.
+   */
+  private static String clientToken(
+      final String clientIdClaim, final String audience, final String clusterId) throws Exception {
+    return signBearerToken(
+        "client-1@clients", audience, Map.of(clientIdClaim, "client-1"), clusterId);
+  }
+
+  /**
+   * A user's bearer token: it carries no client id claim. The audience and the SaaS cluster id
+   * claim are left out when they are null.
+   */
+  private static String userToken(final String audience, final String clusterId) throws Exception {
+    return signBearerToken("alice", audience, Map.of(), clusterId);
+  }
+
+  private static String signBearerToken(
+      final String subject,
+      final String audience,
+      final Map<String, Object> extraClaims,
+      final String clusterId)
+      throws Exception {
     final var header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(server.kid()).build();
-    final var claims =
+    final var builder =
         new JWTClaimsSet.Builder()
-            .subject("alice")
+            .subject(subject)
             .issuer(server.issuerUri())
+            .audience(audience)
             .issueTime(Date.from(Instant.now()))
             .expirationTime(Date.from(Instant.now().plusSeconds(60)))
-            .build();
+            .claim(OptimizeCloudClusterValidator.CLUSTER_CLAIM, clusterId);
+    extraClaims.forEach(builder::claim);
+    final var claims = builder.build();
     final var jwt = new SignedJWT(header, claims);
     jwt.sign(server.signer());
     return jwt.serialize();

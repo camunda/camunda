@@ -22,7 +22,7 @@ import {
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {validateResponseShape} from '../../../../json-body-assertions';
-import {findUserTask} from '@requestHelpers';
+import {findUserTask, lookupUserTaskAndExpectFound} from '@requestHelpers';
 
 /* eslint-disable playwright/expect-expect */
 test.describe.parallel('Get User Task Form Tests', () => {
@@ -112,6 +112,28 @@ test.describe.parallel('Get User Task Form Tests', () => {
     }).toPass(defaultAssertionOptions);
   });
 
+  test('Get user task form - the form key matches the user task lookup', async ({
+    request,
+  }) => {
+    const userTaskKey = await findUserTask(
+      request,
+      state['processInstanceKey'] as string,
+      'CREATED',
+    );
+    const {formKey} = await lookupUserTaskAndExpectFound(request, userTaskKey);
+
+    await expect(async () => {
+      const res = await request.get(
+        buildUrl('/user-tasks/{userTaskKey}/form', {userTaskKey}),
+        {headers: jsonHeaders()},
+      );
+      await assertStatusCode(res, 200);
+      const json = await res.json();
+      expect(json.formKey).toBe(formKey);
+      expect(json.formId).toBe('user_task_form');
+    }).toPass(defaultAssertionOptions);
+  });
+
   test('Get user task form - success - task with no form', async ({
     request,
   }) => {
@@ -180,12 +202,6 @@ test.describe.parallel('Get User Task Form Tests', () => {
   test('Get user task form - not found - non existing user task', async ({
     request,
   }) => {
-    // Must be a key outside Zeebe's assignable range: the form endpoint returns
-    // 404 only for a key that maps to no user task, but 204 for a task that
-    // exists with no associated form. '2251799813711183' sits in the normal
-    // partition-1 key range and collided with a real formless task on a shared
-    // parallel run (204, not 404). Use the out-of-range sentinel the sibling
-    // user-task not-found tests use so it can never map to a real task.
     const nonExistingUserTaskKey = '9999999999999999';
     await expect(async () => {
       const res = await request.get(

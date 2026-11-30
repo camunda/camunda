@@ -7,6 +7,7 @@
  */
 
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
 import {cleanup, render} from 'vitest-browser-react';
 import {userEvent} from 'vitest/browser';
 import {toast} from '@camunda/design-system';
@@ -20,16 +21,20 @@ import {
 	mockUpdateUserEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 import {createUser} from '#/shared-test-modules/api-mocks/users';
-import type {User} from '@camunda/camunda-api-zod-schemas/8.11';
+import {updateUserRequestBodySchema, type User} from '@camunda/camunda-api-zod-schemas/8.11';
 import {AdminUsersPage, type AdminUsersPageProps} from './AdminUsersPage';
-
-const DEBOUNCED = {timeout: 3000};
-const RETRY_BUDGET = {timeout: 10_000};
 
 async function renderPage(overrides: Partial<AdminUsersPageProps> = {}) {
 	const onSearchChange = vi.fn();
 	const screen = await render(
-		<AdminUsersPage users={[createUser()]} totalItems={1} search={{}} onSearchChange={onSearchChange} {...overrides} />,
+		<AdminUsersPage
+			users={[createUser()]}
+			totalItems={1}
+			idPattern={null}
+			search={{}}
+			onSearchChange={onSearchChange}
+			{...overrides}
+		/>,
 		{wrapper: createAdminPageWrapper()},
 	);
 
@@ -38,6 +43,7 @@ async function renderPage(overrides: Partial<AdminUsersPageProps> = {}) {
 
 describe('<AdminUsersPage />', () => {
 	afterEach(async () => {
+		vi.useRealTimers();
 		await cleanup();
 		toast.dismiss();
 	});
@@ -56,8 +62,8 @@ describe('<AdminUsersPage />', () => {
 	it('should keep the table when a search finds no users', async () => {
 		const {screen} = await renderPage({users: [], totalItems: 0, search: {search: 'nothing'}});
 
-		await expect.element(screen.getByText('No users created yet')).not.toBeInTheDocument();
 		await expect.element(screen.getByRole('searchbox')).toBeVisible();
+		await expect.element(screen.getByText('No users created yet')).not.toBeInTheDocument();
 	});
 
 	it('should list users', async () => {
@@ -79,15 +85,18 @@ describe('<AdminUsersPage />', () => {
 
 	it('should search by username once the reader stops typing', async () => {
 		const {screen, onSearchChange} = await renderPage();
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 
 		await userEvent.fill(screen.getByRole('searchbox'), 'jane');
 
-		await vi.waitFor(() => expect(onSearchChange).toHaveBeenCalledWith({search: 'jane', page: undefined}), DEBOUNCED);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(onSearchChange).toHaveBeenCalledWith({search: 'jane', page: undefined});
 	});
 
 	it('should show the new URL search and not commit the stale draft when the URL search changes through navigation', async () => {
 		// given
 		const {screen} = await renderPage({search: {search: 'jane'}});
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 		await userEvent.fill(screen.getByRole('searchbox'), 'john');
 
 		// when
@@ -96,6 +105,7 @@ describe('<AdminUsersPage />', () => {
 			<AdminUsersPage
 				users={[createUser()]}
 				totalItems={1}
+				idPattern={null}
 				search={{search: 'previous'}}
 				onSearchChange={onSearchChange}
 			/>,
@@ -103,7 +113,7 @@ describe('<AdminUsersPage />', () => {
 
 		// then
 		await expect.element(screen.getByRole('searchbox')).toHaveValue('previous');
-		await new Promise((resolve) => setTimeout(resolve, 1000));
+		await vi.advanceTimersByTimeAsync(1000);
 		expect(onSearchChange).not.toHaveBeenCalled();
 	});
 
@@ -113,7 +123,13 @@ describe('<AdminUsersPage />', () => {
 
 		// when
 		await screen.rerender(
-			<AdminUsersPage users={[createUser()]} totalItems={1} search={{search: 'previous'}} onSearchChange={vi.fn()} />,
+			<AdminUsersPage
+				users={[createUser()]}
+				totalItems={1}
+				idPattern={null}
+				search={{search: 'previous'}}
+				onSearchChange={vi.fn()}
+			/>,
 		);
 
 		// then
@@ -208,10 +224,71 @@ describe('<AdminUsersPage />', () => {
 		await expect.element(screen.getByText('Passwords do not match')).toBeVisible();
 	});
 
+	it('should reject a username that does not match the default ID pattern', async () => {
+		// given
+		const {screen} = await renderPage({users: []});
+
+		// when
+		await userEvent.click(screen.getByRole('button', {name: 'Create user'}));
+		await userEvent.fill(screen.getByLabelText('Username'), 'jane doe');
+		await userEvent.click(screen.getByRole('button', {name: 'Create user'}).last());
+
+		// then
+		await expect.element(screen.getByText('Please enter a valid username')).toBeVisible();
+	});
+
+	it('should name the configured pattern when a username does not match it', async () => {
+		// given
+		const {screen} = await renderPage({users: [], idPattern: '^[a-z]+$'});
+
+		// when
+		await userEvent.click(screen.getByRole('button', {name: 'Create user'}));
+		await userEvent.fill(screen.getByLabelText('Username'), 'jane1');
+		await userEvent.click(screen.getByRole('button', {name: 'Create user'}).last());
+
+		// then
+		await expect
+			.element(
+				screen.getByText(
+					'Must be at most 256 characters and match the ID pattern configured for this cluster: ^[a-z]+$',
+				),
+			)
+			.toBeVisible();
+	});
+
+	it('should accept a username that a looser configured pattern allows', async ({worker}) => {
+		// given
+		worker.use(
+			mockCreateUserEndpoint({
+				schema: z.looseObject({username: z.literal('jane doe')}),
+				failureResponse: HttpResponse.json({}, {status: 400}),
+				successResponse: HttpResponse.json(createUser({username: 'jane doe'})),
+			}),
+			mockQueryUsersEndpoint({
+				successResponse: HttpResponse.json({items: [createUser({username: 'jane doe'})], page: {totalItems: 1}}),
+			}),
+		);
+		const {screen} = await renderPage({users: [], idPattern: '^[a-z ]+$'});
+
+		// when
+		await userEvent.click(screen.getByRole('button', {name: 'Create user'}));
+		await userEvent.fill(screen.getByLabelText('Username'), 'jane doe');
+		await userEvent.fill(screen.getByLabelText('Password'), 'secret123');
+		await userEvent.fill(screen.getByLabelText('Confirm password'), 'secret123');
+		await userEvent.click(screen.getByRole('button', {name: 'Create user'}).last());
+
+		// then
+		await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+	});
+
 	it('should edit a user', async ({worker}) => {
 		const user = createUser({username: 'john.doe', name: 'John Doe'});
 		worker.use(
-			mockUpdateUserEndpoint({successResponse: HttpResponse.json({...user, name: 'Johnny Doe'})}),
+			mockUpdateUserEndpoint({
+				schema: updateUserRequestBodySchema.extend({name: z.literal('Johnny Doe')}),
+				successResponse: HttpResponse.json({...user, name: 'Johnny Doe'}),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
 			mockQueryUsersEndpoint({
 				successResponse: HttpResponse.json({items: [{...user, name: 'Johnny Doe'}], page: {totalItems: 1}}),
 			}),
@@ -260,9 +337,9 @@ describe('<AdminUsersPage />', () => {
 
 		// then
 		await expect.element(screen.getByText('User new.user created')).toBeVisible();
-		await expect.element(screen.getByText("Couldn't confirm the change took effect"), RETRY_BUDGET).toBeVisible();
+		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
 		await expect.element(screen.getByText('Refresh the page to see the latest state.')).toBeVisible();
-	}, 15_000);
+	});
 
 	it('should warn when a deleted user is still visible on the server', async ({worker}) => {
 		// given
@@ -280,8 +357,8 @@ describe('<AdminUsersPage />', () => {
 
 		// then
 		await expect.element(screen.getByText('User john.doe deleted')).toBeVisible();
-		await expect.element(screen.getByText("Couldn't confirm the change took effect"), RETRY_BUDGET).toBeVisible();
-	}, 15_000);
+		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
+	});
 
 	it('should disable the delete confirmation while the deletion is pending', async ({worker}) => {
 		const user = createUser({username: 'john.doe'});

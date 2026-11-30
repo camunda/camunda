@@ -84,7 +84,30 @@
 		"relativeDateYearsFmt_time_speech": "do. MMMM, yyyy 'um' p",
 		"relativeDateUnknown": "'Unbekannt'",
 		"admin": {
+			"configuredIdPatternInvalidError": "Darf höchstens 256 Zeichen lang sein und muss dem für diesen Cluster konfigurierten ID-Muster entsprechen: {{pattern}}",
 			"adminPanelNavAria": "Admin-Navigation",
+			"setup": {
+				"title": "Admin-Benutzer erstellen",
+				"username": "Benutzername",
+				"usernamePlaceholder": "Benutzername eingeben",
+				"usernameRequired": "Benutzername ist erforderlich",
+				"password": "Passwort",
+				"passwordPlaceholder": "Passwort eingeben",
+				"passwordRequirements": "Das Passwort muss mindestens 6 Zeichen lang sein und mindestens eine Zahl enthalten.",
+				"passwordRequired": "Passwort ist erforderlich",
+				"confirmPassword": "Passwort bestätigen",
+				"confirmPasswordPlaceholder": "Passwort bestätigen",
+				"confirmPasswordRequired": "Passwortbestätigung ist erforderlich",
+				"passwordsDoNotMatch": "Die Passwörter stimmen nicht überein",
+				"name": "Vollständiger Name",
+				"namePlaceholder": "Vollständigen Namen eingeben",
+				"email": "E-Mail",
+				"emailPlaceholder": "E-Mail eingeben",
+				"emailInvalid": "Bitte geben Sie eine gültige E-Mail-Adresse ein",
+				"submit": "Benutzer erstellen",
+				"submitting": "Benutzer wird erstellt",
+				"genericError": "Beim Erstellen des Admin-Benutzers ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut."
+			},
 			"headerNavItemUsers": "Benutzer",
 			"headerNavItemGroups": "Gruppen",
 			"headerNavItemRoles": "Rollen",
@@ -372,6 +395,8 @@
 				"createClusterVariableError": "Cluster-Variable konnte nicht erstellt werden",
 				"updateClusterVariableError": "Cluster-Variable konnte nicht aktualisiert werden",
 				"deleteClusterVariableError": "Cluster-Variable konnte nicht gelöscht werden",
+				"changeNotConfirmed": "Die Änderung konnte nicht bestätigt werden",
+				"changeNotConfirmedDescription": "Aktualisieren Sie die Seite, um den neuesten Stand zu sehen.",
 				"resourceSingular": "Cluster-Variable",
 				"resourcePlural": "Cluster-Variablen"
 			},
@@ -469,6 +494,32 @@
 				"ownerRequiredError": "Eigentümer ist erforderlich",
 				"ownerInvalidError": "Geben Sie eine gültige ID mit höchstens 256 Zeichen ein, die dem Muster {{pattern}} entspricht",
 				"resourceTypeFieldLabel": "Ressourcentyp",
+				"resourceTypes": {
+					"AUDIT_LOG": "Audit-Protokoll",
+					"AUTHORIZATION": "Berechtigung",
+					"BACKUP": "Backup",
+					"BATCH": "Stapeloperation",
+					"CLUSTER_VARIABLE": "Cluster-Variable",
+					"COMPONENT": "Komponente",
+					"DECISION_DEFINITION": "Entscheidungsdefinition",
+					"DECISION_REQUIREMENTS_DEFINITION": "Entscheidungsanforderungsdefinition",
+					"DOCUMENT": "Dokument",
+					"EXPORTER": "Exporter",
+					"EXPRESSION": "Ausdruck",
+					"GLOBAL_LISTENER": "Globaler Listener",
+					"GROUP": "Gruppe",
+					"MAPPING_RULE": "Zuordnungsregel",
+					"MESSAGE": "Nachricht",
+					"PROBE": "Probe",
+					"PROCESS_DEFINITION": "Prozessdefinition",
+					"RESOURCE": "Ressource",
+					"ROLE": "Rolle",
+					"SECRET": "Secret",
+					"SYSTEM": "System",
+					"TENANT": "Mandant",
+					"USER": "Benutzer",
+					"USER_TASK": "Benutzeraufgabe"
+				},
 				"resourcePropertyNameFieldLabel": "Name der Ressourceneigenschaft",
 				"resourceIdFieldLabel": "Ressourcen-ID",
 				"resourceIdFieldPlaceholder": "Ressourcen-ID eingeben, oder * für alle Ressourcen",
@@ -603,6 +654,12 @@
 				"createTenant": "Mandant erstellen",
 				"editTenant": "Bearbeiten",
 				"deleteTenant": "Löschen",
+				"tenantCreatedTitle": "Mandant erstellt",
+				"tenantCreatedDescription": "„{{name}}“ wurde erfolgreich erstellt.",
+				"nextStepHeading": "Nächster Schritt: Weisen Sie Ihrem neuen Mandanten Entitäten zu",
+				"gotItButton": "Verstanden",
+				"connectorRoleInfo": "Weisen Sie diesem Mandanten die Rolle „Connector“ zu, um automatisch alle Clients mit derselben Rolle zuzuweisen.",
+				"connectorRoleInfoLink": "Mehr zu Mandanten",
 				"addTenantModalTitle": "Mandant erstellen",
 				"editTenantModalTitle": "Mandant bearbeiten",
 				"deleteTenantModalTitle": "Mandant löschen",
@@ -634,6 +691,8 @@
 				"roleNameColumn": "Name",
 				"mappingRuleIdColumn": "Zuordnungsregel-ID",
 				"mappingRuleNameColumn": "Name",
+				"mappingRuleClaimNameColumn": "Claim-Name",
+				"mappingRuleClaimValueColumn": "Claim-Wert",
 				"clientIdColumn": "Client-ID",
 				"members": {
 					"candidatesLoadError": "Optionen konnten nicht geladen werden",
@@ -703,6 +762,7 @@
 				"learnMore": "Mehr über {{resources}} erfahren"
 			},
 			"members": {
+				"usernameCaseSensitiveHint": "Benutzernamen unterscheiden zwischen Groß- und Kleinschreibung. Geben Sie den Benutzernamen genau so ein, wie er beim Identity-Provider bekannt ist.",
 				"kinds": {
 					"users": "Benutzer",
 					"groups": "Gruppen",
@@ -721,6 +781,31 @@
 			"tasksPanelLabel": "Aufgaben-Seitenleiste",
 			"headerNavItemTasks": "Aufgaben",
 			"headerNavItemProcesses": "Prozesse",
+			"headerNavItemCases": "Fälle",
+			"casesTitle": "Fälle",
+			"casesOpenCount_one": "{{count}} offener Fall",
+			"casesOpenCount_other": "{{count}} offene Fälle",
+			"casesSearchLabel": "Nach Business-ID suchen",
+			"casesClearSearch": "Suche löschen",
+			"casesColumnCase": "Fall",
+			"casesColumnBusinessId": "Business-ID",
+			"casesColumnStarted": "Gestartet",
+			"casesColumnStatus": "Status",
+			"casesStartedRelativeLabel": "Gestartet",
+			"casesStartedAbsoluteLabel": "Gestartet am",
+			"casesStatusActive": "Aktiv",
+			"casesStatusIncident": "Vorfall",
+			"casesStatusSuspended": "Angehalten",
+			"casesStatusCompleted": "Abgeschlossen",
+			"casesStatusTerminated": "Beendet",
+			"casesCaseLinkLabel": "{{title}}, {{businessId}}",
+			"casesNoOpenCasesHeading": "Keine offenen Fälle",
+			"casesNoOpenCasesDescription": "Fälle, an denen Sie arbeiten können, werden hier angezeigt.",
+			"casesNoMatchingCasesHeading": "Keine passenden Fälle",
+			"casesNoMatchingCasesDescription": "Kein offener Fall hat eine Business-ID, die „{{search}}“ enthält.",
+			"casesPageOutOfRangeHeading": "Keine Fälle auf dieser Seite",
+			"casesPageOutOfRangeDescription": "Die Liste enthält möglicherweise weniger Fälle als beim Speichern dieses Links.",
+			"casesGoToFirstPage": "Zur ersten Seite",
 			"taskPanelNavAria": "Tasklist-Navigation",
 			"headerThemeLabel": "Design",
 			"headerThemeSystem": "System",
@@ -889,10 +974,6 @@
 			"availableTasksDueAbsoluteLabel": "Fällig am",
 			"availableTasksCompletedRelativeLabel": "Abgeschlossen",
 			"availableTasksCompletedAbsoluteLabel": "Abgeschlossen am",
-			"availableTasksNavLinkAssignedToMe": "Aufgabe mir zugewiesen: {{name}}",
-			"availableTasksNavLinkAssignedTask": "Zugewiesene Aufgabe: {{name}}",
-			"availableTasksNavLinkUnassignedTask": "Nicht zugewiesene Aufgabe: {{name}}",
-			"availableTasksNavLinkSuspendedTask": "{{label}} (ausgesetzt)",
 			"customFiltersModalDeleteModalHeading": "Filter löschen",
 			"customFiltersModalDeleteModalBody": "Der benutzerdefinierte Filter <strong>{{name}}</strong> wird gelöscht.",
 			"customFiltersModalConfirmDeletionButton": "Löschen bestätigen",
@@ -985,7 +1066,7 @@
 			"taskEmptyTaskAvailablePrompt": "Wählen Sie eine Aufgabe aus, um deren Details anzuzeigen.",
 			"taskEmptyTutorial": "Folgen Sie unserem Tutorial, um <2>zu lernen, wie man Aufgaben erstellt.</2>",
 			"taskEmptyTutorialCta": "Tutorial ansehen",
-			"taskFiltersHeaderAria": "Filter",
+			"taskFiltersHeaderAria": "Filter: {{filter}}",
 			"taskFiltersUnassigned": "Nicht zugewiesen",
 			"taskFiltersCompleted": "Abgeschlossen",
 			"taskFiltersAssignedToMe": "Mir zugewiesen",
@@ -1128,13 +1209,66 @@
 					"filters": {
 						"searchByName": "Nach Prozessname suchen",
 						"selectVersion": "Prozessversion auswählen",
-						"searchByElement": "Nach Prozesselement suchen"
+						"searchByElement": "Nach Prozesselement suchen",
+						"batchOperationKey": "Batch-Operation-Schlüssel",
+						"endDateRange": "Enddatumsbereich",
+						"errorMessage": "Fehlermeldung",
+						"finishedInstances": "Abgeschlossene Instanzen",
+						"instancesStates": "Instanzstatus",
+						"parentProcessInstanceKey": "Schlüssel der übergeordneten Prozessinstanz",
+						"processInstanceKey": "Prozessinstanz-Schlüssel",
+						"removeFilter": "Filter entfernen: {{label}}",
+						"runningInstances": "Laufende Instanzen",
+						"startDateRange": "Startdatumsbereich"
+					},
+					"instancesTable": {
+						"title": "Prozessinstanzen",
+						"panelLabel": "Bereich Prozessinstanzen",
+						"processInstanceKey": "Prozessinstanz-Schlüssel",
+						"parentProcessInstanceKey": "Übergeordneter Prozessinstanz-Schlüssel",
+						"versionTag": "Versions-Tag",
+						"startDate": "Startdatum",
+						"endDate": "Enddatum",
+						"operationState": "Vorgangsstatus",
+						"operationStateLoading": "Vorgangsstatus werden geladen",
+						"emptyMessage": "Keine Instanzen entsprechen diesen Filtern",
+						"emptyAdditionalInfo": "Wählen Sie mindestens einen Instanzstatus aus, um Ergebnisse zu sehen",
+						"emptyFilteredDescription": "Ändern Sie die Filter oder setzen Sie sie zurück, um mehr Instanzen zu sehen.",
+						"emptyNoStateHeading": "Instanzstatus auswählen",
+						"emptyDefaultHeading": "Noch keine laufenden Instanzen",
+						"emptyDefaultDescription": "Instanzen erscheinen hier, sobald ein Prozess startet. Um abgeschlossene Instanzen zu sehen, wählen Sie sie in den Filtern aus."
+					},
+					"toolbar": {
+						"selectAll": "Alle Instanzen auswählen",
+						"selected": "{{total}} Instanzen ausgewählt",
+						"selected_other": "{{total}} Instanzen ausgewählt",
+						"selected_one": "{{total}} Instanz ausgewählt"
+					},
+					"diagramPanel": {
+						"ariaLabel": "Diagrammbereich",
+						"multipleTenantsSelected": "Prozess \"{{name}}\" ist in mehreren Mandanten vorhanden",
+						"multipleVersionsSelected": "Für den Prozess \"{{name}}\" ist mehr als eine Version ausgewählt",
+						"noProcessSelected": "Prozess auswählen",
+						"selectProcessInFilters": "Um ein Diagramm zu sehen, wählen Sie einen Prozess im Filterbereich aus",
+						"selectSingleTenant": "Um ein Diagramm zu sehen, wählen Sie einen einzelnen Mandanten aus",
+						"selectSingleVersion": "Um ein Diagramm zu sehen, wählen Sie eine einzelne Version aus"
+					},
+					"diagramHeader": {
+						"copyButtonDescription": "Prozess-ID / Klicken zum Kopieren",
+						"copyButtonTitle": "Prozess-ID kopieren: {{id}}"
+					},
+					"migration": {
+						"noElementsHeading": "Keine Elemente zum Mappen",
+						"noElementsDescription": "Der Quellprozess enthält keine mappbaren Elemente oder Sequenzflüsse. Beenden Sie die Migration und wählen Sie einen anderen Prozess aus.",
+						"selectTargetDescription": "Wählen Sie ein Ziel aus, um dessen Diagramm anzuzeigen und die Quellelemente zu mappen."
 					}
 				},
 				"migration": {
 					"migrate": "Migrieren",
 					"selectSource": "Um die Migration zu starten, wählen Sie zuerst einen Prozess und eine Version aus.",
 					"diagramError": "Fehler beim Abrufen des Diagramms. Wenden Sie sich an den Administrator, wenn das Problem weiterhin besteht.",
+					"targetsError": "Die Zielprozesse oder -versionen konnten nicht geladen werden.",
+					"retry": "Erneut versuchen",
 					"runningOnly": "Sie können nur Instanzen im Status „Aktiv“ oder „Vorfall“ migrieren.",
 					"helperTitle": "Prozessinstanzversionen migrieren",
 					"helperPurpose": "Mit „Migrieren“ werden laufende Prozessinstanzen zu einer anderen Prozessdefinition migriert.",
@@ -1218,7 +1352,15 @@
 					"summaryDescription": "Geplante Änderungen für „{{processName}}“. Klicken Sie auf „Anwenden“, um fortzufahren.",
 					"summaryHeading": "Elementänderungen",
 					"affectedInstances": "Betroffene Instanzen",
-					"batchMove": "Batch-Verschiebung"
+					"batchMove": "Batch-Verschiebung",
+					"targetScheduledDs_one": "{{count}} Instanz von „{{source}}“ nach „{{target}}“ verschieben. Prüfen Sie die Änderung, um sie zu bestätigen.",
+					"targetScheduledDs_other": "{{count}} Instanzen von „{{source}}“ nach „{{target}}“ verschieben. Prüfen Sie die Änderung, um sie zu bestätigen.",
+					"targetPendingDs": "Instanzen von „{{source}}“ nach „{{target}}“ verschieben. Prüfen Sie die Änderung, um sie zu bestätigen.",
+					"reviewDs": "Änderung prüfen",
+					"helperReviewDs": "2. Klicken Sie auf „Änderung prüfen“.",
+					"exitDescriptionDs": "Beim Beenden wird Ihre geplante Verschiebung verworfen.",
+					"exitDescriptionEmptyDs": "Batch-Änderungsmodus beenden.",
+					"undoAriaDs": "Verschiebung nach „{{target}}“ rückgängig machen"
 				},
 				"toolbar": {
 					"delete": "Löschen",
@@ -1373,8 +1515,6 @@
 					"emptyMessage": "Es gibt keine Instanzen, die diesem Filtersatz entsprechen",
 					"emptyAdditionalInfo": "Wählen Sie mindestens einen Instanzstatus aus, um Ergebnisse zu sehen",
 					"tableLabel": "Prozessinstanzen",
-					"loadingPreviousPage": "Vorherige Prozessinstanzen werden geladen",
-					"loadingNextPage": "Nächste Prozessinstanzen werden geladen",
 					"errorTitle": "Daten konnten nicht abgerufen werden",
 					"errorDescription": "Beim Laden der Instanzen ist ein Fehler aufgetreten. Versuchen Sie es erneut."
 				},
@@ -1477,9 +1617,7 @@
 					"selectRow": "Zeile {{key}} auswählen",
 					"stateEvaluated": "Ausgewertet",
 					"stateFailed": "Fehlgeschlagen",
-					"tableLabel": "Entscheidungsinstanzen",
-					"loadingPreviousPage": "Vorherige Entscheidungsinstanzen werden geladen",
-					"loadingNextPage": "Nächste Entscheidungsinstanzen werden geladen"
+					"tableLabel": "Entscheidungsinstanzen"
 				},
 				"toolbar": {
 					"delete": "Löschen",
@@ -1521,7 +1659,7 @@
 					"diagramPanel": {
 						"multipleTenantsSelected": "Die Entscheidung \"{{name}}\" ist in mehr als einem Mandanten vorhanden",
 						"multipleVersionsSelected": "Für die Entscheidung \"{{name}}\" ist mehr als eine Version ausgewählt",
-						"noDecisionSelected": "Es ist keine Entscheidung ausgewählt",
+						"noDecisionSelected": "Entscheidung auswählen",
 						"selectDecisionInFilters": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie eine Entscheidung im Filterbereich aus",
 						"selectSingleTenant": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie einen einzelnen Mandanten aus",
 						"selectSingleVersion": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie eine einzelne Version aus"
@@ -1598,6 +1736,8 @@
 					"unknownEvaluationFailure": "Auswertung ist mit einem unbekannten Fehler fehlgeschlagen"
 				},
 				"ds": {
+					"title": "Operate Entscheidungsinstanz",
+					"pageTitle": "Operate: Entscheidungsinstanz {{decisionInstanceId}} von {{name}}",
 					"drd": {
 						"title": "Entscheidungsanforderungsdiagramm",
 						"resize": "Größe des DRD-Bereichs ändern",
@@ -1619,7 +1759,12 @@
 					},
 					"variablesPanel": {
 						"tabsLabel": "Registerkarten des Variablenbereichs",
-						"inputsAndOutputs": "Eingaben und Ausgaben"
+						"inputsAndOutputs": "Eingaben und Ausgaben",
+						"loadingResult": "Ergebnis wird geladen",
+						"noResultHeading": "Kein Ergebnis verfügbar",
+						"noInputHeading": "Keine Eingabe verfügbar",
+						"noOutputHeading": "Keine Ausgabe verfügbar",
+						"evaluationFailedDescription": "Die Auswertung ist fehlgeschlagen. Prüfen Sie die Fehlermeldung oben und die Entscheidungsdefinition."
 					},
 					"forbidden": {
 						"heading": "Sie haben keine Berechtigung, diese Informationen anzuzeigen"
@@ -1632,9 +1777,56 @@
 				}
 			},
 			"processInstance": {
-				"scaffold": {
-					"diagramPanelPlaceholder": "Platzhalter für den Diagrammbereich",
-					"bottomPanelPlaceholder": "Platzhalter für den unteren Bereich"
+				"ds": {
+					"forbidden": {
+						"heading": "Sie haben keine Berechtigung, diese Informationen anzuzeigen"
+					},
+					"incidents": {
+						"noMatchesHeading": "Keine Incidents entsprechen diesen Fehlertypen",
+						"noMatchesDescription": "Setzen Sie den Fehlertyp-Filter zurück, um alle Incidents zu sehen.",
+						"emptyHeading": "Keine offenen Incidents",
+						"emptyDescription": "Incidents erscheinen hier, wenn ein Element dieser Instanz fehlschlägt.",
+						"noElementIncidentsHeading": "Keine Incidents für dieses Element",
+						"noElementIncidentsDescription": "Wählen Sie ein anderes Element aus oder heben Sie die Auswahl auf, um alle Incidents zu sehen."
+					},
+					"operationsLog": {
+						"multiInstanceHeading": "Eine einzelne Elementinstanz auswählen",
+						"noInstancesHeading": "Dieses Element wurde noch nicht ausgeführt",
+						"noInstancesDescription": "Operationen erscheinen hier, sobald das Element ausgeführt wird. Wählen Sie ein anderes Element im Instanzverlauf aus.",
+						"emptyHeading": "Noch keine Operationen",
+						"emptyDescription": "Operationen an dieser Instanz, etwa Wiederholungen oder Variablenänderungen, erscheinen hier.",
+						"noMatchesHeading": "Keine Operationen entsprechen diesen Filtern",
+						"noMatchesDescription": "Ändern Sie den Filter für Operationstyp oder Entitätstyp, um mehr Operationen zu sehen."
+					},
+					"listeners": {
+						"emptyAllHeading": "Keine Listener an diesem Element",
+						"emptyTaskHeading": "Keine User-Task-Listener an diesem Element",
+						"emptyExecutionHeading": "Keine Ausführungs-Listener an diesem Element",
+						"emptyDescription": "Wählen Sie ein anderes Element im Diagramm aus, um dessen Listener anzuzeigen."
+					},
+					"variables": {
+						"emptyHeading": "Dieses Element hat keine Variablen",
+						"emptyDescription": "Variablen erscheinen hier, sobald das Element sie setzt. Wählen Sie ein anderes Element aus, um dessen Variablen anzuzeigen.",
+						"multiInstanceDescription": "Wählen Sie im Instanzverlauf eine einzelne Elementinstanz aus, um die Variablen anzuzeigen.",
+						"noSearchResultsHeading": "Keine Variablen entsprechen Ihrer Suche",
+						"noSearchResultsDescription": "Ändern oder löschen Sie den Suchbegriff, um weitere Variablen anzuzeigen.",
+						"noDocumentsHeading": "Noch keine Dokumentvariablen",
+						"noDocumentsDescription": "Dokumentvariablen erscheinen hier, sobald die Instanz Dokumente erhält."
+					},
+					"mappings": {
+						"noInputHeading": "Keine Input-Mappings definiert",
+						"noInputDescription": "Definieren Sie Input-Mappings für dieses Element im Prozessmodell, um Variablen in dessen Scope zu übernehmen.",
+						"noOutputHeading": "Keine Output-Mappings definiert",
+						"noOutputDescription": "Definieren Sie Output-Mappings für dieses Element im Prozessmodell, um Variablen aus dessen Scope zu übertragen."
+					},
+					"details": {
+						"noElementHeading": "Kein Element ausgewählt",
+						"noElementDescription": "Wählen Sie ein Element im Diagramm aus, um dessen Details anzuzeigen.",
+						"multiInstanceDescription": "Wählen Sie im Instanzverlauf eine einzelne Elementinstanz aus, um die Details anzuzeigen."
+					},
+					"diagram": {
+						"noDiagramDescription": "Die Prozessdefinition enthält kein Diagramm. Prüfen Sie das Modell im Modeler."
+					}
 				},
 				"history": {
 					"title": "Instanzhistorie",
@@ -1648,6 +1840,7 @@
 					"operationsLog": "Operationsprotokoll",
 					"timestamps": "Enddatum",
 					"executionCount": "Ausführungsanzahl",
+					"loadingMore": "Weitere Elemente werden geladen",
 					"multiInstance": " (Multi-Instanz)",
 					"migrated": "Migriert {{date}}",
 					"forbidden": "Sie haben keine Berechtigung, die Instanzhistorie anzuzeigen",
@@ -1752,8 +1945,10 @@
 					"table": {
 						"operationType": "Vorgangstyp",
 						"entityType": "Entitätstyp",
-						"entityKey": "Entitätsschlüssel"
-					}
+						"entityKey": "Entitätsschlüssel",
+						"result": "Ergebnis"
+					},
+					"list": "Operationsprotokoll-Liste"
 				},
 				"variables": {
 					"search": "Variablen nach Namen suchen",
@@ -1942,7 +2137,8 @@
 					"noOutput": "Keine Ausgabezuordnungen definiert",
 					"localVariableName": "Name der lokalen Variable",
 					"processVariableName": "Name der Prozessvariable",
-					"assignmentValue": "Wert der Variablenzuweisung"
+					"assignmentValue": "Wert der Variablenzuweisung",
+					"loading": "Zuweisungen werden geladen"
 				},
 				"listeners": {
 					"filter": {
@@ -1959,7 +2155,8 @@
 					"time": "Zeit",
 					"emptyAll": "Dieses Element hat weder Ausführungs-Listener noch Benutzeraufgaben-Listener",
 					"emptyTask": "Dieses Element hat keine Benutzeraufgaben-Listener",
-					"emptyExecution": "Dieses Element hat keine Ausführungs-Listener"
+					"emptyExecution": "Dieses Element hat keine Ausführungs-Listener",
+					"loading": "Listener werden geladen"
 				},
 				"modification": {
 					"pageHeading": "Operate Prozessinstanz - Änderungsmodus",
@@ -1971,6 +2168,7 @@
 					"discard": "Verwerfen",
 					"discardDescription": "Alle hinzugefügten Änderungen für die Instanz {{processInstanceKey}} werden verworfen.",
 					"discardHint": "Klicken Sie auf „Verwerfen“, um fortzufahren.",
+					"applying": "Änderungen werden angewendet",
 					"leaveTitle": "Änderungsmodus verlassen",
 					"stay": "Bleiben",
 					"leave": "Verlassen",
@@ -2051,6 +2249,7 @@
 					"imageAlt": "Detailseite der Prozessinstanz mit Incidents-Tab und Diagramm"
 				},
 				"incidents": {
+					"list": "Incident-Liste",
 					"filterByType": "Nach Incident-Typ filtern",
 					"resetFilters": "Filter zurücksetzen",
 					"errorMessage": "Fehlermeldung",
@@ -2060,6 +2259,8 @@
 					"operations": "Operationen",
 					"retryIncident": "Incident wiederholen",
 					"expandRow": "Zeile erweitern",
+					"collapseRow": "Zeile reduzieren",
+					"selectedRow": "Ausgewählt",
 					"jobId": "Job-ID",
 					"more": "Mehr",
 					"errorModalTitle": "Fehler im Element \"{{name}}\"",
@@ -2108,9 +2309,7 @@
 					"date": "Datum",
 					"result": "Ergebnis",
 					"actions": "Aktionen",
-					"tableLabel": "Operationsprotokoll",
-					"loadingPreviousPage": "Vorherige Protokolleinträge werden geladen",
-					"loadingNextPage": "Nächste Protokolleinträge werden geladen"
+					"tableLabel": "Operationsprotokoll"
 				},
 				"emptyState": {
 					"noItemsTitle": "Noch keine Einträge im Operationsprotokoll",
@@ -2158,6 +2357,7 @@
 					"processDefinitions": "Prozessdefinitionen",
 					"variables": "Variablen"
 				},
+				"noActor": "Kein Akteur",
 				"actorTooltip": {
 					"aiAgentOnBehalfOf": "KI-Agent im Auftrag von {{actorType}}",
 					"mcpToolCall": "MCP-Tool-Aufruf"
@@ -2182,6 +2382,12 @@
 				},
 				"notifications": {
 					"fetchFailed": "Audit-Protokolle konnten nicht abgerufen werden"
+				},
+				"ds": {
+					"emptyState": {
+						"noResultsTitle": "Keine Operationen entsprechen diesen Filtern",
+						"noResultsDescription": "Ändern Sie die Filter oder setzen Sie sie zurück, um mehr Operationen zu sehen."
+					}
 				}
 			},
 			"batchOperations": {
@@ -2212,7 +2418,11 @@
 				"pageSelectLabel_one": "Seite von {{count}} Seite",
 				"pageSelectLabel_other": "Seite von {{count}} Seiten",
 				"pageText": "Seite {{page}}",
-				"pageOf": "Seite {{page}} von {{count}}"
+				"pageOf": "Seite {{page}} von {{count}}",
+				"ds": {
+					"emptyHeading": "Noch keine Stapeloperationen",
+					"emptyDescription": "Wählen Sie auf der Seite „Prozesse“ oder „Entscheidungen“ Instanzen aus und wenden Sie eine Aktion an, um eine Stapeloperation zu starten."
+				}
 			},
 			"batchOperation": {
 				"title": "Stapeloperationen",
@@ -2243,7 +2453,6 @@
 					"noDecisionInstance": "Keine Entscheidungsinstanz",
 					"noIncident": "Kein Vorfall",
 					"viewProcessInstance": "Prozessinstanz {{key}} anzeigen",
-					"viewDecisionInstance": "Entscheidungsinstanz {{key}} anzeigen",
 					"failureReason": "Fehlerursache:",
 					"failureDetails": "Fehlerdetails",
 					"expandFailure": "Fehlerdetails für Element {{key}} anzeigen",
@@ -2255,11 +2464,11 @@
 				"ds": {
 					"itemsTable": {
 						"tableLabel": "Elemente der Batch-Operation",
-						"loadingPreviousPage": "Vorherige Elemente werden geladen",
-						"loadingNextPage": "Weitere Elemente werden geladen",
 						"expandFailure": "Fehlerdetails anzeigen",
 						"collapseFailure": "Fehlerdetails ausblenden",
-						"itemStatusPrefix": "Status des Elements"
+						"itemStatusPrefix": "Status des Elements",
+						"emptyHeading": "Noch keine Elemente",
+						"emptyDescription": "Elemente erscheinen hier, sobald die Batch-Operation sie verarbeitet."
 					}
 				},
 				"actions": {
@@ -2344,6 +2553,7 @@
 				},
 				"validators": {
 					"ids": "Schlüssel muss eine 16- bis 19-stellige Zahl sein, getrennt durch Leerzeichen oder Komma",
+					"decisionIds": "Schlüssel muss eine 16- bis 20-stellige Zahl mit einem Index sein, z. B. 2251799813702856-1",
 					"parentInstanceId": "Schlüssel muss eine 16- bis 19-stellige Zahl sein",
 					"batchOperationKey": "Schlüssel muss eine 16- bis 19-stellige Zahl oder eine UUID sein",
 					"time": "Die Zeit muss im Format hh:mm:ss angegeben werden",
@@ -2375,28 +2585,19 @@
 					"cancel": "Abbrechen",
 					"apply": "Anwenden"
 				},
-				"dateTimeRangeField": {
-					"requiredDateTime": "Datum und Uhrzeit eingeben",
+				"dateTimeRangePicker": {
 					"endBeforeStart": "Das Ende darf nicht vor dem Beginn liegen",
 					"timeZone": "Zeitzone: {{timeZone}}",
-					"invalidDateTime": "Datum und Uhrzeit im Format YYYY-MM-DD HH:mm:ss eingeben",
-					"from": "Von",
-					"to": "Bis",
-					"time": "Uhrzeit",
+					"clearRange": "Datums- und Zeitbereich löschen",
+					"selectEndDate": "Enddatum wählen",
+					"pickDayFirst": "Zuerst ein Datum wählen",
 					"quickRanges": "Schnellauswahl",
-					"selectQuickRange": "Schnellauswahl wählen",
 					"lastMinutes_one": "Letzte {{count}} Minute",
 					"lastMinutes_other": "Letzte {{count}} Minuten",
 					"lastHours_one": "Letzte {{count}} Stunde",
 					"lastHours_other": "Letzte {{count}} Stunden",
 					"lastDays_one": "Letzter {{count}} Tag",
 					"lastDays_other": "Letzte {{count}} Tage"
-				},
-				"dateTimeRangePicker": {
-					"clearRange": "Datums- und Zeitbereich löschen",
-					"selectEndDate": "Enddatum wählen",
-					"pickDayFirst": "Zuerst ein Datum wählen",
-					"pickEndDay": "Enddatum wählen"
 				},
 				"advancedStringFilter": {
 					"operatorEquals": "ist gleich",
@@ -2419,7 +2620,7 @@
 					"value": "Wert",
 					"valueLabel": "Wert",
 					"loading": "Editor wird geladen",
-					"copyValue": "{{label}} kopieren",
+					"copyValue": "{{label}} kopieren: {{value}}",
 					"copying": "Wert wird kopiert",
 					"copied": "{{label}} in die Zwischenablage kopiert",
 					"copyFailed": "{{label}} konnte nicht in die Zwischenablage kopiert werden",
@@ -2523,6 +2724,7 @@
 						"inclusiveGateway": "Inklusives Gateway",
 						"eventBasedGateway": "Ereignisbasiertes Gateway"
 					},
+					"drillDownHint": "Mit Umschalt+Eingabetaste die Details öffnen.",
 					"elementLabel": "{{name}} ({{type}})",
 					"keyboardHint": "Mit den Pfeiltasten zwischen Elementen wechseln und mit der Eingabetaste auswählen."
 				},
@@ -2558,6 +2760,17 @@
 				},
 				"sortableTable": {
 					"sortBy": "Sortieren nach {{label}}"
+				},
+				"ds": {
+					"operations": {
+						"retryTitle": "Instanz {{processInstanceKey}} wiederholen",
+						"cancelTitle": "Instanz {{processInstanceKey}} abbrechen",
+						"modifyTitle": "Instanz {{processInstanceKey}} ändern",
+						"deleteTitle": "Instanz {{processInstanceKey}} löschen",
+						"suspendTitle": "Instanz {{processInstanceKey}} anhalten",
+						"resumeTitle": "Instanz {{processInstanceKey}} fortsetzen"
+					},
+					"clearFilters": "Filter zurücksetzen"
 				}
 			}
 		}

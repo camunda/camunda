@@ -61,4 +61,16 @@ public final class QueryResultConfigBuilders {
           fn) {
     return fn.apply(processDefinition()).build();
   }
+
+  public static VariableHistoryItemQueryResultConfig.Builder variableHistoryItem() {
+    return new VariableHistoryItemQueryResultConfig.Builder();
+  }
+
+  public static VariableHistoryItemQueryResultConfig variableHistoryItem(
+      final Function<
+              VariableHistoryItemQueryResultConfig.Builder,
+              ObjectBuilder<VariableHistoryItemQueryResultConfig>>
+          fn) {
+    return fn.apply(variableHistoryItem()).build();
+  }
 }

@@ -19,51 +19,75 @@ import io.camunda.zeebe.exporter.common.modelreader.ProcessModelReader.StartForm
 import io.camunda.zeebe.exporter.common.utils.ProcessCacheUtil;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.value.deployment.Process;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
 
 public class ProcessExportHandler implements RdbmsExportHandler<Process> {
 
+  private static final Map<Intent, ProcessDefinitionState> STATE_BY_INTENT =
+      Map.of(
+          ProcessIntent.DRAINING, ProcessDefinitionState.DRAINING,
+          ProcessIntent.FULLY_DELETED, ProcessDefinitionState.DELETED,
+          ProcessIntent.SUSPENDED, ProcessDefinitionState.SUSPENDED,
+          ProcessIntent.RESUMED, ProcessDefinitionState.ACTIVE);
+
   private final ProcessDefinitionWriter processDefinitionWriter;
   private final ExporterEntityCache<Long, CachedProcessEntity> processCache;
   private final ExtensionPropertyConfiguration extensionPropertiesConfiguration;
+  private final boolean exportDefinition;
 
+  /**
+   * @param exportDefinition whether this partition writes the process definition. Deployments are
+   *     distributed to every partition, so every partition fills its process cache from the
+   *     records, but only the deployment partition writes the definition and its state changes.
+   */
   public ProcessExportHandler(
       final ProcessDefinitionWriter processDefinitionWriter,
       final ExporterEntityCache<Long, CachedProcessEntity> processCache,
-      final ExtensionPropertyConfiguration extensionPropertiesConfiguration) {
+      final ExtensionPropertyConfiguration extensionPropertiesConfiguration,
+      final boolean exportDefinition) {
     this.processDefinitionWriter = processDefinitionWriter;
     this.processCache = processCache;
     this.extensionPropertiesConfiguration = extensionPropertiesConfiguration;
+    this.exportDefinition = exportDefinition;
   }
 
   @Override
   public boolean canExport(final Record<Process> record) {
-    return record.getValueType() == ValueType.PROCESS
-        && (record.getIntent() == ProcessIntent.CREATED
-            || record.getIntent() == ProcessIntent.DRAINING
-            || record.getIntent() == ProcessIntent.FULLY_DELETED);
+    if (record.getValueType() != ValueType.PROCESS) {
+      return false;
+    }
+
+    final var intent = record.getIntent();
+    if (intent == ProcessIntent.CREATED) {
+      // every partition fills its process cache
+      return true;
+    }
+
+    // only the deployment partition updates the definition state
+    return exportDefinition && STATE_BY_INTENT.containsKey(intent);
   }
 
   @Override
   public void export(final Record<Process> record) {
-    if (record.getIntent() == ProcessIntent.FULLY_DELETED) {
-      processDefinitionWriter.markDeleted(record.getValue().getProcessDefinitionKey());
-      return;
-    }
-    if (record.getIntent() == ProcessIntent.DRAINING) {
-      processDefinitionWriter.markDraining(record.getValue().getProcessDefinitionKey());
+    final var value = record.getValue();
+    final var state = STATE_BY_INTENT.get(record.getIntent());
+    if (state != null) {
+      processDefinitionWriter.updateState(value.getProcessDefinitionKey(), state);
       return;
     }
 
-    final var value = record.getValue();
     final var processModelReader =
         ProcessModelReader.of(value.getResource(), value.getBpmnProcessId()).orElse(null);
 
     final var dbModel = map(value, processModelReader);
-    processDefinitionWriter.create(dbModel);
+    if (exportDefinition) {
+      processDefinitionWriter.create(dbModel);
+    }
 
     final var cachedProcessEntity =
         ProcessCacheUtil.createCachedProcessEntity(

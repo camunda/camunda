@@ -70,6 +70,7 @@ tags:
   - name: Mapping rule
   - name: Message
   - name: Message subscription
+  - name: Probe
   - name: Process definition
   - name: Process instance
   - name: Recovery
@@ -339,13 +340,25 @@ paths:
   /messages/publication:
     $ref: 'messages.yaml#/paths/~1messages~1publication'
 
+  # Probe endpoints
+  /probes:
+    $ref: 'probes.yaml#/paths/~1probes'
+  /probes/activation:
+    $ref: 'probes.yaml#/paths/~1probes~1activation'
+  /probes/{probeKey}/answer:
+    $ref: 'probes.yaml#/paths/~1probes~1{probeKey}~1answer'
+
   # Process definition endpoints
+  /process-definitions/resumption:
+    $ref: 'process-definitions.yaml#/paths/~1process-definitions~1resumption'
   /process-definitions/search:
     $ref: 'process-definitions.yaml#/paths/~1process-definitions~1search'
   /process-definitions/statistics/message-subscriptions:
     $ref: 'process-definitions.yaml#/paths/~1process-definitions~1statistics~1message-subscriptions'
   /process-definitions/statistics/process-instances:
     $ref: 'process-definitions.yaml#/paths/~1process-definitions~1statistics~1process-instances'
+  /process-definitions/suspension:
+    $ref: 'process-definitions.yaml#/paths/~1process-definitions~1suspension'
   /process-definitions/{processDefinitionKey}:
     $ref: 'process-definitions.yaml#/paths/~1process-definitions~1{processDefinitionKey}'
   /process-definitions/{processDefinitionKey}/form:
@@ -566,6 +579,10 @@ paths:
     $ref: 'user-tasks.yaml#/paths/~1user-tasks~1{userTaskKey}~1variables~1search'
 
   # Variable endpoints
+  /variables/history/search:
+    $ref: 'variables.yaml#/paths/~1variables~1history~1search'
+  /variables/history/{variableHistoryItemKey}:
+    $ref: 'variables.yaml#/paths/~1variables~1history~1{variableHistoryItemKey}'
   /variables/search:
     $ref: 'variables.yaml#/paths/~1variables~1search'
   /variables/{variableKey}:

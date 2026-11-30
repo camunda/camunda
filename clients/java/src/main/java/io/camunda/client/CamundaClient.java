@@ -46,6 +46,7 @@ import io.camunda.client.api.command.CreateDocumentLinkCommandStep1;
 import io.camunda.client.api.command.CreateGlobalTaskListenerCommandStep1;
 import io.camunda.client.api.command.CreateGroupCommandStep1;
 import io.camunda.client.api.command.CreateMappingRuleCommandStep1;
+import io.camunda.client.api.command.CreateProbeCommandStep1;
 import io.camunda.client.api.command.CreateProcessInstanceCommandStep1;
 import io.camunda.client.api.command.CreateRoleCommandStep1;
 import io.camunda.client.api.command.CreateTenantCommandStep1;
@@ -80,10 +81,12 @@ import io.camunda.client.api.command.ResolveIncidentCommandStep1;
 import io.camunda.client.api.command.ResolveProcessInstanceIncidentsCommandStep1;
 import io.camunda.client.api.command.ResolveSecretsCommandStep1;
 import io.camunda.client.api.command.ResumeBatchOperationStep1;
+import io.camunda.client.api.command.ResumeProcessDefinitionCommandStep1;
 import io.camunda.client.api.command.ResumeProcessInstanceCommandStep1;
 import io.camunda.client.api.command.SetVariablesCommandStep1;
 import io.camunda.client.api.command.StatusRequestStep1;
 import io.camunda.client.api.command.SuspendBatchOperationStep1;
+import io.camunda.client.api.command.SuspendProcessDefinitionCommandStep1;
 import io.camunda.client.api.command.SuspendProcessInstanceCommandStep1;
 import io.camunda.client.api.command.TenantScopedClusterVariableCreationCommandStep1;
 import io.camunda.client.api.command.TenantScopedClusterVariableDeletionCommandStep1;
@@ -213,6 +216,7 @@ import io.camunda.client.api.statistics.request.ProcessInstanceWaitStateStatisti
 import io.camunda.client.api.statistics.request.UsageMetricsStatisticsRequest;
 import io.camunda.client.api.worker.JobClient;
 import io.camunda.client.api.worker.JobWorkerBuilderStep1;
+import io.camunda.client.api.worker.probe.ProbeWorkerBuilderStep1;
 import io.camunda.client.impl.CamundaClientBuilderImpl;
 import io.camunda.client.impl.CamundaClientCloudBuilderImpl;
 import io.camunda.client.impl.CamundaClientImpl;
@@ -500,6 +504,38 @@ public interface CamundaClient extends AutoCloseable, JobClient {
   ResumeProcessInstanceCommandStep1 newResumeProcessInstanceCommand(long processInstanceKey);
 
   /**
+   * Command to suspend process definitions, so that no new process instances can be created from
+   * them.
+   *
+   * <pre>
+   * camundaClient
+   *  .newSuspendProcessDefinitionCommand()
+   *  .processDefinitionId("my-process")
+   *  .version(2)
+   *  .includeProcessInstances(true)
+   *  .send();
+   * </pre>
+   *
+   * @return a builder for the command
+   */
+  SuspendProcessDefinitionCommandStep1 newSuspendProcessDefinitionCommand();
+
+  /**
+   * Command to resume suspended process definitions, so that process instances can be created from
+   * them again.
+   *
+   * <pre>
+   * camundaClient
+   *  .newResumeProcessDefinitionCommand()
+   *  .processDefinitionKey(processDefinitionKey)
+   *  .send();
+   * </pre>
+   *
+   * @return a builder for the command
+   */
+  ResumeProcessDefinitionCommandStep1 newResumeProcessDefinitionCommand();
+
+  /**
    * Command to delete a process instance history.
    *
    * <pre>
@@ -780,6 +816,28 @@ public interface CamundaClient extends AutoCloseable, JobClient {
    * @return a builder for the worker registration
    */
   JobWorkerBuilderStep1 newWorker();
+
+  /**
+   * Registers a probe worker that answers the probes of its probe IDs (alpha). It polls for all its
+   * probe IDs in one request, runs the handler of each probe's probe ID, and sends the answer the
+   * handler returns, all over REST.
+   *
+   * <pre>
+   * camundaClient
+   *  .newProbeWorker()
+   *  .probeId("validate-configuration/io.camunda:aws-credential:1", awsCredentialHandler)
+   *  .probeId("validate-configuration/io.camunda:slack:1", slackHandler)
+   *  .name("connectors-runtime")
+   *  .open();
+   * </pre>
+   *
+   * <p>Probe workers are marked as <strong>experimental</strong> and may undergo changes or
+   * improvements in future releases.
+   *
+   * @return a builder for the worker
+   */
+  @ExperimentalApi("https://github.com/camunda/camunda/issues/71322")
+  ProbeWorkerBuilderStep1 newProbeWorker();
 
   /**
    * Command to delete a resource.
@@ -3551,6 +3609,29 @@ public interface CamundaClient extends AutoCloseable, JobClient {
       newIncidentProcessInstanceStatisticsByErrorRequest();
 
   /**
+   * Command to send a probe and wait for the answer of the worker that collected it (alpha).
+   *
+   * <pre>
+   * camundaClient
+   *  .newCreateProbeCommand()
+   *  .probeId("validate-configuration/io.camunda:aws-credential:1")
+   *  .input("={region: \"eu-west-1\", accessKey: camunda.secrets.awsKey}")
+   *  .requestTimeout(Duration.ofSeconds(10))
+   *  .send();
+   * </pre>
+   *
+   * <p>A probe that no worker collected before its deadline fails with a {@code ProblemException}
+   * with status 404 ({@code NO_WORKER}), as every error of the cluster does.
+   *
+   * <p>The command is marked as <strong>experimental</strong> and may undergo changes or
+   * improvements in future releases.
+   *
+   * @return a builder for the command
+   */
+  @ExperimentalApi("https://github.com/camunda/camunda/issues/71322")
+  CreateProbeCommandStep1 newCreateProbeCommand();
+
+  /**
    * Command to evaluate an expression.
    *
    * <pre>
@@ -3858,6 +3939,7 @@ public interface CamundaClient extends AutoCloseable, JobClient {
    * <pre>
    *   camundaClient
    *       .newListSecretsCommand()
+   *       .filter(f -&gt; f.status(SecretStatus.EXPIRED))
    *       .send();
    * </pre>
    *

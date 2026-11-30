@@ -46,9 +46,9 @@ describe('<DecisionViewer />', () => {
 		);
 
 		await expect.element(screen.getByText('Invoice Amount')).toBeVisible();
-		const indexHeader = screen.getByText('#', {exact: true}).first();
-		await expect.element(indexHeader).toBeVisible();
-		expect(indexHeader.element().tagName).toBe('TH');
+		await expect
+			.element(screen.getByRole('rowgroup').filter({hasText: 'When'}).getByRole('cell', {name: '#'}))
+			.toBeVisible();
 	});
 
 	it('should highlight only the given rule rows', async () => {
@@ -60,12 +60,13 @@ describe('<DecisionViewer />', () => {
 			/>,
 		);
 
-		await expect.element(screen.getByText('Invoice Amount')).toBeVisible();
-		await vi.waitFor(() => {
-			expect(document.querySelectorAll('tbody tr[data-highlighted]')).toHaveLength(1);
-		});
-		expect(document.querySelector('tbody tr:nth-child(1)')).toHaveAttribute('data-highlighted');
-		expect(document.querySelector('tbody tr:nth-child(1)')).toHaveAttribute('aria-current', 'true');
+		const dayToDayRule = screen.getByRole('row').filter({hasText: '"day-to-day expense"'});
+		const managerApprovalRule = screen.getByRole('row').filter({hasText: '"manager approval"'});
+		const boardApprovalRule = screen.getByRole('row').filter({hasText: '"board approval"'});
+
+		await expect.element(dayToDayRule).toHaveAttribute('aria-current', 'true');
+		await expect.element(managerApprovalRule).not.toHaveAttribute('aria-current');
+		await expect.element(boardApprovalRule).not.toHaveAttribute('aria-current');
 	});
 
 	it('should update highlighted rows when the rules change', async () => {
@@ -76,9 +77,8 @@ describe('<DecisionViewer />', () => {
 				highlightableRules={[1]}
 			/>,
 		);
-		await vi.waitFor(() => {
-			expect(document.querySelectorAll('tbody tr[data-highlighted]')).toHaveLength(1);
-		});
+		const dayToDayRule = screen.getByRole('row').filter({hasText: '"day-to-day expense"'});
+		await expect.element(dayToDayRule).toHaveAttribute('aria-current', 'true');
 
 		await screen.rerender(
 			<DecisionViewer
@@ -88,9 +88,7 @@ describe('<DecisionViewer />', () => {
 			/>,
 		);
 
-		await vi.waitFor(() => {
-			expect(document.querySelectorAll('tbody tr[data-highlighted]')).toHaveLength(0);
-		});
+		await expect.element(dayToDayRule).not.toHaveAttribute('aria-current');
 	});
 
 	it('should report the imported definitions', async () => {
@@ -104,9 +102,9 @@ describe('<DecisionViewer />', () => {
 			/>,
 		);
 
-		await vi.waitFor(() => {
-			expect(onDefinitionsChange).toHaveBeenCalledWith(expect.objectContaining({id: expect.any(String)}));
-		});
+		await expect
+			.poll(() => onDefinitionsChange)
+			.toHaveBeenCalledWith(expect.objectContaining({id: expect.any(String)}));
 	});
 
 	it('should render nothing in the canvas when there is no xml', async () => {

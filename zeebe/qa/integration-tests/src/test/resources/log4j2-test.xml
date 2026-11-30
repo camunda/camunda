@@ -6,11 +6,16 @@
       <PatternLayout
         pattern="%d{HH:mm:ss.SSS} [%X{actor-scheduler}] [%X] [%t] %-5level %logger{36} - %msg%n"/>
     </Console>
+    <!-- A stalled stdout must not block the threads that log. -->
+    <Async name="AsyncConsole" bufferSize="16384">
+      <AppenderRef ref="Console"/>
+    </Async>
   </Appenders>
 
   <Loggers>
     <Logger name="io.camunda.zeebe" level="debug"/>
-    <Logger name="io.camunda.zeebe.dynamic" level="trace"/>
+    <!-- Very verbose, enable locally only: -->
+    <!-- <Logger name="io.camunda.zeebe.dynamic" level="trace"/> -->
     <Logger name="io.camunda.it" level="debug"/>
     <Logger name="io.atomix" level="debug"/>
     <Logger name="io.camunda.container.ZeebeTopologyWaitStrategy" level="trace"/>
@@ -21,7 +26,7 @@
     <logger name="io.camunda.zeebe.restore" level="debug"/>
 
     <Root level="info">
-      <AppenderRef ref="Console"/>
+      <AppenderRef ref="AsyncConsole"/>
     </Root>
   </Loggers>
 

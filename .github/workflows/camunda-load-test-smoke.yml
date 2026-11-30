@@ -3,9 +3,7 @@
 #              - install (deploys the PR ref from scratch to check the installation)
 #              - upgrade (deploys the base-ref first, then updates to the PR ref to check upgrading from an older setup-code version).
 #              Both chains wait for pod readiness and gateway connectivity after each deploy,
-#              and check the k6 TestRuns, then delete their namespace.
-#              In the upgrade chain, the k6 operator does not restart a TestRun when it is updated, so
-#              the TestRun status left by the base-ref deployment satisfies the check after the update.
+#              and check the k6 tests, then delete their namespace.
 # calls: camunda-load-test.yml (scenario: realistic),
 #        camunda-verify-load-test.yml (verify connectivity),
 #        camunda-delete-load-test.yml (delete namespace)
@@ -79,7 +77,8 @@ jobs:
     name: Sanitize Branch Name
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     outputs:
       sanitized-name: ${{ steps.compute-namespace.outputs.namespace }}
     steps:
@@ -112,8 +111,9 @@ jobs:
         with:
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # ---------------------------------------------------------------------------
   # Install chain: deploys the PR's own setup code from scratch, then re-applies

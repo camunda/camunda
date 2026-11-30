@@ -1,6 +1,6 @@
 {
 	"name": "@camunda/camunda-api-zod-schemas",
-	"version": "0.0.97",
+	"version": "0.0.98",
 	"license": "LicenseRef-Camunda-1.0",
 	"description": "Zod schemas and TypeScript types for Camunda 8 unified API",
 	"author": "Vinicius Goulart <vinicius.goulart@camunda.com>",
@@ -747,6 +747,12 @@
 				"default": "./dist/8.11/role.js"
 			}
 		},
+		"./8.11/secret": {
+			"import": {
+				"types": "./dist/8.11/secret.d.ts",
+				"default": "./dist/8.11/secret.js"
+			}
+		},
 		"./8.11/signal": {
 			"import": {
 				"types": "./dist/8.11/signal.d.ts",
@@ -818,19 +824,19 @@
 	"publishConfig": {
 		"access": "public"
 	},
-	"packageManager": "npm@12.2.1",
+	"packageManager": "npm@12.2.3",
 	"devDependencies": {
-		"@kubb/adapter-oas": "5.18.0",
-		"@kubb/cli": "5.18.0",
-		"@kubb/core": "5.18.0",
-		"@kubb/parser-ts": "5.18.0",
-		"@kubb/plugin-ts": "5.4.0",
-		"@kubb/plugin-zod": "5.8.0",
-		"@types/node": "26.6.6",
+		"@kubb/adapter-oas": "5.28.0",
+		"@kubb/cli": "5.28.0",
+		"@kubb/core": "5.28.0",
+		"@kubb/parser-ts": "5.28.0",
+		"@kubb/plugin-ts": "6.0.2",
+		"@kubb/plugin-zod": "5.13.3",
+		"@types/node": "26.6.11",
 		"changelogen": "0.6.2",
-		"kubb": "5.18.0",
+		"kubb": "5.28.0",
 		"typescript": "7.0.2",
-		"vite": "8.3.5",
+		"vite": "8.4.0",
 		"vite-plugin-circular-dependency": "0.6.0",
 		"vite-plugin-dts": "5.1.2",
 		"yaml": "2.9.1",

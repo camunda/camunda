@@ -13,6 +13,15 @@ import {captureScreenshot, captureFailureVideo} from '@setup';
 import {navigateToAppHome, hideHelperModals} from '@pages/UtilitiesPage';
 import {waitForAssertion} from 'utils/waitForAssertion';
 import {assertJsonEqual} from '../../utils/assertJsonEqual';
+import {searchVariableByNameAndProcessInstanceKey} from 'utils/requestHelpers/variable-requestHelpers';
+
+// Planned tree items are named "<element>, this element instance is planned to
+// be added". Newer builds render the suffix as visually hidden text, which
+// browsers join to the element name with a space before the comma.
+const plannedTreeItemName = (elementName: string) =>
+  new RegExp(
+    `${elementName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s?, this element instance is planned to be added`,
+  );
 
 type ProcessInstance = {
   processInstanceKey: string;
@@ -77,6 +86,7 @@ test.describe('Process Instance Modifications', () => {
     test.beforeEach(
       async ({
         page,
+        request,
         operateHomePage,
         operateProcessInstancePage,
         operateProcessInstanceViewModificationModePage,
@@ -84,6 +94,10 @@ test.describe('Process Instance Modifications', () => {
         instance = await createSingleInstance('withoutIncidentsProcess', 1, {
           test: 123,
           foo: 'bar',
+        });
+        await searchVariableByNameAndProcessInstanceKey(request, {
+          processInstanceKey: instance.processInstanceKey,
+          name: 'foo',
         });
         await navigateToAppHome(page, 'operate');
         await expect(operateHomePage.operateBanner).toBeVisible();
@@ -140,10 +154,14 @@ test.describe('Process Instance Modifications', () => {
         'foo',
         '3',
       );
+      await operateProcessInstancePage.clickReviewModifications();
 
       await expect(
-        operateProcessInstancePage.getEditVariableFieldSelector('foo'),
-      ).toHaveText('3');
+        operateProcessInstancePage.getDialogVariableModificationSummaryText(
+          'foo',
+          '3',
+        ),
+      ).toBeVisible();
     });
 
     test('Undoing a variable edit reverts to the previous value', async ({
@@ -158,10 +176,14 @@ test.describe('Process Instance Modifications', () => {
         '3',
       );
       await operateProcessInstancePage.undoModification();
+      await operateProcessInstancePage.clickReviewModifications();
 
       await expect(
-        operateProcessInstancePage.getEditVariableFieldSelector('foo'),
-      ).toHaveText('1');
+        operateProcessInstancePage.getDialogVariableModificationSummaryText(
+          'foo',
+          '1',
+        ),
+      ).toBeVisible();
     });
 
     test('A variable edit can be removed from the Apply Modifications dialog', async ({
@@ -182,11 +204,15 @@ test.describe('Process Instance Modifications', () => {
       await operateProcessInstancePage.clickCancel();
 
       await expect(
-        operateProcessInstancePage.getEditVariableFieldSelector('foo'),
-      ).toHaveText('"bar"');
+        operateProcessInstancePage
+          .getVariableTestId('foo')
+          .getByRole('group', {name: 'foo', exact: true}),
+      ).toContainText('"bar"');
       await expect(
-        operateProcessInstancePage.getEditVariableFieldSelector('test'),
-      ).toHaveText('123');
+        operateProcessInstancePage
+          .getVariableTestId('test')
+          .getByRole('group', {name: 'test', exact: true}),
+      ).toContainText('123');
     });
   });
 
@@ -196,6 +222,7 @@ test.describe('Process Instance Modifications', () => {
     test.beforeEach(
       async ({
         page,
+        request,
         operateHomePage,
         operateProcessInstancePage,
         operateProcessInstanceViewModificationModePage,
@@ -203,6 +230,10 @@ test.describe('Process Instance Modifications', () => {
         instance = await createSingleInstance('withoutIncidentsProcess', 1, {
           test: 123,
           foo: 'bar',
+        });
+        await searchVariableByNameAndProcessInstanceKey(request, {
+          processInstanceKey: instance.processInstanceKey,
+          name: 'foo',
         });
         await navigateToAppHome(page, 'operate');
         await expect(operateHomePage.operateBanner).toBeVisible();
@@ -309,7 +340,7 @@ test.describe('Process Instance Modifications', () => {
         'test3',
         '1',
       );
-      const addedTokenInHistory = `${neverFailsHistoryItem}, this element instance is planned to be added`;
+      const addedTokenInHistory = plannedTreeItemName(neverFailsHistoryItem);
       await operateProcessInstancePage.clickTreeItem(addedTokenInHistory);
       await expect(operateProcessInstancePage.noVariablesText).toBeVisible();
 
@@ -339,7 +370,7 @@ test.describe('Process Instance Modifications', () => {
         'test3',
         '1',
       );
-      const addedTokenInHistory = `${neverFailsHistoryItem}, this element instance is planned to be added`;
+      const addedTokenInHistory = plannedTreeItemName(neverFailsHistoryItem);
       await operateProcessInstancePage.clickTreeItem(addedTokenInHistory);
       await expect(page.getByText(/The element has no Variables/i)).toBeVisible(
         {timeout: 30000},
@@ -357,13 +388,6 @@ test.describe('Process Instance Modifications', () => {
       );
       await operateProcessInstancePage.clickDialogCancel();
 
-      // After closing the dialog we are still scoped to the added "Never
-      // fails" token, where the modification we just deleted lived. Its
-      // `newVariables[0]` row should be gone here. The previous version of
-      // this test navigated to the root scope before asserting hidden — but
-      // root still has its own pending `test3:1` modification (added in the
-      // first step), so that row remains visible there and the assertion
-      // always failed.
       await expect(
         operateProcessInstancePage.getVariableTestId('newVariables[0]'),
       ).toBeHidden({timeout: 30000});
@@ -382,11 +406,15 @@ test.describe('Process Instance Modifications', () => {
     let instance: ProcessInstance;
 
     test.beforeEach(
-      async ({page, operateHomePage, operateProcessInstancePage}) => {
+      async ({page, request, operateHomePage, operateProcessInstancePage}) => {
         instance = await createSingleInstance('Process_EmbeddedSubprocess', 1, {
           meow: 0,
           testVariableNumber: 123,
           testVariableString: 'bar',
+        });
+        await searchVariableByNameAndProcessInstanceKey(request, {
+          processInstanceKey: instance.processInstanceKey,
+          name: 'testVariableString',
         });
         await navigateToAppHome(page, 'operate');
         await expect(operateHomePage.operateBanner).toBeVisible();
@@ -490,12 +518,14 @@ test.describe('Process Instance Modifications', () => {
         ).toBeVisible();
 
         await operateProcessInstanceViewModificationModePage.undoModification();
+        await operateProcessInstanceViewModificationModePage.clickReviewModificationsButton();
 
         await expect(
-          operateProcessInstanceViewModificationModePage.getEditVariableFieldSelector(
+          operateProcessInstanceViewModificationModePage.getDialogVariableModificationSummaryText(
             'testVariableNumber',
+            '1',
           ),
-        ).toHaveText('123');
+        ).toBeHidden();
       });
 
       test('Adding a duplicate variable name shows a validation error', async ({
@@ -521,11 +551,13 @@ test.describe('Process Instance Modifications', () => {
         operateProcessInstancePage,
         operateProcessInstanceViewModificationModePage,
       }) => {
-        const newNestedParentName = `${activityFirstSubprocess}, this element instance is planned to be added`;
+        const newNestedParentName = plannedTreeItemName(
+          activityFirstSubprocess,
+        );
         await operateProcessInstancePage.expandTreeItemInHistory(
           newNestedParentName,
         );
-        const addedTokenInHistory = `${activityCollectMoney}, this element instance is planned to be added`;
+        const addedTokenInHistory = plannedTreeItemName(activityCollectMoney);
         await operateProcessInstancePage.clickTreeItem(addedTokenInHistory);
 
         await expect(
@@ -552,11 +584,13 @@ test.describe('Process Instance Modifications', () => {
         operateProcessInstancePage,
         operateProcessInstanceViewModificationModePage,
       }) => {
-        const newNestedParentName = `${activityFirstSubprocess}, this element instance is planned to be added`;
+        const newNestedParentName = plannedTreeItemName(
+          activityFirstSubprocess,
+        );
         await operateProcessInstancePage.expandTreeItemInHistory(
           newNestedParentName,
         );
-        const addedTokenInHistory = `${activityCollectMoney}, this element instance is planned to be added`;
+        const addedTokenInHistory = plannedTreeItemName(activityCollectMoney);
         await operateProcessInstancePage.clickTreeItem(addedTokenInHistory);
 
         await operateProcessInstanceViewModificationModePage.addNewVariable(
@@ -572,7 +606,7 @@ test.describe('Process Instance Modifications', () => {
 
         await operateProcessInstanceViewModificationModePage
           .newVariableByIndex(0)
-          .readModeValue.click();
+          .readModeValue.focus();
         await page.keyboard.insertText('meow');
         await operateProcessInstanceViewModificationModePage.checkNewVariableErrorMessageText(
           0,
@@ -585,18 +619,6 @@ test.describe('Process Instance Modifications', () => {
           JSON.stringify(validJSONValue1),
         );
 
-        // The value applied in the modal lands in the inline CodeMirror a beat
-        // after Apply; until it does, the editor still shows its "Value"
-        // placeholder. Poll with backoff so the read waits for the value to
-        // reflect instead of parsing the placeholder as JSON.
-        await expect(async () => {
-          await assertJsonEqual(
-            operateProcessInstanceViewModificationModePage.newVariableByIndex(0)
-              .writeModeValue,
-            validJSONValue1,
-          );
-        }).toPass({timeout: 15_000, intervals: [250, 500, 1000, 2000]});
-
         await expect(
           operateProcessInstanceViewModificationModePage.lastAddedModificationText,
         ).toBeVisible();
@@ -605,6 +627,18 @@ test.describe('Process Instance Modifications', () => {
             'testEmptyVariable',
           ),
         ).toBeVisible();
+
+        await operateProcessInstanceViewModificationModePage.clickReviewModificationsButton();
+        const summary =
+          operateProcessInstanceViewModificationModePage.modalDialog.getByText(
+            /^testEmptyVariable: /,
+          );
+        await expect(summary).toBeVisible();
+        expect(
+          JSON.parse(
+            (await summary.innerText()).replace(/^testEmptyVariable: /, ''),
+          ),
+        ).toEqual(validJSONValue1);
       });
 
       test('New variable can be deleted via trash icon before applying', async ({
@@ -667,11 +701,13 @@ test.describe('Process Instance Modifications', () => {
         operateProcessInstancePage,
         operateProcessInstanceViewModificationModePage,
       }) => {
-        const newNestedParentName = `${activityFirstSubprocess}, this element instance is planned to be added`;
+        const newNestedParentName = plannedTreeItemName(
+          activityFirstSubprocess,
+        );
         await operateProcessInstancePage.expandTreeItemInHistory(
           newNestedParentName,
         );
-        const addedTokenInHistory = `${activityCollectMoney}, this element instance is planned to be added`;
+        const addedTokenInHistory = plannedTreeItemName(activityCollectMoney);
         await operateProcessInstancePage.clickTreeItem(addedTokenInHistory);
 
         await operateProcessInstanceViewModificationModePage.addNewVariable(

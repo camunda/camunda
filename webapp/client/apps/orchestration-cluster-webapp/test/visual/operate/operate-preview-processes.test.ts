@@ -30,7 +30,11 @@ import {
 	createProcessInstance,
 	createQueryProcessInstancesResponse,
 } from '#/shared-test-modules/api-mocks/process-instances';
-import {createGetProcessDefinitionStatisticsResponse} from '#/shared-test-modules/api-mocks/process-definition-statistics';
+import {
+	createGetProcessDefinitionStatisticsResponse,
+	createProcessDefinitionStatistic,
+} from '#/shared-test-modules/api-mocks/process-definition-statistics';
+import {BPMN_XML as MOVE_BPMN_XML} from '#/shared-test-modules/api-mocks/process-definition-xmls';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 
 const BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -47,25 +51,27 @@ const BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>`;
 
-test.beforeEach(({network}) => {
-	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
-		}),
-		mockSystemConfigurationEndpoint({
-			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
-		}),
-		mockLicenseEndpoint({
-			successResponse: HttpResponse.json(createLicense()),
-		}),
-		mockQueryProcessDefinitionsEndpoint({
-			successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
-		}),
-		mockQueryBatchOperationItemsEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
-		}),
-	);
-});
+const defaultOperatePreviewProcessesVisualHandlers = [
+	mockCurrentUserEndpoint({
+		successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
+	}),
+	mockSystemConfigurationEndpoint({
+		successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
+	}),
+	mockLicenseEndpoint({
+		successResponse: HttpResponse.json(createLicense()),
+	}),
+	mockQueryProcessDefinitionsEndpoint({
+		successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+	}),
+	mockQueryBatchOperationItemsEndpoint({
+		successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
+	}),
+];
+
+export {defaultOperatePreviewProcessesVisualHandlers};
+
+test.use({handlers: [defaultOperatePreviewProcessesVisualHandlers, {scope: 'test'}]});
 
 test('should match the instances table snapshot with active, incident, and completed instances', async ({
 	network,
@@ -115,7 +121,7 @@ test('should match the instances table snapshot when no instances match', async 
 	);
 	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true`);
 
-	await expect(operatePreviewProcessesPage.instancesTable.getByText(/no Instances matching/)).toBeVisible();
+	await expect(operatePreviewProcessesPage.instancesTable.getByText(/No instances match these filters/)).toBeVisible();
 	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
 });
 
@@ -146,7 +152,7 @@ test('should match the instances table snapshot with a selected instance and the
 		.getByRole('checkbox', {name: 'Select instance 2251799813700002'})
 		.click({force: true});
 
-	await expect(operatePreviewProcessesPage.instancesTable.getByText('1 item selected')).toBeVisible();
+	await expect(operatePreviewProcessesPage.instancesTable.getByText('1 instance selected')).toBeVisible();
 	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
 });
 
@@ -189,19 +195,28 @@ test('should match the diagram panel header snapshot with a long process name an
 
 test('should match the instances table snapshot when the search fails', async ({
 	network,
-	operatePreviewProcessesPage,
 	page,
+	operatePreviewProcessesPage,
 }) => {
 	network.use(
 		mockQueryProcessInstancesEndpoint({
 			successResponse: new HttpResponse(null, {status: 500}),
 		}),
 	);
+	const waitForRetriedFailures = (async () => {
+		for (const _ of [1, 2, 3, 4]) {
+			await page.waitForResponse(
+				(response) =>
+					response.request().method() === 'POST' &&
+					response.url().endsWith('/v2/process-instances/search') &&
+					response.status() === 500,
+			);
+		}
+	})();
 	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true`);
+	await waitForRetriedFailures;
 
-	await expect(operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data")).toBeVisible({
-		timeout: 15000,
-	});
+	await expect(operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data")).toBeVisible();
 	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
 });
 
@@ -217,8 +232,101 @@ test('should match the instances table snapshot when the search is forbidden', a
 	);
 	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true`);
 
-	await expect(operatePreviewProcessesPage.instancesTable.getByText('You need permission')).toBeVisible({
-		timeout: 15000,
-	});
+	await expect(operatePreviewProcessesPage.instancesTable.getByText('You need permission')).toBeVisible();
 	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+});
+
+test.describe('batch move mode', () => {
+	test.beforeEach(async ({network, operatePreviewProcessesPage, page}) => {
+		network.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({
+								processDefinitionId: 'my_simple_process',
+								tenantId: 'tenant-a',
+								name: 'Invoice process',
+								version: 1,
+							}),
+						],
+					}),
+				),
+			}),
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2251799813700001', state: 'ACTIVE'})],
+					}),
+				),
+			}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(MOVE_BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(
+					createGetProcessDefinitionStatisticsResponse([
+						createProcessDefinitionStatistic({elementId: 'task-1', active: 1}),
+					]),
+				),
+			}),
+		);
+		await page.goto(
+			`${operatePreviewProcessesPage.processesUrl}?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1`,
+		);
+		await operatePreviewProcessesPage.instancesTable
+			.getByRole('checkbox', {name: 'Select instance 2251799813700001'})
+			.click();
+		await page.getByRole('button', {name: 'Move'}).click();
+	});
+
+	test('should match the move helper dialog snapshot', async ({page}) => {
+		const dialog = page.getByRole('dialog');
+
+		await expect(dialog.getByRole('button', {name: 'Continue'})).toBeVisible();
+		await expect(dialog).toHaveScreenshot();
+	});
+
+	test('should match the batch modification mode snapshot with a target selected', async ({
+		operatePreviewProcessesPage,
+		page,
+	}) => {
+		await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
+		await page.locator('[data-element-id="end_event"]').click();
+
+		await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+		await expect(
+			operatePreviewProcessesPage.diagramPanel.getByRole('img', {name: 'end_event, 1 added', exact: true}),
+		).toBeVisible();
+		await expect(page).toHaveScreenshot();
+	});
+
+	test('should match the exit confirmation dialog snapshot', async ({page}) => {
+		await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
+		await page.getByRole('button', {name: 'Exit'}).click();
+		const dialog = page.getByRole('alertdialog');
+
+		await expect(dialog.getByRole('button', {name: 'Exit'})).toBeVisible();
+		await expect(dialog).toHaveScreenshot();
+	});
+});
+
+test('should match the start date range field snapshot', async ({operatePreviewProcessesPage, page}) => {
+	await page.goto(operatePreviewProcessesPage.processesUrl);
+	await page.getByRole('button', {name: 'More filters'}).click();
+	await page.getByRole('menuitem', {name: 'Start date range'}).click();
+	const dateRange = page.getByRole('group', {name: 'Start date range'});
+	await expect(dateRange).toBeVisible();
+
+	await expect(dateRange).toHaveScreenshot();
+});
+
+test('should match the start date range picker snapshot when open', async ({operatePreviewProcessesPage, page}) => {
+	await page.clock.setFixedTime(new Date('2026-10-14T12:00:00.000Z'));
+	await page.goto(operatePreviewProcessesPage.processesUrl);
+	await page.getByRole('button', {name: 'More filters'}).click();
+	await page.getByRole('menuitem', {name: 'Start date range'}).click();
+	await page.getByRole('button', {name: 'Start date range', exact: true}).click();
+	const picker = page.getByRole('dialog');
+	await expect(picker).toBeVisible();
+
+	await expect(picker).toHaveScreenshot();
 });

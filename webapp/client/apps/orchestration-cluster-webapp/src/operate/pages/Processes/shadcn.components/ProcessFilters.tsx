@@ -20,12 +20,32 @@ import {
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
 } from '@camunda/design-system';
 import {ForbiddenError} from '#/shared/errors';
 import {TenantField} from '#/operate/shared/TenantField/shadcn.components/TenantField';
 import {StateIcon} from '#/operate/shared/StateIcon/shadcn.components/StateIcon';
 import type {ProcessesSearch} from '../processesFilter';
 import type {ProcessFilterOptions} from './useProcessFilterOptions';
+
+const LockedField: React.FC<{lockedTitle?: string; children: React.ReactNode}> = ({lockedTitle, children}) => {
+	const field = (
+		<div className="flex flex-col gap-1.5" tabIndex={lockedTitle === undefined ? undefined : 0}>
+			{children}
+		</div>
+	);
+	if (lockedTitle === undefined) {
+		return field;
+	}
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>{field}</TooltipTrigger>
+			<TooltipContent>{lockedTitle}</TooltipContent>
+		</Tooltip>
+	);
+};
 
 const ALL_VERSIONS = 'all';
 
@@ -34,6 +54,7 @@ type Props = Pick<
 	'process' | 'version' | 'elementId' | 'tenantId' | 'active' | 'incidents' | 'suspended' | 'completed' | 'canceled'
 > & {
 	options: ProcessFilterOptions;
+	isLocked?: boolean;
 };
 
 const toCheckedState = (all: boolean, some: boolean) => (all ? true : some ? 'indeterminate' : false);
@@ -87,6 +108,7 @@ const ProcessFilters: React.FC<Props> = ({
 	suspended,
 	completed,
 	canceled,
+	isLocked = false,
 }) => {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
@@ -111,6 +133,7 @@ const ProcessFilters: React.FC<Props> = ({
 		refetchDiagramXml,
 		isMultiTenancyEnabled,
 	} = options;
+	const lockedTitle = isLocked ? t('operate.processes.batchModification.notChangeable') : undefined;
 	const selectedVersion = process ? String(version ?? ALL_VERSIONS) : '';
 	const isRunningAll = active && incidents && suspended;
 	const isFinishedAll = completed && canceled;
@@ -148,7 +171,7 @@ const ProcessFilters: React.FC<Props> = ({
 					<Heading as="h3" variant="heading-xs">
 						{t('operate.processes.filters.processSection')}
 					</Heading>
-					<div className="flex flex-col gap-1.5">
+					<LockedField lockedTitle={lockedTitle}>
 						<Label htmlFor="process-name-filter">{t('operate.processes.filters.name')}</Label>
 						<Combobox
 							id="process-name-filter"
@@ -156,17 +179,17 @@ const ProcessFilters: React.FC<Props> = ({
 							size="sm"
 							options={processOptions}
 							value={selectedProcess?.id ?? ''}
-							disabled={isMultiTenancyEnabled && tenantId === undefined}
+							disabled={isLocked || (isMultiTenancyEnabled && tenantId === undefined)}
 							placeholder={t('operate.processes.ds.filters.searchByName')}
 							searchPlaceholder={t('operate.processes.ds.filters.searchByName')}
 							onValueChange={selectProcess}
 						/>
-					</div>
-					<div className="flex flex-col gap-1.5">
+					</LockedField>
+					<LockedField lockedTitle={lockedTitle}>
 						<Label htmlFor="process-version-filter">{t('operate.processes.filters.version')}</Label>
 						<Select
 							value={selectedVersion}
-							disabled={!areDefinitionsReady || versionNumbers.length === 0}
+							disabled={isLocked || !areDefinitionsReady || versionNumbers.length === 0}
 							onValueChange={selectVersion}
 						>
 							<SelectTrigger id="process-version-filter" size="sm" className="w-full">
@@ -180,11 +203,11 @@ const ProcessFilters: React.FC<Props> = ({
 								))}
 							</SelectContent>
 						</Select>
-					</div>
+					</LockedField>
 					{areDefinitionsError && !areDefinitionsFetching && (
 						<LoadError error={selectedDefinitionsError} onRetry={() => void refetchSelectedDefinitions()} />
 					)}
-					<div className="flex flex-col gap-1.5">
+					<LockedField lockedTitle={lockedTitle}>
 						<Label htmlFor="process-element-filter">{t('operate.processes.filters.element')}</Label>
 						<Combobox
 							id="process-element-filter"
@@ -192,17 +215,17 @@ const ProcessFilters: React.FC<Props> = ({
 							size="sm"
 							options={elementOptions}
 							value={selectedElement?.id ?? ''}
-							disabled={isElementDisabled}
+							disabled={isLocked || isElementDisabled}
 							placeholder={t('operate.processes.ds.filters.searchByElement')}
 							searchPlaceholder={t('operate.processes.ds.filters.searchByElement')}
 							onValueChange={selectElement}
 						/>
-					</div>
+					</LockedField>
 					{isXmlError && selectedDefinitionKey !== undefined && (
 						<LoadError error={xmlError} onRetry={() => void refetchDiagramXml()} />
 					)}
 					{isElementDisabled && elementId && (
-						<Button variant="ghost" size="sm" onClick={() => selectElement(undefined)}>
+						<Button variant="ghost" size="sm" disabled={isLocked} onClick={() => selectElement(undefined)}>
 							{t('operate.processes.filters.clearElement')}
 						</Button>
 					)}
@@ -210,7 +233,7 @@ const ProcessFilters: React.FC<Props> = ({
 			</div>
 			<section className="flex flex-col gap-3">
 				<Heading as="h3" variant="heading-xs">
-					{t('operate.processes.filters.instancesStates')}
+					{t('operate.processes.ds.filters.instancesStates')}
 				</Heading>
 				<div className="flex flex-col gap-2">
 					<Label htmlFor="filter-running-instances" className="cursor-pointer font-normal">
@@ -229,7 +252,7 @@ const ProcessFilters: React.FC<Props> = ({
 								});
 							}}
 						/>
-						{t('operate.processes.filters.runningInstances')}
+						{t('operate.processes.ds.filters.runningInstances')}
 					</Label>
 					<div className="ml-6 flex flex-col gap-2">
 						<StateCheckbox
@@ -265,7 +288,7 @@ const ProcessFilters: React.FC<Props> = ({
 								});
 							}}
 						/>
-						{t('operate.processes.filters.finishedInstances')}
+						{t('operate.processes.ds.filters.finishedInstances')}
 					</Label>
 					<div className="ml-6 flex flex-col gap-2">
 						<StateCheckbox

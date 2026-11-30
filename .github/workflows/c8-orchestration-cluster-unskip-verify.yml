@@ -126,6 +126,11 @@ jobs:
     # source, exactly as c8-orchestration-cluster-e2e-tests-on-demand.yml's own
     # H2/RDBMS job does, before a single test can run.
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: write
+      id-token: write # Vault JWT login
     strategy:
       fail-fast: false
       # Cells commit to the same PR branch — serialize so a later cell always
@@ -157,9 +162,10 @@ jobs:
         uses: hashicorp/vault-action@d1720f055e0635fd932a1d2a48f87a666a57906c
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
             secret/data/products/qa/ci/common CLAUDE_API_KEY | ANTHROPIC_API_KEY ;
@@ -167,15 +173,16 @@ jobs:
 
       - name: Generate GitHub App Token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
           github-app-private-key-vault-key: GITHUB_APP_SECRET
           github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
-          vault-auth-method: approle
-          vault-auth-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-auth-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-url: ${{ secrets.VAULT_ADDR }}
           owner: camunda
           repositories: camunda
@@ -189,7 +196,7 @@ jobs:
           git config --global user.email "qa-processes[bot]@users.noreply.github.com"
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27'
           cache: false
@@ -343,8 +350,10 @@ jobs:
         run: |
           set -uo pipefail
           read -ra args <<< "$PROJECT_ARGS $SPEC_PATHS"
-          npx playwright test "${args[@]}"
-          status=$?
+          # The step shell runs with -e, so a red baseline must be captured
+          # here rather than abort the step before `result` is written.
+          status=0
+          npx playwright test "${args[@]}" || status=$?
           mkdir -p /tmp/baseline
           cp json-report/results.json /tmp/baseline/results.json 2>/dev/null || true
           if [ "$status" -eq 0 ]; then
@@ -393,7 +402,8 @@ jobs:
           section. That file is your full operating manual: the loop, the
           constraints, and the /tmp/unskip-meta.json schema. It is main's copy of
           the suite AGENTS.md — authoritative even when the branch you are on
-          carries an older AGENTS.md.
+          carries an older AGENTS.md. Any code comment you add follows its
+          "## Code Comments" section.
 
           /tmp/cell-plan.json describes this environment cell: the spec files that
           run here, the Playwright projects to pass, the un-skipped tests with the
@@ -502,8 +512,9 @@ jobs:
           build_status: ${{ job.status }}
           job_name: verify/${{ matrix.cell }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   finalize:
     name: Report verification outcome
@@ -512,6 +523,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: write
+      id-token: write # Vault JWT login
     steps:
       - name: Download cell results
         continue-on-error: true
@@ -685,9 +701,10 @@ jobs:
         uses: hashicorp/vault-action@d1720f055e0635fd932a1d2a48f87a666a57906c
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
             secret/data/products/qa/ci/common SLACK_BOT_USER_OAUTH_TOKEN ;

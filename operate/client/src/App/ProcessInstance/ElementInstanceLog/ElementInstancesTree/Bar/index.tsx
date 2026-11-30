@@ -46,11 +46,11 @@ const Bar = forwardRef<HTMLDivElement, Props>(
     return (
       <Container ref={ref} data-testid={`node-details-${elementInstanceKey}`}>
         <Stack orientation="horizontal" gap={5}>
-          {hasIncident ? (
-            <StateIcon state="INCIDENT" size={16} />
-          ) : (
-            <StateIcon state={elementInstanceState} size={16} />
-          )}
+          <StateIcon
+            state={hasIncident ? 'INCIDENT' : elementInstanceState}
+            size={16}
+            aria-hidden
+          />
           <NodeName>{elementName}</NodeName>
           {isRoot && latestMigrationDate !== null && (
             <Tag type="green">{`Migrated ${formatDate(latestMigrationDate)}`}</Tag>

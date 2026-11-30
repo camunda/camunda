@@ -257,13 +257,16 @@ data:
   application.yml: |
     zeebe.gateway.monitoring.enabled: "true"
     zeebe.gateway.threads.managementThreads: "1"
+    # CUSTOMIZATION: the experimental consistency checks are off by default because they slow processing down.
+    # On for the long running endurance tests to find consistency issues early, off for the max stress scenario
+    # (see camunda-platform-override-values.yaml).
     zeebe.broker.experimental.consistencyChecks.enablePreconditions: "true"
     zeebe.broker.experimental.consistencyChecks.enableForeignKeyChecks: "true"
+    # CUSTOMIZATION: execution metrics are off by default, we enable them to see the execution metrics, like process instance and job completion times.
     zeebe.broker.executionMetricsExporterEnabled: "true"
     
     # Camunda Exporter configuration
     zeebe.broker.exporters.camundaexporter.args.history.rolloverBatchSize: 500
-    zeebe.broker.exporters.camundaexporter.args.history.waitPeriodBeforeArchiving: "1m"
     
     # We moved the archiver configuration under retention at some point, but still need to support the previous
     # versions for now, so the configurations for retention are duplicated
@@ -272,9 +275,9 @@ data:
     # Disable the importers
     camunda.tasklist.importerEnabled: "false"
     camunda.operate.importerEnabled: "false"
-    camunda.operate.elasticsearch.numberOfShards: 3
     # Schema management has been moved out of exporter - to be bootstrap at start; once
     camunda.database.retention.enabled: "true"
     camunda.database.retention.policyName: "camunda-retention-policy"
     #Metrics:
+    # CUSTOMIZATION: JFR metrics are off by default, we enable them for the memory metrics (RSS and native memory), which need NativeMemoryTracking in javaOpts.
     camunda.flags.jfr.metrics: "true"

@@ -9,13 +9,16 @@
 // hours apart.
 //
 //   node board.mjs --init targets.json --date 2026-11-12 --run-url <url>
-//     -> board JSON on stdout, every row "dispatched"
+//                  [--postmerge postmerge.json]
+//     -> board JSON on stdout, every row "dispatched", plus the standing
+//        verdicts on the fixes that already merged
 //
 //   node board.mjs --set board.json --fp ab12cd34 --status open_pr
 //                  [--detail "..."] [--pr <url>] [--run <url>] [--rate 100]
 //     -> the same board with that row replaced
 //
 //   node board.mjs --merge board.json --targets targets.json
+//                  [--postmerge postmerge.json]
 //     -> the board with any target it does not yet carry appended
 //
 // Every change bumps `rev`. Writers overlap, so the one that publishes to
@@ -25,7 +28,11 @@
 // "still running".
 //
 //   node board.mjs --render board.json [--now 2026-11-12T09:21:00Z]
-//     -> the Slack mrkdwn text
+//     -> the Slack mrkdwn text of the board message
+//
+//   node board.mjs --render-postmerge board.json
+//     -> the Slack mrkdwn text of the "Merged fixes" thread reply, or nothing
+//        when no merged fix is under watch
 //
 // A --set for a fingerprint the board does not carry is a no-op rather than an
 // error: a manually dispatched run names a board it was never listed on, and
@@ -54,6 +61,11 @@ const STATUS = {
   skipped: {
     icon: ':no_entry_sign:',
     label: 'skipped — a fix branch already covers this test',
+    resolved: true,
+  },
+  superseded: {
+    icon: ':no_entry_sign:',
+    label: 'superseded — the same change landed on the target branch first',
     resolved: true,
   },
   infra: {icon: ':wrench:', label: 'the run failed before any verdict', resolved: true},
@@ -89,8 +101,22 @@ const asRow = (t) => ({
   run: '',
 });
 
-export function initBoard({targets, date, runUrl = '', channel = CHANNEL}) {
-  return {date, channel, ts: '', rev: 1, run_url: runUrl, rows: targets.map(asRow)};
+export function initBoard({
+  targets,
+  date,
+  runUrl = '',
+  channel = CHANNEL,
+  postMerge = [],
+}) {
+  return {
+    date,
+    channel,
+    ts: '',
+    rev: 1,
+    run_url: runUrl,
+    rows: targets.map(asRow),
+    post_merge: postMerge,
+  };
 }
 
 // A second pick on the same day -- a re-run, or a manual dispatch -- must not
@@ -98,12 +124,19 @@ export function initBoard({targets, date, runUrl = '', channel = CHANNEL}) {
 // vanish and their verdicts would land on a board nobody is reading.
 // Takes either picked targets or rows of an already-built board, so the pick
 // can merge the board it would have posted into the one already in the channel.
-export function mergeTargets(board, targets) {
+// `postMerge` is a fresh measurement of the same merged fixes, so the later
+// one replaces the board's rather than being appended to it.
+export function mergeTargets(board, targets, postMerge) {
   const known = new Set((board.rows ?? []).map((r) => r.fp));
   const added = targets
     .filter((t) => !known.has(t.fp))
     .map((t) => (t.titlePath ? asRow(t) : t));
-  return {...board, rev: (board.rev ?? 0) + 1, rows: [...(board.rows ?? []), ...added]};
+  return {
+    ...board,
+    rev: (board.rev ?? 0) + 1,
+    rows: [...(board.rows ?? []), ...added],
+    post_merge: postMerge ?? board.post_merge ?? [],
+  };
 }
 
 export function setRow(board, {fp, status, detail = '', pr = '', run = '', rate}) {
@@ -167,6 +200,71 @@ function outcomeText(row) {
   return row.run ? link(row.run, text) : escape(text);
 }
 
+// The only part of the board measured outside the agent's own runs: for each
+// fix that merged, how the nightlies have treated the test since. It is a
+// thread reply rather than part of the board message: it grows with every fix
+// that merges and would otherwise push the day's own runs -- what the channel
+// opens the message for -- below the fold.
+//
+// A bare count answers nothing the channel asks -- "11 holding" reads the same
+// whether those fixes have survived six nights or one. So every fix that is
+// not yet settled is named with the nights behind it, and the ones that have
+// settled are summarised with the range they held for. Without the nights the
+// reader cannot tell evidence from an empty week.
+function postMergeLines(board) {
+  const items = board.post_merge ?? [];
+  if (items.length === 0) return [];
+  const of = (verdict) => items.filter((i) => i.verdict === verdict);
+  const reflaked = of('re-flaked');
+  const holding = [...of('clean'), ...of('clean-in-window')];
+  // Not yet an answer either way: no nightly has run the test since the merge,
+  // or too few have to tell a fix from a quiet week.
+  const early = [...of('too-early'), ...of('pending')];
+
+  const parts = [];
+  if (holding.length > 0) parts.push(`:white_check_mark: ${holding.length} holding`);
+  if (reflaked.length > 0) parts.push(`:warning: ${reflaked.length} re-flaked`);
+  if (early.length > 0) parts.push(`:hourglass: ${early.length} too early to tell`);
+
+  const lines = [
+    `:shield: *Merged fixes — ${items.length} under watch*` +
+      (parts.length > 0 ? ` — ${parts.join('  |  ')}` : ''),
+  ];
+  const describe = (icon, item) => {
+    const prNumber = String(item.pr ?? '').match(/\/pull\/(\d+)/)?.[1];
+    const pr = prNumber ? ` (${link(item.pr, `PR #${prNumber}`)})` : '';
+    const title = item.title ? ` › ${escape(item.title)}` : '';
+    return (
+      `  ${icon} ${escape(item.version)} \`${escape(item.file)}\`${title}${pr}` +
+      ` — ${escape(item.post_merge?.summary ?? '')}`
+    );
+  };
+  lines.push(...reflaked.map((item) => describe(':warning:', item)));
+  lines.push(...early.map((item) => describe(':hourglass:', item)));
+  if (holding.length > 0) {
+    const nights = holding.map((i) => i.post_merge?.nightlies ?? 0);
+    const low = Math.min(...nights);
+    const high = Math.max(...nights);
+    lines.push(
+      `  :white_check_mark: ${holding.length} holding — clean` +
+        ` ${low === high ? `${low}` : `${low}–${high}`} night(s) each since the merge.`,
+    );
+  }
+  const partial = of('clean-in-window').length;
+  if (partial > 0) {
+    lines.push(
+      `  :grey_question: ${partial} of them merged before the report window starts,` +
+        ' so only the nights inside the window were measured.',
+    );
+  }
+  return lines;
+}
+
+// Empty when nothing has merged yet, which the caller reads as "post no reply".
+export function renderPostMerge(board) {
+  return postMergeLines(board).join('\n');
+}
+
 export function render(board, {now = new Date()} = {}) {
   const rows = board.rows ?? [];
   const stamp = new Date(now).toISOString().slice(11, 16);
@@ -199,7 +297,9 @@ export function render(board, {now = new Date()} = {}) {
   if (closed > 0) parts.push(`:x: ${closed} closed (no improvement)`);
   const green = count((r) => r.status === 'not_reproduced');
   if (green > 0) parts.push(`:seedling: ${green} did not reproduce`);
-  const skipped = count((r) => r.status === 'skipped');
+  const skipped = count(
+    (r) => r.status === 'skipped' || r.status === 'superseded',
+  );
   if (skipped > 0) parts.push(`:no_entry_sign: ${skipped} skipped`);
   const stuck = count((r) => NEEDS_A_PERSON.includes(r.status));
   if (stuck > 0) parts.push(`:wrench: ${stuck} never reached a verdict`);
@@ -250,6 +350,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           date: args.date,
           runUrl: args['run-url'] ?? '',
           channel: args.channel || CHANNEL,
+          postMerge: args.postmerge ? readJson(args.postmerge, []) : [],
         }),
       )}\n`,
     );
@@ -278,8 +379,21 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       process.exit(2);
     }
     process.stdout.write(
-      `${JSON.stringify(mergeTargets(board, readJson(args.targets, [])))}\n`,
+      `${JSON.stringify(
+        mergeTargets(
+          board,
+          readJson(args.targets, []),
+          args.postmerge ? readJson(args.postmerge, []) : undefined,
+        ),
+      )}\n`,
     );
+  } else if (args['render-postmerge'] !== undefined) {
+    const board = readJson(args['render-postmerge'], null);
+    if (!board) {
+      console.error(`board.mjs: cannot read ${args['render-postmerge']}`);
+      process.exit(2);
+    }
+    process.stdout.write(renderPostMerge(board));
   } else if (args.render !== undefined) {
     const board = readJson(args.render, null);
     if (!board) {
@@ -288,7 +402,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     }
     process.stdout.write(render(board, {now: args.now ? new Date(args.now) : new Date()}));
   } else {
-    console.error('board.mjs: one of --init, --set, --merge or --render is required');
+    console.error(
+      'board.mjs: one of --init, --set, --merge, --render or --render-postmerge is required',
+    );
     process.exit(2);
   }
 }

@@ -24,6 +24,7 @@ import io.camunda.db.rdbms.write.RdbmsWriterConfig;
 import io.camunda.db.rdbms.write.RdbmsWriters;
 import io.camunda.exporter.rdbms.ExporterConfiguration.ReplicationConfiguration.ReplicationType;
 import io.camunda.exporter.rdbms.handlers.AuditLogExportHandler;
+import io.camunda.exporter.rdbms.handlers.ProcessInstanceExportHandler;
 import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.exporter.api.context.Controller;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.AuthorizationAuditLogTransformer;
@@ -40,6 +41,7 @@ import io.camunda.zeebe.exporter.common.auditlog.transformers.IncidentResolution
 import io.camunda.zeebe.exporter.common.auditlog.transformers.JobAuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.MappingRuleAuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.ProcessAuditLogTransformer;
+import io.camunda.zeebe.exporter.common.auditlog.transformers.ProcessDefinitionSuspensionAuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.ProcessInstanceCancelAuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.ProcessInstanceCreationAuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.ProcessInstanceMigrationAuditLogTransformer;
@@ -53,8 +55,11 @@ import io.camunda.zeebe.exporter.common.auditlog.transformers.TenantEntityAuditL
 import io.camunda.zeebe.exporter.common.auditlog.transformers.UserAuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.UserTaskAuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.VariableAddUpdateAuditLogTransformer;
+import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -251,6 +256,9 @@ class RdbmsExporterWrapperTest {
             Map.entry(
                 ProcessInstanceSuspendResumeAuditLogTransformer.class, ValueType.PROCESS_INSTANCE),
             Map.entry(ProcessAuditLogTransformer.class, ValueType.PROCESS),
+            Map.entry(
+                ProcessDefinitionSuspensionAuditLogTransformer.class,
+                ValueType.PROCESS_DEFINITION_SUSPENSION),
             Map.entry(ResourceAuditLogTransformer.class, ValueType.RESOURCE),
             Map.entry(RoleAuditLogTransformer.class, ValueType.ROLE),
             Map.entry(RoleEntityAuditLogTransformer.class, ValueType.ROLE),
@@ -306,6 +314,10 @@ class RdbmsExporterWrapperTest {
     assertThat(registeredHandlers)
         .as("Should register PROCESS handler on partition 1")
         .containsKey(ValueType.PROCESS);
+    assertThat(registeredHandlers.getOrDefault(ValueType.PROCESS_DEFINITION_SUSPENSION, List.of()))
+        .as("Should register the audit PROCESS_DEFINITION_SUSPENSION handler only on partition 1")
+        .isNotEmpty()
+        .allMatch(AuditLogExportHandler.class::isInstance);
     assertThat(registeredHandlers)
         .as("Should register MAPPING_RULE handler on partition 1")
         .containsKey(ValueType.MAPPING_RULE);
@@ -374,9 +386,14 @@ class RdbmsExporterWrapperTest {
     // then - verify that partition 1 specific handlers are NOT registered
     final var registeredHandlers = exporterWrapper.getExporter().getRegisteredHandlers();
 
+    // the PROCESS handler runs on every partition to fill the process cache from the distributed
+    // deployment; only the deployment partition writes the definition
     assertThat(registeredHandlers)
-        .as("Should not register PROCESS handler on partition 2")
-        .doesNotContainKey(ValueType.PROCESS);
+        .as("Should register PROCESS handler on partition 2 to fill the process cache")
+        .containsKey(ValueType.PROCESS);
+    assertThat(registeredHandlers)
+        .as("Should not register PROCESS_DEFINITION_SUSPENSION handler on partition 2")
+        .doesNotContainKey(ValueType.PROCESS_DEFINITION_SUSPENSION);
     assertThat(registeredHandlers)
         .as("Should not register MAPPING_RULE handler on partition 2")
         .doesNotContainKey(ValueType.MAPPING_RULE);
@@ -448,6 +465,67 @@ class RdbmsExporterWrapperTest {
     verify(rdbmsService).createWriter(configCaptor.capture());
 
     assertThat(configCaptor.getValue().physicalTenantId()).isEqualTo("mycustomtenant");
+  }
+
+  @Test
+  public void shouldTruncateTreePathsAtTreePathSizeInsteadOfErrorMessageSize() {
+    // given
+    final var configuration = new ExporterConfiguration();
+    final Context context = mock(Context.class, Mockito.RETURNS_DEEP_STUBS);
+    final RdbmsServiceFactory rdbmsServiceFactory = mock(RdbmsServiceFactory.class);
+    final RdbmsService rdbmsService = mock(RdbmsService.class, Mockito.RETURNS_DEEP_STUBS);
+    final RdbmsWriters rdbmsWriters = mock(RdbmsWriters.class, Mockito.RETURNS_DEEP_STUBS);
+    when(rdbmsWriters.getErrorMessageSize()).thenReturn(4000);
+    when(rdbmsWriters.getTreePathSize()).thenReturn(8191);
+    when(rdbmsServiceFactory.createRdbmsService(Mockito.anyString(), any()))
+        .thenReturn(rdbmsService);
+    when(context.getPartitionId()).thenReturn(1);
+    when(context.getPhysicalTenantId()).thenReturn("tenanta");
+    when(rdbmsService.createWriter(any(RdbmsWriterConfig.class))).thenReturn(rdbmsWriters);
+
+    final var exporterWrapper =
+        new RdbmsExporterWrapper(
+            rdbmsServiceFactory,
+            mock(RdbmsSchemaManagerRegistry.class),
+            Map.of("tenanta", configuration));
+    exporterWrapper.configure(context);
+
+    final var handler =
+        exporterWrapper
+            .getExporter()
+            .getRegisteredHandlers()
+            .get(ValueType.PROCESS_INSTANCE)
+            .stream()
+            .filter(ProcessInstanceExportHandler.class::isInstance)
+            .map(ProcessInstanceExportHandler.class::cast)
+            .findFirst()
+            .orElseThrow();
+
+    // a deeply nested call hierarchy whose tree path is longer than 4000 but shorter than 8191
+    final var levels = 300;
+    final List<List<Long>> elementInstancePath = new ArrayList<>();
+    final List<Long> processDefinitionPath = new ArrayList<>();
+    final List<Integer> callingElementPath = new ArrayList<>();
+    for (int i = 0; i < levels; i++) {
+      elementInstancePath.add(List.of(100L + i));
+      processDefinitionPath.add(10L);
+      callingElementPath.add(0);
+    }
+    final var value = mock(ProcessInstanceRecordValue.class);
+    when(value.getElementInstancePath()).thenReturn(elementInstancePath);
+    when(value.getProcessDefinitionPath()).thenReturn(processDefinitionPath);
+    when(value.getCallingElementPath()).thenReturn(callingElementPath);
+    when(value.getProcessInstanceKey()).thenReturn(100L + levels - 1);
+    @SuppressWarnings("unchecked")
+    final Record<ProcessInstanceRecordValue> record = mock(Record.class);
+    when(record.getValue()).thenReturn(value);
+
+    // when
+    final var treePath = handler.createTreePath(record);
+
+    // then
+    assertThat(treePath.toString()).hasSizeGreaterThan(4000).hasSizeLessThan(8191);
+    assertThat(treePath.toTruncatedString()).isEqualTo(treePath.toString());
   }
 
   private void assertAuditLogExportPresent(

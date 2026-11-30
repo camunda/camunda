@@ -34,12 +34,12 @@ import {
 	AUTHORIZATION_WILDCARD,
 	SECRET_NAME_PATTERN,
 	SECRET_REFERENCE_PREFIX,
-	getIdPattern,
-	isValidId,
 	isValidResourceId,
 	isValidSecretResourceId,
 } from './authorizationValidation';
+import {getIdPatternText, isValidId} from '#/admin/modules/shared/identifierPattern';
 import {GUIDE_URLS} from '#/admin/modules/shared/guideUrls';
+import {getResourceTypeLabel} from './resourceTypes';
 
 const OIDC_OWNER_TYPES: OwnerType[] = ['USER', 'GROUP', 'ROLE', 'MAPPING_RULE', 'CLIENT'];
 const INTERNAL_OWNER_TYPES: OwnerType[] = ['USER', 'GROUP', 'ROLE'];
@@ -121,7 +121,7 @@ const AddAuthorizationModal: React.FC<Props> = ({
 							return undefined;
 						}}
 						validate={({ownerId, resourceId, permissionTypes}) => {
-							const pattern = getIdPattern(idPattern).toString();
+							const pattern = getIdPatternText(idPattern);
 							let resourceIdError: string | undefined;
 							if (resourceType === 'SECRET') {
 								resourceIdError = !resourceId
@@ -225,7 +225,12 @@ const AddAuthorizationModal: React.FC<Props> = ({
 											<Label htmlFor="authorization-resource-type">
 												{t('admin.authorizations.resourceTypeFieldLabel')}
 											</Label>
-											<Input id="authorization-resource-type" value={resourceType} disabled readOnly />
+											<Input
+												id="authorization-resource-type"
+												value={getResourceTypeLabel(resourceType, t)}
+												disabled
+												readOnly
+											/>
 										</div>
 
 										{resourceType === 'USER_TASK' ? (

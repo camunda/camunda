@@ -6,14 +6,23 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Trash2} from '@camunda/design-system/icons';
-import {Button, DataTable, type DataTableColumn, type DataTableRowAction} from '@camunda/design-system';
+import {
+	Button,
+	DataTable,
+	Label,
+	SearchInput,
+	type DataTableColumn,
+	type DataTableRowAction,
+} from '@camunda/design-system';
+import {useDebouncedUrlFilter} from '#/shared/hooks/useDebouncedUrlFilter';
 import {AssignEmptyState} from '#/admin/modules/shared/AssignEmptyState';
+import {getMemberSortState, toMemberSortSearch, type SortingState} from '#/admin/modules/shared/memberSorting';
 import {AssignMemberModal} from './AssignMemberModal';
 import {RemoveMemberModal} from './RemoveMemberModal';
-import type {MemberKind, MemberRow} from './members';
+import {getMemberSortFields, type MemberKind, type MemberRow} from './members';
 import type {RoleDetailSearch, RoleDetailSearchChange} from './detailSearchSchema';
 import {DEFAULT_PAGE_SIZE, PAGE_SIZES} from './searchSchema';
 
@@ -43,6 +52,10 @@ const RoleMembersTab: React.FC<Props> = ({
 	onSearchChange,
 }) => {
 	const {t} = useTranslation();
+	const appliedSearchTerm = search.search ?? '';
+	const [searchDraft, setSearchDraft] = useDebouncedUrlFilter(appliedSearchTerm, (nextSearch) =>
+		onSearchChange({search: nextSearch, page: undefined}),
+	);
 	const [isAssignOpen, setIsAssignOpen] = useState(false);
 	const [memberToRemove, setMemberToRemove] = useState<MemberRow | null>(null);
 
@@ -54,6 +67,16 @@ const RoleMembersTab: React.FC<Props> = ({
 			onSearchChange({page: lastPage === 1 ? undefined : lastPage}, {replace: true});
 		}
 	}, [page, lastPage, onSearchChange]);
+
+	const {sortField, sortOrder} = search;
+	const sortState = useMemo(
+		() => getMemberSortState({sortField, sortOrder}, getMemberSortFields(kind)),
+		[sortField, sortOrder, kind],
+	);
+	const handleSortingChange = useCallback(
+		(state: SortingState) => onSearchChange(toMemberSortSearch(state)),
+		[onSearchChange],
+	);
 
 	const rowActions = useMemo<DataTableRowAction<MemberRow>[]>(
 		() => [
@@ -70,7 +93,8 @@ const RoleMembersTab: React.FC<Props> = ({
 		[kind, t],
 	);
 
-	const isEmpty = totalItems === 0;
+	const isSearchable = kind === 'users';
+	const isEmpty = totalItems === 0 && (!isSearchable || appliedSearchTerm.trim() === '');
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -83,8 +107,23 @@ const RoleMembersTab: React.FC<Props> = ({
 				/>
 			) : (
 				<>
-					<div className="flex justify-end">
-						<Button type="button" onClick={() => setIsAssignOpen(true)}>
+					<div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+						{isSearchable && (
+							<div className="sm:flex-1">
+								<Label htmlFor="role-users-search" className="sr-only">
+									{t('admin.users.searchByUsername')}
+								</Label>
+								<SearchInput
+									id="role-users-search"
+									className="w-full sm:max-w-sm sm:min-w-48"
+									placeholder={t('admin.users.searchByUsername')}
+									value={searchDraft}
+									onChange={(event) => setSearchDraft(event.target.value)}
+									onClear={() => setSearchDraft('')}
+								/>
+							</div>
+						)}
+						<Button type="button" className="sm:ml-auto" onClick={() => setIsAssignOpen(true)}>
 							{t(`admin.roles.members.${kind}.assign`)}
 						</Button>
 					</div>
@@ -97,9 +136,11 @@ const RoleMembersTab: React.FC<Props> = ({
 							aria-label={t(`admin.roles.members.${kind}.title`)}
 							columns={columns}
 							data={rows}
+							emptyState={isSearchable ? t('admin.users.noUsersFound') : undefined}
 							getRowId={(row) => row.id}
 							rowActions={rowActions}
 							inlineActionsThreshold={2}
+							sorting={{manual: true, sortState, onSortingChange: handleSortingChange}}
 							pagination={{
 								manual: true,
 								pageSizes: [...PAGE_SIZES],

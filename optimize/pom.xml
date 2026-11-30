@@ -60,8 +60,8 @@
 
     <!-- DATABASE -->
     <!-- Elasticsearch-->
-    <version.elasticsearch.client>9.5.6</version.elasticsearch.client>
-    <version.elasticsearch-java-client>9.5.6</version.elasticsearch-java-client>
+    <version.elasticsearch.client>9.5.7</version.elasticsearch.client>
+    <version.elasticsearch-java-client>9.5.7</version.elasticsearch-java-client>
     <!-- The least supported elasticsearch version we should test against-->
     <elasticsearch.test.version>${version.elasticsearch.container}</elasticsearch.test.version>
     <!-- The least supported opensearch version we should test against-->
@@ -74,13 +74,14 @@
     <!-- testing config -->
     <mockito.version>5.24.0</mockito.version>
     <mockito-inline.version>5.2.0</mockito-inline.version>
-    <mockserver.version>9.2.0</mockserver.version>
+    <mockserver.version>9.4.0</mockserver.version>
     <assertj.version>3.27.7</assertj.version>
     <logunit.version>2.0.0</logunit.version>
     <version.dateparser>1.0.11</version.dateparser>
     <version.elasticsearch>7.17.29</version.elasticsearch>
     <version.jakarta-mail>2.0.2</version.jakarta-mail>
     <version.jakarta-mail-angus>2.0.5</version.jakarta-mail-angus>
+    <version.janino>3.1.12</version.janino>
     <version.jersey>4.0.2</version.jersey>
     <version.lucene>8.11.3</version.lucene>
     <version.opencsv>5.12.0</version.opencsv>
@@ -381,7 +382,7 @@
         <plugin>
           <groupId>com.diffplug.spotless</groupId>
           <artifactId>spotless-maven-plugin</artifactId>
-          <version>3.11.0</version>
+          <version>3.12.0</version>
           <configuration>
             <java>
               <includes>

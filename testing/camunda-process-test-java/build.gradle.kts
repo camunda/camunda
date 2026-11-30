@@ -53,8 +53,7 @@ tasks.named<ProcessResources>("processResources") {
       "io.camunda.process.test.camundaDockerImageName" to "camunda/camunda",
       "io.camunda.process.test.camundaDockerImageVersion" to project.version.toString(),
       "io.camunda.process.test.connectorsDockerImageName" to "camunda/connectors-bundle",
-      // Fixed version as Connectors follow a different release cycle than Camunda.
-      "io.camunda.process.test.connectorsDockerImageVersion" to "8.10.5",
+      "io.camunda.process.test.connectorsDockerImageVersion" to project.version.toString(),
     ),
   )
   from(generateGitProperties.map { it.outputFile })
@@ -84,6 +83,7 @@ dependencies {
   implementation(project(":camunda-process-test-coverage"))
   api(libs.org.testcontainers.testcontainers)
   api(libs.org.testcontainers.testcontainers.elasticsearch)
+  implementation(libs.com.github.docker.java.docker.java.api)
   api(libs.org.junit.jupiter.junit.jupiter.api)
   api(libs.org.junit.platform.junit.platform.commons)
   api(libs.org.junit.jupiter.junit.jupiter.params)

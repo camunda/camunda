@@ -44,12 +44,18 @@ import io.camunda.gateway.protocol.model.JobStateFilterProperty;
 import io.camunda.gateway.protocol.model.MessageSubscriptionStateFilterProperty;
 import io.camunda.gateway.protocol.model.MessageSubscriptionTypeFilterProperty;
 import io.camunda.gateway.protocol.model.OperationTypeFilterProperty;
+import io.camunda.gateway.protocol.model.ProcessDefinitionResumptionInstruction;
+import io.camunda.gateway.protocol.model.ProcessDefinitionSuspensionInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceModificationTerminateInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceStateFilterProperty;
 import io.camunda.gateway.protocol.model.SearchQueryPageRequest;
+import io.camunda.gateway.protocol.model.SecretStatusFilterProperty;
 import io.camunda.gateway.protocol.model.StringFilterProperty;
 import io.camunda.gateway.protocol.model.UserTaskStateFilterProperty;
+import io.camunda.gateway.protocol.model.VariableHistoryItemActorTypeFilterProperty;
+import io.camunda.gateway.protocol.model.VariableHistoryItemOperationTypeFilterProperty;
+import io.camunda.gateway.protocol.model.VariableHistoryItemVariableOperationTypeFilterProperty;
 import io.camunda.gateway.protocol.model.WaitStateElementTypeFilterProperty;
 import io.camunda.gateway.protocol.model.WaitStateTypeFilterProperty;
 import io.camunda.zeebe.gateway.rest.deserializer.AgentDefinitionTypeFilterPropertyDeserializer;
@@ -80,12 +86,18 @@ import io.camunda.zeebe.gateway.rest.deserializer.JobListenerEventTypeFilterProp
 import io.camunda.zeebe.gateway.rest.deserializer.JobStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.MessageSubscriptionStatePropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.MessageSubscriptionTypePropertyDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.ProcessDefinitionResumptionInstructionDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.ProcessDefinitionSuspensionInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceCreationInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceModificationTerminateInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.SearchQueryPageRequestDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.SecretStatusFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.StringFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.UserTaskStateFilterPropertyDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.VariableHistoryItemActorTypeFilterPropertyDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.VariableHistoryItemOperationTypeFilterPropertyDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.VariableHistoryItemVariableOperationTypeFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.WaitStateElementTypeFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.WaitStateTypeFilterPropertyDeserializer;
 import java.util.function.Consumer;
@@ -142,6 +154,12 @@ public class JacksonConfig {
         ProcessInstanceCreationInstruction.class,
         new ProcessInstanceCreationInstructionDeserializer());
     module.addDeserializer(
+        ProcessDefinitionSuspensionInstruction.class,
+        new ProcessDefinitionSuspensionInstructionDeserializer());
+    module.addDeserializer(
+        ProcessDefinitionResumptionInstruction.class,
+        new ProcessDefinitionResumptionInstructionDeserializer());
+    module.addDeserializer(
         DecisionEvaluationInstruction.class, new DecisionEvaluationInstructionDeserializer());
     module.addDeserializer(
         DecisionInstanceStateFilterProperty.class,
@@ -171,6 +189,8 @@ public class JacksonConfig {
         AgentInstanceStatusFilterProperty.class,
         new AgentInstanceStatusFilterPropertyDeserializer());
     module.addDeserializer(
+        SecretStatusFilterProperty.class, new SecretStatusFilterPropertyDeserializer());
+    module.addDeserializer(
         AgentInstanceHistoryRoleFilterProperty.class,
         new AgentInstanceHistoryRoleFilterPropertyDeserializer());
     module.addDeserializer(
@@ -181,6 +201,15 @@ public class JacksonConfig {
         new WaitStateElementTypeFilterPropertyDeserializer());
     module.addDeserializer(
         WaitStateTypeFilterProperty.class, new WaitStateTypeFilterPropertyDeserializer());
+    module.addDeserializer(
+        VariableHistoryItemOperationTypeFilterProperty.class,
+        new VariableHistoryItemOperationTypeFilterPropertyDeserializer());
+    module.addDeserializer(
+        VariableHistoryItemVariableOperationTypeFilterProperty.class,
+        new VariableHistoryItemVariableOperationTypeFilterPropertyDeserializer());
+    module.addDeserializer(
+        VariableHistoryItemActorTypeFilterProperty.class,
+        new VariableHistoryItemActorTypeFilterPropertyDeserializer());
     return builder -> builder.modulesToInstall(modules -> modules.add(module));
   }
 

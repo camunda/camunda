@@ -44,13 +44,13 @@ spec:
 
       annotations:
 
-        checksum/config-identity-env: af2e3da8b079797c0b106a0528541414eaaa4cb30b0cebbe399636600d88fb8d
+        checksum/config-identity-env: aae814e52ccc7b2b5f8d30fe2ca7468399156557d800466bca49ea300149a60f
     spec:
       imagePullSecrets:
         - name: harbor-registry
       containers:
         - name: connectors
-          image: camunda/connectors-bundle:8.10.4
+          image: camunda/connectors-bundle:8.10.9
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false

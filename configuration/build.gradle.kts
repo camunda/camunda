@@ -1,7 +1,10 @@
 import buildlogic.ArtifactKind
 import buildlogic.artifactKind
 
-plugins { id("buildlogic.server-conventions") }
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.spring-configuration-metadata-conventions")
+}
 
 // Build-time tooling (GenerateDefaults) that is run against the Spring configuration metadata. It is
 // kept out of `main` so it is not packaged in the module jar.
@@ -74,7 +77,7 @@ dependencies {
   implementation(project(":camunda-db-rdbms"))
   implementation(project(":zeebe-gateway-rest"))
   implementation(project(":zeebe-atomix-messaging-api"))
-  implementation(project(":zeebe-workflow-engine"))
+  implementation(project(":zeebe-workflow-engine-api"))
   implementation(project(":zeebe-exporter-common"))
   implementation(project(":zeebe-exporter-config-support"))
   implementation(project(":dynamic-node-id-provider"))

@@ -69,6 +69,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -365,27 +366,32 @@ final class LongPollingActivateJobsTest {
   void shouldHandleNotificationAfterActorClockMovedBackwards() throws Exception {
     // given — a throttled notification was handled while the clock was advanced
     actorClock.pinCurrentTime();
-    activateJobsAndWaitUntilBlocked(FAILED_RESPONSE_THRESHOLD);
+    final var pinnedTime = actorClock.getCurrentTime();
+    final var requests = activateJobsAndWaitUntilBlocked(FAILED_RESPONSE_THRESHOLD);
     final int firstRound = FAILED_RESPONSE_THRESHOLD * partitionsCount;
     brokerClient.notifyJobsAvailable(TYPE);
     verify(activateJobsStub, timeout(2000).times(firstRound + partitionsCount)).handle(any());
     awaitNoActiveRequests(handler);
     brokerClient.notifyJobsAvailable(TYPE);
     awaitHandlerActor();
-    actorClock.addTime(Duration.ofDays(2));
+    // stay below the long polling and probe timeouts: their timers would time out the blocked
+    // requests, dropping the throttled job type state, or wake up extra requests
+    actorClock.addTime(Duration.ofSeconds(1));
     awaitInvocationsSettledAt(firstRound + 2 * partitionsCount);
     awaitNoActiveRequests(handler);
 
-    // when — the clock moves backwards, and a new request is blocked
-    actorClock.reset();
-    final var request = getLongPollingActivateJobsRequest();
-    handler.internalActivateJobsRetry(request);
-    waitUntil(request::hasScheduledTimer);
+    // when — the clock moves backwards, and jobs become available
+    actorClock.setCurrentTime(pinnedTime);
+    // the clock only exposes the new time once an actor thread updated it
+    Awaitility.await().until(() -> actorClock.getCurrentTime().equals(pinnedTime));
+    awaitHandlerActor();
     activateJobsStub.addAvailableJobs(TYPE, 1);
     brokerClient.notifyJobsAvailable(TYPE);
 
-    // then — the notification is not throttled
-    Awaitility.await().atMost(Duration.ofSeconds(3)).until(request::isCompleted);
+    // then — the notification is not throttled, as the pinned clock would never end the window
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(3))
+        .until(() -> requests.stream().anyMatch(r -> r.isCompleted() && !r.isTimedOut()));
   }
 
   @Test
@@ -916,10 +922,11 @@ final class LongPollingActivateJobsTest {
                 .setMaxJobsToActivate(1)
                 .build());
 
+    // notification fires on the first visited partition, which is random
+    final var partitionVisits = new AtomicInteger();
     registerCustomHandlerWithNotification(
         (r) -> {
-          final var partitionId = r.getPartitionId();
-          if (partitionId == 1) {
+          if (partitionVisits.incrementAndGet() == 1) {
             brokerClient.notifyJobsAvailable(TYPE);
           }
         });
@@ -937,13 +944,9 @@ final class LongPollingActivateJobsTest {
     // given
     final var request = getLongPollingActivateJobsRequest();
 
-    registerCustomHandlerWithNotification(
-        (r) -> {
-          final var partitionId = r.getPartitionId();
-          if (partitionId == 1) {
-            brokerClient.notifyJobsAvailable(TYPE);
-          }
-        });
+    // notification fires on every visited partition, as the start partition is random; the request
+    // must still time out while the notifications keep repeating the retry loop
+    registerCustomHandlerWithNotification((r) -> brokerClient.notifyJobsAvailable(TYPE));
 
     // when
     handler.internalActivateJobsRetry(request);
@@ -1054,12 +1057,14 @@ final class LongPollingActivateJobsTest {
                     .setRequestTimeout(500)
                     .build()));
 
+    // visit-order based, as the start partition is random and the request may reach the
+    // partitions in any order
+    final var partitionVisits = new AtomicInteger();
     registerCustomHandlerWithNotification(
         (r) -> {
-          final var partitionId = r.getPartitionId();
-          if (partitionId == 1) {
+          if (partitionVisits.incrementAndGet() == 1) {
             activateJobsStub.addAvailableJobs(TYPE, MAX_JOBS_TO_ACTIVATE);
-          } else if (partitionId == 2) {
+          } else {
             activateJobsStub.addAvailableJobs(TYPE, MAX_JOBS_TO_ACTIVATE);
             doReturn(responseNotSent).when(request).tryToSendActivatedJobs(any());
           }
@@ -1092,12 +1097,14 @@ final class LongPollingActivateJobsTest {
     final var responseObserver = request.getResponseObserver();
     final var sendResponseException = new RuntimeException("foo");
 
+    // visit-order based, as the start partition is random and the request may reach the
+    // partitions in any order
+    final var partitionVisits = new AtomicInteger();
     registerCustomHandlerWithNotification(
         (r) -> {
-          final var partitionId = r.getPartitionId();
-          if (partitionId == 1) {
+          if (partitionVisits.incrementAndGet() == 1) {
             activateJobsStub.addAvailableJobs(TYPE, MAX_JOBS_TO_ACTIVATE);
-          } else if (partitionId == 2) {
+          } else {
             activateJobsStub.addAvailableJobs(TYPE, MAX_JOBS_TO_ACTIVATE);
             doThrow(sendResponseException).when(responseObserver).onNext(any());
           }

@@ -26,6 +26,9 @@ rules:
   # Tag validation
   operation-tag-defined: error
 
+  # SDK method names come from operationId; adding one later renames the method.
+  operation-operationId: error
+
   # Schema example validation — @camunda8/spectral-cli supports unicodeRegExp,
   # so false-positive pattern failures are resolved.
   # oas3-valid-schema-example remains at warn because ScopeKey uses oneOf with
@@ -168,7 +171,7 @@ rules:
 
   operation-key-properties-must-be-strings:
     description: "`...Key` parameters must be of type `string`."
-    severity: warn
+    severity: error
     given: $.paths[*][*].parameters[*]
     then:
       function: verifyKeyTypesPaths
@@ -176,7 +179,7 @@ rules:
 
   schema-key-properties-must-be-strings:
     description: "`...Key` properties must be of type `string`."
-    severity: warn
+    severity: error
     given: $.components.schemas[*].properties
     then:
       function: verifyKeyTypesSchemas
@@ -393,8 +396,9 @@ rules:
   # ── x-permission-enforcement (camunda/camunda#54727) ──
   # Optional operation-level marker describing the *deny outcome* when the caller
   # lacks the required permission(s):
-  #   - `reject` (default when absent): the caller receives a 4xx (403 for writes,
-  #     404/not-found for single-resource point reads) and no data.
+  #   - `reject` (default when absent): the caller receives a 4xx (403 for writes and
+  #     single-resource point reads; 404 if the resource is missing or in another
+  #     tenant) and no data.
   #   - `filter`: the caller receives 200 with results scoped to the resources they
   #     are authorized for (collection/aggregate reads pushed through the search
   #     client as an authorization filter; also `activateJobs`).

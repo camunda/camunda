@@ -29,6 +29,7 @@ import io.camunda.security.spring.converter.OidcTokenAuthenticationConverter;
 import io.camunda.security.spring.converter.TokenClaimsConvertersByIssuer;
 import io.camunda.security.spring.handler.OAuth2AuthenticationExceptionHandler;
 import io.camunda.security.spring.oidc.AssertionJwkProvider;
+import io.camunda.security.spring.oidc.FailSoftOidcUserService;
 import io.camunda.security.spring.oidc.OidcAccessTokenDecoderFactory;
 import io.camunda.security.spring.oidc.ScopedOidcClaimsProviderFactory;
 import io.camunda.security.spring.oidc.TokenValidatorFactory;
@@ -42,7 +43,6 @@ import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.http.HttpClient;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,11 +73,9 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.security.oauth2.jose.jws.JwsAlgorithm;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoderFactory;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.web.client.RestClient;
@@ -433,13 +431,10 @@ public class OidcOverrideBeansConfiguration {
       final Map<String, OidcConfiguration> providers) {
     // SaaS validators stay in the host. The CSL factory composes the base validator chain
     // (timestamp + optional audience) and tacks on the host's SaaS validators via extras.
-    final List<OAuth2TokenValidator<Jwt>> extraValidators = new ArrayList<>();
-    if (cslProperties.getSaas().isConfigured()) {
-      extraValidators.add(new OrganizationValidator(cslProperties.getSaas().getOrganizationId()));
-      extraValidators.add(new ClusterValidator(cslProperties.getSaas().getClusterId()));
-    }
     return new TokenValidatorFactory(
-        providers, cslProperties.getAuthentication().getOidc().getClockSkew(), extraValidators);
+        providers,
+        cslProperties.getAuthentication().getOidc().getClockSkew(),
+        SaasTokenValidators.of(cslProperties.getSaas()));
   }
 
   /**
@@ -539,8 +534,6 @@ public class OidcOverrideBeansConfiguration {
   public OidcUserService oidcUserService(
       final ObjectProvider<ObservationRegistry> observationRegistry) {
     final var oauthUserService = new DefaultOAuth2UserService();
-    final var oidcUserService = new OidcUserService();
-    oidcUserService.setOauth2UserService(oauthUserService);
 
     // see DefaultOAuth2UserService#setRestOperations for the minimum handlers/converters required
     final var restTemplate = new RestTemplate();
@@ -555,7 +548,10 @@ public class OidcOverrideBeansConfiguration {
         observationRegistry.getIfAvailable(() -> ObservationRegistry.NOOP));
 
     oauthUserService.setRestOperations(restTemplate);
-    return oidcUserService;
+
+    // keep the library's fail-soft behavior (continue login on ID-token claims when /userinfo
+    // rejects the access token), which overriding its default bean would otherwise drop
+    return new FailSoftOidcUserService(oauthUserService);
   }
 
   /**

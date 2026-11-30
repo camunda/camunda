@@ -56,8 +56,11 @@ export class OperateFiltersPanelPage {
   readonly fromTimeInput: Locator;
   readonly toTimeInput: Locator;
   readonly fromDateInput: Locator;
+  readonly toDateInput: Locator;
   readonly applyButton: Locator;
   readonly getOptionByName: (name: string, exact?: boolean) => Locator;
+  readonly getConditionRowNameInput: (index: number) => Locator;
+  readonly getConditionRowValueInput: (index: number) => Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -127,21 +130,46 @@ export class OperateFiltersPanelPage {
     this.startDateFilter = this.page.getByRole('textbox', {
       name: 'start date range',
     });
-    this.openVariableFilterModalButton = page.getByTestId(
-      'open-variable-filter-modal',
-    );
+    const filterRegion = page.getByRole('region', {
+      name: 'Filter',
+      exact: true,
+    });
+    this.openVariableFilterModalButton = filterRegion.getByRole('button', {
+      name: /^(add condition|edit conditions)$/i,
+    });
     this.variableFilterDialog = page.getByRole('dialog', {
       name: 'Filter by variable',
     });
-    this.singleConditionNameInput = page.getByTestId('single-condition-name');
-    this.singleConditionValueInput = page.getByTestId('single-condition-value');
+    this.singleConditionNameInput = filterRegion.getByRole('textbox', {
+      name: 'Name',
+      exact: true,
+    });
+    this.singleConditionValueInput = filterRegion.getByRole('textbox', {
+      name: 'Value',
+      exact: true,
+    });
+    this.getConditionRowNameInput = (index: number) =>
+      this.variableFilterDialog
+        .getByRole('textbox', {name: 'Name', exact: true})
+        .nth(index);
+    this.getConditionRowValueInput = (index: number) =>
+      this.getConditionRowNameInput(index)
+        .locator("xpath=ancestor::*[.//*[@role='combobox']][1]")
+        .getByRole('textbox', {name: 'Value', exact: true});
     this.moreFiltersButton = this.page.getByRole('button', {
       name: 'More Filters',
     });
     this.dateFilterDialog = this.page.getByRole('dialog');
-    this.fromTimeInput = page.getByTestId('fromTime');
-    this.toTimeInput = page.getByTestId('toTime');
+    this.fromTimeInput = this.dateFilterDialog.getByRole('textbox', {
+      name: 'From time',
+      exact: true,
+    });
+    this.toTimeInput = this.dateFilterDialog.getByRole('textbox', {
+      name: 'To time',
+      exact: true,
+    });
     this.fromDateInput = this.page.getByText('From date');
+    this.toDateInput = this.page.getByText('To date');
     this.applyButton = this.page.getByText('Apply');
     this.getOptionByName = (name: string, exact = true) =>
       this.page.getByRole('option', {name, exact});
@@ -227,13 +255,6 @@ export class OperateFiltersPanelPage {
   }
 
   async selectFlowNode(option: string) {
-    // The flow-node dropdown can fail to open, or render before its options
-    // have loaded; retry opening it until the target option is present (same
-    // approach as selectVersion). Changing the version reloads the diagram,
-    // which rebuilds this option list -- so the option can detach (and the menu
-    // collapse) between resolving it and clicking, making a click outside the
-    // retry burn its whole timeout on a stale element. Open AND click inside
-    // the retry so a detach just re-opens and re-clicks.
     await expect(async () => {
       await this.flowNodeFilter.click();
       const optionLocator = this.getOptionByName(option, false);
@@ -275,12 +296,8 @@ export class OperateFiltersPanelPage {
   }
 
   async fillConditionRow(index: number, name: string, value: string) {
-    await this.variableFilterDialog
-      .getByTestId(`variable-filter-name-${index}`)
-      .fill(name);
-    await this.variableFilterDialog
-      .getByTestId(`variable-filter-value-${index}`)
-      .fill(value);
+    await this.getConditionRowNameInput(index).fill(name);
+    await this.getConditionRowValueInput(index).fill(value);
   }
 
   async addCondition() {
@@ -297,7 +314,8 @@ export class OperateFiltersPanelPage {
 
   async selectOperator(index: number, operatorLabel: string) {
     await this.variableFilterDialog
-      .getByTestId(`variable-filter-operator-${index}`)
+      .getByRole('combobox', {name: 'Operator', exact: true})
+      .nth(index)
       .click();
     await this.page.getByRole('option', {name: operatorLabel}).click();
   }
@@ -370,8 +388,13 @@ export class OperateFiltersPanelPage {
     const monthName = date.toLocaleString('default', {month: 'long'});
     const year = date.getFullYear();
 
+    // The modal's From/To fields share one Carbon range DatePicker. Selecting
+    // the start date re-syncs the controlled value and closes the calendar, so
+    // the To-date input must be reopened before the end day can be clicked —
+    // mirroring how the frontend's own DateRangeField test drives this modal.
     await this.fromDateInput.click();
     await this.page.getByLabel(`${monthName} ${fromDay}, ${year}`).click();
+    await this.toDateInput.click();
     await this.page.getByLabel(`${monthName} ${toDay}, ${year}`).click();
 
     if (fromTime !== undefined) {

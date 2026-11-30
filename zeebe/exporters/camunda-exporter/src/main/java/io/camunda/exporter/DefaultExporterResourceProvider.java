@@ -58,8 +58,8 @@ import io.camunda.exporter.handlers.MessageSubscriptionFromProcessMessageSubscri
 import io.camunda.exporter.handlers.MigratedVariableHandler;
 import io.camunda.exporter.handlers.PostImporterQueueFromIncidentHandler;
 import io.camunda.exporter.handlers.ProcessCreatedHandler;
-import io.camunda.exporter.handlers.ProcessDrainingHandler;
 import io.camunda.exporter.handlers.ProcessFullyDeletedHandler;
+import io.camunda.exporter.handlers.ProcessStateHandler;
 import io.camunda.exporter.handlers.ResourceCreatedHandler;
 import io.camunda.exporter.handlers.ResourceDeletedHandler;
 import io.camunda.exporter.handlers.RoleCreateUpdateHandler;
@@ -81,6 +81,7 @@ import io.camunda.exporter.handlers.UserTaskJobBasedHandler;
 import io.camunda.exporter.handlers.UserTaskProcessInstanceHandler;
 import io.camunda.exporter.handlers.UserTaskVariableHandler;
 import io.camunda.exporter.handlers.VariableHandler;
+import io.camunda.exporter.handlers.VariableHistoryHandler;
 import io.camunda.exporter.handlers.auditlog.AuditLogHandlerBuilder;
 import io.camunda.exporter.handlers.batchoperation.BatchOperationChunkCreatedHandler;
 import io.camunda.exporter.handlers.batchoperation.BatchOperationChunkCreatedItemHandler;
@@ -143,6 +144,7 @@ import io.camunda.webapps.schema.descriptors.template.SnapshotTaskVariableTempla
 import io.camunda.webapps.schema.descriptors.template.TaskTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTUTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTemplate;
+import io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.VariableTemplate;
 import io.camunda.webapps.schema.descriptors.template.WaitStateTemplate;
 import io.camunda.zeebe.exporter.api.context.Context;
@@ -434,12 +436,12 @@ public class DefaultExporterResourceProvider implements ExporterResourceProvider
             new ResourceDeletedHandler(
                 indexDescriptors.get(DeployedResourceIndex.class).getFullQualifiedName())));
 
-    // DRAINING is distributed to every partition, so register these on the deployment partition
-    // only: concurrent writes to the same process-definition document could otherwise race.
+    // The DRAINING, SUSPENDED and RESUMED events are distributed to every partition,
+    // so handle them on the deployment partition only: concurrent writes to the same
+    // process-definition document could otherwise race.
     if (partitionId == PROCESS_DEFINITION_PARTITION) {
       exportHandlers.add(
-          new ProcessDrainingHandler(
-              indexDescriptors.get(ProcessIndex.class).getFullQualifiedName()));
+          new ProcessStateHandler(indexDescriptors.get(ProcessIndex.class).getFullQualifiedName()));
       exportHandlers.add(
           new ProcessFullyDeletedHandler(
               indexDescriptors.get(ProcessIndex.class).getFullQualifiedName()));
@@ -447,6 +449,11 @@ public class DefaultExporterResourceProvider implements ExporterResourceProvider
 
     if (configuration.getAuditLog().isEnabled()) {
       addAuditLogHandlers(configuration.getAuditLog(), partitionId);
+      // the history follows the audit log check, so it is registered only with the audit log
+      if (configuration.getAuditLog().isVariableHistoryEnabled()) {
+        addVariableHistoryHandler(
+            configuration.getAuditLog(), configuration.getIndex().getVariableSizeThreshold());
+      }
     }
 
     if (configuration.getWaitState().isEnabled()) {
@@ -584,5 +591,14 @@ public class DefaultExporterResourceProvider implements ExporterResourceProvider
         .forEach(auditLogBuilder::addHandlers);
 
     exportHandlers.addAll(auditLogBuilder.build());
+  }
+
+  private void addVariableHistoryHandler(
+      final AuditLogConfiguration auditLog, final int variableSizeThreshold) {
+    exportHandlers.add(
+        new VariableHistoryHandler(
+            indexDescriptors.get(VariableHistoryTemplate.class).getFullQualifiedName(),
+            variableSizeThreshold,
+            auditLog));
   }
 }

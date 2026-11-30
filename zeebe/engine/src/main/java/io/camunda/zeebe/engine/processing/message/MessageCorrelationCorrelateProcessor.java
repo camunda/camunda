@@ -104,7 +104,8 @@ public final class MessageCorrelationCorrelateProcessor
             processState,
             bpmnBehaviors.eventTriggerBehavior(),
             bpmnBehaviors.stateBehavior(),
-            bpmnBehaviors.storageOrdinalProvider());
+            bpmnBehaviors.storageOrdinalProvider(),
+            bpmnBehaviors.caseBehavior());
     correlateBehavior =
         new MessageCorrelateBehavior(
             startEventSubscriptionState,
@@ -127,7 +128,7 @@ public final class MessageCorrelationCorrelateProcessor
 
     // Check tenant authorization if not an internal command
     if (!command.isInternalCommand()) {
-      final var authorizedTenants = tenantCheck.resolveAuthorizedTenants(command.getAuthInfo());
+      final var authorizedTenants = tenantCheck.resolveAuthorizedTenants(command);
       final var tenantCheckResult =
           tenantCheck.checkTenantsRequiringPrincipal(
               List.of(messageCorrelationRecord.getTenantId()),

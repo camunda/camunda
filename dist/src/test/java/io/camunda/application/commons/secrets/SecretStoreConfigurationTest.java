@@ -12,8 +12,10 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
@@ -34,6 +36,8 @@ import io.camunda.secretstore.SecretErrorCode;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretResolutionResult.Resolved;
 import io.camunda.secretstore.SecretStore;
+import io.camunda.secretstore.SecretStoreMetricsDoc;
+import io.camunda.secretstore.SecretStoreMetricsDoc.SecretStoreKeyNames;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.secretstore.aws.AwsSecretsManagerSecretStore;
 import io.camunda.secretstore.azure.AzureKeyVaultSecretStore;
@@ -45,6 +49,7 @@ import io.camunda.zeebe.shared.management.ActorClockEndpoint;
 import io.camunda.zeebe.shared.management.ActorClockService;
 import io.camunda.zeebe.shared.management.ControlledActorClockService;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -56,14 +61,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
+import org.mockito.MockedStatic;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.MapPropertySource;
@@ -73,6 +82,29 @@ class SecretStoreConfigurationTest {
 
   private static final SecretStoreConfiguration CONFIG = new SecretStoreConfiguration();
   private static final ActorClockService CLOCK_SERVICE = System::currentTimeMillis;
+
+  // a real Azure store checks its vault while it is built, over the network, for up to its call
+  // timeout; the check itself is covered by the store module's tests
+  private MockedStatic<AzureKeyVaultSecretStore> azureStores;
+
+  @BeforeEach
+  void stubAzureStores() {
+    azureStores = mockStatic(AzureKeyVaultSecretStore.class);
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(invocation -> azureStore());
+  }
+
+  @AfterEach
+  void closeAzureStores() {
+    azureStores.close();
+  }
+
+  private static AzureKeyVaultSecretStore azureStore() {
+    final var store = mock(AzureKeyVaultSecretStore.class);
+    when(store.is(any())).thenCallRealMethod();
+    return store;
+  }
 
   @Test
   void shouldFallbackToNoopStoreForDefaultTenantWhenNoStoresConfigured() {
@@ -387,6 +419,44 @@ class SecretStoreConfigurationTest {
         .isEmpty();
   }
 
+  @Test
+  void shouldKeepTheCacheMetersOfATenantWhoseStoresAreReplaced(@TempDir final Path secretsRoot)
+      throws IOException {
+    // given a tenant that has resolved a secret through its cache
+    final var tenantASecrets = Files.createDirectory(secretsRoot.resolve("tenanta"));
+    Files.writeString(tenantASecrets.resolve("token"), "a");
+    final var resolver =
+        resolverFor(
+            Map.of(
+                "camunda.physical-tenants.tenanta.secrets.stores.file.default.path",
+                tenantASecrets.toString(),
+                "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                "tenanta-admin",
+                "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                "tenanta"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    final var registries = CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry);
+    registries
+        .forPhysicalTenant("tenanta")
+        .getStores()
+        .get(SecretStoreRegistry.DEFAULT_STORE_ID)
+        .resolve(Set.of("token"));
+
+    // when its stores are replaced, twice
+    registries.put("tenanta", resolver.forPhysicalTenant("tenanta").getSecrets());
+    registries.put("tenanta", resolver.forPhysicalTenant("tenanta").getSecrets());
+    registries
+        .forPhysicalTenant("tenanta")
+        .getStores()
+        .get(SecretStoreRegistry.DEFAULT_STORE_ID)
+        .resolve(Set.of("token"));
+
+    // then the cache meters belong to the new cache
+    assertThat(cacheMisses(backend, "tenanta")).isOne();
+  }
+
   private static double cacheMisses(
       final MeterRegistry meterRegistry, final String physicalTenantId) {
     return meterRegistry
@@ -645,8 +715,7 @@ class SecretStoreConfigurationTest {
 
   @Test
   void shouldBuildAzureKeyVaultStoreEvenWithoutAReachableVault() {
-    // given a vault URL nothing answers on; building the store must not call Azure, so startup does
-    // not depend on the vault being reachable
+    // given a vault URL nothing answers on; the store checks it best-effort and is built anyway
     final var resolver =
         resolverFor(
             Map.of(
@@ -661,6 +730,135 @@ class SecretStoreConfigurationTest {
             defaultStoreOf(registries, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
                 .is(AzureKeyVaultSecretStore.class))
         .isTrue();
+  }
+
+  @Test
+  void shouldTagEachAzureStoresSignInFailuresWithItsPhysicalTenant() {
+    // given an azure store for the default tenant and for pt1, both under the store ID "default"
+    final var properties = new HashMap<String, Object>();
+    properties.put(
+        "camunda.secrets.stores.azure.default.vault-url", "https://default.vault.azure.net");
+    properties.putAll(tenantWithAzureStore("pt1", "vault-url", "https://pt1.vault.azure.net"));
+    final var resolver = resolverFor(properties);
+    // nested as in production, see shouldKeepTheCacheMetersOfTwoPhysicalTenantsApart
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    // each store publishes its sign-in failures to the registry it is handed, as the real one does
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Counter.builder(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+                  .tag(SecretStoreKeyNames.STORE.asString(), invocation.<String>getArgument(1))
+                  .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+                  .register(invocation.<MeterRegistry>getArgument(3));
+              return azureStore();
+            });
+
+    // when
+    final var registries = CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry);
+
+    // then each tenant's store publishes to its own tenant's series, which closing the registries
+    // removes again
+    assertThat(signInFailureTenants(backend))
+        .containsExactlyInAnyOrder(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, "pt1");
+    registries.close();
+    assertThat(signInFailureTenants(backend)).isEmpty();
+  }
+
+  @Test
+  void shouldTagSignInFailuresWithTheRegisteredStoreIdWhateverItsCase() {
+    // given an azure store whose ID the operator wrote in a different case than the registered one
+    final var resolver =
+        resolverFor(
+            Map.of(
+                "camunda.secrets.stores.azure.Default.vault-url",
+                "https://default.vault.azure.net"));
+
+    // when
+    try (final var registries =
+        CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, new SimpleMeterRegistry())) {
+
+      // then the store tags its sign-in series with the registered ID, joining the cache series
+      azureStores.verify(
+          () ->
+              AzureKeyVaultSecretStore.fromConfig(
+                  any(), eq(SecretStoreRegistry.DEFAULT_STORE_ID), any(), any()));
+    }
+  }
+
+  @Test
+  void shouldKeepTheMetersAStoreRegistersWhenItIsBuiltWhenItsStoresAreReplaced() {
+    // given a tenant whose store publishes its own meters as it is built
+    final var resolver =
+        resolverFor(tenantWithAzureStore("pt1", "vault-url", "https://pt1.vault.azure.net"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Counter.builder(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+                  .tag(SecretStoreKeyNames.STORE.asString(), invocation.<String>getArgument(1))
+                  .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+                  .register(invocation.<MeterRegistry>getArgument(3));
+              return azureStore();
+            });
+    final var registries = CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry);
+
+    // when its stores are replaced, twice
+    registries.put("pt1", resolver.forPhysicalTenant("pt1").getSecrets());
+    registries.put("pt1", resolver.forPhysicalTenant("pt1").getSecrets());
+
+    // then
+    assertThat(signInFailureTenants(backend)).containsExactly("pt1");
+  }
+
+  @Test
+  void shouldKeepTheMetersOfTheCurrentStoresWhenTheReplacementFailsToBuild() {
+    // given a tenant whose store publishes its own meters as it is built, and fails the second time
+    final var resolver =
+        resolverFor(tenantWithAzureStore("pt1", "vault-url", "https://pt1.vault.azure.net"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    final var builds = new AtomicInteger();
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Counter.builder(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+                  .tag(SecretStoreKeyNames.STORE.asString(), invocation.<String>getArgument(1))
+                  .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+                  .register(invocation.<MeterRegistry>getArgument(3));
+              if (builds.incrementAndGet() > 1) {
+                throw new IllegalStateException("failed to build");
+              }
+              return azureStore();
+            });
+    final var registries = CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry);
+    final var registry = registries.forPhysicalTenant("pt1");
+
+    // when its stores are replaced by ones that fail to build, after publishing their meters
+    assertThatThrownBy(() -> registries.put("pt1", resolver.forPhysicalTenant("pt1").getSecrets()))
+        .isInstanceOf(IllegalStateException.class);
+
+    // then
+    assertThat(registries.forPhysicalTenant("pt1")).isSameAs(registry);
+    assertThat(signInFailureTenants(backend)).containsExactly("pt1");
+  }
+
+  private static List<String> signInFailureTenants(final MeterRegistry meterRegistry) {
+    return meterRegistry
+        .find(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+        .tag(SecretStoreKeyNames.STORE.asString(), SecretStoreRegistry.DEFAULT_STORE_ID)
+        .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+        .counters()
+        .stream()
+        .map(counter -> counter.getId().getTag(PartitionKeyNames.PHYSICAL_TENANT.asString()))
+        .toList();
   }
 
   @Test
@@ -698,10 +896,9 @@ class SecretStoreConfigurationTest {
     final var built = ArgumentCaptor.forClass(AzureKeyVaultStoreConfig.class);
 
     // when
-    try (var factory = mockStatic(AzureKeyVaultSecretStore.class, CALLS_REAL_METHODS)) {
-      registries(resolver);
-      factory.verify(() -> AzureKeyVaultSecretStore.fromConfig(built.capture()), times(2));
-    }
+    registries(resolver);
+    azureStores.verify(
+        () -> AzureKeyVaultSecretStore.fromConfig(any(), any(), built.capture(), any()), times(2));
 
     // then the default tenant's store gets every setting, unchanged by pt1's overrides
     assertThat(built.getAllValues())
@@ -736,10 +933,9 @@ class SecretStoreConfigurationTest {
     final var built = ArgumentCaptor.forClass(AzureKeyVaultStoreConfig.class);
 
     // when
-    try (var factory = mockStatic(AzureKeyVaultSecretStore.class, CALLS_REAL_METHODS)) {
-      registries(resolver);
-      factory.verify(() -> AzureKeyVaultSecretStore.fromConfig(built.capture()));
-    }
+    registries(resolver);
+    azureStores.verify(
+        () -> AzureKeyVaultSecretStore.fromConfig(any(), any(), built.capture(), any()));
 
     // then the two modules' defaults have not drifted apart
     assertThat(built.getValue())
@@ -778,10 +974,9 @@ class SecretStoreConfigurationTest {
     final var built = ArgumentCaptor.forClass(AzureKeyVaultStoreConfig.class);
 
     // when
-    try (var factory = mockStatic(AzureKeyVaultSecretStore.class, CALLS_REAL_METHODS)) {
-      registries(resolver);
-      factory.verify(() -> AzureKeyVaultSecretStore.fromConfig(built.capture()));
-    }
+    registries(resolver);
+    azureStores.verify(
+        () -> AzureKeyVaultSecretStore.fromConfig(any(), any(), built.capture(), any()));
 
     // then
     assertThat(built.getValue().vaultUrl()).isEqualTo("https://my-vault.vault.azure.net");
@@ -832,10 +1027,9 @@ class SecretStoreConfigurationTest {
     final var built = ArgumentCaptor.forClass(AzureKeyVaultStoreConfig.class);
 
     // when
-    try (var factory = mockStatic(AzureKeyVaultSecretStore.class, CALLS_REAL_METHODS)) {
-      registries(resolver);
-      factory.verify(() -> AzureKeyVaultSecretStore.fromConfig(built.capture()), times(2));
-    }
+    registries(resolver);
+    azureStores.verify(
+        () -> AzureKeyVaultSecretStore.fromConfig(any(), any(), built.capture(), any()), times(2));
 
     // then pt1's store gets the merged timeouts
     assertThat(built.getAllValues())
@@ -854,10 +1048,9 @@ class SecretStoreConfigurationTest {
     final var built = ArgumentCaptor.forClass(AzureKeyVaultStoreConfig.class);
 
     // when
-    try (var factory = mockStatic(AzureKeyVaultSecretStore.class, CALLS_REAL_METHODS)) {
-      registries(resolver);
-      factory.verify(() -> AzureKeyVaultSecretStore.fromConfig(built.capture()), times(2));
-    }
+    registries(resolver);
+    azureStores.verify(
+        () -> AzureKeyVaultSecretStore.fromConfig(any(), any(), built.capture(), any()), times(2));
 
     // then startup succeeds, pt1's attempt bound follows its call bound and the root keeps 2s
     assertThat(built.getAllValues())
@@ -882,6 +1075,54 @@ class SecretStoreConfigurationTest {
         .withMessage(
             "camunda.physical-tenants.pt1.secrets.stores.azure.default.max-retries must not be"
                 + " negative, but was -1");
+  }
+
+  @Test
+  void shouldNameTheRootPropertyWhenAnInheritedRootAzureSettingIsInvalid() {
+    // given an invalid root vault url, inherited by two declared physical tenants
+    final var properties = new HashMap<String, Object>();
+    properties.put("camunda.secrets.stores.azure.default.vault-url", "http://root.vault.azure.net");
+    properties.putAll(physicalTenant("tenanta"));
+    properties.putAll(physicalTenant("tenantb"));
+    final var resolver = resolverFor(properties);
+
+    // when / then — the operator is pointed at the root property they wrote, not a tenant's
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessageStartingWith("camunda.secrets.stores.azure.default.vault-url must be");
+  }
+
+  @Test
+  void shouldNameTheRootPropertyWhenAnInheritedRootAzureStoreHasNoVaultUrl() {
+    // given a root azure store without a vault url, inherited by a declared physical tenant
+    final var properties = new HashMap<String, Object>();
+    properties.put("camunda.secrets.stores.azure.default.max-retries", "1");
+    properties.putAll(physicalTenant("tenanta"));
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalStateException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "Azure Key Vault store 'default' for physical tenant 'default' has no"
+                + " camunda.secrets.stores.azure.default.vault-url configured");
+  }
+
+  @Test
+  void shouldNameTheRootPropertyWhenAnInheritedRootEnvPrefixIsInvalid() {
+    // given a blank root env store prefix, inherited by a declared physical tenant; a non-blank
+    // inherited prefix never gets here, as the cross-tenant overlap check refuses it first
+    final var properties = new HashMap<String, Object>();
+    properties.put("camunda.secrets.stores.env.default.prefix", " ");
+    properties.putAll(physicalTenant("tenanta"));
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalStateException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessageContaining("invalid camunda.secrets.stores.env.default.prefix")
+        .withMessageContaining("prefix is missing")
+        .withMessageNotContaining("camunda.physical-tenants.tenanta");
   }
 
   @Test
@@ -1345,9 +1586,15 @@ class SecretStoreConfigurationTest {
       final String storeProperty,
       final String value) {
     final var tenant = "camunda.physical-tenants." + tenantId;
+    final var properties = new HashMap<>(physicalTenant(tenantId));
+    properties.put(tenant + ".secrets.stores." + storeType + ".default." + storeProperty, value);
+    return properties;
+  }
+
+  /** The settings every declared physical tenant requires. */
+  private static Map<String, Object> physicalTenant(final String tenantId) {
+    final var tenant = "camunda.physical-tenants." + tenantId;
     return Map.of(
-        tenant + ".secrets.stores." + storeType + ".default." + storeProperty,
-        value,
         tenant + ".security.initialization.default-roles.admin.users[0]",
         tenantId + "-admin",
         tenant + ".data.secondary-storage.elasticsearch.index-prefix",

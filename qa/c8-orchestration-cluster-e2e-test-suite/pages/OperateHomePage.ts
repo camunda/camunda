@@ -32,15 +32,17 @@ class OperateHomePage {
 
   constructor(page: Page) {
     this.page = page;
-    this.operateBanner = page.getByRole('link', {name: 'Camunda Operate'});
+    this.operateBanner = page.getByRole('link', {
+      name: /^Camunda(?: logo)? Operate$/,
+    });
     this.dashboardLink = page.getByRole('link', {name: 'Dashboard'});
     this.processesTab = page.getByRole('link', {name: 'Processes'}).first();
     this.decisionsTab = page.getByRole('link', {name: 'Decisions'});
     // Matches the toggle before and after @camunda/design-system 0.81, because
     // this suite runs against the published SNAPSHOT image, not the PR build.
-    this.operationsMenuButton = page.getByRole('button', {
-      name: /^(Toggle )?Operations$/,
-    });
+    this.operationsMenuButton = page
+      .getByRole('button', {name: /^(Toggle )?Operations$/})
+      .or(page.getByRole('link', {name: /^Operations$/}));
     this.batchOperationsNavItem = page.getByRole('link', {
       name: 'Batch operations',
     });
@@ -52,11 +54,7 @@ class OperateHomePage {
     });
     this.editVariableButton = page.getByTestId('edit-variable-button');
     this.variableValueInput = page.getByTestId('edit-variable-value');
-    // The inline variable-value editor migrated from Monaco (which exposed
-    // its container with `role="code"`) to CodeMirror as part of #62782.
-    // CodeMirror's content editable renders `role="textbox"`, not "code", so
-    // this has to target the editor by the explicit data-testid the
-    // InlineJsonEditor component sets on the CodeMirror instance instead.
+    // CodeMirror (#62782) has no role="code", so target its testid.
     this.variableValueEditor = page.getByTestId('code-mirror-editor');
     this.saveVariableButton = page.getByLabel('Save');
     this.editVariableSpinner = page

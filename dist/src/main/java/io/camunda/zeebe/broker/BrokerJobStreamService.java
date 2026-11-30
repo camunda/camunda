@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.broker;
 
+import io.camunda.zeebe.broker.BrokerEmbeddedGatewayConfiguration.BrokerEmbeddedGateway;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClient;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
@@ -16,16 +17,21 @@ import io.camunda.zeebe.transport.stream.api.RemoteStreamInfo;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component(value = "jobStreamService")
+@NullMarked
 final class BrokerJobStreamService implements JobStreamEndpoint.Service {
   private final SpringBrokerBridge bridge;
+  private final BrokerEmbeddedGateway embeddedGateway;
 
   @Autowired
-  public BrokerJobStreamService(final SpringBrokerBridge bridge) {
+  public BrokerJobStreamService(
+      final SpringBrokerBridge bridge, final BrokerEmbeddedGateway embeddedGateway) {
     this.bridge = bridge;
+    this.embeddedGateway = embeddedGateway;
   }
 
   @Override
@@ -41,6 +47,14 @@ final class BrokerJobStreamService implements JobStreamEndpoint.Service {
   }
 
   @Override
+  public Collection<ClientStream<JobActivationProperties>> clientJobStreams() {
+    return Optional.ofNullable(embeddedGateway.jobStreamClient())
+        .map(JobStreamClient::list)
+        .map(ActorFuture::join)
+        .orElse(Collections.emptyList());
+  }
+
+  @Override
   public Collection<RemoteStreamInfo<JobActivationProperties>> remoteJobStreams(
       final Optional<String> physicalTenantId) {
     if (physicalTenantId.isEmpty()) {
@@ -49,15 +63,6 @@ final class BrokerJobStreamService implements JobStreamEndpoint.Service {
     return bridge
         .getJobStreamService(physicalTenantId.get())
         .map(svc -> svc.remoteStreamService().streams())
-        .orElse(Collections.emptyList());
-  }
-
-  @Override
-  public Collection<ClientStream<JobActivationProperties>> clientJobStreams() {
-    return bridge
-        .getJobStreamClient()
-        .map(JobStreamClient::list)
-        .map(ActorFuture::join)
         .orElse(Collections.emptyList());
   }
 

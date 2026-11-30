@@ -90,6 +90,7 @@ import io.camunda.zeebe.protocol.record.value.BatchOperationInitializationRecord
 import io.camunda.zeebe.protocol.record.value.BatchOperationLifecycleManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationPartitionLifecycleRecordValue;
 import io.camunda.zeebe.protocol.record.value.BufferedCommandRecordValue;
+import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClockRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
@@ -318,6 +319,7 @@ public class CompactRecordLogger {
     valueLoggers.put(ValueType.SIGNAL_SUBSCRIPTION, this::summarizeSignalSubscription);
     valueLoggers.put(ValueType.USER_TASK, this::summarizeUserTask);
     valueLoggers.put(USER_TASK_LOOKUP, this::summarizeUserTaskLookup);
+    valueLoggers.put(ValueType.CASE, this::summarizeCase);
     valueLoggers.put(ValueType.COMMAND_DISTRIBUTION, this::summarizeCommandDistribution);
     valueLoggers.put(ValueType.MESSAGE_CORRELATION, this::summarizeMessageCorrelation);
     valueLoggers.put(ValueType.CLOCK, this::summarizeClock);
@@ -371,6 +373,7 @@ public class CompactRecordLogger {
     valueLoggers.put(ValueType.AGENT_DEFINITION, this::summarizeAgentDefinition);
     valueLoggers.put(ValueType.AGENT_HISTORY_BATCH, this::summarizeAgentHistoryBatch);
     valueLoggers.put(ValueType.SECRET_REFERENCE, this::summarizeSecretReference);
+    valueLoggers.put(ValueType.CLUSTER_BEHAVIOR, this::summarizeClusterBehavior);
   }
 
   public CompactRecordLogger(final Collection<Record<?>> records) {
@@ -722,8 +725,17 @@ public class CompactRecordLogger {
     if (jobKeys != null && !jobKeys.isEmpty()) {
       result.append(" jobs:").append(jobKeys.size());
     }
+    final var probeKeys = value.getProbeKeys();
+    if (probeKeys != null && !probeKeys.isEmpty()) {
+      result.append(" probes:").append(probeKeys.size());
+    }
 
     return result.toString();
+  }
+
+  private String summarizeClusterBehavior(final Record<?> record) {
+    // the record has no properties yet
+    return "";
   }
 
   private String summarizeDocumentReference(final DocumentReferenceValue ref) {
@@ -1130,6 +1142,34 @@ public class CompactRecordLogger {
   String summarizeUserTaskLookup(final Record<?> record) {
     final var value = (UserTaskLookupRecordValue) record.getValue();
     return "fetchVariables:" + value.getFetchVariables() + formatTenant(value);
+  }
+
+  String summarizeCase(final Record<?> record) {
+    final var value = (CaseRecordValue) record.getValue();
+    final var result =
+        new StringBuilder("title:")
+            .append(value.getTitle())
+            .append(" state:")
+            .append(value.getState());
+    if (!value.getStages().isEmpty()) {
+      result
+          .append(" stages:")
+          .append(
+              value.getStages().stream()
+                  .map(
+                      stage ->
+                          stage.getElementId()
+                              + (stage.getName().isEmpty() ? "" : "(" + stage.getName() + ")")
+                              + "="
+                              + stage.getState())
+                  .collect(Collectors.joining(", ", "[", "]")));
+    }
+    return result
+        .append(
+            summarizeProcessInformation(
+                value.getBpmnProcessId(), value.getProcessInstanceKey(), value.getBusinessId()))
+        .append(formatTenant(value))
+        .toString();
   }
 
   private String summarizeTreePath(final ProcessInstanceRecordValue value) {

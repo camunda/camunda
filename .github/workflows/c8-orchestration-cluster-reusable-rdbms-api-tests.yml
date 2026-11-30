@@ -37,6 +37,7 @@ jobs:
     name: "Build Camunda distribution (${{ inputs.branch }})"
     runs-on: gcp-perf-core-16-default
     permissions:
+      id-token: write # Vault JWT login
       contents: read
     timeout-minutes: 30
     steps:
@@ -49,6 +50,9 @@ jobs:
         with:
           maven-cache-key-modifier: "api-tests-rdbms-build"
           vault-address: ${{ secrets.VAULT_ADDR }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
           vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
 
@@ -85,7 +89,8 @@ jobs:
     needs: nightly-build-rdbms-dist
     runs-on: gcp-perf-core-16-default
     timeout-minutes: 60
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     strategy:
       fail-fast: false
       matrix:
@@ -196,15 +201,16 @@ jobs:
         uses: hashicorp/vault-action@79632e33d6953d190b940ffa440bf97821cabd80
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
             secret/data/products/camunda/ci/github-actions SLACK_CORE_DOMAIN_BOT_TOKEN;
 
       - name: Setup Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -353,6 +359,11 @@ jobs:
           # Business ID uniqueness enforcement toggle
           export CAMUNDA_PROCESSINSTANCECREATION_BUSINESSIDUNIQUENESSENABLED="true"
 
+          # Gateway response validation: contract-violating responses become 5xx.
+          # On across the suite; this job starts the binary directly, not via
+          # docker-compose, so set it explicitly here.
+          export CAMUNDA_REST_RESPONSEVALIDATION_ENABLED="true"
+
           dev-dist/bin/camunda > dev-dist/camunda.log 2>&1 &
           echo $! > dev-dist/camunda.pid
 
@@ -473,5 +484,8 @@ jobs:
           job_name: "c8-orchestration-cluster-e2e-nightly-api-rdbms-tests/(${{ inputs.branch }} / ${{ matrix.database.database-name }} / ${{ inputs.camunda_mode }})"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
           secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}

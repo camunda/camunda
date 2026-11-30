@@ -27,7 +27,11 @@ import {
 	createProcessDefinition,
 	createQueryProcessDefinitionsResponse,
 } from '#/shared-test-modules/api-mocks/process-definitions';
-import {createGetProcessDefinitionStatisticsResponse} from '#/shared-test-modules/api-mocks/process-definition-statistics';
+import {
+	createGetProcessDefinitionStatisticsResponse,
+	createProcessDefinitionStatistic,
+} from '#/shared-test-modules/api-mocks/process-definition-statistics';
+import {BPMN_XML as MOVE_BPMN_XML} from '#/shared-test-modules/api-mocks/process-definition-xmls';
 import {
 	createProcessInstance,
 	createQueryProcessInstancesResponse,
@@ -83,7 +87,9 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 
 		await expect(operatePreviewProcessesPage.heading).toBeAttached();
 		await expect(operatePreviewProcessesPage.nameFilter).toBeVisible();
-		await expect(operatePreviewProcessesPage.diagramPanel.getByText('There is no Process selected')).toBeVisible();
+		await expect(
+			operatePreviewProcessesPage.diagramPanel.getByRole('heading', {name: 'Select a process'}),
+		).toBeVisible();
 		await expect(operatePreviewProcessesPage.instancesTable).toBeVisible();
 		await expect(operatePreviewProcessesPage.instancesTable.getByText('Order process')).toBeVisible();
 	});
@@ -111,7 +117,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 		await expect(panel.getByText('Order process')).toBeVisible();
 		await expect(panel.getByRole('button', {name: /Process ID/})).toBeVisible();
 		await expect(panel.getByRole('region', {name: 'Diagram', exact: true})).toBeVisible();
-		await expect(panel.getByText('There is no Process selected')).toBeHidden();
+		await expect(panel.getByRole('heading', {name: 'Select a process'})).toBeHidden();
 	});
 
 	test('should keep the Carbon Processes route working', async ({network, operateProcessesPage, page}) => {
@@ -179,5 +185,60 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 			timeout: 15000,
 		});
 		await expect(operatePreviewProcessesPage.instancesTable.getByRole('button', {name: 'Try again'})).toBeVisible();
+	});
+
+	test('should enter batch move mode, select a target, and exit', async ({
+		network,
+		operatePreviewProcessesPage,
+		page,
+	}) => {
+		network.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({
+								processDefinitionId: 'my_simple_process',
+								tenantId: 'tenant-a',
+								name: 'Invoice process',
+								version: 1,
+							}),
+						],
+					}),
+				),
+			}),
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '1', state: 'ACTIVE'})],
+					}),
+				),
+			}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(MOVE_BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(
+					createGetProcessDefinitionStatisticsResponse([
+						createProcessDefinitionStatistic({elementId: 'task-1', active: 1}),
+					]),
+				),
+			}),
+		);
+		await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
+
+		await operatePreviewProcessesPage.instancesTable.getByRole('checkbox', {name: 'Select instance 1'}).click();
+		await page.getByRole('button', {name: 'Move'}).click();
+		await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
+
+		await expect(page.getByText('Batch Modification Mode', {exact: true})).toBeVisible();
+		await expect(page.getByRole('button', {name: 'Review Modification'})).toBeDisabled();
+
+		await page.locator('[data-element-id="end_event"]').click();
+		await expect(page.getByText('Review the modification to confirm it', {exact: false})).toBeVisible();
+		await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+
+		await page.getByRole('button', {name: 'Exit'}).click();
+		await page.getByRole('alertdialog').getByRole('button', {name: 'Exit'}).click();
+
+		await expect(page.getByText('Batch Modification Mode', {exact: true})).toBeHidden();
 	});
 });
