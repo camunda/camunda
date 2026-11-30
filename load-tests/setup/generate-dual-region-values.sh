@@ -80,13 +80,21 @@ ELASTICSEARCH_PORT="${ELASTICSEARCH_PORT:-9200}"
 # version's own defaults file, as one line of JSON (valid YAML), so a change there reaches the dual
 # region exporters too. Only the zeebe-record policy name is added, it is a chart default.
 defaults_file="camunda-platform-values-defaults.yaml"
-history="$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.history' "$defaults_file")"
-legacy_retention="$(yq eval --exit-status --output-format=json --indent=0 \
-  '.orchestration.retention | .policyName = "zeebe-record-retention-policy"' "$defaults_file")"
-# Only scenario=max sets a wait period (see scenario_max_archive_wait in common.mk), otherwise the
-# exporter keeps its default, as in a single region load test.
-if [[ -n "$archive_wait_period" ]]; then
-  history="$(yq eval --output-format=json --indent=0 ".waitPeriodBeforeArchiving = \"${archive_wait_period}\"" <<<"$history")"
+# Read only when there are exporters to write, and each key must exist: yq fails on a missing one,
+# which would otherwise silently turn retention off.
+read_default_block() {
+  yq eval --exit-status --output-format=json --indent=0 "$1" "$defaults_file" \
+    || { echo "Error: $1 is missing in $defaults_file" >&2; exit 1; }
+}
+if [[ "$secondary_storage" == "elasticsearch" ]]; then
+  history="$(read_default_block '.orchestration.history')"
+  legacy_retention="$(read_default_block '.orchestration.retention')"
+  legacy_retention="$(yq eval --output-format=json --indent=0 '.policyName = "zeebe-record-retention-policy"' <<<"$legacy_retention")"
+  # Only scenario=max sets a wait period (see scenario_max_archive_wait in common.mk), otherwise the
+  # exporter keeps its default, as in a single region load test.
+  if [[ -n "$archive_wait_period" ]]; then
+    history="$(yq eval --output-format=json --indent=0 ".waitPeriodBeforeArchiving = \"${archive_wait_period}\"" <<<"$history")"
+  fi
 fi
 
 values_file="camunda-platform-dual-region-values.yaml"
@@ -173,8 +181,8 @@ EOF
 # The legacy Elasticsearch exporter that writes the zeebe-record indices Optimize imports. The chart
 # does not enable it for a cluster that spans two regions, so it is configured here, on every broker
 # of both regions. Optimize runs in region A only and reads region A's Elasticsearch, so the exporter
-# always writes there, whichever region leads the partition. Its id and settings match what the chart
-# renders for a single region, so region A's brokers end up with one exporter, not two.
+# always writes there, whichever region leads the partition. Its id and settings are the ones the
+# chart renders for a single region.
 optimize_exporter() {
   local namespace="$1"
   cat <<EOF

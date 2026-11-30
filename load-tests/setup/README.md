@@ -20,6 +20,7 @@ Follow these guides to install each of them:
 * Helm 3.*  https://helm.sh/docs/intro/install/
 * docker https://docs.docker.com/install/
 * kubens/kubectx https://github.com/ahmetb/kubectx
+* yq (mikefarah, v4) https://github.com/mikefarah/yq, for the generated physical tenant and dual region values
 * OPTIONAL go https://golang.org/doc/install
 
 For detailed instructions on accessing the benchmark cluster, see the [benchmark cluster access guide](https://github.com/camunda/infra-core/blob/stage/docs/kubernetes-cluster/benchmark-cluster-access.md).
@@ -445,8 +446,10 @@ the settings that join them come from `generate-dual-region-values.sh`. Any scen
 
 ```sh
 # the namespaces are scaffolded one by one, the same way as for a single namespace
-./newLoadTest.sh c8-demo-ra elasticsearch 1 false
-./newLoadTest.sh c8-demo-rb elasticsearch 1 false
+# enable Optimize (4th argument), and pin the regions to different zones, as the hashed zones of
+# two names can be the same
+./newLoadTest.sh --availability-zone europe-west1-b c8-demo-ra elasticsearch 1 true
+./newLoadTest.sh --availability-zone europe-west1-c c8-demo-rb elasticsearch 1 true
 
 make -C c8-demo-ra install dual_region=true dual_region_zone=region-a \
   dual_region_peer_namespace=c8-demo-rb dual_region_cluster_name=c8-demo
@@ -454,10 +457,9 @@ make -C c8-demo-rb install dual_region=true dual_region_zone=region-b \
   dual_region_peer_namespace=c8-demo-ra dual_region_cluster_name=c8-demo
 ```
 
-Region A runs the load generators and the leader balancer for the whole cluster. Region B starts
-without the load tester and the k6 tests, and with its leader balancer CronJob suspended. To turn
-them on, pass e.g. `additional_load_test_configuration="--set k6.tests.default.enabled=true"`, or
-resume the CronJob with `kubectl patch cronjob leader-balancer -p '{"spec":{"suspend":false}}'`.
+Region A runs the load generators and, where the scenario enables it (`max`), the leader balancer
+for the whole cluster. Region B starts without the load tester, the k6 tests and the leader balancer.
+To turn them on, pass e.g. `additional_load_test_configuration="--set k6.tests.default.enabled=true"`.
 
 The install order doesn't matter. Each partition has half its replicas in each region and needs a
 majority of them, so no partition elects a leader, and nothing is processed or exported, until
@@ -502,8 +504,8 @@ Limits: `secondary_storage=elasticsearch` or `none` only, no physical tenants, a
 brokers only become ready once both namespaces are installed.
 
 In the GitHub workflow, set the `dual-region` input of `camunda-load-test.yml`. It deploys
-`c8-<name>-ra` and `c8-<name>-rb`, with the load generators in region A only and region B's leader
-balancer suspended. Delete both namespaces with `camunda-delete-load-test.yml`, one run per namespace; the TTL cleanup handles
+`c8-<name>-ra` and `c8-<name>-rb`, with the load generators and the leader balancer in region A only.
+Delete both namespaces with `camunda-delete-load-test.yml`, one run per namespace; the TTL cleanup handles
 each one on its own.
 
 ### Running specific scenarios

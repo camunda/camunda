@@ -169,8 +169,9 @@ make_args=(
   additional_load_test_setup_configuration="$additional_load_test_setup_configuration"
 )
 
-# common.mk validates the dual region settings, so a missing peer or cluster name fails there.
-if [[ -n "${dual_region_zone}" ]]; then
+# common.mk validates the dual region settings, so a missing zone, peer or cluster name fails there.
+# Any one of them selects dual region, so a partial set is rejected instead of ignored.
+if [[ -n "${dual_region_zone}${dual_region_peer_namespace}${dual_region_cluster_name}" ]]; then
   make_args+=(
     dual_region=true
     dual_region_zone="${dual_region_zone}"
