@@ -196,6 +196,9 @@ zeebe:
   includeObjectVariableValue: ${CAMUNDA_OPTIMIZE_ZEEBE_INCLUDE_OBJECT_VARIABLE:true}
   # Indicates whether variable import is enabled
   variableImportEnabled: ${CAMUNDA_OPTIMIZE_ZEEBE_VARIABLE_IMPORT_ENABLED:true}
+  # Whether parsing a BPMN model follows the xsi:schemaLocation hints in it. Prefer
+  # camunda.security.bpmn.follow-schema-location-hints; this key is kept for upgrades from 8.6 and 8.7
+  followSchemaLocationHints: ${CAMUNDA_OPTIMIZE_ZEEBE_FOLLOW_SCHEMA_LOCATION_HINTS:false}
   importConfig:
     # The number of successful fetches that should be attempted before increasing the batch size during fetching
     dynamicBatchSuccessAttempts: ${CAMUNDA_OPTIMIZE_ZEEBE_IMPORT_DYNAMIC_BATCH_SUCCESS_ATTEMPTS:10}
