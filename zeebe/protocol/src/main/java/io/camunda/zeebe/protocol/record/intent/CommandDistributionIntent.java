@@ -25,7 +25,8 @@ public enum CommandDistributionIntent implements Intent {
   CONTINUATION_REQUESTED(6),
   CONTINUED(7),
   FINISH(8),
-  CONTINUE(9);
+  CONTINUE(9),
+  COMPLETED(10);
 
   private final short value;
 
@@ -48,6 +49,7 @@ public enum CommandDistributionIntent implements Intent {
       case ENQUEUED:
       case CONTINUATION_REQUESTED:
       case CONTINUED:
+      case COMPLETED:
         return true;
       default:
         return false;
@@ -76,6 +78,8 @@ public enum CommandDistributionIntent implements Intent {
         return FINISH;
       case 9:
         return CONTINUE;
+      case 10:
+        return COMPLETED;
       default:
         return Intent.UNKNOWN;
     }

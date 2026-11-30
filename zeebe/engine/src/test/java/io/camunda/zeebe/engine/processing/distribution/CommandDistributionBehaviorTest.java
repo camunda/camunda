@@ -404,4 +404,42 @@ class CommandDistributionBehaviorTest {
               tuple(key, CommandDistributionIntent.FINISH, 1));
     }
   }
+
+  @Nested
+  class OnFinish {
+    CommandDistributionBehavior behavior;
+
+    @BeforeEach
+    void setUp() {
+      behavior =
+          new CommandDistributionBehavior(
+              mockDistributionState,
+              writers,
+              PARTITION_ID,
+              RoutingInfo.forStaticPartitions(2),
+              mockInterpartitionCommandSender,
+              mockDistributionMetrics,
+              clock);
+    }
+
+    @Test
+    void shouldCompleteDistributionRightAfterFinishing() {
+      // given
+      final var record = new CommandDistributionRecord().setPartitionId(PARTITION_ID);
+      final var key = keyGenerator.nextKey();
+
+      // when
+      behavior.onFinish(key, record);
+
+      // then
+      final var followupRecords = fakeProcessingResultBuilder.getFollowupRecords();
+      Assertions.assertThat(followupRecords)
+          .extracting(Record::getKey, Record::getIntent)
+          .containsExactly(
+              tuple(key, CommandDistributionIntent.FINISHED),
+              tuple(key, CommandDistributionIntent.COMPLETED));
+      Assertions.assertThat(followupRecords.get(1).getValue())
+          .isEqualTo(followupRecords.get(0).getValue());
+    }
+  }
 }

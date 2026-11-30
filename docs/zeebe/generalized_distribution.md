@@ -60,6 +60,8 @@ command to the log. When processing this it knows the distribution to a specific
 completed. Once all partitions acknowledged the distribution the `CommandDistribution.FINISHED`
 event is written. This indicates the finalization of the distribution. At this point all the record
 metadata and raw record value are removed from the state.
+Right after `FINISHED`, the `CommandDistribution.COMPLETED` event is written. It marks the end of
+the distribution and changes no state.
 
 ### The `CommandDistributionRecord`
 
@@ -72,7 +74,7 @@ The `CommandDistributionRecord` is relatively simple. It contains the following 
 
 The value of the partition id depends on the `CommandDistributionIntent`:
 
-- `STARTED` and `FINISHED`: The partition id is equal to the distributing partition
+- `STARTED`, `FINISHED` and `COMPLETED`: The partition id is equal to the distributing partition
 - `ENQUEUED`, `DISTRIBUTING`, `ACKNOWLEDGE` and `ACKNOWLEDGED`: The partition id is equal to the partition that
   the command is distributed to.
 
