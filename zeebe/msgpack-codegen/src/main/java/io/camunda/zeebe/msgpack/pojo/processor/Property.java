@@ -58,6 +58,16 @@ record Property(
         field);
   }
 
+  /** Java condition that is true if the property is set in the object {@code v}. */
+  String isSet(final String v) {
+    return fill(
+        presence == Presence.HOLDER ? "$v.$field.isSet()" : "$v.$field != null",
+        "$v",
+        v,
+        "$field",
+        field);
+  }
+
   /** Java expression for the value of the property, which must not be unset. */
   String value(final String v) {
     return fill(

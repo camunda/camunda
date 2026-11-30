@@ -46,7 +46,7 @@ final class OpsRendererTest {
   }
 
   @Test
-  void shouldResetANullableFieldToItsDefault() {
+  void shouldResetANullableFieldToNullAfterVerifyingItHasNoDefault() {
     // given
     final var name = property(Type.BOXED_LONG, "name", "java.lang.Long", Presence.NULLABLE, null);
 
@@ -54,7 +54,8 @@ final class OpsRendererTest {
     final var ops = OpsRenderer.ops(model(name));
 
     // then
-    assertThat(resetMethod(ops)).contains("    target.name = DEFAULTS.name;\n");
+    assertThat(resetMethod(ops))
+        .contains("    requireUnset(DEFAULTS.name, \"name\");\n    target.name = null;\n");
   }
 
   @Test

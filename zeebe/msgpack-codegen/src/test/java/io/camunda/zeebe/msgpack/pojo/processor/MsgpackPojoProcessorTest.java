@@ -145,7 +145,7 @@ final class MsgpackPojoProcessorTest {
             boolean flag;
             DirectBuffer name = Decoding.EMPTY;
             @Binary DirectBuffer payload = Decoding.EMPTY;
-            @Key("theKind") Kind kind;
+            @Key("theKind") Kind kind = Kind.ONE;
             final List<DirectBuffer> ids = new ArrayList<>();
             final List<Long> versions = new ArrayList<>();
             final Inner inner = new Inner();
@@ -194,7 +194,7 @@ final class MsgpackPojoProcessorTest {
             long key = -1L;
             int count = 7;
             DirectBuffer name = Decoding.EMPTY;
-            Kind kind;
+            Kind kind = Kind.TWO;
             final List<DirectBuffer> ids = new ArrayList<>();
             final Inner inner = new Inner();
             """,
@@ -215,7 +215,7 @@ final class MsgpackPojoProcessorTest {
     assertThat(get(sample, "key")).isEqualTo(-1L);
     assertThat(get(sample, "count")).isEqualTo(7);
     assertThat(get(sample, "name")).isEqualTo(utf8(""));
-    assertThat(get(sample, "kind")).isNull();
+    assertThat(get(sample, "kind")).hasToString("TWO");
     assertThat((List<?>) get(sample, "ids")).isEmpty();
     assertThat(get(get(sample, "inner"), "value")).isEqualTo(3);
   }
@@ -424,10 +424,12 @@ final class MsgpackPojoProcessorTest {
     assertThat(get(read, "ids")).isEqualTo(List.of(utf8("a"), utf8("b")));
   }
 
-  @Test
-  void shouldFailToResetABufferFieldWithoutDefault() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = {"DirectBuffer name;", "Kind name;", "@Nullable Long name = 0L;"})
+  void shouldFailToResetAFieldWhoseInitializerDoesNotMatchItsPresence(final String field)
+      throws Exception {
     // given
-    final var sample = codecOf("DirectBuffer name;").newInstance();
+    final var sample = codecOf(field, enumKind()).newInstance();
 
     // when
     final ThrowingCallable reset = sample::reset;
