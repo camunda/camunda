@@ -678,9 +678,16 @@ jobs:
           # PR does not carry is the one way this report can actively mislead.
           undelivered=$(jq '[.[] | select(.applicable and .verdict == "fixed"
                              and ((.meta.pushed != true) or (.meta.push_blocked == true)))] | length' /tmp/cells.json)
+          # An agent step that died -- its own timeout, or the job's -- writes no
+          # manifest, so the verdict falls back to the baseline: a green
+          # baseline whose manual markers were never reviewed would read as
+          # "green". The step's outcome is the only trace that it never ran out.
+          incomplete=$(jq '[.[] | select(.applicable
+                             and (.agent_step | IN("failure","cancelled")))] | length' /tmp/cells.json)
           if [ "$total" -eq 0 ] && [ "$unsupported" -eq 0 ]; then
             status=not-applicable
-          elif [ "$bad" -eq 0 ] && [ "$unsupported" -eq 0 ] && [ "$undelivered" -eq 0 ]; then
+          elif [ "$bad" -eq 0 ] && [ "$unsupported" -eq 0 ] && [ "$undelivered" -eq 0 ] \
+               && [ "$incomplete" -eq 0 ]; then
             status=verified
           else
             status=unverified
@@ -692,6 +699,7 @@ jobs:
             echo "changed=${changed}"
             echo "unsupported=${unsupported}"
             echo "undelivered=${undelivered}"
+            echo "incomplete=${incomplete}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Render verification section
@@ -714,7 +722,9 @@ jobs:
             jq -r '.[] |
               [ "`\(.cell)` (db=\(.database), tasklist=\(.tasklist_mode))",
                 (.baseline // "—"),
-                (if .verdict == "green" then "✅ green (no change needed)"
+                (if (.applicable and (.agent_step | IN("failure","cancelled")))
+                 then "❌ agent did not finish (\(.agent_step))"
+                 elif .verdict == "green" then "✅ green (no change needed)"
                  elif .verdict == "fixed" then
                    (if (.meta.pushed == true) and (.meta.push_blocked != true)
                     then "✅ fixed" else "❌ fixed but NOT pushed" end)
@@ -735,6 +745,9 @@ jobs:
               "this branch does not contain the fix" +
               (if .meta.push_blocked_reason
                then " (\(.meta.push_blocked_reason | gsub("\n"; " ")))" else "" end) + "."' /tmp/cells.json
+            jq -r '.[] | select(.applicable and (.agent_step | IN("failure","cancelled"))) |
+              "- ❌ `\(.cell)`: the agent step ended as **\(.agent_step)** before it " +
+              "reported — nothing about this cell was reviewed to the end."' /tmp/cells.json
             jq -r '[.[] | .plan.unsupported[]?] | unique_by(.file)[] |
               "- ⚠️ `\(.file)` was NOT verified — it only runs under \(.projects | join(", ")), " +
               "which this environment does not provide."' /tmp/cells.json
