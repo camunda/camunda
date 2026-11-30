@@ -64,7 +64,7 @@ public final class StaticConfigurationGenerator {
     final var clusterCfg = brokerCfg.getCluster();
     final var partitioningCfg = brokerCfg.getExperimental().getPartitioning();
     final var replicationFactor = clusterCfg.getReplicationFactor();
-    final var partitionDistributor = getPartitionDistributor(partitioningCfg);
+    final var partitionDistributor = buildPartitionDistributor(partitioningCfg);
     final var clusterMembers = getRaftGroupMembers(clusterCfg, partitioningCfg);
     final var partitionIds = getSortedPartitionIds(partitionCountPerTenant);
     final var partitionConfig =
@@ -82,8 +82,38 @@ public final class StaticConfigurationGenerator {
         clusterId);
   }
 
-  private static PartitionDistributor getPartitionDistributor(final PartitioningCfg partitionCfg) {
-    return buildPartitionDistributor(partitionCfg);
+  /**
+   * The number of partitions, per physical tenant, that the member with the given id is expected to
+   * get: the assignment the cluster would bootstrap with, derived statically from the given
+   * configuration. Meant for decisions that are needed before the cluster configuration manager can
+   * run, such as sizing the actor scheduler.
+   *
+   * @param partitionCountPerTenant the configured partition count per physical tenant
+   */
+  public static Map<String, Integer> expectedPartitionCounts(
+      final BrokerCfg brokerCfg,
+      final Map<String, Integer> partitionCountPerTenant,
+      final MemberId localMemberId) {
+    // the partition configuration does not influence the distribution, so it is not derived here
+    final var staticConfiguration =
+        getStaticConfiguration(brokerCfg, Map.of(), partitionCountPerTenant, localMemberId);
+    return partitionCountsByTenant(staticConfiguration, localMemberId);
+  }
+
+  /**
+   * The number of partitions of each partition group (physical tenant) that the member gets in the
+   * generated distribution, in any partition state (for example also {@code JOINING}). Groups the
+   * member has no partitions in are absent.
+   */
+  private static Map<String, Integer> partitionCountsByTenant(
+      final StaticConfiguration staticConfiguration, final MemberId memberId) {
+    final Map<String, Integer> counts = new HashMap<>();
+    for (final var metadata : staticConfiguration.generatePartitionDistribution()) {
+      if (metadata.members().contains(memberId)) {
+        counts.merge(metadata.id().group(), 1, Integer::sum);
+      }
+    }
+    return counts;
   }
 
   private static PartitionDistributor buildPartitionDistributor(final PartitioningCfg config) {
