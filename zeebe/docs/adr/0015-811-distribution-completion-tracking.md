@@ -81,10 +81,10 @@ milestone is reached on every partition.
 - `onAllCompleted`: once every partition is COMPLETED (D4). For deletion, for example, a command
   that writes `FULLY_DELETED`.
 - Only `onAllCompleted` turns on tracking (D3, D4). Any hook makes the source write a new `STARTED`
-  version (Addendum, Protocol details), and tracking adds records; old brokers cannot replay either
-  during a rolling update, so only distributions with a hook pay.
-- A distribution without hooks writes exactly what the current release writes. The one exception
-  is deletion: its receivers always defer (Addendum, Deletion).
+  version (Addendum, Protocol details), which old brokers cannot replay during a rolling update.
+- A distribution without hooks writes what the current release writes, plus `COMPLETED` right
+  after `FINISHED` (D4). The one exception is deletion: its receivers always defer (Addendum,
+  Deletion).
 
 **D3. A partition can say "processed, done later" and report when its work ends.**
 
@@ -106,6 +106,8 @@ milestone is reached on every partition.
   `onAllAcknowledged` command. Once every participant is COMPLETED, it writes `COMPLETED` and then
   the `onAllCompleted` command. If no partition deferred, for example because no instances ran
   anywhere, `COMPLETED` and the `onAllCompleted` command follow `FINISHED` directly.
+- Every distribution ends with `COMPLETED`, with or without hooks, so exporters see one end event
+  for all of them.
 - Each receiver sets `completionDeferred` on its ACK (D3). `false`: the partition is COMPLETED at
   the ACK. `true`: the source waits for that partition's `COMPLETE`. An old receiver sends no field;
   its ACK counts as COMPLETED, as today, except for deletion, where an old receiver reports later
@@ -121,7 +123,8 @@ milestone is reached on every partition.
   - Receiver, `COMPLETION_REPORTED`: written by `ackCompletion` together with `COMPLETE`. Clears
     the open work.
   - Source, `PARTITION_COMPLETED`: a partition is done, at a plain ACK or at its `COMPLETE`.
-  - Source, `COMPLETED`: every partition is done; the `onAllCompleted` hook follows.
+  - Source, `COMPLETED`: every partition is done; written for every distribution. The
+    `onAllCompleted` hook follows, if registered.
 - New state:
   - Receiver, open work: (value type, work key, distribution key). `ackCompletion(valueType, key)`
     reports to every distribution open for that work, so two distributions waiting on the same
@@ -157,7 +160,8 @@ sequenceDiagram
 Per [docs/zeebe/rolling_updates.md](../../../docs/zeebe/rolling_updates.md), "Processing", new
 records and event versions are added when a feature needs them. The worst case during an update:
 
-- An old follower replays a new event or event version and is unhealthy until upgraded.
+- An old follower replays a new event or event version and is unhealthy until upgraded. Since
+  every distribution writes `COMPLETED`, any distribution started on an upgraded leader does this.
 - If leadership moves back to an old broker after new events were written, that partition stalls
   until the broker is upgraded.
 - A partition with an old receiver completes as today: at its ACK, or for deletion at its
@@ -179,7 +183,8 @@ All cases but the last two end with the upgrade; those two are accepted limitati
   and `DELETE_COMPLETE`. Both stay behind the adapter for old work, orphan recovery and replay.
 - A deferring partition's report is a single-partition distribution, the same cost as today's
   `DELETE_COMPLETE`, plus two receiver events (`COMPLETION_DEFERRED`, `COMPLETION_REPORTED`) and
-  `PARTITION_COMPLETED` on the source. A distribution with a hook also writes `COMPLETED` and the
+  `PARTITION_COMPLETED` on the source.
+- Every distribution writes one more record, `COMPLETED`; a distribution with a hook also writes the
   hook.
 - Source state for a deferred distribution lives until every participant completes, maybe years.
 
@@ -189,10 +194,6 @@ All cases but the last two end with the upgrade; those two are accepted limitati
   distributions for status queries: engine with a TTL, or secondary storage only.
 - Error visibility: the existing per-retry rejection, or the last error recorded on the
   distribution record.
-- Write `COMPLETED` for every distribution, not only for those with `onAllCompleted`? It would give
-  exporters one consistent end event, at the cost of one more record per distribution and
-  rolling-update exposure for all of them. A flag on `FINISHED` covers only distributions where
-  nothing was deferred; a deferred one completes after `FINISHED` and needs its own event anyway.
 
 ## Accepted limitations in v1
 
