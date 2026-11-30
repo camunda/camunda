@@ -78,7 +78,9 @@ final class ElasticsearchDeletionRepositoryTest {
         .failsWithin(TIMEOUT)
         .withThrowableThat()
         .havingRootCause()
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(IllegalStateException.class)
+        .withMessageContaining("type: error-" + status)
+        .withMessageContaining("reason: reason-" + status);
   }
 
   private void mockBulkResponse(final int... statuses) {
@@ -94,7 +96,9 @@ final class ElasticsearchDeletionRepositoryTest {
                               .status(status);
                           return status == 200
                               ? i.result("deleted")
-                              : i.error(ErrorCause.of(e -> e.type("error").reason("failed")));
+                              : i.error(
+                                  ErrorCause.of(
+                                      e -> e.type("error-" + status).reason("reason-" + status)));
                         }))
             .toList();
     when(client.bulk(any(BulkRequest.class)))
