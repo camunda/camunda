@@ -96,10 +96,10 @@ jobs:
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
-            secret/data/products/optimize/ci/camunda-optimize AUTH0_CLIENTID | AUTH0_CLIENTID;
-            secret/data/products/optimize/ci/camunda-optimize AUTH0_CLIENTSECRET | AUTH0_CLIENTSECRET;
-            secret/data/products/optimize/ci/camunda-optimize AUTH0_USEREMAIL | AUTH0_USEREMAIL;
-            secret/data/products/optimize/ci/camunda-optimize AUTH0_USERPASSWORD | AUTH0_USERPASSWORD;
+            secret/data/products/optimize/ci/auth0 AUTH0_CLIENTID | AUTH0_CLIENTID;
+            secret/data/products/optimize/ci/auth0 AUTH0_CLIENTSECRET | AUTH0_CLIENTSECRET;
+            secret/data/products/optimize/ci/auth0 AUTH0_USEREMAIL | AUTH0_USEREMAIL;
+            secret/data/products/optimize/ci/auth0 AUTH0_USERPASSWORD | AUTH0_USERPASSWORD;
 
       - name: Validate Auth0 secrets
         env:
