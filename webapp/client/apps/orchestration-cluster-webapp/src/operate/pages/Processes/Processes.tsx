@@ -260,6 +260,12 @@ const Processes: React.FC<Props> = ({
 		return tenantItem ?? {...first, id: first.processDefinitionId, tenantId: undefined, label: first.name};
 	}, [matchingDefinitions, process, processItems, specificTenantId, version]);
 	const selectedVersion = version ?? 'all';
+	const getVersionLabel = (item: number | string) =>
+		matchingDefinitions
+			.filter((definition) => definition.version === item)
+			.every((definition) => definition.state === 'DELETED')
+			? t('operate.operationsLog.filters.deletedVersion', {version: item})
+			: String(item);
 
 	const processDefinitionSelection = useMemo<ProcessDefinitionSelection>(() => {
 		if (!isDefinitionsReady) {
@@ -488,11 +494,7 @@ const Processes: React.FC<Props> = ({
 												itemToString={(item) =>
 													item === 'all' || item === undefined || item === null
 														? t('operate.processes.filters.allVersions')
-														: matchingDefinitions
-																	.filter((definition) => definition.version === item)
-																	.every((definition) => definition.state === 'DELETED')
-															? t('operate.operationsLog.filters.deletedVersion', {version: item})
-															: String(item)
+														: getVersionLabel(item)
 												}
 												selectedItem={process ? selectedVersion : version}
 												disabled={!isDefinitionsReady || versionNumbers.length === 0 || mode !== 'list'}
