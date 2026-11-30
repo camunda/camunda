@@ -92,6 +92,10 @@ Options:
                                     to the Cluster's \`-rw\` Service. Requires
                                     secondary_storage=postgresql. See "Connection pooling
                                     (PgBouncer)" in charts/load-test-setup/README.md.
+  --availability-zone <zone>       Pin the workloads to this zone, for example europe-west1-b,
+                                    instead of the zone derived from the namespace name. Use it
+                                    where two namespaces must not share a zone, such as the two
+                                    regions of a dual region load test.
   -h, --help                       Show this help message.
 
 Examples:
@@ -110,10 +114,19 @@ EOF
 }
 
 use_pgbouncer=false
+availability_zone_override=""
 remaining_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --target-version|-t)
+      shift 2
+      ;;
+    --availability-zone)
+      availability_zone_override="${2:-}"
+      if [[ -z "$availability_zone_override" ]]; then
+        echo "Error: --availability-zone requires a zone, for example europe-west1-b." >&2
+        exit 1
+      fi
       shift 2
       ;;
     --use-pgbouncer)
@@ -173,7 +186,9 @@ fi
 # `hashmod_zone` is deterministic, so the zone baked into namespace.yaml and
 # the values files matches any re-applied manifest after TTL deletion. Every
 # load test pins its workloads to one zone; there is no unpinned mode.
-availability_zone="$(hashmod_zone "$namespace")"
+# --availability-zone replaces the derived zone, so callers that need two namespaces in
+# different zones (dual region) do not depend on how their names hash.
+availability_zone="${availability_zone_override:-$(hashmod_zone "$namespace")}"
 
 git_author=${GIT_AUTHOR:-$(compute_git_author)}
 deadline_date="$(compute_deadline_date "$ttl_days")"
