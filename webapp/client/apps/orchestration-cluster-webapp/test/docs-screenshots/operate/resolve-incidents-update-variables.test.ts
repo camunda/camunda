@@ -196,12 +196,12 @@ test.beforeEach(async ({network, page}) => {
 });
 
 test.describe('resolve-incidents-update-variables', () => {
-	test('resolve-incidents-update-variables', async ({operateProcessInstancePage, page}) => {
-		await operateProcessInstancePage.goto(PROCESS_INSTANCE_KEY, '/incidents');
-		await expect(operateProcessInstancePage.incidentRow(INCIDENT.errorMessage)).toBeVisible();
-		await expect(operateProcessInstancePage.diagramElement('Gateway_1qlqb7o')).toBeVisible();
+	test('resolve-incidents-update-variables', async ({operatePreviewProcessInstancePage, page}) => {
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_KEY, '/incidents');
+		await expect(operatePreviewProcessInstancePage.incidentRow(INCIDENT.errorMessage)).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.diagramElement('Gateway_1qlqb7o')).toBeVisible();
 		await advanceFixedTime(page, 1000);
-		await expect(operateProcessInstancePage.stateOverlay('Incidents: 1')).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.stateOverlay('Incidents: 1')).toBeVisible();
 
 		await waitForAnimations(page);
 		await page.screenshot({
