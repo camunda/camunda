@@ -139,8 +139,12 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
       final var failedItems =
           response.items().stream().filter(item -> item.error() != null).toList();
       final var message =
-          "There were %d errors deleting %d docs from %s"
-              .formatted(failedItems.size(), response.items().size(), indexes);
+          "There were %d errors deleting %d docs from %s: %s"
+              .formatted(
+                  failedItems.size(),
+                  response.items().size(),
+                  indexes,
+                  collectBulkErrorsIntoMessage(response.items()));
       if (failedItems.stream()
           .allMatch(item -> DeleteByIdSupport.isRetryableBulkItemFailure(item.status()))) {
         throw new IncompleteDocumentDeletionException(message);
