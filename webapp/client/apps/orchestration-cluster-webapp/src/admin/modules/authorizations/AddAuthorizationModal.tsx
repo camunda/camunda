@@ -124,24 +124,22 @@ const AddAuthorizationModal: React.FC<Props> = ({
 						validate={({ownerId, resourceId, permissionTypes}) => {
 							const pattern = getIdPatternText(idPattern);
 							let resourceIdError: string | undefined;
-							if (resourceType === 'SECRET') {
-								resourceIdError = !resourceId
-									? t('admin.authorizations.resourceIdRequiredError')
-									: isValidSecretResourceId(resourceId)
-										? undefined
-										: t('admin.authorizations.secretResourceIdInvalidError', {pattern: SECRET_NAME_PATTERN.toString()});
+							if (resourceType === 'USER_TASK') {
+								// A user task authorization targets a property, not a resource ID.
+							} else if (!resourceId) {
+								resourceIdError = t('admin.authorizations.resourceIdRequiredError');
+							} else if (resourceType === 'SECRET') {
+								resourceIdError = isValidSecretResourceId(resourceId)
+									? undefined
+									: t('admin.authorizations.secretResourceIdInvalidError', {pattern: SECRET_NAME_PATTERN.toString()});
 							} else if (resourceType === 'PROBE') {
-								resourceIdError = !resourceId
-									? t('admin.authorizations.resourceIdRequiredError')
-									: isValidProbeResourceId(resourceId)
-										? undefined
-										: t('admin.authorizations.probeResourceIdInvalidError');
-							} else if (resourceType !== 'USER_TASK') {
-								resourceIdError = !resourceId
-									? t('admin.authorizations.resourceIdRequiredError')
-									: isValidResourceId(resourceId, idPattern)
-										? undefined
-										: t('admin.authorizations.resourceIdInvalidError', {pattern});
+								resourceIdError = isValidProbeResourceId(resourceId)
+									? undefined
+									: t('admin.authorizations.probeResourceIdInvalidError');
+							} else {
+								resourceIdError = isValidResourceId(resourceId, idPattern)
+									? undefined
+									: t('admin.authorizations.resourceIdInvalidError', {pattern});
 							}
 
 							return {
