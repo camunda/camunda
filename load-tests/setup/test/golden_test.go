@@ -152,14 +152,19 @@ var defaultScenarios = []scenario{
 	{Name: "opensearch-physical-tenants", Storage: "opensearch", Optimize: true, PhysicalTenantCount: 1},
 	{Name: "rdbms-physical-tenants", Storage: "postgresql", Optimize: false, PhysicalTenantCount: 1},
 	{Name: "none-physical-tenants", Storage: "none", Optimize: false, PhysicalTenantCount: 1},
-	// Both halves of a dual region cluster: every exporter id must target the same Elasticsearch
-	// in both regions, which only shows when region-a and region-b are compared, and region-b
-	// starts without load generators and with a suspended leader balancer.
-	{Name: "elasticsearch-dual-region-a", Storage: "elasticsearch", DualRegionZone: "region-a"},
-	{Name: "elasticsearch-dual-region-b", Storage: "elasticsearch", DualRegionZone: "region-b"},
+	// Both halves of a dual region cluster, in the default load test setup (Elasticsearch, Optimize,
+	// realistic workload): every exporter id must target the same Elasticsearch in both regions,
+	// which only shows when region-a and region-b are compared. Region-b starts without load
+	// generators and with a suspended leader balancer. Optimize runs in region A only, but the
+	// brokers of both regions export the zeebe-record indices to region A's Elasticsearch, so
+	// region-b renders the exporter without deploying Optimize.
+	{Name: "optimize-realistic-dual-region-a", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-a", Workload: "realistic"},
+	{Name: "optimize-realistic-dual-region-b", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-b", Workload: "realistic"},
+	// Without secondary storage there is nothing to export to, so no exporters are generated.
 	{Name: "none-dual-region-a", Storage: "none", DualRegionZone: "region-a"},
+	// The only scenario that folds scenario=max's consistency check overrides into the dual region
+	// override file, which shares its application-override.yml slot.
 	{Name: "max-dual-region-a", Storage: "elasticsearch", DualRegionZone: "region-a", Workload: "max"},
-	{Name: "realistic-dual-region-a", Storage: "elasticsearch", DualRegionZone: "region-a", Workload: "realistic"},
 }
 
 // dualRegionVersions are the setup versions with dual_region_supported=true.
@@ -392,8 +397,6 @@ func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
 		{"missing-cluster-name", "main", "elasticsearch",
 			[]string{"dual_region=true", "dual_region_zone=region-a", "dual_region_peer_namespace=" + dualRegionPeerNamespace},
 			"dual_region=true requires dual_region_cluster_name"},
-		{"optimize", "main", "elasticsearch", append(dualRegionVars("region-a"), "enable_optimize=true"),
-			"dual_region=true does not support enable_optimize=true"},
 		{"physical-tenants", "main", "elasticsearch", append(dualRegionVars("region-a"), "physical_tenant_count=1"),
 			"dual_region=true does not support physical_tenant_count > 0"},
 	}

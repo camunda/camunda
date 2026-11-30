@@ -91,7 +91,7 @@ on:
         required: false
         default: 0
       dual-region:
-        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize is not deployed.'
+        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize, if enabled, runs in region A only.'
         type: boolean
         required: false
         default: false
@@ -211,7 +211,7 @@ on:
         required: false
         default: 0
       dual-region:
-        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize is not deployed.'
+        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize, if enabled, runs in region A only.'
         type: boolean
         required: false
         default: false
@@ -270,8 +270,7 @@ env:
   CONNECTORS_TAG: ${{ inputs.connectors-tag }}
   ENABLE_CHAOS: ${{ inputs.enable-chaos }}
   DUAL_REGION: ${{ inputs.dual-region }}
-  # Optimize would need its own Elasticsearch handling per region, so a dual region cluster has none
-  ENABLE_OPTIMIZE: ${{ inputs.enable-optimize && !inputs.dual-region }}
+  ENABLE_OPTIMIZE: ${{ inputs.enable-optimize }}
   ENABLE_OPTIMIZE_METRICS: ${{ inputs.enable-optimize-report-metrics }}
   HELM_CHART: camunda-platform-8.10
   IDENTITY_TAG: ${{ inputs.identity-tag }}

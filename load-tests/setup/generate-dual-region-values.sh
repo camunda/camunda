@@ -28,13 +28,21 @@
 #         camundaregionb always to region B, whichever region leads the partition.
 #
 # Usage: generate-dual-region-values.sh <zone> <own-namespace> <peer-namespace> <cluster-name> \
-#          <secondary-storage> <scenario>
-#   zone            region-a or region-b: the zone of the brokers in <own-namespace>
+#          <secondary-storage> <scenario> [enable-optimize] [archive-wait-period]
+#   zone           region-a or region-b: the zone of the brokers in <own-namespace>
 #   own-namespace   namespace these files are generated for
 #   peer-namespace  namespace of the other region
 #   cluster-name    cluster name shared by both namespaces
 #   secondary-storage  elasticsearch or none; with none there is nothing to export to
 #   scenario        load test scenario; "max" adds its consistency check overrides
+#   enable-optimize true when the cluster has Optimize (in region A only); with elasticsearch, every
+#                   broker then also exports the zeebe-record indices to region A's Elasticsearch.
+#                   Both namespaces get the same value, so the brokers of both regions agree.
+#   archive-wait-period  how long the Camunda exporters wait before archiving, for scenario=max;
+#                   empty keeps the exporter default
+#
+# The history and retention settings of the exporters come from camunda-platform-values-defaults.yaml
+# in the CWD, read with yq.
 #
 # Environment overrides: BROKERS_PER_REGION (3), PARTITION_COUNT (3), REPLICATION_FACTOR (4),
 # REGION_A_PRIORITY (1000), REGION_B_PRIORITY (500), ORCHESTRATION_FULLNAME (camunda),
@@ -50,6 +58,8 @@ peer_namespace="$3"
 cluster_name="$4"
 secondary_storage="$5"
 scenario="$6"
+enable_optimize="${7:-false}"
+archive_wait_period="${8:-}"
 
 BROKERS_PER_REGION="${BROKERS_PER_REGION:-3}"
 PARTITION_COUNT="${PARTITION_COUNT:-3}"
@@ -64,6 +74,20 @@ INTERNAL_API_PORT="${INTERNAL_API_PORT:-26502}"
 # the Elasticsearch service created by ECK for the load-test-setup chart's `elasticsearch` resource
 ELASTICSEARCH_SERVICE="${ELASTICSEARCH_SERVICE:-elasticsearch-es-http}"
 ELASTICSEARCH_PORT="${ELASTICSEARCH_PORT:-9200}"
+
+# The exporters below replace the ones the chart would render from orchestration.history and
+# orchestration.retention, and use the same keys as arguments. Each block is read once from the
+# version's own defaults file, as one line of JSON (valid YAML), so a change there reaches the dual
+# region exporters too. Only the zeebe-record policy name is added, it is a chart default.
+defaults_file="camunda-platform-values-defaults.yaml"
+history="$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.history' "$defaults_file")"
+legacy_retention="$(yq eval --exit-status --output-format=json --indent=0 \
+  '.orchestration.retention | .policyName = "zeebe-record-retention-policy"' "$defaults_file")"
+# Only scenario=max sets a wait period (see scenario_max_archive_wait in common.mk), otherwise the
+# exporter keeps its default, as in a single region load test.
+if [[ -n "$archive_wait_period" ]]; then
+  history="$(yq eval --output-format=json --indent=0 ".waitPeriodBeforeArchiving = \"${archive_wait_period}\"" <<<"$history")"
+fi
 
 values_file="camunda-platform-dual-region-values.yaml"
 override_file="camunda-platform-dual-region-override.yaml"
@@ -142,13 +166,26 @@ region_exporter() {
             url: http://${ELASTICSEARCH_SERVICE}.${namespace}.svc.cluster.local:${ELASTICSEARCH_PORT}
           createSchema: true
           # what the autoconfigured exporter would take from camunda-platform-values-defaults.yaml
-          history:
-            waitPeriodBeforeArchiving: 1m
-            rolloverBatchSize: 500
-            retention:
-              enabled: true
-              minimumAge: 1d
-              policyName: camunda-retention-policy
+          history: ${history}
+EOF
+}
+
+# The legacy Elasticsearch exporter that writes the zeebe-record indices Optimize imports. The chart
+# does not enable it for a cluster that spans two regions, so it is configured here, on every broker
+# of both regions. Optimize runs in region A only and reads region A's Elasticsearch, so the exporter
+# always writes there, whichever region leads the partition. Its id and settings match what the chart
+# renders for a single region, so region A's brokers end up with one exporter, not two.
+optimize_exporter() {
+  local namespace="$1"
+  cat <<EOF
+      elasticsearch:
+        class-name: io.camunda.zeebe.exporter.ElasticsearchExporter
+        args:
+          url: http://${ELASTICSEARCH_SERVICE}.${namespace}.svc.cluster.local:${ELASTICSEARCH_PORT}
+          index:
+            prefix: zeebe-record
+            numberOfReplicas: "1"
+          retention: ${legacy_retention}
 EOF
 }
 
@@ -181,5 +218,8 @@ EOF
 EOF
     region_exporter camundaregiona "$namespace_a"
     region_exporter camundaregionb "$namespace_b"
+    if [[ "$enable_optimize" == "true" ]]; then
+      optimize_exporter "$namespace_a"
+    fi
   fi
 } > "$override_file"
