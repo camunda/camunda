@@ -181,8 +181,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       final T value,
       final AuthInfo authInfo,
       final Set<Integer> partitions) {
-    if (partitions.isEmpty()
-        || (partitions.size() == 1 && partitions.contains(currentPartitionId))) {
+    if (!reachesOtherPartitions(partitions)) {
       return;
     }
 
@@ -210,6 +209,19 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
     getMetrics().startedDistribution();
     getMetrics().addActiveDistribution();
+  }
+
+  /**
+   * Whether a distribution to all partitions reaches a partition other than this one. If it
+   * doesn't, distributing a command does nothing, so no distribution finishes either.
+   */
+  public boolean distributesToOtherPartitions() {
+    return reachesOtherPartitions(routingInfo.desiredPartitions());
+  }
+
+  private boolean reachesOtherPartitions(final Set<Integer> partitions) {
+    return !partitions.isEmpty()
+        && !(partitions.size() == 1 && partitions.contains(currentPartitionId));
   }
 
   private void distributeToPartition(
