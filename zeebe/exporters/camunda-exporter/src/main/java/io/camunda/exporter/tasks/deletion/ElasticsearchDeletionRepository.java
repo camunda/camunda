@@ -71,7 +71,11 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
             .query(query)
             .size(batchSize)
             .source(s -> s.fetch(false))
-            .sort(SortOptions.of(s -> s.field(f -> f.field("id").order(SortOrder.Asc))));
+            .sort(
+                SortOptions.of(s -> s.field(f -> f.field("id").order(SortOrder.Asc))),
+                // the same id can exist in several indices matched by the pattern (e.g. runtime
+                // and dated); without a tiebreaker, search_after would skip the remaining ones
+                SortOptions.of(s -> s.field(f -> f.field("_index").order(SortOrder.Asc))));
 
     if (searchAfter != null) {
       ((SearchAfterES) searchAfter).apply(requestBuilder);

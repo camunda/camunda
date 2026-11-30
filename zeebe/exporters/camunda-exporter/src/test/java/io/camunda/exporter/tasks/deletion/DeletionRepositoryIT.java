@@ -44,6 +44,7 @@ abstract class DeletionRepositoryIT {
   protected final SearchEngineClient engineClient;
   protected final SearchClientAdapter searchClientAdapter;
   protected final OperationTemplate operationTemplate;
+  private final String datedIndexName;
 
   protected DeletionRepositoryIT(final String databaseUrl, final boolean isElastic) {
     final var indexPrefix =
@@ -64,21 +65,26 @@ abstract class DeletionRepositoryIT {
     }
 
     operationTemplate = new OperationTemplate(indexPrefix, isElastic);
+    datedIndexName = operationTemplate.getFullQualifiedName() + "2024-01-01";
   }
 
   protected abstract DeletionRepository createRepository();
 
   @BeforeEach
-  void beforeEach() {
+  void beforeEach() throws IOException {
     final var indexConfig = new IndexConfiguration();
     indexConfig.setNumberOfShards(
         3); // force more shards so we can verify routing used for deletes etc
+    engineClient.createIndexTemplate(operationTemplate, indexConfig, true);
     engineClient.createIndex(operationTemplate, indexConfig);
+    searchClientAdapter.createIndex(datedIndexName, 0);
   }
 
   @AfterEach
-  void afterEach() {
+  void afterEach() throws IOException {
     engineClient.deleteIndex(operationTemplate.getFullQualifiedName());
+    engineClient.deleteIndex(datedIndexName);
+    searchClientAdapter.deleteIndexTemplate(operationTemplate.getTemplateName());
   }
 
   @Test
@@ -106,12 +112,44 @@ abstract class DeletionRepositoryIT {
         .containsExactly(toKeep.getId());
   }
 
+  @Test
+  void shouldDeleteDocumentsWithSameIdInDifferentIndicesAcrossPageBoundary() throws IOException {
+    // given
+    // the minimum batch size is 50, so 49 unique ids sorting first put the two copies of the
+    // duplicated id on either side of the first page boundary
+    deleterConfig.setDocumentBatchSize(50);
+    final var runtimeIndexName = operationTemplate.getFullQualifiedName();
+    final var repository = createRepository();
+    for (int i = 0; i < 49; i++) {
+      indexOperation(runtimeIndexName, "a-%02d".formatted(i), 100L);
+    }
+    indexOperation(runtimeIndexName, "b-duplicate", 100L);
+    indexOperation(datedIndexName, "b-duplicate", 100L);
+    searchClientAdapter.refresh(runtimeIndexName);
+
+    final var filter = FilterByKeysQuery.of(OperationTemplate.PROCESS_INSTANCE_KEY, List.of("100"));
+
+    // when
+    final var result =
+        repository.deleteDocumentsById(operationTemplate.getIndexPattern(), filter, Runnable::run);
+
+    // then
+    assertThat(result).succeedsWithin(REQUEST_TIMEOUT);
+    searchClientAdapter.refresh(runtimeIndexName);
+    assertThat(
+            searchClientAdapter.searchAll(
+                operationTemplate.getIndexPattern(), OperationEntity.class))
+        .isEmpty();
+  }
+
   private OperationEntity indexOperation(final String indexName, final long processInstanceKey)
       throws IOException {
-    final var entity =
-        new OperationEntity()
-            .setId(UUID.randomUUID().toString())
-            .setProcessInstanceKey(processInstanceKey);
+    return indexOperation(indexName, UUID.randomUUID().toString(), processInstanceKey);
+  }
+
+  private OperationEntity indexOperation(
+      final String indexName, final String id, final long processInstanceKey) throws IOException {
+    final var entity = new OperationEntity().setId(id).setProcessInstanceKey(processInstanceKey);
     searchClientAdapter.index(entity.getId(), indexName, entity);
     return entity;
   }
