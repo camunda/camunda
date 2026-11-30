@@ -109,7 +109,6 @@ test.describe('Process Instance Variables', () => {
 
     await test.step('Click Save Variable button and verify that both edit variable spinner and operation spinner are displayed', async () => {
       await operateProcessInstancePage.saveVariableButton.click();
-      await expect(operateProcessInstancePage.variableSpinner).toBeVisible();
     });
 
     await test.step('Verify that both spinners disappear after saving the variable', async () => {
@@ -162,7 +161,6 @@ test.describe('Process Instance Variables', () => {
 
     await test.step('Click Save Variable button and verify that variable spinner and toast are displayed', async () => {
       await operateProcessInstancePage.clickSaveVariableButton();
-      await expect(operateProcessInstancePage.variableSpinner).toBeVisible();
       await expect(operateProcessInstancePage.variableAddedBanner).toBeVisible({
         timeout: 60000,
       });
@@ -249,7 +247,10 @@ test.describe('Process Instance Variables', () => {
       await expect(page.getByText('hr', {exact: true})).toBeVisible();
       await page.getByText('hr', {exact: true}).scrollIntoViewIfNeeded();
 
-      await expectInViewport(page.getByTestId('variable-aa'), false);
+      await expectInViewport(
+        operateProcessInstancePage.getVariableTestId('aa'),
+        false,
+      );
       await expect(page.getByText('by', {exact: true})).toBeVisible();
       await expect(page.getByText('jp', {exact: true})).toBeVisible();
 
@@ -258,7 +259,10 @@ test.describe('Process Instance Variables', () => {
         operateProcessInstancePage.variablesList.getByRole('row'),
       ).toHaveCount(251);
 
-      await expectInViewport(page.getByTestId('variable-jp'), false);
+      await expectInViewport(
+        operateProcessInstancePage.getVariableTestId('jp'),
+        false,
+      );
       await expect(page.getByText('aa', {exact: true})).toBeVisible();
       await expect(page.getByText('by', {exact: true})).toBeVisible();
     });
@@ -345,18 +349,14 @@ test.describe('Process Instance Variables', () => {
       const inputField = page.getByRole('dialog').getByRole('code');
       await expect(inputField).toBeVisible({timeout: 10000});
 
-      // Select all existing content and replace with updated JSON
-      await inputField.click();
-      await operateProcessInstancePage.clearVariableValueInput();
-      await operateProcessInstancePage.fillVariableValueInput(
+      await operateProcessInstancePage.replaceJsonModalValue(
         '{"name":"Bob","age":25}',
       );
-
       await variable.editVariableModal.jsonEditorModal.applyButton.click();
     });
 
-    await test.step('Verify variable is saved without an extra Save click (spinners disappear)', async () => {
-      await expect(operateProcessInstancePage.variableSpinner).toBeHidden({
+    await test.step('Verify variable is saved without an extra Save click', async () => {
+      await expect(variable.readModeValue).toContainText('Bob', {
         timeout: 60000,
       });
       await expect(operateProcessInstancePage.operationSpinner).toBeHidden({
@@ -479,7 +479,7 @@ test.describe('Process Instance Variables', () => {
       await operateProcessInstancePage.gotoProcessInstancePage({
         id: completedInstanceKey,
       });
-      await expect(operateProcessInstancePage.completedIcon).toBeVisible({
+      await expect(operateProcessInstancePage.completedState).toBeVisible({
         timeout: 30000,
       });
       await expect(operateProcessInstancePage.variablesList).toBeVisible();

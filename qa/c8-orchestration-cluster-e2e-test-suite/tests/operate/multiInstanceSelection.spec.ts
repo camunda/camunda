@@ -83,17 +83,16 @@ test.describe('Multi Instance Flow Node Selection', () => {
     });
 
     await test.step('Unfold 2x Task B (Multi Instance)', async () => {
-      await operateProcessInstancePage.expandTreeItemInHistory(
-        /^task b \(multi instance\)$/i,
-      );
-      await operateProcessInstancePage.expandTreeItemInHistory(
-        /^task b \(multi instance\)$/i,
+      await operateProcessInstancePage.expandAllTreeItemsInHistory(
+        operateProcessInstancePage.historyItemName('task b (multi instance)'),
       );
     });
 
     await test.step('Verify 10x Task B visible', async () => {
       await expect(
-        operateProcessInstancePage.findTreeItemInHistory('Task B'),
+        operateProcessInstancePage.findTreeItemInHistory(
+          operateProcessInstancePage.historyItemName('task b'),
+        ),
       ).toHaveCount(EXPANSIONS_COUNT * LOOP_CARDINALITY);
     });
   });
@@ -104,13 +103,15 @@ test.describe('Multi Instance Flow Node Selection', () => {
   }) => {
     await test.step('Expand Task B (Multi instance) flow node', async () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
-        /^task b \(multi instance\)$/i,
+        operateProcessInstancePage.historyItemName('task b (multi instance)'),
       );
     });
 
     await test.step('Verify 5 child Task B instances are visible', async () => {
       await expect(
-        operateProcessInstancePage.findTreeItemInHistory(/^task b$/i),
+        operateProcessInstancePage.findTreeItemInHistory(
+          operateProcessInstancePage.historyItemName('task b'),
+        ),
       ).toHaveCount(5);
     });
 
@@ -158,10 +159,12 @@ test.describe('Multi Instance Flow Node Selection', () => {
   test('select single task', async ({operateProcessInstancePage}) => {
     await test.step('Select a single Task B instance', async () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
-        /^task b \(multi instance\)$/i,
+        operateProcessInstancePage.historyItemName('task b (multi instance)'),
       );
       await operateProcessInstancePage
-        .findTreeItemInHistory(/^task b$/i)
+        .findTreeItemInHistory(
+          operateProcessInstancePage.historyItemName('task b'),
+        )
         .first()
         .click();
     });
