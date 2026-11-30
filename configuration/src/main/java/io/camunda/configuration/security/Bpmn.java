@@ -23,7 +23,10 @@ public class Bpmn {
    * Whether parsing a BPMN model follows the {@code xsi:schemaLocation} hints in it. By default,
    * models are validated only against the bundled schemas. Enable this to parse models the way
    * earlier versions did, for example to recover models that only parsed because a hinted schema
-   * defaulted an attribute.
+   * defaulted an attribute. Enabling it lets a model make the parser fetch the schemas its hints
+   * point at, including remote ones. To limit the protocols used, set the {@code
+   * javax.xml.accessExternalSchema} system property to a value that still allows the bundled
+   * schemas, for example {@code file}. Disable it again once the affected models are redeployed.
    */
   private boolean followSchemaLocationHints = false;
 
