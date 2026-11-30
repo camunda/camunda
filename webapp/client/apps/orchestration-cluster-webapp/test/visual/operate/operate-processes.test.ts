@@ -309,6 +309,45 @@ test.describe('batch modification mode', () => {
 	});
 });
 
+test('should match the filters panel snapshot with the default filters', async ({operatePreviewProcessesPage}) => {
+	await operatePreviewProcessesPage.goto('?active=true&suspended=true&incidents=true');
+	await expect(operatePreviewProcessesPage.filtersPanel).toBeVisible();
+
+	await expect(operatePreviewProcessesPage.filtersPanel).toHaveScreenshot();
+});
+
+test('should match the filters panel snapshot with the inline variable filter', async ({
+	network,
+	operatePreviewProcessesPage,
+	page,
+}) => {
+	network.use(
+		mockQueryProcessDefinitionsEndpoint({
+			successResponse: HttpResponse.json(
+				createQueryProcessDefinitionsResponse({
+					items: [createProcessDefinition({processDefinitionId: 'order', name: 'Order process', version: 1})],
+				}),
+			),
+		}),
+		mockQueryProcessInstancesEndpoint({
+			successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+		}),
+		mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+		mockGetProcessDefinitionStatisticsEndpoint({
+			successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+		}),
+	);
+	await operatePreviewProcessesPage.goto('?active=true&incidents=true&process=order&version=1');
+	await operatePreviewProcessesPage.addVariablesFilter();
+	await expect(page.getByRole('textbox', {name: 'Name', exact: true})).toBeVisible();
+	await expect(page.getByRole('textbox', {name: 'Value', exact: true})).toBeVisible();
+	await operatePreviewProcessesPage.filtersPanel
+		.getByRole('group', {name: 'Variables'})
+		.evaluate((element) => element.blur());
+
+	await expect(operatePreviewProcessesPage.filtersPanel).toHaveScreenshot();
+});
+
 test('should match the start date range field snapshot', async ({operatePreviewProcessesPage, page}) => {
 	await page.goto(operatePreviewProcessesPage.processesUrl);
 	await page.getByRole('button', {name: 'More filters'}).click();

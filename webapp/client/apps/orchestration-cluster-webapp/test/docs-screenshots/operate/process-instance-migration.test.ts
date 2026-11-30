@@ -48,15 +48,15 @@ test.beforeEach(async ({network, page}) => {
 });
 
 test.describe('process-instance-migration', () => {
-	test('process-instance-migration', async ({network, operateProcessesPage, page}) => {
-		await operateProcessesPage.goto(
+	test('process-instance-migration', async ({network, operatePreviewProcessesPage, page}) => {
+		await operatePreviewProcessesPage.goto(
 			'?process=orderProcess&version=1&active=true&incidents=false&canceled=false&completed=false',
 		);
-		await expect(operateProcessesPage.diagramElement('checkPayment')).toBeVisible();
-		await operateProcessesPage.instanceSelectionCell('2251799813954303').click();
-		await operateProcessesPage.instanceSelectionCell('2251799813954304').click();
-		await operateProcessesPage.instanceSelectionCell('2251799813954305').click();
-		await expect(operateProcessesPage.migrateButton).toBeEnabled();
+		await expect(operatePreviewProcessesPage.diagramElement('checkPayment')).toBeVisible();
+		await operatePreviewProcessesPage.instanceSelectionCell('2251799813954303').click();
+		await operatePreviewProcessesPage.instanceSelectionCell('2251799813954304').click();
+		await operatePreviewProcessesPage.instanceSelectionCell('2251799813954305').click();
+		await expect(operatePreviewProcessesPage.migrateButton).toBeEnabled();
 
 		network.use(
 			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(readResource('orderProcess_v2.bpmn'))}),
@@ -67,12 +67,12 @@ test.describe('process-instance-migration', () => {
 			}),
 		);
 
-		await operateProcessesPage.migrateButton.click();
-		await operateProcessesPage.migrationContinueButton.click();
-		await expect(operateProcessesPage.migrationTargetProcessCombobox).toHaveValue('Order process');
+		await operatePreviewProcessesPage.migrateButton.click();
+		await operatePreviewProcessesPage.migrationContinueButton.click();
+		await expect(operatePreviewProcessesPage.migrationTargetProcessCombobox).toHaveText('Order process');
 
 		const mappedElements = ['Check payment', 'Request for payment', 'Ship Articles'].map((name) =>
-			operateProcessesPage.migrationTargetElement(name),
+			operatePreviewProcessesPage.migrationTargetElement(name),
 		);
 		await Promise.all(mappedElements.map((element) => expect(element).toBeVisible()));
 

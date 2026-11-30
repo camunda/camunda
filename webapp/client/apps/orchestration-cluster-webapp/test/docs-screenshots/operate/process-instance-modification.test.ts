@@ -174,16 +174,16 @@ test.beforeEach(async ({network, page}) => {
 });
 
 test.describe('process-instance-modification', () => {
-	test('process-instance-modification', async ({operateProcessInstancePage, page}) => {
-		await operateProcessInstancePage.goto(PROCESS_INSTANCE_KEY);
-		await expect(operateProcessInstancePage.diagramElement('messageTask')).toBeVisible();
+	test('process-instance-modification', async ({operatePreviewProcessInstancePage, page}) => {
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_KEY);
+		await expect(operatePreviewProcessInstancePage.diagramElement('messageTask')).toBeVisible();
 		await advanceFixedTime(page, 1000);
-		await expect(operateProcessInstancePage.stateOverlay('Incidents: 1')).toBeVisible();
-		await operateProcessInstancePage.action('Modify', PROCESS_INSTANCE_KEY).click();
-		await operateProcessInstancePage.modificationModeContinueButton.click();
-		await expect(operateProcessInstancePage.reviewModificationsButton).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.stateOverlay('Incidents: 1')).toBeVisible();
+		await operatePreviewProcessInstancePage.action('Modify', PROCESS_INSTANCE_KEY).click();
+		await operatePreviewProcessInstancePage.modificationModeContinueButton.click();
+		await expect(operatePreviewProcessInstancePage.reviewModificationsButton).toBeVisible();
 		await advanceFixedTime(page, 1000);
-		await expect(operateProcessInstancePage.stateOverlay('Incidents: 1')).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.stateOverlay('Incidents: 1')).toBeVisible();
 
 		await waitForAnimations(page);
 		await page.screenshot({

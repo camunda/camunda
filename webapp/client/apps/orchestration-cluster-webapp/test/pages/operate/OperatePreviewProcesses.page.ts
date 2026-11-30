@@ -28,6 +28,23 @@ class OperatePreviewProcessesPage extends BasePage {
 		return this.page.getByLabel('Name');
 	}
 
+	get elementFilter() {
+		return this.page.getByRole('combobox', {name: 'Element', exact: true});
+	}
+
+	get variableFilterDialog() {
+		return this.page.getByRole('dialog', {name: 'Filter by variable'});
+	}
+
+	async addVariablesFilter() {
+		await this.page.getByRole('button', {name: 'More filters'}).click();
+		await this.page.getByRole('menuitem', {name: 'Variables'}).click();
+	}
+
+	get filtersPanel() {
+		return this.page.getByRole('region', {name: 'Filter', exact: true});
+	}
+
 	get diagramPanel() {
 		return this.page.getByRole('region', {name: 'Diagram panel'});
 	}
@@ -90,6 +107,10 @@ class OperatePreviewProcessesPage extends BasePage {
 		return this.resumptionDialog.getByRole('button', {name: 'Resume', exact: true});
 	}
 
+	get processCombobox() {
+		return this.page.getByRole('combobox', {name: 'Name'});
+	}
+
 	get versionCombobox() {
 		return this.page.getByRole('combobox', {name: 'Version'});
 	}
@@ -108,6 +129,58 @@ class OperatePreviewProcessesPage extends BasePage {
 
 	get operationDetailsButton() {
 		return this.page.getByRole('button', {name: 'Go to operation details'});
+	}
+
+	diagramElement(elementId: string) {
+		return this.page.locator(`[data-element-id="${elementId}"]`);
+	}
+
+	stateOverlay(label: string) {
+		return this.page.getByRole('img', {name: label});
+	}
+
+	instanceRow(processInstanceKey: string) {
+		return this.page.getByRole('row', {name: new RegExp(processInstanceKey)});
+	}
+
+	instanceSelectionCell(processInstanceKey: string) {
+		return this.page.getByRole('checkbox', {name: `Select instance ${processInstanceKey}`});
+	}
+
+	instanceDeleteButton(processInstanceKey: string) {
+		return this.page.getByRole('button', {name: `Delete instance ${processInstanceKey}`});
+	}
+
+	get batchRetryButton() {
+		return this.page.getByRole('button', {name: 'Retry', exact: true});
+	}
+
+	get migrateButton() {
+		return this.page.getByRole('button', {name: 'Migrate'});
+	}
+
+	get migrationContinueButton() {
+		return this.page.getByRole('dialog').getByRole('button', {name: 'Continue'});
+	}
+
+	get migrationTargetProcessCombobox() {
+		return this.page.getByRole('combobox', {name: 'Target', exact: true});
+	}
+
+	migrationTargetElement(sourceElementName: string) {
+		return this.page.getByRole('combobox', {name: `Target element for ${sourceElementName}`, exact: true});
+	}
+
+	get deleteDefinitionDialog() {
+		return this.page.getByRole('dialog', {name: 'Delete Process Definition', exact: true});
+	}
+
+	get deleteDefinitionConfirmation() {
+		return this.deleteDefinitionDialog.getByText('Yes, I confirm I want to delete this process definition.');
+	}
+
+	get confirmDeleteDefinitionButton() {
+		return this.deleteDefinitionDialog.getByRole('button', {name: 'Delete', exact: true});
 	}
 }
 
