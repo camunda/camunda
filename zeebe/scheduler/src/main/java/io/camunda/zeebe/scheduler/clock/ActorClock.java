@@ -31,6 +31,30 @@ public interface ActorClock extends InstantSource {
     return clock != null ? clock.getTimeMillis() : System.currentTimeMillis();
   }
 
+  /**
+   * Returns a source that reads the clock of the calling actor thread, or {@code fallback} when it
+   * is called outside an actor thread.
+   *
+   * <p>Each actor thread caches its own time and only that thread updates it. Read from another
+   * thread, an actor clock gives the time of that thread's last update, which falls behind while
+   * that thread parks or runs a long task, and behind the timers of the reading thread. A source
+   * shared by many actors must therefore not capture one thread's clock.
+   */
+  static InstantSource currentThreadOr(final InstantSource fallback) {
+    return new InstantSource() {
+      @Override
+      public Instant instant() {
+        return Instant.ofEpochMilli(millis());
+      }
+
+      @Override
+      public long millis() {
+        final ActorClock clock = current();
+        return clock != null ? clock.getTimeMillis() : fallback.millis();
+      }
+    };
+  }
+
   static Instant currentInstant() {
     final ActorClock clock = current();
     return clock != null ? clock.instant() : Instant.now();

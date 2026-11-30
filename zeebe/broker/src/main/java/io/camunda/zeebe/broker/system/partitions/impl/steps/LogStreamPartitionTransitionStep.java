@@ -56,8 +56,11 @@ public final class LogStreamPartitionTransitionStep implements PartitionTransiti
     try {
       if ((context.getLogStream() == null && targetRole != Role.INACTIVE)
           || shouldInstallOnTransition(targetRole, context.getCurrentRole())) {
+        // the stream clock is read by every actor of the partition, so each reads its own thread's
+        // clock: the time a timer of that actor is measured on
         final var clockSource =
-            ActorClock.current() != null ? ActorClock.current() : InstantSource.system();
+            ActorClock.currentThreadOr(
+                ActorClock.current() != null ? ActorClock.current() : InstantSource.system());
         context.setStreamClock(StreamClock.controllable(clockSource));
         context.setLogStream(buildLogStream(context));
       }
