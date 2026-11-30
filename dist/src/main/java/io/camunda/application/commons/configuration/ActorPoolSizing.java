@@ -14,6 +14,8 @@ import io.camunda.zeebe.dynamic.config.impl.AssignedPartitionsReader;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Sizes the broker's actor pools from the partitions the broker holds. The pools are fixed when
@@ -21,7 +23,8 @@ import java.util.Objects;
  *
  * <p>The derived count is the partitions assigned to this broker in the persisted cluster
  * configuration; when nothing is persisted yet, the count the broker is expected to get from the
- * static partition distribution the cluster configuration manager derives on a fresh start.
+ * static partition distribution the cluster configuration manager derives on a fresh start, when
+ * that distribution can be derived from the configuration (see {@link #expectedPartitionCounts}).
  *
  * <p>The shared pool is sized at startup, from the file of the previous run: it runs the cluster
  * configuration manager, so it exists before that manager can persist the configuration of the
@@ -30,6 +33,8 @@ import java.util.Objects;
  * the assignment changes later.
  */
 public final class ActorPoolSizing {
+
+  private static final Logger LOGGER = LoggerFactory.getLogger(ActorPoolSizing.class);
 
   private final BrokerCfg config;
   private final Map<String, Integer> configuredPartitionCountsPerTenant;
@@ -76,10 +81,33 @@ public final class ActorPoolSizing {
     final int assigned =
         persisted.containsKey(tenantId)
             ? persisted.get(tenantId)
-            : StaticConfigurationGenerator.expectedPartitionCounts(
-                    config, configuredPartitionCountsPerTenant, memberId)
-                .getOrDefault(tenantId, 0);
+            : expectedPartitionCounts().getOrDefault(tenantId, 0);
     return Math.max(1, assigned);
+  }
+
+  /**
+   * The partition count of each physical tenant that this broker is expected to get when the
+   * cluster bootstraps from its configuration, or an empty map when it cannot be derived.
+   *
+   * <p>The distribution is only a prediction, so a configuration that cannot produce one must not
+   * fail the startup of a broker that would otherwise start: a broker joining an existing cluster
+   * is configured with the zones of that cluster, and their replicas need not add up to the
+   * replication factor of this broker until the zone is added to the topology. That broker gets its
+   * assignment from the cluster, not from its own configuration. A bootstrap node with a
+   * configuration that cannot produce a distribution still fails, with the distributor's message,
+   * when the cluster configuration manager initializes the topology.
+   */
+  private Map<String, Integer> expectedPartitionCounts() {
+    try {
+      return StaticConfigurationGenerator.expectedPartitionCounts(
+          config, configuredPartitionCountsPerTenant, config.getCluster().getMemberId());
+    } catch (final RuntimeException e) {
+      LOGGER.debug(
+          "Cannot derive the partition distribution from the configuration; sizing the actor pools"
+              + " from the minimum instead",
+          e);
+      return Map.of();
+    }
   }
 
   private ThreadCounts configuredOr(final int derived) {
@@ -94,11 +122,7 @@ public final class ActorPoolSizing {
         AssignedPartitionsReader.readPartitionCounts(
             Path.of(config.getData().getDirectory()), memberId);
     // an empty map means the persisted assignment is not known, e.g. on the first start
-    final var partitionCounts =
-        persisted.isEmpty()
-            ? StaticConfigurationGenerator.expectedPartitionCounts(
-                config, configuredPartitionCountsPerTenant, memberId)
-            : persisted;
+    final var partitionCounts = persisted.isEmpty() ? expectedPartitionCounts() : persisted;
     return partitionCounts.values().stream().mapToInt(Integer::intValue).sum();
   }
 

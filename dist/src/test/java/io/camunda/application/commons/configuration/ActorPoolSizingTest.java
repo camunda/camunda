@@ -228,6 +228,29 @@ final class ActorPoolSizingTest {
     assertThat(counts).isEqualTo(new ThreadCounts(4, 4));
   }
 
+  @Test
+  void shouldFallBackToTheMinimumWhenTheDistributionCannotBeDerived() {
+    // given a broker joining an existing zone-aware cluster: its zones only add up to its
+    // replication factor once the zone is added to the topology, and the assignment it joins comes
+    // from the cluster, not from its own configuration
+    final var config = config(2, 1, 3);
+    config.getCluster().setZone("zone-a");
+    config.getExperimental().getPartitioning().setScheme(Scheme.ZONE_AWARE);
+    config
+        .getExperimental()
+        .getPartitioning()
+        .setZoneAware(
+            new ZoneAwareCfg(
+                List.of(new ZoneCfg("zone-a", 1, 1, 100), new ZoneCfg("zone-b", 1, 1, 10))));
+
+    // when
+    final var sizing = new ActorPoolSizing(config, partitionCountPerTenant(config));
+
+    // then the sizing does not fail, and both pools keep their minimum
+    assertThat(sizing.sharedCounts()).isEqualTo(new ThreadCounts(2, 2));
+    assertThat(sizing.tenantDefaultCount(TENANT)).isEqualTo(1);
+  }
+
   private static Stream<Arguments> distributionCases() {
     return Stream.of(
         Arguments.of(1, 1, 1, 2),
