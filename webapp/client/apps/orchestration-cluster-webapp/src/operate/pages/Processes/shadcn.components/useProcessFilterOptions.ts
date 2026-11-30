@@ -157,6 +157,9 @@ function useProcessFilterOptions({process, version, suspendedDefinitions, elemen
 	}, [matchingDefinitions]);
 	const getVersionLabel = (item: number) => {
 		const definitions = matchingDefinitions.filter((definition) => definition.version === item);
+		if (definitions.every((definition) => definition.state === 'DELETED')) {
+			return t('operate.operationsLog.filters.deletedVersion', {version: item});
+		}
 		if (definitions.every((definition) => definition.state === 'SUSPENDED')) {
 			return t('operate.processes.filters.suspendedVersion', {version: item});
 		}

@@ -300,7 +300,7 @@ describe('<Processes /> (design system)', () => {
 		await expect.element(screen.getByRole('option', {name: '3', exact: true})).not.toBeInTheDocument();
 	});
 
-	it('should mark suspended versions and the latest active version in the version filter', async ({worker}) => {
+	it('should mark deleted, suspended and latest active versions in the version filter', async ({worker}) => {
 		worker.use(
 			mockQueryProcessDefinitionsEndpoint({
 				successResponse: HttpResponse.json(
@@ -308,7 +308,7 @@ describe('<Processes /> (design system)', () => {
 						items: [
 							createProcessDefinition({processDefinitionId: 'order', name: 'Order', version: 3, state: 'SUSPENDED'}),
 							ORDER_V2,
-							createProcessDefinition({processDefinitionId: 'order', name: 'Order', version: 1}),
+							createProcessDefinition({processDefinitionId: 'order', name: 'Order', version: 1, state: 'DELETED'}),
 						],
 					}),
 				),
@@ -320,7 +320,7 @@ describe('<Processes /> (design system)', () => {
 
 		await expect.element(screen.getByRole('option', {name: '3 (Suspended)'})).toBeVisible();
 		await expect.element(screen.getByRole('option', {name: '2 (Latest active)'})).toBeVisible();
-		await expect.element(screen.getByRole('option', {name: '1', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '1 (Deleted)'})).toBeVisible();
 	});
 
 	it('should keep showing an element filter that is absent from the loaded diagram', async () => {
