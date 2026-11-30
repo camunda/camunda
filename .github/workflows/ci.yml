@@ -1789,6 +1789,88 @@ jobs:
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
+  spring-boot-compatibility-tests:
+    # Verifies the Spring Boot 4 modules (camunda-spring-boot-starter and
+    # camunda-process-test-spring) still build and pass their tests against a
+    # non-default Spring Boot 4 minor version. The version is set by the profile
+    # defined in library-parent/pom.xml.
+    if: needs.detect-changes.outputs.java-code-changes == 'true'
+    name: "Clients / Spring-Boot-Starter / Compatibility ${{ matrix.name }}"
+    needs: [ detect-changes ]
+    runs-on: gcp-perf-core-8-default
+    timeout-minutes: 30
+    permissions:
+      id-token: write # Vault JWT login
+    env:
+      TEST_OWNER: '@camunda/core-features'
+      TEST_PRODUCT: Camunda
+      TEST_TYPE: Integration
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "4.2"
+            profile: "spring-boot-4.2"
+    steps:
+      - uses: camunda/infra-global-github-actions/start-build-monitor@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
+        with:
+          persist-credentials: false
+      - name: Print metadata
+        uses: ./.github/actions/print-metadata
+      - uses: ./.github/actions/setup-build
+        with:
+          maven-cache-key-modifier: spring-boot-compatibility
+          vault-address: ${{ secrets.VAULT_ADDR }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      - uses: ./.github/actions/build-zeebe
+        id: build-zeebe
+        with:
+          maven-extra-args: -T1C -Dquickly
+      - name: Create build output log file
+        run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> "$GITHUB_ENV"
+      - name: Maven Test Build
+        shell: bash
+        # We run unit and integration tests here as there aren't that many tests in the modules.
+        # 'clean' forces recompilation against the profile's Spring Boot version rather than
+        # reusing the default-version artifacts produced by build-zeebe.
+        run: >
+          ./mvnw -T2 -B --no-snapshot-updates
+          -D skipChecks
+          -D surefire.rerunFailingTestsCount=${{ env.FLAKY_TEST_RERUN_COUNT }}
+          -D failsafe.rerunFailingTestsCount=${{ env.FLAKY_TEST_RERUN_COUNT }}
+          -P skipFrontendBuild,extract-flaky-tests,${{ matrix.profile }}
+          -pl clients/camunda-spring-boot-starter,clients/camunda-spring-boot-starter-virtual-threads,testing/camunda-process-test-spring
+          clean verify
+          | tee "${BUILD_OUTPUT_FILE_PATH}"
+      - name: Analyze Test Runs
+        id: analyze-test-run
+        if: always()
+        uses: ./.github/actions/analyze-test-runs
+        with:
+          buildOutputFilePath: ${{ env.BUILD_OUTPUT_FILE_PATH }}
+      - name: Upload test artifacts
+        uses: ./.github/actions/collect-test-artifacts
+        if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
+        with:
+          name: "Clients / Spring-Boot-Starter / Compatibility ${{ matrix.name }}"
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: "spring-boot-starter-compatibility/${{ matrix.name }}"
+          build_status: ${{ job.status }}
+          user_reason: ${{ (steps.analyze-test-run.outputs.flakyTests != '') && 'flaky-tests' || '' }}
+          detailed_junit_tests: true
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
   docker-checks:
     if: needs.detect-changes.outputs.camunda-docker-tests == 'true'
     name: "Docker / Tool / Checks"
@@ -2969,6 +3051,7 @@ jobs:
       - scripts-tests
       - setup-tests
       - shell-script-tests
+      - spring-boot-compatibility-tests
       - validate-pom-metadata
       - webapp-client
       - zeebe-ci

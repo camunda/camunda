@@ -27,4 +27,20 @@
     <!-- No overrides as zeebe-parent was migrated to Spring Boot 4.0.0 -->
   </properties>
 
+  <profiles>
+    <profile>
+      <id>spring-boot-4.2</id>
+      <properties>
+        <!-- For testing Spring Boot 4.2 compatibility. zeebe-parent pins Spring Framework, Spring
+             Security and Micrometer explicitly (their BOMs are imported before
+             spring-boot-dependencies), so they are aligned here with the versions Spring Boot 4.2.0
+             manages; otherwise the tests would still run on the default 4.1.x stack. -->
+        <version.spring-boot>4.2.0</version.spring-boot>
+        <version.spring>7.1.0</version.spring>
+        <version.spring-security>7.2.0</version.spring-security>
+        <version.micrometer>1.18.0</version.micrometer>
+      </properties>
+    </profile>
+  </profiles>
+
 </project>
