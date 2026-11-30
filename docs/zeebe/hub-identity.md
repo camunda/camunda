@@ -59,11 +59,12 @@ events in the `HUB_EVENT` column family. The status is one of:
 
 - `BUFFERING`: the event is received, and its chunks are being collected.
 - `APPLYING`: the event is being applied.
-- `ERROR`: something transient went wrong; the event may be tried again.
+- `ERROR`: something went wrong on the side of the OC, for example the chunks of an update do not
+  fit together; the event may be tried again under the same Hub sequence.
 - `CANCELED`: the event was canceled while buffering; it may be tried again.
 - `APPLIED`: the event is applied; the Hub sequence moves past it.
-- `REJECTED`: the event is not applied, for a reason a retry would not change; the Hub sequence
-  moves past it.
+- `REJECTED`: the content of the event cannot be applied, for a reason a retry would not change;
+  the Hub sequence moves past it. Nothing sets it yet.
 
 While an update is open, the client does not poll the next change set; how the client learns that
 the update is applied is an open question of the ADR. The engine distributes each update to the
@@ -184,6 +185,8 @@ sequenceDiagram
   - The chunk has a different `policyId`, `policyVersion`, `basePolicyVersion`, `seqNo` or
     `chunkCount` than its update, or it is not the next chunk (a chunk received again or a skipped
     chunk): the update ends with `FAILED`, which removes its chunks, and the chunk is rejected.
+    The sender of the chunks caused this, not the Hub event, so the event is marked `ERROR` and
+    may be sent again.
 
   Once every chunk is buffered, the update is being applied, and its identity commands cannot be
   undone. A chunk of it is then only rejected, whatever is wrong with it, and the update does not
@@ -366,6 +369,7 @@ questions, with options:
 - **Pausing the polling.** The Hub client has to learn that an update is applied or has failed.
 - **Event in progress after a leader change.** Partition 1 stores whether the event in progress is
   buffering or applying, so a new leader knows how far it got. How it continues from there is open.
-- **Transient errors.** Nothing sets `ERROR` yet; no failure of a policy update is known to be
-  transient.
+- **Retrying an event in `ERROR`.** A failed update marks its event `ERROR`. If the cause is a bug
+  in the sender, every retry fails the same way; the retries need a back-off, and the stuck
+  sequence needs to be visible.
 

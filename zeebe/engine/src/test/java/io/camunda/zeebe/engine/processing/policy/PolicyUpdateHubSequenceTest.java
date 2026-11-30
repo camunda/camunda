@@ -25,9 +25,10 @@ import org.junit.Rule;
 import org.junit.Test;
 
 /**
- * Every policy update is one Hub event. Once its version is committed or it failed, its Hub
- * sequence is finished, and the engine rejects any update at or below that sequence, so a chunk
- * that a previous leader wrote is not handled again. Each test gets its own engine, as the finished
+ * Every policy update is one Hub event. Once its version is committed, its Hub sequence is
+ * finished, and the engine rejects any update at or below that sequence, so a chunk that a previous
+ * leader wrote is not handled again. A failed update does not finish its sequence, as the sender
+ * caused the failure, so it may be sent again. Each test gets its own engine, as the finished
  * sequence only grows.
  */
 public final class PolicyUpdateHubSequenceTest {
@@ -66,28 +67,33 @@ public final class PolicyUpdateHubSequenceTest {
     apply(engine, earlier);
 
     // then
-    assertThat(appendRejection(earlier.getUpdateId()).getRejectionType())
-        .isEqualTo(RejectionType.ALREADY_EXISTS);
+    final var rejection = appendRejection(earlier.getUpdateId());
+    assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.ALREADY_EXISTS);
+    assertThat(rejection.getRejectionReason())
+        .contains("Hub sequence after 5", "already applied", "Hub sequence 3");
+    assertThat(recordsOfUntilTheNextUpdateIsCommitted(earlier.getUpdateId(), 6))
+        .noneMatch(record -> record.getIntent() == PolicyUpdateIntent.CHUNK_APPENDED);
   }
 
   @Test
-  public void shouldRejectAnUpdateWithTheSequenceOfAFailedOne() {
+  public void shouldApplyAnUpdateWithTheSequenceOfAFailedOne() {
     // given an update of sequence 5 that failed, as its second chunk has another policy version
     final var failed = update(5, 2);
     fail(failed);
 
-    // when its first chunk arrives again
-    apply(engine, copy(failed));
+    // when the update is sent again under a new update ID
+    final var retry = copy(failed).setUpdateId("update-" + uid());
+    apply(engine, retry);
+    apply(engine, copy(retry).setChunkIndex(1));
 
-    // then it does not open the update again
-    final var rejection =
-        RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.APPEND_CHUNK)
-            .onlyCommandRejections()
-            .filter(record -> record.getValue().getUpdateId().equals(failed.getUpdateId()))
-            .filter(record -> record.getRejectionType() == RejectionType.ALREADY_EXISTS)
-            .getFirst();
-    assertThat(rejection.getRejectionReason())
-        .contains("Hub sequence after 5", "already rejected", "Hub sequence 5");
+    // then it is applied under the same sequence
+    assertThat(
+            RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.VERSION_COMMITTED)
+                .filter(record -> record.getValue().getUpdateId().equals(retry.getUpdateId()))
+                .getFirst()
+                .getValue()
+                .getSeqNo())
+        .isEqualTo(5L);
   }
 
   @Test

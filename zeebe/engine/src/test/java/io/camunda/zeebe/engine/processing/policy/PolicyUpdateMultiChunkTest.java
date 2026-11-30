@@ -32,6 +32,7 @@ import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import org.junit.ClassRule;
 import org.junit.Rule;
@@ -218,10 +219,14 @@ public final class PolicyUpdateMultiChunkTest {
 
   @Test
   public void shouldFailTheUpdateWhenAChunkHasAnotherSeqNo() {
+    final var otherSeqNo = nextSeqNo();
     assertFailsWithAChunkThatHas(
-        chunk -> chunk.setSeqNo(Long.MAX_VALUE),
-        "identifiers of the update",
-        "seqNo %d instead of".formatted(Long.MAX_VALUE));
+        chunk -> chunk.setSeqNo(otherSeqNo),
+        validChunk ->
+            new String[] {
+              "identifiers of the update",
+              "seqNo %d instead of %d".formatted(otherSeqNo, validChunk.getSeqNo())
+            });
   }
 
   @Test
@@ -316,13 +321,24 @@ public final class PolicyUpdateMultiChunkTest {
    */
   private static void assertFailsWithAChunkThatHas(
       final UnaryOperator<PolicyUpdateRecord> modifier, final String... reasonParts) {
+    assertFailsWithAChunkThatHas(modifier, validChunk -> reasonParts);
+  }
+
+  /**
+   * @param reasonParts the parts of the failure reason, given the chunk before it is modified
+   */
+  private static void assertFailsWithAChunkThatHas(
+      final UnaryOperator<PolicyUpdateRecord> modifier,
+      final Function<PolicyUpdateRecord, String[]> reasonParts) {
     // given
     final var updateId = "update-" + uid();
     final var roleId = "role-" + uid();
     apply(ENGINE, chunk(updateId, 0, 3).setRoles(List.<RoleRecordValue>of(role(roleId))));
 
     // when
-    final var invalidChunk = modifier.apply(chunk(updateId, 1, 3));
+    final var validChunk = chunk(updateId, 1, 3);
+    final var expectedReasonParts = reasonParts.apply(validChunk);
+    final var invalidChunk = modifier.apply(validChunk);
     apply(ENGINE, invalidChunk);
 
     // then
@@ -331,7 +347,9 @@ public final class PolicyUpdateMultiChunkTest {
             .filter(record -> record.getValue().getUpdateId().equals(updateId))
             .getFirst();
     assertThat(failed.getValue().getChunkIndex()).isEqualTo(invalidChunk.getChunkIndex());
-    assertThat(failed.getValue().getErrorMessage()).contains(updateId).contains(reasonParts);
+    assertThat(failed.getValue().getErrorMessage())
+        .contains(updateId)
+        .contains(expectedReasonParts);
     final var rejection = appendRejection(updateId);
     assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.INVALID_ARGUMENT);
     assertThat(rejection.getRejectionReason()).isEqualTo(failed.getValue().getErrorMessage());

@@ -55,13 +55,19 @@ public interface HubEventState {
   enum HubEventStatus {
     /** Applied, and reported to Hub as applied; the event is finished. */
     APPLIED,
-    /** Not applied for a reason, which a retry would not change; the event is finished. */
+    /**
+     * Not applied, as its content cannot be applied, for a reason a retry would not change; the
+     * event is finished.
+     */
     REJECTED,
     /** Received; its chunks are being collected, and nothing of it is applied yet. */
     BUFFERING,
     /** Received; it is being applied. */
     APPLYING,
-    /** Received, but something transient went wrong; the event may be tried again. */
+    /**
+     * Received, but something went wrong on the side of the engine, for example the chunks of an
+     * update do not fit together; the event may be tried again.
+     */
     ERROR,
     /**
      * Canceled while buffering, for example as it hung after a leader change; nothing of it is

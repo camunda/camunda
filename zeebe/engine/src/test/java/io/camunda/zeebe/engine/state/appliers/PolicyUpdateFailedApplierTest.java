@@ -49,19 +49,18 @@ final class PolicyUpdateFailedApplierTest {
   }
 
   @Test
-  void shouldMarkTheHubEventOfTheUpdateAsRejectedWithTheReason() {
+  void shouldMarkTheHubEventOfTheUpdateAsErrorWithTheReason() {
     // given
     policyUpdateState.bufferChunk(1L, chunk(0, 2));
 
     // when
     applier.applyState(2L, chunk(1, 2).setErrorMessage("chunk 1 skipped"));
 
-    // then
-    assertThat(processingState.getHubEventState().getLastFinished())
+    // then the event may be tried again, as the sender caused the failure
+    assertThat(processingState.getHubEventState().getLast())
         .contains(
-            new HubEvent(
-                42L, HubEventType.POLICY_UPDATE, HubEventStatus.REJECTED, "chunk 1 skipped"));
-    assertThat(processingState.getHubEventState().getLastAppliedSeqNo()).isEmpty();
+            new HubEvent(42L, HubEventType.POLICY_UPDATE, HubEventStatus.ERROR, "chunk 1 skipped"));
+    assertThat(processingState.getHubEventState().getLastFinished()).isEmpty();
   }
 
   private static PolicyUpdateRecord chunk(final int chunkIndex, final int chunkCount) {
