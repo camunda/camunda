@@ -29,6 +29,7 @@ import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
+import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.management.BackupService;
 import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
@@ -393,6 +394,24 @@ class PartitionRestoreServiceTest {
     // then
     assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".conf")).doesNotExist();
     assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".meta")).doesNotExist();
+  }
+
+  @Test
+  void shouldRestoreTheCopyOfTheLowestNodeWhenSeveralNodesHoldTheBackup() throws Exception {
+    // given
+    appendRecord(1, "data");
+    appendRecord(2, "checkpoint");
+    takeSnapshot(1, 1);
+    final var backup = takeBackup(1, 2);
+    final var higherNodeCopy = new BackupIdentifierImpl(nodeId + 1, partitionId, 1);
+    backupStore.save(
+        new BackupImpl(higherNodeCopy, backup.descriptor(), backup.snapshot(), backup.segments()));
+
+    // when
+    restoreService.restore(1, BackupValidator.none());
+
+    // then
+    assertThat(backupStore.restoredIds).containsExactly(backup.id());
   }
 
   private void hasRestoredMembers(final Configuration configuration) {
