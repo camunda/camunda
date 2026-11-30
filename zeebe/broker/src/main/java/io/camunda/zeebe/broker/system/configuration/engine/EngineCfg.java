@@ -22,6 +22,7 @@ public final class EngineCfg implements ConfigurationEntry {
   private DistributionCfg distribution = new DistributionCfg();
   private int maxProcessDepth = EngineConfiguration.DEFAULT_MAX_PROCESS_DEPTH;
   private ExpressionCfg expression = new ExpressionCfg();
+  private BpmnCfg bpmn = new BpmnCfg();
 
   @Override
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
@@ -32,6 +33,7 @@ public final class EngineCfg implements ConfigurationEntry {
     authorizations.init(globalConfig, brokerBase);
     distribution.init(globalConfig, brokerBase);
     expression.init(globalConfig, brokerBase);
+    bpmn.init(globalConfig, brokerBase);
   }
 
   public MessagesCfg getMessages() {
@@ -98,6 +100,14 @@ public final class EngineCfg implements ConfigurationEntry {
     this.expression = expression;
   }
 
+  public BpmnCfg getBpmn() {
+    return bpmn;
+  }
+
+  public void setBpmn(final BpmnCfg bpmn) {
+    this.bpmn = bpmn;
+  }
+
   @Override
   public String toString() {
     return "EngineCfg{"
@@ -117,6 +127,8 @@ public final class EngineCfg implements ConfigurationEntry {
         + maxProcessDepth
         + ", expression="
         + expression
+        + ", bpmn="
+        + bpmn
         + '}';
   }
 
