@@ -29,6 +29,7 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.ImmutableVariableRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
@@ -40,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.EnumSource.Mode;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class VariableHistoryHandlerTest {
 
@@ -239,6 +241,28 @@ class VariableHistoryHandlerTest {
     // then
     assertThat(result)
         .containsExactly(new IdAndIndex(PARTITION_ID + "-100", TargetIndex.mainIndex(INDEX_NAME)));
+  }
+
+  @Test
+  void shouldStoreTheStorageOrdinalOfAnOrdinalControlledRecord() {
+    // given
+    final var value = variable().withStorageOrdinal(5).build();
+    final var record = record(VariableIntent.CREATED, value, USER, 100L);
+
+    // when - then
+    assertThat(entityOf(record).getStorageOrdinal()).isEqualTo(5);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      ints = {StorageOrdinalRelated.MAIN_INDEX, StorageOrdinalRelated.NOT_ORDINAL_CONTROLLED})
+  void shouldNotStoreAStorageOrdinalWithoutOrdinalControl(final int storageOrdinal) {
+    // given
+    final var value = variable().withStorageOrdinal(storageOrdinal).build();
+    final var record = record(VariableIntent.CREATED, value, USER, 100L);
+
+    // when - then
+    assertThat(entityOf(record).getStorageOrdinal()).isNull();
   }
 
   @Test

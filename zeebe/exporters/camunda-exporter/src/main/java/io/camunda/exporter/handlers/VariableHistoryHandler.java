@@ -19,6 +19,7 @@ import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryActorTy
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryEntity;
 import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryOperationType;
 import io.camunda.zeebe.exporter.common.auditlog.AuditLogConfiguration;
+import io.camunda.zeebe.exporter.common.utils.StorageOrdinalUtil;
 import io.camunda.zeebe.exporter.common.variablehistory.VariableHistory;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.Record;
@@ -98,6 +99,7 @@ public class VariableHistoryHandler
         .setProcessDefinitionKey(recordValue.getProcessDefinitionKey())
         .setProcessDefinitionId(recordValue.getBpmnProcessId())
         .setTenantId(tenantOrDefault(recordValue.getTenantId()))
+        .setStorageOrdinal(StorageOrdinalUtil.ordinalIfOrdinalControlled(recordValue))
         .setTimestamp(DateUtil.toOffsetDateTime(record.getTimestamp()))
         .setOperationType(
             record.getIntent() == VariableIntent.CREATED
