@@ -84,6 +84,10 @@ public final class RdbmsReaderResourceAccessArchTest {
           // TODO https://github.com/camunda/pdp-3517-variable-trace/issues/189:
           // pending to remove once the feature is complete.
           "VariableHistoryDbReader#search",
+          // Stub that only throws, so there is nothing to check yet.
+          // TODO https://github.com/camunda/camunda/issues/66836:
+          // pending to remove once case search is implemented on RDBMS.
+          "CaseDbReader#search",
           // Only caller is the start form endpoint (GET /v2/process-definitions/{key}/form).
           // ProcessDefinitionServices checks PROCESS_DEFINITION:READ_PROCESS_DEFINITION with the
           // caller's authentication first; FormServices then looks up that process's form with
@@ -110,6 +114,10 @@ public final class RdbmsReaderResourceAccessArchTest {
           // TODO https://github.com/camunda/pdp-3517-variable-trace/issues/189:
           // pending to remove once the feature is complete.
           "VariableHistoryDbReader#search",
+          // Stub that only throws, so there is nothing to check yet.
+          // TODO https://github.com/camunda/camunda/issues/66836:
+          // pending to remove once case search is implemented on RDBMS.
+          "CaseDbReader#search",
           // Only caller is the start form endpoint (GET /v2/process-definitions/{key}/form).
           // ProcessDefinitionServices checks PROCESS_DEFINITION:READ_PROCESS_DEFINITION with the
           // caller's authentication first; FormServices then looks up that process's form with
