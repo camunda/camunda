@@ -78,6 +78,7 @@ public final class VariableHistory {
           JOB_FAILURE,
           JOB_ERROR,
           EXECUTION_LISTENER_COMPLETION,
+          TASK_LISTENER_COMPLETION,
           SIGNAL_BROADCAST,
           CONDITIONAL_EVALUATION,
           AD_HOC_SUB_PROCESS_ACTIVATION ->

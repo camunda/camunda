@@ -64,6 +64,18 @@ class VariableAddUpdateAuditLogTransformerTest {
   }
 
   @Test
+  void shouldNotSupportVariableRecordWithTaskListenerCompletionSource() {
+    // given
+    final var record =
+        variableRecord(
+            VariableIntent.UPDATED,
+            new VariableSourceRecord().setType(VariableOperationType.TASK_LISTENER_COMPLETION));
+
+    // then
+    assertThat(transformer.supports(record)).isFalse();
+  }
+
+  @Test
   void shouldTransformVariableRecord() {
     // given
     final Record<VariableRecordValue> record =

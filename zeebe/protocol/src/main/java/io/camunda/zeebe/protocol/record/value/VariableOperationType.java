@@ -57,6 +57,14 @@ public enum VariableOperationType {
   /** The completion of an execution listener job. */
   EXECUTION_LISTENER_COMPLETION,
 
+  /**
+   * A set variables request on a user task with {@code updating} task listeners, applied when the
+   * last listener job completes. The request sets the values, and the worker that completes that
+   * job is credited with the change. A user task completion with {@code completing} listeners keeps
+   * {@link #USER_TASK_COMPLETION}.
+   */
+  TASK_LISTENER_COMPLETION,
+
   /** The payload of a message, written by the client that published it. */
   MESSAGE_CORRELATION,
 
