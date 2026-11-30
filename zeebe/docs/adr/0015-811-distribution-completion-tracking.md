@@ -68,6 +68,9 @@ sequenceDiagram
 - **ACKNOWLEDGED** keeps today's meaning: the partition processed the command.
 - **COMPLETED** means the partition also finished all work the command started there. Without
   such work, a partition is COMPLETED when it acknowledges.
+- On the source, `FINISHED` (exists) means the command is distributed: every partition
+  acknowledged. The new `COMPLETED` means the command's effect is done: every partition is
+  COMPLETED.
 - Tracking belongs to command distribution, not to deletion or batch operations.
 - Queues still advance on ACKNOWLEDGED, because a drain can take years and must not block
   deployments.
