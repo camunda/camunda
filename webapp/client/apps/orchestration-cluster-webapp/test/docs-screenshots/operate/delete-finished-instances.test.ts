@@ -83,7 +83,7 @@ test.beforeEach(async ({network, page}) => {
 });
 
 test.describe('delete-finished-instances', () => {
-	test('delete-finished-instances-single-row', async ({network, operateProcessesPage, page}) => {
+	test('delete-finished-instances-single-row', async ({network, operatePreviewProcessesPage, page}) => {
 		network.use(
 			processDefinitionsHandler(ORDER_PROCESS_DEFINITIONS),
 			mockQueryProcessInstancesEndpoint({
@@ -103,11 +103,11 @@ test.describe('delete-finished-instances', () => {
 			}),
 		);
 
-		await operateProcessesPage.goto('?completed=true&canceled=true&process=orderProcess&version=1');
-		await expect(operateProcessesPage.diagramElement('checkPayment')).toBeVisible();
+		await operatePreviewProcessesPage.goto('?completed=true&canceled=true&process=orderProcess&version=1');
+		await expect(operatePreviewProcessesPage.diagramElement('checkPayment')).toBeVisible();
 		await advanceFixedTime(page, 1000);
-		await expect(operateProcessesPage.stateOverlay('Completed: 20')).toBeVisible();
-		await expect(operateProcessesPage.instanceDeleteButton('2251799813954300')).toBeVisible();
+		await expect(operatePreviewProcessesPage.stateOverlay('Completed: 20')).toBeVisible();
+		await expect(operatePreviewProcessesPage.instanceDeleteButton('2251799813954300')).toBeVisible();
 
 		await waitForAnimations(page);
 		await page.screenshot({
@@ -119,7 +119,7 @@ test.describe('delete-finished-instances', () => {
 		});
 	});
 
-	test('delete-finished-instances-detail-page', async ({network, operateProcessInstancePage, page}) => {
+	test('delete-finished-instances-detail-page', async ({network, operatePreviewProcessInstancePage, page}) => {
 		network.use(
 			mockGetProcessInstanceEndpoint({
 				successResponse: HttpResponse.json(
@@ -186,11 +186,11 @@ test.describe('delete-finished-instances', () => {
 			}),
 		);
 
-		await operateProcessInstancePage.goto(PROCESS_INSTANCE_KEY);
-		await expect(operateProcessInstancePage.action('Delete', PROCESS_INSTANCE_KEY)).toBeVisible();
-		await expect(operateProcessInstancePage.diagramElement('checkPayment')).toBeVisible();
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_KEY);
+		await expect(operatePreviewProcessInstancePage.action('Delete', PROCESS_INSTANCE_KEY)).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.diagramElement('checkPayment')).toBeVisible();
 		await advanceFixedTime(page, 1000);
-		await expect(operateProcessInstancePage.stateOverlay('Completed: 1')).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.stateOverlay('Completed: 1')).toBeVisible();
 
 		await waitForAnimations(page);
 		await page.screenshot({

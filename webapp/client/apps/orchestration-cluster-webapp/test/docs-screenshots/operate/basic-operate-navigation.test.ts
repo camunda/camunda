@@ -122,13 +122,13 @@ test.beforeEach(async ({network, page}) => {
 });
 
 test.describe('basic-operate-navigation', () => {
-	test('basic-operate-navigation', async ({operateProcessInstancePage, page}) => {
-		await operateProcessInstancePage.goto(PROCESS_INSTANCE_KEY);
-		await expect(operateProcessInstancePage.diagramElement('checkPayment')).toBeVisible();
-		await expect(operateProcessInstancePage.historyItem('Check payment')).toBeVisible();
+	test('basic-operate-navigation', async ({operatePreviewProcessInstancePage, page}) => {
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_KEY);
+		await expect(operatePreviewProcessInstancePage.diagramElement('checkPayment')).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.historyItem('Check payment')).toBeVisible();
 		await advanceFixedTime(page, 1000);
-		await expect(operateProcessInstancePage.stateOverlay('Active: 1')).toBeVisible();
-		await expect(operateProcessInstancePage.variableByName('orderNumber')).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.stateOverlay('Active: 1')).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.variableByName('orderNumber')).toBeVisible();
 
 		await waitForAnimations(page);
 		await page.screenshot({
