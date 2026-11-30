@@ -659,7 +659,16 @@ jobs:
           # Render the load-test folder. newLoadTest.sh no longer creates the namespace — that
           # happens on `make install` via `kubectl apply -f resources/namespace.yaml`.
           for namespace in ${NAMESPACES}; do
-            ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
+            zone_args=()
+            # The two regions must run in different zones, or one zone failure takes out both.
+            # Hashing the namespace names would leave that to chance.
+            if [[ "${DUAL_REGION}" == "true" ]]; then
+              case "${namespace}" in
+                *-ra) zone_args=(--availability-zone europe-west1-b) ;;
+                *-rb) zone_args=(--availability-zone europe-west1-c) ;;
+              esac
+            fi
+            ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
           done
 
       - name: Install latest Camunda Platform
