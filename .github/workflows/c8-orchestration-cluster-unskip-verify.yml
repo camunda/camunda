@@ -281,6 +281,7 @@ jobs:
             echo "name=${name}"
             echo "dir=${ws_dir}"
             echo "suite=${ws_dir}/qa/c8-orchestration-cluster-e2e-test-suite"
+            echo "start_sha=$(git -C "$ws_dir" rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
       # The agent's operating manual and the verify-environment scripts live on
@@ -467,6 +468,12 @@ jobs:
         run: |
           set -euo pipefail
 
+          # The token refreshed in the step above lives one hour, and the job
+          # allows 120 minutes, so an unbounded agent phase can still end with a
+          # push against an expired credential. Budget the phase to end inside
+          # the hour instead of racing it.
+          deadline=$(( $(date +%s) + 50 * 60 ))
+
           # The prompt stays terse on purpose: every diagnosis step, constraint,
           # and the result-manifest schema live in the agent manual, so the team
           # can change agent behaviour without editing CI.
@@ -501,11 +508,43 @@ jobs:
           another branch. Commit titles use the 'test:' type (commitlint rejects
           'fix:' for test-only changes).
 
+          You must have pushed by $(date -u -d "@${deadline}" +%H:%M) UTC: the
+          credential expires soon after, and a repair that never reaches the
+          branch is reported as a failure. Stop work and push what you have
+          rather than running past it.
+
           When done, write /tmp/unskip-meta.json and stop.
           EOF
           )
 
           claude -p "$prompt" --dangerously-skip-permissions || echo "::warning::agent exited non-zero"
+
+      # The verdict already refuses to call an unpushed repair verified, but the
+      # work itself still dies with the runner. Carry it out as a patch so the
+      # next run — or a human — can apply it instead of redoing the diagnosis.
+      - name: Preserve an undelivered repair
+        if: ${{ always() && steps.agent.outcome != 'skipped' }}
+        working-directory: ${{ steps.ws.outputs.dir }}
+        env:
+          START_SHA: ${{ steps.ws.outputs.start_sha }}
+          CELL: ${{ matrix.cell }}
+        run: |
+          set -euo pipefail
+          delivered=$(jq -r '(.pushed == true) and (.push_blocked != true)' \
+                        /tmp/unskip-meta.json 2>/dev/null || echo false)
+          if [ "$delivered" = "true" ]; then exit 0; fi
+          mkdir -p /tmp/cell
+          patch="/tmp/cell/undelivered-${CELL}.patch"
+          # -N so an edit the agent left uncommitted shows up in `git diff HEAD`;
+          # the staged-and-ignored main copies stay out either way.
+          git add -A -N >/dev/null 2>&1 || true
+          { git format-patch "${START_SHA}..HEAD" --stdout; git diff HEAD; } > "$patch"
+          if [ -s "$patch" ]; then
+            echo "::warning::the agent's work was not pushed; recover it from" \
+                 "the unskip-cell-${CELL} artifact (undelivered-${CELL}.patch)"
+          else
+            rm -f "$patch"
+          fi
 
       - name: Stop verify environment
         if: ${{ always() && steps.plan.outputs.run == 'true' }}
