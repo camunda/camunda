@@ -95,6 +95,54 @@ class OperateProcessesPage extends BasePage {
 	targetElement(id: string) {
 		return this.page.locator(`[data-element-id="${id}"]`);
 	}
+
+	instanceRow(processInstanceKey: string) {
+		return this.page.getByRole('row', {name: new RegExp(processInstanceKey)});
+	}
+
+	instanceSelectionCell(processInstanceKey: string) {
+		return this.instanceRow(processInstanceKey).getByRole('cell', {name: `Select instance ${processInstanceKey}`});
+	}
+
+	instanceDeleteButton(processInstanceKey: string) {
+		return this.instanceRow(processInstanceKey).getByRole('button', {name: /Delete/});
+	}
+
+	get batchRetryButton() {
+		return this.page.getByRole('button', {name: 'Retry', exact: true});
+	}
+
+	get deleteDefinitionButton() {
+		return this.page.getByRole('button', {name: /Delete Process Definition/});
+	}
+
+	get deleteDefinitionDialog() {
+		return this.page.getByRole('dialog', {name: 'Delete Process Definition', exact: true});
+	}
+
+	get deleteDefinitionConfirmation() {
+		return this.deleteDefinitionDialog.getByText('Yes, I confirm I want to delete this process definition.');
+	}
+
+	get confirmDeleteDefinitionButton() {
+		return this.deleteDefinitionDialog.getByRole('button', {name: 'Delete', exact: true});
+	}
+
+	get migrationContinueButton() {
+		return this.page.getByRole('dialog').getByRole('button', {name: 'Continue'});
+	}
+
+	get migrationTargetProcessCombobox() {
+		return this.page.getByRole('combobox', {name: 'Target', exact: true});
+	}
+
+	migrationTargetElement(sourceElementName: string) {
+		return this.page.getByRole('combobox', {name: `Target element for ${sourceElementName}`, exact: true});
+	}
+
+	stateOverlay(label: string) {
+		return this.page.getByRole('img', {name: label});
+	}
 }
 
 export {OperateProcessesPage};
