@@ -822,6 +822,21 @@ final class RaftClusterContextTest {
   }
 
   @Test
+  void shouldKeepStoredConfigurationOverOlderConfigurationEntryOnBootstrap() {
+    // given -- a restore stores the restored members at the last index of the restored log
+    final var restored = configuration(3, 1, active(1), active(2), active(3));
+    final var backedUp = entry(List.of(active(1), active(2), active(4)), List.of());
+    final var raft = raftWithStoredConfiguration(restored, logEntry(2, 1, backedUp));
+
+    // when
+    final var context = bootstrap(raft);
+
+    // then
+    assertThat(context.getConfiguration()).isEqualTo(restored);
+    assertThat(context.getMemberContext(MemberId.from("4"))).isNull();
+  }
+
+  @Test
   void shouldRollBackToStoredConfigurationAndPruneMembersWhenConfigurationEntryIsTruncated() {
     // given -- a committed stored configuration and an uncommitted one that adds member 4
     final var stored = configuration(1, 1, active(1), active(2));

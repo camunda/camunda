@@ -9,7 +9,14 @@ package io.camunda.zeebe.restore;
 
 import static java.util.Objects.requireNonNull;
 
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.RaftPartition;
+import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.log.entry.ConfigurationEntry;
+import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
+import io.atomix.raft.storage.system.Configuration;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
@@ -34,6 +41,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.SortedSet;
@@ -115,11 +123,64 @@ public class PartitionRestoreService {
         FileUtil.deleteFolder(restoreTarget);
       }
       restoredJournal.flush();
+      storeRestoredConfiguration(restoredJournal);
     }
 
     // TODO: As an additional consistency check:
     // - Validate journal.firstIndex <= snapshotIndex + 1
     // - Verify journal.lastEntry.asqn == checkpointPosition
+  }
+
+  /**
+   * Stores the members of the restored partition as its Raft configuration, if the restored log
+   * holds a configuration entry. Raft adopts the newest configuration entry of the log at the first
+   * start. That entry has the members of the backed up cluster, but the restore places the
+   * partition on the members of the restored cluster. The stored configuration takes the index of
+   * the last restored entry, so Raft does not adopt a restored configuration entry. Every member
+   * restores the same log, so every member stores the same configuration. See
+   * https://github.com/camunda/camunda/issues/60088.
+   */
+  private void storeRestoredConfiguration(final Journal restoredJournal) {
+    final var serializer = new RaftEntrySBESerializer();
+    ConfigurationEntry newestConfigurationEntry = null;
+    long lastIndex = 0;
+    long lastTerm = 0;
+    try (final var reader = restoredJournal.openReader()) {
+      while (reader.hasNext()) {
+        final var record = reader.next();
+        final var entry = serializer.readRaftLogEntry(record.data());
+        if (entry.entry() instanceof final ConfigurationEntry configurationEntry) {
+          newestConfigurationEntry = configurationEntry;
+        }
+        lastIndex = record.index();
+        lastTerm = entry.term();
+      }
+    }
+    if (newestConfigurationEntry == null) {
+      return;
+    }
+
+    final var time = newestConfigurationEntry.timestamp();
+    final var members =
+        partition.members().stream()
+            .<RaftMember>map(
+                member -> new DefaultRaftMember(member, Type.ACTIVE, Instant.ofEpochMilli(time)))
+            .toList();
+    final var configuration = new Configuration(lastIndex, lastTerm, time, members);
+    LOG.info(
+        "Restored log of partition {} holds the configuration {}. Storing the configuration {} of the restored members instead",
+        partitionId,
+        newestConfigurationEntry,
+        configuration);
+    final var storage =
+        RaftStorage.builder(meterRegistry)
+            .withPrefix(partition.name())
+            .withPartitionId(partitionId)
+            .withDirectory(rootDirectory.toFile())
+            .build();
+    try (final var metaStore = storage.openMetaStore()) {
+      metaStore.storeConfiguration(configuration);
+    }
   }
 
   private static void validateBackupIds(final SortedSet<Long> backupIds) {
