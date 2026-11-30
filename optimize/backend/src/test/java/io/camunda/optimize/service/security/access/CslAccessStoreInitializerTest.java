@@ -291,6 +291,20 @@ class CslAccessStoreInitializerTest {
         .hasMessageContaining("people");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"mappingRules", "mappingrules", "mapping-rules", "mapping.rules"})
+  void shouldAcceptTheAdminMappingRuleKeysTheOrchestrationClusterAccepts(final String kind) {
+    // given the key as written in YAML, or as Spring binds it from MAPPING_RULES
+    adminMembers(kind, List.of("finance"));
+
+    // when
+    start();
+
+    // then
+    assertThat(roles.getMembers("admin"))
+        .containsExactly(new RoleMemberDto(EntityType.MAPPING_RULE, "finance"));
+  }
+
   @Test
   void shouldRejectAGrantWithoutAResourceId() {
     // given
@@ -306,20 +320,6 @@ class CslAccessStoreInitializerTest {
     assertThatThrownBy(this::start)
         .isInstanceOf(OptimizeConfigurationException.class)
         .hasMessageContaining("without a resource id");
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"mappingRules", "mappingrules", "mapping-rules", "mapping.rules"})
-  void shouldAcceptTheAdminMappingRuleKeysTheOrchestrationClusterAccepts(final String kind) {
-    // given the key as written in YAML, or as Spring binds it from MAPPING_RULES
-    adminMembers(kind, List.of("finance"));
-
-    // when
-    start();
-
-    // then
-    assertThat(roles.getMembers("admin"))
-        .containsExactly(new RoleMemberDto(EntityType.MAPPING_RULE, "finance"));
   }
 
   private void adminMembers(final String kind, final Collection<String> memberIds) {
@@ -414,6 +414,11 @@ class CslAccessStoreInitializerTest {
     }
 
     @Override
+    public boolean insertIfAbsent(final MappingRuleDto mappingRule) {
+      return mappingRules.putIfAbsent(mappingRule.mappingRuleId(), mappingRule) == null;
+    }
+
+    @Override
     public void delete(final String mappingRuleId) {
       mappingRules.remove(mappingRuleId);
     }
@@ -436,6 +441,11 @@ class CslAccessStoreInitializerTest {
     @Override
     public void upsert(final AuthorizationDto authorization) {
       authorizations.put(authorization.id(), authorization);
+    }
+
+    @Override
+    public boolean insertIfAbsent(final AuthorizationDto authorization) {
+      return authorizations.putIfAbsent(authorization.id(), authorization) == null;
     }
 
     @Override

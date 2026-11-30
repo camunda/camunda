@@ -18,6 +18,8 @@ import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondit
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.opensearch.client.opensearch._types.OpType;
+import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.Refresh;
 import org.opensearch.client.opensearch.core.DeleteRequest;
 import org.opensearch.client.opensearch.core.GetRequest;
@@ -25,6 +27,7 @@ import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -66,10 +69,28 @@ public class MappingRuleRepositoryOS implements MappingRuleRepository {
 
   @Override
   public void upsert(final MappingRuleDto mappingRule) {
+    index(mappingRule, OpType.Index);
+  }
+
+  @Override
+  public boolean insertIfAbsent(final MappingRuleDto mappingRule) {
+    try {
+      index(mappingRule, OpType.Create);
+      return true;
+    } catch (final OpenSearchException e) {
+      if (e.status() == HttpStatus.CONFLICT.value()) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  private void index(final MappingRuleDto mappingRule, final OpType opType) {
     osClient.index(
         new IndexRequest.Builder<Map<String, Object>>()
             .index(MAPPING_RULE_INDEX_NAME)
             .id(mappingRule.mappingRuleId())
+            .opType(opType)
             .refresh(Refresh.True)
             .document(mappingRule.toDocument()));
   }

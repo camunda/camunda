@@ -27,7 +27,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -83,16 +82,13 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
     initialization
         .getMappingRules()
         .forEach(
-            rule -> {
-              if (mappingRuleRepository.get(rule.mappingRuleId()).isEmpty()) {
-                mappingRuleRepository.upsert(
+            rule ->
+                mappingRuleRepository.insertIfAbsent(
                     new MappingRuleDto(
                         rule.mappingRuleId(),
                         rule.claimName(),
                         rule.claimValue(),
-                        rule.mappingRuleId()));
-              }
-            });
+                        rule.mappingRuleId())));
 
     initialization.getRoles().forEach(this::initializeRole);
     initialization
@@ -111,7 +107,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
         .filter(
             authorization -> authorization.resourceType() == AuthorizationResourceType.COMPONENT)
         .map(CslAccessStoreInitializer::toAuthorization)
-        .forEach(this::insertIfMissing);
+        .forEach(authorizationRepository::insertIfAbsent);
   }
 
   private void initializeRole(final ConfiguredRole role) {
@@ -127,7 +123,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
     membersByKind.forEach(
         (kind, memberIds) -> addMembers(ADMIN_ROLE_ID, adminMemberType(kind), memberIds));
     for (final String component : List.of(OPTIMIZE_COMPONENT, OPTIMIZE_ADMIN_COMPONENT)) {
-      insertIfMissing(
+      authorizationRepository.insertIfAbsent(
           initializedAuthorization(
               AuthorizationOwnerType.ROLE,
               ADMIN_ROLE_ID,
@@ -137,6 +133,10 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
     }
   }
 
+  /**
+   * Stays check-then-write, unlike mapping rules and grants: creating a role first clears members
+   * left behind under its id, which must not run against a role another instance just created.
+   */
   private void insertRoleIfMissing(final RoleDto role) {
     if (roleRepository.get(role.roleId()).isEmpty()) {
       roleRepository.upsert(role);
@@ -153,24 +153,6 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
         .map(memberId -> new RoleMemberDto(memberType, memberId))
         .filter(member -> !existing.contains(member))
         .forEach(member -> roleRepository.addMember(roleId, member));
-  }
-
-  /**
-   * An authorization counts as present when one exists for the same owner and resource, whatever
-   * its permissions, so permissions an admin changed are kept.
-   */
-  private void insertIfMissing(final AuthorizationDto authorization) {
-    final boolean present =
-        authorizationRepository.getAll().stream()
-            .anyMatch(
-                existing ->
-                    existing.ownerType() == authorization.ownerType()
-                        && Objects.equals(existing.ownerId(), authorization.ownerId())
-                        && existing.resourceType() == authorization.resourceType()
-                        && Objects.equals(existing.resourceId(), authorization.resourceId()));
-    if (!present) {
-      authorizationRepository.upsert(authorization);
-    }
   }
 
   private void verifyAdminExists() {
