@@ -1,0 +1,6 @@
+zeebe:
+  broker:
+    experimental:
+      engine:
+        bpmn:
+          followSchemaLocationHints: true
