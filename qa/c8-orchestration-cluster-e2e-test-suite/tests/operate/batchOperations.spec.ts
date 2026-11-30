@@ -175,8 +175,7 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    // Skipped due to bug #52021: https://github.com/camunda/camunda/issues/52021
-    test.skip(true, 'FE polling bug: useBatchOperation has no refetchInterval');
+    test(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -249,8 +248,7 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    // Skipped due to bug #52021: https://github.com/camunda/camunda/issues/52021
-    test.skip(true, 'FE polling bug: useBatchOperation has no refetchInterval');
+    test(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -288,8 +286,7 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    // Skipped due to bug #52021: https://github.com/camunda/camunda/issues/52021
-    test.skip(true, 'FE polling bug: useBatchOperation has no refetchInterval');
+    test(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
