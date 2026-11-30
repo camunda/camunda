@@ -90,21 +90,11 @@ on:
         type: number
         required: false
         default: 0
-      enable-optimize-report-metrics:
-        description: 'Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
-        type: boolean
-        required: false
-        default: false
       build-frontend:
         description: 'Build frontend assets as part of the load test image build'
         type: boolean
         required: false
         default: false
-      perform-read-benchmarks:
-        description: 'Run continuous read benchmarks on secondary storage (may affect exporter performance)'
-        type: boolean
-        required: false
-        default: true
       ttl:
         description: '── Lifecycle & advanced ──────────── Days before the namespace is auto-deleted'
         type: number
@@ -180,11 +170,6 @@ on:
         default: ""
         type: string
         required: false
-      perform-read-benchmarks:
-        description: 'Perform continuous read benchmarks on secondary storage. This may influence the exporter performance as it puts more load on the secondary database. The metrics are available in the Data-Layer dashboard.'
-        type: boolean
-        required: false
-        default: true
       stable-vms:
         description: 'Deploy to non-spot VMs'
         type: boolean
@@ -205,11 +190,6 @@ on:
         type: number
         required: false
         default: 0
-      enable-optimize-report-metrics:
-        description: 'Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
-        type: boolean
-        required: false
-        default: false
       build-frontend:
         description: 'Build the frontend as part of the load test image build'
         type: boolean
@@ -260,7 +240,6 @@ env:
   CONNECTORS_TAG: ${{ inputs.connectors-tag }}
   ENABLE_CHAOS: ${{ inputs.enable-chaos }}
   ENABLE_OPTIMIZE: ${{ inputs.enable-optimize }}
-  ENABLE_OPTIMIZE_METRICS: ${{ inputs.enable-optimize-report-metrics }}
   HELM_CHART: camunda-platform-8.10
   IDENTITY_TAG: ${{ inputs.identity-tag }}
   IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
@@ -269,7 +248,6 @@ env:
   NAME: ${{ inputs.name }}
   OPTIMIZE_TAG: ${{ inputs.optimize-tag }}
   ORCHESTRATION_TAG: ${{ inputs.orchestration-tag }}
-  PERFORM_READ_BENCHMARKS: ${{ inputs.perform-read-benchmarks }}
   PHYSICAL_TENANT_COUNT: ${{ inputs.physical-tenant-count }}
   PLATFORM_HELM_VALUES: ${{ inputs.platform-helm-values }}
   REF: ${{ inputs.ref }}
@@ -314,11 +292,9 @@ jobs:
           | TTL (days) | \`${TTL}\` |
           | Stable VMs | \`${STABLE_VMS}\` |
           | Enable Optimize | \`${ENABLE_OPTIMIZE}\` |
-          | Enable Optimize report metrics | \`${ENABLE_OPTIMIZE_METRICS}\` |
           | Enable chaos | \`${ENABLE_CHAOS}\` |
           | Physical tenant count | \`${PHYSICAL_TENANT_COUNT}\` |
           | Build frontend | \`${BUILD_FRONTEND}\` |
-          | Perform read benchmarks | \`${PERFORM_READ_BENCHMARKS}\` |
           | Optimize tag | \`${OPTIMIZE_TAG:-—}\` |
           | Identity tag | \`${IDENTITY_TAG:-—}\` |
           | Connectors tag | \`${CONNECTORS_TAG:-—}\` |
@@ -637,9 +613,7 @@ jobs:
             "${RESOLVED_IMAGE_REGISTRY}" \
             "${CAMUNDA_REPO}" \
             "${OPTIMIZE_REPO}" \
-            "${PERFORM_READ_BENCHMARKS}" \
             "${ENABLE_OPTIMIZE}" \
-            "${ENABLE_OPTIMIZE_METRICS}" \
             "${METRICS_EXPORTER_BUILT}" \
             "${ENABLE_CHAOS}" \
             "${PHYSICAL_TENANT_COUNT}" \

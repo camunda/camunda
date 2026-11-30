@@ -149,8 +149,8 @@ Use the [`load-tester` subchart](../../../load-tester/README.md) instead for:
   - deploys a small BPMN diagram through `/v2/deployments` (sanity check, not a load test)
 * `data-read`: reads data through the search APIs, so it needs a secondary
   storage. It is disabled when read benchmarks are off (for
-  `secondary_storage=none` and when the `perform-read-benchmarks` workflow
-  input is false). Also disabled for 8.7, which does not have the
+  `secondary_storage=none`, or with `--set global.performReadBenchmarks=false
+  --set k6.tests.data-read.enabled=false`). Also disabled for 8.7, which does not have the
   `/v2/process-definitions/search` endpoint (`k6_data_read_supported=false` in
   `stable-87/Makefile`).
 
