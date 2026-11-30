@@ -59,6 +59,7 @@ extensions.configure<SpotlessExtension> {
       "optimize/client/**/*.md",
       ".github/instructions/**/*.md",
       ".claude/agents/**/*.md",
+      ".claude/rules/**/*.md",
       ".claude/skills/**/*.md",
       ".agents/agents/**/*.md",
       ".agents/skills/**/*.md",
