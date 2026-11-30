@@ -47,7 +47,7 @@ public class VariableHistoryController {
       @RequestBody(required = false) final VariableHistoryItemSearchQuery query,
       @RequestParam(name = "truncateValues", required = false, defaultValue = "true")
           final boolean truncateValues) {
-    return SearchQueryRequestMapper.toVariableHistoryItemQuery(query)
+    return SearchQueryRequestMapper.toVariableHistoryItemQuery(query, truncateValues)
         .fold(
             RestErrorMapper::mapProblemToResponse,
             q -> search(physicalTenantId, q, truncateValues));

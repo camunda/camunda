@@ -242,6 +242,39 @@ public class VariableHistoryControllerTest extends RestControllerTest {
             JsonCompareMode.STRICT);
   }
 
+  static Stream<Arguments> provideFullValueQueryCases() {
+    return Stream.of(
+        // query string, body, expected includeFullValue
+        Arguments.of("", null, false),
+        Arguments.of("?truncateValues=true", "{}", false),
+        Arguments.of("?truncateValues=false", null, true),
+        Arguments.of("?truncateValues=false", "{}", true));
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideFullValueQueryCases")
+  void shouldReadFullValueFromTheStoreOnlyWhenNotTruncating(
+      final String queryString, final String body, final boolean expectedIncludeFullValue) {
+    // given
+    when(variableHistoryServices.search(any(VariableHistoryItemQuery.class), any()))
+        .thenReturn(SearchQueryResult.of(entity(true, PREVIEW, FULL_VALUE, true)));
+
+    // when
+    final var request = webClient.post().uri(SEARCH_URL + queryString);
+    if (body != null) {
+      request.contentType(MediaType.APPLICATION_JSON).bodyValue(body);
+    }
+    request.exchange().expectStatus().isOk();
+
+    // then
+    verify(variableHistoryServices)
+        .search(
+            eq(
+                VariableHistoryItemQuery.of(
+                    q -> q.resultConfig(r -> r.includeFullValue(expectedIncludeFullValue)))),
+            any());
+  }
+
   static Stream<Arguments> provideFilterParameters() {
     final var streamBuilder = Stream.<Arguments>builder();
     keyOperationTestCases(
