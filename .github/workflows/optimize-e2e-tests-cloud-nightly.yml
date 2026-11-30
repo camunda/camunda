@@ -96,18 +96,20 @@ jobs:
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
+            secret/data/products/optimize/ci/camunda-optimize AUTH0_CLIENTID | AUTH0_CLIENTID;
             secret/data/products/optimize/ci/camunda-optimize AUTH0_CLIENTSECRET | AUTH0_CLIENTSECRET;
             secret/data/products/optimize/ci/camunda-optimize AUTH0_USEREMAIL | AUTH0_USEREMAIL;
             secret/data/products/optimize/ci/camunda-optimize AUTH0_USERPASSWORD | AUTH0_USERPASSWORD;
 
       - name: Validate Auth0 secrets
         env:
+          AUTH0_CLIENTID: "${{ steps.vault_secrets.outputs.AUTH0_CLIENTID }}"
           AUTH0_CLIENTSECRET: "${{ steps.vault_secrets.outputs.AUTH0_CLIENTSECRET }}"
           AUTH0_USEREMAIL: "${{ steps.vault_secrets.outputs.AUTH0_USEREMAIL }}"
           AUTH0_USERPASSWORD: "${{ steps.vault_secrets.outputs.AUTH0_USERPASSWORD }}"
         run: |
           set -euo pipefail
-          for var in AUTH0_CLIENTSECRET AUTH0_USEREMAIL AUTH0_USERPASSWORD; do
+          for var in AUTH0_CLIENTID AUTH0_CLIENTSECRET AUTH0_USEREMAIL AUTH0_USERPASSWORD; do
             if [ -z "${!var}" ]; then
               echo "::error::Missing required Auth0 secret: ${var}"
               exit 1
@@ -170,6 +172,7 @@ jobs:
       - name: Start backend
         working-directory: ./optimize/client
         env:
+          AUTH0_CLIENTID: "${{ steps.vault_secrets.outputs.AUTH0_CLIENTID }}"
           AUTH0_CLIENTSECRET: "${{ steps.vault_secrets.outputs.AUTH0_CLIENTSECRET }}"
         run: |
           yarn run start-backend-cloud ci &> ./build/backendLogs.log &
