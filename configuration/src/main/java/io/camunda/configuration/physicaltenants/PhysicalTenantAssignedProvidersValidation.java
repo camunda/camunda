@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.BindResult;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -351,8 +352,9 @@ final class PhysicalTenantAssignedProvidersValidation {
    * overlay value wins. This is the same precedence that {@link #resolveIssuerUri} applies to one
    * value.
    *
-   * <p>A block that does not bind counts as usable. This check must not add a new reason to stop
-   * the start of the application.
+   * <p>A block with a value that does not bind counts as usable. This check must not add a new
+   * reason to stop the start of the application. A block that binds nothing is the default
+   * configuration, which is usable too.
    */
   private static boolean isUsableProvider(
       final Environment environment,
@@ -360,27 +362,21 @@ final class PhysicalTenantAssignedProvidersValidation {
       final String tenantId,
       final String providerId) {
     final String tenantAuth = tenantAuth(tenantId);
-    final List<ConfigurationPropertyName> names =
-        Stream.concat(
-                providerNames(environment, ROOT_AUTH, tenantAuth, providerId).stream(),
-                providerNames(environment, tenantAuth, ROOT_AUTH, providerId).stream())
-            .toList();
-    OidcConfiguration merged = new OidcConfiguration();
-    boolean bound = false;
-    for (final ConfigurationPropertyName name : names) {
-      try {
-        final BindResult<OidcConfiguration> result = binder.bind(name, Bindable.ofInstance(merged));
-        if (result.isBound()) {
-          merged = result.get();
-          bound = true;
-        }
-      } catch (final RuntimeException e) {
-        // A value of the block does not bind. The verdict is unknown, and the check then keeps the
-        // provider and behaves as it did before.
-        return true;
-      }
+    try {
+      final OidcConfiguration merged =
+          PhysicalTenantConfigUtil.bindProvider(
+              binder,
+              providerNames(environment, tenantAuth, ROOT_AUTH, providerId),
+              PhysicalTenantConfigUtil.bindProvider(
+                  binder,
+                  providerNames(environment, ROOT_AUTH, tenantAuth, providerId),
+                  new OidcConfiguration()));
+      return ScopedClientRegistrationFactory.isUsable(merged);
+    } catch (final BindException e) {
+      // A value of the block does not bind. The verdict is unknown, and the check then keeps the
+      // provider and behaves as it did before.
+      return true;
     }
-    return !bound || ScopedClientRegistrationFactory.isUsable(merged);
   }
 
   /**

@@ -546,6 +546,28 @@ class PhysicalTenantAssignedProvidersValidationTest {
   }
 
   /**
+   * The default slot resolves through its own branch of the provider names. A dropped default slot
+   * must not claim an issuer either.
+   */
+  @Test
+  void shouldIgnoreTheIssuerOfADroppedDefaultSlot() {
+    // given a default slot that CSL drops and a named provider on the same issuer: the default
+    // client type 'confidential' cannot use the client authentication method 'none'
+    final Environment environment =
+        environmentWith(
+            Map.of(
+                "camunda.security.authentication.method", "oidc",
+                "camunda.security.authentication.oidc.issuer-uri", "https://idp.example.com",
+                "camunda.security.authentication.oidc.client-authentication-method", "none",
+                "camunda.security.authentication.providers.oidc.a.issuer-uri",
+                    "https://idp.example.com"));
+
+    // when / then
+    assertThatCode(() -> PhysicalTenantAssignedProvidersValidation.validate(environment))
+        .doesNotThrowAnyException();
+  }
+
+  /**
    * The usability of a block follows the same precedence as its issuer: a value of the
    * physical-tenant overlay wins over the root value. Here the overlay moves 'b' onto the issuer of
    * 'a' and makes it unusable at the same time, so the tenant has no collision.
