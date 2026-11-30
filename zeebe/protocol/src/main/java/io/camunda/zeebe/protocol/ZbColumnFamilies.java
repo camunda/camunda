@@ -476,7 +476,10 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * rootProcessInstanceKey -> caseKey: finds the case of a root process instance. Cleared with
    * {@link #CASE}.
    */
-  CASE_KEY_BY_ROOT_PROCESS_INSTANCE_KEY(178, PARTITION_LOCAL);
+  CASE_KEY_BY_ROOT_PROCESS_INSTANCE_KEY(178, PARTITION_LOCAL),
+
+  /** The Hub events partition 1 has received, keyed [seqNo]. Only partition 1 uses it. */
+  HUB_EVENT(179, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;
