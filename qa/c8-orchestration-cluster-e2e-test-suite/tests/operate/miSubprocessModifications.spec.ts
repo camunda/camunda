@@ -859,10 +859,7 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
             operateProcessInstancePage
               .findTreeItemInHistory(/^task a$/i)
               .filter({
-                has: page.getByRole('img', {
-                  name: 'active state',
-                  exact: true,
-                }),
+                has: page.getByTestId('ACTIVE-icon'),
               }),
           ).toHaveCount(1);
         },
@@ -1030,10 +1027,7 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
             operateProcessInstancePage
               .findTreeItemInHistory(/inner task/i)
               .filter({
-                has: page.getByRole('img', {
-                  name: 'terminated state',
-                  exact: true,
-                }),
+                has: page.getByTestId('TERMINATED-icon'),
               }),
           ).toBeVisible();
         },

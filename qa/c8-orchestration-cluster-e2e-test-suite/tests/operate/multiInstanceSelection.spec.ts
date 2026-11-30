@@ -77,7 +77,7 @@ test.describe('Multi Instance Flow Node Selection', () => {
         operateProcessInstancePage.getSelectedTreeItemsInHistory(
           /multiInstanceProcess/,
         ),
-      ).toHaveAttribute('aria-label', 'multiInstanceProcess', {
+      ).toContainText('multiInstanceProcess', {
         timeout: 30000,
       });
     });
@@ -139,7 +139,7 @@ test.describe('Multi Instance Flow Node Selection', () => {
 
     await test.step('Click incidents banner to open incidents table', async () => {
       await operateProcessInstancePage.navigateToRootScope();
-      await operateProcessInstancePage.incidentsTab.click();
+      await operateProcessInstancePage.openIncidentsTab();
       await expect(
         operateProcessInstancePage.incidentsViewHeader,
       ).toBeVisible();

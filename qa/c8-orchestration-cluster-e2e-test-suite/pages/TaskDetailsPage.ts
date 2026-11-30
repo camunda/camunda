@@ -349,12 +349,9 @@ class TaskDetailsPage {
   async fillDatetimeField(label: string, value: string) {
     const input = this.page.getByRole('textbox', {name: label});
     await expect(input).toBeVisible();
-    await input.click();
-    // ControlOrMeta+A is cross-platform (Cmd on macOS, Ctrl elsewhere).
-    await this.page.keyboard.press('ControlOrMeta+A');
-    await this.page.keyboard.press('Backspace');
-    await this.page.keyboard.type(value, {delay: 30});
-    await this.page.keyboard.press('Enter');
+    await expect(input).not.toHaveAttribute('readonly', {timeout: 60000});
+    await input.fill(value);
+    await input.blur();
     await expect(input).toHaveValue(value);
   }
 

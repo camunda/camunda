@@ -148,14 +148,14 @@ class OperateProcessInstancePage {
     this.drilldownButton = this.diagram.locator('.bjs-drilldown').first();
     this.completedIcon = page
       .getByTestId('instance-header')
-      .getByRole('img', {name: 'completed state', exact: true});
+      .getByTestId('COMPLETED-icon');
     this.terminatedIcon = page
       .getByTestId('instance-header')
-      .getByRole('img', {name: 'terminated state', exact: true});
+      .getByTestId('TERMINATED-icon');
     this.diagramSpinner = page.getByTestId('diagram-spinner');
     this.activeIcon = page
       .getByTestId('instance-header')
-      .getByRole('img', {name: 'active state', exact: true});
+      .getByTestId('ACTIVE-icon');
     this.variablesList = page.getByTestId('variables-list');
     this.messageVariable = page.getByTestId('variable-message');
     this.statusVariable = page.getByTestId('variable-status');
@@ -563,11 +563,23 @@ class OperateProcessInstancePage {
   }
 
   async navigateToRootScope() {
-    const rootNodeName = await this.rootProcessNode.getAttribute('aria-label');
-    await this.rootProcessNode
-      .getByText(rootNodeName!, {exact: true})
-      .first()
-      .click();
+    const url = new URL(this.page.url());
+    if (url.searchParams.has('elementId')) {
+      url.searchParams.delete('elementId');
+      await this.page.goto(`${url.pathname}${url.search}`);
+      return;
+    }
+
+    const rootNodeName = (await this.rootProcessNode.textContent())?.trim();
+    if (rootNodeName) {
+      await this.rootProcessNode
+        .getByText(rootNodeName, {exact: true})
+        .first()
+        .click();
+      return;
+    }
+
+    await this.rootProcessNode.click();
   }
 
   async addNewVariableModificationMode(
@@ -1039,11 +1051,16 @@ class OperateProcessInstancePage {
   async checkIfPresentExpandeingElementsInMainProcess(
     mainProcessName: string,
   ): Promise<number> {
-    const expandingElements = this.instanceHistory
-      .getByLabel(mainProcessName, {exact: true})
+    const mainProcessNode = this.instanceHistory
+      .getByRole('treeitem', {
+        name: mainProcessName,
+        exact: true,
+      })
+      .first();
+    const expandableChildren = mainProcessNode
       .getByRole('group')
-      .locator('.cds--tree-parent-node__toggle-icon');
-    return await expandingElements.count();
+      .locator(':scope > [role="treeitem"][aria-expanded]');
+    return await expandableChildren.count();
   }
 
   async ensureElementExpandedInHistory(expandingElementName: string) {
@@ -1108,16 +1125,21 @@ class OperateProcessInstancePage {
       exact: true,
     });
     await expect(historyItems).toHaveCount(expectedStatus.length);
+    const historyStates = ['INCIDENT', 'ACTIVE', 'COMPLETED', 'TERMINATED'];
     const states = await Promise.all(
-      (await historyItems.all()).map((historyItem) =>
-        historyItem
-          .getByRole('img', {name: / state$/})
-          .first()
-          .getAttribute('aria-label'),
-      ),
+      (await historyItems.all()).map(async (historyItem) => {
+        for (const historyState of historyStates) {
+          if (
+            (await historyItem.getByTestId(`${historyState}-icon`).count()) > 0
+          ) {
+            return `${historyState}-icon`;
+          }
+        }
+        return null;
+      }),
     );
     expect(states).toEqual(
-      expectedStatus.map((status) => `${status.toLowerCase()} state`),
+      expectedStatus.map((status) => `${status.toUpperCase()}-icon`),
     );
   }
 

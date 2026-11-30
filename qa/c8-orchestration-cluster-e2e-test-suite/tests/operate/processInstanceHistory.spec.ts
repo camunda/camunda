@@ -428,7 +428,9 @@ test.describe('Process Instance History', () => {
         );
       await expect(nestedParentGroupLocator).toBeVisible({timeout: 30000});
       await expect(
-        nestedParentGroupLocator.getByLabel(activityCollectMoney),
+        nestedParentGroupLocator.getByRole('treeitem', {
+          name: /collect ?money/i,
+        }),
       ).toHaveCount(2);
     });
 
