@@ -59,7 +59,7 @@ final class PartitionRestoreServiceFailureReasonTest {
         new RaftPartition(partitionMetadata, null, dataDirectory.toFile(), meterRegistry);
     restoreService =
         new PartitionRestoreService(
-            backupStore, raftPartition, 1, snapshotPath -> Map.of(), meterRegistry);
+            backupStore, raftPartition, 1, snapshotPath -> Map.of(), meterRegistry, true);
   }
 
   @Test
