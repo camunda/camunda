@@ -8,10 +8,13 @@
 package io.camunda.optimize.service.security.access;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
+import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
@@ -20,6 +23,7 @@ import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
 import io.camunda.security.api.model.config.initialization.ConfiguredAuthorization;
+import io.camunda.security.api.model.config.initialization.ConfiguredGroup;
 import io.camunda.security.api.model.config.initialization.ConfiguredRole;
 import io.camunda.security.api.model.config.initialization.InitializationConfiguration;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
@@ -58,16 +62,19 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
 
   private final CamundaSecurityLibraryProperties securityProperties;
   private final RoleRepository roleRepository;
+  private final GroupRepository groupRepository;
   private final MappingRuleRepository mappingRuleRepository;
   private final AuthorizationRepository authorizationRepository;
 
   public CslAccessStoreInitializer(
       final CamundaSecurityLibraryProperties securityProperties,
       final RoleRepository roleRepository,
+      final GroupRepository groupRepository,
       final MappingRuleRepository mappingRuleRepository,
       final AuthorizationRepository authorizationRepository) {
     this.securityProperties = securityProperties;
     this.roleRepository = roleRepository;
+    this.groupRepository = groupRepository;
     this.mappingRuleRepository = mappingRuleRepository;
     this.authorizationRepository = authorizationRepository;
   }
@@ -101,6 +108,8 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
               }
               initializeAdminRole(membersByKind);
             });
+    // after the roles, so a group can join the configured roles it lists
+    initialization.getGroups().forEach(this::initializeGroup);
 
     initialization.getAuthorizations().stream()
         // Optimize decides only component access; other grants belong to other apps
@@ -155,6 +164,44 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
         .forEach(member -> roleRepository.addMember(roleId, member));
   }
 
+  /**
+   * Seeds the group and its members. Its {@code roles} make the group a member of those roles, as
+   * in the Orchestration Cluster, where that relation is only kept on the role side.
+   */
+  private void initializeGroup(final ConfiguredGroup group) {
+    if (groupRepository.get(group.groupId()).isEmpty()) {
+      // check-then-write like roles: creating a group first clears members left under its id
+      groupRepository.upsert(new GroupDto(group.groupId(), group.name(), group.description()));
+    }
+    addGroupMembers(group.groupId(), EntityType.USER, group.users());
+    addGroupMembers(group.groupId(), EntityType.CLIENT, group.clients());
+    addGroupMembers(group.groupId(), EntityType.MAPPING_RULE, group.mappingRules());
+    if (group.roles() != null) {
+      for (final String roleId : group.roles()) {
+        if (roleRepository.get(roleId).isEmpty()) {
+          throw new OptimizeConfigurationException(
+              String.format(
+                  "Group [%s] in camunda.security.initialization.groups lists role [%s], which"
+                      + " does not exist.",
+                  group.groupId(), roleId));
+        }
+        addMembers(roleId, EntityType.GROUP, List.of(group.groupId()));
+      }
+    }
+  }
+
+  private void addGroupMembers(
+      final String groupId, final EntityType memberType, final Collection<String> memberIds) {
+    if (memberIds == null) {
+      return;
+    }
+    final List<GroupMemberDto> existing = groupRepository.getMembers(groupId);
+    memberIds.stream()
+        .map(memberId -> new GroupMemberDto(memberType, memberId))
+        .filter(member -> !existing.contains(member))
+        .forEach(member -> groupRepository.addMember(groupId, member));
+  }
+
   private void verifyAdminExists() {
     final boolean adminExists =
         authorizationRepository.getAll().stream()
@@ -179,10 +226,16 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
             || OPTIMIZE_ADMIN_COMPONENT.equals(authorization.resourceId()));
   }
 
-  /** A role grant reaches nobody until the role has a member. */
+  /** A grant on a role, or on a stored group, reaches nobody until it has a member. */
   private boolean hasHolder(final AuthorizationDto authorization) {
-    return authorization.ownerType() != AuthorizationOwnerType.ROLE
-        || !roleRepository.getMembers(authorization.ownerId()).isEmpty();
+    return switch (authorization.ownerType()) {
+      case ROLE -> !roleRepository.getMembers(authorization.ownerId()).isEmpty();
+      // with a groups claim, group members live in the identity provider and cannot be checked
+      case GROUP ->
+          securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
+              || !groupRepository.getMembers(authorization.ownerId()).isEmpty();
+      default -> true;
+    };
   }
 
   /**
