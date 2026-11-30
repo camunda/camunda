@@ -12,7 +12,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
-import io.camunda.security.api.model.authz.AuthorizationResourceMatcher;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
 import java.util.Set;
@@ -38,9 +37,7 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
             AuthorizationOwnerType.MAPPING_RULE,
             "finance-department",
             AuthorizationResourceType.COMPONENT,
-            AuthorizationResourceMatcher.ID,
             "optimize",
-            null,
             Set.of(PermissionType.ACCESS, PermissionType.READ));
 
     // when
@@ -88,9 +85,7 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
         AuthorizationOwnerType.USER,
         "demo",
         AuthorizationResourceType.COMPONENT,
-        AuthorizationResourceMatcher.ID,
         resourceId,
-        null,
         Set.of(PermissionType.ACCESS));
   }
 

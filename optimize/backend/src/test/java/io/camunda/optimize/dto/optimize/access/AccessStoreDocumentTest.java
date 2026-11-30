@@ -10,7 +10,6 @@ package io.camunda.optimize.dto.optimize.access;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
-import io.camunda.security.api.model.authz.AuthorizationResourceMatcher;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
@@ -58,7 +57,7 @@ class AccessStoreDocumentTest {
   }
 
   @Test
-  void shouldStoreTheResourceMatcherAsNumber() {
+  void shouldReadBackTheAuthorizationItStores() {
     // given
     final AuthorizationDto authorization =
         new AuthorizationDto(
@@ -66,37 +65,13 @@ class AccessStoreDocumentTest {
             AuthorizationOwnerType.ROLE,
             "analysts",
             AuthorizationResourceType.COMPONENT,
-            AuthorizationResourceMatcher.ANY,
             "*",
-            null,
             Set.of(PermissionType.ACCESS));
 
     // when
     final Map<String, Object> document = authorization.toDocument();
 
     // then
-    assertThat(document.get("resourceMatcher")).isEqualTo(AuthorizationResourceMatcher.ANY.value());
     assertThat(AuthorizationDto.fromDocument(document)).isEqualTo(authorization);
-  }
-
-  @Test
-  void shouldReadTheResourceMatcherAsTheDatabaseReturnsIt() {
-    // given a document as deserialized from the database, with the matcher as an Integer
-    final Map<String, Object> document =
-        new AuthorizationDto(
-                "1",
-                AuthorizationOwnerType.USER,
-                "demo",
-                AuthorizationResourceType.COMPONENT,
-                AuthorizationResourceMatcher.ID,
-                "optimize",
-                null,
-                Set.of(PermissionType.ACCESS))
-            .toDocument();
-    document.put("resourceMatcher", (int) AuthorizationResourceMatcher.ID.value());
-
-    // when / then
-    assertThat(AuthorizationDto.fromDocument(document).resourceMatcher())
-        .isEqualTo(AuthorizationResourceMatcher.ID);
   }
 }
