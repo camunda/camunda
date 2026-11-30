@@ -10,6 +10,8 @@ package io.camunda.search.query;
 import io.camunda.search.filter.FilterBuilders;
 import io.camunda.search.filter.VariableHistoryItemFilter;
 import io.camunda.search.page.SearchQueryPage;
+import io.camunda.search.result.QueryResultConfigBuilders;
+import io.camunda.search.result.VariableHistoryItemQueryResultConfig;
 import io.camunda.search.sort.SortOptionBuilders;
 import io.camunda.search.sort.VariableHistoryItemSort;
 import io.camunda.util.ObjectBuilder;
@@ -20,7 +22,10 @@ import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public final record VariableHistoryItemQuery(
-    VariableHistoryItemFilter filter, VariableHistoryItemSort sort, SearchQueryPage page)
+    VariableHistoryItemFilter filter,
+    VariableHistoryItemSort sort,
+    SearchQueryPage page,
+    VariableHistoryItemQueryResultConfig resultConfig)
     implements TypedSearchQuery<VariableHistoryItemFilter, VariableHistoryItemSort> {
 
   public static VariableHistoryItemQuery of(
@@ -36,9 +41,12 @@ public final record VariableHistoryItemQuery(
         FilterBuilders.variableHistoryItem().build();
     private static final VariableHistoryItemSort EMPTY_SORT =
         SortOptionBuilders.variableHistoryItem().build();
+    private static final VariableHistoryItemQueryResultConfig EMPTY_RESULT_CONFIG =
+        QueryResultConfigBuilders.variableHistoryItem().build();
 
     private @Nullable VariableHistoryItemFilter filter;
     private @Nullable VariableHistoryItemSort sort;
+    private @Nullable VariableHistoryItemQueryResultConfig resultConfig;
 
     @Override
     public Builder filter(final VariableHistoryItemFilter value) {
@@ -64,6 +72,19 @@ public final record VariableHistoryItemQuery(
       return sort(SortOptionBuilders.variableHistoryItem(fn));
     }
 
+    public Builder resultConfig(final VariableHistoryItemQueryResultConfig value) {
+      resultConfig = value;
+      return this;
+    }
+
+    public Builder resultConfig(
+        final Function<
+                VariableHistoryItemQueryResultConfig.Builder,
+                ObjectBuilder<VariableHistoryItemQueryResultConfig>>
+            fn) {
+      return resultConfig(QueryResultConfigBuilders.variableHistoryItem(fn));
+    }
+
     @Override
     protected Builder self() {
       return this;
@@ -73,7 +94,8 @@ public final record VariableHistoryItemQuery(
     public VariableHistoryItemQuery build() {
       filter = Objects.requireNonNullElse(filter, EMPTY_FILTER);
       sort = Objects.requireNonNullElse(sort, EMPTY_SORT);
-      return new VariableHistoryItemQuery(filter, sort, page());
+      resultConfig = Objects.requireNonNullElse(resultConfig, EMPTY_RESULT_CONFIG);
+      return new VariableHistoryItemQuery(filter, sort, page(), resultConfig);
     }
   }
 }

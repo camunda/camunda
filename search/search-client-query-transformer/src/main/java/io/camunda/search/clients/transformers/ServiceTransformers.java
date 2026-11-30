@@ -175,6 +175,7 @@ import io.camunda.search.clients.transformers.result.DecisionRequirementsResultC
 import io.camunda.search.clients.transformers.result.DeployedResourceResultConfigTransformer;
 import io.camunda.search.clients.transformers.result.ProcessDefinitionResultConfigTransformer;
 import io.camunda.search.clients.transformers.result.ProcessInstanceResultConfigTransformer;
+import io.camunda.search.clients.transformers.result.VariableHistoryItemResultConfigTransformer;
 import io.camunda.search.clients.transformers.sort.AgentDefinitionFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.AgentHistoryFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.AgentInstanceFieldSortingTransformer;
@@ -314,6 +315,7 @@ import io.camunda.search.result.DecisionRequirementsQueryResultConfig;
 import io.camunda.search.result.DeployedResourceQueryResultConfig;
 import io.camunda.search.result.ProcessDefinitionQueryResultConfig;
 import io.camunda.search.result.ProcessInstanceQueryResultConfig;
+import io.camunda.search.result.VariableHistoryItemQueryResultConfig;
 import io.camunda.search.sort.AgentDefinitionSort;
 import io.camunda.search.sort.AgentInstanceHistorySort;
 import io.camunda.search.sort.AgentInstanceSort;
@@ -778,6 +780,9 @@ public final class ServiceTransformers {
         ProcessDefinitionQueryResultConfig.class, new ProcessDefinitionResultConfigTransformer());
     mappers.put(
         DeployedResourceQueryResultConfig.class, new DeployedResourceResultConfigTransformer());
+    mappers.put(
+        VariableHistoryItemQueryResultConfig.class,
+        new VariableHistoryItemResultConfigTransformer());
 
     // aggregation
     mappers.put(
