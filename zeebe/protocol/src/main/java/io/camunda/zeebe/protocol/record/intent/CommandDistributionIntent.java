@@ -20,12 +20,21 @@ public enum CommandDistributionIntent implements Intent {
   DISTRIBUTING(1),
   ACKNOWLEDGE(2),
   ACKNOWLEDGED(3),
+  /**
+   * The distribution is done: every partition received and processed the command, and acknowledged
+   * it. The command's effect may still be in progress on some partitions; see {@link #COMPLETED}.
+   */
   FINISHED(4),
   ENQUEUED(5),
   CONTINUATION_REQUESTED(6),
   CONTINUED(7),
   FINISH(8),
   CONTINUE(9),
+  /**
+   * The command's effect is done: every partition also finished the work the command started there,
+   * for example draining running instances before a process definition is deleted. Written after
+   * {@link #FINISHED}; today it always follows it directly.
+   */
   COMPLETED(10);
 
   private final short value;
