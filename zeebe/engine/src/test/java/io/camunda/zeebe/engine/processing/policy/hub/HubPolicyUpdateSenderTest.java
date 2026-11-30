@@ -55,6 +55,7 @@ final class HubPolicyUpdateSenderTest {
   private final FakePolicyUpdateState policyUpdateState = new FakePolicyUpdateState();
   private final PolicyUpdateOutcomes outcomes = new PolicyUpdateOutcomes();
   private final List<PolicyUpdateRecord> written = new ArrayList<>();
+  private final List<PolicyUpdateRecord> canceled = new ArrayList<>();
   private final List<PolicyUpdateRecord> rejectCommands = new ArrayList<>();
   private long nowMillis;
   private int chunksPerBatch = Integer.MAX_VALUE;
@@ -435,6 +436,87 @@ final class HubPolicyUpdateSenderTest {
         .containsExactly(updateId(1), updateId(2));
   }
 
+  @Test
+  void shouldCancelAnUpdateLeftBufferingBeforeReceivingAChangeSet() {
+    // given an update that a previous leader left buffering
+    final var cancel = new PolicyUpdateRecord().setUpdateId("update-of-the-previous-leader");
+    policyUpdateState.open("update-of-the-previous-leader");
+    sender.takeOver(cancel);
+
+    // when
+    final var delays = List.of(step(), step());
+
+    // then it is canceled once
+    assertThat(canceled).containsExactly(cancel);
+    assertThat(delays).containsOnly(WAIT);
+  }
+
+  @Test
+  void shouldWriteTheChangeSetOfACanceledUpdateAgainUnderANewUpdateId() {
+    // given an update that a previous leader left buffering, and its change set
+    policyUpdateState.open("update-of-the-previous-leader");
+    sender.takeOver(new PolicyUpdateRecord().setUpdateId("update-of-the-previous-leader"));
+    final var changeSet = delta(policyId(), 1, noUpserts());
+    hub.send(1, changeSet);
+    step();
+    step();
+    assertThat(step()).isEqualTo(WAIT);
+
+    // when the cancel is committed
+    policyUpdateState.close();
+    step();
+
+    // then
+    assertThat(written).containsExactlyElementsOf(split(changeSet, 1));
+  }
+
+  @Test
+  void shouldReportTheOutcomeOfAnUpdateLeftApplyingOnceItFinishes() {
+    // given an update that a previous leader left applying, which is committed before its change
+    // set is delivered again
+    outcomes.onCommitted("update-of-the-previous-leader", 1);
+    hub.send(1, delta(policyId(), 1, noUpserts()));
+
+    // when
+    step();
+    step();
+
+    // then it is reported without writing it again
+    assertThat(hub.applied()).containsExactly(1L);
+    assertThat(written).isEmpty();
+    assertThat(canceled).isEmpty();
+  }
+
+  @Test
+  void shouldWaitWhileAnUpdateLeftApplyingIsOpen() {
+    // given an update that a previous leader left applying, and its change set
+    policyUpdateState.open("update-of-the-previous-leader");
+    hub.send(1, delta(policyId(), 1, noUpserts()));
+    step();
+
+    // when
+    final var delays = List.of(step(), step());
+
+    // then
+    assertThat(delays).containsOnly(WAIT);
+    assertThat(written).isEmpty();
+    assertThat(canceled).isEmpty();
+  }
+
+  @Test
+  void shouldStillTakeOverAfterAReset() {
+    // given
+    final var cancel = new PolicyUpdateRecord().setUpdateId("update-of-the-previous-leader");
+    sender.takeOver(cancel);
+
+    // when the scheduler opens its inbox, which resets the sender
+    sender.reset();
+    step();
+
+    // then
+    assertThat(canceled).containsExactly(cancel);
+  }
+
   private Duration step() {
     if (inbox == null) {
       inbox = hub.inbox("physical-tenant");
@@ -500,7 +582,7 @@ final class HubPolicyUpdateSenderTest {
 
   /**
    * One batch, which holds {@link #chunksPerBatch} chunks, and never the chunk with index {@link
-   * #tooLargeChunkIndex}; it adds them to {@link #written}. A rejection always fits.
+   * #tooLargeChunkIndex}; it adds them to {@link #written}. A cancel or a rejection always fits.
    */
   private final class FakeResultBuilder implements TaskResultBuilder {
 
@@ -512,6 +594,10 @@ final class HubPolicyUpdateSenderTest {
         final Intent intent,
         final UnifiedRecordValue value,
         final FollowUpCommandMetadata metadata) {
+      if (intent == PolicyUpdateIntent.CANCEL) {
+        canceled.add((PolicyUpdateRecord) value);
+        return true;
+      }
       if (intent == PolicyUpdateIntent.REJECT) {
         rejectCommands.add((PolicyUpdateRecord) value);
         return true;

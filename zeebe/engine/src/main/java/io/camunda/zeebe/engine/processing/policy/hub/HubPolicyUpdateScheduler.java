@@ -12,9 +12,11 @@ import io.camunda.fanout.client.port.ClientState;
 import io.camunda.zeebe.engine.processing.policy.PolicyUpdateOutcomeListener;
 import io.camunda.zeebe.engine.state.immutable.HubEventState;
 import io.camunda.zeebe.engine.state.immutable.HubEventState.HubEvent;
+import io.camunda.zeebe.engine.state.immutable.HubEventState.HubEventStatus;
 import io.camunda.zeebe.engine.state.immutable.PolicyUpdateState;
 import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.protocol.Protocol;
+import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
 import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
 import io.camunda.zeebe.stream.api.scheduling.AsyncTaskGroup;
@@ -47,6 +49,11 @@ import org.slf4j.LoggerFactory;
  * event that is finished and committed, with its report, which the client sends to Hub again if Hub
  * may not have it yet: first the one stored when the stream processor recovered, later the last one
  * the sender answered.
+ *
+ * <p>After a leader change, the scheduler first checks the Hub event the previous leader left in
+ * progress. If its update still receives chunks, the sender cancels it, and the change set is
+ * written again under a new update ID. If its update is being applied, the sender waits until it
+ * finishes, and reports its outcome.
  */
 @NullMarked
 public final class HubPolicyUpdateScheduler implements StreamProcessorLifecycleAware {
@@ -99,7 +106,7 @@ public final class HubPolicyUpdateScheduler implements StreamProcessorLifecycleA
         new ClientState(
             lastFinished.map(HubEvent::seqNo).orElse(0L),
             lastFinished.flatMap(HubReports::of).orElse(null));
-    sender =
+    final var recoveredSender =
         new HubPolicyUpdateSender(
             policyUpdateState,
             outcomes,
@@ -107,7 +114,43 @@ public final class HubPolicyUpdateScheduler implements StreamProcessorLifecycleA
             context.getClock(),
             () -> UUID.randomUUID().toString(),
             answered);
+    hubEventState
+        .getLast()
+        .filter(HubPolicyUpdateScheduler::isRunning)
+        .map(this::cancelIfBuffering)
+        .ifPresent(recoveredSender::takeOver);
+    sender = recoveredSender;
     startProcessing();
+  }
+
+  private static boolean isRunning(final HubEvent event) {
+    return event.status() == HubEventStatus.BUFFERING || event.status() == HubEventStatus.APPLYING;
+  }
+
+  /**
+   * The command that cancels the running update, if it still receives chunks. An update whose
+   * chunks are all buffered is being applied, even if no chunk is applied yet, so it runs to its
+   * end.
+   */
+  private @Nullable PolicyUpdateRecord cancelIfBuffering(final HubEvent running) {
+    if (running.status() != HubEventStatus.BUFFERING) {
+      return null;
+    }
+    return policyUpdateState
+        .getOpenUpdate()
+        .filter(open -> open.getUpdate().getSeqNo() == running.seqNo() && !open.isApplying())
+        .map(
+            open ->
+                new PolicyUpdateRecord()
+                    .setPolicyId(open.getUpdate().getPolicyId())
+                    .setPolicyVersion(open.getUpdate().getPolicyVersion())
+                    .setBasePolicyVersion(open.getUpdate().getBasePolicyVersion())
+                    .setSeqNo(open.getUpdate().getSeqNo())
+                    .setUpdateId(open.getUpdate().getUpdateId())
+                    .setChunkCount(open.getUpdate().getChunkCount())
+                    .setErrorMessage(
+                        "A new leader of partition 1 took over while the update was buffering"))
+        .orElse(null);
   }
 
   @Override

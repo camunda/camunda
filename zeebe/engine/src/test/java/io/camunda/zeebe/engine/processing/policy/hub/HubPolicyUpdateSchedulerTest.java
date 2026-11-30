@@ -24,13 +24,18 @@ import io.camunda.fanout.protocol.model.PolicyChangeSetV1;
 import io.camunda.fanout.protocol.model.PolicyTenant;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.protocol.Protocol;
+import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
+import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyDeleteEntry;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.PolicyUpdateIntent;
 import io.camunda.zeebe.protocol.record.intent.TenantIntent;
+import io.camunda.zeebe.protocol.record.value.PolicyUpdateEntityType;
 import io.camunda.zeebe.protocol.record.value.PolicyUpdateRecordValue;
+import io.camunda.zeebe.protocol.record.value.RoleRecordValue;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.util.List;
 import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
 import org.junit.Rule;
@@ -184,6 +189,81 @@ public final class HubPolicyUpdateSchedulerTest {
   }
 
   @Test
+  public void shouldCancelAnUpdateLeftBufferingAfterARestartAndApplyItsChangeSetAgain() {
+    // given an update that is left with one of its two chunks buffered
+    awaitInbox(0);
+    final var leftOpen = chunk("update-" + uid(), 1, 0, 2);
+    apply(engine, leftOpen);
+    RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.CHUNK_APPENDED)
+        .filter(record -> record.getValue().getUpdateId().equals(leftOpen.getUpdateId()))
+        .await();
+
+    // when the engine restarts, as after a leader change
+    engine.stop();
+    engine.start();
+
+    // then the update is canceled, and its change set is applied under a new update ID
+    assertThat(
+            RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.CANCELED)
+                .filter(record -> record.getValue().getUpdateId().equals(leftOpen.getUpdateId()))
+                .exists())
+        .isTrue();
+    awaitInbox(1);
+    final var changeSet = delta("policy-" + uid(), 1, noUpserts());
+    hub.send(1, changeSet);
+    assertThat(awaitReport(1).result()).isEqualTo(ApplyResult.APPLIED);
+    assertThat(committed(changeSet, 1L).getValue().getUpdateId())
+        .isNotEqualTo(leftOpen.getUpdateId());
+  }
+
+  @Test
+  public void shouldWaitForAnUpdateLeftApplyingAfterARestart() {
+    // given an update that is held while applying: its first chunk is applied, and its last one
+    // cannot be applied, so it stays open
+    awaitInbox(0);
+    final var updateId = "update-" + uid();
+    final var roleId = "role-" + uid();
+    apply(engine, chunk(updateId, 1, 0, 2).setRoles(List.<RoleRecordValue>of(role(roleId))));
+    apply(
+        engine,
+        chunk(updateId, 1, 1, 2)
+            .setDeletes(
+                List.of(
+                    new PolicyDeleteEntry()
+                        .setEntityType(PolicyUpdateEntityType.UNSPECIFIED)
+                        .setId("entity-" + uid()))));
+    RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.APPLY_CHUNK)
+        .onlyCommandRejections()
+        .filter(record -> record.getValue().getUpdateId().equals(updateId))
+        .await();
+
+    // when the engine restarts, and its change set is delivered again
+    engine.stop();
+    engine.start();
+    awaitInbox(1);
+    hub.send(1, delta("policy-" + uid(), 1, noUpserts()));
+    passCycles(5);
+
+    // then the update is neither canceled nor written again, and the change set is not reported
+    final var marker = chunk("marker-" + uid(), 2, 0, 2);
+    apply(engine, marker);
+    assertThat(
+            RecordingExporter.policyUpdateRecords()
+                .limit(
+                    record ->
+                        record.getIntent() == PolicyUpdateIntent.APPEND_CHUNK
+                            && record.getValue().getUpdateId().equals(marker.getUpdateId()))
+                .filter(
+                    record ->
+                        record.getIntent() == PolicyUpdateIntent.CANCEL
+                            || (record.getIntent() == PolicyUpdateIntent.APPEND_CHUNK
+                                && record.getValue().getSeqNo() == 1L
+                                && !record.getValue().getUpdateId().equals(updateId))))
+        .isEmpty();
+    assertThat(hub.report(1)).isEmpty();
+  }
+
+  @Test
   public void shouldReceiveAChangeSetAgainOnceProcessingResumes() {
     // given a change set that waits for another open update
     final var inbox = awaitInbox(0);
@@ -243,6 +323,10 @@ public final class HubPolicyUpdateSchedulerTest {
   private void passCycles(final int cycles) {
     IntStream.range(0, cycles)
         .forEach(cycle -> engine.increaseTime(HubPolicyUpdateSender.WAIT_INTERVAL));
+  }
+
+  private static RoleRecord role(final String roleId) {
+    return new RoleRecord().setRoleId(roleId).setName(roleId);
   }
 
   private static PolicyUpdateRecord chunk(

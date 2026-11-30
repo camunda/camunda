@@ -36,6 +36,10 @@ import org.slf4j.LoggerFactory;
  * of the current {@link Phase}, which gives the next phase and the delay until the next step.
  *
  * <ol>
+ *   <li>{@link TakingOver}: only after a leader change, if a previous leader left an update that
+ *       still receives chunks. Cancels it before anything else is written; its change set is then
+ *       delivered again and written under a new update ID. An update left being applied needs no
+ *       phase: its change set is delivered again, and the sender waits while the update is open.
  *   <li>{@link AwaitingMessage}: peeks at the inbox. A change set that arrived is split into the
  *       chunks of an update, or rejected if that is not possible. A management status is only
  *       acknowledged.
@@ -110,6 +114,7 @@ final class HubPolicyUpdateSender {
   Duration step(final TaskResultBuilder resultBuilder, final FanoutInbox inbox) {
     final var step =
         switch (phase) {
+          case final TakingOver takingOver -> takeOver(resultBuilder, takingOver);
           case AwaitingMessage() -> awaitMessage(inbox);
           case final Received received -> startWriting(resultBuilder, received);
           case final Writing writing -> write(resultBuilder, writing);
@@ -118,6 +123,16 @@ final class HubPolicyUpdateSender {
         };
     phase = step.next();
     return step.delay();
+  }
+
+  /**
+   * Cancels the update that a previous leader left while it still receives chunks, before anything
+   * else is written; see {@link TakingOver}.
+   *
+   * @param cancel the command that cancels the update
+   */
+  void takeOver(final PolicyUpdateRecord cancel) {
+    phase = new TakingOver(cancel);
   }
 
   /**
@@ -130,10 +145,29 @@ final class HubPolicyUpdateSender {
 
   /**
    * Drops the current change set without a report, and waits for the next delivery. An inbox keeps
-   * an unanswered delivery, and a new inbox delivers it again.
+   * an unanswered delivery, and a new inbox delivers it again. A takeover holds no change set yet,
+   * so it is kept.
    */
   void reset() {
-    phase = AWAITING_MESSAGE;
+    if (!(phase instanceof TakingOver)) {
+      phase = AWAITING_MESSAGE;
+    }
+  }
+
+  private Step takeOver(final TaskResultBuilder resultBuilder, final TakingOver takingOver) {
+    final var cancel = takingOver.cancel();
+    if (!resultBuilder.appendCommandRecord(PolicyUpdateIntent.CANCEL, cancel)) {
+      LOG.error(
+          "Command to cancel policy update '{}' does not fit into an empty batch; retrying in {}",
+          cancel.getUpdateId(),
+          WAIT_INTERVAL);
+      return new Step(takingOver, WAIT_INTERVAL);
+    }
+    LOG.info(
+        "Cancel policy update '{}' with Hub sequence {}, which a previous leader left buffering",
+        cancel.getUpdateId(),
+        cancel.getSeqNo());
+    return new Step(AWAITING_MESSAGE, WAIT_INTERVAL);
   }
 
   private Step awaitMessage(final FanoutInbox inbox) {
@@ -328,6 +362,13 @@ final class HubPolicyUpdateSender {
 
   /** What the sender does with the current change set; see the class documentation. */
   sealed interface Phase {}
+
+  /**
+   * After a leader change, a previous leader left an update that still receives chunks.
+   *
+   * @param cancel the command that cancels the update, still to be written
+   */
+  record TakingOver(PolicyUpdateRecord cancel) implements Phase {}
 
   /** No change set is delivered, or the last one is reported. */
   record AwaitingMessage() implements Phase {}

@@ -66,6 +66,11 @@ event. Partition 1 stores the type, the status and the versions of its Hub event
 - `REJECTED`: the event is not applied, for a reason a retry would not change; the Hub sequence
   moves past it.
 
+After a leader change, the new leader first checks the event in progress. If it is `BUFFERING`, the
+new leader writes `CANCEL` for its update, receives the event again, and writes it under a new random
+`updateId`. If it is `APPLYING`, the new leader writes nothing until the update is committed or
+failed, and then reports its outcome to Hub.
+
 Partition 1 reports a change set to Hub only once its outcome is committed in the log, and the
 inbox reads the next change set only after that report. A change set that partition 1 cannot write
 as an update, for example one that cannot be split into chunks, is finished with `REJECT`, so its
@@ -367,8 +372,6 @@ questions, with options:
 
 - **Rejected identity commands.** An identity processor can reject a command of the update, and the
   update would still be committed.
-- **Event in progress after a leader change.** Partition 1 stores whether the event in progress is
-  buffering or applying, so a new leader knows how far it got. How it continues from there is open.
 - **Transient errors.** Nothing sets `ERROR` yet; no failure of a policy update is known to be
   transient.
 
