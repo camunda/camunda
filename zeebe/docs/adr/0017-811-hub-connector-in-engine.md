@@ -39,23 +39,32 @@ commands, and await its outcome.
 - Only one message is in flight. The next message is requested only after the outcome of the
 current one is reported, so polling pauses while an update is in progress.
 - An outcome is reported to Hub only after it is committed in the log; the processors hand it over
-in post-commit tasks. The state machine reads engine state only to decide when to write, never to
-decide what to report.
+in post-commit tasks. While processing runs, the state machine reads engine state only to decide
+when to write, never to decide what to report, as that state may hold uncommitted records.
 - The task runs in its own task group, so waiting for Hub never delays stream processing or other
 scheduled tasks.
 - After a leader change, the new leader first looks at the message in progress: one whose commands
 are still incomplete is canceled and sent again; one that is already being applied is awaited,
 and its outcome is reported. Every attempt gets a new random ID, so the engine never mixes the
 commands of two attempts.
+- A post-commit task is not run again on replay, so the previous leader may have committed the
+outcome of the last finished message without reporting it. As only one message is in flight, no
+other outcome can be unreported. The new leader therefore receives the last finished message
+again, and reports its outcome from the state read at recovery, which holds only the committed
+log. Hub receives every outcome at least once.
 
 **D3. The Hub sequence is engine state of its own, independent of policy updates.**
 - Partition 1 stores the status of its Hub events by sequence number: in progress, finished
 (applied or rejected), or open for another attempt (error, canceled).
 - Each message type moves the status through its own events, so future message types share the
 same position without changing the policy update records.
-- The connector resumes after the last finished sequence, read once when the stream processor has
-recovered. The engine rejects a message whose sequence is already finished, so a message handed
-over twice is never applied twice.
+- The status of the last finished event is stored with its outcome and reason, and read once when
+the stream processor has recovered. The connector resumes from there: it asks for the last
+finished message again (see D2), and then for the messages after it.
+- A message whose sequence is already finished is never processed again: the connector does not
+write it, and the engine refuses its commands as a safeguard. Hub receives the outcome stored the
+first time, never a new one. Only the last finished outcome is stored; an older finished message
+is not requested again, so it is dropped without a report.
 - This replaces ADR 0014 D8, which stored the sequence with the committed policy version.
 
 **D4. The blocking client is wrapped in an inbox with a non-blocking poll.**
@@ -83,8 +92,8 @@ its own.
 
 - Throughput is one message per round trip through the log, which is sufficient for the expected
   rate of Hub messages.
-- A message may be handed to the engine more than once, for example after a leader change; the
-  stored sequence makes that safe. Hub may receive the report of a message again.
+- A message may be received more than once, for example after a leader change; the stored sequence
+  makes that safe. Hub receives every outcome at least once, and may receive it again.
 - A new message type needs its mapping to commands and its own events that update the Hub event
   status; the scheduling, the inbox and the position stay as they are.
 - The engine depends on the Hub client library and its message model.
