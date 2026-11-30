@@ -174,10 +174,7 @@ final class ModelBuilder {
   }
 
   private void requireRecyclable(final TypeElement type) {
-    final var recyclable =
-        processingEnv.getElementUtils().getTypeElement("io.camunda.zeebe.msgpack.Recyclable");
-    if (recyclable == null
-        || !processingEnv.getTypeUtils().isAssignable(type.asType(), recyclable.asType())) {
+    if (!isAssignable(type, "io.camunda.zeebe.msgpack.Recyclable")) {
       throw new IllegalArgumentException(
           "@MsgpackPojo class must implement io.camunda.zeebe.msgpack.Recyclable, whose reset() "
               + "restores the default of every property (extend MsgpackBufferValue)");
@@ -314,15 +311,13 @@ final class ModelBuilder {
                   + "RequiredInt for a long or int")
               .formatted(fieldName));
     }
-    if (!nullable && (kind == Type.BOXED_LONG || kind == Type.BOXED_INT)) {
+    if (!nullable
+        && (kind == Type.BOXED_LONG || kind == Type.BOXED_INT || kind == Type.BOXED_BOOLEAN)) {
       throw new IllegalArgumentException(
           "Field %s must be @Nullable, null is its unset state. Use %s for a default"
-              .formatted(fieldName, kind == Type.BOXED_LONG ? "long" : "int"));
-    }
-    if (!nullable && kind == Type.BOXED_BOOLEAN) {
-      throw new IllegalArgumentException(
-          "Field %s must be @Nullable, null is its unset state. Use boolean for a default"
-              .formatted(fieldName));
+              .formatted(
+                  fieldName,
+                  kind == Type.BOXED_LONG ? "long" : kind == Type.BOXED_INT ? "int" : "boolean"));
     }
     if (nullable && inPlace) {
       throw new IllegalArgumentException(
@@ -525,17 +520,13 @@ final class ModelBuilder {
   }
 
   private boolean isBaseValue(final TypeElement element) {
-    TypeMirror current = element.asType();
-    while (current.getKind() == TypeKind.DECLARED) {
-      final var currentElement = (TypeElement) ((DeclaredType) current).asElement();
-      if (currentElement
-          .getQualifiedName()
-          .contentEquals("io.camunda.zeebe.msgpack.value.BaseValue")) {
-        return true;
-      }
-      current = currentElement.getSuperclass();
-    }
-    return false;
+    return isAssignable(element, "io.camunda.zeebe.msgpack.value.BaseValue");
+  }
+
+  private boolean isAssignable(final TypeElement type, final String supertype) {
+    final var expected = processingEnv.getElementUtils().getTypeElement(supertype);
+    return expected != null
+        && processingEnv.getTypeUtils().isAssignable(type.asType(), expected.asType());
   }
 
   private String javaType(final TypeMirror mirror, final Type kind) {

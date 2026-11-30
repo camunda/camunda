@@ -9,7 +9,6 @@ package io.camunda.zeebe.msgpack.pojo.processor;
 
 import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackPojo;
 import java.util.Objects;
-import javax.tools.Diagnostic.Kind;
 import org.jspecify.annotations.Nullable;
 
 /**

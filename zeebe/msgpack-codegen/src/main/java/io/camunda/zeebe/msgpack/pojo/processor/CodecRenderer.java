@@ -26,147 +26,6 @@ final class CodecRenderer {
     final var hasUnset = m.properties().stream().anyMatch(Property::canBeUnset);
     final var hasWriteCheck = m.properties().stream().anyMatch(Property::checkedOnWrite);
 
-    final var write = new StringBuilder();
-    int i = 0;
-    for (final var p : m.properties()) {
-      final var value =
-          switch (p.type()) {
-            case LONG, INT, BOXED_LONG, BOXED_INT, REQUIRED_LONG, REQUIRED_INT ->
-                "    n += w.writeInteger($value);\n";
-            case BOOLEAN, BOXED_BOOLEAN -> "    n += w.writeBoolean($value);\n";
-            case STRING -> "    n += w.writeString($value);\n";
-            case BINARY -> "    n += w.writeBinary($value);\n";
-            case RAW -> "    n += w.writeRaw(Decoding.raw($value, $key));\n";
-            case DOCUMENT -> "    n += w.writeBinary(Decoding.document($value));\n";
-            case ENUM -> "    n += w.writeString(ENUM_NAMES_$i[$value.ordinal()]);\n";
-            case LIST -> "$list";
-            case NESTED -> "    n += CODEC_$i.write(w, $value);\n";
-          };
-      final var list =
-          p.type() == Type.LIST
-              ? writeList("v." + p.field(), p.listElement(), 0, "CODEC_" + i)
-              : "";
-      write.append(
-          fill(
-              p,
-              "    n += w.writeString(KEY_$i);\n" + value,
-              "$i",
-              i,
-              "$value",
-              p.value("v"),
-              "$list",
-              list.indent(4)));
-      i++;
-    }
-    if (unknown != null) {
-      write.append(
-          fill(
-              """
-                  if (!v.$field.isEmpty()) {
-                    n += w.writeRaw(v.$field.buffer(), 0, v.$field.length());
-                  }
-              """,
-              "$field",
-              unknown));
-    }
-
-    final var length = new StringBuilder();
-    i = 0;
-    for (final var p : m.properties()) {
-      final var value =
-          switch (p.type()) {
-            case LONG, INT, BOXED_LONG, BOXED_INT, REQUIRED_LONG, REQUIRED_INT ->
-                "    n += MsgPackWriter.getEncodedLongValueLength($value);\n";
-            case BOOLEAN, BOXED_BOOLEAN ->
-                "    n += MsgPackWriter.getEncodedBooleanValueLength();\n";
-            case STRING -> "    n += MsgPackWriter.getEncodedStringLength($value.capacity());\n";
-            case BINARY ->
-                "    n += MsgPackWriter.getEncodedBinaryValueLength($value.capacity());\n";
-            case RAW -> "    n += Decoding.raw($value, $key).capacity();\n";
-            case DOCUMENT ->
-                "    n += MsgPackWriter.getEncodedBinaryValueLength(Decoding.document($value).capacity());\n";
-            case ENUM ->
-                "    n += MsgPackWriter.getEncodedStringLength(ENUM_NAMES_$i[$value.ordinal()].capacity());\n";
-            case LIST -> "$list";
-            case NESTED -> "    n += CODEC_$i.getLength($value);\n";
-          };
-      final var list =
-          p.type() == Type.LIST
-              ? listLength("v." + p.field(), p.listElement(), 0, "CODEC_" + i)
-              : "";
-      length.append(
-          fill(
-              p,
-              "    n += MsgPackWriter.getEncodedStringLength(KEY_$i.capacity());\n" + value,
-              "$i",
-              i,
-              "$value",
-              p.value("v"),
-              "$list",
-              list.indent(4)));
-      i++;
-    }
-    if (unknown != null) {
-      length.append(fill("    n += v.$field.length();\n", "$field", unknown));
-    }
-
-    final var cases = new StringBuilder();
-    i = 0;
-    for (final var p : m.properties()) {
-      final var statement =
-          switch (p.type()) {
-            case LONG, BOXED_LONG -> "target.$field = r.readInteger();";
-            case INT, BOXED_INT -> "target.$field = Decoding.readInt(r);";
-            case BOOLEAN, BOXED_BOOLEAN -> "target.$field = r.readBoolean();";
-            case REQUIRED_LONG -> "target.$field.set(r.readInteger());";
-            case REQUIRED_INT -> "target.$field.set(Decoding.readInt(r));";
-            case STRING ->
-                p.inPlace()
-                    ? "Decoding.readString(r, target.$field);"
-                    : "target.$field = Decoding.readString(r);";
-            case RAW ->
-                p.inPlace()
-                    ? "Decoding.readRaw(r, target.$field);"
-                    : "target.$field = Decoding.readRaw(r);";
-            case BINARY ->
-                p.inPlace()
-                    ? "Decoding.readBinary(r, target.$field);"
-                    : "target.$field = Decoding.readBinary(r);";
-            case DOCUMENT ->
-                p.inPlace()
-                    ? "Decoding.readDocument(r, target.$field);"
-                    : "target.$field = Decoding.readDocument(r);";
-            case ENUM -> "target.$field = Decoding.readEnum(r, ENUM_NAMES_$i, ENUM_VALUES_$i);";
-            case LIST ->
-                """
-                {
-                          target.$field.clear();
-                $list\
-                        }\
-                """;
-            case NESTED -> "CODEC_$i.read(r, target.$field);";
-          };
-      final var list =
-          p.type() == Type.LIST
-              ? readList("target." + p.field(), p.listElement(), 0, "CODEC_" + i)
-              : "";
-      cases.append(
-          fill(p, "        case $i -> " + statement + "\n", "$i", i, "$list", list.indent(10)));
-      i++;
-    }
-    cases.append(
-        unknown != null
-            ? fill(
-                """
-                        default -> {
-                          Decoding.skipValue(r);
-                          target.$field.append(r.getBuffer(), entryStart, r.getOffset() - entryStart);
-                        }
-                """,
-                "$field",
-                unknown)
-            : "        default -> Decoding.skipValue(r);\n");
-
     return HEADER
         + fill(
             """
@@ -251,15 +110,15 @@ final class CodecRenderer {
             "$verifyOnWrite",
             hasWriteCheck ? "    verifyFieldsAreSet(v, UNSET_ON_WRITE);\n" : "",
             "$write",
-            write,
+            writeBody(m),
             "$verifyOnLength",
             hasWriteCheck ? "    verifyFieldsAreSet(v, UNSET_ON_LENGTH);\n" : "",
             "$length",
-            length,
+            lengthBody(m),
             "$entryStart",
             unknown != null ? "      final int entryStart = r.getOffset();\n" : "",
             "$cases",
-            cases.toString().indent(2),
+            readCases(m).indent(2),
             // like ObjectValue, a property without default must be in the input
             "$requireSet",
             hasUnset
@@ -272,6 +131,149 @@ final class CodecRenderer {
                 : "",
             "$unsetChecks",
             hasWriteCheck ? unsetChecks(m) : "");
+  }
+
+  private static String writeBody(final Model m) {
+    final var write = new StringBuilder();
+    int i = 0;
+    for (final var p : m.properties()) {
+      final var value =
+          switch (p.type()) {
+            case LONG, INT, BOXED_LONG, BOXED_INT, REQUIRED_LONG, REQUIRED_INT ->
+                "    n += w.writeInteger($value);\n";
+            case BOOLEAN, BOXED_BOOLEAN -> "    n += w.writeBoolean($value);\n";
+            case STRING -> "    n += w.writeString($value);\n";
+            case BINARY -> "    n += w.writeBinary($value);\n";
+            case RAW -> "    n += w.writeRaw(Decoding.raw($value, $key));\n";
+            case DOCUMENT -> "    n += w.writeBinary(Decoding.document($value));\n";
+            case ENUM -> "    n += w.writeString(ENUM_NAMES_$i[$value.ordinal()]);\n";
+            case LIST -> "$list";
+            case NESTED -> "    n += CODEC_$i.write(w, $value);\n";
+          };
+      final var list =
+          p.type() == Type.LIST
+              ? writeList("v." + p.field(), p.listElement(), 0, "CODEC_" + i)
+              : "";
+      write.append(
+          fill(
+              p,
+              "    n += w.writeString(KEY_$i);\n" + value,
+              "$i",
+              i,
+              "$value",
+              p.value("v"),
+              "$list",
+              list.indent(4)));
+      i++;
+    }
+    if (m.unknownField() != null) {
+      write.append(
+          fill(
+              """
+                  if (!v.$field.isEmpty()) {
+                    n += w.writeRaw(v.$field.buffer(), 0, v.$field.length());
+                  }
+              """,
+              "$field",
+              m.unknownField()));
+    }
+    return write.toString();
+  }
+
+  private static String lengthBody(final Model m) {
+    final var length = new StringBuilder();
+    int i = 0;
+    for (final var p : m.properties()) {
+      final var value =
+          switch (p.type()) {
+            case LONG, INT, BOXED_LONG, BOXED_INT, REQUIRED_LONG, REQUIRED_INT ->
+                "    n += MsgPackWriter.getEncodedLongValueLength($value);\n";
+            case BOOLEAN, BOXED_BOOLEAN ->
+                "    n += MsgPackWriter.getEncodedBooleanValueLength();\n";
+            case STRING -> "    n += MsgPackWriter.getEncodedStringLength($value.capacity());\n";
+            case BINARY ->
+                "    n += MsgPackWriter.getEncodedBinaryValueLength($value.capacity());\n";
+            case RAW -> "    n += Decoding.raw($value, $key).capacity();\n";
+            case DOCUMENT ->
+                "    n += MsgPackWriter.getEncodedBinaryValueLength(Decoding.document($value).capacity());\n";
+            case ENUM ->
+                "    n += MsgPackWriter.getEncodedStringLength(ENUM_NAMES_$i[$value.ordinal()].capacity());\n";
+            case LIST -> "$list";
+            case NESTED -> "    n += CODEC_$i.getLength($value);\n";
+          };
+      final var list =
+          p.type() == Type.LIST
+              ? listLength("v." + p.field(), p.listElement(), 0, "CODEC_" + i)
+              : "";
+      length.append(
+          fill(
+              p,
+              "    n += MsgPackWriter.getEncodedStringLength(KEY_$i.capacity());\n" + value,
+              "$i",
+              i,
+              "$value",
+              p.value("v"),
+              "$list",
+              list.indent(4)));
+      i++;
+    }
+    if (m.unknownField() != null) {
+      length.append(fill("    n += v.$field.length();\n", "$field", m.unknownField()));
+    }
+    return length.toString();
+  }
+
+  private static String readCases(final Model m) {
+    final var cases = new StringBuilder();
+    int i = 0;
+    for (final var p : m.properties()) {
+      final var statement =
+          switch (p.type()) {
+            case LONG, BOXED_LONG -> "target.$field = r.readInteger();";
+            case INT, BOXED_INT -> "target.$field = Decoding.readInt(r);";
+            case BOOLEAN, BOXED_BOOLEAN -> "target.$field = r.readBoolean();";
+            case REQUIRED_LONG -> "target.$field.set(r.readInteger());";
+            case REQUIRED_INT -> "target.$field.set(Decoding.readInt(r));";
+            case STRING -> readBuffer(p, "readString");
+            case RAW -> readBuffer(p, "readRaw");
+            case BINARY -> readBuffer(p, "readBinary");
+            case DOCUMENT -> readBuffer(p, "readDocument");
+            case ENUM -> "target.$field = Decoding.readEnum(r, ENUM_NAMES_$i, ENUM_VALUES_$i);";
+            case LIST ->
+                """
+                {
+                          target.$field.clear();
+                $list\
+                        }\
+                """;
+            case NESTED -> "CODEC_$i.read(r, target.$field);";
+          };
+      final var list =
+          p.type() == Type.LIST
+              ? readList("target." + p.field(), p.listElement(), 0, "CODEC_" + i)
+              : "";
+      cases.append(
+          fill(p, "        case $i -> " + statement + "\n", "$i", i, "$list", list.indent(10)));
+      i++;
+    }
+    cases.append(
+        m.unknownField() != null
+            ? fill(
+                """
+                        default -> {
+                          Decoding.skipValue(r);
+                          target.$field.append(r.getBuffer(), entryStart, r.getOffset() - entryStart);
+                        }
+                """,
+                "$field",
+                m.unknownField())
+            : "        default -> Decoding.skipValue(r);\n");
+    return cases.toString();
+  }
+
+  private static String readBuffer(final Property p, final String method) {
+    return (p.inPlace() ? "Decoding.%s(r, target.$field);" : "target.$field = Decoding.%s(r);")
+        .formatted(method);
   }
 
   /**
