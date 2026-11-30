@@ -51,7 +51,8 @@ jobs:
     needs: [detect-changes]
     uses: ./.github/workflows/tasklist-ci-test-reusable.yml
     secrets: inherit
-    permissions: { }
+    permissions:
+      id-token: write # Vault JWT login
     with:
       branch: ${{ github.head_ref || github.ref_name }}
     if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.tasklist-backend-changes == 'true' }}

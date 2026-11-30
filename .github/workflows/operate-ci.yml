@@ -49,6 +49,9 @@ jobs:
     name: "Build / Operate and Image"
     uses: ./.github/workflows/operate-ci-build-reusable.yml
     secrets: inherit
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     with:
       branch: ${{ github.head_ref || github.ref_name }} # head_ref = branch name on PR, ref_name = `main` or `stable/**`
   # over 10min run time
@@ -56,6 +59,9 @@ jobs:
     name: "Integration"
     uses: ./.github/workflows/operate-ci-test-reusable.yml
     secrets: inherit
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     with:
       branch: ${{ github.head_ref || github.ref_name }}
       command: ./mvnw -f operate/qa/integration-tests verify -P operateCoreFeaturesIT -B -DskipChecks -Dfailsafe.rerunFailingTestsCount=2
@@ -67,6 +73,9 @@ jobs:
     name: "Integration"
     uses: ./.github/workflows/operate-ci-test-reusable.yml
     secrets: inherit
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     with:
       branch: ${{ github.head_ref || github.ref_name }}
       command: ./mvnw -f operate/qa/integration-tests verify -P operateItOpensearch,docker-opensearch -B -DskipChecks -Dfailsafe.rerunFailingTestsCount=2
