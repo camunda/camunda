@@ -60,13 +60,13 @@ public class ProcessDefinitionSuspensionCascadeTest {
   private static final int LAST_PARTITION = 3;
   private static final String JOB_TYPE = "task";
 
+  @Rule public final TestWatcher recordingExporterTestWatcher = new RecordingExporterTestWatcher();
+
   private final SearchClientsProxy searchClientsProxy = Mockito.mock(SearchClientsProxy.class);
 
   @Rule
   public final EngineRule engine =
       EngineRule.multiplePartition(PARTITION_COUNT).withSearchClientsProxy(searchClientsProxy);
-
-  @Rule public final TestWatcher recordingExporterTestWatcher = new RecordingExporterTestWatcher();
 
   /** Moving the clock lets the batch run; it finds no instances. */
   @Before
