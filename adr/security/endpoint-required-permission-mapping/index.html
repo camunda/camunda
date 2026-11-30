@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">Canonical endpoint → required-permission mapping for the v2 REST API | Camunda Platform</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://camunda.github.io/camunda/adr/security/endpoint-required-permission-mapping/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-adr-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-adr-current"><meta data-rh="true" property="og:title" content="Canonical endpoint → required-permission mapping for the v2 REST API | Camunda Platform"><meta data-rh="true" name="description" content="DRI: Identity / Core Features team"><meta data-rh="true" property="og:description" content="DRI: Identity / Core Features team"><link data-rh="true" rel="icon" href="/camunda/img/black-C.png"><link data-rh="true" rel="canonical" href="https://camunda.github.io/camunda/adr/security/endpoint-required-permission-mapping/"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/adr/security/endpoint-required-permission-mapping/" hreflang="en"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/adr/security/endpoint-required-permission-mapping/" hreflang="x-default"><script data-rh="true" type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Canonical endpoint → required-permission mapping for the v2 REST API","item":"https://camunda.github.io/camunda/adr/security/endpoint-required-permission-mapping"}]}</script><link rel="stylesheet" href="/camunda/assets/css/styles.44533d03.css">
-<script src="/camunda/assets/js/runtime~main.8996d905.js" defer="defer"></script>
-<script src="/camunda/assets/js/main.9dd22e1f.js" defer="defer"></script>
+<script src="/camunda/assets/js/runtime~main.a8d0e629.js" defer="defer"></script>
+<script src="/camunda/assets/js/main.6d70bffc.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -167,8 +167,11 @@ shows, that outcome is not uniform. We capture it with an optional operation-lev
 marker:</p>
 <ul>
 <li class=""><strong><code>reject</code></strong> (default when absent) — denial yields a <code>4xx</code> with no data: <code>403</code>
-for writes, <code>404</code> for single-resource point reads (<code>get…ByKey</code>), where an
-unauthorized resource is indistinguishable from a missing one.</li>
+for writes and for single-resource point reads (<code>get…ByKey</code>), since the
+authenticated caller may learn that the resource exists. <code>404</code> is returned
+when the resource is missing or belongs to another tenant (tenant denial is
+deliberately indistinguishable from not found); a point read checks existence
+and tenant first, then the permission.</li>
 <li class=""><strong><code>filter</code></strong> — denial yields <code>200</code> with results scoped to the authorized subset
 (possibly empty). This is the uniform contract of search-client-backed
 collection/aggregate reads where authorization is pushed into the query as a
@@ -177,8 +180,9 @@ filter: the top-level <code>search…</code> collection queries, the membership/
 aggregates, plus <code>activateJobs</code> (the authorize-by-filtering case from D8).
 Sub-resource searches that gate on a parent <code>getByKey</code> first (e.g.
 <code>searchProcessInstanceIncidents</code>, <code>searchUserTaskVariables</code>,
-<code>searchUserTaskAuditLogs</code>) instead <code>reject</code> with the parent&#x27;s <code>404</code>, so they are
-left at the default.</li>
+<code>searchUserTaskAuditLogs</code>) instead <code>reject</code> with the parent point read&#x27;s outcome (<code>403</code> on permission denial,
+<code>404</code> when the parent is missing or in another tenant), so they are left at
+the default.</li>
 </ul>
 <p>The marker is optional and defaults to <code>reject</code> to minimise churn and because a
 misclassification is <em>safe by construction</em>: the runtime oracle (api-test-generator#374)
