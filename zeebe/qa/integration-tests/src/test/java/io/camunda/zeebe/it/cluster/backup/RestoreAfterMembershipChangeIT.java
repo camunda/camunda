@@ -34,9 +34,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Verifies that a restore from a backup with a partition membership change in its log gives every
- * partition the members of the restored cluster. The restore places a partition by the static
- * configuration. Raft must use the same members and not the members of the backed up cluster.
+ * A backup can hold a partition membership change in its log. The restore puts the data on the
+ * members of the static configuration. If Raft uses the members from the log instead, a partition
+ * can lose its leader after the restore. These tests make sure that the restored cluster becomes
+ * healthy. See https://github.com/camunda/camunda/issues/60088.
  */
 @ZeebeIntegration
 final class RestoreAfterMembershipChangeIT {

@@ -823,7 +823,8 @@ final class RaftClusterContextTest {
 
   @Test
   void shouldKeepStoredConfigurationOverOlderConfigurationEntryOnBootstrap() {
-    // given -- a restore stores the restored members at the last index of the restored log
+    // given -- the restore relies on this: a stored configuration must win over an older entry
+    // in the log, else Raft uses the members of the backed up cluster
     final var restored = configuration(3, 1, active(1), active(2), active(3));
     final var backedUp = entry(List.of(active(1), active(2), active(4)), List.of());
     final var raft = raftWithStoredConfiguration(restored, logEntry(2, 1, backedUp));
