@@ -1,5 +1,6 @@
 import buildlogic.skipWhen
 import com.github.gradle.node.npm.task.NpmTask
+import io.camunda.gradle.flags.asEnabledFlag
 
 plugins {
   id("buildlogic.server-conventions")
@@ -19,8 +20,7 @@ val skipFrontendBuild =
   providers
     .gradleProperty("skip.fe.build")
     .orElse(providers.gradleProperty("quickly"))
-    .map { value -> value.isEmpty() || value.toBoolean() }
-    .orElse(false)
+    .asEnabledFlag()
 
 val npmTest =
   tasks.register<NpmTask>("npmTest") {

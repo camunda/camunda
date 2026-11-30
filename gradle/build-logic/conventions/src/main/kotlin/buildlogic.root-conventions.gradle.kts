@@ -22,7 +22,7 @@ plugins {
 
 val isCi =
   providers.environmentVariable("CI").map { it.equals("true", ignoreCase = true) }.getOrElse(false)
-val quickly = providers.gradleProperty("quickly").asEnabledFlag().orElse(false)
+val quickly = providers.gradleProperty("quickly").asEnabledFlag()
 
 // Single source of truth shared with the Maven spotless config.
 val ktfmtVersion =

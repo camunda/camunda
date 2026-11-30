@@ -34,7 +34,6 @@ val skipFrontendBuild =
     .gradleProperty("skip.fe.build")
     .orElse(providers.gradleProperty("quickly"))
     .asEnabledFlag()
-    .orElse(false)
 
 val yarnInstall =
   tasks.register<YarnTask>("yarnInstall") {

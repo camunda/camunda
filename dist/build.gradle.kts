@@ -5,6 +5,7 @@ import buildlogic.reproducibleArchive
 import buildlogic.requiredVersion
 import buildlogic.filterMavenResources
 import buildlogic.projectArtifact
+import io.camunda.gradle.flags.asEnabledFlag
 import io.camunda.gradle.pom.PomResolver
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.file.FileTree
@@ -303,7 +304,7 @@ tasks
 tasks.named<Tar>("distTar") {
   reproducibleArchive()
   // The plugin's tar is uncompressed; -Pdist.tar.gzip=true makes it a .tar.gz.
-  if (providers.gradleProperty("dist.tar.gzip").map(String::toBoolean).getOrElse(false)) {
+  if (providers.gradleProperty("dist.tar.gzip").asEnabledFlag().get()) {
     compression = Compression.GZIP
     archiveExtension.set("tar.gz")
   }
