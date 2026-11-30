@@ -176,6 +176,19 @@ describe('<AddTenantModal />', () => {
 			.toBeVisible();
 	});
 
+	it('should show a validation error for an invalid tenant ID on blur', async () => {
+		const screen = await render(<AddTenantModal onClose={() => {}} onAssign={vi.fn()} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Tenant ID'}), 'invalid id!');
+		await userEvent.tab();
+
+		await expect
+			.element(screen.getByText('ID must be 1 to 31 characters, using only letters, numbers, and _ . -'))
+			.toBeVisible();
+	});
+
 	it('should keep the modal open and show an error toast when creation fails', async ({worker}) => {
 		const onClose = vi.fn();
 		worker.use(mockCreateTenantEndpoint({successResponse: new HttpResponse(null, {status: 500})}));

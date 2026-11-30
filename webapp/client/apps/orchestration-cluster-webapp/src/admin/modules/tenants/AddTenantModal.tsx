@@ -178,6 +178,7 @@ const AddTenantModal: React.FC<Props> = ({onClose, onAssign}) => {
 														helperText={t('admin.tenants.tenantIdHelperText')}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														autoFocus
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
@@ -194,6 +195,7 @@ const AddTenantModal: React.FC<Props> = ({onClose, onAssign}) => {
 														placeholder={t('admin.tenants.tenantNameFieldPlaceholder')}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 													/>
@@ -209,6 +211,7 @@ const AddTenantModal: React.FC<Props> = ({onClose, onAssign}) => {
 														placeholder={t('admin.tenants.descriptionFieldPlaceholder', {max: MAX_DESCRIPTION_LENGTH})}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 													/>

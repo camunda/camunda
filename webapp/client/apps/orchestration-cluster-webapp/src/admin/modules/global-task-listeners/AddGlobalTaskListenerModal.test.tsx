@@ -179,6 +179,111 @@ describe('<AddGlobalTaskListenerModal />', () => {
 		await expect.element(screen.getByText('Invalid request to create global task listeners')).toBeVisible();
 	});
 
+	it('should show an inline error when the listener ID already exists', async ({worker}) => {
+		worker.use(
+			mockCreateGlobalTaskListenerEndpoint({
+				schema: z.object({id: z.literal('will-not-match')}),
+				successResponse: HttpResponse.json({}),
+				failureResponse: HttpResponse.json(
+					{
+						type: 'about:blank',
+						title: 'ALREADY_EXISTS',
+						status: 409,
+						detail:
+							"Expected a global user task listener with id 'my-listener' to not exist, but a listener with the same id was found",
+						instance: '/v2/test',
+					},
+					{status: 409},
+				),
+			}),
+		);
+
+		const screen = await render(<AddGlobalTaskListenerModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'my-listener');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'my-type');
+		await userEvent.click(screen.getByRole('combobox', {name: 'Event types'}));
+		await userEvent.click(screen.getByRole('option', {name: 'Creating'}));
+		await userEvent.keyboard('{Escape}');
+		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+
+		await expect.element(screen.getByText('A global task listener with this ID already exists')).toBeVisible();
+		await expect.element(screen.getByText('Failed to create global task listener')).not.toBeInTheDocument();
+	});
+
+	it('should show an inline error when the duplicate response has no problem detail body', async ({worker}) => {
+		worker.use(
+			mockCreateGlobalTaskListenerEndpoint({
+				schema: z.object({id: z.literal('will-not-match')}),
+				successResponse: HttpResponse.json({}),
+				failureResponse: new HttpResponse(null, {status: 409}),
+			}),
+		);
+
+		const screen = await render(<AddGlobalTaskListenerModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'my-listener');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'my-type');
+		await userEvent.click(screen.getByRole('combobox', {name: 'Event types'}));
+		await userEvent.click(screen.getByRole('option', {name: 'Creating'}));
+		await userEvent.keyboard('{Escape}');
+		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+
+		await expect.element(screen.getByText('A global task listener with this ID already exists')).toBeVisible();
+		await expect.element(screen.getByText('Failed to create global task listener')).not.toBeInTheDocument();
+	});
+
+	it('should show a validation error for an invalid listener ID on blur', async () => {
+		const screen = await render(<AddGlobalTaskListenerModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'invalid!!%');
+		await userEvent.tab();
+
+		await expect.element(screen.getByRole('textbox', {name: 'Listener ID'})).toHaveAttribute('aria-invalid', 'true');
+	});
+
+	it('should show a validation error for an invalid listener type on blur', async () => {
+		const screen = await render(<AddGlobalTaskListenerModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'invalid!!%');
+		await userEvent.tab();
+
+		await expect.element(screen.getByRole('textbox', {name: 'Listener type'})).toHaveAttribute('aria-invalid', 'true');
+		await expect.element(screen.getByText(/^Listener type must be 256 characters or fewer/)).toBeVisible();
+	});
+
+	it('should show a validation error for invalid retries on blur', async () => {
+		const screen = await render(<AddGlobalTaskListenerModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('spinbutton', {name: 'Retries'}), '0');
+		await userEvent.tab();
+
+		await expect.element(screen.getByRole('spinbutton', {name: 'Retries'})).toHaveAttribute('aria-invalid', 'true');
+		await expect.element(screen.getByText('Retries must be a whole number of at least 1')).toBeVisible();
+	});
+
+	it('should show a validation error for invalid priority on blur', async () => {
+		const screen = await render(<AddGlobalTaskListenerModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('spinbutton', {name: 'Priority'}), '-1');
+		await userEvent.tab();
+
+		await expect.element(screen.getByRole('spinbutton', {name: 'Priority'})).toHaveAttribute('aria-invalid', 'true');
+		await expect.element(screen.getByText('Priority must be a whole number, 0 or higher')).toBeVisible();
+	});
+
 	it('should warn when a created global task listener cannot be confirmed on the server', async ({worker}) => {
 		// given
 		worker.use(

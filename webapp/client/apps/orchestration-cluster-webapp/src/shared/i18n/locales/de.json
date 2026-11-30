@@ -425,6 +425,7 @@
 				"globalTaskListenerIdFieldHelperText": "Eine eindeutige Kennung für diesen Listener",
 				"globalTaskListenerIdRequiredError": "Listener-ID ist erforderlich",
 				"globalTaskListenerIdInvalidError": "Die Listener-ID darf höchstens 256 Zeichen lang sein und nur Buchstaben, Zahlen sowie _ ~ @ . + - enthalten",
+				"globalTaskListenerIdAlreadyExistsError": "Ein globaler Task-Listener mit dieser ID existiert bereits",
 				"listenerTypeFieldLabel": "Listener-Typ",
 				"listenerTypeFieldPlaceholder": "Listener-Typ eingeben",
 				"listenerTypeFieldHelperText": "Zu erstellender Job-Typ",
