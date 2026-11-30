@@ -363,7 +363,7 @@ describe('<Processes />', () => {
 		);
 
 		const screen = await renderPage();
-		await screen.getByRole('combobox', {name: 'Name'}).click({force: true});
+		await userEvent.click(screen.getByRole('combobox', {name: 'Name'}));
 
 		await expect.element(screen.getByRole('option', {name: 'Payment Process'})).toBeVisible();
 	});
@@ -395,7 +395,7 @@ describe('<Processes />', () => {
 		);
 
 		const screen = await renderPage();
-		await screen.getByRole('combobox', {name: 'Name'}).click({force: true});
+		await userEvent.click(screen.getByRole('combobox', {name: 'Name'}));
 
 		await expect.element(screen.getByRole('option').nth(0)).toHaveTextContent('Order Process');
 		await expect.element(screen.getByRole('option').nth(1)).toHaveTextContent('Payment Process');
