@@ -26,6 +26,7 @@ import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizatio
 import io.camunda.zeebe.engine.processing.identity.authorization.CslTenantCheck;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor.ProcessingError;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedResponseWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
@@ -110,7 +111,8 @@ class ProcessDefinitionSuspensionSuspendProcessorTest {
             writers,
             cslCheck,
             tenantCheck,
-            commandDistributionBehavior);
+            commandDistributionBehavior,
+            includeProcessInstancesBehavior());
     final var command =
         command(new ProcessDefinitionSuspensionRecord().setBpmnProcessId(PROCESS_ID));
 
@@ -148,7 +150,8 @@ class ProcessDefinitionSuspensionSuspendProcessorTest {
             writers,
             cslCheck,
             tenantCheck,
-            commandDistributionBehavior);
+            commandDistributionBehavior,
+            includeProcessInstancesBehavior());
 
     // when
     processor.processRecord(
@@ -199,7 +202,19 @@ class ProcessDefinitionSuspensionSuspendProcessorTest {
 
   private ProcessDefinitionSuspensionSuspendProcessor newProcessor() {
     return new ProcessDefinitionSuspensionSuspendProcessor(
-        processingState, keyGenerator, writers, cslCheck, tenantCheck, commandDistributionBehavior);
+        processingState,
+        keyGenerator,
+        writers,
+        cslCheck,
+        tenantCheck,
+        commandDistributionBehavior,
+        includeProcessInstancesBehavior());
+  }
+
+  private ProcessDefinitionSuspensionIncludeProcessInstancesBehavior
+      includeProcessInstancesBehavior() {
+    return new ProcessDefinitionSuspensionIncludeProcessInstancesBehavior(
+        keyGenerator, mock(TypedCommandWriter.class));
   }
 
   @SuppressWarnings("unchecked")

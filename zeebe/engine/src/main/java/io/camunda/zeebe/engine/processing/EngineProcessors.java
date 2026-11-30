@@ -80,6 +80,7 @@ import io.camunda.zeebe.engine.processing.metrics.usage.UsageMetricsProcessors;
 import io.camunda.zeebe.engine.processing.policy.PolicyUpdateProcessors;
 import io.camunda.zeebe.engine.processing.probe.ProbeBehavior;
 import io.camunda.zeebe.engine.processing.probe.ProbeProcessors;
+import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionIncludeProcessInstancesBehavior;
 import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionResumeProcessor;
 import io.camunda.zeebe.engine.processing.processdefinition.ProcessDefinitionSuspensionSuspendProcessor;
 import io.camunda.zeebe.engine.processing.resource.ProcessDefinitionRestoreContinueProcessor;
@@ -980,6 +981,17 @@ public final class EngineProcessors {
       final CslTenantCheck tenantCheck,
       final CommandDistributionBehavior commandDistributionBehavior) {
     final var keyGenerator = processingState.getKeyGenerator();
+    final var includeProcessInstancesBehavior =
+        new ProcessDefinitionSuspensionIncludeProcessInstancesBehavior(
+            keyGenerator, writers.command());
+    commandDistributionBehavior.onDistributionFinished(
+        ValueType.PROCESS_DEFINITION_SUSPENSION,
+        ProcessDefinitionSuspensionIntent.SUSPEND,
+        includeProcessInstancesBehavior);
+    commandDistributionBehavior.onDistributionFinished(
+        ValueType.PROCESS_DEFINITION_SUSPENSION,
+        ProcessDefinitionSuspensionIntent.RESUME,
+        includeProcessInstancesBehavior);
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_DEFINITION_SUSPENSION,
         ProcessDefinitionSuspensionIntent.SUSPEND,
@@ -989,7 +1001,8 @@ public final class EngineProcessors {
             writers,
             cslCheck,
             tenantCheck,
-            commandDistributionBehavior));
+            commandDistributionBehavior,
+            includeProcessInstancesBehavior));
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_DEFINITION_SUSPENSION,
         ProcessDefinitionSuspensionIntent.RESUME,
