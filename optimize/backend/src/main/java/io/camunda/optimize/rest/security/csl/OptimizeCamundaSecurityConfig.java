@@ -13,6 +13,8 @@ import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.StoreAuthorizationScopeAdapter;
 import io.camunda.optimize.service.security.access.StoreMembershipAdapter;
+import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
+import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import io.camunda.optimize.tomcat.CCSMRequestAdjustmentFilter;
 import io.camunda.security.api.context.CamundaAuthenticationConverter;
 import io.camunda.security.api.context.OidcClaimsProvider;
@@ -41,7 +43,6 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
-import org.springframework.core.env.Environment;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
@@ -94,19 +95,38 @@ public class OptimizeCamundaSecurityConfig {
     return new OptimizeSecurityPathAdapter();
   }
 
-  /**
-   * The membership port CSL's claim converters depend on: read from Optimize's access store when
-   * the store decides access, otherwise a stub; see {@link OptimizeMembershipAdapter}.
+  /*
+   * The membership port CSL's claim converters depend on. Exactly one of the next three beans
+   * exists: the stub in SaaS and while Management Identity decides, the store adapter otherwise
+   * (the complement, as CslAccessStoreCondition is Self-Managed with Management Identity off).
    */
+
+  /** SaaS resolves no memberships; see {@link OptimizeMembershipAdapter}. */
   @Bean
-  public MembershipPort membershipPort(
-      final Environment environment,
+  @Conditional(CCSaaSCondition.class)
+  public MembershipPort saasMembershipPort() {
+    return new OptimizeMembershipAdapter();
+  }
+
+  /** Management Identity decides access, so no memberships are resolved here. */
+  @Bean
+  @Conditional(CCSMCondition.class)
+  @ConditionalOnProperty(
+      name = CslAccessStoreCondition.MANAGEMENT_IDENTITY_ENABLED,
+      havingValue = "true",
+      matchIfMissing = true)
+  public MembershipPort managementIdentityMembershipPort() {
+    return new OptimizeMembershipAdapter();
+  }
+
+  /** Memberships read from Optimize's access store when the store decides access. */
+  @Bean
+  @Conditional(CslAccessStoreCondition.class)
+  public MembershipPort storeMembershipPort(
       final MappingRuleRepository mappingRuleRepository,
       final RoleRepository roleRepository,
       final CamundaSecurityLibraryProperties securityProperties) {
-    return CslAccessStoreCondition.matches(environment)
-        ? new StoreMembershipAdapter(mappingRuleRepository, roleRepository, securityProperties)
-        : new OptimizeMembershipAdapter();
+    return new StoreMembershipAdapter(mappingRuleRepository, roleRepository, securityProperties);
   }
 
   /** The grants CSL checks against, read from Optimize's access store when the store decides. */
