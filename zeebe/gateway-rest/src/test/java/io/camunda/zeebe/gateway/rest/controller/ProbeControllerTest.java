@@ -441,7 +441,7 @@ class ProbeControllerTest extends RestControllerTest {
   }
 
   @Test
-  void shouldEndTheHeldPollOnceItIsAnswered() {
+  void shouldNotYieldTheProbesOfAPollThatWasAnswered() {
     // given - the handler yields the probes of a poll whose worker is gone (D41)
     final var cancelations = new AtomicInteger();
     doAnswer(
@@ -458,8 +458,8 @@ class ProbeControllerTest extends RestControllerTest {
     // when
     activateProbes("/v2", activationBody()).expectStatus().isOk();
 
-    // then
-    assertThat(cancelations).hasValue(1);
+    // then - the worker got its probes
+    assertThat(cancelations).hasValue(0);
   }
 
   @Test

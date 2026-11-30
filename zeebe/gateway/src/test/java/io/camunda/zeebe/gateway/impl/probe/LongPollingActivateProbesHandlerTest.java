@@ -322,6 +322,23 @@ final class LongPollingActivateProbesHandlerTest {
   }
 
   @Test
+  void shouldYieldDeliveredProbesOnceWhenTheResponseDoesNotReachTheWorker() {
+    // given - the worker's connection closed unnoticed, and its poll got a probe (AT10)
+    final long probe = partitions.addProbe(TENANT_A, 1, AWS);
+    final var worker = poll(TENANT_A, AWS);
+    assertThat(worker.probeKeys()).containsExactly(probe);
+
+    // when - the response cannot be sent, which the REST layer may report more than once
+    worker.cancel();
+    worker.cancel();
+    actorScheduler.workUntilDone();
+
+    // then
+    assertThat(partitions.yields()).extracting(yield -> yield.getKey()).containsExactly(probe);
+    assertThat(poll(TENANT_A, AWS).probeKeys()).containsExactly(probe);
+  }
+
+  @Test
   void shouldTryEveryPartitionAgainWhenNotifiedWhileTryingThem() {
     // given - the last partition of the round has not answered yet
     partitions.holdNextResponseOf(FakeProbePartitions.PARTITIONS);

@@ -17,9 +17,12 @@ import io.camunda.service.ProbeServices;
 import io.camunda.service.registry.ServiceRegistry;
 import io.camunda.zeebe.gateway.rest.annotation.CamundaPostMapping;
 import io.camunda.zeebe.gateway.rest.annotation.PhysicalTenantId;
+import io.camunda.zeebe.gateway.rest.interceptor.UndeliveredResponseInterceptor;
 import io.camunda.zeebe.gateway.rest.mapper.RequestExecutor;
 import io.camunda.zeebe.gateway.rest.mapper.RestErrorMapper;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -72,13 +75,14 @@ public class ProbeController {
   @CamundaPostMapping(path = "/activation")
   public DeferredResult<ResponseEntity<Object>> activateProbes(
       @PhysicalTenantId final String physicalTenantId,
-      @RequestBody final ProbeActivationRequest request) {
+      @RequestBody final ProbeActivationRequest request,
+      final HttpServletRequest servletRequest) {
     return ProbeMapper.toProbeActivationRequest(request, multiTenancyCfg.isChecksEnabled())
         .fold(
             problem ->
                 RequestExecutor.toDeferredResult(
                     RestErrorMapper.mapProblemToCompletedResponse(problem), NO_ASYNC_TIMEOUT),
-            r -> activateProbes(physicalTenantId, r));
+            r -> activateProbes(physicalTenantId, r, servletRequest));
   }
 
   @CamundaPostMapping(path = "/{probeKey}/answer")
@@ -111,7 +115,9 @@ public class ProbeController {
   }
 
   private DeferredResult<ResponseEntity<Object>> activateProbes(
-      final String physicalTenantId, final ProbeServices.ProbeActivationRequest request) {
+      final String physicalTenantId,
+      final ProbeServices.ProbeActivationRequest request,
+      final HttpServletRequest servletRequest) {
     final var result = new CompletableFuture<ResponseEntity<Object>>();
     final var responseObserver = new ProbeActivationResponseObserver(result, physicalTenantId);
     serviceRegistry
@@ -121,17 +127,21 @@ public class ProbeController {
             responseObserver,
             responseObserver::setCancelationHandler,
             authenticationProvider.getCamundaAuthentication());
-    final var response =
-        result.handleAsync(
-            (res, ex) -> {
-              // a poll that is still held ends here; one that was answered is not affected
-              responseObserver.invokeCancelationHandler();
-              return res;
-            });
-    final var deferred = RequestExecutor.toDeferredResult(response, NO_ASYNC_TIMEOUT);
-    // the worker's request is gone, for example its connection broke: the poll is cancelled, and
-    // the probes it collected but could not deliver are yielded (D41)
-    deferred.onError(error -> result.cancel(false));
+    // off the handler's thread, which completes the result
+    final var deferred =
+        RequestExecutor.toDeferredResult(
+            result.thenApplyAsync(Function.identity()), NO_ASYNC_TIMEOUT);
+    // the worker's request is gone, for example its connection broke: the poll ends, and the
+    // probes it collected are yielded (D41)
+    deferred.onError(
+        error -> {
+          result.cancel(false);
+          responseObserver.invokeCancelationHandler();
+        });
+    // the connection can also close while the poll is held, unnoticed until the probes are sent:
+    // a response that cannot be sent yields them too
+    UndeliveredResponseInterceptor.onUndelivered(
+        servletRequest, responseObserver::invokeCancelationHandler);
     return deferred;
   }
 

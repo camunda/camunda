@@ -57,6 +57,8 @@ import org.slf4j.Logger;
  * <p>Probes that cannot be delivered, because the worker's request was cancelled or the response
  * would exceed the maximum message size, are yielded back to their partition (D41), as {@link
  * io.camunda.zeebe.gateway.impl.job.RoundRobinActivateJobsHandler} fails jobs it could not deliver.
+ * So are probes handed to the observer whose response then never reaches the worker: a poll's
+ * connection can close without the gateway noticing until it sends the response.
  *
  * <p>All state is confined to the actor.
  */
@@ -115,7 +117,9 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
    * Collects probes for the poll and hands them to the observer.
    *
    * @param request the poll, with its authorization and partition group already set
-   * @param setCancelHandler receives the action to run when the worker's request is cancelled
+   * @param setCancelHandler receives the action to run when the worker's request is cancelled, or
+   *     when the response that carried its probes could not be sent: the poll ends, and the probes
+   *     it collected are yielded. It must not run once the response reached the worker.
    * @param requestTimeout how long to hold the poll when no probe is waiting: 0 uses the configured
    *     long polling timeout, a negative value does not hold the poll, as for jobs
    */
@@ -199,10 +203,18 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
   }
 
   private void onCancel(final Poll poll) {
-    // a poll that is trying partitions ends when the current response arrives, so the probes it
-    // collected are yielded
-    if (!poll.done && !poll.trying) {
-      close(poll);
+    if (!poll.done) {
+      // a poll that is trying partitions ends when the current response arrives, so the probes it
+      // collected are yielded
+      if (!poll.trying) {
+        close(poll);
+      }
+      return;
+    }
+    if (!poll.delivered.isEmpty()) {
+      logNotSent(poll, poll.delivered, "the response could not be sent");
+      yieldProbes(poll.delivered, poll.physicalTenantId);
+      poll.delivered = List.of();
     }
   }
 
@@ -402,6 +414,8 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
         poll.responseObserver.onNext(poll.collected);
       }
       poll.responseObserver.onCompleted();
+      // kept until the worker's request ends: the response can still fail to reach the worker
+      poll.delivered = probeKeys;
     } catch (final Exception e) {
       logNotSent(poll, probeKeys, e.getMessage());
       yieldProbes(probeKeys, poll.physicalTenantId);
@@ -513,6 +527,7 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
     private boolean trying;
     private boolean notifiedWhileTrying;
     private boolean done;
+    private List<Long> delivered = List.of();
     private @Nullable ScheduledTimer timer;
 
     private Poll(
