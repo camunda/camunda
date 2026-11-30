@@ -27,6 +27,7 @@ import io.camunda.security.configuration.AuthenticationConfiguration;
 import io.camunda.security.configuration.OidcAuthenticationConfiguration;
 import io.camunda.security.configuration.ProvidersConfiguration;
 import io.camunda.security.configuration.SecurityConfiguration;
+import io.camunda.security.entity.AuthenticationMethod;
 import io.camunda.service.GroupServices;
 import io.camunda.service.MappingRuleServices;
 import io.camunda.service.RoleServices;
@@ -58,6 +59,7 @@ public class DefaultMembershipServiceTest {
   void setUp() throws Exception {
     MockitoAnnotations.openMocks(this).close();
     when(securityConfiguration.getAuthentication()).thenReturn(authenticationConfiguration);
+    authenticationConfiguration.setMethod(AuthenticationMethod.OIDC);
     authenticationConfiguration.setOidc(oidcAuthenticationConfiguration);
     // Membership lookups go through the fluent withAuthentication(...) builder on 8.8, so stub it
     // to return the same mock and then stub the single-argument query methods.
@@ -323,6 +325,28 @@ public class DefaultMembershipServiceTest {
 
     // then
     verify(groupServices).getGroupsByMemberTypeAndMemberIds(any());
+  }
+
+  @Test
+  void shouldLoadGroupsFromCamundaWithBasicAuthenticationEvenWithAGroupsClaim() {
+    // given — a leftover groups claim must not decide the groups of a basic login
+    authenticationConfiguration.setMethod(AuthenticationMethod.BASIC);
+    when(oidcAuthenticationConfiguration.isGroupsClaimConfigured()).thenReturn(true);
+    when(oidcAuthenticationConfiguration.getGroupsClaim()).thenReturn("groups");
+    final var service =
+        new DefaultMembershipService(
+            mappingRuleServices,
+            tenantServices,
+            roleServices,
+            groupServices,
+            securityConfiguration);
+    final var resolver = service.newResolver(Map.of(), "demo", PrincipalType.USER);
+
+    // when
+    resolver.groups();
+
+    // then
+    verify(groupServices).getGroupsByMemberTypeAndMemberIds(any(), any());
   }
 
   private DefaultMembershipService serviceWithAProviderThatHasAGroupsClaim() {

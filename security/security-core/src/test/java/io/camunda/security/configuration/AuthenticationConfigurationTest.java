@@ -25,6 +25,7 @@ class AuthenticationConfigurationTest {
 
   @BeforeEach
   void setUp() {
+    authentication.setMethod(AuthenticationMethod.OIDC);
     authentication.setOidc(defaultOidc);
     final var providers = new ProvidersConfiguration();
     providers.setOidc(Map.of("partner", partnerOidc));
@@ -54,14 +55,39 @@ class AuthenticationConfigurationTest {
   }
 
   @Test
-  void shouldIgnoreATrailingSlashOfTheIssuer() {
+  void shouldMatchAnIssuerWithoutATrailingSlashToAConfiguredOneWithASlash() {
     // given
     defaultOidc.setClientId("client");
+    partnerOidc.setIssuerUri("https://partner.example.com/");
     partnerOidc.setGroupsClaim("partner-groups");
 
     // then
     assertThat(authentication.getGroupsClaim("https://partner.example.com"))
         .isEqualTo("partner-groups");
+  }
+
+  @Test
+  void shouldMatchAnIssuerWithATrailingSlashToAConfiguredOneWithoutASlash() {
+    // given
+    defaultOidc.setClientId("client");
+    partnerOidc.setIssuerUri("https://partner.example.com");
+    partnerOidc.setGroupsClaim("partner-groups");
+
+    // then
+    assertThat(authentication.getGroupsClaim("https://partner.example.com/"))
+        .isEqualTo("partner-groups");
+  }
+
+  @Test
+  void shouldHaveNoGroupsClaimWithBasicAuthentication() {
+    // given a leftover groups claim
+    authentication.setMethod(AuthenticationMethod.BASIC);
+    defaultOidc.setClientId("client");
+    defaultOidc.setGroupsClaim("default-groups");
+
+    // then
+    assertThat(authentication.getGroupsClaim(DEFAULT_ISSUER)).isNull();
+    assertThat(authentication.getGroupsClaim(null)).isNull();
   }
 
   @Test

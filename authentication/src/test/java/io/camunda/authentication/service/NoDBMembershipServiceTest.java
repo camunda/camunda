@@ -13,6 +13,7 @@ import io.camunda.authentication.service.MembershipService.PrincipalType;
 import io.camunda.security.configuration.OidcAuthenticationConfiguration;
 import io.camunda.security.configuration.ProvidersConfiguration;
 import io.camunda.security.configuration.SecurityConfiguration;
+import io.camunda.security.entity.AuthenticationMethod;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +39,7 @@ class NoDBMembershipServiceTest {
     providers.setOidc(Map.of("partner", partnerOidc));
 
     final var securityConfiguration = new SecurityConfiguration();
+    securityConfiguration.getAuthentication().setMethod(AuthenticationMethod.OIDC);
     securityConfiguration.getAuthentication().setOidc(defaultOidc);
     securityConfiguration.getAuthentication().setProviders(providers);
     membershipService = new NoDBMembershipService(securityConfiguration);
@@ -64,6 +66,23 @@ class NoDBMembershipServiceTest {
             Map.of("sub", "demo", "iss", DEFAULT_ISSUER, "groups", List.of("g1")),
             "demo",
             PrincipalType.USER);
+
+    // then
+    assertThat(resolver.groups()).isEmpty();
+  }
+
+  @Test
+  void shouldGiveNoGroupsWithBasicAuthenticationEvenWithAGroupsClaim() {
+    // given — a leftover groups claim must not decide the groups of a basic login
+    final var securityConfiguration = new SecurityConfiguration();
+    securityConfiguration.getAuthentication().setMethod(AuthenticationMethod.BASIC);
+    securityConfiguration.getAuthentication().getOidc().setGroupsClaim("groups");
+    final var service = new NoDBMembershipService(securityConfiguration);
+
+    // when
+    final var resolver =
+        service.newResolver(
+            Map.of("sub", "demo", "groups", List.of("g1")), "demo", PrincipalType.USER);
 
     // then
     assertThat(resolver.groups()).isEmpty();

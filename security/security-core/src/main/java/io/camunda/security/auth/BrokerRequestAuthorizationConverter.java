@@ -40,8 +40,7 @@ public class BrokerRequestAuthorizationConverter {
    * several OIDC providers, only some may have a groups claim.
    */
   private boolean readsGroupsFromClaim(final Map<String, Object> tokenClaims) {
-    return authenticationConfiguration.getMethod() == OIDC
-        && authenticationConfiguration.getGroupsClaim(TokenIssuer.of(tokenClaims)) != null;
+    return authenticationConfiguration.getGroupsClaim(TokenIssuer.of(tokenClaims)) != null;
   }
 
   protected boolean isCamundaUsersEnabled(final SecurityConfiguration securityConfiguration) {
