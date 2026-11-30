@@ -305,10 +305,17 @@ jobs:
     steps:
       - name: Show summary
         run: |-
+          dashboard="https://dashboard.benchmark.camunda.cloud/d/zeebe-dashboard/zeebe"
+          if [[ "${DUAL_REGION}" == "true" ]]; then
+            # a dual region run has no namespace of the bare name, only its two regions
+            DASHBOARD_LINKS="**[Grafana: region A](${dashboard}?var-namespace=${NAMESPACE}-ra)** | **[Grafana: region B](${dashboard}?var-namespace=${NAMESPACE}-rb)**"
+          else
+            DASHBOARD_LINKS="**[Open Grafana Dashboard](${dashboard}?var-namespace=${NAMESPACE})**"
+          fi
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Load test: \`${NAMESPACE}\`
 
-          > 📊 **[Open Grafana Dashboard](https://dashboard.benchmark.camunda.cloud/d/zeebe-dashboard/zeebe?var-namespace=${NAMESPACE})**
+          > 📊 ${DASHBOARD_LINKS}
 
           | Input | Value |
           |-------|-------|
@@ -358,6 +365,11 @@ jobs:
           fi
           if [[ "${PHYSICAL_TENANT_COUNT}" != "0" ]]; then
             echo "::error::Invalid input combination: 'dual-region' cannot be combined with physical-tenant-count."
+            exit 1
+          fi
+          # Only versions whose platform chart supports zone-aware partitioning (dual_region_supported).
+          if [[ "${TARGET_VERSION}" != "main" && "${TARGET_VERSION}" != "stable-810" ]]; then
+            echo "::error::Invalid input combination: 'dual-region' requires target-version 'main' or 'stable-810', got '${TARGET_VERSION}'."
             exit 1
           fi
           # The namespace is also the platform's Helm release name, limited to 53 characters; "-ra" adds 3
@@ -716,7 +728,7 @@ jobs:
           # run, so the regions can be installed one after the other, in any order: no partition has
           # a leader until both run. The load generators run in region A only; both regions' brokers
           # serve the same cluster.
-          # common.mk starts region B without load generators (load tester, k6) and with a suspended
+          # common.mk starts region B without load generators (load tester, k6) and without the
           # leader balancer. --load-test-load comes last, so it can turn them back on, e.g.
           # --set k6.tests.default.enabled=true.
           install_namespace "${NAMESPACE}-rb" \

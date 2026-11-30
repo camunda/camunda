@@ -41,9 +41,10 @@ var update = flag.Bool("update-golden", false,
 //
 // DualRegionZone, when set ("region-a" or "region-b"), renders the platform and load-test-setup
 // charts as that half of a dual region cluster (dual_region=true) against the fixed
-// dualRegionPeerNamespace. A set Workload is passed to both renders, so scenario=max covers the
-// overrides that generate-dual-region-values.sh folds into its application-override.yml. Only
-// supported on versions with dual_region_supported=true (main, stable-810).
+// dualRegionPeerNamespace. A set Workload is passed to both renders. The scenario=max overrides that
+// generate-dual-region-values.sh folds into its application-override.yml have no golden scenario,
+// as dual region is not stress tested. Only supported on versions with dual_region_supported=true
+// (main, stable-810).
 //
 // PlatformOnly, when true, renders only the platform chart. Use it for
 // scenarios whose assertions are scoped to platform-only templates.
@@ -155,16 +156,13 @@ var defaultScenarios = []scenario{
 	// Both halves of a dual region cluster, in the default load test setup (Elasticsearch, Optimize,
 	// realistic workload): every exporter id must target the same Elasticsearch in both regions,
 	// which only shows when region-a and region-b are compared. Region-b starts without load
-	// generators and with a suspended leader balancer. Optimize runs in region A only, but the
+	// generators and without the leader balancer. Optimize runs in region A only, but the
 	// brokers of both regions export the zeebe-record indices to region A's Elasticsearch, so
 	// region-b renders the exporter without deploying Optimize.
 	{Name: "optimize-realistic-dual-region-a", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-a", Workload: "realistic"},
 	{Name: "optimize-realistic-dual-region-b", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-b", Workload: "realistic"},
 	// Without secondary storage there is nothing to export to, so no exporters are generated.
 	{Name: "none-dual-region-a", Storage: "none", DualRegionZone: "region-a"},
-	// The only scenario that folds scenario=max's consistency check overrides into the dual region
-	// override file, which shares its application-override.yml slot.
-	{Name: "max-dual-region-a", Storage: "elasticsearch", DualRegionZone: "region-a", Workload: "max"},
 }
 
 // dualRegionVersions are the setup versions with dual_region_supported=true.

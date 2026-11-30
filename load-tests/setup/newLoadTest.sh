@@ -123,8 +123,8 @@ while [[ $# -gt 0 ]]; do
       ;;
     --availability-zone)
       availability_zone_override="${2:-}"
-      if [[ -z "$availability_zone_override" ]]; then
-        echo "Error: --availability-zone requires a zone, for example europe-west1-b." >&2
+      if [[ ! "$availability_zone_override" =~ ^[a-z]+-[a-z]+[0-9]+-[a-z]$ ]]; then
+        echo "Error: --availability-zone requires a zone such as europe-west1-b, got '${availability_zone_override}'." >&2
         exit 1
       fi
       shift 2

@@ -221,7 +221,7 @@ ifneq ($(physical_tenant_count),0)
 $(error dual_region=true does not support physical_tenant_count > 0)
 endif
 # Region A runs the load generators and the leader balancer for the whole cluster, so region B starts
-# without them: no load tester or k6 tests, and a suspended leader balancer CronJob. Optimize runs in
+# without them: no load tester or k6 tests, and no leader balancer CronJob. Optimize runs in
 # region A only, as the docs deploy it in a single region next to a dual region cluster, so region B
 # does not deploy it. enable_optimize stays true there, which makes the generated override export
 # the zeebe-record indices from the brokers of both regions.
@@ -230,7 +230,7 @@ ifeq ($(dual_region_zone),region-b)
 platform_values += --set optimize.enabled=false
 _load_test_setup_flags += --set load-tester.enabled=false
 _load_test_setup_flags += --set k6.tests.default.enabled=false --set k6.tests.data-read.enabled=false
-_load_test_setup_flags += --set leaderBalancer.suspend=true
+_load_test_setup_flags += --set leaderBalancer.enabled=false
 endif
 endif
 
@@ -320,6 +320,9 @@ install: check-deadline install-load-test-setup $(install_storage_target) instal
 install-stable: check-deadline install-load-test-setup $(install_storage_target) install-platform-stable
 
 ifeq ($(dual_region),true)
+# Generated before anything is installed, so a failure (for example a missing yq) leaves no
+# half-installed namespace behind.
+install-load-test-setup: generate-dual-region-values
 install-platform: generate-dual-region-values
 install-platform-stable: generate-dual-region-values
 template: generate-dual-region-values
