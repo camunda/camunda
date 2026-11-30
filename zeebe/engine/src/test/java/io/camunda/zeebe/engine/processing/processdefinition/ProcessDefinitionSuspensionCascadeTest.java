@@ -225,6 +225,65 @@ public class ProcessDefinitionSuspensionCascadeTest {
   }
 
   @Test
+  public void shouldCreateResumeBatchAfterAllPartitionsResumed() {
+    // given
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+    assertDistributionFinished(
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .suspend());
+
+    // when
+    final var resumed =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .withIncludeProcessInstances(true)
+            .resume();
+
+    // then
+    final long batchOperationKey = resumed.getValue().getBatchOperationKey();
+    assertThat(batchOperationKey).isPositive();
+    final var created = batchCreated(batchOperationKey);
+    assertThat(created.getValue().getBatchOperationType())
+        .isEqualTo(BatchOperationType.RESUME_PROCESS_INSTANCE);
+    assertThat(filterOf(created).processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(processDefinitionKey)));
+
+    final var create = batchCreateCommandOnDeploymentPartition(batchOperationKey);
+    final var finish =
+        RecordingExporter.commandDistributionRecords(CommandDistributionIntent.FINISH)
+            .withPartitionId(DEPLOYMENT_PARTITION)
+            .withRecordKey(resumed.getKey())
+            .getFirst();
+    assertThat(create.getPosition()).isGreaterThan(finish.getPosition());
+    assertCreatedOnceOnDeploymentPartition(batchOperationKey);
+  }
+
+  @Test
+  public void shouldStillDistributeResumeWhenAlreadyResumed() {
+    // given
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+
+    // when
+    final var resumed =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .withIncludeProcessInstances(true)
+            .resume();
+
+    // then
+    assertDistributionFinished(resumed);
+    final var created = batchCreated(resumed.getValue().getBatchOperationKey());
+    assertThat(created.getValue().getBatchOperationType())
+        .isEqualTo(BatchOperationType.RESUME_PROCESS_INSTANCE);
+    assertThat(filterOf(created).processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(processDefinitionKey)));
+  }
+
+  @Test
   public void shouldCreateBatchOnlyAfterEarlierSuspensionIsApplied() {
     // given - the first suspension sent to the other partition is lost
     final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());

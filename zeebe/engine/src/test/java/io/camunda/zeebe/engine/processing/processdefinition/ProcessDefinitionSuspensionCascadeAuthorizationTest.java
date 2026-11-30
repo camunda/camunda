@@ -92,6 +92,32 @@ public class ProcessDefinitionSuspensionCascadeAuthorizationTest {
   }
 
   @Test
+  public void shouldRejectResumeCascadeWithoutInstancePermission() {
+    // given
+    final var process = deployProcess();
+    final var user = createUser();
+    grantDefinitionPermission(user, PermissionType.SUSPEND_PROCESS_DEFINITION, process);
+    grantBatchPermission(user, PermissionType.CREATE);
+
+    // when
+    final var rejection =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(process.getProcessDefinitionKey())
+            .withIncludeProcessInstances(true)
+            .expectRejection()
+            .resume(user.getUsername());
+
+    // then
+    Assertions.assertThat(rejection)
+        .hasRejectionType(RejectionType.FORBIDDEN)
+        .hasRejectionReason(
+            "Insufficient permissions to perform operation 'SUSPEND_PROCESS_INSTANCE' on resource 'PROCESS_DEFINITION', required resource identifiers are one of '[*, %s]'"
+                .formatted(process.getBpmnProcessId()));
+    assertNothingChanged(rejection);
+  }
+
+  @Test
   public void shouldRejectCascadeWithoutBatchPermission() {
     // given
     final var process = deployProcess();
