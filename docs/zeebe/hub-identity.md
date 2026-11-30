@@ -67,6 +67,11 @@ event. Partition 1 stores the type, the status and the versions of its Hub event
 - `REJECTED`: the content of the event cannot be applied, for a reason a retry would not change;
   the Hub sequence moves past it. `REJECT` sets it.
 
+After a leader change, the new leader first checks the event in progress. If it is `BUFFERING`, the
+new leader writes `CANCEL` for its update, receives the event again, and writes it under a new random
+`updateId`. If it is `APPLYING`, the new leader writes nothing until the update is committed or
+failed, and then reports its outcome to Hub.
+
 Partition 1 reports a change set to Hub only once its outcome is committed in the log, and the
 inbox reads the next change set only after that report. A change set that partition 1 cannot write
 as an update, for example one that cannot be split into chunks, is finished with `REJECT`, so its
@@ -379,8 +384,6 @@ from the state.
 The [ADR](../../zeebe/docs/adr/0014-811-hub-managed-identity-policy-updates.md) tracks these as open
 questions, with options:
 
-- **Event in progress after a leader change.** Partition 1 stores whether the event in progress is
-  buffering or applying, so a new leader knows how far it got. How it continues from there is open.
 - **Retrying an event in `ERROR`.** A failed update marks its event `ERROR`. If the cause is a bug
   in the sender, every retry fails the same way; the retries need a back-off, and the stuck
   sequence needs to be visible.
