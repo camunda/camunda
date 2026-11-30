@@ -26,7 +26,7 @@ import {
 } from '@camunda/design-system';
 import {Plus} from '@camunda/design-system/icons';
 import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
-import type {EditorHandle} from '#/operate/shared/Editors/RichTextEditor';
+import type {EditorHandle} from '#/operate/shared/Editors/MonacoEditor';
 import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
 import {beautifyJSON} from '#/shared/json/beautifyJSON';
 import {cn} from '#/shared/cn';

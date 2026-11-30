@@ -257,6 +257,35 @@ describe('<Diagram />', () => {
 		await expect.element(screen.getByRole('button', {name: 'Hide minimap'})).toBeVisible();
 	});
 
+	it('should keep the minimap open when history preview rerenders without an XML change', async () => {
+		const screen = await render(
+			<div style={{height: '400px', width: '800px'}}>
+				<Diagram
+					xml={BPMN_XML}
+					selectableElements={['startEvent_1', 'endEvent_1']}
+					selectedElementIds={['startEvent_1']}
+					historyPreviewElementId={null}
+				/>
+			</div>,
+		);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Show minimap'}));
+		await expect.element(screen.getByRole('button', {name: 'Hide minimap'})).toBeVisible();
+
+		await screen.rerender(
+			<div style={{height: '400px', width: '800px'}}>
+				<Diagram
+					xml={BPMN_XML}
+					selectableElements={['startEvent_1', 'endEvent_1']}
+					selectedElementIds={['startEvent_1']}
+					historyPreviewElementId="endEvent_1"
+				/>
+			</div>,
+		);
+
+		await expect.element(screen.getByRole('button', {name: 'Hide minimap'})).toBeVisible();
+	});
+
 	it('should keep the focused control mounted when selection changes without an XML change', async () => {
 		const screen = await render(
 			<div style={{height: '400px', width: '800px'}}>
