@@ -200,15 +200,11 @@ public final class BackupReadRateLimiter {
     }
 
     final long costNanos = (long) ((double) bytes * TimeUnit.SECONDS.toNanos(1) / bytesPerSecond);
-    while (true) {
-      final long now = nanoClock.getAsLong();
-      final long nextFree = nextFreeNanos.get();
-      // nanoTime values may overflow, so only their difference is meaningful
-      final long start = nextFree - now > 0 ? nextFree : now;
-      if (nextFreeNanos.compareAndSet(nextFree, start + costNanos)) {
-        return new Reservation(start - now, start + costNanos);
-      }
-    }
+    final long now = nanoClock.getAsLong();
+    // nanoTime values may overflow, so only their difference is meaningful
+    final long endNanos =
+        nextFreeNanos.updateAndGet(nextFree -> (nextFree - now > 0 ? nextFree : now) + costNanos);
+    return new Reservation(endNanos - costNanos - now, endNanos);
   }
 
   void sleep(final long nanos) throws InterruptedException {
