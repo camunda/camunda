@@ -23,9 +23,19 @@ import org.xml.sax.SAXException;
  * Parses BPMN models and validates them only against the BPMN schema bundled with the model API.
  * Unlike {@link org.camunda.bpm.model.bpmn.Bpmn#readModelFromStream(InputStream)}, it ignores the
  * {@code xsi:schemaLocation} and {@code xsi:noNamespaceSchemaLocation} hints in the model, so a
- * model parses the same way whatever hints it carries.
+ * model parses the same way whatever hints it carries. When {@link
+ * #FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY} is {@code true}, it reads models with {@link
+ * org.camunda.bpm.model.bpmn.Bpmn#readModelFromStream(InputStream)} instead.
  */
 public final class BundledSchemaBpmnParser extends BpmnParser {
+
+  /**
+   * System property that, when {@code true}, makes parsing follow the {@code xsi:schemaLocation}
+   * hints in a model. Off by default. Same name as the property of the Zeebe BPMN model in later
+   * versions.
+   */
+  public static final String FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY =
+      "camunda.security.bpmn.follow-schema-location-hints";
 
   private static final String JAXP_SCHEMA_LANGUAGE =
       "http://java.sun.com/xml/jaxp/properties/schemaLanguage";
@@ -37,6 +47,9 @@ public final class BundledSchemaBpmnParser extends BpmnParser {
   private BundledSchemaBpmnParser() {}
 
   public static BpmnModelInstance readModelFromStream(final InputStream stream) {
+    if (Boolean.getBoolean(FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY)) {
+      return org.camunda.bpm.model.bpmn.Bpmn.readModelFromStream(stream);
+    }
     return INSTANCE.parseModelFromStream(stream);
   }
 
