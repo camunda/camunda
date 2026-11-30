@@ -7,6 +7,6 @@ dependencies:
   version: 7.4.0
 - name: opensearch
   repository: https://opensearch-project.github.io/helm-charts/
-  version: 3.10.0
-digest: sha256:88f358e751f8abe1c837438b6d4d2529eb614bc416b42ba1bf0183a86950e13b
-generated: "2026-11-26T21:28:14.232300127Z"
+  version: 3.11.0
+digest: sha256:0054106e8b55d369f6d6a71c1287e36bbd94837eb7008bf69bea0653e1433d1a
+generated: "2026-11-30T01:23:40.306151779Z"
