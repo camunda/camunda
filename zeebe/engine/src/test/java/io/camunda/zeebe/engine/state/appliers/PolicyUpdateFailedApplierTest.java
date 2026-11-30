@@ -59,7 +59,8 @@ final class PolicyUpdateFailedApplierTest {
     // then the event may be tried again, as the sender caused the failure
     assertThat(processingState.getHubEventState().getLast())
         .contains(
-            new HubEvent(42L, HubEventType.POLICY_UPDATE, HubEventStatus.ERROR, "chunk 1 skipped"));
+            new HubEvent(
+                42L, HubEventType.POLICY_UPDATE, HubEventStatus.ERROR, "chunk 1 skipped", 1L, 2L));
     assertThat(processingState.getHubEventState().getLastFinished()).isEmpty();
   }
 

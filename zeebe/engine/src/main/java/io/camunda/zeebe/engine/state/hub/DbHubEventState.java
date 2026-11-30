@@ -19,7 +19,6 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.function.Predicate;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Keeps the Hub events of partition 1 under their Hub sequence, at most three: the last finished
@@ -63,14 +62,12 @@ public final class DbHubEventState implements MutableHubEventState {
   }
 
   @Override
-  public void setStatus(
-      final long seqNo,
-      final HubEventType type,
-      final HubEventStatus status,
-      final @Nullable String reason) {
+  public void setStatus(final HubEvent event) {
     if (!receivesHubEvents) {
       return;
     }
+    final long seqNo = event.seqNo();
+    final var status = event.status();
     final var lastFinished = getLastFinished();
     if (lastFinished.isPresent() && seqNo <= lastFinished.get().seqNo()) {
       return;
@@ -80,12 +77,12 @@ public final class DbHubEventState implements MutableHubEventState {
         status == HubEventStatus.REJECTED ? getLastAppliedSeqNo() : OptionalLong.empty();
     final var obsolete = new ArrayList<Long>();
     hubEventColumnFamily.forEach(
-        (key, event) -> {
+        (key, stored) -> {
           final long storedSeqNo = key.getValue();
           final boolean kept =
               status.isFinished()
                   ? keptApplied.isPresent() && keptApplied.getAsLong() == storedSeqNo
-                  : event.getStatus().isFinished();
+                  : stored.getStatus().isFinished();
           if (!kept) {
             obsolete.add(storedSeqNo);
           }
@@ -96,7 +93,7 @@ public final class DbHubEventState implements MutableHubEventState {
           hubEventColumnFamily.deleteExisting(seqNoKey);
         });
 
-    hubEvent.set(seqNo, type, status, reason);
+    hubEvent.set(event);
     seqNoKey.wrapLong(seqNo);
     hubEventColumnFamily.upsert(seqNoKey, hubEvent);
   }
@@ -107,11 +104,11 @@ public final class DbHubEventState implements MutableHubEventState {
     seqNoKey.wrapLong(Long.MAX_VALUE);
     hubEventColumnFamily.whileTrueReverse(
         seqNoKey,
-        (key, event) -> {
-          if (!matches.test(event.getStatus())) {
+        (key, stored) -> {
+          if (!matches.test(stored.getStatus())) {
             return true;
           }
-          found[0] = event.toHubEvent();
+          found[0] = stored.toHubEvent();
           return false;
         });
     return Optional.ofNullable(found[0]);

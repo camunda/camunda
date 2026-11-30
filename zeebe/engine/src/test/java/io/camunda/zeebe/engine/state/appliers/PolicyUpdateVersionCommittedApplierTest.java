@@ -60,7 +60,8 @@ final class PolicyUpdateVersionCommittedApplierTest {
 
     // then
     assertThat(processingState.getHubEventState().getLastFinished())
-        .contains(new HubEvent(42L, HubEventType.POLICY_UPDATE, HubEventStatus.APPLIED, null));
+        .contains(
+            new HubEvent(42L, HubEventType.POLICY_UPDATE, HubEventStatus.APPLIED, null, 1L, 2L));
     assertThat(processingState.getHubEventState().getLastAppliedSeqNo()).hasValue(42L);
   }
 

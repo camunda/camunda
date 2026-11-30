@@ -9,7 +9,6 @@ package io.camunda.zeebe.engine.state.mutable;
 
 import io.camunda.zeebe.engine.state.immutable.HubEventState;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public interface MutableHubEventState extends HubEventState {
@@ -20,11 +19,7 @@ public interface MutableHubEventState extends HubEventState {
    * sequence never goes back. Only one event is in progress at a time, so the event set last
    * replaces one in progress, whatever their sequences.
    *
-   * @param seqNo the Hub sequence of the event
-   * @param type what kind of event it is
-   * @param status how far the event is handled
-   * @param reason why the event was rejected, ran into an error or was canceled; {@code null}
-   *     otherwise
+   * @param event the event, with how far it is handled
    */
-  void setStatus(long seqNo, HubEventType type, HubEventStatus status, @Nullable String reason);
+  void setStatus(HubEvent event);
 }

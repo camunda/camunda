@@ -39,8 +39,18 @@ public interface HubEventState {
    * @param status how far the event is handled
    * @param reason why the event was rejected, ran into an error or was canceled; {@code null}
    *     otherwise
+   * @param fromVersion the version of the state that the event changes, for a policy update its
+   *     base policy version; a new leader reports it to Hub again with the last finished event
+   * @param toVersion the version of the state that the event leads to, for a policy update its
+   *     policy version
    */
-  record HubEvent(long seqNo, HubEventType type, HubEventStatus status, @Nullable String reason) {}
+  record HubEvent(
+      long seqNo,
+      HubEventType type,
+      HubEventStatus status,
+      @Nullable String reason,
+      long fromVersion,
+      long toVersion) {}
 
   /**
    * What kind of Hub event it is. Hub sends events of every type in one sequence, so the type tells

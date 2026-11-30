@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.state.appliers;
 
 import io.camunda.zeebe.engine.state.TypedEventApplier;
+import io.camunda.zeebe.engine.state.immutable.HubEventState.HubEvent;
 import io.camunda.zeebe.engine.state.immutable.HubEventState.HubEventStatus;
 import io.camunda.zeebe.engine.state.immutable.HubEventState.HubEventType;
 import io.camunda.zeebe.engine.state.mutable.MutableHubEventState;
@@ -29,6 +30,12 @@ public final class PolicyUpdateChunkAppliedApplier
   @Override
   public void applyState(final long key, final PolicyUpdateRecord value) {
     hubEventState.setStatus(
-        value.getSeqNo(), HubEventType.POLICY_UPDATE, HubEventStatus.APPLYING, null);
+        new HubEvent(
+            value.getSeqNo(),
+            HubEventType.POLICY_UPDATE,
+            HubEventStatus.APPLYING,
+            null,
+            value.getBasePolicyVersion(),
+            value.getPolicyVersion()));
   }
 }

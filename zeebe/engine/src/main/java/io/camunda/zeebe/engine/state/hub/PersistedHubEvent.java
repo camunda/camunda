@@ -30,13 +30,17 @@ public final class PersistedHubEvent extends UnpackedObject implements DbValue {
   private final EnumProperty<HubEventStatus> statusProp =
       new EnumProperty<>("status", HubEventStatus.class, HubEventStatus.BUFFERING);
   private final StringProperty reasonProp = new StringProperty("reason", "");
+  private final LongProperty fromVersionProp = new LongProperty("fromVersion", 0);
+  private final LongProperty toVersionProp = new LongProperty("toVersion", 0);
 
   public PersistedHubEvent() {
-    super(4);
+    super(6);
     declareProperty(seqNoProp)
         .declareProperty(typeProp)
         .declareProperty(statusProp)
-        .declareProperty(reasonProp);
+        .declareProperty(reasonProp)
+        .declareProperty(fromVersionProp)
+        .declareProperty(toVersionProp);
   }
 
   public long getSeqNo() {
@@ -60,18 +64,22 @@ public final class PersistedHubEvent extends UnpackedObject implements DbValue {
   }
 
   public HubEvent toHubEvent() {
-    return new HubEvent(getSeqNo(), getType(), getStatus(), getReason());
+    return new HubEvent(
+        getSeqNo(),
+        getType(),
+        getStatus(),
+        getReason(),
+        fromVersionProp.getValue(),
+        toVersionProp.getValue());
   }
 
-  public PersistedHubEvent set(
-      final long seqNo,
-      final HubEventType type,
-      final HubEventStatus status,
-      final @Nullable String reason) {
-    seqNoProp.setValue(seqNo);
-    typeProp.setValue(type);
-    statusProp.setValue(status);
-    reasonProp.setValue(reason == null ? "" : reason);
+  public PersistedHubEvent set(final HubEvent event) {
+    seqNoProp.setValue(event.seqNo());
+    typeProp.setValue(event.type());
+    statusProp.setValue(event.status());
+    reasonProp.setValue(event.reason() == null ? "" : event.reason());
+    fromVersionProp.setValue(event.fromVersion());
+    toVersionProp.setValue(event.toVersion());
     return this;
   }
 }

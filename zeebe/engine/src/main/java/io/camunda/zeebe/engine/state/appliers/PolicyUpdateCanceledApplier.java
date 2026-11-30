@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.state.appliers;
 
 import io.camunda.zeebe.engine.state.TypedEventApplier;
+import io.camunda.zeebe.engine.state.immutable.HubEventState.HubEvent;
 import io.camunda.zeebe.engine.state.immutable.HubEventState.HubEventStatus;
 import io.camunda.zeebe.engine.state.immutable.HubEventState.HubEventType;
 import io.camunda.zeebe.engine.state.mutable.MutableHubEventState;
@@ -37,9 +38,12 @@ public final class PolicyUpdateCanceledApplier
   public void applyState(final long key, final PolicyUpdateRecord value) {
     policyUpdateState.removeAll();
     hubEventState.setStatus(
-        value.getSeqNo(),
-        HubEventType.POLICY_UPDATE,
-        HubEventStatus.CANCELED,
-        value.getErrorMessage());
+        new HubEvent(
+            value.getSeqNo(),
+            HubEventType.POLICY_UPDATE,
+            HubEventStatus.CANCELED,
+            value.getErrorMessage(),
+            value.getBasePolicyVersion(),
+            value.getPolicyVersion()));
   }
 }

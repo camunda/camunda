@@ -40,7 +40,8 @@ final class PolicyUpdateChunkAppliersHubEventTest {
 
     // then
     assertThat(processingState.getHubEventState().getLast())
-        .contains(new HubEvent(42L, HubEventType.POLICY_UPDATE, HubEventStatus.BUFFERING, null));
+        .contains(
+            new HubEvent(42L, HubEventType.POLICY_UPDATE, HubEventStatus.BUFFERING, null, 1L, 2L));
     assertThat(processingState.getHubEventState().getLastFinished()).isEmpty();
   }
 
@@ -57,7 +58,8 @@ final class PolicyUpdateChunkAppliersHubEventTest {
 
     // then
     assertThat(processingState.getHubEventState().getLast())
-        .contains(new HubEvent(42L, HubEventType.POLICY_UPDATE, HubEventStatus.APPLYING, null));
+        .contains(
+            new HubEvent(42L, HubEventType.POLICY_UPDATE, HubEventStatus.APPLYING, null, 1L, 2L));
     assertThat(processingState.getHubEventState().getLastFinished()).isEmpty();
   }
 
@@ -81,7 +83,9 @@ final class PolicyUpdateChunkAppliersHubEventTest {
                 42L,
                 HubEventType.POLICY_UPDATE,
                 HubEventStatus.CANCELED,
-                "hangs after a leader change"));
+                "hangs after a leader change",
+                1L,
+                2L));
     assertThat(processingState.getHubEventState().getLastFinished()).isEmpty();
     assertThat(processingState.getPolicyUpdateState().getOpenUpdate()).isEmpty();
   }
