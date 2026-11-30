@@ -64,7 +64,8 @@ class OperatePreviewProcessInstancePage extends BasePage {
 	}
 
 	stateOverlay(name: string) {
-		return this.diagramPanel.getByRole('img', {name, exact: true});
+		const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		return this.diagramPanel.getByRole('img', {name: new RegExp(`(^|, )${escapedName}$`)});
 	}
 
 	diagramElement(elementId: string) {
@@ -129,6 +130,37 @@ class OperatePreviewProcessInstancePage extends BasePage {
 
 	get variablesTab() {
 		return this.page.getByRole('tab', {name: 'Variables'});
+	}
+	action(label: string, key: string) {
+		return this.page.getByRole('button', {name: `${label} instance ${key}`});
+	}
+
+	dialog(name: string) {
+		return this.page.getByRole('dialog', {name, exact: true});
+	}
+
+	variableByName(name: string) {
+		return this.page.getByRole('row').filter({has: this.page.getByRole('cell', {name, exact: true})});
+	}
+
+	incidentRow(errorMessage: string) {
+		return this.page.getByRole('row').filter({hasText: errorMessage});
+	}
+
+	waitStateStatus(text: string) {
+		return this.page.getByText(text, {exact: true});
+	}
+
+	get waitingOverlays() {
+		return this.page.getByText('Waiting', {exact: true});
+	}
+
+	get modificationModeContinueButton() {
+		return this.dialog('Process Instance Modification Mode').getByRole('button', {name: 'Continue'});
+	}
+
+	get reviewModificationsButton() {
+		return this.page.getByRole('button', {name: 'Review Modifications'});
 	}
 }
 

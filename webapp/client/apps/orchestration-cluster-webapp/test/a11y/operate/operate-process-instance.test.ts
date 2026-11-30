@@ -23,6 +23,8 @@ import {
 	mockQueryVariablesEndpoint,
 	mockGetVariableEndpoint,
 	mockGetElementInstanceEndpoint,
+	mockGetDocumentEndpoint,
+	mockResolveProcessInstanceIncidentsEndpoint,
 	mockQueryAgentInstancesEndpoint,
 	mockQueryAgentInstanceHistoryEndpoint,
 	mockQueryUserTasksEndpoint,
@@ -487,6 +489,155 @@ test.describe('Helper modal', () => {
 		await expect(page.getByRole('dialog', {name: "Here's what moved in Operate"})).toBeVisible();
 
 		const results = await makeAxeBuilder().include('[role="dialog"]').analyze();
+		expect(results.violations).toEqual([]);
+	});
+});
+
+const PNG_PIXEL = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+	'base64',
+);
+
+test('should have no accessibility violations in document variables and their dialogs', async ({
+	network,
+	page,
+	operatePreviewProcessInstancePage,
+	makeAxeBuilder,
+}) => {
+	network.use(
+		...processInstanceHeaderHandlers(createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID})),
+		...processInstanceDiagramHandlers(),
+	);
+	network.use(
+		mockQueryVariablesEndpoint({
+			successResponse: HttpResponse.json(
+				createPaginatedResponse({
+					items: [
+						createVariable({
+							name: 'attachments',
+							variableKey: '1',
+							value: JSON.stringify([
+								createDocumentReference({
+									documentId: 'doc-1',
+									metadata: {fileName: 'first.png', contentType: 'image/png'},
+								}),
+								createDocumentReference({
+									documentId: 'doc-2',
+									metadata: {fileName: 'second.pdf', expiresAt: '2000-01-01T00:00:00.000Z'},
+								}),
+							]),
+						}),
+						createVariable({
+							name: 'contract',
+							variableKey: '2',
+							value: JSON.stringify(
+								createDocumentReference({
+									documentId: 'doc-3',
+									metadata: {fileName: 'contract.pdf', contentType: 'application/pdf'},
+								}),
+							),
+						}),
+					],
+				}),
+			),
+		}),
+		mockGetDocumentEndpoint({
+			successResponse: new HttpResponse(PNG_PIXEL, {headers: {'Content-Type': 'image/png'}}),
+		}),
+	);
+
+	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/variables');
+	await expect(
+		operatePreviewProcessInstancePage.variableRow('contract').getByRole('link', {name: 'Download'}),
+	).toBeVisible();
+
+	const variablesResults = await makeAxeBuilder().analyze();
+	expect(variablesResults.violations).toEqual([]);
+
+	await operatePreviewProcessInstancePage
+		.variableRow('attachments')
+		.getByRole('button', {name: 'View documents'})
+		.click();
+	const list = page.getByRole('dialog', {name: '2 documents in attachments'});
+	await expect(list.getByRole('listitem', {name: 'second.pdf'})).toBeVisible();
+
+	const listResults = await makeAxeBuilder().include('[role="dialog"]').analyze();
+	expect(listResults.violations).toEqual([]);
+
+	await list.getByRole('listitem', {name: 'first.png'}).getByRole('button', {name: 'Preview'}).click();
+	const preview = page.getByRole('dialog', {name: 'Preview: first.png'});
+	await expect(preview.getByRole('img', {name: 'first.png'})).toBeVisible();
+
+	const previewResults = await makeAxeBuilder().include('[role="dialog"]').analyze();
+	expect(previewResults.violations).toEqual([]);
+});
+
+test.describe('Header operations', () => {
+	test.beforeEach(({network}) => {
+		network.use(
+			...processInstanceHeaderHandlers(
+				createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, tenantId: 'tenant-a', hasIncident: true}),
+			),
+			...processInstanceDiagramHandlers(),
+		);
+	});
+
+	test('should have no accessibility violations with the expanded header actions and cancel confirmation', async ({
+		page,
+		operatePreviewProcessInstancePage,
+		makeAxeBuilder,
+	}) => {
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+		await expect(page.getByRole('button', {name: `Retry Instance ${PROCESS_INSTANCE_ID}`})).toBeEnabled();
+
+		const actionsResults = await makeAxeBuilder().analyze();
+		expect(actionsResults.violations).toEqual([]);
+
+		await page.getByRole('button', {name: `Cancel Instance ${PROCESS_INSTANCE_ID}`}).click();
+		await expect(page.getByRole('alertdialog').getByRole('button', {name: 'Apply'})).toBeEnabled();
+
+		const confirmationResults = await makeAxeBuilder().analyze();
+		expect(confirmationResults.violations).toEqual([]);
+	});
+
+	test('should have no accessibility violations with the collapsed header actions and cancel confirmation', async ({
+		page,
+		operatePreviewProcessInstancePage,
+		makeAxeBuilder,
+	}) => {
+		await page.setViewportSize({width: 1024, height: 768});
+
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+		await operatePreviewProcessInstancePage.actionsButton.click();
+		await expect(operatePreviewProcessInstancePage.menuItem('Suspend')).toBeEnabled();
+
+		const menuResults = await makeAxeBuilder().include('[role="menu"]').analyze();
+		expect(menuResults.violations).toEqual([]);
+
+		await operatePreviewProcessInstancePage.menuItem('Cancel').click();
+		await expect(page.getByRole('alertdialog').getByRole('button', {name: 'Apply'})).toBeEnabled();
+
+		const confirmationResults = await makeAxeBuilder().analyze();
+		expect(confirmationResults.violations).toEqual([]);
+	});
+
+	test('should have no accessibility violations with a failed header operation status', async ({
+		network,
+		page,
+		operatePreviewProcessInstancePage,
+		makeAxeBuilder,
+	}) => {
+		network.use(
+			mockResolveProcessInstanceIncidentsEndpoint({
+				successResponse: new HttpResponse(null, {status: 500}),
+			}),
+		);
+
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+		await page.getByRole('button', {name: `Retry Instance ${PROCESS_INSTANCE_ID}`}).click();
+		await expect(page.getByRole('status').getByText('Failed')).toBeVisible();
+
+		const results = await makeAxeBuilder().analyze();
 		expect(results.violations).toEqual([]);
 	});
 });
