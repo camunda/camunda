@@ -132,13 +132,17 @@ public class PartitionRestoreService {
   }
 
   /**
-   * Stores the members of the restored partition as its Raft configuration, if the restored log
-   * holds a configuration entry. Raft adopts the newest configuration entry of the log at the first
-   * start. That entry has the members of the backed up cluster, but the restore places the
-   * partition on the members of the restored cluster. The stored configuration takes the index of
-   * the last restored entry, so Raft does not adopt a restored configuration entry. Every member
-   * restores the same log, so every member stores the same configuration. See
-   * https://github.com/camunda/camunda/issues/60088.
+   * Makes Raft use the members that hold the restored data. Without this, Raft takes the members
+   * from the newest configuration entry in the restored log. These are the members of the backed up
+   * cluster. If they differ from the restored members, a member with data stays inactive, and the
+   * partition can lose its leader.
+   *
+   * <p>The index of the last restored entry is necessary. Raft searches the log only after the
+   * index of the stored configuration, so it does not use an older entry.
+   *
+   * <p>A configuration index without a log entry is safe here. Every restored entry is committed,
+   * and every member restores the same log. Thus all members store the same configuration before
+   * one of them starts. See https://github.com/camunda/camunda/issues/60088.
    */
   private void storeRestoredConfiguration(final Journal restoredJournal) {
     final var serializer = new RaftEntrySBESerializer();
