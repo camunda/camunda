@@ -77,15 +77,12 @@ type AgentSectionProps = {
 	value: SectionKey;
 	triggerRef?: React.Ref<HTMLButtonElement>;
 	title: React.ReactNode;
-	buttonLabel?: string;
 	children: React.ReactNode;
 };
 
-const AgentSection: React.FC<AgentSectionProps> = ({value, triggerRef, title, buttonLabel, children}) => (
+const AgentSection: React.FC<AgentSectionProps> = ({value, triggerRef, title, children}) => (
 	<AccordionItem value={value}>
-		<AccordionTrigger ref={triggerRef} aria-label={buttonLabel}>
-			{title}
-		</AccordionTrigger>
+		<AccordionTrigger ref={triggerRef}>{title}</AccordionTrigger>
 		<AccordionContent forceMount>{children}</AccordionContent>
 	</AccordionItem>
 );
@@ -184,7 +181,6 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
 				</AgentSection>
 				<AgentSection
 					value="usage"
-					buttonLabel={t('operate.processInstance.details.agent.usage')}
 					title={
 						<AgentSectionTitle icon={<Gauge aria-hidden />}>
 							{t('operate.processInstance.details.agent.usage')}
