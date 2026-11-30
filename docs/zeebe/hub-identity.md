@@ -269,6 +269,7 @@ type and ID.
 | `CANCEL`            | Command | Cancels the open update while it still receives chunks, e.g. one a previous leader left.        |
 | `CANCELED`          | Event   | An open update was discarded; its buffered chunks are removed.                                  |
 | `FAILED`            | Event   | An update failed, for example because it is invalid; its buffered chunks are removed.           |
+| `REJECT`            | Command | Written by partition 1 for a change set it cannot write as an update; followed by `FAILED`.     |
 
 The identity record values (`TenantRecordValue`, `RoleRecordValue`, `GroupRecordValue`,
 `MappingRuleRecordValue`, `AuthorizationRecordValue`) carry an optional `policyVersion`, default 0.
