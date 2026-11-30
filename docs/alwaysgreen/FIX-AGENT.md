@@ -275,14 +275,16 @@ between an uninvolved contributor and an unwanted mention.
   or deleted assertions, no `continue-on-error`, no selector swap that dodges a broken
   page.
 - **`test.skip()` / `test.fixme()` / `.only` are forbidden**, except for a confirmed
-  product regression that has a filed tracking issue — follow
-  `## Product-Bug Escalation` in the e2e repo's `AGENTS.md` in full: its three gates, its
-  fingerprint dedupe, its **Labels for the issue** section (`kind/bug`, `component/`,
-  `severity/`, `likelihood/`, `affects/`, plus the per-repo marker and explaining comment
-  when a field cannot be determined), its template-shaped issue body, and its annotation
-  format. A bug filed without those labels reaches nobody, which is the whole reason the
-  escalation path exists. Name the issue you filed in `reason` so it also reaches the
-  Slack thread.
+  product regression whose tracking issue already exists — you have no network here, so
+  filing one is not something you can do, and an annotation needs a real issue number.
+  Apply the three gates of `## Product-Bug Escalation` in the e2e repo's `AGENTS.md`:
+  they are judgement, and they still decide the verdict. Skip the test only when
+  `./.alwaysgreen-data/artifacts/nightly-siblings.md` names the open issue, using that
+  number and URL in its annotation format. When no issue exists yet, change nothing and
+  put the verdict in `reason` — component, severity, likelihood, affected versions and
+  the commit you pinned, the fields that section's **Labels for the issue** calls for.
+  A bug filed without them reaches nobody, which is the whole reason the escalation path
+  exists, so the reader who files it needs them from you.
 - **Minimal diff.** No refactoring, no dependency bumps, nothing unrelated.
 - **Fix only the dispatched specs.** Other failures may be visible in the artifacts; leave
   them.
@@ -333,8 +335,10 @@ connected to the failing surface, `false` when it is a mere trigger you ruled ou
 only when no blame PR was supplied at all.
 
 `reason` is mandatory whenever `change` is null — it is the Slack thread reply and the job
-summary, and it is all the next reader gets. A product-bug verdict goes here too: name the
-issue you filed, its component, severity and affected versions, and the commit you pinned.
+summary, and it is all the next reader gets. A product-bug verdict goes here too. You
+cannot file the issue from here, so cite the one `nightly-siblings.md` names when it names
+one, and otherwise say plainly that an issue still has to be filed; either way give the
+component, severity, likelihood, affected versions and the commit you pinned.
 
 **`"change": null` with `category: "not-determined"` is a legitimate, expected outcome.**
 If the evidence shows the environment broke and you cannot pin it to a change, say so and
