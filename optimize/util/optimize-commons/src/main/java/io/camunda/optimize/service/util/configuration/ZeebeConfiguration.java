@@ -23,5 +23,6 @@ public class ZeebeConfiguration {
   private int maxImportPageSize;
   private boolean includeObjectVariableValue;
   private boolean variableImportEnabled;
+  private boolean followSchemaLocationHints;
   private ZeebeImportConfiguration importConfig;
 }
