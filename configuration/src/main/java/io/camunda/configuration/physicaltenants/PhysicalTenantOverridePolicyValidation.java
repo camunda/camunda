@@ -138,6 +138,8 @@ final class PhysicalTenantOverridePolicyValidation {
               "security.authentication.unprotected-api",
               "security.authentication.webapp-enabled",
               "security.authentication.catch-all-unhandled-paths-enabled",
+              // BPMN parsing is a JVM-wide switch that Bpmn reads from a system property
+              "security.bpmn",
               "security.csrf",
               "security.http-headers",
               // forward declaration — property lands with #54898
