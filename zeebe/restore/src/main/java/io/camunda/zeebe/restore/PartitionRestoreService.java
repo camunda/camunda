@@ -44,6 +44,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
@@ -57,6 +58,11 @@ import org.slf4j.LoggerFactory;
 /** Restores a backup from the given {@link io.camunda.zeebe.backup.api.BackupStore}. */
 public class PartitionRestoreService {
   private static final Logger LOG = LoggerFactory.getLogger(PartitionRestoreService.class);
+  private static final Comparator<BackupStatus> BACKUP_COPY_ORDER =
+      Comparator.comparing(
+              (BackupStatus status) -> status.id().zone(),
+              Comparator.nullsFirst(Comparator.naturalOrder()))
+          .thenComparingInt(status -> status.id().nodeId());
   final BackupStore backupStore;
   final int partitionId;
 
@@ -174,8 +180,8 @@ public class PartitionRestoreService {
    * index of the stored configuration, so it does not use an older entry.
    *
    * <p>A configuration index without a log entry is safe here. Every restored entry is committed,
-   * and every member restores the same log. Thus all members store the same configuration before
-   * one of them starts. See https://github.com/camunda/camunda/issues/60088.
+   * and every member restores the same backup copy. Thus all members store the same configuration
+   * before one of them starts. See https://github.com/camunda/camunda/issues/60088.
    */
   private void storeRestoredConfiguration(final Journal restoredJournal) {
     final var serializer = new RaftEntrySBESerializer();
@@ -205,7 +211,7 @@ public class PartitionRestoreService {
             .toList();
     final var configuration = new Configuration(lastIndex, lastTerm, time, members);
     LOG.info(
-        "Restored log of partition {} holds the configuration {}. Storing the configuration {} of the restored members instead",
+        "Restored log of partition {} holds the configuration {}. The restore stores the configuration {} of the restored members instead",
         partitionId,
         newestConfigurationEntry,
         configuration);
@@ -350,10 +356,12 @@ public class PartitionRestoreService {
       final BackupValidator validator) {
     LOG.info("Searching for a completed backup with id {}", checkpointId);
     final var statuses = listBackups(backupStore, partitionId, checkpointId);
+    // Brokers can hold completed copies with different log prefixes. All replicas must restore the
+    // same copy, else they restore different configuration entries.
     final var validStatus =
         statuses.stream()
             .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
-            .findAny()
+            .min(BACKUP_COPY_ORDER)
             .orElseThrow(() -> new BackupNotFoundException(checkpointId));
     validator.validateStatus(validStatus);
     return validStatus.id();
