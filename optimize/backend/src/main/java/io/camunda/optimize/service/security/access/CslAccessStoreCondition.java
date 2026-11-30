@@ -11,6 +11,7 @@ import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.OptimizeProfile;
 import org.springframework.context.annotation.Condition;
 import org.springframework.context.annotation.ConditionContext;
+import org.springframework.core.env.Environment;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 
 /**
@@ -28,7 +29,10 @@ public class CslAccessStoreCondition implements Condition {
 
   @Override
   public boolean matches(final ConditionContext context, final AnnotatedTypeMetadata metadata) {
-    final var environment = context.getEnvironment();
+    return matches(context.getEnvironment());
+  }
+
+  public static boolean matches(final Environment environment) {
     return ConfigurationService.getOptimizeProfile(environment) == OptimizeProfile.CCSM
         && environment.getProperty(CSL_ENABLED, Boolean.class, true)
         && !environment.getProperty(MANAGEMENT_IDENTITY_ENABLED, Boolean.class, true);

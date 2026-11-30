@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** In-memory access store repositories, for testing the code that reads and writes the store. */
 final class InMemoryAccessStore {
@@ -76,7 +77,16 @@ final class InMemoryAccessStore {
     @Override
     public Set<String> getRoleIdsOfMembers(
         final EntityType memberType, final Collection<String> memberIds) {
-      throw new UnsupportedOperationException();
+      return members.entrySet().stream()
+          .filter(
+              entry ->
+                  entry.getValue().stream()
+                      .anyMatch(
+                          member ->
+                              member.memberType() == memberType
+                                  && memberIds.contains(member.memberId())))
+          .map(Map.Entry::getKey)
+          .collect(Collectors.toSet());
     }
   }
 

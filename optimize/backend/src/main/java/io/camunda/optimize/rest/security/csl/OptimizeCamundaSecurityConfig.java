@@ -7,13 +7,21 @@
  */
 package io.camunda.optimize.rest.security.csl;
 
+import io.camunda.optimize.service.db.repository.AuthorizationRepository;
+import io.camunda.optimize.service.db.repository.MappingRuleRepository;
+import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.StoreAuthorizationScopeAdapter;
+import io.camunda.optimize.service.security.access.StoreMembershipAdapter;
 import io.camunda.optimize.tomcat.CCSMRequestAdjustmentFilter;
 import io.camunda.security.api.context.CamundaAuthenticationConverter;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.core.authz.LazyTokenClaimsConverter;
+import io.camunda.security.core.port.out.AuthorizationScopeRepositoryPort;
 import io.camunda.security.core.port.out.MembershipPort;
 import io.camunda.security.core.port.out.SecurityPathPort;
 import io.camunda.security.spring.CamundaSecurityAutoConfiguration;
+import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import io.camunda.security.spring.converter.OidcTokenAuthenticationConverter;
 import io.camunda.security.spring.converter.OidcUserAuthenticationConverter;
 import io.camunda.security.spring.oidc.LazyClientRegistrationRepository;
@@ -29,9 +37,11 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
@@ -85,11 +95,26 @@ public class OptimizeCamundaSecurityConfig {
   }
 
   /**
-   * Stub membership port CSL's claim converters depend on; see {@link OptimizeMembershipAdapter}.
+   * The membership port CSL's claim converters depend on: read from Optimize's access store when
+   * the store decides access, otherwise a stub; see {@link OptimizeMembershipAdapter}.
    */
   @Bean
-  public MembershipPort membershipPort() {
-    return new OptimizeMembershipAdapter();
+  public MembershipPort membershipPort(
+      final Environment environment,
+      final MappingRuleRepository mappingRuleRepository,
+      final RoleRepository roleRepository,
+      final CamundaSecurityLibraryProperties securityProperties) {
+    return CslAccessStoreCondition.matches(environment)
+        ? new StoreMembershipAdapter(mappingRuleRepository, roleRepository, securityProperties)
+        : new OptimizeMembershipAdapter();
+  }
+
+  /** The grants CSL checks against, read from Optimize's access store when the store decides. */
+  @Bean
+  @Conditional(CslAccessStoreCondition.class)
+  public AuthorizationScopeRepositoryPort authorizationScopeRepositoryPort(
+      final AuthorizationRepository authorizationRepository) {
+    return new StoreAuthorizationScopeAdapter(authorizationRepository);
   }
 
   /**
