@@ -25,6 +25,7 @@ import io.camunda.security.api.model.config.initialization.InitializationConfigu
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -55,12 +56,6 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
 
   private static final Logger LOG = LoggerFactory.getLogger(CslAccessStoreInitializer.class);
   private static final String WILDCARD = "*";
-  private static final Map<String, EntityType> MEMBER_TYPES_BY_CONFIG_KEY =
-      Map.of(
-          "users", EntityType.USER,
-          "clients", EntityType.CLIENT,
-          "groups", EntityType.GROUP,
-          "mappingRules", EntityType.MAPPING_RULE);
 
   private final CamundaSecurityLibraryProperties securityProperties;
   private final RoleRepository roleRepository;
@@ -130,17 +125,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   private void initializeAdminRole(final Map<String, Collection<String>> membersByKind) {
     insertRoleIfMissing(new RoleDto(ADMIN_ROLE_ID, "Admin", null));
     membersByKind.forEach(
-        (kind, memberIds) -> {
-          final EntityType memberType = MEMBER_TYPES_BY_CONFIG_KEY.get(kind);
-          if (memberType == null) {
-            throw new OptimizeConfigurationException(
-                String.format(
-                    "Unknown member kind [%s] in camunda.security.initialization.defaultRoles.%s,"
-                        + " expected one of %s.",
-                    kind, ADMIN_ROLE_ID, MEMBER_TYPES_BY_CONFIG_KEY.keySet()));
-          }
-          addMembers(ADMIN_ROLE_ID, memberType, memberIds);
-        });
+        (kind, memberIds) -> addMembers(ADMIN_ROLE_ID, adminMemberType(kind), memberIds));
     for (final String component : List.of(OPTIMIZE_COMPONENT, OPTIMIZE_ADMIN_COMPONENT)) {
       insertIfMissing(
           initializedAuthorization(
@@ -216,6 +201,25 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   private boolean hasHolder(final AuthorizationDto authorization) {
     return authorization.ownerType() != AuthorizationOwnerType.ROLE
         || !roleRepository.getMembers(authorization.ownerId()).isEmpty();
+  }
+
+  /**
+   * Accepts the same keys as the Orchestration Cluster, including the {@code mapping.rules} form
+   * that Spring binds from a {@code MAPPING_RULES} environment variable.
+   */
+  private static EntityType adminMemberType(final String kind) {
+    return switch (kind.toLowerCase(Locale.ROOT)) {
+      case "users" -> EntityType.USER;
+      case "clients" -> EntityType.CLIENT;
+      case "groups" -> EntityType.GROUP;
+      case "mappingrules", "mapping-rules", "mapping.rules" -> EntityType.MAPPING_RULE;
+      default ->
+          throw new OptimizeConfigurationException(
+              String.format(
+                  "Unknown member kind [%s] in camunda.security.initialization.defaultRoles.%s,"
+                      + " expected one of [users, clients, groups, mappingRules].",
+                  kind, ADMIN_ROLE_ID));
+    };
   }
 
   private static AuthorizationDto toAuthorization(final ConfiguredAuthorization configured) {

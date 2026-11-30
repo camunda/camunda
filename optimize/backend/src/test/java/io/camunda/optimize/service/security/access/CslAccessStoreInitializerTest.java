@@ -37,6 +37,8 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class CslAccessStoreInitializerTest {
 
@@ -304,6 +306,20 @@ class CslAccessStoreInitializerTest {
     assertThatThrownBy(this::start)
         .isInstanceOf(OptimizeConfigurationException.class)
         .hasMessageContaining("without a resource id");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"mappingRules", "mappingrules", "mapping-rules", "mapping.rules"})
+  void shouldAcceptTheAdminMappingRuleKeysTheOrchestrationClusterAccepts(final String kind) {
+    // given the key as written in YAML, or as Spring binds it from MAPPING_RULES
+    adminMembers(kind, List.of("finance"));
+
+    // when
+    start();
+
+    // then
+    assertThat(roles.getMembers("admin"))
+        .containsExactly(new RoleMemberDto(EntityType.MAPPING_RULE, "finance"));
   }
 
   private void adminMembers(final String kind, final Collection<String> memberIds) {
