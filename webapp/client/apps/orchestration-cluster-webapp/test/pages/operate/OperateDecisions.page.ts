@@ -38,6 +38,18 @@ class OperateDecisionsPage extends BasePage {
 	async preloadDashboard() {
 		await this.page.getByRole('link', {name: 'Dashboard', exact: true}).hover();
 	}
+
+	get decisionNameCombobox() {
+		return this.page.getByRole('combobox', {name: 'Name'});
+	}
+
+	get decisionVersionCombobox() {
+		return this.page.getByRole('combobox', {name: 'Version'});
+	}
+
+	get decisionTableHitPolicy() {
+		return this.page.getByText('Hit policy:');
+	}
 }
 
 export {OperateDecisionsPage};

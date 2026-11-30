@@ -82,6 +82,34 @@ class OperateProcessInstancePage extends BasePage {
 	get historyRetry() {
 		return this.page.getByRole('button', {name: 'Try again', exact: true});
 	}
+
+	stateOverlay(label: string) {
+		return this.page.getByRole('img', {name: label});
+	}
+
+	waitStateStatus(text: string) {
+		return this.page.getByText(text, {exact: true});
+	}
+
+	get waitingOverlays() {
+		return this.page.getByText('Waiting', {exact: true});
+	}
+
+	incidentRow(errorMessage: string) {
+		return this.page.getByRole('row').filter({hasText: errorMessage});
+	}
+
+	variableByName(name: string) {
+		return this.page.getByRole('row').filter({has: this.page.getByRole('cell', {name, exact: true})});
+	}
+
+	get modificationModeContinueButton() {
+		return this.dialog('Process Instance Modification Mode').getByRole('button', {name: 'Continue'});
+	}
+
+	get reviewModificationsButton() {
+		return this.page.getByRole('button', {name: 'Review Modifications'});
+	}
 }
 
 export {OperateProcessInstancePage};
