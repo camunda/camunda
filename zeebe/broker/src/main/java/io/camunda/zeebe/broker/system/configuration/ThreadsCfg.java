@@ -11,18 +11,21 @@ import org.jspecify.annotations.Nullable;
 
 public final class ThreadsCfg implements ConfigurationEntry {
   /**
-   * The floor of the broker-wide pool, whatever the partitions of the broker decide. The pool runs
-   * the actors that are not specific to a physical tenant (topology, health, cluster
-   * configuration), so it keeps the previous default instead of following the partitions down to
-   * one thread. The pools of the physical tenants have no such floor: they only run the actors of
-   * their own partitions.
+   * The thread count of the broker-wide pool when the physical tenants have pools of their own: it
+   * then only runs the actors that are not specific to a tenant (topology, health, cluster
+   * configuration), so the partitions of the broker say nothing about its load. When the tenant
+   * pools are disabled, the broker-wide pool also runs the actors of the partitions, and this is
+   * the floor of the count derived from them. The pools of the physical tenants have no such
+   * minimum: they only run the actors of their own partitions.
    */
   public static final int MIN_SHARED_THREAD_COUNT = 2;
 
-  // null means not set; the scheduler then derives the count from the partitions of the broker
+  // null means not set; the pools are then sized from the partitions of the broker, see
+  // ActorPoolSizing
   private @Nullable Integer cpuThreadCount;
   private @Nullable Integer ioThreadCount;
-  private TenantActorPoolCfg physicalTenantActorPool = TenantActorPoolCfg.DISABLED;
+  // the thread counts of each tenant's pool are configured per tenant, see ActorPool
+  private boolean physicalTenantActorPoolEnabled;
 
   public @Nullable Integer getCpuThreadCount() {
     return cpuThreadCount;
@@ -40,12 +43,12 @@ public final class ThreadsCfg implements ConfigurationEntry {
     ioThreadCount = ioThreads;
   }
 
-  public TenantActorPoolCfg getPhysicalTenantActorPool() {
-    return physicalTenantActorPool;
+  public boolean isPhysicalTenantActorPoolEnabled() {
+    return physicalTenantActorPoolEnabled;
   }
 
-  public void setPhysicalTenantActorPool(final TenantActorPoolCfg physicalTenantActorPool) {
-    this.physicalTenantActorPool = physicalTenantActorPool;
+  public void setPhysicalTenantActorPoolEnabled(final boolean physicalTenantActorPoolEnabled) {
+    this.physicalTenantActorPoolEnabled = physicalTenantActorPoolEnabled;
   }
 
   @Override
@@ -55,8 +58,8 @@ public final class ThreadsCfg implements ConfigurationEntry {
         + cpuThreadCount
         + ", ioThreadCount="
         + ioThreadCount
-        + ", physicalTenantActorPool="
-        + physicalTenantActorPool
+        + ", physicalTenantActorPoolEnabled="
+        + physicalTenantActorPoolEnabled
         + '}';
   }
 }

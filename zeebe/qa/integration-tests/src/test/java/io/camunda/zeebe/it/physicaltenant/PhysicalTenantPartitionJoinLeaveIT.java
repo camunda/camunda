@@ -66,14 +66,14 @@ final class PhysicalTenantPartitionJoinLeaveIT {
                       broker
                           .withUnauthenticatedAccess()
                           // TestClusterBuilder sizes the actor threads as
-                          // (partitions * replicationFactor) / brokers, which is 0 here, and a
-                          // scheduler with no threads cannot start a broker at all. Size them for
-                          // both tenants' partitions on one broker, which is what the join
-                          // produces.
+                          // (partitions * replicationFactor) / brokers, which is 0 here. Set a
+                          // positive size for the shared pool and exercise lazy creation of a
+                          // dedicated pool when a broker joins its first partition of a tenant.
                           .withUnifiedConfig(
                               camunda -> {
                                 camunda.getSystem().setCpuThreadCount(2);
                                 camunda.getSystem().setIoThreadCount(2);
+                                camunda.getSystem().getActorPool().setEnabled(true);
                               })))
           .build();
 

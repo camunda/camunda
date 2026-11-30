@@ -80,6 +80,72 @@ final class ActorPoolSizingTest {
     assertThat(counts).isEqualTo(new ThreadCounts(2, 2));
   }
 
+  @Test
+  void shouldKeepTheMinimumWhenTheTenantPoolsCarryThePartitionActors() throws IOException {
+    // given a broker with five persisted partitions whose tenants have pools of their own
+    final var config = config(8, 3, 3);
+    config.getThreads().setPhysicalTenantActorPoolEnabled(true);
+    persistPartitions(config, 5);
+
+    // when
+    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+
+    // then the shared pool only runs the actors that are not specific to a tenant, so the
+    // partitions of the broker say nothing about its load
+    assertThat(counts).isEqualTo(new ThreadCounts(2, 2));
+  }
+
+  @Test
+  void shouldSizeTheTenantPoolFromThePersistedPartitionsOfItsTenant() throws IOException {
+    // given a broker with five partitions of tenant-a and two of tenant-b
+    final var config = config(8, 3, 3);
+    final var member = MemberId.from(config.getCluster().getZone(), 0);
+    persist(
+        CurrentClusterConfiguration.init()
+            .initPartitionGroup("tenant-a")
+            .updatePartitionGroupConfig(
+                "tenant-a",
+                group -> group.addMember(member, BrokerPartitionState.initialize(partitionsOf(5))))
+            .initPartitionGroup("tenant-b")
+            .updatePartitionGroupConfig(
+                "tenant-b",
+                group ->
+                    group.addMember(member, BrokerPartitionState.initialize(partitionsOf(2)))));
+
+    // when
+    final var sizing = new ActorPoolSizing(config, Map.of("tenant-a", 8, "tenant-b", 8));
+
+    // then each tenant pool is sized from the partitions of its own tenant
+    assertThat(sizing.tenantDefaultCount("tenant-a")).isEqualTo(5);
+    assertThat(sizing.tenantDefaultCount("tenant-b")).isEqualTo(2);
+  }
+
+  @Test
+  void shouldSizeTheTenantPoolFromTheStaticDistributionWhenNothingIsPersisted() {
+    // given a broker with no persisted configuration and eight partitions of tenant-a
+    final var config = config(8, 3, 3);
+
+    // when
+    final var count =
+        new ActorPoolSizing(config, partitionCountPerTenant(config)).tenantDefaultCount(TENANT);
+
+    // then the round robin assigns all eight partitions to the only broker of the cluster
+    assertThat(count).isEqualTo(8);
+  }
+
+  @Test
+  void shouldSizeTheTenantPoolOfATenantWithoutAssignedPartitionsAtOne() {
+    // given a broker with no persisted configuration whose tenant holds no partition
+    final var config = config(0, 1, 1);
+
+    // when
+    final var count =
+        new ActorPoolSizing(config, partitionCountPerTenant(config)).tenantDefaultCount(TENANT);
+
+    // then a pool is only created when an actor is submitted, so it holds at least one thread
+    assertThat(count).isEqualTo(1);
+  }
+
   @ParameterizedTest(name = "partitions={0}, replication={1}, brokers={2} -> {3}")
   @MethodSource("distributionCases")
   void shouldDeriveFromTheStaticPartitionDistributionWhenNothingIsPersisted(
@@ -174,18 +240,26 @@ final class ActorPoolSizingTest {
   }
 
   private void persistPartitions(final BrokerCfg config, final int count) throws IOException {
+    final var member = MemberId.from(config.getCluster().getZone(), 0);
+    persist(
+        CurrentClusterConfiguration.init()
+            .initPartitionGroup(TENANT)
+            .updatePartitionGroupConfig(
+                TENANT,
+                group ->
+                    group.addMember(member, BrokerPartitionState.initialize(partitionsOf(count)))));
+  }
+
+  private static Map<Integer, PartitionState> partitionsOf(final int count) {
     final var partitionConfig = DynamicPartitionConfig.init();
     final var partitions = new HashMap<Integer, PartitionState>();
     for (int id = 1; id <= count; id++) {
       partitions.put(id, PartitionState.active(1, partitionConfig));
     }
-    final var member = MemberId.from(config.getCluster().getZone(), 0);
-    final var configuration =
-        CurrentClusterConfiguration.init()
-            .initPartitionGroup(TENANT)
-            .updatePartitionGroupConfig(
-                TENANT,
-                group -> group.addMember(member, BrokerPartitionState.initialize(partitions)));
+    return partitions;
+  }
+
+  private void persist(final CurrentClusterConfiguration configuration) throws IOException {
     PersistedCurrentClusterConfiguration.ofFile(
             dataDirectory.resolve(PersistedCurrentClusterConfiguration.TOPOLOGY_FILE_NAME),
             new ProtoBufSerializer())

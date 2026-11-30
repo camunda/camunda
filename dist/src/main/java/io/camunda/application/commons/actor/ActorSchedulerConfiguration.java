@@ -8,13 +8,14 @@
 package io.camunda.application.commons.actor;
 
 import io.camunda.application.commons.actor.ActorIdleStrategyConfiguration.IdleStrategySupplier;
+import io.camunda.application.commons.configuration.ActorPoolSizing;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
-import io.camunda.zeebe.broker.system.configuration.TenantActorPoolCfg;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -77,8 +78,10 @@ public final class ActorSchedulerConfiguration {
    */
   @Bean
   public PhysicalTenantActorSchedulers physicalTenantActorSchedulers(
-      final ActorScheduler scheduler, final PhysicalTenantResolver physicalTenantResolver) {
-    if (!schedulerConfiguration.tenantActorPool().enabled()) {
+      final ActorScheduler scheduler,
+      final PhysicalTenantResolver physicalTenantResolver,
+      final ActorPoolSizing actorPoolSizing) {
+    if (!schedulerConfiguration.tenantActorPoolEnabled()) {
       return PhysicalTenantActorSchedulers.shared(scheduler);
     }
 
@@ -89,6 +92,9 @@ public final class ActorSchedulerConfiguration {
           final var tenantActorPool =
               physicalTenantResolver.forPhysicalTenant(physicalTenantId).getSystem().getActorPool();
           tenantActorPool.validate();
+          // no floor like the shared pool has: a tenant pool only runs the actors of its own
+          // partitions, so one replica needs one thread
+          final int defaultThreadCount = actorPoolSizing.tenantDefaultCount(physicalTenantId);
           return newScheduler(schedulerConfiguration.schedulerPrefix())
               .setSchedulerName(
                   String.format(
@@ -96,8 +102,12 @@ public final class ActorSchedulerConfiguration {
                       schedulerConfiguration.schedulerPrefix(),
                       schedulerConfiguration.nodeId(),
                       physicalTenantId))
-              .setCpuBoundActorThreadCount(tenantActorPool.getCpuThreadCount())
-              .setIoBoundActorThreadCount(tenantActorPool.getIoThreadCount())
+              .setCpuBoundActorThreadCount(
+                  Objects.requireNonNullElse(
+                      tenantActorPool.getCpuThreadCount(), defaultThreadCount))
+              .setIoBoundActorThreadCount(
+                  Objects.requireNonNullElse(
+                      tenantActorPool.getIoThreadCount(), defaultThreadCount))
               .setActorThreadFactory(
                   new DefaultActorThreadFactory(
                       physicalTenantId + "-",
@@ -118,8 +128,8 @@ public final class ActorSchedulerConfiguration {
    * @param gatewayCpuThreads the CPU threads of a separate scheduler for the gateway side, see
    *     {@link GatewayActorScheduler}. With 0, the gateway side uses the scheduler of this
    *     configuration.
-   * @param tenantActorPool the settings of the schedulers of the physical tenants, see {@link
-   *     PhysicalTenantActorSchedulers}
+   * @param tenantActorPoolEnabled whether each physical tenant gets a scheduler of its own, see
+   *     {@link PhysicalTenantActorSchedulers}
    */
   public record SchedulerConfiguration(
       int cpuThreads,
@@ -128,5 +138,5 @@ public final class ActorSchedulerConfiguration {
       boolean metricsEnabled,
       String schedulerPrefix,
       String nodeId,
-      TenantActorPoolCfg tenantActorPool) {}
+      boolean tenantActorPoolEnabled) {}
 }

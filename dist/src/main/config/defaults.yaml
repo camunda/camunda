@@ -2071,18 +2071,20 @@ camunda: # Type: io.camunda.configuration.Camunda
         min-park-period: null # Type: Duration, Env: CAMUNDA_SYSTEM_ACTOR_IDLE_MINPARKPERIOD
     
     actor-pool: # Type: io.camunda.configuration.system.ActorPool  
-      # The default number of CPU-bound actor threads in each physical tenant's pool. A physical tenant can
-      # override this value in its own configuration. Must be positive when the pool is enabled.
-      # Experimental.
-      cpu-thread-count: 2 # Type: Integer, Env: CAMUNDA_SYSTEM_ACTORPOOL_CPUTHREADCOUNT
+      # The number of CPU-bound actor threads in each physical tenant's pool. If unset, the pool gets one
+      # CPU thread per partition replica of that tenant assigned to this broker when the pool is created. A
+      # physical tenant can override this value in its own configuration. An explicit value must be positive
+      # when the pool is enabled. Experimental.
+      cpu-thread-count: null # Type: Integer, Env: CAMUNDA_SYSTEM_ACTORPOOL_CPUTHREADCOUNT
       # Whether each physical tenant with partitions on this broker gets its own actor thread pool, in
       # addition to the shared pool sized by cpu-thread-count and io-thread-count of the system. This switch
       # applies to the whole broker. Experimental.
       enabled: false # Type: Boolean, Env: CAMUNDA_SYSTEM_ACTORPOOL_ENABLED
-      # The default number of IO-bound actor threads in each physical tenant's pool. A physical tenant can
-      # override this value in its own configuration. Must be positive when the pool is enabled.
-      # Experimental.
-      io-thread-count: 2 # Type: Integer, Env: CAMUNDA_SYSTEM_ACTORPOOL_IOTHREADCOUNT
+      # The number of IO-bound actor threads in each physical tenant's pool. If unset, the pool gets one IO
+      # thread per partition replica of that tenant assigned to this broker when the pool is created. A
+      # physical tenant can override this value in its own configuration. An explicit value must be positive
+      # when the pool is enabled. Experimental.
+      io-thread-count: null # Type: Integer, Env: CAMUNDA_SYSTEM_ACTORPOOL_IOTHREADCOUNT
     
     # Controls whether the system clock or mutable one. When enabled, time progression can be controlled
     # programmatically for testing purposes.

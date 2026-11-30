@@ -107,17 +107,7 @@ public class SystemPropertiesTest {
 
     @Test
     void shouldSetPhysicalTenantActorPoolEnabled() {
-      assertThat(brokerCfg.getThreads().getPhysicalTenantActorPool().enabled()).isTrue();
-    }
-
-    @Test
-    void shouldSetPhysicalTenantActorPoolCpuThreadCount() {
-      assertThat(brokerCfg.getThreads().getPhysicalTenantActorPool().cpuThreads()).isEqualTo(3);
-    }
-
-    @Test
-    void shouldSetPhysicalTenantActorPoolIoThreadCount() {
-      assertThat(brokerCfg.getThreads().getPhysicalTenantActorPool().ioThreads()).isEqualTo(5);
+      assertThat(brokerCfg.getThreads().isPhysicalTenantActorPoolEnabled()).isTrue();
     }
 
     @Test
@@ -215,6 +205,11 @@ public class SystemPropertiesTest {
     @Test
     void shouldLeaveIoThreadCountUnset() {
       assertThat(brokerCfg.getThreads().getIoThreadCount()).isNull();
+    }
+
+    @Test
+    void shouldLeaveTheTenantPoolDisabled() {
+      assertThat(brokerCfg.getThreads().isPhysicalTenantActorPoolEnabled()).isFalse();
     }
   }
 

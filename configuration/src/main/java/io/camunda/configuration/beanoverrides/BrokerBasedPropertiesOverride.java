@@ -54,7 +54,6 @@ import io.camunda.zeebe.broker.system.configuration.MembershipCfg;
 import io.camunda.zeebe.broker.system.configuration.RaftCfg.FlushConfig;
 import io.camunda.zeebe.broker.system.configuration.SocketBindingCfg;
 import io.camunda.zeebe.broker.system.configuration.SocketBindingCfg.CommandApiCfg;
-import io.camunda.zeebe.broker.system.configuration.TenantActorPoolCfg;
 import io.camunda.zeebe.broker.system.configuration.ThreadsCfg;
 import io.camunda.zeebe.broker.system.configuration.backpressure.LimitCfg;
 import io.camunda.zeebe.broker.system.configuration.backpressure.RateLimitCfg;
@@ -813,9 +812,7 @@ public class BrokerBasedPropertiesOverride {
     threadsCfg.setIoThreadCount(system.getIoThreadCount());
     final var tenantPool = system.getActorPool();
     tenantPool.validate();
-    threadsCfg.setPhysicalTenantActorPool(
-        new TenantActorPoolCfg(
-            tenantPool.isEnabled(), tenantPool.getCpuThreadCount(), tenantPool.getIoThreadCount()));
+    threadsCfg.setPhysicalTenantActorPoolEnabled(tenantPool.isEnabled());
     override.setThreads(threadsCfg);
 
     final var enableVersionCheck = system.getUpgrade().getEnableVersionCheck();

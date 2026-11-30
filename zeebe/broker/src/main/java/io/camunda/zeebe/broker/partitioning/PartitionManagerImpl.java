@@ -99,7 +99,7 @@ public final class PartitionManagerImpl
   public PartitionManagerImpl(
       final String partitionGroup,
       final ConcurrencyControl concurrencyControl,
-      final ActorSchedulingService actorSchedulingService,
+      final PhysicalTenantActorSchedulers tenantActorSchedulers,
       final BrokerCfg brokerCfg,
       final BrokerInfo localBroker,
       final ClusterServices clusterServices,
@@ -124,7 +124,8 @@ public final class PartitionManagerImpl
       final TopologyManagerImpl topologyManager) {
     this.partitionGroup = partitionGroup;
     this.concurrencyControl = concurrencyControl;
-    this.actorSchedulingService = actorSchedulingService;
+    // the scheduler of the tenant is created when its first partition actor is submitted
+    actorSchedulingService = tenantActorSchedulers.schedulingService(partitionGroup);
     this.clusterConfigurationService = clusterConfigurationService;
     membershipService = clusterServices.getMembershipService();
     this.topologyManager = topologyManager;

@@ -125,7 +125,7 @@ public class BrokerBasedConfiguration {
         metricsEnabled,
         "Broker",
         nodeId,
-        threadCfg.getPhysicalTenantActorPool());
+        threadCfg.isPhysicalTenantActorPoolEnabled());
   }
 
   /**

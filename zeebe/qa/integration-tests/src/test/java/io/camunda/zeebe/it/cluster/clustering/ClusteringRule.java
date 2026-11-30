@@ -385,7 +385,7 @@ public class ClusteringRule extends ExternalResource {
 
     final var scheduler =
         new ActorSchedulerConfiguration(
-                brokerSpringConfig.schedulerConfiguration(),
+                brokerSpringConfig.schedulerConfiguration(brokerSpringConfig.actorPoolSizing()),
                 IdleStrategySupplier.ofDefault(),
                 actorClockConfiguration,
                 meterRegistry)
