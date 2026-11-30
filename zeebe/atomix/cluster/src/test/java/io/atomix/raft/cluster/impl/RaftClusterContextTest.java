@@ -819,6 +819,29 @@ final class RaftClusterContextTest {
                 false));
   }
 
+  @Test
+  void shouldKeepStoredConfigurationOverOlderConfigurationEntryOnBootstrap() {
+    // given -- a restore stores the restored members at the last index of the restored log
+    final var member1 = new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, Instant.now());
+    final var member2 = new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, Instant.now());
+    final var member3 = new DefaultRaftMember(new MemberId("3"), Type.ACTIVE, Instant.now());
+    final var member4 = new DefaultRaftMember(new MemberId("4"), Type.ACTIVE, Instant.now());
+    final var restored =
+        new Configuration(3, 1, Instant.now().toEpochMilli(), List.of(member1, member2, member3));
+    final var backedUp =
+        new ConfigurationEntry(
+            Instant.now().toEpochMilli(), List.of(member1, member2, member4), List.of());
+    final var raft = raftWithStoredConfiguration(restored, logEntry(2, 1, backedUp));
+    final var context = new RaftClusterContext(member1.memberId(), raft);
+
+    // when
+    context.bootstrap(List.of()).join();
+
+    // then
+    assertThat(context.getConfiguration()).isEqualTo(restored);
+    assertThat(context.getMemberContext(MemberId.from("4"))).isNull();
+  }
+
   private static IndexedRaftLogEntry logEntry(
       final long index, final long term, final ConfigurationEntry entry) {
     final var logEntry = mock(IndexedRaftLogEntry.class, withSettings().stubOnly());
