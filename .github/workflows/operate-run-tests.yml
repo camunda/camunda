@@ -16,6 +16,9 @@ env:
   LIMITS_CPU: ${{ inputs.forkCount }}
 jobs:
   run-test:
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     runs-on: gcp-perf-core-4-default
     timeout-minutes: 30
     steps:
@@ -26,9 +29,10 @@ jobs:
         uses: hashicorp/vault-action@v3.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
             secret/data/github.com/organizations/camunda NEXUS_USR;
             secret/data/github.com/organizations/camunda NEXUS_PSW;
