@@ -43,9 +43,11 @@
 #   Set to `false` for versions without the `/v2/process-definitions/search` endpoint (8.7),
 #   which disables the k6 `data-read` test.
 #
-# - scenario_max_archive_wait_flag
+# - scenario_max_archive_wait_flag, scenario_max_archive_wait
 #   Helm flag the `max` scenario uses to archive after 1 minute instead of the Camunda default
 #   of 1 hour. A stress test lasts 45 minutes, so with the default it would never archive.
+#   The dual region exporters take the wait period (scenario_max_archive_wait) directly, because
+#   they replace the exporter that the flag configures.
 #   Set it empty for versions that do not take the helm flag (8.8 sets it in its override
 #   file, 8.7 has no Camunda Exporter).
 #
@@ -62,7 +64,8 @@ dual_region_supported ?= false
 prefer_rest ?= true
 cluster_rebalance_supported ?= true
 k6_data_read_supported ?= true
-scenario_max_archive_wait_flag ?= --set orchestration.history.waitPeriodBeforeArchiving=1m
+scenario_max_archive_wait ?= 1m
+scenario_max_archive_wait_flag ?= --set orchestration.history.waitPeriodBeforeArchiving=$(scenario_max_archive_wait)
 
 template_output_dir ?= .
 # Enable the chaos-killer CronJob (randomly deletes one matching pod per run).
@@ -79,8 +82,9 @@ physical_tenant_count ?= 0
 # zone of its own brokers and the namespace of the other region:
 #   make install dual_region=true dual_region_zone=region-a dual_region_peer_namespace=c8-x-rb \
 #       dual_region_cluster_name=c8-x
-# Needs secondary_storage=elasticsearch or none, and no Optimize or physical tenants; with
-# elasticsearch, every broker exports to the Elasticsearch of both regions.
+# Needs secondary_storage=elasticsearch or none, and no physical tenants; with elasticsearch, every
+# broker exports to the Elasticsearch of both regions. Optimize runs in region A only, with
+# enable_optimize=true in both namespaces so the brokers of both regions export what it imports.
 dual_region ?= false
 dual_region_zone ?=
 dual_region_peer_namespace ?=
@@ -213,16 +217,17 @@ endif
 ifeq ($(filter $(secondary_storage),elasticsearch none),)
 $(error dual_region=true requires secondary_storage=elasticsearch or none)
 endif
-ifeq ($(enable_optimize),true)
-$(error dual_region=true does not support enable_optimize=true)
-endif
 ifneq ($(physical_tenant_count),0)
 $(error dual_region=true does not support physical_tenant_count > 0)
 endif
 # Region A runs the load generators and the leader balancer for the whole cluster, so region B starts
-# without them: no load tester or k6 tests, and a suspended leader balancer CronJob.
+# without them: no load tester or k6 tests, and a suspended leader balancer CronJob. Optimize runs in
+# region A only, as the docs deploy it in a single region next to a dual region cluster, so region B
+# does not deploy it. enable_optimize stays true there, which makes the generated override export
+# the zeebe-record indices from the brokers of both regions.
 # additional_load_test_configuration comes after these flags, so it can turn them back on.
 ifeq ($(dual_region_zone),region-b)
+platform_values += --set optimize.enabled=false
 _load_test_setup_flags += --set load-tester.enabled=false
 _load_test_setup_flags += --set k6.tests.default.enabled=false --set k6.tests.data-read.enabled=false
 _load_test_setup_flags += --set leaderBalancer.suspend=true
@@ -434,7 +439,8 @@ endif
 .PHONY: generate-dual-region-values
 generate-dual-region-values:
 	../generate-dual-region-values.sh "$(dual_region_zone)" "$(namespace)" "$(dual_region_peer_namespace)" \
-		"$(dual_region_cluster_name)" "$(secondary_storage)" "$(scenario)"
+		"$(dual_region_cluster_name)" "$(secondary_storage)" "$(scenario)" "$(enable_optimize)" \
+		"$(if $(filter max,$(scenario)),$(scenario_max_archive_wait))"
 
 # Install/upgrade Camunda Platform helm chart
 .PHONY: install-platform

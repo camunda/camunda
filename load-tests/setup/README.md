@@ -489,7 +489,15 @@ With `dual_region=true` the Makefile generates two files, following the document
   Elasticsearch. `scenario=max` sets its consistency checks through the same `application-override.yml`
   slot, so with `scenario=max` this file also carries those overrides; other scenarios don't touch it.
 
-Limits: `secondary_storage=elasticsearch` or `none` only, no Optimize, no physical tenants, and
+Optimize runs in region A only, as the
+[dual-region docs](https://docs.camunda.io/docs/self-managed/concepts/multi-region/dual-region/#deploy-the-management-platform-in-a-single-region)
+deploy it in a single region next to the cluster. Scaffold and install both namespaces with
+`enable_optimize=true`: region B then skips the Optimize deployment, and the brokers of both
+regions export the `zeebe-record` indices to region A's Elasticsearch, which Optimize reads. The
+chart does not enable that exporter for a cluster spanning two regions, so the generated override
+adds it. Optimize is unavailable while region A is down, as the docs describe.
+
+Limits: `secondary_storage=elasticsearch` or `none` only, no physical tenants, and
 `main`/`stable-810` only (`dual_region_supported`: the zone-aware chart values need chart v15). The
 brokers only become ready once both namespaces are installed.
 
