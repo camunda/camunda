@@ -72,36 +72,42 @@ test.beforeEach(async ({network, page}) => {
 });
 
 test.describe('delete-resources', () => {
-	test('delete-resources-process-filters', async ({operateProcessesPage, page}) => {
-		await operateProcessesPage.goto('?active=true&incidents=true&canceled=true&completed=true');
-		await expect(operateProcessesPage.processCombobox).toBeVisible();
+	test('delete-resources-process-filters', async ({operatePreviewProcessesPage, page}) => {
+		await operatePreviewProcessesPage.goto('?active=true&incidents=true&canceled=true&completed=true');
+		await expect(operatePreviewProcessesPage.processCombobox).toBeVisible();
 
 		await addCallouts(page, [
-			{label: 'Name', target: operateProcessesPage.processCombobox, side: 'right'},
-			{label: 'Version', target: operateProcessesPage.versionCombobox, side: 'right'},
+			{label: 'Name', target: operatePreviewProcessesPage.processCombobox, side: 'right'},
+			{label: 'Version', target: operatePreviewProcessesPage.versionCombobox, side: 'right'},
 		]);
 
 		await waitForAnimations(page);
 		await page.screenshot({path: screenshotPath('delete-resources-process-filters.png')});
 	});
 
-	test('delete-resources-process-button', async ({operateProcessesPage, page}) => {
-		await operateProcessesPage.goto(PROCESS_SEARCH);
-		await expect(operateProcessesPage.diagramElement('checkPayment')).toBeVisible();
-		await expect(operateProcessesPage.deleteDefinitionButton).toBeEnabled();
+	test('delete-resources-process-button', async ({operatePreviewProcessesPage, page}) => {
+		await operatePreviewProcessesPage.goto(PROCESS_SEARCH);
+		await expect(operatePreviewProcessesPage.diagramElement('checkPayment')).toBeVisible();
+		await expect(operatePreviewProcessesPage.deleteDefinitionButton('Order process - Version 1')).toBeEnabled();
 
-		await addCallouts(page, [{label: 'Delete', target: operateProcessesPage.deleteDefinitionButton, side: 'left'}]);
+		await addCallouts(page, [
+			{
+				label: 'Delete',
+				target: operatePreviewProcessesPage.deleteDefinitionButton('Order process - Version 1'),
+				side: 'left',
+			},
+		]);
 
 		await waitForAnimations(page);
 		await page.screenshot({path: screenshotPath('delete-resources-process-button.png')});
 	});
 
-	test('delete-resources-process-modal', async ({operateProcessesPage, page}) => {
-		await operateProcessesPage.goto(PROCESS_SEARCH);
-		await expect(operateProcessesPage.diagramElement('checkPayment')).toBeVisible();
-		await operateProcessesPage.deleteDefinitionButton.click();
-		await operateProcessesPage.deleteDefinitionConfirmation.click();
-		await expect(operateProcessesPage.confirmDeleteDefinitionButton).toBeEnabled();
+	test('delete-resources-process-modal', async ({operatePreviewProcessesPage, page}) => {
+		await operatePreviewProcessesPage.goto(PROCESS_SEARCH);
+		await expect(operatePreviewProcessesPage.diagramElement('checkPayment')).toBeVisible();
+		await operatePreviewProcessesPage.deleteDefinitionButton('Order process - Version 1').click();
+		await operatePreviewProcessesPage.deleteDefinitionConfirmation.click();
+		await expect(operatePreviewProcessesPage.confirmDeleteDefinitionButton).toBeEnabled();
 
 		await waitForAnimations(page);
 		await page.screenshot({path: screenshotPath('delete-resources-process-modal.png')});
