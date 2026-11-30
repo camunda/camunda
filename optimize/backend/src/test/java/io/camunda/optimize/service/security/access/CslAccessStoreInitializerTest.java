@@ -20,7 +20,6 @@ import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
-import io.camunda.security.api.model.authz.AuthorizationResourceMatcher;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
@@ -125,8 +124,6 @@ class CslAccessStoreInitializerTest {
             authorization -> {
               assertThat(authorization.resourceType())
                   .isEqualTo(AuthorizationResourceType.COMPONENT);
-              assertThat(authorization.resourceMatcher())
-                  .isEqualTo(AuthorizationResourceMatcher.ID);
               assertThat(authorization.resourceId()).isEqualTo("optimize");
             });
   }
@@ -144,9 +141,7 @@ class CslAccessStoreInitializerTest {
             adminGrant.ownerType(),
             adminGrant.ownerId(),
             adminGrant.resourceType(),
-            adminGrant.resourceMatcher(),
             adminGrant.resourceId(),
-            null,
             Set.of(PermissionType.ACCESS, PermissionType.READ)));
 
     // when
@@ -195,7 +190,7 @@ class CslAccessStoreInitializerTest {
     assertThat(authorizations.getAll())
         .extracting(AuthorizationDto::id)
         .containsExactlyInAnyOrder(
-            "ROLE:admin:COMPONENT:ID:optimize", "ROLE:admin:COMPONENT:ID:optimize-admin");
+            "ROLE:admin:COMPONENT:optimize", "ROLE:admin:COMPONENT:optimize-admin");
   }
 
   @Test
@@ -239,13 +234,48 @@ class CslAccessStoreInitializerTest {
             AuthorizationOwnerType.USER,
             "demo",
             AuthorizationResourceType.COMPONENT,
-            AuthorizationResourceMatcher.ID,
             "optimize-admin",
-            null,
             Set.of(PermissionType.ACCESS)));
 
     // when / then
     start();
+  }
+
+  @Test
+  void shouldStartWithAnAdminGrantedOnEveryComponent() {
+    // given
+    authorizations.upsert(
+        new AuthorizationDto(
+            "1",
+            AuthorizationOwnerType.USER,
+            "demo",
+            AuthorizationResourceType.COMPONENT,
+            "*",
+            Set.of(PermissionType.ACCESS)));
+
+    // when / then
+    start();
+  }
+
+  @Test
+  void shouldRejectAPropertyBasedComponentGrant() {
+    // given
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getAuthorizations()
+        .add(
+            ConfiguredAuthorization.propertyBased(
+                AuthorizationOwnerType.USER,
+                "demo",
+                AuthorizationResourceType.COMPONENT,
+                "assignee",
+                Set.of(PermissionType.ACCESS)));
+
+    // when / then
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("Property-based grant");
   }
 
   @Test

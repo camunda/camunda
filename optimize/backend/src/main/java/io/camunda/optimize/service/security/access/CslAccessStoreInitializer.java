@@ -16,7 +16,6 @@ import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
-import io.camunda.security.api.model.authz.AuthorizationResourceMatcher;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
@@ -148,9 +147,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
               AuthorizationOwnerType.ROLE,
               ADMIN_ROLE_ID,
               AuthorizationResourceType.COMPONENT,
-              AuthorizationResourceMatcher.ID,
               component,
-              null,
               Set.of(PermissionType.ACCESS)));
     }
   }
@@ -185,10 +182,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
                     existing.ownerType() == authorization.ownerType()
                         && Objects.equals(existing.ownerId(), authorization.ownerId())
                         && existing.resourceType() == authorization.resourceType()
-                        && existing.resourceMatcher() == authorization.resourceMatcher()
-                        && Objects.equals(existing.resourceId(), authorization.resourceId())
-                        && Objects.equals(
-                            existing.resourcePropertyName(), authorization.resourcePropertyName()));
+                        && Objects.equals(existing.resourceId(), authorization.resourceId()));
     if (!present) {
       authorizationRepository.upsert(authorization);
     }
@@ -214,7 +208,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   private static boolean grantsOptimizeAdmin(final AuthorizationDto authorization) {
     return authorization.resourceType() == AuthorizationResourceType.COMPONENT
         && authorization.permissionTypes().contains(PermissionType.ACCESS)
-        && (authorization.resourceMatcher() == AuthorizationResourceMatcher.ANY
+        && (WILDCARD.equals(authorization.resourceId())
             || OPTIMIZE_ADMIN_COMPONENT.equals(authorization.resourceId()));
   }
 
@@ -225,25 +219,18 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   }
 
   private static AuthorizationDto toAuthorization(final ConfiguredAuthorization configured) {
-    final AuthorizationResourceMatcher matcher;
-    final String resourceId;
     if (configured.hasResourcePropertyName()) {
-      matcher = AuthorizationResourceMatcher.PROPERTY;
-      resourceId = null;
-    } else if (!configured.hasResourceId() || WILDCARD.equals(configured.resourceId())) {
-      matcher = AuthorizationResourceMatcher.ANY;
-      resourceId = WILDCARD;
-    } else {
-      matcher = AuthorizationResourceMatcher.ID;
-      resourceId = configured.resourceId();
+      throw new OptimizeConfigurationException(
+          String.format(
+              "Property-based grant on [%s] for %s [%s] in camunda.security.initialization"
+                  + ".authorizations: a COMPONENT has no properties, grant it by resource id or *.",
+              configured.resourcePropertyName(), configured.ownerType(), configured.ownerId()));
     }
     return initializedAuthorization(
         configured.ownerType(),
         configured.ownerId(),
         configured.resourceType(),
-        matcher,
-        resourceId,
-        configured.resourcePropertyName(),
+        configured.hasResourceId() ? configured.resourceId() : WILDCARD,
         Set.copyOf(configured.permissions()));
   }
 
@@ -256,21 +243,14 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
       final AuthorizationOwnerType ownerType,
       final String ownerId,
       final AuthorizationResourceType resourceType,
-      final AuthorizationResourceMatcher matcher,
       final String resourceId,
-      final String resourcePropertyName,
       final Set<PermissionType> permissionTypes) {
-    // the matcher tells which of resource id and property name the grant uses
-    final String resource =
-        matcher == AuthorizationResourceMatcher.PROPERTY ? resourcePropertyName : resourceId;
     return new AuthorizationDto(
-        String.join(":", ownerType.name(), ownerId, resourceType.name(), matcher.name(), resource),
+        String.join(":", ownerType.name(), ownerId, resourceType.name(), resourceId),
         ownerType,
         ownerId,
         resourceType,
-        matcher,
         resourceId,
-        resourcePropertyName,
         permissionTypes);
   }
 }
