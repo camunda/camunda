@@ -12,6 +12,7 @@ import io.camunda.application.initializers.HealthConfigurationInitializer;
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.beanoverrides.ActorClockControlledPropertiesOverride;
+import io.camunda.configuration.beanoverrides.BpmnParserPropertiesOverride;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.beanoverrides.GatewayRestPropertiesOverride;
 import io.camunda.configuration.beanoverrides.IdleStrategyPropertiesOverride;
@@ -38,6 +39,7 @@ public class StandaloneBroker {
                 UnifiedConfigurationHelper.class,
                 PrimaryStorageBackupPropertiesOverride.class,
                 BrokerBasedPropertiesOverride.class,
+                BpmnParserPropertiesOverride.class,
                 ActorClockControlledPropertiesOverride.class,
                 IdleStrategyPropertiesOverride.class,
                 SearchEngineConnectPropertiesOverride.class,

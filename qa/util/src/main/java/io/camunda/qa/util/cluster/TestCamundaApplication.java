@@ -23,6 +23,7 @@ import io.camunda.configuration.Camunda;
 import io.camunda.configuration.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.UnifiedConfigurationHelper;
+import io.camunda.configuration.beanoverrides.BpmnParserPropertiesOverride;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.beanoverrides.GatewayRestPropertiesOverride;
 import io.camunda.configuration.beanoverrides.OperatePropertiesOverride;
@@ -86,6 +87,7 @@ public final class TestCamundaApplication extends TestSpringApplication<TestCamu
         SearchEngineRetentionPropertiesOverride.class,
         GatewayRestPropertiesOverride.class,
         BrokerBasedPropertiesOverride.class,
+        BpmnParserPropertiesOverride.class,
         PrimaryStorageBackupPropertiesOverride.class,
         // ---
         CommonsModuleConfiguration.class,

@@ -120,6 +120,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   }
 
   @Bean(destroyMethod = "close")
+  @DependsOn("bpmnParserPropertiesOverride")
   public Broker broker(final ExporterRepository exporterRepository) {
     final SystemContext systemContext =
         new SystemContext(

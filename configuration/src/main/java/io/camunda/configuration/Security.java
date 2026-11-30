@@ -7,12 +7,24 @@
  */
 package io.camunda.configuration;
 
+import io.camunda.configuration.security.Bpmn;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
 
 public class Security {
 
   /** TLS configuration. */
   @NestedConfigurationProperty private Tls transportLayerSecurity = new Tls();
+
+  /** BPMN parsing configuration. */
+  @NestedConfigurationProperty private Bpmn bpmn = new Bpmn();
+
+  public Bpmn getBpmn() {
+    return bpmn;
+  }
+
+  public void setBpmn(final Bpmn bpmn) {
+    this.bpmn = bpmn == null ? new Bpmn() : bpmn;
+  }
 
   public Tls getTransportLayerSecurity() {
     return transportLayerSecurity;
