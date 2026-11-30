@@ -445,6 +445,11 @@ jobs:
         id: agent
         if: ${{ steps.plan.outputs.run == 'true' && (steps.baseline.outputs.result == 'red' || steps.plan.outputs.marker_count != '0') }}
         working-directory: ${{ steps.ws.outputs.suite }}
+        # The deadline in the prompt below binds a cooperating agent; this binds
+        # a stuck one. Cancelling the step (rather than letting it run into the
+        # job's 120-minute timeout) still leaves the always() steps after it to
+        # stop the environment and carry the repair out as a patch.
+        timeout-minutes: 55
         env:
           ANTHROPIC_API_KEY: ${{ steps.secrets.outputs.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ steps.github-token-agent.outputs.token || steps.github-token.outputs.token }}
