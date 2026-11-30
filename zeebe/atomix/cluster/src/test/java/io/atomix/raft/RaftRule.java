@@ -578,6 +578,10 @@ public final class RaftRule extends ExternalResource {
     return new File(directory.toFile(), s);
   }
 
+  File getMemberDirectory(final String memberId) {
+    return getMemberDirectory(directory, memberId);
+  }
+
   public Optional<RaftServer> getLeader() {
     return servers.values().stream().filter(s -> s.getRole() == Role.LEADER).findFirst();
   }

@@ -79,6 +79,7 @@ import io.atomix.raft.zeebe.EntryValidator;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
+import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.SegmentInfo;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
@@ -273,7 +274,26 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     started = true;
 
     if (meta.hasCommitIndex()) {
-      setCommitIndex(meta.commitIndex());
+      final var storedCommitIndex = meta.commitIndex();
+      // The stored commit index is only persisted once the entry it covers is persisted, and
+      // the log cannot shrink further below it afterwards: a reset or a truncation below the
+      // commit index is prohibited (see RaftLog#reset and RaftLog#deleteAfter), and compaction
+      // only removes a prefix. One entry below the commit index is still legitimate: the log
+      // can be reset to the commit index itself, leaving an empty log until the leader
+      // appends the entry again. A commit index more than one above the last index of the
+      // log therefore means committed entries were lost, for example a journal range that
+      // reads back as zeros. Loading the log succeeded because a zeroed frame is
+      // indistinguishable from its end; this is the only place the missing entries can
+      // still be detected.
+      if (storedCommitIndex - 1 > raftLog.getLastIndex()) {
+        throw new CorruptedJournalException(
+            """
+            Expected the log to contain the committed entry at index %d, but its last index \
+            is %d. Entries up to the commit index were persisted, but cannot be found in the \
+            log; the journal of this partition is likely corrupted."""
+                .formatted(storedCommitIndex, raftLog.getLastIndex()));
+      }
+      setCommitIndex(storedCommitIndex);
     }
 
     LOGGER.debug(
