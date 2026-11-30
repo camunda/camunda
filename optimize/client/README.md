@@ -39,6 +39,7 @@ Use `firstname.lastname` as the username.
 Create a file called `.env` in the client root directory (`optimize/client`) with the following content:
 
 ```bash
+AUTH0_CLIENTID=
 AUTH0_CLIENTSECRET=
 AUTH0_USEREMAIL=
 AUTH0_USERPASSWORD=
