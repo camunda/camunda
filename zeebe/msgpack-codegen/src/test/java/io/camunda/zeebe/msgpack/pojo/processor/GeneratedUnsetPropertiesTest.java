@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.msgpack.pojo.processor;
 
+import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.KIND;
 import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.bytes;
 import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.compile;
 import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.copy;
@@ -18,11 +19,9 @@ import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.utf8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
 import io.camunda.zeebe.msgpack.pojo.RequiredInt;
 import io.camunda.zeebe.msgpack.pojo.RequiredLong;
 import io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.Result;
-import io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.Source;
 import java.util.ArrayList;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.BeforeAll;
@@ -40,7 +39,7 @@ final class GeneratedUnsetPropertiesTest {
   static void compileSample() {
     compiled =
         compile(
-            new Source("sample.Kind", "package sample; public enum Kind { ONE, TWO }"),
+            KIND,
             pojo(
                 "Unset",
                 """
@@ -66,7 +65,7 @@ final class GeneratedUnsetPropertiesTest {
   @Test
   void shouldRoundTripEveryKindOfPropertyWithoutADefault() throws Exception {
     // given
-    final var value = newInstance("sample.Unset");
+    final var value = compiled.newInstance("sample.Unset");
     ((RequiredLong) get(value, "key")).set(0L);
     ((RequiredInt) get(value, "count")).set(-3);
     set(value, "boxedLong", Long.MIN_VALUE);
@@ -78,9 +77,9 @@ final class GeneratedUnsetPropertiesTest {
 
     // when
     final var bytes = bytes(value);
-    final var read = newInstance("sample.Unset");
+    final var read = compiled.newInstance("sample.Unset");
     read.wrap(new UnsafeBuffer(bytes), 0, bytes.length);
-    final var copy = newInstance("sample.Unset");
+    final var copy = compiled.newInstance("sample.Unset");
     copy(read, copy);
 
     // then
@@ -111,7 +110,9 @@ final class GeneratedUnsetPropertiesTest {
     final var failure =
         catchThrowable(
             () ->
-                newInstance("sample.Optional").wrap(new UnsafeBuffer(message), 0, message.length));
+                compiled
+                    .newInstance("sample.Optional")
+                    .wrap(new UnsafeBuffer(message), 0, message.length));
 
     // then
     assertThat(failure.getCause()).hasMessage("Property 'second' has no valid value");
@@ -129,7 +130,7 @@ final class GeneratedUnsetPropertiesTest {
                 w.writeInteger(1);
               }
             });
-    final var value = newInstance("sample.Optional");
+    final var value = compiled.newInstance("sample.Optional");
     value.wrap(new UnsafeBuffer(message), 0, message.length);
 
     // when the properties are unset in turn: first, in the middle, last, then all
@@ -145,10 +146,5 @@ final class GeneratedUnsetPropertiesTest {
             "{\"second\":1,\"third\":1,\"u\":[packed value (length=1)]}",
             "{\"second\":1,\"u\":[packed value (length=1)]}",
             "{\"u\":[packed value (length=1)]}");
-  }
-
-  private static MsgpackBufferValue<?> newInstance(final String name)
-      throws ReflectiveOperationException {
-    return (MsgpackBufferValue<?>) compiled.load(name).getConstructor().newInstance();
   }
 }

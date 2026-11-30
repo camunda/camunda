@@ -113,7 +113,7 @@ final class GeneratedNestedListsTest {
     // given
     final var expected =
         List.of(List.of(List.of(1L, 2L), List.<Long>of()), List.of(List.of(70000L)));
-    final var source = instance("sample.Deep");
+    final var source = compiled.newInstance("sample.Deep");
     @SuppressWarnings("unchecked")
     final var deep = (List<List<List<Long>>>) get(source, "deep");
     deep.addAll(expected);
@@ -137,9 +137,9 @@ final class GeneratedNestedListsTest {
     // when
     final var written = new UnsafeBuffer(new byte[source.getLength()]);
     source.write(written, 0);
-    final var read = instance("sample.Deep");
+    final var read = compiled.newInstance("sample.Deep");
     read.wrap(written, 0, written.capacity());
-    final var copy = instance("sample.Deep");
+    final var copy = compiled.newInstance("sample.Deep");
     copy(read, copy);
 
     // then
@@ -173,11 +173,6 @@ final class GeneratedNestedListsTest {
   }
 
   private static MsgpackBufferValue<?> instance() throws ReflectiveOperationException {
-    return instance("sample.Paths");
-  }
-
-  private static MsgpackBufferValue<?> instance(final String name)
-      throws ReflectiveOperationException {
-    return (MsgpackBufferValue<?>) compiled.load(name).getConstructor().newInstance();
+    return compiled.newInstance("sample.Paths");
   }
 }

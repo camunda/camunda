@@ -923,28 +923,15 @@ final class MsgpackPojoProcessorTest {
   }
 
   private static Source legacy() {
-    return new Source(
-        "sample.Legacy",
-        """
-        package sample;
-        import io.camunda.zeebe.msgpack.UnpackedObject;
-        import io.camunda.zeebe.msgpack.property.IntegerProperty;
-        public final class Legacy extends UnpackedObject {
-          private final IntegerProperty value = new IntegerProperty("value", 3);
-          public Legacy() {
-            super(1);
-            declareProperty(value);
-          }
-        }
-        """);
+    return InMemoryCompiler.LEGACY;
   }
 
   private static Source inner() {
-    return pojo("Inner", "int value = 3;");
+    return InMemoryCompiler.INNER;
   }
 
   private static Source enumKind() {
-    return new Source("sample.Kind", "package sample; public enum Kind { ONE, TWO }");
+    return InMemoryCompiler.KIND;
   }
 
   /** The implementation a field of integers had before: an ArrayProperty of IntegerValue. */
@@ -965,11 +952,11 @@ final class MsgpackPojoProcessorTest {
   private record SampleCodec(Result result, Class<?> type, MsgpackCodec<Recyclable> codec) {
 
     Recyclable newInstance(final String className) throws ReflectiveOperationException {
-      return (Recyclable) result.load(className).getConstructor().newInstance();
+      return result.newInstance(className);
     }
 
     Recyclable newInstance() throws ReflectiveOperationException {
-      return (Recyclable) type.getConstructor().newInstance();
+      return result.newInstance();
     }
 
     byte[] write(final Object value) {

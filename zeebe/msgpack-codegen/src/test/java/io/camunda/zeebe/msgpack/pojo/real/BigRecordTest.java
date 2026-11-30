@@ -10,55 +10,29 @@ package io.camunda.zeebe.msgpack.pojo.real;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.util.Arrays;
-import java.util.List;
-import java.util.function.Supplier;
-import java.util.stream.Stream;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * A big record with every supported field type, compiled by the build's annotation processor in two
- * variants (holder and boxed for the required longs and ints) and compared with the {@link
- * LegacyBigRecord} it replaces: same bytes in both directions, same failures and the same string
- * when a property without a default is unset.
+ * A big record with every supported field type (including both holder and boxed required longs and
+ * ints), compiled by the build's annotation processor and compared with the {@link LegacyBigRecord}
+ * it replaces: same bytes in both directions, same failures and the same string when a property
+ * without a default is unset.
  */
 final class BigRecordTest {
 
-  private static final List<String> REQUIRED =
-      List.of("key", "parentKey", "partitionId", "active", "kind", "name", "data");
-
-  enum Variant {
-    HOLDER(HolderBigRecord::new),
-    BOXED(BoxedBigRecord::new);
-
-    private final Supplier<? extends MsgpackBufferValue<?>> factory;
-
-    Variant(final Supplier<? extends MsgpackBufferValue<?>> factory) {
-      this.factory = factory;
-    }
-
-    MsgpackBufferValue<?> filledExcept(final String skipped) {
-      final var record = factory.get();
-      ((BigRecord) record).fillExcept(skipped);
-      return record;
-    }
-  }
-
-  @ParameterizedTest
-  @EnumSource(Variant.class)
-  void shouldStoreTheSameBytesAsTheLegacyRecord(final Variant variant) {
+  @Test
+  void shouldStoreTheSameBytesAsTheLegacyRecord() {
     // given
     final var legacy = legacyExcept("");
-    final var generated = variant.filledExcept("");
+    final var generated = filledExcept("");
 
     // when
     final var bytes = write(generated);
@@ -66,33 +40,27 @@ final class BigRecordTest {
     // then
     assertThat(bytes).isEqualTo(write(legacy));
     assertThat(generated.getLength()).isEqualTo(legacy.getLength()).isEqualTo(bytes.length);
-    assertThat(generated)
-        .isEqualTo(variant.filledExcept(""))
-        .hasSameHashCodeAs(variant.filledExcept(""));
+    assertThat(generated).isEqualTo(filledExcept("")).hasSameHashCodeAs(filledExcept(""));
   }
 
-  @ParameterizedTest
-  @EnumSource(Variant.class)
-  void shouldReadWhatTheLegacyRecordWrote(final Variant variant) {
+  @Test
+  void shouldReadWhatTheLegacyRecordWrote() {
     // given
     final var bytes = write(legacyExcept(""));
-    final var generated = variant.filledExcept("key");
+    final var generated = filledExcept("key");
 
     // when
     generated.wrap(new UnsafeBuffer(bytes), 0, bytes.length);
 
     // then
     assertThat(write(generated)).isEqualTo(bytes);
-    assertThat(generated)
-        .isEqualTo(variant.filledExcept(""))
-        .hasToString(legacyExcept("").toString());
+    assertThat(generated).isEqualTo(filledExcept("")).hasToString(legacyExcept("").toString());
   }
 
-  @ParameterizedTest
-  @EnumSource(Variant.class)
-  void shouldBeReadByTheLegacyRecord(final Variant variant) {
+  @Test
+  void shouldBeReadByTheLegacyRecord() {
     // given
-    final var bytes = write(variant.filledExcept(""));
+    final var bytes = write(filledExcept(""));
     final var legacy = legacyExcept("key");
 
     // when
@@ -102,27 +70,25 @@ final class BigRecordTest {
     assertThat(write(legacy)).isEqualTo(bytes);
   }
 
-  @ParameterizedTest
-  @EnumSource(Variant.class)
-  void shouldCopyDeeply(final Variant variant) {
+  @Test
+  void shouldCopyDeeply() {
     // given
-    final var source = variant.filledExcept("");
+    final var source = filledExcept("");
     final var expected = write(source);
-    final var target = variant.filledExcept("key");
+    final var target = filledExcept("key");
 
     // when
-    copy(target, source);
+    target.copyFrom(source);
     source.reset();
 
     // then
     assertThat(write(target)).isEqualTo(expected);
   }
 
-  @ParameterizedTest
-  @EnumSource(Variant.class)
-  void shouldBeUnsetAfterAReset(final Variant variant) {
+  @Test
+  void shouldBeUnsetAfterAReset() {
     // given
-    final var generated = variant.filledExcept("");
+    final var generated = filledExcept("");
 
     // when
     generated.reset();
@@ -133,12 +99,12 @@ final class BigRecordTest {
   }
 
   @ParameterizedTest
-  @MethodSource("unsetCases")
-  void shouldFailToWriteLikeTheLegacyRecordWhenARequiredPropertyIsUnset(
-      final Variant variant, final String unset) {
+  @ValueSource(
+      strings = {"key", "parentKey", "partitionId", "index", "active", "kind", "name", "data"})
+  void shouldFailToWriteLikeTheLegacyRecordWhenARequiredPropertyIsUnset(final String unset) {
     // given
     final var legacy = legacyExcept(unset);
-    final var generated = variant.filledExcept(unset);
+    final var generated = filledExcept(unset);
 
     // when
     final var legacyFailure = catchThrowable(() -> write(legacy));
@@ -157,9 +123,9 @@ final class BigRecordTest {
   }
 
   @ParameterizedTest
-  @MethodSource("unsetCases")
-  void shouldFailToReadLikeTheLegacyRecordWhenARequiredKeyIsMissing(
-      final Variant variant, final String missing) {
+  @ValueSource(
+      strings = {"key", "parentKey", "partitionId", "index", "active", "kind", "name", "data"})
+  void shouldFailToReadLikeTheLegacyRecordWhenARequiredKeyIsMissing(final String missing) {
     // given a message of a fully set record, without one key
     final var message = withoutKey(write(legacyExcept("")), missing);
 
@@ -168,8 +134,7 @@ final class BigRecordTest {
         catchThrowable(
             () -> new LegacyBigRecord().wrap(new UnsafeBuffer(message), 0, message.length));
     final var failure =
-        catchThrowable(
-            () -> variant.filledExcept("").wrap(new UnsafeBuffer(message), 0, message.length));
+        catchThrowable(() -> filledExcept("").wrap(new UnsafeBuffer(message), 0, message.length));
 
     // then
     assertThat(failure.getCause())
@@ -179,18 +144,19 @@ final class BigRecordTest {
   }
 
   @ParameterizedTest
-  @MethodSource("unsetCases")
+  @ValueSource(
+      strings = {"key", "parentKey", "partitionId", "index", "active", "kind", "name", "data"})
   void shouldPrintCopyAndCompareLikeTheLegacyRecordWhenARequiredPropertyIsUnset(
-      final Variant variant, final String unset) {
+      final String unset) {
     // given
     final var legacy = legacyExcept(unset);
-    final var generated = variant.filledExcept(unset);
-    final var target = variant.filledExcept("");
+    final var generated = filledExcept(unset);
+    final var target = filledExcept("");
 
     // when
-    copy(target, generated);
+    target.copyFrom(generated);
     final var legacyFailure = catchThrowable(() -> legacy.equals(legacyExcept(unset)));
-    final var failure = catchThrowable(() -> generated.equals(variant.filledExcept(unset)));
+    final var failure = catchThrowable(() -> generated.equals(filledExcept(unset)));
 
     // then like ObjectValue, the unset property is left out of the string
     assertThat(generated.toString())
@@ -200,46 +166,38 @@ final class BigRecordTest {
     assertThat(failure)
         .isExactlyInstanceOf(legacyFailure.getClass())
         .hasMessage(legacyFailure.getMessage());
-    assertThat(catchThrowable(() -> variant.filledExcept("").equals(generated)))
+    assertThat(catchThrowable(() -> filledExcept("").equals(generated)))
         .hasMessage(legacyFailure.getMessage());
-    assertThat(generated.hashCode()).isNotEqualTo(variant.filledExcept("").hashCode());
+    assertThat(generated.hashCode()).isNotEqualTo(filledExcept("").hashCode());
   }
 
-  @ParameterizedTest
-  @EnumSource(Variant.class)
-  void shouldFailToGetAnUnsetLongOrIntLikeTheLegacyRecord(final Variant variant) {
+  @Test
+  void shouldFailToGetAnUnsetLongOrIntLikeTheLegacyRecord() {
     // given
-    final var legacy = legacyExcept("key");
-    final var generated = (BigRecord) variant.filledExcept("key");
-    final var noPartition = (BigRecord) variant.filledExcept("partitionId");
+    final var legacy = legacyExcept("parentKey");
 
-    // when
-    final var legacyFailure = catchThrowable(legacy::getKey);
-    final var failure = catchThrowable(generated::getKey);
-    final var intFailure = catchThrowable(noPartition::getPartitionId);
+    // then the holder throws an IllegalStateException, as it does not know the property key
+    assertThat(catchThrowable(() -> filledExcept("key").getKey()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Expected a value or default value to be specified, but has nothing");
+    assertThat(catchThrowable(() -> filledExcept("partitionId").getPartitionId()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Expected a value or default value to be specified, but has nothing");
 
-    // then the holder only throws an IllegalStateException: it does not know the property key
-    if (variant == Variant.HOLDER) {
-      assertThat(failure)
-          .isInstanceOf(IllegalStateException.class)
-          .hasMessage("Expected a value or default value to be specified, but has nothing");
-      assertThat(intFailure).isInstanceOf(IllegalStateException.class);
-    } else {
-      assertThat(failure)
-          .isExactlyInstanceOf(legacyFailure.getClass())
-          .hasMessage(legacyFailure.getMessage());
-      assertThat(intFailure)
-          .isExactlyInstanceOf(legacyFailure.getClass())
-          .hasMessageContaining("'partitionId'");
-    }
+    // and the boxed getters throw the exact MsgpackPropertyException of the legacy record
+    assertThat(catchThrowable(() -> filledExcept("parentKey").getParentKey()))
+        .isExactlyInstanceOf(catchThrowable(legacy::getParentKey).getClass())
+        .hasMessage(catchThrowable(legacy::getParentKey).getMessage());
+    assertThat(catchThrowable(() -> filledExcept("index").getIndex()))
+        .isExactlyInstanceOf(catchThrowable(legacyExcept("index")::getIndex).getClass())
+        .hasMessageContaining("'index'");
   }
 
   /** A non-nullable enum has a default, but cannot be written once it is assigned null. */
-  @ParameterizedTest
-  @EnumSource(Variant.class)
-  void shouldFailToWriteANullEnumThatHasADefault(final Variant variant) throws Exception {
+  @Test
+  void shouldFailToWriteANullEnumThatHasADefault() throws Exception {
     // given
-    final var generated = variant.filledExcept("");
+    final var generated = filledExcept("");
     final var state = generated.getClass().getDeclaredField("state");
     state.setAccessible(true);
     state.set(generated, null);
@@ -257,20 +215,16 @@ final class BigRecordTest {
             "Property 'state' is invalid: Expected a value or default value to be specified, but has nothing");
   }
 
-  static Stream<Arguments> unsetCases() {
-    return Stream.of(Variant.values())
-        .flatMap(v -> REQUIRED.stream().map(field -> Arguments.of(v, field)));
+  private static HolderBigRecord filledExcept(final String skipped) {
+    final var record = new HolderBigRecord();
+    record.fillExcept(skipped);
+    return record;
   }
 
   private static LegacyBigRecord legacyExcept(final String skipped) {
     final var legacy = new LegacyBigRecord();
     legacy.fillExcept(skipped);
     return legacy;
-  }
-
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static void copy(final MsgpackBufferValue target, final MsgpackBufferValue source) {
-    target.copyFrom(source);
   }
 
   private static byte[] write(final BufferWriter value) {

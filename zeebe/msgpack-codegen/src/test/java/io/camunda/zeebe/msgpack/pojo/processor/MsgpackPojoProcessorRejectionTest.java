@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.msgpack.pojo.processor;
 
+import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.INNER;
+import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.KIND;
 import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.compile;
 import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.pojo;
 import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.pojoClass;
@@ -206,7 +208,7 @@ final class MsgpackPojoProcessorRejectionTest {
    * A case of {@link #invalidPojos()}: the sample class with the fields, next to Kind and Inner.
    */
   private static Arguments fields(final String fields, final String... fragments) {
-    return classes(fields, List.of(enumKind(), inner(), pojo("Sample", fields)), fragments);
+    return classes(fields, List.of(KIND, INNER, pojo("Sample", fields)), fragments);
   }
 
   private static Arguments classes(
@@ -227,13 +229,5 @@ final class MsgpackPojoProcessorRejectionTest {
                     "Sample",
                     "long key; final UnknownProperties unknown = new UnknownProperties();")
                 .replace("extends MsgpackBufferValue<Sample>", "extends Base")));
-  }
-
-  private static Source inner() {
-    return pojo("Inner", "int value = 3;");
-  }
-
-  private static Source enumKind() {
-    return new Source("sample.Kind", "package sample; public enum Kind { ONE, TWO }");
   }
 }
