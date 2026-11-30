@@ -25,11 +25,13 @@ import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.engine.state.immutable.UserTaskState.LifecycleState;
 import io.camunda.zeebe.engine.state.immutable.VariableState;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AsyncRequestIntent;
 import io.camunda.zeebe.protocol.record.intent.UserTaskIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableDocumentIntent;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
 import java.util.List;
@@ -46,7 +48,7 @@ public final class UserTaskUpdateProcessor implements UserTaskCommandProcessor {
   private final VariableState variableState;
   private final AsyncRequestState asyncRequestState;
   private final TypedResponseWriter responseWriter;
-  private final VariableBehavior variableBehavior;
+  private final VariableBehavior listenerCompletionVariableBehavior;
   private final AsyncRequestBehavior asyncRequestBehavior;
   private final UserTaskCommandPreconditionValidator commandChecker;
   private final UserTaskAuthorizationCheck userTaskAuth;
@@ -61,7 +63,9 @@ public final class UserTaskUpdateProcessor implements UserTaskCommandProcessor {
     stateWriter = writers.state();
     variableState = state.getVariableState();
     asyncRequestState = state.getAsyncRequestState();
-    this.variableBehavior = variableBehavior;
+    listenerCompletionVariableBehavior =
+        variableBehavior.withVariableSource(
+            new VariableSourceRecord().setType(VariableOperationType.TASK_LISTENER_COMPLETION));
     this.asyncRequestBehavior = asyncRequestBehavior;
     this.userTaskAuth = userTaskAuth;
     responseWriter = writers.response();
@@ -155,7 +159,7 @@ public final class UserTaskUpdateProcessor implements UserTaskCommandProcessor {
         final var variableDocumentRecord = variableDocumentState.getRecord();
         try {
           VariableDocumentUpdateProcessor.mergeVariables(
-              variableDocumentRecord, userTaskRecord, variableBehavior);
+              variableDocumentRecord, userTaskRecord, listenerCompletionVariableBehavior);
         } catch (final ValidationException e) {
           throw new IllegalStateException(
               "Failed to merge variables for user task update triggered by a variable document update.",
