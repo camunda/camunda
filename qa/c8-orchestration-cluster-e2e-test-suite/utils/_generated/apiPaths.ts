@@ -220,5 +220,6 @@ export type ApiPath =
   | '/users/search'
   | '/users/{username}'
   | '/variables/history/search'
+  | '/variables/history/{variableHistoryItemKey}'
   | '/variables/search'
   | '/variables/{variableKey}';
