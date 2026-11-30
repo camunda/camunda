@@ -18,23 +18,40 @@ package io.camunda.zeebe.model.bpmn.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.sun.net.httpserver.HttpServer;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.instance.StartEvent;
 import io.camunda.zeebe.model.bpmn.instance.dc.Bounds;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.camunda.bpm.model.xml.ModelParseException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class BpmnFollowSchemaLocationHintsSwitchTest {
+
+  private static final String ACCESS_EXTERNAL_SCHEMA_SYSTEM_PROPERTY =
+      "javax.xml.accessExternalSchema";
+
+  private static final String VENDOR_SCHEMA_XML =
+      "<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\""
+          + "    targetNamespace=\"http://vendor.example/schema\" elementFormDefault=\"qualified\">"
+          + "  <xs:element name=\"property\">"
+          + "    <xs:complexType>"
+          + "      <xs:attribute name=\"color\" type=\"xs:string\" default=\"blue\" />"
+          + "    </xs:complexType>"
+          + "  </xs:element>"
+          + "</xs:schema>";
 
   @AfterEach
   void resetSwitch() {
@@ -96,6 +113,73 @@ final class BpmnFollowSchemaLocationHintsSwitchTest {
         .isEqualTo(10.0);
   }
 
+  @Test
+  void shouldFetchRemoteHintedSchemaWithLegacyParser() throws IOException {
+    // given
+    final AtomicInteger fetches = new AtomicInteger();
+    final HttpServer server = startVendorSchemaServer(fetches);
+    try {
+      final LegacyBpmnParser parser = new LegacyBpmnParser();
+      final String xml = modelWithHintAt(vendorSchemaUrl(server));
+
+      // when
+      final BpmnModelInstance model =
+          parser.parseModelFromStream(
+              new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+      // then
+      assertThat(fetches).as("the remote schema in the hint should be fetched").hasValue(1);
+      assertThat(colorOf(model)).isEqualTo("blue");
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void shouldNotFetchRemoteHintedSchemaWhenAccessExternalSchemaRestrictsIt() throws IOException {
+    // given
+    final AtomicInteger fetches = new AtomicInteger();
+    final HttpServer server = startVendorSchemaServer(fetches);
+    System.setProperty(ACCESS_EXTERNAL_SCHEMA_SYSTEM_PROPERTY, "file");
+    try {
+      final LegacyBpmnParser parser = new LegacyBpmnParser();
+      final String xml = modelWithHintAt(vendorSchemaUrl(server));
+
+      // when / then
+      assertThatThrownBy(
+              () ->
+                  parser.parseModelFromStream(
+                      new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))))
+          .isInstanceOf(ModelParseException.class)
+          .hasStackTraceContaining("accessExternalSchema");
+      assertThat(fetches).as("the remote schema in the hint should not be fetched").hasValue(0);
+    } finally {
+      System.clearProperty(ACCESS_EXTERNAL_SCHEMA_SYSTEM_PROPERTY);
+      server.stop(0);
+    }
+  }
+
+  private static HttpServer startVendorSchemaServer(final AtomicInteger fetches)
+      throws IOException {
+    final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/vendor.xsd",
+        exchange -> {
+          fetches.incrementAndGet();
+          final byte[] body = VENDOR_SCHEMA_XML.getBytes(StandardCharsets.UTF_8);
+          exchange.sendResponseHeaders(200, body.length);
+          try (final OutputStream out = exchange.getResponseBody()) {
+            out.write(body);
+          }
+        });
+    server.start();
+    return server;
+  }
+
+  private static String vendorSchemaUrl(final HttpServer server) {
+    return "http://127.0.0.1:" + server.getAddress().getPort() + "/vendor.xsd";
+  }
+
   /** A copy of the bundled DC.xsd, in which the height of a Bounds is optional and defaults. */
   private static String boundsWithoutHeightHintingAtRelaxedDiagramSchema(final Path tempDir)
       throws IOException {
@@ -137,16 +221,11 @@ final class BpmnFollowSchemaLocationHintsSwitchTest {
 
   private static String modelWithHintedDefault(final Path tempDir) throws IOException {
     final Path vendorSchema = tempDir.resolve("vendor.xsd");
-    final String vendorSchemaXml =
-        "<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\""
-            + "    targetNamespace=\"http://vendor.example/schema\" elementFormDefault=\"qualified\">"
-            + "  <xs:element name=\"property\">"
-            + "    <xs:complexType>"
-            + "      <xs:attribute name=\"color\" type=\"xs:string\" default=\"blue\" />"
-            + "    </xs:complexType>"
-            + "  </xs:element>"
-            + "</xs:schema>";
-    Files.write(vendorSchema, vendorSchemaXml.getBytes(StandardCharsets.UTF_8));
+    Files.write(vendorSchema, VENDOR_SCHEMA_XML.getBytes(StandardCharsets.UTF_8));
+    return modelWithHintAt(vendorSchema.toUri().toString());
+  }
+
+  private static String modelWithHintAt(final String vendorSchemaLocation) {
     return String.format(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
             + "<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
@@ -160,7 +239,7 @@ final class BpmnFollowSchemaLocationHintsSwitchTest {
             + "    </bpmn:startEvent>"
             + "  </bpmn:process>"
             + "</bpmn:definitions>",
-        vendorSchema.toUri());
+        vendorSchemaLocation);
   }
 
   private static BpmnModelInstance parse(final String xml) {
