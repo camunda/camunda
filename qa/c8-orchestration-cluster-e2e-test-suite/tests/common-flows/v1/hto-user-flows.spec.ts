@@ -95,8 +95,7 @@ test.describe('HTO User Flow Tests', () => {
     });
   });
 
-  // Skipped due to bug #66364: https://github.com/camunda/camunda/issues/66364
-  test.skip('User Task Editing Variables Flow', async ({
+  test('User Task Editing Variables Flow', async ({
     page,
     operateHomePage,
     operateProcessesPage,
