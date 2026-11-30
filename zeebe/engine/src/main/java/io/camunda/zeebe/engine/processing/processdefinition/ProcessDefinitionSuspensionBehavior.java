@@ -30,6 +30,7 @@ import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefi
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
+import io.camunda.zeebe.protocol.record.value.AuthorizationScope;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionOutcome;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
@@ -309,6 +310,75 @@ public final class ProcessDefinitionSuspensionBehavior {
                   process.getKey())));
     }
     return Either.right(process);
+  }
+
+  /**
+   * Checks that the caller may suspend and resume the instances of the process definition, and
+   * create the batch operation that does it, with the same permissions creating such a batch
+   * operation directly takes. The batch operation itself runs with anonymous authentication.
+   */
+  Either<Rejection, ProcessDefinitionSuspensionRecord> checkInstancePermissions(
+      final TypedRecord<ProcessDefinitionSuspensionRecord> command, final String bpmnProcessId) {
+    return cslCheck
+        .check(
+            command,
+            RequiredAuthorization.of(
+                b ->
+                    b.resourceType(
+                            AuthzModelMapper.fromProtocol(
+                                AuthorizationResourceType.PROCESS_DEFINITION))
+                        .permissionType(
+                            AuthzModelMapper.fromProtocol(PermissionType.SUSPEND_PROCESS_INSTANCE))
+                        .resourceId(bpmnProcessId)),
+            command.getValue(),
+            AuthorizationRejectionMapper.forbidden(
+                PermissionType.SUSPEND_PROCESS_INSTANCE,
+                AuthorizationResourceType.PROCESS_DEFINITION))
+        .flatMap(permitted -> checkBatchPermission(command));
+  }
+
+  /** The general permission to create batch operations, or else the one for this type. */
+  private Either<Rejection, ProcessDefinitionSuspensionRecord> checkBatchPermission(
+      final TypedRecord<ProcessDefinitionSuspensionRecord> command) {
+    final var general = checkBatchPermission(command, PermissionType.CREATE);
+    return general.isRight()
+        ? general
+        : checkBatchPermission(
+            command, PermissionType.CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE);
+  }
+
+  private Either<Rejection, ProcessDefinitionSuspensionRecord> checkBatchPermission(
+      final TypedRecord<ProcessDefinitionSuspensionRecord> command,
+      final PermissionType permission) {
+    return cslCheck.check(
+        command,
+        RequiredAuthorization.of(
+            b ->
+                b.resourceType(AuthzModelMapper.fromProtocol(AuthorizationResourceType.BATCH))
+                    .permissionType(AuthzModelMapper.fromProtocol(permission))
+                    .resourceId(AuthorizationScope.WILDCARD_CHAR)),
+        command.getValue(),
+        AuthorizationRejectionMapper.forbidden(permission, AuthorizationResourceType.BATCH));
+  }
+
+  /**
+   * The BPMN process ID of the process definition the command names. For a request by key, it's
+   * that of the version {@link #findVersions} found, in the tenant it set on the record.
+   */
+  String bpmnProcessIdOf(final ProcessDefinitionSuspensionRecord value) {
+    if (!isByKey(value)) {
+      return value.getBpmnProcessId();
+    }
+    final var process =
+        Objects.requireNonNull(
+            processState.getProcessByKeyAndTenant(
+                value.getProcessDefinitionKey(), value.getTenantId()));
+    return bufferAsString(process.getBpmnProcessId());
+  }
+
+  /** Whether the command is distributed to another partition, so that its distribution finishes. */
+  boolean distributesToOtherPartitions() {
+    return commandDistributionBehavior.distributesToOtherPartitions();
   }
 
   boolean isSuspended(final DeployedProcess process) {

@@ -1,0 +1,565 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.engine.processing.processdefinition;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import io.camunda.search.clients.SearchClientsProxy;
+import io.camunda.search.entities.ProcessInstanceEntity;
+import io.camunda.search.filter.Operation;
+import io.camunda.search.filter.ProcessInstanceFilter;
+import io.camunda.search.query.ProcessInstanceQuery;
+import io.camunda.search.query.SearchQueryResult;
+import io.camunda.zeebe.engine.EngineConfiguration;
+import io.camunda.zeebe.engine.util.EngineRule;
+import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
+import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RecordType;
+import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
+import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
+import io.camunda.zeebe.protocol.record.intent.JobIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
+import io.camunda.zeebe.protocol.record.value.BatchOperationCreationRecordValue;
+import io.camunda.zeebe.protocol.record.value.BatchOperationType;
+import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionRecordValue;
+import io.camunda.zeebe.protocol.record.value.TenantOwned;
+import io.camunda.zeebe.test.util.Strings;
+import io.camunda.zeebe.test.util.record.RecordingExporter;
+import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.agrona.concurrent.UnsafeBuffer;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TestWatcher;
+import org.mockito.Mockito;
+
+/**
+ * A suspension with {@code includeProcessInstances} creates a batch operation that suspends the
+ * running instances, once every partition applied the suspension. The assertions stop at the
+ * created batch: running it is covered by the batch operation tests.
+ */
+public class ProcessDefinitionSuspensionCascadeTest {
+
+  private static final int PARTITION_COUNT = 3;
+  private static final int DEPLOYMENT_PARTITION = 1;
+  private static final int OTHER_PARTITION = 2;
+  private static final int LAST_PARTITION = 3;
+  private static final String JOB_TYPE = "task";
+
+  @Rule public final TestWatcher recordingExporterTestWatcher = new RecordingExporterTestWatcher();
+
+  private final SearchClientsProxy searchClientsProxy = Mockito.mock(SearchClientsProxy.class);
+
+  @Rule
+  public final EngineRule engine =
+      EngineRule.multiplePartition(PARTITION_COUNT).withSearchClientsProxy(searchClientsProxy);
+
+  /** Moving the clock lets the batch run; it finds no instances. */
+  @Before
+  public void setUp() {
+    when(searchClientsProxy.withSecurityContext(any())).thenReturn(searchClientsProxy);
+    when(searchClientsProxy.searchProcessInstances(any(ProcessInstanceQuery.class)))
+        .thenReturn(new SearchQueryResult.Builder<ProcessInstanceEntity>().build());
+  }
+
+  @Test
+  public void shouldCreateBatchAfterAllPartitionsSuspended() {
+    // given
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then
+    final long batchOperationKey = suspended.getValue().getBatchOperationKey();
+    assertThat(batchOperationKey).isPositive();
+    final var created = batchCreated(batchOperationKey);
+    assertThat(created.getPartitionId()).isEqualTo(DEPLOYMENT_PARTITION);
+    assertThat(created.getValue().getBatchOperationType())
+        .isEqualTo(BatchOperationType.SUSPEND_PROCESS_INSTANCE);
+
+    final var create = batchCreateCommandOnDeploymentPartition(batchOperationKey);
+    final var finish =
+        RecordingExporter.commandDistributionRecords(CommandDistributionIntent.FINISH)
+            .withPartitionId(DEPLOYMENT_PARTITION)
+            .withRecordKey(suspended.getKey())
+            .getFirst();
+    assertThat(create.getPosition()).isGreaterThan(finish.getPosition());
+    for (int partitionId = 2; partitionId <= PARTITION_COUNT; partitionId++) {
+      // the other partition applies the suspension in the same step it acknowledges it
+      assertThat(
+              RecordingExporter.processRecords(ProcessIntent.SUSPENDED)
+                  .withPartitionId(partitionId)
+                  .withProcessDefinitionKey(processDefinitionKey)
+                  .exists())
+          .isTrue();
+      assertThat(create.getPosition())
+          .describedAs("batch created after partition %d acknowledged", partitionId)
+          .isGreaterThan(acknowledgedOnDeploymentPartition(suspended.getKey(), partitionId));
+    }
+  }
+
+  @Test
+  public void shouldFilterBatchByResolvedKeysAndTenant() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    final long firstVersionKey = deploy(processId);
+    final long secondVersionKey = deploy(processId, "v2");
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withBpmnProcessId(processId)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then
+    final var filter = filterOf(batchCreated(suspended.getValue().getBatchOperationKey()));
+    assertThat(filter.processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(firstVersionKey, secondVersionKey)));
+    assertThat(filter.tenantIdOperations())
+        .containsExactly(Operation.eq(TenantOwned.DEFAULT_TENANT_IDENTIFIER));
+  }
+
+  @Test
+  public void shouldNotIncludeDrainingVersions() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    final long firstVersionKey = deployWithServiceTask(processId);
+    final long secondVersionKey = deploy(processId, "v2");
+    drain(processId, firstVersionKey);
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withBpmnProcessId(processId)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then
+    final var filter = filterOf(batchCreated(suspended.getValue().getBatchOperationKey()));
+    assertThat(filter.processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(secondVersionKey)));
+  }
+
+  @Test
+  public void shouldNotCreateBatchWhenOnlyDrainingVersionsResolve() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    final long processDefinitionKey = deployWithServiceTask(processId);
+    drain(processId, processDefinitionKey);
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withBpmnProcessId(processId)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then - everything the request wrote on the deployment partition comes before a later one
+    assertThat(suspended.getValue().getBatchOperationKey()).isEqualTo(-1);
+    final var marker =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(deploy(Strings.newRandomValidBpmnId()))
+            .suspend();
+    final var deploymentPartitionRecords =
+        RecordingExporter.records()
+            .withPartitionId(DEPLOYMENT_PARTITION)
+            .limit(r -> r.getPosition() >= marker.getPosition())
+            .filter(r -> r.getPosition() > suspended.getPosition())
+            .toList();
+    assertThat(deploymentPartitionRecords)
+        .noneMatch(r -> r.getValueType() == ValueType.BATCH_OPERATION_CREATION)
+        .noneMatch(
+            r ->
+                r.getIntent() == CommandDistributionIntent.STARTED
+                    && r.getKey() == suspended.getKey());
+  }
+
+  @Test
+  public void shouldStillDistributeWhenAlreadySuspended() {
+    // given
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+    assertDistributionFinished(
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .suspend());
+
+    // when
+    final var suspendedAgain =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then
+    assertDistributionFinished(suspendedAgain);
+    final var created = batchCreated(suspendedAgain.getValue().getBatchOperationKey());
+    assertThat(filterOf(created).processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(processDefinitionKey)));
+  }
+
+  @Test
+  public void shouldCreateResumeBatchAfterAllPartitionsResumed() {
+    // given
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+    assertDistributionFinished(
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .suspend());
+
+    // when
+    final var resumed =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .withIncludeProcessInstances(true)
+            .resume();
+
+    // then
+    final long batchOperationKey = resumed.getValue().getBatchOperationKey();
+    assertThat(batchOperationKey).isPositive();
+    final var created = batchCreated(batchOperationKey);
+    assertThat(created.getValue().getBatchOperationType())
+        .isEqualTo(BatchOperationType.RESUME_PROCESS_INSTANCE);
+    assertThat(filterOf(created).processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(processDefinitionKey)));
+
+    final var create = batchCreateCommandOnDeploymentPartition(batchOperationKey);
+    final var finish =
+        RecordingExporter.commandDistributionRecords(CommandDistributionIntent.FINISH)
+            .withPartitionId(DEPLOYMENT_PARTITION)
+            .withRecordKey(resumed.getKey())
+            .getFirst();
+    assertThat(create.getPosition()).isGreaterThan(finish.getPosition());
+    assertCreatedOnceOnDeploymentPartition(batchOperationKey);
+  }
+
+  @Test
+  public void shouldStillDistributeResumeWhenAlreadyResumed() {
+    // given
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+
+    // when
+    final var resumed =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .withIncludeProcessInstances(true)
+            .resume();
+
+    // then
+    assertDistributionFinished(resumed);
+    final var created = batchCreated(resumed.getValue().getBatchOperationKey());
+    assertThat(created.getValue().getBatchOperationType())
+        .isEqualTo(BatchOperationType.RESUME_PROCESS_INSTANCE);
+    assertThat(filterOf(created).processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(processDefinitionKey)));
+  }
+
+  @Test
+  public void shouldCreateBatchOnlyAfterEarlierSuspensionIsApplied() {
+    // given - the first suspension sent to the other partition is lost
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+    final var dropped = new AtomicBoolean();
+    engine.interceptInterPartitionCommands(
+        (receiver, valueType, intent, key, command) ->
+            receiver != OTHER_PARTITION
+                || valueType != ValueType.PROCESS_DEFINITION_SUSPENSION
+                || !dropped.compareAndSet(false, true));
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .suspend();
+
+    // when - suspended again, nothing changes on the deployment partition
+    final var suspendedAgain =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then - the request waits in the queue behind the lost suspension
+    final long batchOperationKey = suspendedAgain.getValue().getBatchOperationKey();
+    assertThat(batchOperationKey).isPositive();
+    acknowledgedOnDeploymentPartition(suspendedAgain.getKey(), LAST_PARTITION);
+    assertThat(RecordingExporter.getRecords())
+        .noneMatch(r -> r.getValueType() == ValueType.BATCH_OPERATION_CREATION);
+
+    // when - the lost suspension is sent again
+    resendUntilAppliedOnOtherPartition(List.of(suspended.getKey(), suspendedAgain.getKey()));
+
+    // then - the batch comes after the other partition applied the earlier suspension
+    final var create = batchCreateCommandOnDeploymentPartition(batchOperationKey);
+    assertThat(create.getPosition())
+        .isGreaterThan(acknowledgedOnDeploymentPartition(suspended.getKey(), OTHER_PARTITION))
+        .isGreaterThan(acknowledgedOnDeploymentPartition(suspendedAgain.getKey(), OTHER_PARTITION));
+  }
+
+  @Test
+  public void shouldCreateBatchAfterRestartBeforeFinish() {
+    // given - every partition applied the suspension, but the last acknowledgement is lost
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+    engine.interceptInterPartitionCommands(
+        (receiver, valueType, intent, key, command) ->
+            !(intent == CommandDistributionIntent.ACKNOWLEDGE
+                && command instanceof final CommandDistributionRecord acknowledgement
+                && acknowledgement.getValueType() == ValueType.PROCESS_DEFINITION_SUSPENSION
+                && acknowledgement.getPartitionId() == LAST_PARTITION));
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .withIncludeProcessInstances(true)
+            .suspend();
+    final long batchOperationKey = suspended.getValue().getBatchOperationKey();
+    acknowledgedOnDeploymentPartition(suspended.getKey(), OTHER_PARTITION);
+    RecordingExporter.processRecords(ProcessIntent.SUSPENDED)
+        .withPartitionId(LAST_PARTITION)
+        .withProcessDefinitionKey(processDefinitionKey)
+        .await();
+
+    // when - the restart also stops dropping the acknowledgement
+    engine.stop();
+    engine.start();
+    RecordingExporter.await()
+        .untilAsserted(
+            () -> {
+              engine
+                  .getClock()
+                  .addTime(EngineConfiguration.DEFAULT_COMMAND_REDISTRIBUTION_INTERVAL);
+              assertThat(
+                      RecordingExporter.getRecords().stream()
+                          .anyMatch(
+                              r ->
+                                  r.getIntent() == BatchOperationIntent.CREATED
+                                      && r.getKey() == batchOperationKey))
+                  .isTrue();
+            });
+
+    // then
+    assertCreatedOnceOnDeploymentPartition(batchOperationKey);
+  }
+
+  @Test
+  public void shouldCreateOneBatchOnlyOnDeploymentPartition() {
+    // given
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then
+    assertCreatedOnceOnDeploymentPartition(suspended.getValue().getBatchOperationKey());
+  }
+
+  @Test
+  public void shouldNotCreateBatchWithoutFlag() {
+    // given
+    final long processDefinitionKey = deploy(Strings.newRandomValidBpmnId());
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(processDefinitionKey)
+            .suspend();
+
+    // then - a batch would be created before the distribution is marked finished
+    assertThat(suspended.getValue().getBatchOperationKey()).isEqualTo(-1);
+    assertThat(
+            RecordingExporter.records()
+                .withPartitionId(DEPLOYMENT_PARTITION)
+                .limit(
+                    r ->
+                        r.getIntent() == CommandDistributionIntent.FINISHED
+                            && r.getKey() == suspended.getKey()))
+        .noneMatch(r -> r.getValueType() == ValueType.BATCH_OPERATION_CREATION);
+  }
+
+  private long deploy(final String processId) {
+    return deploy(processId, "task");
+  }
+
+  /** A different element ID makes a new version of the same process. */
+  private long deploy(final String processId, final String elementId) {
+    return deploy(
+        Bpmn.createExecutableProcess(processId).startEvent().task(elementId).endEvent().done());
+  }
+
+  /** Instances wait at the service task, so the version can be kept draining. */
+  private long deployWithServiceTask(final String processId) {
+    return deploy(
+        Bpmn.createExecutableProcess(processId)
+            .startEvent()
+            .serviceTask("task", t -> t.zeebeJobType(JOB_TYPE))
+            .endEvent()
+            .done());
+  }
+
+  private long deploy(final BpmnModelInstance process) {
+    return engine
+        .deployment()
+        .withXmlResource(process)
+        .deploy()
+        .getValue()
+        .getProcessesMetadata()
+        .getFirst()
+        .getProcessDefinitionKey();
+  }
+
+  /** A deleted definition keeps draining while it still has a running instance. */
+  private void drain(final String processId, final long processDefinitionKey) {
+    final long processInstanceKey =
+        engine.processInstance().ofBpmnProcessId(processId).withVersion(1).create();
+    RecordingExporter.jobRecords(JobIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+    engine.resourceDeletion().withResourceKey(processDefinitionKey).delete();
+    RecordingExporter.processRecords(ProcessIntent.DRAINING)
+        .withPartitionId(DEPLOYMENT_PARTITION)
+        .withProcessDefinitionKey(processDefinitionKey)
+        .await();
+  }
+
+  private static Record<BatchOperationCreationRecordValue> batchCreated(
+      final long batchOperationKey) {
+    return RecordingExporter.batchOperationCreationRecords(BatchOperationIntent.CREATED)
+        .withPartitionId(DEPLOYMENT_PARTITION)
+        .withBatchOperationKey(batchOperationKey)
+        .getFirst();
+  }
+
+  private static Record<BatchOperationCreationRecordValue> batchCreateCommandOnDeploymentPartition(
+      final long batchOperationKey) {
+    return RecordingExporter.batchOperationCreationRecords(BatchOperationIntent.CREATE)
+        .withPartitionId(DEPLOYMENT_PARTITION)
+        .withBatchOperationKey(batchOperationKey)
+        .getFirst();
+  }
+
+  private static ProcessInstanceFilter filterOf(
+      final Record<BatchOperationCreationRecordValue> batch) {
+    return MsgPackConverter.convertToObject(
+        new UnsafeBuffer(MsgPackConverter.convertToMsgPack(batch.getValue().getEntityFilter())),
+        ProcessInstanceFilter.class);
+  }
+
+  /**
+   * The position of the event with which the deployment partition recorded the acknowledgement of
+   * the given partition.
+   */
+  private static long acknowledgedOnDeploymentPartition(
+      final long distributionKey, final int partitionId) {
+    return RecordingExporter.commandDistributionRecords(CommandDistributionIntent.ACKNOWLEDGED)
+        .withPartitionId(DEPLOYMENT_PARTITION)
+        .withRecordKey(distributionKey)
+        .filter(r -> r.getValue().getPartitionId() == partitionId)
+        .getFirst()
+        .getPosition();
+  }
+
+  /**
+   * Once the batch operation distributed itself, the deployment partition holds exactly one {@code
+   * CREATE} command for it. Positions are compared, as a restart may export records again.
+   */
+  private static void assertCreatedOnceOnDeploymentPartition(final long batchOperationKey) {
+    RecordingExporter.commandDistributionRecords(CommandDistributionIntent.FINISHED)
+        .withPartitionId(DEPLOYMENT_PARTITION)
+        .withRecordKey(batchOperationKey)
+        .await();
+    final var batchRecords =
+        RecordingExporter.getRecords().stream()
+            .filter(r -> r.getValueType() == ValueType.BATCH_OPERATION_CREATION)
+            .filter(
+                r ->
+                    ((BatchOperationCreationRecordValue) r.getValue()).getBatchOperationKey()
+                        == batchOperationKey)
+            .toList();
+    assertThat(
+            batchRecords.stream()
+                .filter(r -> r.getPartitionId() == DEPLOYMENT_PARTITION)
+                .filter(r -> r.getRecordType() == RecordType.COMMAND)
+                .filter(r -> r.getIntent() == BatchOperationIntent.CREATE)
+                .map(Record::getPosition)
+                .distinct())
+        .hasSize(1);
+    for (int partitionId = 1; partitionId <= PARTITION_COUNT; partitionId++) {
+      final int partition = partitionId;
+      assertThat(
+              batchRecords.stream()
+                  .filter(r -> r.getPartitionId() == partition)
+                  .filter(r -> r.getIntent() == BatchOperationIntent.CREATED)
+                  .map(Record::getPosition)
+                  .distinct())
+          .describedAs("batch operations created on partition %d", partition)
+          .hasSize(1);
+    }
+  }
+
+  private static void assertDistributionFinished(
+      final Record<ProcessDefinitionSuspensionRecordValue> requestEvent) {
+    assertThat(
+            RecordingExporter.commandDistributionRecords(CommandDistributionIntent.FINISHED)
+                .withPartitionId(DEPLOYMENT_PARTITION)
+                .withRecordKey(requestEvent.getKey())
+                .exists())
+        .describedAs("the distribution of %s finished", requestEvent.getIntent())
+        .isTrue();
+  }
+
+  /**
+   * Moves time forward until the other partition has applied the distributed commands with the
+   * given keys, so that a lost command is sent again.
+   */
+  private void resendUntilAppliedOnOtherPartition(final List<Long> keys) {
+    RecordingExporter.await()
+        .untilAsserted(
+            () -> {
+              engine
+                  .getClock()
+                  .addTime(EngineConfiguration.DEFAULT_COMMAND_REDISTRIBUTION_INTERVAL);
+              assertThat(
+                      RecordingExporter.processDefinitionSuspensionRecords(
+                              ProcessDefinitionSuspensionIntent.SUSPENDED)
+                          .withPartitionId(OTHER_PARTITION)
+                          .filter(event -> keys.contains(event.getKey()))
+                          .limit(keys.size())
+                          .count())
+                  .isEqualTo(keys.size());
+            });
+  }
+}

@@ -9,10 +9,14 @@ package io.camunda.zeebe.engine.processing.processdefinition;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.search.filter.Operation;
+import io.camunda.search.filter.ProcessInstanceFilter;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.record.Assertions;
 import io.camunda.zeebe.protocol.record.RejectionType;
+import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.value.AuthorizationOwnerType;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceMatcher;
@@ -22,7 +26,9 @@ import io.camunda.zeebe.protocol.record.value.PermissionType;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionResolvedVersionValue;
 import io.camunda.zeebe.protocol.record.value.deployment.ProcessMetadataValue;
 import io.camunda.zeebe.test.util.Strings;
+import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.Before;
 import org.junit.ClassRule;
 import org.junit.Rule;
@@ -116,6 +122,33 @@ public class ProcessDefinitionSuspensionMultiTenancyTest {
   }
 
   @Test
+  public void shouldFilterBatchByTenantOfDefinitionFoundByKey() {
+    // given
+    assignUserToTenant();
+    grantInstancePermissions();
+
+    // when - like the REST API, a request by key carries no tenant
+    final var suspended =
+        ENGINE
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(process.getProcessDefinitionKey())
+            .withIncludeProcessInstances(true)
+            .withAuthorizedTenantIds(tenantId)
+            .suspend(username);
+
+    // then
+    final var batch =
+        RecordingExporter.batchOperationCreationRecords(BatchOperationIntent.CREATED)
+            .withBatchOperationKey(suspended.getValue().getBatchOperationKey())
+            .getFirst();
+    final var filter =
+        MsgPackConverter.convertToObject(
+            new UnsafeBuffer(MsgPackConverter.convertToMsgPack(batch.getValue().getEntityFilter())),
+            ProcessInstanceFilter.class);
+    assertThat(filter.tenantIdOperations()).containsExactly(Operation.eq(tenantId));
+  }
+
+  @Test
   public void shouldRejectBpmnProcessIdOfUnassignedTenantAsNotFound() {
     // when
     final var rejection =
@@ -150,6 +183,29 @@ public class ProcessDefinitionSuspensionMultiTenancyTest {
         .hasRejectionReason(
             "Expected to resume process definition with key '%d', but no such process definition was found"
                 .formatted(process.getProcessDefinitionKey()));
+  }
+
+  private void grantInstancePermissions() {
+    ENGINE
+        .authorization()
+        .newAuthorization()
+        .withPermissions(PermissionType.SUSPEND_PROCESS_INSTANCE)
+        .withOwnerId(username)
+        .withOwnerType(AuthorizationOwnerType.USER)
+        .withResourceType(AuthorizationResourceType.PROCESS_DEFINITION)
+        .withResourceMatcher(AuthorizationResourceMatcher.ANY)
+        .withResourceId("*")
+        .create();
+    ENGINE
+        .authorization()
+        .newAuthorization()
+        .withPermissions(PermissionType.CREATE)
+        .withOwnerId(username)
+        .withOwnerType(AuthorizationOwnerType.USER)
+        .withResourceType(AuthorizationResourceType.BATCH)
+        .withResourceMatcher(AuthorizationResourceMatcher.ANY)
+        .withResourceId("*")
+        .create();
   }
 
   private void assignUserToTenant() {

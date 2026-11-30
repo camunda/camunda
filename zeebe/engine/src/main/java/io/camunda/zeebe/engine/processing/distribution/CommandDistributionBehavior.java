@@ -28,6 +28,8 @@ import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
 import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock;
 import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -68,6 +70,14 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   private final DistributionMetrics distributionMetrics;
   private final Writers writers;
   private final ControllableStreamClock clock;
+
+  /**
+   * Handlers that run on the distributing partition once all partitions acknowledged a distributed
+   * command, keyed by the distributed command. This is the hook ADR 0015 lists as the future
+   * improvement {@code onAllAcknowledged}, offered per command instead of as a generic callback.
+   */
+  private final Map<DistributedCommand, DistributionFinishedHandler> finishedHandlers =
+      new HashMap<>();
 
   public CommandDistributionBehavior(
       final DistributionState distributionState,
@@ -171,8 +181,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       final T value,
       final AuthInfo authInfo,
       final Set<Integer> partitions) {
-    if (partitions.isEmpty()
-        || (partitions.size() == 1 && partitions.contains(currentPartitionId))) {
+    if (!reachesOtherPartitions(partitions)) {
       return;
     }
 
@@ -200,6 +209,19 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
     getMetrics().startedDistribution();
     getMetrics().addActiveDistribution();
+  }
+
+  /**
+   * Whether a distribution to all partitions reaches a partition other than this one. If it
+   * doesn't, distributing a command does nothing, so no distribution finishes either.
+   */
+  public boolean distributesToOtherPartitions() {
+    return reachesOtherPartitions(routingInfo.desiredPartitions());
+  }
+
+  private boolean reachesOtherPartitions(final Set<Integer> partitions) {
+    return !partitions.isEmpty()
+        && !(partitions.size() == 1 && partitions.contains(currentPartitionId));
   }
 
   private void distributeToPartition(
@@ -409,8 +431,35 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     }
   }
 
+  /**
+   * Registers a handler that runs on the distributing partition when the distribution of the given
+   * command finished, i.e. every partition acknowledged it.
+   *
+   * @throws IllegalStateException if a handler is already registered for the command
+   */
+  public void onDistributionFinished(
+      final ValueType valueType, final Intent intent, final DistributionFinishedHandler handler) {
+    final var key = new DistributedCommand(valueType, intent);
+    if (finishedHandlers.putIfAbsent(key, handler) != null) {
+      throw new IllegalStateException(
+          "A distribution finished handler is already registered for %s %s"
+              .formatted(valueType, intent));
+    }
+  }
+
   public void onFinish(
       final long distributionKey, final CommandDistributionRecord distributionRecord) {
+
+    // Must run before FINISHED is written: its applier deletes the stored command.
+    final var handler =
+        finishedHandlers.get(
+            new DistributedCommand(
+                distributionRecord.getValueType(), distributionRecord.getIntent()));
+    if (handler != null) {
+      handler.onDistributionFinished(
+          distributionKey,
+          distributionState.getCommandDistributionRecord(distributionKey, currentPartitionId));
+    }
 
     Optional.ofNullable(distributionRecord.getQueueId()).ifPresent(this::continueAfterQueue);
 
@@ -440,6 +489,8 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   public void foreachRetriableDistribution(final PendingDistributionVisitor consumer) {
     distributionState.foreachRetriableDistribution(consumer);
   }
+
+  private record DistributedCommand(ValueType valueType, Intent intent) {}
 
   public interface RequestBuilder {
     DistributionRequestBuilder unordered();

@@ -18,9 +18,11 @@ import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
 import io.camunda.zeebe.protocol.record.Assertions;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RejectionType;
+import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
+import io.camunda.zeebe.protocol.record.value.BatchOperationType;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionOutcome;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionResolvedVersionValue;
@@ -636,6 +638,60 @@ public class ProcessDefinitionSuspensionTest {
         .hasRejectionType(RejectionType.INVALID_ARGUMENT)
         .hasRejectionReason(
             "Expected to suspend a process definition by key or by BPMN process ID, but both were given: key '123', BPMN process ID 'process'");
+  }
+
+  @Test
+  public void shouldCreateBatchDirectlyOnSinglePartition() {
+    // given - no other partition acknowledges a distribution, so none is finished
+    final var v1 = deploy(processModel(helper.getBpmnProcessId(), "v1"));
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(v1.getProcessDefinitionKey())
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then
+    final long batchOperationKey = suspended.getValue().getBatchOperationKey();
+    assertThat(batchOperationKey).isPositive();
+    assertThat(
+            RecordingExporter.batchOperationCreationRecords(BatchOperationIntent.CREATED)
+                .withBatchOperationKey(batchOperationKey)
+                .getFirst()
+                .getValue()
+                .getBatchOperationType())
+        .isEqualTo(BatchOperationType.SUSPEND_PROCESS_INSTANCE);
+  }
+
+  @Test
+  public void shouldCreateResumeBatchDirectlyOnSinglePartition() {
+    // given - no other partition acknowledges a distribution, so none is finished
+    final var v1 = deploy(processModel(helper.getBpmnProcessId(), "v1"));
+    engine
+        .processDefinitionSuspension()
+        .withProcessDefinitionKey(v1.getProcessDefinitionKey())
+        .suspend();
+
+    // when
+    final var resumed =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(v1.getProcessDefinitionKey())
+            .withIncludeProcessInstances(true)
+            .resume();
+
+    // then
+    final long batchOperationKey = resumed.getValue().getBatchOperationKey();
+    assertThat(batchOperationKey).isPositive();
+    assertThat(
+            RecordingExporter.batchOperationCreationRecords(BatchOperationIntent.CREATED)
+                .withBatchOperationKey(batchOperationKey)
+                .getFirst()
+                .getValue()
+                .getBatchOperationType())
+        .isEqualTo(BatchOperationType.RESUME_PROCESS_INSTANCE);
   }
 
   private static BpmnModelInstance processModel(final String processId, final String endEventId) {

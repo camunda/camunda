@@ -20,6 +20,7 @@ import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
+import io.camunda.zeebe.protocol.record.value.BatchOperationType;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionOutcome;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
@@ -37,12 +38,19 @@ import org.jspecify.annotations.NullMarked;
  * DistributionQueue#DEPLOYMENT} queue, behind the deployments and suspensions of these versions.
  * The response doesn't wait for the other partitions, so they still treat the version as suspended
  * until they have applied the distributed command.
+ *
+ * <p>With {@code includeProcessInstances}, the caller also needs the permissions to suspend the
+ * instances and to create a batch operation, and the response carries the key of the batch
+ * operation that resumes the suspended instances of the resumed versions. The command is then
+ * always distributed, and the batch operation is created once every partition applied it (see
+ * {@link ProcessDefinitionSuspensionCascadeBehavior}).
  */
 @NullMarked
 public final class ProcessDefinitionSuspensionResumeProcessor
     implements DistributedTypedRecordProcessor<ProcessDefinitionSuspensionRecord> {
 
   private final ProcessDefinitionSuspensionBehavior behavior;
+  private final ProcessDefinitionSuspensionCascadeBehavior cascade;
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
   private final TypedResponseWriter responseWriter;
@@ -53,10 +61,12 @@ public final class ProcessDefinitionSuspensionResumeProcessor
       final Writers writers,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
-      final CommandDistributionBehavior commandDistributionBehavior) {
+      final CommandDistributionBehavior commandDistributionBehavior,
+      final ProcessDefinitionSuspensionCascadeBehavior cascade) {
     behavior =
         new ProcessDefinitionSuspensionBehavior(
             processingState, writers, cslCheck, tenantCheck, commandDistributionBehavior, "resume");
+    this.cascade = cascade;
     this.keyGenerator = keyGenerator;
     stateWriter = writers.state();
     responseWriter = writers.response();
@@ -71,12 +81,31 @@ public final class ProcessDefinitionSuspensionResumeProcessor
     }
 
     final var value = command.getValue();
+    if (value.isIncludeProcessInstances()) {
+      final var permitted =
+          behavior.checkInstancePermissions(command, behavior.bpmnProcessIdOf(value));
+      if (permitted.isLeft()) {
+        behavior.reject(command, permitted.getLeft());
+        return;
+      }
+    }
+
     final long key = keyGenerator.nextKey();
     final boolean hasStateChanges = resumeVersions(value, resolved.get());
+    final boolean batchFollows =
+        cascade.prepare(
+            value,
+            ProcessDefinitionSuspensionOutcome.RESUMED,
+            ProcessDefinitionSuspensionOutcome.ALREADY_RESUMED);
 
     stateWriter.appendFollowUpEvent(key, ProcessDefinitionSuspensionIntent.RESUMED, value);
-    if (hasStateChanges) {
+    // an unchanged request is distributed too, so that its batch waits until an earlier
+    // resumption still on its way is applied everywhere
+    if (hasStateChanges || batchFollows) {
       behavior.distribute(key, command);
+    }
+    if (batchFollows && !behavior.distributesToOtherPartitions()) {
+      cascade.createBatchOperation(value, BatchOperationType.RESUME_PROCESS_INSTANCE);
     }
     responseWriter.writeAcceptedResponseOnCommand(
         key, ProcessDefinitionSuspensionIntent.RESUMED, value, command);
