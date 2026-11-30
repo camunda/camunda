@@ -454,7 +454,7 @@ public class MultiTenancyIT {
           .describedAs("Process definition should exist for tenant-a but not for tenant-b")
           .withMessageContaining("NOT_FOUND")
           .withMessageContaining("Expected to find process definition with process ID")
-          .withMessageContaining("but none found");
+          .withMessageContaining("but no active definition was found");
     }
   }
 
