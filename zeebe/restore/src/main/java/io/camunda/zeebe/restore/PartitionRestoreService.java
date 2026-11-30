@@ -9,12 +9,12 @@ package io.camunda.zeebe.restore;
 
 import static java.util.Objects.requireNonNull;
 
+import io.atomix.cluster.MemberId;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.RaftPartition;
 import io.atomix.raft.storage.RaftStorage;
-import io.atomix.raft.storage.log.entry.ConfigurationEntry;
 import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.atomix.raft.storage.system.Configuration;
 import io.camunda.zeebe.backup.api.Backup;
@@ -58,6 +58,9 @@ public class PartitionRestoreService {
               (BackupStatus status) -> status.id().zone(),
               Comparator.nullsFirst(Comparator.naturalOrder()))
           .thenComparingInt(status -> status.id().nodeId());
+  // Every replica must store the same time, but the copies can hold different configuration
+  // entries. Raft uses the time only as information, and the time must be positive.
+  private static final long RESTORED_CONFIGURATION_TIME = 1L;
   final BackupStore backupStore;
   final int partitionId;
 
@@ -157,42 +160,46 @@ public class PartitionRestoreService {
    * <p>The index of the last restored entry is necessary. Raft searches the log only after the
    * index of the stored configuration, so it does not use an older entry.
    *
+   * <p>The restore always stores the configuration, also when the log holds no configuration entry.
+   * The replicas list the backup copies independently, so they can restore different copies. The
+   * copies can have different log prefixes, and only some can hold a configuration entry. But every
+   * copy ends at the same checkpoint record, with the same index and term. The members come from
+   * the partition metadata. Thus every replica stores the same configuration.
+   *
    * <p>A configuration index without a log entry is safe here. Every restored entry is committed,
-   * and every member restores the same backup copy. Thus all members store the same configuration
-   * before one of them starts. See https://github.com/camunda/camunda/issues/60088.
+   * and all members store the same configuration before one of them starts. See
+   * https://github.com/camunda/camunda/issues/60088.
    */
   private void storeRestoredConfiguration(final Journal restoredJournal) {
-    final var serializer = new RaftEntrySBESerializer();
-    ConfigurationEntry newestConfigurationEntry = null;
-    long lastIndex = 0;
-    long lastTerm = 0;
+    final long lastIndex;
+    final long lastTerm;
     try (final var reader = restoredJournal.openReader()) {
-      while (reader.hasNext()) {
-        final var record = reader.next();
-        final var entry = serializer.readRaftLogEntry(record.data());
-        if (entry.entry() instanceof final ConfigurationEntry configurationEntry) {
-          newestConfigurationEntry = configurationEntry;
-        }
-        lastIndex = record.index();
-        lastTerm = entry.term();
+      reader.seekToLast();
+      if (!reader.hasNext()) {
+        throw new IllegalStateException(
+            "Expected the restored log of partition %d to hold the checkpoint record, but it is empty"
+                .formatted(partitionId));
       }
-    }
-    if (newestConfigurationEntry == null) {
-      return;
+      final var record = reader.next();
+      lastIndex = record.index();
+      lastTerm = new RaftEntrySBESerializer().readRaftLogEntry(record.data()).term();
     }
 
-    final var time = newestConfigurationEntry.timestamp();
+    // A fixed member order makes the stored configuration the same on every replica
     final var members =
         partition.members().stream()
+            .sorted(Comparator.comparing(MemberId::id))
             .<RaftMember>map(
-                member -> new DefaultRaftMember(member, Type.ACTIVE, Instant.ofEpochMilli(time)))
+                member ->
+                    new DefaultRaftMember(
+                        member, Type.ACTIVE, Instant.ofEpochMilli(RESTORED_CONFIGURATION_TIME)))
             .toList();
-    final var configuration = new Configuration(lastIndex, lastTerm, time, members);
+    final var configuration =
+        new Configuration(lastIndex, lastTerm, RESTORED_CONFIGURATION_TIME, members);
     LOG.info(
-        "Restored log of partition {} holds the configuration {}. The restore stores the configuration {} of the restored members instead",
-        partitionId,
-        newestConfigurationEntry,
-        configuration);
+        "The restore stores the configuration {} of the restored members for partition {}. Raft then ignores the configuration entries in the restored log.",
+        configuration,
+        partitionId);
     final var storage =
         RaftStorage.builder(meterRegistry)
             .withPrefix(partition.name())
