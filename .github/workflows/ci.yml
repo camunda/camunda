@@ -2263,7 +2263,8 @@ jobs:
     needs: [ detect-changes ]
     uses: ./.github/workflows/ci-client-components.yml
     secrets: inherit
-    permissions: { }
+    permissions:
+      id-token: write # Vault JWT login
 
   protobuf-checks:
     name: "Protobuf Backwards Compatibility"
