@@ -50,6 +50,10 @@ final class InMemoryHub implements FanoutFactory {
               Duration.ofSeconds(5),
               Set.of(FanoutProtocol.POLICY_CHANGE_SET_V1, FanoutProtocol.MANAGEMENT_STATUS_V1)));
 
+  HubFeed feed() {
+    return new HubFeed(this, TARGET);
+  }
+
   @Override
   public FanoutInbox inbox(final String target) {
     final var inbox = new RecordingInbox(factory.inbox(target));

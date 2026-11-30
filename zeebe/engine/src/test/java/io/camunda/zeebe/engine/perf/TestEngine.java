@@ -111,7 +111,8 @@ public final class TestEngine {
                             SearchClientsProxy.noop(),
                             new BrokerRequestAuthorizationConverter(
                                 EngineSecurityConfigurations.defaultConfig()),
-                            new SecretStoreRegistry(Map.of()))
+                            new SecretStoreRegistry(Map.of()),
+                            null)
                         .withListener(
                             new ProcessingExporterTransistor(
                                 testStreams.getLogStream(
