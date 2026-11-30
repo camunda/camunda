@@ -318,6 +318,7 @@ class VariableHistorySearchIT {
     // then
     assertThat(itemKeys(response)).containsExactly(itemKey(3), itemKey(4), itemKey(5));
     assertThat(response.at("/page/totalItems").asLong()).isEqualTo(7);
+    assertThat(response.at("/page/hasMoreTotalItems").asText()).isEqualTo("false");
   }
 
   @Test
