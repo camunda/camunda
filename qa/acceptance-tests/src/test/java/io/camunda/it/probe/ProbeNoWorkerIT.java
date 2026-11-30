@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 final class ProbeNoWorkerIT {
 
   private static final long REQUEST_TIMEOUT = 1_000;
+  private static final int PROBES = 10;
 
   @TestZeebe(purgeAfterEach = false)
   private static final TestStandaloneBroker BROKER =
@@ -41,28 +42,36 @@ final class ProbeNoWorkerIT {
   @ParameterizedTest
   @ValueSource(strings = {"v2/probes", "physical-tenants/default/v2/probes"})
   void shouldAnswerNoWorkerWhenNoWorkerCollectsTheProbe(final String path) throws Exception {
-    // given - a probe ID that no worker polls
-    final String probeId = "no-worker-" + path.hashCode();
-    final var request =
-        HttpRequest.newBuilder(BROKER.restAddress().resolve(path))
-            .header("Content-Type", "application/json")
-            .header("Accept", "application/json, application/problem+json")
-            // at least the request timeout plus one second, as the API documentation asks
-            .timeout(Duration.ofMillis(REQUEST_TIMEOUT + 5_000))
-            .POST(
-                BodyPublishers.ofString(
-                    """
-                    {"probeId": "%s", "input": "={region: \\"eu-west-1\\"}", "requestTimeout": %d}"""
-                        .formatted(probeId, REQUEST_TIMEOUT)))
-            .build();
+    // a time-out late by more than the gateway's 500 ms margin hit about one probe in ten, so send
+    // several one after the other
+    for (int i = 0; i < PROBES; i++) {
+      // given - a probe ID that no worker polls
+      final String probeId = "no-worker-" + path.hashCode() + "-" + i;
 
-    // when
-    final var response = httpClient.send(request, BodyHandlers.ofString());
+      // when
+      final var response = httpClient.send(probeRequest(path, probeId), BodyHandlers.ofString());
 
-    // then
-    assertThat(response.statusCode()).isEqualTo(404);
-    final var problem = new ObjectMapper().readTree(response.body());
-    assertThat(problem.get("title").asText()).isEqualTo("NO_WORKER");
-    assertThat(problem.get("detail").asText()).contains(probeId);
+      // then
+      assertThat(response.statusCode())
+          .as("status of probe %d: %s", i, response.body())
+          .isEqualTo(404);
+      final var problem = new ObjectMapper().readTree(response.body());
+      assertThat(problem.get("title").asText()).isEqualTo("NO_WORKER");
+      assertThat(problem.get("detail").asText()).contains(probeId);
+    }
+  }
+
+  private HttpRequest probeRequest(final String path, final String probeId) {
+    return HttpRequest.newBuilder(BROKER.restAddress().resolve(path))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, application/problem+json")
+        // at least the request timeout plus one second, as the API documentation asks
+        .timeout(Duration.ofMillis(REQUEST_TIMEOUT + 5_000))
+        .POST(
+            BodyPublishers.ofString(
+                """
+                {"probeId": "%s", "input": "={region: \\"eu-west-1\\"}", "requestTimeout": %d}"""
+                    .formatted(probeId, REQUEST_TIMEOUT)))
+        .build();
   }
 }
