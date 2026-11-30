@@ -100,6 +100,16 @@ final class DecodingTest {
     // then
     assertThatThrownBy(() -> Decoding.skipValue(reader))
         .hasMessage("Expected a value that ends at offset 6, but the input has only 2 bytes");
+    reader.wrap(buffer, 0, buffer.capacity());
+    assertThatThrownBy(() -> Decoding.readRaw(reader))
+        .hasMessage("Expected a value that ends at offset 6, but the input has only 2 bytes");
+
+    // and when a str32 length overflows the offset into a negative int
+    final var overflow =
+        new UnsafeBuffer(new byte[] {(byte) 0xdb, 0x7f, (byte) 0xff, (byte) 0xff, (byte) 0xff});
+    reader.wrap(overflow, 0, overflow.capacity());
+    assertThatThrownBy(() -> Decoding.skipValue(reader))
+        .hasMessageContaining("but the input has only 5 bytes");
   }
 
   @Test

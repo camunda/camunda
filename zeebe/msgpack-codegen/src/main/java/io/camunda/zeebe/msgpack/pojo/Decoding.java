@@ -92,7 +92,7 @@ public final class Decoding {
    */
   public static void skipValue(final MsgPackReader reader) {
     reader.skipValue();
-    if (reader.getOffset() > reader.getBuffer().capacity()) {
+    if (Integer.compareUnsigned(reader.getOffset(), reader.getBuffer().capacity()) > 0) {
       throw new MsgpackReaderException(
           "Expected a value that ends at offset %d, but the input has only %d bytes"
               .formatted(reader.getOffset(), reader.getBuffer().capacity()));
@@ -141,7 +141,7 @@ public final class Decoding {
   /** Wraps {@code target} around one complete msgpack value, see {@link #readString}. */
   public static UnsafeBuffer readRaw(final MsgPackReader reader, final UnsafeBuffer target) {
     final int start = reader.getOffset();
-    reader.skipValue();
+    skipValue(reader);
     target.wrap(reader.getBuffer(), start, reader.getOffset() - start);
     return target;
   }
