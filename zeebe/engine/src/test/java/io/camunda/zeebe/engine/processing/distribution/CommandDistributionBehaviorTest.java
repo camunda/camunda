@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.engine.processing.distribution;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -30,13 +32,18 @@ import io.camunda.zeebe.protocol.impl.encoding.AuthInfo.AuthDataFormat;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
+import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
+import io.camunda.zeebe.protocol.record.intent.Intent;
+import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.stream.api.InterPartitionCommandSender;
 import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -402,6 +409,145 @@ class CommandDistributionBehaviorTest {
               tuple(key, CommandDistributionIntent.ACKNOWLEDGED, 2),
               tuple(nextKey, CommandDistributionIntent.DISTRIBUTING, 2),
               tuple(key, CommandDistributionIntent.FINISH, 1));
+    }
+  }
+
+  @Nested
+  class OnFinish {
+    CommandDistributionBehavior behavior;
+
+    @BeforeEach
+    void setUp() {
+      behavior =
+          new CommandDistributionBehavior(
+              mockDistributionState,
+              writers,
+              PARTITION_ID,
+              RoutingInfo.forStaticPartitions(2),
+              mockInterpartitionCommandSender,
+              mockDistributionMetrics,
+              clock);
+    }
+
+    private CommandDistributionRecord storedSuspension(
+        final long key, final ProcessDefinitionSuspensionIntent suspensionIntent) {
+      final var stored =
+          new CommandDistributionRecord()
+              .setPartitionId(PARTITION_ID)
+              .setValueType(ValueType.PROCESS_DEFINITION_SUSPENSION)
+              .setIntent(suspensionIntent)
+              .setCommandValue(
+                  new ProcessDefinitionSuspensionRecord()
+                      .setProcessDefinitionKey(42L)
+                      .setIncludeProcessInstances(true));
+      when(mockDistributionState.getCommandDistributionRecord(key, PARTITION_ID))
+          .thenReturn(stored);
+      return stored;
+    }
+
+    private CommandDistributionRecord finishRecord(
+        final ValueType type, final Intent finishedIntent) {
+      return new CommandDistributionRecord()
+          .setPartitionId(PARTITION_ID)
+          .setValueType(type)
+          .setIntent(finishedIntent);
+    }
+
+    @Test
+    public void shouldCallHandlerWithStoredCommand() {
+      // given
+      final var key = keyGenerator.nextKey();
+      final var stored = storedSuspension(key, ProcessDefinitionSuspensionIntent.SUSPEND);
+      final var handledKeys = new ArrayList<Long>();
+      final var handledRecords = new ArrayList<CommandDistributionRecord>();
+      behavior.onDistributionFinished(
+          ValueType.PROCESS_DEFINITION_SUSPENSION,
+          ProcessDefinitionSuspensionIntent.SUSPEND,
+          (distributionKey, distribution) -> {
+            handledKeys.add(distributionKey);
+            handledRecords.add(distribution);
+          });
+
+      // when
+      behavior.onFinish(
+          key,
+          finishRecord(
+              ValueType.PROCESS_DEFINITION_SUSPENSION, ProcessDefinitionSuspensionIntent.SUSPEND));
+
+      // then
+      assertThat(handledKeys).containsExactly(key);
+      assertThat(handledRecords).hasSize(1);
+      assertThat(handledRecords.getFirst().getCommandValue()).isEqualTo(stored.getCommandValue());
+    }
+
+    @Test
+    public void shouldCallHandlerBeforeFinishedIsWritten() {
+      // given
+      final var key = keyGenerator.nextKey();
+      storedSuspension(key, ProcessDefinitionSuspensionIntent.SUSPEND);
+      behavior.onDistributionFinished(
+          ValueType.PROCESS_DEFINITION_SUSPENSION,
+          ProcessDefinitionSuspensionIntent.SUSPEND,
+          (distributionKey, distribution) ->
+              writers
+                  .command()
+                  .appendFollowUpCommand(
+                      distributionKey,
+                      ProcessDefinitionSuspensionIntent.RESUME,
+                      new ProcessDefinitionSuspensionRecord()));
+
+      // when
+      behavior.onFinish(
+          key,
+          finishRecord(
+              ValueType.PROCESS_DEFINITION_SUSPENSION, ProcessDefinitionSuspensionIntent.SUSPEND));
+
+      // then
+      assertThat(fakeProcessingResultBuilder.getFollowupRecords())
+          .extracting(Record::getIntent)
+          .containsExactly(
+              ProcessDefinitionSuspensionIntent.RESUME, CommandDistributionIntent.FINISHED);
+    }
+
+    @Test
+    public void shouldNotCallHandlerOfOtherValueTypeOrIntent() {
+      // given
+      final var key = keyGenerator.nextKey();
+      final List<Long> handledKeys = new ArrayList<>();
+      behavior.onDistributionFinished(
+          ValueType.PROCESS_DEFINITION_SUSPENSION,
+          ProcessDefinitionSuspensionIntent.RESUME,
+          (distributionKey, distribution) -> handledKeys.add(distributionKey));
+      storedSuspension(key, ProcessDefinitionSuspensionIntent.SUSPEND);
+
+      // when
+      behavior.onFinish(
+          key,
+          finishRecord(
+              ValueType.PROCESS_DEFINITION_SUSPENSION, ProcessDefinitionSuspensionIntent.SUSPEND));
+      behavior.onFinish(
+          keyGenerator.nextKey(), finishRecord(ValueType.DEPLOYMENT, DeploymentIntent.CREATE));
+
+      // then
+      assertThat(handledKeys).isEmpty();
+    }
+
+    @Test
+    public void shouldRejectSecondHandlerForSameCommand() {
+      // given
+      behavior.onDistributionFinished(
+          ValueType.PROCESS_DEFINITION_SUSPENSION,
+          ProcessDefinitionSuspensionIntent.SUSPEND,
+          (distributionKey, distribution) -> {});
+
+      // when / then
+      assertThatThrownBy(
+              () ->
+                  behavior.onDistributionFinished(
+                      ValueType.PROCESS_DEFINITION_SUSPENSION,
+                      ProcessDefinitionSuspensionIntent.SUSPEND,
+                      (distributionKey, distribution) -> {}))
+          .isInstanceOf(IllegalStateException.class);
     }
   }
 }
