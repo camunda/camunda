@@ -21,6 +21,7 @@ import io.camunda.fanout.protocol.model.CloudEvent;
 import io.camunda.fanout.protocol.model.LifecycleState;
 import io.camunda.fanout.protocol.model.ManagementStatusV1;
 import io.camunda.fanout.protocol.model.PolicyChangeSetV1;
+import io.camunda.zeebe.engine.util.EngineRule;
 import java.net.URI;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -37,7 +38,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class InMemoryHub implements FanoutFactory {
 
-  private static final String TARGET = "physical-tenant";
+  static final String TARGET = "physical-tenant";
 
   /** Every inbox opened so far, in order. */
   final List<RecordingInbox> inboxes = new CopyOnWriteArrayList<>();
@@ -49,6 +50,13 @@ final class InMemoryHub implements FanoutFactory {
               Duration.ofSeconds(30),
               Duration.ofSeconds(5),
               Set.of(FanoutProtocol.POLICY_CHANGE_SET_V1, FanoutProtocol.MANAGEMENT_STATUS_V1)));
+
+  /** Configures the engine as a physical tenant that this Hub manages under {@link #TARGET}. */
+  static EngineRule managedBy(final InMemoryHub hub, final EngineRule engine) {
+    return engine
+        .withHubFanoutFactory(hub)
+        .withEngineConfig(config -> config.setHubManaged(true).setHubTarget(TARGET));
+  }
 
   @Override
   public FanoutInbox inbox(final String target) {

@@ -53,9 +53,10 @@ leaves version 0, and its state has exactly the layout it had before policy vers
 ### Distribution
 
 Every physical tenant has its own partition set, and each set has its own partition 1. In
-hub-managed mode, the leader of partition 1 uses the Hub client library to long-poll Hub, starting
-after the last applied or rejected Hub sequence. Partition 1 stores the type and status of its Hub
-events in the `HUB_EVENT` column family. The status is one of:
+hub-managed mode, the leader of partition 1 reads the feed of Hub through the inbox of the fan-out
+client library, starting after the last applied or rejected Hub sequence, with the report of that
+event. Partition 1 stores the type, the status and the versions of its Hub events in the
+`HUB_EVENT` column family, so that a new leader can rebuild that report. The status is one of:
 
 - `BUFFERING`: the event is received, and its chunks are being collected.
 - `APPLYING`: the event is being applied.
@@ -66,9 +67,12 @@ events in the `HUB_EVENT` column family. The status is one of:
 - `REJECTED`: the content of the event cannot be applied, for a reason a retry would not change;
   the Hub sequence moves past it. `REJECT` sets it.
 
-While an update is open, the client does not poll the next change set; how the client learns that
-the update is applied is an open question of the ADR. The engine distributes each update to the
-other partitions of the same physical tenant.
+Partition 1 reports a change set to Hub only once its outcome is committed in the log, and the
+inbox reads the next change set only after that report. A change set that partition 1 cannot write
+as an update, for example one that cannot be split into chunks, is finished with `REJECT`, so its
+rejection is stored and the Hub sequence moves past it. A failed update is not reported: its event
+is `ERROR`, and partition 1 writes the change set again after a back-off. The engine distributes each update to the other
+partitions of the same physical tenant.
 
 ```mermaid
 flowchart LR
@@ -261,7 +265,7 @@ other intents control the update and carry only its identifiers.
 | `policyVersion`            | The version the update establishes.                                                                                      |
 | `basePolicyVersion`        | The base version this update is derived from.                                                                            |
 | `seqNo`                    | The Hub sequence the change set was polled up to.                                                                        |
-| `updateId`                 | A grouping identifier for the chunks of one update, defined by the transformer.                                          |
+| `updateId`                 | A grouping identifier for the chunks of one update: a random ID, new for every attempt to apply a change set.            |
 | `chunkIndex`, `chunkCount` | Position of the chunk and the total number of chunks.                                                                    |
 | Upserts                    | `tenants`, `roles`, `groups`, `mappingRules`, `authorizations` (the existing identity record values), and `memberships`. |
 | Deletes                    | `deletes` (entity type and ID), `membershipDeletes` and `authorizationDeletes`.                                          |
@@ -375,7 +379,6 @@ from the state.
 The [ADR](../../zeebe/docs/adr/0014-811-hub-managed-identity-policy-updates.md) tracks these as open
 questions, with options:
 
-- **Pausing the polling.** The Hub client has to learn that an update is applied or has failed.
 - **Event in progress after a leader change.** Partition 1 stores whether the event in progress is
   buffering or applying, so a new leader knows how far it got. How it continues from there is open.
 - **Retrying an event in `ERROR`.** A failed update marks its event `ERROR`. If the cause is a bug
