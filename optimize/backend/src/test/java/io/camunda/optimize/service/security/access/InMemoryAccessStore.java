@@ -1,0 +1,142 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.service.security.access;
+
+import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
+import io.camunda.optimize.dto.optimize.access.RoleDto;
+import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.service.db.repository.AuthorizationRepository;
+import io.camunda.optimize.service.db.repository.MappingRuleRepository;
+import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.security.api.model.authz.EntityType;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/** In-memory access store repositories, for testing the code that reads and writes the store. */
+final class InMemoryAccessStore {
+
+  private InMemoryAccessStore() {}
+
+  static final class InMemoryRoles implements RoleRepository {
+
+    private final Map<String, RoleDto> roles = new HashMap<>();
+    private final Map<String, List<RoleMemberDto>> members = new HashMap<>();
+
+    @Override
+    public Optional<RoleDto> get(final String roleId) {
+      return Optional.ofNullable(roles.get(roleId));
+    }
+
+    @Override
+    public List<RoleDto> getAll() {
+      return List.copyOf(roles.values());
+    }
+
+    @Override
+    public void upsert(final RoleDto role) {
+      roles.put(role.roleId(), role);
+    }
+
+    @Override
+    public void delete(final String roleId) {
+      roles.remove(roleId);
+      members.remove(roleId);
+    }
+
+    @Override
+    public List<RoleMemberDto> getMembers(final String roleId) {
+      return List.copyOf(members.getOrDefault(roleId, List.of()));
+    }
+
+    @Override
+    public void addMember(final String roleId, final RoleMemberDto member) {
+      final List<RoleMemberDto> roleMembers =
+          members.computeIfAbsent(roleId, ignored -> new ArrayList<>());
+      if (!roleMembers.contains(member)) {
+        roleMembers.add(member);
+      }
+    }
+
+    @Override
+    public void removeMember(final String roleId, final RoleMemberDto member) {
+      members.getOrDefault(roleId, new ArrayList<>()).remove(member);
+    }
+
+    @Override
+    public Set<String> getRoleIdsOfMembers(
+        final EntityType memberType, final Collection<String> memberIds) {
+      throw new UnsupportedOperationException();
+    }
+  }
+
+  static final class InMemoryMappingRules implements MappingRuleRepository {
+
+    private final Map<String, MappingRuleDto> mappingRules = new HashMap<>();
+
+    @Override
+    public Optional<MappingRuleDto> get(final String mappingRuleId) {
+      return Optional.ofNullable(mappingRules.get(mappingRuleId));
+    }
+
+    @Override
+    public List<MappingRuleDto> getAll() {
+      return List.copyOf(mappingRules.values());
+    }
+
+    @Override
+    public void upsert(final MappingRuleDto mappingRule) {
+      mappingRules.put(mappingRule.mappingRuleId(), mappingRule);
+    }
+
+    @Override
+    public boolean insertIfAbsent(final MappingRuleDto mappingRule) {
+      return mappingRules.putIfAbsent(mappingRule.mappingRuleId(), mappingRule) == null;
+    }
+
+    @Override
+    public void delete(final String mappingRuleId) {
+      mappingRules.remove(mappingRuleId);
+    }
+  }
+
+  static final class InMemoryAuthorizations implements AuthorizationRepository {
+
+    private final Map<String, AuthorizationDto> authorizations = new HashMap<>();
+
+    @Override
+    public Optional<AuthorizationDto> get(final String id) {
+      return Optional.ofNullable(authorizations.get(id));
+    }
+
+    @Override
+    public List<AuthorizationDto> getAll() {
+      return List.copyOf(authorizations.values());
+    }
+
+    @Override
+    public void upsert(final AuthorizationDto authorization) {
+      authorizations.put(authorization.id(), authorization);
+    }
+
+    @Override
+    public boolean insertIfAbsent(final AuthorizationDto authorization) {
+      return authorizations.putIfAbsent(authorization.id(), authorization) == null;
+    }
+
+    @Override
+    public void delete(final String id) {
+      authorizations.remove(id);
+    }
+  }
+}
