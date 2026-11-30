@@ -2103,14 +2103,6 @@
         <artifactId>thymeleaf</artifactId>
         <version>${version.thymeleaf}</version>
       </dependency>
-
-      <!-- Keep the Spring adapter on the same version as Thymeleaf core. -->
-      <dependency>
-        <groupId>org.thymeleaf</groupId>
-        <artifactId>thymeleaf-spring6</artifactId>
-        <version>${version.thymeleaf}</version>
-      </dependency>
-
       <dependency>
         <groupId>com.unboundid</groupId>
         <artifactId>unboundid-ldapsdk</artifactId>
