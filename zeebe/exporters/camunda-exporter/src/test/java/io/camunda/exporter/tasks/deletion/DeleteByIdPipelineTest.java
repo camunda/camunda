@@ -39,7 +39,7 @@ import org.slf4j.Logger;
 class DeleteByIdPipelineTest {
   private final DocumentBatch<DocToDelete, SearchAfter> batch =
       DocumentBatch.from(
-          List.of(new DocToDelete("123", null, "test-index")), new TestSearchAfter());
+          List.of(new DocToDelete("123", null, "test-index", 1L, 1L)), new TestSearchAfter());
 
   private final Logger logger = mock(Logger.class);
   private final DeleteByIdSupport support = mock(DeleteByIdSupport.class);

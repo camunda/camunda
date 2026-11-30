@@ -71,6 +71,7 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
             .query(query)
             .size(batchSize)
             .source(s -> s.fetch(false))
+            .seqNoPrimaryTerm(true)
             .sort(
                 SortOptions.of(s -> s.field(f -> f.field("id").order(SortOrder.Asc))),
                 // the same id can exist in several indices matched by the pattern (e.g. runtime
@@ -90,7 +91,12 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
                 return DocumentBatch.empty();
               }
               return DocumentBatch.from(
-                  hits.stream().map(h -> new DocToDelete(h.id(), h.routing(), h.index())).toList(),
+                  hits.stream()
+                      .map(
+                          h ->
+                              new DocToDelete(
+                                  h.id(), h.routing(), h.index(), h.seqNo(), h.primaryTerm()))
+                      .toList(),
                   new SearchAfterES(hits.getLast().sort()));
             });
   }
@@ -108,7 +114,13 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
             .map(
                 d ->
                     new BulkOperation.Builder()
-                        .delete(del -> del.id(d.id()).routing(d.routing()).index(d.index()))
+                        .delete(
+                            del ->
+                                del.id(d.id())
+                                    .routing(d.routing())
+                                    .index(d.index())
+                                    .ifSeqNo(d.seqNo())
+                                    .ifPrimaryTerm(d.primaryTerm()))
                         .build())
             .toList();
 
@@ -130,7 +142,7 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
           "There were %d errors deleting %d docs from %s"
               .formatted(failedItems.size(), response.items().size(), indexes);
       if (failedItems.stream()
-          .allMatch(item -> DeleteByIdSupport.isTransientBulkItemFailure(item.status()))) {
+          .allMatch(item -> DeleteByIdSupport.isRetryableBulkItemFailure(item.status()))) {
         throw new IncompleteDocumentDeletionException(message);
       }
       throw new IllegalStateException(message);

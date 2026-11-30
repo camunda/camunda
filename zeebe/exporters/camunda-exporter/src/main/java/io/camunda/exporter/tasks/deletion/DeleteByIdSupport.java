@@ -26,10 +26,11 @@ interface DeleteByIdSupport {
 
   /**
    * Whether a failed bulk item is worth retrying: rejections under load (429) and server-side
-   * errors (5xx) are transient, while anything else (e.g. a 4xx mapping or block error) will fail
-   * the same way again.
+   * errors (5xx) are transient, and a version conflict (409) means the document changed since it
+   * was searched, so a retry re-runs the search to re-evaluate the filter. Anything else (e.g. a
+   * 4xx mapping or block error) will fail the same way again.
    */
-  static boolean isTransientBulkItemFailure(final int status) {
-    return status == 429 || status >= 500;
+  static boolean isRetryableBulkItemFailure(final int status) {
+    return status == 409 || status == 429 || status >= 500;
   }
 }

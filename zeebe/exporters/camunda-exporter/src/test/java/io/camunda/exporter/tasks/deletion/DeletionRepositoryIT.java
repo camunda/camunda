@@ -142,6 +142,33 @@ abstract class DeletionRepositoryIT {
         .isEmpty();
   }
 
+  @Test
+  void shouldNotDeleteDocumentChangedAfterItWasSearched() throws IOException {
+    // given
+    final var indexName = operationTemplate.getFullQualifiedName();
+    final var repository = createRepository();
+    final var operation = indexOperation(indexName, 100L);
+    searchClientAdapter.refresh(indexName);
+    final var filter = FilterByKeysQuery.of(OperationTemplate.PROCESS_INSTANCE_KEY, List.of("100"));
+    final var batch = repository.searchDocumentsToDelete(indexName, filter, null, 10).join();
+    // the document stops matching the filter before the delete is sent
+    indexOperation(indexName, operation.getId(), 200L);
+
+    // when
+    final var result = repository.deleteDocBatch(batch);
+
+    // then
+    assertThat(result)
+        .failsWithin(REQUEST_TIMEOUT)
+        .withThrowableThat()
+        .havingRootCause()
+        .isInstanceOf(IncompleteDocumentDeletionException.class);
+    searchClientAdapter.refresh(indexName);
+    assertThat(searchClientAdapter.searchAll(indexName, OperationEntity.class))
+        .extracting(OperationEntity::getProcessInstanceKey)
+        .containsExactly(200L);
+  }
+
   private OperationEntity indexOperation(final String indexName, final long processInstanceKey)
       throws IOException {
     return indexOperation(indexName, UUID.randomUUID().toString(), processInstanceKey);
