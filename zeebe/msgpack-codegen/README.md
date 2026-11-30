@@ -93,7 +93,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   length), before anything is written. `read` fails with "Property 'key' has no valid value" if
   the key is missing (`reset` makes every one unset again), and `get()` of an unset holder fails
   with an `IllegalStateException` with the message of the legacy `getValue`. `toString` leaves an
-  unset property out and keeps its comma, like `ObjectValue#toString`, which is not valid JSON.
+  unset property out together with its comma, like `ObjectValue#toString`.
   `copyFrom` copies the unset state too. `equals` fails with the `MsgpackPropertyException` of the
   legacy `getValue()` if a property of either value is unset (not if both are the same instance),
   like `UnpackedObject#equals`; `hashCode` does not fail.
@@ -124,8 +124,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
 - `toString` of `MsgpackBufferValue` prints the stored properties as JSON in the format of
   `UnpackedObject`: `{"key":value,...}` in declaration order, strings and enums quoted, binaries and
   documents as quoted base64, raw values as `[packed value (length=n)]`, and the entries of unknown
-  properties last, in the same form. Unlike `UnpackedObject`, which leaves out the comma before the
-  first unknown entry, the result is valid JSON. A field annotated `@Sanitized` prints
+  properties last, in the same form. A field annotated `@Sanitized` prints
   `"***"` instead of its value, also when its POJO is nested in another one (a nested
   `UnpackedObject` only masks at the top level). The stored format is not affected.
 - Keys of a newer version that this class does not declare are unknown properties. The class keeps
