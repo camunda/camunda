@@ -10,6 +10,7 @@ package io.camunda.exporter.tasks.deletion;
 import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import io.camunda.search.connect.es.ElasticsearchConnector;
 import io.camunda.search.test.utils.SearchDBExtension;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,7 +23,7 @@ final class ElasticsearchDeletionRepositoryIT extends DeletionRepositoryIT {
   private static final Logger LOGGER =
       LoggerFactory.getLogger(ElasticsearchDeletionRepositoryIT.class);
 
-  private final ElasticsearchAsyncClient client;
+  @AutoClose private final ElasticsearchAsyncClient client;
 
   ElasticsearchDeletionRepositoryIT() {
     super("http://" + searchDB.esUrl(), true);

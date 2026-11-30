@@ -8,7 +8,9 @@
 package io.camunda.exporter.tasks.deletion;
 
 import io.camunda.search.connect.os.OpensearchConnector;
+import org.junit.jupiter.api.AutoClose;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
+import org.opensearch.client.transport.OpenSearchTransport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,10 +20,14 @@ class OpensearchDeletionRepositoryIT extends DeletionRepositoryIT {
 
   private final OpenSearchAsyncClient client;
 
+  // the OpenSearch client is not closeable itself; closing its transport releases the connections
+  @AutoClose private final OpenSearchTransport transport;
+
   OpensearchDeletionRepositoryIT() {
     super(searchDB.osUrl(), false);
     final var connector = new OpensearchConnector(config.getConnect());
     client = connector.createAsyncClient();
+    transport = client._transport();
   }
 
   @Override
