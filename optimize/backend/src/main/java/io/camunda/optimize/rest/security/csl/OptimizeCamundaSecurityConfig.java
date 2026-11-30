@@ -8,6 +8,7 @@
 package io.camunda.optimize.rest.security.csl;
 
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
+import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
@@ -124,9 +125,11 @@ public class OptimizeCamundaSecurityConfig {
   @Conditional(CslAccessStoreCondition.class)
   public MembershipPort storeMembershipPort(
       final MappingRuleRepository mappingRuleRepository,
+      final GroupRepository groupRepository,
       final RoleRepository roleRepository,
       final CamundaSecurityLibraryProperties securityProperties) {
-    return new StoreMembershipAdapter(mappingRuleRepository, roleRepository, securityProperties);
+    return new StoreMembershipAdapter(
+        mappingRuleRepository, groupRepository, roleRepository, securityProperties);
   }
 
   /** The grants CSL checks against, read from Optimize's access store when the store decides. */

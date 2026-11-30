@@ -12,11 +12,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryAuthorizations;
+import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryGroups;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryMappingRules;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryRoles;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -24,6 +27,7 @@ import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
 import io.camunda.security.api.model.config.initialization.ConfiguredAuthorization;
+import io.camunda.security.api.model.config.initialization.ConfiguredGroup;
 import io.camunda.security.api.model.config.initialization.ConfiguredMappingRule;
 import io.camunda.security.api.model.config.initialization.ConfiguredRole;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
@@ -40,6 +44,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class CslAccessStoreInitializerTest {
 
   private final InMemoryRoles roles = new InMemoryRoles();
+  private final InMemoryGroups groups = new InMemoryGroups();
   private final InMemoryMappingRules mappingRules = new InMemoryMappingRules();
   private final InMemoryAuthorizations authorizations = new InMemoryAuthorizations();
   private CamundaSecurityLibraryProperties properties;
@@ -50,6 +55,7 @@ class CslAccessStoreInitializerTest {
     // the defaults are immutable; Spring binds configured values through these setters
     properties.getInitialization().setMappingRules(new ArrayList<>());
     properties.getInitialization().setRoles(new ArrayList<>());
+    properties.getInitialization().setGroups(new ArrayList<>());
     properties.getInitialization().setAuthorizations(new ArrayList<>());
     properties.getInitialization().setDefaultRoles(new LinkedHashMap<>());
   }
@@ -165,6 +171,7 @@ class CslAccessStoreInitializerTest {
     new CslAccessStoreInitializer(
             properties,
             new InMemoryRoles(),
+            new InMemoryGroups(),
             new InMemoryMappingRules(),
             otherInstanceAuthorizations)
         .afterSingletonsInstantiated();
@@ -319,6 +326,90 @@ class CslAccessStoreInitializerTest {
         .hasMessageContaining("without a resource id");
   }
 
+  @Test
+  void shouldInitializeConfiguredGroupsWithTheirMembersAndRoles() {
+    // given
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getRoles()
+        .add(
+            new ConfiguredRole(
+                "analysts", "Analysts", null, List.of(), List.of(), List.of(), List.of()));
+    properties
+        .getInitialization()
+        .getGroups()
+        .add(
+            new ConfiguredGroup(
+                "finance",
+                "Finance",
+                null,
+                List.of("alice"),
+                List.of("analysts"),
+                List.of("finance-team"),
+                List.of("reporting")));
+
+    // when
+    start();
+
+    // then
+    assertThat(groups.get("finance")).contains(new GroupDto("finance", "Finance", null));
+    assertThat(groups.getMembers("finance"))
+        .containsExactlyInAnyOrder(
+            new GroupMemberDto(EntityType.USER, "alice"),
+            new GroupMemberDto(EntityType.CLIENT, "reporting"),
+            new GroupMemberDto(EntityType.MAPPING_RULE, "finance-team"));
+    // the group joins the roles it lists, as the relation lives on the role side
+    assertThat(roles.getMembers("analysts"))
+        .containsExactly(new RoleMemberDto(EntityType.GROUP, "finance"));
+  }
+
+  @Test
+  void shouldFailWhenTheAdminGrantGoesToAnEmptyStoredGroup() {
+    // given a stored group without members holding optimize-admin, and no groups claim
+    groups.upsert(new GroupDto("admins", "Admins", null));
+    authorizations.upsert(adminGrantOnGroup("admins"));
+
+    // when / then nobody could administer Optimize
+    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+  }
+
+  @Test
+  void shouldStartWithAnAdminGrantOnATokenGroup() {
+    // given group members come from the token, so Optimize cannot see them
+    properties.getAuthentication().getOidc().setGroupsClaim("groups");
+    authorizations.upsert(adminGrantOnGroup("admins"));
+
+    // when / then
+    start();
+  }
+
+  @Test
+  void shouldRejectAGroupThatListsAnUnknownRole() {
+    // given
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getGroups()
+        .add(
+            new ConfiguredGroup(
+                "finance", "Finance", null, List.of(), List.of("missing"), List.of(), List.of()));
+
+    // when / then
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("missing");
+  }
+
+  private static AuthorizationDto adminGrantOnGroup(final String groupId) {
+    return CslAccessStoreInitializer.initializedAuthorization(
+        AuthorizationOwnerType.GROUP,
+        groupId,
+        AuthorizationResourceType.COMPONENT,
+        "optimize-admin",
+        Set.of(PermissionType.ACCESS));
+  }
+
   private void adminMembers(final String kind, final Collection<String> memberIds) {
     properties
         .getInitialization()
@@ -335,7 +426,7 @@ class CslAccessStoreInitializerTest {
   }
 
   private void start() {
-    new CslAccessStoreInitializer(properties, roles, mappingRules, authorizations)
+    new CslAccessStoreInitializer(properties, roles, groups, mappingRules, authorizations)
         .afterSingletonsInstantiated();
   }
 }
