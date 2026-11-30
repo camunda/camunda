@@ -223,7 +223,7 @@ final class StateStoreIT {
   }
 
   @Test
-  void shouldNotWriteWithTheNewOwnersVersionAfterReadingIt() throws IOException {
+  void shouldStopAtOnceAfterReadingTheNewOwnersDocument() throws IOException {
     // given the second pod took over and the first pod then read its document
     final var stale = new StateStore(client);
     final var current = new StateStore(client);
@@ -233,11 +233,33 @@ final class StateStoreIT {
     stale.read();
 
     // when
-    final var result = stale.write(doc -> withOutcome(doc, "failed:stale"));
+    final var applied = new AtomicInteger();
+    final var result =
+        stale.write(
+            doc -> {
+              applied.incrementAndGet();
+              return withOutcome(doc, "failed:stale");
+            });
 
-    // then
+    // then the write is refused without even building the change
     assertThat(result).isInstanceOf(WriteResult.Superseded.class);
+    assertThat(applied).hasValue(0);
     assertThat(readState()).isEqualTo(owned);
+  }
+
+  @Test
+  void shouldNotBeSupersededByAReadBeforeAcquire() throws IOException {
+    // given another pod owns the document
+    new StateStore(client).acquire(jobUid());
+    final var store = new StateStore(client);
+
+    // when this pod reads before it has acquired
+    store.read();
+
+    // then it can still acquire and write
+    store.acquire(jobUid());
+    assertThat(store.write(doc -> withOutcome(doc, "done")))
+        .isInstanceOf(WriteResult.Written.class);
   }
 
   @Test

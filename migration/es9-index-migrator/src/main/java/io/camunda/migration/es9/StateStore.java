@@ -29,11 +29,12 @@ import org.springframework.core.env.Environment;
  * document is unchanged since this pod's own last write.
  *
  * <p>One instance belongs to one pod and tracks the {@code _seq_no} / {@code _primary_term} of its
- * own last write, so it is not thread-safe. Reading never changes what the pod tracks: a pod that
- * lost the token cannot act on the new owner's version, and a superseded pod stops: a restarted pod
- * uses a new instance. {@link #acquire}, {@link #read} and {@link #write} throw on transient
- * Elasticsearch errors (for example a 503), so the pod crashes and Kubernetes retries it; {@link
- * #delete} returns them as {@link DeleteResult.Failed}.
+ * own last write, so it is not thread-safe. Reading never changes that version: a pod that lost the
+ * token cannot act on the new owner's version, and once a read or a conflicting write shows the
+ * loss the pod is superseded and stops. A restarted pod uses a new instance. {@link #acquire},
+ * {@link #read} and {@link #write} throw on transient Elasticsearch errors (for example a 503), so
+ * the pod crashes and Kubernetes retries it; {@link #delete} returns them as {@link
+ * DeleteResult.Failed}.
  *
  * <p>The index must not be deleted during a run: a write would auto-create it with default settings
  * and restart the sequence numbers.
@@ -55,7 +56,7 @@ final class StateStore {
   /** This pod's own last write; null until it has acquired the document. */
   private @Nullable Versioned owned;
 
-  /** Set once a re-read showed another token or a missing document; never cleared. */
+  /** Set once a read showed another token or a missing document; never cleared. */
   private boolean superseded;
 
   StateStore(final ElasticsearchClient client) {
@@ -109,9 +110,16 @@ final class StateStore {
         "Could not acquire " + INDEX + " after " + MAX_ATTEMPTS + " attempts");
   }
 
-  /** The state, or empty when the index or the document is missing: no HOLD, nothing left. */
+  /**
+   * The state, or empty when the index or the document is missing: no HOLD, nothing left. An
+   * acquired pod that finds another token or no document is superseded from then on.
+   */
   Optional<StateDoc> read() throws IOException {
-    return Optional.ofNullable(get()).map(Versioned::doc);
+    final var current = get();
+    if (owned != null && (current == null || holdsOtherToken(current))) {
+      superseded = true;
+    }
+    return Optional.ofNullable(current).map(Versioned::doc);
   }
 
   /**
@@ -133,7 +141,7 @@ final class StateStore {
         return new WriteResult.Written(next);
       }
       final var reread = get();
-      if (reread == null || !reread.doc().token().equals(token)) {
+      if (reread == null || holdsOtherToken(reread)) {
         superseded = true;
         return new WriteResult.Superseded();
       }
@@ -175,6 +183,10 @@ final class StateStore {
       LOG.warn("Could not delete {}", INDEX, e);
       return new DeleteResult.Failed(e);
     }
+  }
+
+  private boolean holdsOtherToken(final Versioned document) {
+    return !document.doc().token().equals(token);
   }
 
   private Versioned acquired() {
