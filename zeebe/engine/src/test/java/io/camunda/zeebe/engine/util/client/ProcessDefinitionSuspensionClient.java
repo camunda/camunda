@@ -48,6 +48,12 @@ public class ProcessDefinitionSuspensionClient {
     return this;
   }
 
+  public ProcessDefinitionSuspensionClient withIncludeProcessInstances(
+      final boolean includeProcessInstances) {
+    record.setIncludeProcessInstances(includeProcessInstances);
+    return this;
+  }
+
   public ProcessDefinitionSuspensionClient withAuthorizedTenantIds(final String... tenantIds) {
     authorizedTenantIds = List.of(tenantIds);
     return this;

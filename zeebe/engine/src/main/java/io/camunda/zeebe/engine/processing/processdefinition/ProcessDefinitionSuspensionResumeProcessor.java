@@ -62,6 +62,7 @@ public final class ProcessDefinitionSuspensionResumeProcessor
     behavior =
         new ProcessDefinitionSuspensionBehavior(
             processingState,
+            keyGenerator,
             writers,
             cslCheck,
             tenantCheck,
