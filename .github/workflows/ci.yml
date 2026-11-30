@@ -1380,7 +1380,7 @@ jobs:
         uses: ./.github/actions/collect-test-artifacts
         if: ${{ failure() || cancelled() || steps.analyze-test-run.outputs.flakyTests != '' }}
         with:
-          name: "Clients / Spring-Boot-Starter / Compatibility ${{ matrix.name }}"
+          name: "Spring-Boot-Starter Compatibility ${{ matrix.name }}"
       - name: Observe build status
         if: always()
         continue-on-error: true
