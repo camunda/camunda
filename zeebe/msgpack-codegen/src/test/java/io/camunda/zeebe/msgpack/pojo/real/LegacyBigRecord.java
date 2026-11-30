@@ -21,10 +21,11 @@ import io.camunda.zeebe.msgpack.value.StringValue;
 import org.agrona.concurrent.UnsafeBuffer;
 
 /** The big record as an {@link UnpackedObject}: properties without a default are required. */
-public final class LegacyBigRecord extends UnpackedObject implements BigRecord {
+public final class LegacyBigRecord extends UnpackedObject {
   private final LongProperty key = new LongProperty("key");
   private final LongProperty parentKey = new LongProperty("parentKey");
   private final IntegerProperty partitionId = new IntegerProperty("partitionId");
+  private final IntegerProperty index = new IntegerProperty("index");
   private final BooleanProperty active = new BooleanProperty("active");
   private final EnumProperty<RecordKind> kind = new EnumProperty<>("kind", RecordKind.class);
   private final StringProperty name = new StringProperty("name");
@@ -44,10 +45,11 @@ public final class LegacyBigRecord extends UnpackedObject implements BigRecord {
       new ObjectProperty<>("legacy", new LegacyChild());
 
   public LegacyBigRecord() {
-    super(17);
+    super(18);
     declareProperty(key)
         .declareProperty(parentKey)
         .declareProperty(partitionId)
+        .declareProperty(index)
         .declareProperty(active)
         .declareProperty(kind)
         .declareProperty(name)
@@ -64,17 +66,22 @@ public final class LegacyBigRecord extends UnpackedObject implements BigRecord {
         .declareProperty(legacy);
   }
 
-  @Override
   public long getKey() {
     return key.getValue();
   }
 
-  @Override
+  public long getParentKey() {
+    return parentKey.getValue();
+  }
+
   public int getPartitionId() {
     return partitionId.getValue();
   }
 
-  @Override
+  public int getIndex() {
+    return index.getValue();
+  }
+
   public void fillExcept(final String skipped) {
     if (!"key".equals(skipped)) {
       key.setValue(2251799813685249L);
@@ -84,6 +91,9 @@ public final class LegacyBigRecord extends UnpackedObject implements BigRecord {
     }
     if (!"partitionId".equals(skipped)) {
       partitionId.setValue(3);
+    }
+    if (!"index".equals(skipped)) {
+      index.setValue(7);
     }
     if (!"active".equals(skipped)) {
       active.setValue(true);

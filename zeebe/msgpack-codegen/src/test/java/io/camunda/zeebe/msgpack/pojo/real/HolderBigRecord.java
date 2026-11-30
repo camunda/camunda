@@ -23,16 +23,16 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The big record as a generated POJO. Required longs and ints held in {@code RequiredLong} / {@code
- * RequiredInt}.
+ * The big record as a generated POJO, with both holder ({@link RequiredLong}, {@link RequiredInt})
+ * and boxed ({@code @Nullable Long}, {@code @Nullable Integer}) required longs and ints.
  */
 @MsgpackPojo
 @NullMarked
-public final class HolderBigRecord extends MsgpackBufferValue<HolderBigRecord>
-    implements BigRecord {
+public final class HolderBigRecord extends MsgpackBufferValue<HolderBigRecord> {
   final RequiredLong key = new RequiredLong();
-  final RequiredLong parentKey = new RequiredLong();
+  @Nullable Long parentKey;
   final RequiredInt partitionId = new RequiredInt();
+  @Nullable Integer index;
   @Nullable Boolean active;
   @Nullable RecordKind kind;
   @Nullable DirectBuffer name;
@@ -65,26 +65,34 @@ public final class HolderBigRecord extends MsgpackBufferValue<HolderBigRecord>
     return HolderBigRecordOps.INSTANCE;
   }
 
-  @Override
   public long getKey() {
     return key.get();
   }
 
-  @Override
+  public long getParentKey() {
+    return Decoding.required(parentKey, "parentKey");
+  }
+
   public int getPartitionId() {
     return partitionId.get();
   }
 
-  @Override
+  public int getIndex() {
+    return Decoding.required(index, "index");
+  }
+
   public void fillExcept(final String skipped) {
     if (!"key".equals(skipped)) {
       key.set(2251799813685249L);
     }
     if (!"parentKey".equals(skipped)) {
-      parentKey.set(Long.MIN_VALUE + 1);
+      parentKey = Long.MIN_VALUE + 1;
     }
     if (!"partitionId".equals(skipped)) {
       partitionId.set(3);
+    }
+    if (!"index".equals(skipped)) {
+      index = 7;
     }
     if (!"active".equals(skipped)) {
       active = true;

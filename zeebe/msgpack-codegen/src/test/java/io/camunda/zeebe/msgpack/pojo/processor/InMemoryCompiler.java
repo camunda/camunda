@@ -59,6 +59,27 @@ final class InMemoryCompiler {
   private static final String UNKNOWN =
       "\n  final UnknownProperties unknown = new UnknownProperties();";
 
+  static final Source KIND =
+      new Source("sample.Kind", "package sample; public enum Kind { ONE, TWO }");
+
+  static final Source INNER = pojo("Inner", "int value = 3;");
+
+  static final Source LEGACY =
+      new Source(
+          "sample.Legacy",
+          """
+          package sample;
+          import io.camunda.zeebe.msgpack.UnpackedObject;
+          import io.camunda.zeebe.msgpack.property.IntegerProperty;
+          public final class Legacy extends UnpackedObject {
+            private final IntegerProperty value = new IntegerProperty("value", 3);
+            public Legacy() {
+              super(1);
+              declareProperty(value);
+            }
+          }
+          """);
+
   private InMemoryCompiler() {}
 
   /** The class {@code sample.<name>} with the {@link #IMPORTS}. */
@@ -233,6 +254,14 @@ final class InMemoryCompiler {
 
     Class<?> load(final String className) throws ClassNotFoundException {
       return Class.forName(className, true, loader);
+    }
+
+    MsgpackBufferValue<?> newInstance(final String className) throws ReflectiveOperationException {
+      return (MsgpackBufferValue<?>) load(className).getConstructor().newInstance();
+    }
+
+    MsgpackBufferValue<?> newInstance() throws ReflectiveOperationException {
+      return newInstance("sample.Sample");
     }
 
     private static ClassLoader loader(final Map<String, ByteArrayOutputStream> output) {

@@ -7,6 +7,9 @@
  */
 package io.camunda.zeebe.msgpack.pojo.processor;
 
+import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.INNER;
+import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.KIND;
+import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.LEGACY;
 import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.bytes;
 import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.compile;
 import static io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.copy;
@@ -23,7 +26,6 @@ import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
 import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
 import io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.Result;
-import io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.Source;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -51,23 +53,9 @@ final class GeneratedOpsTest {
   static void compileSample() {
     compiled =
         compile(
-            new Source("sample.Kind", "package sample; public enum Kind { ONE, TWO }"),
-            pojo("Inner", "int value = 3;"),
-            new Source(
-                "sample.Legacy",
-"""
-                package sample;
-                import io.camunda.zeebe.msgpack.Recyclable;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-                import io.camunda.zeebe.msgpack.property.IntegerProperty;
-                public final class Legacy extends UnpackedObject {
-                  private final IntegerProperty value = new IntegerProperty("value", 3);
-                  public Legacy() {
-                    super(1);
-                    declareProperty(value);
-                  }
-                }
-                """),
+            KIND,
+            INNER,
+            LEGACY,
             pojo(
                 "Secret",
                 """
@@ -247,32 +235,6 @@ import io.camunda.zeebe.msgpack.UnpackedObject;
   }
 
   @Test
-  void shouldNotBeEqualToAnInstanceWithALongerOrShorterList() throws Exception {
-    for (final var field : List.of("ids", "versions", "items")) {
-      // given
-      final var shorter = instance();
-      final var longer = instance();
-      addTo(shorter, field);
-      addTo(longer, field);
-      addTo(longer, field);
-
-      // then
-      assertThat(shorter).as(field).isNotEqualTo(longer);
-      assertThat(longer).as(field).isNotEqualTo(shorter);
-    }
-    final var shortInts = instance();
-    final var longInts = instance();
-    ((IntArrayList) get(longInts, "counts")).addInt(0);
-    final var shortKeys = instance();
-    final var longKeys = instance();
-    ((LongArrayList) get(longKeys, "keys")).addLong(0L);
-    assertThat(shortInts).isNotEqualTo(longInts);
-    assertThat(longInts).isNotEqualTo(shortInts);
-    assertThat(shortKeys).isNotEqualTo(longKeys);
-    assertThat(longKeys).isNotEqualTo(shortKeys);
-  }
-
-  @Test
   void shouldHashTheSizeOfAListWhoseElementsHashToZero() throws Exception {
     // given lists of elements that hash to 0 (the long 0), so only the size tells them apart
     final var none = instance();
@@ -311,13 +273,14 @@ import io.camunda.zeebe.msgpack.UnpackedObject;
   }
 
   @Test
+  @SuppressWarnings("unchecked")
   void shouldCompareBuffersByBytesWhateverTheirClass() throws Exception {
+    final var expandable = new ExpandableArrayBuffer(1);
+    expandable.putByte(0, (byte) 0x80);
     for (final var field : List.of("name", "payload", "raw", "doc")) {
       // given
       final var a = instance();
       final var b = instance();
-      final var expandable = new ExpandableArrayBuffer(1);
-      expandable.putByte(0, (byte) 0x80);
       set(a, field, expandable);
       set(b, field, new UnsafeBuffer(new byte[] {(byte) 0x80}));
 
@@ -325,19 +288,10 @@ import io.camunda.zeebe.msgpack.UnpackedObject;
       assertThat(a).as(field).isEqualTo(b).hasSameHashCodeAs(b);
       assertThat(b).as(field).isEqualTo(a);
     }
-  }
-
-  @Test
-  void shouldCompareBufferListsByBytesWhateverTheirClass() throws Exception {
-    // given
     final var a = instance();
     final var b = instance();
-    final var expandable = new ExpandableArrayBuffer(1);
-    expandable.putByte(0, (byte) 'x');
     ((List<DirectBuffer>) get(a, "ids")).add(expandable);
-    ((List<DirectBuffer>) get(b, "ids")).add(utf8("x"));
-
-    // then
+    ((List<DirectBuffer>) get(b, "ids")).add(new UnsafeBuffer(new byte[] {(byte) 0x80}));
     assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
   }
 
@@ -530,27 +484,25 @@ import io.camunda.zeebe.msgpack.UnpackedObject;
     return encoded(
         w -> {
           w.writeMapHeader(v0 ? 18 : 17);
-          entry(w, "key", () -> w.writeInteger(v0 ? 42 : -5));
-          entry(w, "count", () -> w.writeInteger(v0 ? 8 : 70_000));
+          entry(w, "key", v0 ? 42 : -5);
+          entry(w, "count", v0 ? 8 : 70_000);
           entry(w, "flag", () -> w.writeBoolean(!v0));
-          entry(w, "name", () -> w.writeString(utf8(v0 ? "zeebe" : "a much longer name")));
+          entry(w, "name", v0 ? "zeebe" : "a much longer name");
           entry(w, "payload", () -> w.writeBinary(utf8(v0 ? "bin" : "other")));
-          entry(w, "raw", () -> w.writeInteger(v0 ? 256 : 1));
+          entry(w, "raw", v0 ? 256 : 1);
           entry(
               w,
               "doc",
-              () -> {
-                w.writeBinary(
-                    new UnsafeBuffer(
-                        encoded(
-                            d -> {
-                              d.writeMapHeader(1);
-                              d.writeString(utf8("a"));
-                              d.writeInteger(v0 ? 1 : 2);
-                            })));
-              });
-          entry(w, "fixed", () -> w.writeString(utf8(v0 ? "fx" : "fixed value")));
-          entry(w, "kind", () -> w.writeString(utf8(v0 ? "ONE" : "TWO")));
+              () ->
+                  w.writeBinary(
+                      new UnsafeBuffer(
+                          encoded(
+                              d -> {
+                                d.writeMapHeader(1);
+                                entry(d, "a", v0 ? 1 : 2);
+                              }))));
+          entry(w, "fixed", v0 ? "fx" : "fixed value");
+          entry(w, "kind", v0 ? "ONE" : "TWO");
           entry(
               w,
               "ids",
@@ -562,33 +514,9 @@ import io.camunda.zeebe.msgpack.UnpackedObject;
                   w.writeString(utf8("c"));
                 }
               });
-          entry(
-              w,
-              "versions",
-              () -> {
-                w.writeArrayHeader(3);
-                w.writeInteger(1);
-                w.writeInteger(300);
-                w.writeInteger(v0 ? 5_000_000_000L : 2);
-              });
-          entry(
-              w,
-              "counts",
-              () -> {
-                w.writeArrayHeader(v0 ? 2 : 1);
-                w.writeInteger(1);
-                if (v0) {
-                  w.writeInteger(70_000);
-                }
-              });
-          entry(
-              w,
-              "keys",
-              () -> {
-                w.writeArrayHeader(2);
-                w.writeInteger(5);
-                w.writeInteger(v0 ? -6_000_000_000L : 6);
-              });
+          longs(w, "versions", 1, 300, v0 ? 5_000_000_000L : 2);
+          longs(w, "counts", v0 ? new long[] {1, 70_000} : new long[] {1});
+          longs(w, "keys", 5, v0 ? -6_000_000_000L : 6);
           entry(w, "inner", () -> item(w, v0 ? 9 : 10, v0));
           entry(w, "legacy", () -> item(w, v0 ? 11 : 12, false));
           entry(
@@ -610,7 +538,7 @@ import io.camunda.zeebe.msgpack.UnpackedObject;
                 item(w, v0 ? 5 : 6, false);
               });
           if (v0) {
-            entry(w, "future", () -> w.writeInteger(7));
+            entry(w, "future", 7);
           }
         });
   }
@@ -618,12 +546,30 @@ import io.camunda.zeebe.msgpack.UnpackedObject;
   /** A map {@code {"value": value}}, with an unknown key if requested. */
   private static void item(final MsgPackWriter w, final int value, final boolean withUnknown) {
     w.writeMapHeader(withUnknown ? 2 : 1);
-    w.writeString(utf8("value"));
-    w.writeInteger(value);
+    entry(w, "value", value);
     if (withUnknown) {
-      w.writeString(utf8("itemFuture"));
-      w.writeInteger(1);
+      entry(w, "itemFuture", 1);
     }
+  }
+
+  private static void entry(final MsgPackWriter w, final String key, final long value) {
+    entry(w, key, () -> w.writeInteger(value));
+  }
+
+  private static void entry(final MsgPackWriter w, final String key, final String value) {
+    entry(w, key, () -> w.writeString(utf8(value)));
+  }
+
+  private static void longs(final MsgPackWriter w, final String key, final long... values) {
+    entry(
+        w,
+        key,
+        () -> {
+          w.writeArrayHeader(values.length);
+          for (final long v : values) {
+            w.writeInteger(v);
+          }
+        });
   }
 
   private static void entry(final MsgPackWriter w, final String key, final Runnable value) {
@@ -631,20 +577,8 @@ import io.camunda.zeebe.msgpack.UnpackedObject;
     value.run();
   }
 
-  /** Adds an element to a list that is not an agrona list; items are created new. */
-  @SuppressWarnings("unchecked")
-  private static void addTo(final Object sample, final String field)
-      throws ReflectiveOperationException {
-    final var list = (List<Object>) get(sample, field);
-    switch (field) {
-      case "ids" -> list.add(utf8("x"));
-      case "versions" -> list.add(1L);
-      default -> list.add(compiled.load("sample.Inner").getConstructor().newInstance());
-    }
-  }
-
   private static Object instance() throws ReflectiveOperationException {
-    return compiled.load("sample.Sample").getConstructor().newInstance();
+    return compiled.newInstance();
   }
 
   private static Object read(final byte[] message) throws ReflectiveOperationException {

@@ -235,27 +235,8 @@ final class RandomShapes {
           final var result =
               compile(
                   new Source("sample.Kind", "package sample; public enum Kind { ONE, TWO, THREE }"),
-                  new Source(
-                      "sample.Inner",
-                      InMemoryCompiler.IMPORTS
-                          + """
-                          @MsgpackPojo
-                          public final class Inner extends MsgpackBufferValue<Inner> {
-                            @Override
-                            protected io.camunda.zeebe.msgpack.pojo.MsgpackCodec<Inner> codec() {
-                              return InnerCodec.INSTANCE;
-                            }
-
-                            @Override
-                            protected io.camunda.zeebe.msgpack.pojo.MsgpackOps<Inner> ops() {
-                              return InnerOps.INSTANCE;
-                            }
-
-                            int value = 3;
-                            DirectBuffer text = Decoding.EMPTY;
-                            final UnknownProperties unknown = new UnknownProperties();
-                          }
-                          """),
+                  InMemoryCompiler.pojo(
+                      "Inner", "int value = 3; DirectBuffer text = Decoding.EMPTY;"),
                   new Source(
                       "sample.Legacy",
                       """
@@ -383,17 +364,11 @@ final class RandomShapes {
   record Schema(List<FieldSpec> fields, boolean emptyLists) {
 
     String source() {
-      final var s = new StringBuilder(InMemoryCompiler.IMPORTS);
-      s.append("@MsgpackPojo public final class Sample extends MsgpackBufferValue<Sample> {\n");
+      final var s = new StringBuilder();
       for (final var field : fields) {
-        s.append("  ").append(field.declaration(emptyLists)).append('\n');
+        s.append(field.declaration(emptyLists)).append('\n');
       }
-      s.append("  final UnknownProperties unknown = new UnknownProperties();\n");
-      s.append(
-          "  @Override protected io.camunda.zeebe.msgpack.pojo.MsgpackCodec<Sample> codec() { return SampleCodec.INSTANCE; }\n");
-      s.append(
-          "  @Override protected io.camunda.zeebe.msgpack.pojo.MsgpackOps<Sample> ops() { return SampleOps.INSTANCE; }\n");
-      return s.append("}\n").toString();
+      return InMemoryCompiler.pojo("Sample", s.toString()).code();
     }
   }
 
