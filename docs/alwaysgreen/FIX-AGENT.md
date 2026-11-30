@@ -303,7 +303,7 @@ missing one — these are the only keys it accepts:
 ```json
 {
   "surface": "sm-smoke-e2e",
-  "category": "test | chart | product | ci | not-determined",
+  "category": "test",
   "change": {
     "owner": "camunda",
     "repo": "c8-cross-component-e2e-tests",
@@ -315,6 +315,8 @@ missing one — these are the only keys it accepts:
   "blame_relevant": true
 }
 ```
+
+`category` is one value, never the list: `test`, `chart`, `product`, `ci` or `not-determined`.
 
 `change` describes the patch you left in the working tree — you do not open a PR, so it
 carries no number, URL or branch. Set it to `null` when you changed nothing.
