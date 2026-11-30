@@ -31,8 +31,9 @@ public final class BundledSchemaBpmnParser extends BpmnParser {
 
   /**
    * System property that, when {@code true}, makes parsing follow the {@code xsi:schemaLocation}
-   * hints in a model. Off by default. Same name as the property of the Zeebe BPMN model in later
-   * versions.
+   * hints in a model. Off by default. When on, the parser fetches the hinted schemas, including
+   * remote ones, restricted only by the {@code javax.xml.accessExternalSchema} system property.
+   * Same name as the property of the Zeebe BPMN model in later versions.
    */
   public static final String FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY =
       "camunda.security.bpmn.follow-schema-location-hints";
