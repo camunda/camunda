@@ -21,14 +21,12 @@ import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 final class TestRestorableBackupStore implements BackupStore {
@@ -36,7 +34,6 @@ final class TestRestorableBackupStore implements BackupStore {
   final Map<BackupIdentifier, Backup> backups = new ConcurrentHashMap<>();
   final Map<BackupIdentifier, CompletableFuture<Backup>> waiters = new ConcurrentHashMap<>();
   final Map<Integer, byte[]> metadataByPartition = new ConcurrentHashMap<>();
-  final List<BackupIdentifier> restoredIds = new CopyOnWriteArrayList<>();
 
   /**
    * Must be called before a backup is saved or marked as failed.
@@ -86,8 +83,6 @@ final class TestRestorableBackupStore implements BackupStore {
     final var matchingBackups =
         backups.values().stream()
             .filter(backup -> wildcard.matches(backup.id()))
-            // the highest node comes first, so the first copy is not the lowest node by chance
-            .sorted(Comparator.comparingInt((Backup backup) -> backup.id().nodeId()).reversed())
             .map(
                 backup ->
                     (BackupStatus)
@@ -109,7 +104,6 @@ final class TestRestorableBackupStore implements BackupStore {
 
   @Override
   public CompletableFuture<Backup> restore(final BackupIdentifier id, final Path targetFolder) {
-    restoredIds.add(id);
     final var backup = backups.get(id);
     final var snapshotFiles = copyNamedFileSet(targetFolder, backup.snapshot().namedFiles());
 
