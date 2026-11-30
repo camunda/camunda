@@ -60,7 +60,7 @@ const cloudEnv = {
   CAMUNDA_SECURITY_AUTHENTICATION_METHOD: 'OIDC',
   CAMUNDA_SECURITY_SAAS_CLUSTERID: 'optimize-e2e-cloud',
   CAMUNDA_SECURITY_SAAS_ORGANIZATIONID: 'f4e522a8-f642-4293-b5cb-1d14e1730534',
-  CAMUNDA_SECURITY_AUTHENTICATION_OIDC_CLIENTID: '4ySAuc47zUsrQVHzQGTTPSDCiecSoqnp',
+  CAMUNDA_SECURITY_AUTHENTICATION_OIDC_CLIENTID: process.env.AUTH0_CLIENTID,
   CAMUNDA_SECURITY_AUTHENTICATION_OIDC_CLIENTSECRET: process.env.AUTH0_CLIENTSECRET,
   CAMUNDA_SECURITY_AUTHENTICATION_OIDC_ISSUERURI: 'https://weblogin.cloud.dev.ultrawombat.com/',
   CAMUNDA_SECURITY_AUTHENTICATION_OIDC_JWKSETURI:
@@ -71,7 +71,7 @@ const cloudEnv = {
     '{baseScheme}://{baseHost}{basePort}/sso-callback?uuid=optimize-e2e-cloud',
   // Login id_token carries the client id as its only aud, bearer tokens carry the resource one.
   CAMUNDA_SECURITY_AUTHENTICATION_OIDC_AUDIENCES:
-    'optimize.dev.ultrawombat.com,4ySAuc47zUsrQVHzQGTTPSDCiecSoqnp',
+    `optimize.dev.ultrawombat.com,${process.env.AUTH0_CLIENTID}`,
   CAMUNDA_SECURITY_AUTHENTICATION_OIDC_AUTHORIZEREQUEST_ADDITIONALPARAMETERS_AUDIENCE:
     'cloud.dev.ultrawombat.com',
 
