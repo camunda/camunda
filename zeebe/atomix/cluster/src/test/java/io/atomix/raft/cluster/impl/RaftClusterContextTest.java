@@ -821,8 +821,7 @@ final class RaftClusterContextTest {
 
   @Test
   void shouldKeepStoredConfigurationOverOlderConfigurationEntryOnBootstrap() {
-    // given -- the restore relies on this: a stored configuration must win over an older entry
-    // in the log, else Raft uses the members of the backed up cluster
+    // given
     final var member1 = new DefaultRaftMember(new MemberId("1"), Type.ACTIVE, Instant.now());
     final var member2 = new DefaultRaftMember(new MemberId("2"), Type.ACTIVE, Instant.now());
     final var member3 = new DefaultRaftMember(new MemberId("3"), Type.ACTIVE, Instant.now());
