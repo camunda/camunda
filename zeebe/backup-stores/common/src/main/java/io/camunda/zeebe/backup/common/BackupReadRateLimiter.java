@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
 
@@ -67,7 +68,7 @@ public final class BackupReadRateLimiter {
   private final Sleeper sleeper;
   private final Scheduler scheduler;
   private final @Nullable Semaphore openStreams;
-  private long nextFreeNanos;
+  private final AtomicLong nextFreeNanos;
 
   BackupReadRateLimiter(
       final long bytesPerSecond,
@@ -90,7 +91,7 @@ public final class BackupReadRateLimiter {
     this.sleeper = sleeper;
     this.scheduler = scheduler;
     openStreams = maxOpenStreams == UNBOUNDED_STREAMS ? null : new Semaphore(maxOpenStreams, true);
-    nextFreeNanos = nanoClock.getAsLong();
+    nextFreeNanos = new AtomicLong(nanoClock.getAsLong());
   }
 
   /** Returns a limiter that never makes a read wait. */
@@ -199,12 +200,14 @@ public final class BackupReadRateLimiter {
     }
 
     final long costNanos = (long) ((double) bytes * TimeUnit.SECONDS.toNanos(1) / bytesPerSecond);
-    synchronized (this) {
+    while (true) {
       final long now = nanoClock.getAsLong();
+      final long nextFree = nextFreeNanos.get();
       // nanoTime values may overflow, so only their difference is meaningful
-      final long start = nextFreeNanos - now > 0 ? nextFreeNanos : now;
-      nextFreeNanos = start + costNanos;
-      return new Reservation(start - now, start + costNanos);
+      final long start = nextFree - now > 0 ? nextFree : now;
+      if (nextFreeNanos.compareAndSet(nextFree, start + costNanos)) {
+        return new Reservation(start - now, start + costNanos);
+      }
     }
   }
 
