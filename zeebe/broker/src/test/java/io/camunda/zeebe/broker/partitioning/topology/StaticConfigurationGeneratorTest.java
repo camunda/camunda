@@ -17,13 +17,17 @@ import io.camunda.cluster.PartitionId;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ClusterCfg;
+import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.broker.system.configuration.PartitioningCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneAwareCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
+import io.camunda.zeebe.dynamic.config.state.ExporterState;
+import io.camunda.zeebe.dynamic.config.state.ExporterState.State;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -120,6 +124,7 @@ fixed:
 
     final var partitioningCfg =
         new ObjectMapper(new YAMLFactory()).readValue(config, PartitioningCfg.class);
+    partitioningCfg.setScheme(Scheme.FIXED);
     final var clusterCfg = new ClusterCfg();
     clusterCfg.setClusterSize(3);
     clusterCfg.setPartitionsCount(3);
@@ -212,6 +217,7 @@ fixed:
 
     final var partitioningCfg =
         new ObjectMapper(new YAMLFactory()).readValue(config, PartitioningCfg.class);
+    partitioningCfg.setScheme(Scheme.FIXED);
     final var clusterCfg = new ClusterCfg();
     clusterCfg.setClusterSize(2);
     clusterCfg.setReplicationFactor(1);
@@ -237,6 +243,85 @@ fixed:
 
   private static MemberId member(final int id) {
     return MemberId.from(String.valueOf(id));
+  }
+
+  @Test
+  void shouldReturnExpectedPartitionCountsPerPhysicalTenant() {
+    // given -- RF 1, so each partition is assigned to exactly one member; member 0 gets every
+    // other partition in the round robin order (tenantA-1, tenantA-3, tenantB-1)
+    final PartitioningCfg partitioningCfg = new PartitioningCfg();
+    partitioningCfg.setScheme(Scheme.ROUND_ROBIN);
+    final ClusterCfg clusterCfg = new ClusterCfg();
+    clusterCfg.setClusterSize(2);
+    clusterCfg.setReplicationFactor(1);
+    final BrokerCfg brokerCfg = new BrokerCfg();
+    brokerCfg.setCluster(clusterCfg);
+    brokerCfg.getExperimental().setPartitioning(partitioningCfg);
+    brokerCfg.setExporters(Map.of());
+
+    final var memberId = MemberId.from("0");
+
+    // when
+    final var partitionCounts =
+        StaticConfigurationGenerator.expectedPartitionCounts(
+            brokerCfg, Map.of("tenantA", 4, "tenantB", 2), memberId);
+
+    // then -- counts are grouped per physical tenant, so a member with partitions in multiple
+    // tenants gets one entry per tenant
+    assertThat(partitionCounts)
+        .containsExactlyInAnyOrderEntriesOf(Map.of("tenantA", 2, "tenantB", 1));
+  }
+
+  @Test
+  void shouldReturnNoPartitionCountsForMemberWithoutPartitions() {
+    // given -- a single partition assigned only to member 0, so member 1 holds no partitions
+    final PartitioningCfg partitioningCfg = new PartitioningCfg();
+    partitioningCfg.setScheme(Scheme.ROUND_ROBIN);
+    final ClusterCfg clusterCfg = new ClusterCfg();
+    clusterCfg.setClusterSize(2);
+    clusterCfg.setReplicationFactor(1);
+    final BrokerCfg brokerCfg = new BrokerCfg();
+    brokerCfg.setCluster(clusterCfg);
+    brokerCfg.getExperimental().setPartitioning(partitioningCfg);
+    brokerCfg.setExporters(Map.of());
+
+    final var memberId = MemberId.from("1");
+
+    // when
+    final var partitionCounts =
+        StaticConfigurationGenerator.expectedPartitionCounts(
+            brokerCfg, Map.of("tenantA", 1), memberId);
+
+    // then -- the member is a cluster member, but holds no partition, so no tenant has a count
+    assertThat(partitionCounts).isEmpty();
+  }
+
+  @Test
+  void shouldReturnExportersInGeneratedPartitionConfig() {
+    // given -- a broker with a configured exporter; the physical tenant configs are passed
+    // separately, and exporter ids are keys in the map
+    final PartitioningCfg partitioningCfg = new PartitioningCfg();
+    partitioningCfg.setScheme(Scheme.ROUND_ROBIN);
+    final ClusterCfg clusterCfg = new ClusterCfg();
+    clusterCfg.setClusterSize(1);
+    clusterCfg.setReplicationFactor(1);
+    final BrokerCfg brokerCfg = new BrokerCfg();
+    brokerCfg.setCluster(clusterCfg);
+    brokerCfg.getExperimental().setPartitioning(partitioningCfg);
+    brokerCfg.setExporters(Map.of("exporter1", new ExporterCfg()));
+
+    // when
+    final var staticConfiguration =
+        StaticConfigurationGenerator.getStaticConfiguration(
+            brokerCfg, Map.of("tenantA", brokerCfg), MemberId.from("0"));
+
+    // then -- the configured exporter is carried over to the tenant's partition config, enabled
+    final var partitionConfig =
+        staticConfiguration.partitionConfigPerPhysicalTenant().get("tenantA");
+    assertThat(partitionConfig.exporting()).isNotNull();
+    assertThat(partitionConfig.exporting().exporters())
+        .containsExactlyEntriesOf(
+            Map.of("exporter1", new ExporterState(0, State.ENABLED, Optional.empty())));
   }
 
   @Test
