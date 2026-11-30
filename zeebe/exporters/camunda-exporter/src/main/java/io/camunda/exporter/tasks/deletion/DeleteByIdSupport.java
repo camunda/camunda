@@ -23,4 +23,13 @@ interface DeleteByIdSupport {
       final String indexName, FilterByKeysQuery<?> filter, SearchAfter searchAfter, int batchSize);
 
   CompletableFuture<Integer> deleteDocBatch(DocumentBatch<DocToDelete, SearchAfter> batch);
+
+  /**
+   * Whether a failed bulk item is worth retrying: rejections under load (429) and server-side
+   * errors (5xx) are transient, while anything else (e.g. a 4xx mapping or block error) will fail
+   * the same way again.
+   */
+  static boolean isTransientBulkItemFailure(final int status) {
+    return status == 429 || status >= 500;
+  }
 }

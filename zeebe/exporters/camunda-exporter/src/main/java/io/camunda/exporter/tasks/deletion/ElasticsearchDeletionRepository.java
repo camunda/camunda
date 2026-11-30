@@ -124,11 +124,16 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
     if (response.errors()) {
       final var indexes =
           response.items().stream().map(BulkResponseItem::index).collect(Collectors.toSet());
-      final long errorCount =
-          response.items().stream().filter(item -> item.error() != null).count();
-      throw new IllegalStateException(
+      final var failedItems =
+          response.items().stream().filter(item -> item.error() != null).toList();
+      final var message =
           "There were %d errors deleting %d docs from %s"
-              .formatted(errorCount, response.items().size(), indexes));
+              .formatted(failedItems.size(), response.items().size(), indexes);
+      if (failedItems.stream()
+          .allMatch(item -> DeleteByIdSupport.isTransientBulkItemFailure(item.status()))) {
+        throw new IncompleteDocumentDeletionException(message);
+      }
+      throw new IllegalStateException(message);
     }
 
     // only count DELETE bulk operation where result was `deleted`
