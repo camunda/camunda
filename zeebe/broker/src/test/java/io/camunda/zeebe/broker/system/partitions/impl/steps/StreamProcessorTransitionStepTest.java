@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.partition.RaftPartition;
 import io.camunda.zeebe.broker.system.partitions.TestPartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldCloseService;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldDoNothing;
@@ -28,6 +29,7 @@ import io.camunda.zeebe.stream.impl.StreamProcessor;
 import io.camunda.zeebe.stream.impl.StreamProcessorBuilder;
 import io.camunda.zeebe.util.health.HealthMonitor;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -145,6 +147,55 @@ class StreamProcessorTransitionStepTest {
     // then
     assertThat(transitionContext.getStreamProcessor()).isNull();
     verify(streamProcessorFromPrevRole).closeAsync();
+  }
+
+  @Test
+  void shouldStepDownWhenStillLeaderInTheStreamProcessorsTerm() {
+    // given
+    final var raftPartition = mock(RaftPartition.class);
+    when(raftPartition.getRole()).thenReturn(Role.LEADER);
+    when(raftPartition.term()).thenReturn(5L);
+    transitionContext.setRaftPartition(raftPartition);
+
+    // when
+    StreamProcessorTransitionStep.stepDownIfLeaderInTerm(transitionContext, 5L);
+
+    // then
+    verify(raftPartition).stepDown();
+  }
+
+  @Test
+  void shouldNotStepDownWhenTermHasMovedOn() {
+    // given
+    final var raftPartition = mock(RaftPartition.class);
+    when(raftPartition.getRole()).thenReturn(Role.LEADER);
+    when(raftPartition.term()).thenReturn(6L);
+    transitionContext.setRaftPartition(raftPartition);
+
+    // when
+    StreamProcessorTransitionStep.stepDownIfLeaderInTerm(transitionContext, 5L);
+
+    // then
+    verify(raftPartition, never()).stepDown();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Role.class,
+      names = {"LEADER"},
+      mode = EnumSource.Mode.EXCLUDE)
+  void shouldNotStepDownWhenNoLongerLeader(final Role role) {
+    // given
+    final var raftPartition = mock(RaftPartition.class);
+    when(raftPartition.getRole()).thenReturn(role);
+    when(raftPartition.term()).thenReturn(5L);
+    transitionContext.setRaftPartition(raftPartition);
+
+    // when
+    StreamProcessorTransitionStep.stepDownIfLeaderInTerm(transitionContext, 5L);
+
+    // then
+    verify(raftPartition, never()).stepDown();
   }
 
   private void transitionTo(final Role role) {
