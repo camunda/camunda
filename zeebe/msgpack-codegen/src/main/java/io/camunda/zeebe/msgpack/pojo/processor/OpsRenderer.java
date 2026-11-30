@@ -68,6 +68,13 @@ final class OpsRenderer {
                 return value;
               }
 
+              private static void requireUnset(final Object value, final String field) {
+                if (value != null) {
+                  throw new IllegalStateException(
+                      "Nullable field " + field + " of $pojo has no default: leave it uninitialized");
+                }
+              }
+
               /** For code that is generic in the type; it delegates to the static methods. */
               private static final class Instance implements MsgpackOps<$pojo> {
                 @Override
@@ -119,11 +126,14 @@ final class OpsRenderer {
       return "    target.$field.reset();\n";
     }
     if (p.presence() == Presence.NULLABLE) {
-      return "    target.$field = DEFAULTS.$field;\n";
+      return """
+            requireUnset(DEFAULTS.$field, "$field");
+            target.$field = null;
+        """;
     }
     return switch (p.type()) {
-      // checked on every reset: an exception in the static initializer is not reliably
-      // propagated, as the class is initialized while Codecs resolves these ops
+      // checked on every reset: an exception in the static initializer would fail with
+      // NoClassDefFoundError on every later call
       case LIST ->
           p.listElement().items() || p.listElement().kind() == ListElement.Kind.LIST
               ? """
@@ -135,7 +145,7 @@ final class OpsRenderer {
                     target.$field.addAll(DEFAULTS.$field);
                 """;
       case NESTED -> "    target.$field.reset();\n";
-      case STRING, BINARY, RAW, DOCUMENT ->
+      case STRING, BINARY, RAW, DOCUMENT, ENUM ->
           p.inPlace()
               ? "    target.$field.wrap(DEFAULTS.$field);\n"
               : "    target.$field = requireDefault(DEFAULTS.$field, \"$field\");\n";
@@ -204,8 +214,7 @@ final class OpsRenderer {
             case LONG, INT, BOOLEAN, ENUM -> "a.$field != b.$field";
             case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT ->
                 "!java.util.Objects.equals(a.$field, b.$field)";
-            case REQUIRED_LONG, REQUIRED_INT ->
-                "a.$field.isSet() != b.$field.isSet() || a.$field.isSet() && a.$field.get() != b.$field.get()";
+            case REQUIRED_LONG, REQUIRED_INT -> "a.$field.get() != b.$field.get()";
             case STRING, BINARY, RAW, DOCUMENT -> "!Decoding.equalContent(a.$field, b.$field)";
             case NESTED ->
                 p.pojo() ? "!$typeOps.equals(a.$field, b.$field)" : "!a.$field.equals(b.$field)";
@@ -308,14 +317,20 @@ final class OpsRenderer {
       statements = fill(p, statements, "$list", list.indent(4));
       if (p.canBeUnset()) {
         statements =
-            fill("    if (!($unset)) {\n", "$unset", p.unset("v"))
-                + statements.indent(2)
-                + "    }\n";
+            fill("    if ($set) {\n", "$set", p.isSet("v")) + statements.indent(2) + "    }\n";
       }
       body.append(statements);
     }
     if (m.unknownField() != null) {
-      body.append(fill("    v.$field.appendJson(sb, start);\n", "$field", m.unknownField()));
+      body.append(
+          fill(
+              """
+                  if (!v.$field.isEmpty()) {
+                    v.$field.appendJson(sb, start);
+                  }
+              """,
+              "$field",
+              m.unknownField()));
     }
     return fill(
         """
@@ -358,7 +373,7 @@ final class OpsRenderer {
             // the hash code of a BaseValue is not consistent with its equals (it includes whether
             // a property was set and the recycled ones), so it is not used: equal values must hash
             // alike
-            case NESTED -> p.pojo() ? "$typeOps.hashCode(v.$field)" : "0";
+            case NESTED -> p.pojo() ? "$typeOps.hashCode(v.$field)" : null;
             case LIST -> null;
           };
       final var statements =
