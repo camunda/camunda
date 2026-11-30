@@ -68,6 +68,31 @@ final class ActorPoolSizingTest {
   }
 
   @Test
+  void shouldSumThePartitionsOfAllTenantsForTheSharedPool() throws IOException {
+    // given a broker without dedicated tenant pools that holds three partitions of tenant-a and
+    // two of tenant-b
+    final var config = config(8, 3, 3);
+    final var member = MemberId.from(config.getCluster().getZone(), 0);
+    persist(
+        CurrentClusterConfiguration.init()
+            .initPartitionGroup("tenant-a")
+            .updatePartitionGroupConfig(
+                "tenant-a",
+                group -> group.addMember(member, BrokerPartitionState.initialize(partitionsOf(3))))
+            .initPartitionGroup("tenant-b")
+            .updatePartitionGroupConfig(
+                "tenant-b",
+                group ->
+                    group.addMember(member, BrokerPartitionState.initialize(partitionsOf(2, 4)))));
+
+    // when
+    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+
+    // then the shared pool runs the partition actors of every tenant of the broker
+    assertThat(counts).isEqualTo(new ThreadCounts(5, 5));
+  }
+
+  @Test
   void shouldApplyTheFloorWhenTheMemberHasNoPersistedPartitions() throws IOException {
     // given a broker that is known to the cluster but holds no partition
     final var config = config(8, 3, 3);
@@ -251,9 +276,13 @@ final class ActorPoolSizingTest {
   }
 
   private static Map<Integer, PartitionState> partitionsOf(final int count) {
+    return partitionsOf(count, 1);
+  }
+
+  private static Map<Integer, PartitionState> partitionsOf(final int count, final int firstId) {
     final var partitionConfig = DynamicPartitionConfig.init();
     final var partitions = new HashMap<Integer, PartitionState>();
-    for (int id = 1; id <= count; id++) {
+    for (int id = firstId; id < firstId + count; id++) {
       partitions.put(id, PartitionState.active(1, partitionConfig));
     }
     return partitions;
