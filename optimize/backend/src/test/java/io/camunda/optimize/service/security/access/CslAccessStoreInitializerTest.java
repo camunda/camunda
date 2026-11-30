@@ -289,6 +289,23 @@ class CslAccessStoreInitializerTest {
         .hasMessageContaining("people");
   }
 
+  @Test
+  void shouldRejectAGrantWithoutAResourceId() {
+    // given
+    adminMembers("users", List.of("demo"));
+    final ConfiguredAuthorization withoutResourceId = new ConfiguredAuthorization();
+    withoutResourceId.setOwnerType(AuthorizationOwnerType.USER);
+    withoutResourceId.setOwnerId("demo");
+    withoutResourceId.setResourceType(AuthorizationResourceType.COMPONENT);
+    withoutResourceId.setPermissions(Set.of("ACCESS"));
+    properties.getInitialization().getAuthorizations().add(withoutResourceId);
+
+    // when / then a missing id must not turn into a wildcard that also grants optimize-admin
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("without a resource id");
+  }
+
   private void adminMembers(final String kind, final Collection<String> memberIds) {
     properties
         .getInitialization()

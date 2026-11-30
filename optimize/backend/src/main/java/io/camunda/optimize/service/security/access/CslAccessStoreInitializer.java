@@ -226,11 +226,19 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
                   + ".authorizations: a COMPONENT has no properties, grant it by resource id or *.",
               configured.resourcePropertyName(), configured.ownerType(), configured.ownerId()));
     }
+    // a missing id is a misconfiguration, not a wildcard: it would also grant optimize-admin
+    if (!configured.hasResourceId()) {
+      throw new OptimizeConfigurationException(
+          String.format(
+              "Grant without a resource id for %s [%s] in camunda.security.initialization"
+                  + ".authorizations: set resourceId to a component, or to * for every component.",
+              configured.ownerType(), configured.ownerId()));
+    }
     return initializedAuthorization(
         configured.ownerType(),
         configured.ownerId(),
         configured.resourceType(),
-        configured.hasResourceId() ? configured.resourceId() : WILDCARD,
+        configured.resourceId(),
         Set.copyOf(configured.permissions()));
   }
 
