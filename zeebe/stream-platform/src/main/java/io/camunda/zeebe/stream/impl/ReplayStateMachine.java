@@ -338,6 +338,9 @@ public final class ReplayStateMachine implements LogRecordAwaiter {
   private TypedRecord<?> readRecordValue(final LoggedEvent currentEvent) {
     final UnifiedRecordValue value =
         recordValues.readRecordValue(currentEvent, metadata.getValueType());
+    if (value == null) {
+      throw NoSuchProcessorException.forUnknownValueType(metadata);
+    }
     typedEvent.wrap(currentEvent, metadata, value);
     return typedEvent;
   }

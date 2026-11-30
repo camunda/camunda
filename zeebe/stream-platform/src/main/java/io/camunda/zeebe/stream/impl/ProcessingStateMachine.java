@@ -296,6 +296,9 @@ public final class ProcessingStateMachine {
               metadata.getValueType(), metadata.getIntent());
 
       final var value = recordValues.readRecordValue(loggedEvent, metadata.getValueType());
+      if (value == null) {
+        throw NoSuchProcessorException.forUnknownValueType(metadata);
+      }
       typedCommand.wrap(loggedEvent, metadata, value);
 
       zeebeDbTransaction = transactionContext.getCurrentTransaction();
