@@ -12,7 +12,6 @@ import static io.camunda.search.clients.query.SearchQueryBuilders.dateTimeOperat
 import static io.camunda.search.clients.query.SearchQueryBuilders.longOperations;
 import static io.camunda.search.clients.query.SearchQueryBuilders.stringOperations;
 import static io.camunda.search.clients.query.SearchQueryBuilders.stringTerms;
-import static io.camunda.webapps.schema.descriptors.ProcessInstanceDependant.PROCESS_INSTANCE_KEY;
 import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.ACTOR_ID;
 import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.ACTOR_TYPE;
 import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.AGENT_ELEMENT_ID;
@@ -22,6 +21,7 @@ import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemp
 import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.OPERATION_TYPE;
 import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.PROCESS_DEFINITION_ID;
 import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.PROCESS_DEFINITION_KEY;
+import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.PROCESS_INSTANCE_KEY;
 import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.SCOPE_KEY;
 import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.TENANT_ID;
 import static io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate.TIMESTAMP;
