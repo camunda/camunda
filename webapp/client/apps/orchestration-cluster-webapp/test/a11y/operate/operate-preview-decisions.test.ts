@@ -29,6 +29,10 @@ import {
 import {DMN_XML} from '#/shared-test-modules/api-mocks/decision-definition-xmls';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 
+// TODO: drop the exclusions once https://github.com/camunda/design-system/issues/1136 is fixed
+const DATE_TIME_RANGE_PICKER_TRIGGER = '[data-slot="date-time-range-picker-trigger"]';
+const DATE_TIME_RANGE_PICKER_DAY_BUTTONS = '[data-slot="date-time-range-picker-months"] [data-day] > button';
+
 const defaultOperatePreviewDecisionsA11yHandlers = [
 	mockCurrentUserEndpoint({
 		successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
@@ -101,7 +105,7 @@ test('should have no accessibility violations with populated optional filters', 
 	);
 	await expect(page.getByLabel('Business ID', {exact: true})).toHaveValue('order-1');
 
-	const results = await makeAxeBuilder().analyze();
+	const results = await makeAxeBuilder().exclude(DATE_TIME_RANGE_PICKER_TRIGGER).analyze();
 	expect(results.violations).toEqual([]);
 });
 
@@ -115,7 +119,7 @@ test('should have no accessibility violations with the evaluation date range fie
 	await page.getByRole('menuitem', {name: 'Evaluation date range'}).click();
 	await expect(page.getByRole('group', {name: 'Evaluation date range'})).toBeVisible();
 
-	const results = await makeAxeBuilder().analyze();
+	const results = await makeAxeBuilder().exclude(DATE_TIME_RANGE_PICKER_TRIGGER).analyze();
 	expect(results.violations).toEqual([]);
 });
 
@@ -209,6 +213,9 @@ test('should have no accessibility violations with the evaluation date picker op
 		.click();
 	await expect(page.getByRole('grid').first()).toBeVisible();
 
-	const results = await makeAxeBuilder().analyze();
+	const results = await makeAxeBuilder()
+		.exclude(DATE_TIME_RANGE_PICKER_TRIGGER)
+		.exclude(DATE_TIME_RANGE_PICKER_DAY_BUTTONS)
+		.analyze();
 	expect(results.violations).toEqual([]);
 });
