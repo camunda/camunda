@@ -1063,6 +1063,7 @@ public final class EventAppliers implements EventApplier {
     register(
         CommandDistributionIntent.CONTINUED,
         new CommandDistributionContinuedApplier(distributionState));
+    register(CommandDistributionIntent.COMPLETED, NOOP_EVENT_APPLIER);
   }
 
   private void registerAuthorizationAppliers(final MutableProcessingState state) {
