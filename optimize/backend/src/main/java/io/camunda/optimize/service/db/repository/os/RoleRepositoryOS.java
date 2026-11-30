@@ -70,6 +70,11 @@ public class RoleRepositoryOS implements RoleRepository {
 
   @Override
   public void upsert(final RoleDto role) {
+    if (get(role.roleId()).isEmpty()) {
+      // an addMember racing a delete of this id can leave members behind; a new role must not
+      // inherit them
+      osClient.deleteByQuery(membersOf(role.roleId()), true, ROLE_INDEX_NAME);
+    }
     osClient.index(
         new IndexRequest.Builder<Map<String, Object>>()
             .index(ROLE_INDEX_NAME)

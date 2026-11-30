@@ -91,6 +91,15 @@ public class RoleRepositoryES implements RoleRepository {
 
   @Override
   public void upsert(final RoleDto role) {
+    if (get(role.roleId()).isEmpty()) {
+      // an addMember racing a delete of this id can leave members behind; a new role must not
+      // inherit them
+      taskRepositoryES.tryDeleteByQueryRequest(
+          membersOf(role.roleId()),
+          "orphaned members of role " + role.roleId(),
+          true,
+          ROLE_INDEX_NAME);
+    }
     try {
       esClient.index(
           OptimizeIndexRequestBuilderES.of(

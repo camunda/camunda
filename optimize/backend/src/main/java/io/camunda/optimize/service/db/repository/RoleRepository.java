@@ -25,7 +25,10 @@ public interface RoleRepository {
 
   List<RoleDto> getAll();
 
-  /** Inserts the role, or replaces it when one with the same id exists; members are kept. */
+  /**
+   * Inserts the role, or replaces it when one with the same id exists; members are kept. A new role
+   * starts without members, even if a deleted role with the same id left some behind.
+   */
   void upsert(RoleDto role);
 
   /** Deletes the role and all its members; a no-op when the role does not exist. */
