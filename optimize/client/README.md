@@ -39,12 +39,13 @@ Use `firstname.lastname` as the username.
 Create a file called `.env` in the client root directory (`optimize/client`) with the following content:
 
 ```bash
+AUTH0_CLIENTID=
 AUTH0_CLIENTSECRET=
 AUTH0_USEREMAIL=
 AUTH0_USERPASSWORD=
 ```
 
-Retrieve the credentials from the [vault](https://vault.int.camunda.com/ui/vault/secrets/secret/show/products/optimize/ci/camunda-optimize) and paste them into the `.env` file you just created.
+Retrieve the credentials from the [vault](https://vault.int.camunda.com/ui/vault/secrets/secret/show/products/optimize/ci/auth0) and paste them into the `.env` file you just created.
 
 ## Development server
 
