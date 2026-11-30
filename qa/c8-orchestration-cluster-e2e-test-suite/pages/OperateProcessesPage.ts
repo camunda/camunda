@@ -334,6 +334,25 @@ class OperateProcessesPage {
     );
   }
 
+  getDefinitionSuspensionButton(
+    action: 'Suspend' | 'Resume',
+    name: string,
+    version: number,
+  ): Locator {
+    return this.page.getByRole('button', {
+      name: `${action} Process Definition "${name} - Version ${version}"`,
+    });
+  }
+
+  async confirmDefinitionSuspension(
+    action: 'Suspend' | 'Resume',
+  ): Promise<void> {
+    await this.page
+      .getByRole('dialog', {name: `${action} Process Definition`})
+      .getByRole('button', {name: action, exact: true})
+      .click();
+  }
+
   getInstanceRow(index: number): Locator {
     return this.dataList.getByRole('row').nth(index);
   }

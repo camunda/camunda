@@ -175,6 +175,12 @@ export class OperateFiltersPanelPage {
       this.page.getByRole('option', {name, exact});
   }
 
+  async toggleSuspendedDefinitionsOnly() {
+    await this.page
+      .getByText('Suspended definitions only', {exact: true})
+      .click();
+  }
+
   async validateCheckedState(
     checked: Array<Locator>,
     unChecked: Array<Locator>,

@@ -142,6 +142,16 @@ export async function drainProcessDefinition(
   await expectProcessDefinitionState(request, processDefinitionKey, 'DRAINING');
 }
 
+export function resumeProcessDefinition(
+  request: APIRequestContext,
+  processDefinitionKey: string,
+): Promise<APIResponse> {
+  return request.post(buildUrl('/process-definitions/resumption'), {
+    headers: jsonHeaders(),
+    data: {processDefinitionKey},
+  });
+}
+
 /**
  * Starts an instance of a specific version, retrying while the create is
  * rejected `NOT_FOUND`.
