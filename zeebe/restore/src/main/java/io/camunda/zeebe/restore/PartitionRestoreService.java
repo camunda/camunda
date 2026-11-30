@@ -53,11 +53,6 @@ import org.slf4j.LoggerFactory;
 /** Restores a backup from the given {@link io.camunda.zeebe.backup.api.BackupStore}. */
 public class PartitionRestoreService {
   private static final Logger LOG = LoggerFactory.getLogger(PartitionRestoreService.class);
-  private static final Comparator<BackupStatus> BACKUP_COPY_ORDER =
-      Comparator.comparing(
-              (BackupStatus status) -> status.id().zone(),
-              Comparator.nullsFirst(Comparator.naturalOrder()))
-          .thenComparingInt(status -> status.id().nodeId());
   // Every replica must store the same time, but the copies can hold different configuration
   // entries. Raft uses the time only as information, and the time must be positive.
   private static final long RESTORED_CONFIGURATION_TIME = 1L;
@@ -369,12 +364,10 @@ public class PartitionRestoreService {
         .setMessage("Searching for completed backup")
         .log();
     final var statuses = backupStore.list(searchPattern).join();
-    // Brokers can hold completed copies with different log prefixes. All replicas must restore the
-    // same copy, else they restore different configuration entries.
     final var validStatus =
         statuses.stream()
             .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
-            .min(BACKUP_COPY_ORDER)
+            .findAny()
             .orElseThrow(
                 () ->
                     new NoSuchElementException(

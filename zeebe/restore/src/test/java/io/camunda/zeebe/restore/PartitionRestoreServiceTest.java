@@ -446,24 +446,6 @@ class PartitionRestoreServiceTest {
   }
 
   @Test
-  void shouldRestoreTheCopyOfTheLowestNodeWhenSeveralNodesHoldTheBackup() throws Exception {
-    // given
-    appendRecord(1, "data");
-    appendRecord(2, "checkpoint");
-    takeSnapshot(1, 1);
-    final var backup = takeBackup(1, 2);
-    final var higherNodeCopy = new BackupIdentifierImpl(nodeId + 1, partitionId, 1);
-    backupStore.save(
-        new BackupImpl(higherNodeCopy, backup.descriptor(), backup.snapshot(), backup.segments()));
-
-    // when
-    restoreService.restore(1, BackupValidator.none());
-
-    // then
-    assertThat(backupStore.restoredIds).containsExactly(backup.id());
-  }
-
-  @Test
   void shouldNotStoreConfigurationWhenStoringRestoredMembersIsDisabled() throws Exception {
     // given
     appendRecord(1, "data");
