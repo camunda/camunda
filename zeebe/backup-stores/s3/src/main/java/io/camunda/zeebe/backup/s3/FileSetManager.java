@@ -33,6 +33,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.apache.commons.compress.compressors.CompressorStreamFactory;
@@ -44,6 +45,7 @@ import software.amazon.awssdk.core.async.AsyncRequestBody;
 import software.amazon.awssdk.core.async.AsyncResponseTransformer;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 /** Can save and restore {@link NamedFileSet NamedFileSets}. */
 final class FileSetManager {
@@ -133,13 +135,7 @@ final class FileSetManager {
             readRateLimiter.isUnlimited() ? Optional.<Duration>empty() : config.apiCallTimeout();
         final var upload =
             client.putObject(
-                put -> {
-                  put.bucket(config.bucketName()).key(objectKey(prefix, fileName));
-                  apiCallTimeout.ifPresent(
-                      timeout ->
-                          put.overrideConfiguration(
-                              c -> c.apiCallTimeout(sdkApiCallTimeout(timeout, fileSize))));
-                },
+                putObjectRequest(objectKey(prefix, fileName), apiCallTimeout, fileSize),
                 AsyncRequestBody.fromInputStream(inputStream, fileSize, schedulerExecutor));
         if (apiCallTimeout.isPresent()) {
           joinWithin(upload, apiCallTimeout.get(), inputStream::waited);
@@ -151,6 +147,17 @@ final class FileSetManager {
       }
       return FileSet.FileMetadata.none();
     }
+  }
+
+  private Consumer<PutObjectRequest.Builder> putObjectRequest(
+      final String key, final Optional<Duration> apiCallTimeout, final long fileSize) {
+    return put -> {
+      put.bucket(config.bucketName()).key(key);
+      apiCallTimeout.ifPresent(
+          timeout ->
+              put.overrideConfiguration(
+                  c -> c.apiCallTimeout(sdkApiCallTimeout(timeout, fileSize))));
+    };
   }
 
   /**
