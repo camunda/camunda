@@ -57,7 +57,6 @@ import org.apache.hc.core5.http.message.BasicHeader;
 import org.apache.hc.core5.http.nio.ssl.TlsStrategy;
 import org.apache.hc.core5.net.URIBuilder;
 import org.apache.hc.core5.pool.PoolConcurrencyPolicy;
-import org.apache.hc.core5.ssl.SSLContexts;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 
@@ -291,7 +290,9 @@ public class HttpClientFactory {
 
   private SSLContext createSslContext() {
     if (AddressUtil.isPlaintextConnection(config.getRestAddress())) {
-      return SSLContexts.createDefault();
+      // No handshake happens on a plaintext connection; still avoid the JVM-default context, whose
+      // lazy initialization reads javax.net.ssl.keyStore and can fail on unrelated JVM settings.
+      return TlsContexts.defaultContext();
     }
     // Handles the mTLS material (CAMUNDA_MTLS_*) as well as the legacy caCertificatePath, and
     // falls back to the default context when neither is configured.
