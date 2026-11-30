@@ -32,7 +32,10 @@ dependencies {
 
 // Mirrors maven-shade-plugin: produces a `benchmarks.jar` uberjar with org.openjdk.jmh.Main
 // as Main-Class and merged service files; signed jar metadata is stripped.
+// Not cacheable: the uberjar is ~136 MB and takes ~25s to rebuild, so a cache entry costs more
+// than it saves (same reasoning as the distribution archives in :camunda-zeebe).
 tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar") {
+  outputs.cacheIf { false }
   archiveBaseName.set("benchmarks")
   archiveClassifier.set("")
   archiveVersion.set("")
