@@ -177,7 +177,9 @@ abstract class DeletionRepositoryIT {
   private OperationEntity indexOperation(
       final String indexName, final String id, final long processInstanceKey) throws IOException {
     final var entity = new OperationEntity().setId(id).setProcessInstanceKey(processInstanceKey);
-    searchClientAdapter.index(entity.getId(), indexName, entity);
+    // route by a value other than the id so documents can land on a different shard than the id
+    // alone would select; deletes only find them if the search hit's routing is passed through
+    searchClientAdapter.index(entity.getId(), "routing-" + id, indexName, entity);
     return entity;
   }
 }
