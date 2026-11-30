@@ -45,9 +45,24 @@ jobs:
         path: ${{ secrets.VAULT_JWT_PATH }}
         jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
         secrets: |
-          secret/data/products/optimize/ci/camunda-optimize AUTH0_CLIENTSECRET;
-          secret/data/products/optimize/ci/camunda-optimize AUTH0_USEREMAIL;
-          secret/data/products/optimize/ci/camunda-optimize AUTH0_USERPASSWORD;
+          secret/data/products/optimize/ci/auth0 AUTH0_CLIENTID;
+          secret/data/products/optimize/ci/auth0 AUTH0_CLIENTSECRET;
+          secret/data/products/optimize/ci/auth0 AUTH0_USEREMAIL;
+          secret/data/products/optimize/ci/auth0 AUTH0_USERPASSWORD;
+    - name: Validate Auth0 secrets
+      env:
+        AUTH0_CLIENTID: "${{ steps.secrets.outputs.AUTH0_CLIENTID }}"
+        AUTH0_CLIENTSECRET: "${{ steps.secrets.outputs.AUTH0_CLIENTSECRET }}"
+        AUTH0_USEREMAIL: "${{ steps.secrets.outputs.AUTH0_USEREMAIL }}"
+        AUTH0_USERPASSWORD: "${{ steps.secrets.outputs.AUTH0_USERPASSWORD }}"
+      run: |
+        set -euo pipefail
+        for var in AUTH0_CLIENTID AUTH0_CLIENTSECRET AUTH0_USEREMAIL AUTH0_USERPASSWORD; do
+          if [ -z "${!var}" ]; then
+            echo "::error::Missing required Auth0 secret: ${var}"
+            exit 1
+          fi
+        done
     - name: Setup Maven
       uses: ./.github/actions/setup-maven
       with:
@@ -82,6 +97,9 @@ jobs:
       run: mvn clean install -DskipTests -Dskip.docker -pl optimize/backend -am
     - name: 'start backend'
       working-directory: ./optimize/client
+      env:
+        AUTH0_CLIENTID: "${{ steps.secrets.outputs.AUTH0_CLIENTID }}"
+        AUTH0_CLIENTSECRET: "${{ steps.secrets.outputs.AUTH0_CLIENTSECRET }}"
       run: |
         yarn run start-backend-cloud ci &
     - name: Start frontend app
