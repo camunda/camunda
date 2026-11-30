@@ -20,6 +20,7 @@ plugins {
   id("net.ltgt.errorprone")
   id("org.gradle.test-retry")
   id("buildlogic.dependency-report-conventions")
+  id("buildlogic.jacoco-conventions")
 }
 
 group = "io.camunda"
