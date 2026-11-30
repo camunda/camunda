@@ -28,6 +28,7 @@ import io.camunda.zeebe.broker.system.partitions.PartitionTransition.FailedParti
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.StreamProcessorTransitionStep;
+import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
@@ -343,6 +344,7 @@ class PartitionTransitionImplTest {
     // given
     when(mockContext.getComponentHealthMonitor()).thenReturn(mock(HealthMonitor.class));
     when(mockContext.getConcurrencyControl()).thenReturn(TEST_CONCURRENCY_CONTROL);
+    when(mockContext.getCommandApiService()).thenReturn(mock(CommandApiService.class));
 
     final var mockStreamProcessor1 = mock(StreamProcessor.class);
     when(mockStreamProcessor1.openAsync(anyBoolean()))

@@ -25,6 +25,7 @@ import io.camunda.zeebe.broker.system.partitions.StateController;
 import io.camunda.zeebe.broker.system.partitions.TestPartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.StreamProcessorTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.ZeebeDbPartitionTransitionStep;
+import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
@@ -107,6 +108,7 @@ public class RandomizedPartitionTransitionTest {
 
     final var context = new TestPartitionTransitionContext();
     context.setComponentHealthMonitor(mock(HealthMonitor.class));
+    context.setCommandApiService(mock(CommandApiService.class));
 
     final var sut = new PartitionTransitionImpl(of(firstStep, streamProcessorStep));
     sut.setConcurrencyControl(actor);

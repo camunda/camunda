@@ -9,7 +9,9 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -22,6 +24,7 @@ import io.camunda.zeebe.broker.system.partitions.TestPartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldCloseService;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldDoNothing;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.PartitionTransitionTestArgumentProviders.TransitionsThatShouldInstallService;
+import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.scheduler.testing.TestActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
@@ -148,6 +151,41 @@ class StreamProcessorTransitionStepTest {
     // then
     assertThat(transitionContext.getStreamProcessor()).isNull();
     verify(streamProcessorFromPrevRole).closeAsync();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Role.class,
+      names = {"FOLLOWER", "CANDIDATE", "INACTIVE"})
+  void shouldTakePartitionOffCommandApiBeforePausing(final Role newRole) {
+    // given
+    final var commandApiService = mock(CommandApiService.class);
+    transitionContext.setCommandApiService(commandApiService);
+    transitionContext.setCurrentRole(Role.LEADER);
+    transitionContext.setStreamProcessor(streamProcessorFromPrevRole);
+
+    // when
+    step.onNewRaftRole(transitionContext, newRole);
+
+    // then
+    final var inOrder = inOrder(commandApiService, streamProcessorFromPrevRole);
+    inOrder.verify(commandApiService).onNoLongerLeader(transitionContext.getPartitionId());
+    inOrder.verify(streamProcessorFromPrevRole).pauseProcessing();
+  }
+
+  @Test
+  void shouldNotTakePartitionOffCommandApiWhenBecomingLeader() {
+    // given
+    final var commandApiService = mock(CommandApiService.class);
+    transitionContext.setCommandApiService(commandApiService);
+    transitionContext.setCurrentRole(Role.FOLLOWER);
+    transitionContext.setStreamProcessor(streamProcessorFromPrevRole);
+
+    // when
+    step.onNewRaftRole(transitionContext, Role.LEADER);
+
+    // then
+    verify(commandApiService, never()).onNoLongerLeader(anyInt());
   }
 
   @Test

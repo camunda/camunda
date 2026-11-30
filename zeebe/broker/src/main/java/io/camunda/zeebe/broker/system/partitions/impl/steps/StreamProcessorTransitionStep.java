@@ -44,6 +44,12 @@ public final class StreamProcessorTransitionStep implements PartitionTransitionS
 
   @Override
   public void onNewRaftRole(final PartitionTransitionContext context, final Role newRole) {
+    if (newRole != Role.LEADER) {
+      // the pause below reaches the command API as "processing paused", which clients get as
+      // PARTITION_UNAVAILABLE; taking the partition off the command API first makes them get a
+      // leader mismatch instead, which the gateway resends to the new leader
+      context.getCommandApiService().onNoLongerLeader(context.getPartitionId());
+    }
     final var currentRole = context.getCurrentRole();
     final var streamprocessor = context.getStreamProcessor();
     if (streamprocessor == null) {
