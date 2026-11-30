@@ -26,6 +26,7 @@ import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -112,21 +113,74 @@ final class ActorSchedulerConfigurationTest {
             sharedScheduler, tenantResolver, providerOf(sizingOf("tenanta", localPartitions)));
 
     // when
-    final var tenantScheduler = tenantSchedulers.schedulingService("tenanta");
-    final var threadGroup = actorThreadGroupOf(tenantScheduler, "count-tenant-threads");
+    final var threadNames =
+        tenantThreadNames(tenantSchedulers.schedulingService("tenanta"), "count-tenant-threads");
 
     // then the explicit count wins for each thread type independently
-    final var threadNames =
-        Thread.getAllStackTraces().keySet().stream()
-            .filter(thread -> thread.getThreadGroup() == threadGroup)
-            .map(Thread::getName)
-            .toList();
     assertThat(threadNames)
         .filteredOn(name -> name.startsWith("tenanta-zb-actors-"))
         .hasSize(expectedCpuThreads);
     assertThat(threadNames)
         .filteredOn(name -> name.startsWith("tenanta-zb-fs-workers-"))
         .hasSize(expectedIoThreads);
+  }
+
+  @Test
+  void shouldSizeEachTenantActorPoolFromItsOwnThreadCounts() throws Exception {
+    // given two tenants that override the broker-wide default with distinct counts
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.system.actor-pool.enabled", "true")
+            .withProperty("camunda.system.actor-pool.cpu-thread-count", "2")
+            .withProperty("camunda.system.actor-pool.io-thread-count", "2")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.system.actor-pool.cpu-thread-count", "1")
+            .withProperty("camunda.physical-tenants.tenanta.system.actor-pool.io-thread-count", "2")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                "tenanta")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.authorizations.enabled", "false")
+            .withProperty(
+                "camunda.physical-tenants.tenantb.system.actor-pool.cpu-thread-count", "3")
+            .withProperty("camunda.physical-tenants.tenantb.system.actor-pool.io-thread-count", "5")
+            .withProperty(
+                "camunda.physical-tenants.tenantb.data.secondary-storage.elasticsearch.index-prefix",
+                "tenantb")
+            .withProperty(
+                "camunda.physical-tenants.tenantb.security.authorizations.enabled", "false");
+    UnifiedConfigurationHelper.setCustomEnvironment(environment);
+
+    final var rootConfig = new Camunda();
+    Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(rootConfig));
+    final var tenantResolver = PhysicalTenantResolver.of(environment, rootConfig);
+    final var actorSchedulerConfiguration =
+        new ActorSchedulerConfiguration(
+            new ActorSchedulerConfiguration.SchedulerConfiguration(
+                1, 1, 0, false, "Broker", "node", true),
+            IdleStrategySupplier.ofDefault(),
+            new ActorClockConfiguration(false),
+            new SimpleMeterRegistry());
+    sharedScheduler = actorSchedulerConfiguration.scheduler();
+    tenantSchedulers =
+        actorSchedulerConfiguration.physicalTenantActorSchedulers(
+            sharedScheduler, tenantResolver, providerOf(sizingOf("tenanta", 0)));
+
+    // when each tenant's first actor is submitted
+    final var tenantAThreads =
+        tenantThreadNames(tenantSchedulers.schedulingService("tenanta"), "count-tenant-a-threads");
+    final var tenantBThreads =
+        tenantThreadNames(tenantSchedulers.schedulingService("tenantb"), "count-tenant-b-threads");
+
+    // then each pool is sized from the counts of its own tenant
+    assertThat(tenantAThreads).filteredOn(name -> name.startsWith("tenanta-zb-actors-")).hasSize(1);
+    assertThat(tenantAThreads)
+        .filteredOn(name -> name.startsWith("tenanta-zb-fs-workers-"))
+        .hasSize(2);
+    assertThat(tenantBThreads).filteredOn(name -> name.startsWith("tenantb-zb-actors-")).hasSize(3);
+    assertThat(tenantBThreads)
+        .filteredOn(name -> name.startsWith("tenantb-zb-fs-workers-"))
+        .hasSize(5);
   }
 
   @Test
@@ -271,6 +325,19 @@ final class ActorSchedulerConfigurationTest {
         },
         SchedulingHints.cpuBound());
     return threadName.get(10, TimeUnit.SECONDS);
+  }
+
+  /**
+   * The names of the threads of the given tenant's pool, created from a thread group of its own.
+   */
+  private static List<String> tenantThreadNames(
+      final ActorSchedulingService tenantScheduler, final String creatorGroupName)
+      throws Exception {
+    final var threadGroup = actorThreadGroupOf(tenantScheduler, creatorGroupName);
+    return Thread.getAllStackTraces().keySet().stream()
+        .filter(thread -> thread.getThreadGroup() == threadGroup)
+        .map(Thread::getName)
+        .toList();
   }
 
   private static ThreadGroup actorThreadGroupOf(
