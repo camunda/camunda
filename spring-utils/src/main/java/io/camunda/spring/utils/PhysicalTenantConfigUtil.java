@@ -7,11 +7,14 @@
  */
 package io.camunda.spring.utils;
 
+import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName.Form;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySource;
@@ -112,6 +115,20 @@ public final class PhysicalTenantConfigUtil {
           declaredEntryElements(environment, ConfigurationPropertyName.of(relatedMapName), key));
     }
     return elements.stream().map(map::append).toList();
+  }
+
+  /**
+   * Binds the OIDC provider config under each of {@code names} onto {@code target}, in order, and
+   * returns {@code target}. A value under a later name wins. Bind the cluster-level names first and
+   * then the names of the physical-tenant overlay, so that the result has the same values as the
+   * runtime merge.
+   */
+  public static OidcConfiguration bindProvider(
+      final Binder binder,
+      final List<ConfigurationPropertyName> names,
+      final OidcConfiguration target) {
+    names.forEach(name -> binder.bind(name, Bindable.ofInstance(target)));
+    return target;
   }
 
   private static Set<ConfigurationPropertyName> declaredEntryElements(
