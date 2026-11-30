@@ -92,6 +92,7 @@
     <version.hamcrest>3.0</version.hamcrest>
     <version.icu4j>79.1</version.icu4j>
     <version.json-schema-validator>3.0.9</version.json-schema-validator>
+    <version.joni>2.2.12</version.joni>
     <version.httpasyncclient>4.1.5</version.httpasyncclient>
     <version.httpclient>4.5.14</version.httpclient>
     <version.httpclient5>5.6.5</version.httpclient5>
@@ -954,11 +955,24 @@
         <version>${version.camunda-fanout}</version>
       </dependency>
 
+      <dependency>
+        <groupId>io.camunda.fanout</groupId>
+        <artifactId>fanout-client-test</artifactId>
+        <version>${version.camunda-fanout}</version>
+      </dependency>
+
       <!-- fanout-protocol and the MCP SDK bring different versions -->
       <dependency>
         <groupId>com.networknt</groupId>
         <artifactId>json-schema-validator</artifactId>
         <version>${version.json-schema-validator}</version>
+      </dependency>
+
+      <!-- the regex engine of json-schema-validator, as pinned by the fanout library -->
+      <dependency>
+        <groupId>org.jruby.joni</groupId>
+        <artifactId>joni</artifactId>
+        <version>${version.joni}</version>
       </dependency>
 
       <!-- Webapps Common -->
