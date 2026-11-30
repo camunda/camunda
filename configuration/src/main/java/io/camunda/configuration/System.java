@@ -14,6 +14,7 @@ import io.camunda.configuration.system.LegacyQueryApi;
 import io.camunda.configuration.system.Restore;
 import io.camunda.configuration.system.Upgrade;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
 
 public class System {
@@ -33,8 +34,11 @@ public class System {
    * never specify a value that is larger than the number of physical cores available. Good practice
    * is to leave 1-2 cores for IO threads and the operating system (it has to run somewhere). For
    * example, when running Zeebe on a machine which has 4 cores, a good value would be 2.
+   *
+   * <p>When not set, the broker derives the value from the number of partitions assigned to it,
+   * with a minimum of 2, whether or not dedicated tenant pools are enabled.
    */
-  private int cpuThreadCount = 2;
+  private @Nullable Integer cpuThreadCount;
 
   /**
    * Controls the number of IO threads in the broker-wide actor pool. These threads are used for
@@ -42,8 +46,11 @@ public class System {
    * they yield the CPU. When {@code camunda.system.actor-pool.enabled} is true, this still sizes
    * the shared pool for actors that are not specific to a physical tenant; each tenant's pool is
    * additional.
+   *
+   * <p>When not set, the broker derives the value from the number of partitions assigned to it,
+   * with a minimum of 2, whether or not dedicated tenant pools are enabled.
    */
-  private int ioThreadCount = 2;
+  private @Nullable Integer ioThreadCount;
 
   /**
    * Controls whether the system clock or mutable one. When enabled, time progression can be
@@ -57,7 +64,7 @@ public class System {
   @NestedConfigurationProperty private Restore restore = new Restore();
   @NestedConfigurationProperty private LegacyQueryApi legacyQueryApi = new LegacyQueryApi();
 
-  public int getCpuThreadCount() {
+  public @Nullable Integer getCpuThreadCount() {
     return UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
         PREFIX + ".cpu-thread-count",
         cpuThreadCount,
@@ -66,11 +73,11 @@ public class System {
         LEGACY_CPU_THREAD_COUNT_PROPERTIES);
   }
 
-  public void setCpuThreadCount(final int cpuThreadCount) {
+  public void setCpuThreadCount(final @Nullable Integer cpuThreadCount) {
     this.cpuThreadCount = cpuThreadCount;
   }
 
-  public int getIoThreadCount() {
+  public @Nullable Integer getIoThreadCount() {
     return UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
         PREFIX + ".io-thread-count",
         ioThreadCount,
@@ -79,7 +86,7 @@ public class System {
         LEGACY_IO_THREAD_COUNT_PROPERTIES);
   }
 
-  public void setIoThreadCount(final int ioThreadCount) {
+  public void setIoThreadCount(final @Nullable Integer ioThreadCount) {
     this.ioThreadCount = ioThreadCount;
   }
 

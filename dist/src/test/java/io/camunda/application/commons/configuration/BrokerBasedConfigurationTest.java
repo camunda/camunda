@@ -9,7 +9,9 @@ package io.camunda.application.commons.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beans.BrokerBasedProperties;
+import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneAwareCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
@@ -24,6 +26,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.autoconfigure.context.LifecycleProperties;
+import org.springframework.mock.env.MockEnvironment;
 
 final class BrokerBasedConfigurationTest {
 
@@ -49,7 +52,8 @@ final class BrokerBasedConfigurationTest {
             new WorkingDirectoryConfiguration.WorkingDirectory(tempDir, false),
             NodeIdProvider.staticProvider(0),
             properties,
-            new LifecycleProperties());
+            new LifecycleProperties(),
+            PhysicalTenantResolver.of(new MockEnvironment(), new Camunda()));
 
     try {
       // when

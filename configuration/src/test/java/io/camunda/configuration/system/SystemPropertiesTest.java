@@ -200,6 +200,25 @@ public class SystemPropertiesTest {
   }
 
   @Nested
+  class WithNothingSet {
+    final BrokerBasedProperties brokerCfg;
+
+    WithNothingSet(@Autowired final BrokerBasedProperties brokerCfg) {
+      this.brokerCfg = brokerCfg;
+    }
+
+    @Test
+    void shouldLeaveCpuThreadCountUnset() {
+      assertThat(brokerCfg.getThreads().getCpuThreadCount()).isNull();
+    }
+
+    @Test
+    void shouldLeaveIoThreadCountUnset() {
+      assertThat(brokerCfg.getThreads().getIoThreadCount()).isNull();
+    }
+  }
+
+  @Nested
   @TestPropertySource(
       properties = {
         // new properties
