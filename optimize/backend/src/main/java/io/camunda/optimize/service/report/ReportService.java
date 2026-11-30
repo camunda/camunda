@@ -32,6 +32,7 @@ import io.camunda.optimize.dto.optimize.query.report.combined.CombinedReportDefi
 import io.camunda.optimize.dto.optimize.query.report.combined.CombinedReportItemDto;
 import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.SingleReportDataDto;
+import io.camunda.optimize.dto.optimize.query.report.single.configuration.DistributedByType;
 import io.camunda.optimize.dto.optimize.query.report.single.decision.DecisionReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.decision.SingleDecisionReportDefinitionRequestDto;
 import io.camunda.optimize.dto.optimize.query.report.single.decision.SingleDecisionReportDefinitionUpdateDto;
@@ -39,6 +40,8 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessRepor
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessVisualization;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionUpdateDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.ProcessGroupByType;
+import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
 import io.camunda.optimize.dto.optimize.rest.AuthorizationType;
 import io.camunda.optimize.dto.optimize.rest.AuthorizedReportDefinitionResponseDto;
 import io.camunda.optimize.dto.optimize.rest.ConflictResponseDto;
@@ -168,6 +171,7 @@ public class ReportService implements CollectionReferencingService {
     Optional.ofNullable(definitionDto.getData())
         .ifPresent(
             data -> {
+              validateNotAgentRunReport(data);
               ValidationHelper.validateProcessFilters(data.getFilter());
               Optional.ofNullable(data.getConfiguration())
                   .ifPresent(
@@ -426,6 +430,7 @@ public class ReportService implements CollectionReferencingService {
     if (isSystemGeneratedReport(currentReportVersion)) {
       throw new OptimizeValidationException("System-generated reports cannot be updated");
     }
+    validateNotAgentRunReport(updatedReport.getData());
     getReportWithEditAuthorization(userId, currentReportVersion);
     ensureCompliesWithCollectionScope(
         userId, currentReportVersion.getCollectionId(), updatedReport);
@@ -673,6 +678,24 @@ public class ReportService implements CollectionReferencingService {
       } else if (reportDescription.isEmpty()) {
         throw new OptimizeValidationException("Report descriptions cannot be non-null and empty");
       }
+    }
+  }
+
+  /**
+   * Agent run views, model group-bys and model splits only serve the seeded agent insights reports
+   * that Hub reads. Users cannot save their own reports with them.
+   */
+  public void validateNotAgentRunReport(final ProcessReportDataDto data) {
+    final boolean agentRunView =
+        data.getView() != null && data.getView().getEntity() == ProcessViewEntity.AGENT_RUN;
+    final boolean groupByModel =
+        data.getGroupBy() != null && data.getGroupBy().getType() == ProcessGroupByType.AGENT_MODEL;
+    final boolean distributedByModel =
+        data.getDistributedBy() != null
+            && data.getDistributedBy().getType() == DistributedByType.AGENT_MODEL;
+    if (agentRunView || groupByModel || distributedByModel) {
+      throw new OptimizeValidationException(
+          "Agent run reports are only available in the agent insights reports and cannot be saved.");
     }
   }
 
