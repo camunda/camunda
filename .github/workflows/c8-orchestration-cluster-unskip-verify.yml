@@ -403,13 +403,50 @@ jobs:
           echo "Baseline exit status: ${status}"
           exit 0
 
+      # The installation token minted at job start lives one hour, and the
+      # workspace clone, environment startup and baseline run can eat most of
+      # it before the agent begins -- the agent then ends by pushing onto the PR
+      # branch. Restart the clock here so that push is not racing an expiry.
+      - name: Refresh the GitHub App token for the agent phase
+        id: github-token-agent
+        if: ${{ steps.plan.outputs.run == 'true' && (steps.baseline.outputs.result == 'red' || steps.plan.outputs.marker_count != '0') }}
+        continue-on-error: true
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
+        with:
+          github-app-id-vault-key: GITHUB_APP_ID
+          github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          github-app-private-key-vault-key: GITHUB_APP_SECRET
+          github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          owner: camunda
+          repositories: camunda
+
+      - name: Re-point git at the refreshed App token
+        if: ${{ steps.github-token-agent.outputs.token != '' }}
+        env:
+          TOKEN: ${{ steps.github-token-agent.outputs.token }}
+        run: |
+          set -euo pipefail
+          # The token is part of the config KEY, so setting it again adds a
+          # second rewrite for the same prefix instead of replacing the first,
+          # and git resolves equal-length prefixes to whichever it reads first --
+          # possibly the expired one. Drop the previous rewrite before adding.
+          { git config --global --get-regexp '^url\..*github\.com/\.insteadof$' || true; } \
+            | awk '{print $1}' | sed 's/\.insteadof$//' \
+            | while read -r key; do git config --global --remove-section "$key" || true; done
+          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+
       - name: Run Claude Code unskip-verify agent
         id: agent
         if: ${{ steps.plan.outputs.run == 'true' && (steps.baseline.outputs.result == 'red' || steps.plan.outputs.marker_count != '0') }}
         working-directory: ${{ steps.ws.outputs.suite }}
         env:
           ANTHROPIC_API_KEY: ${{ steps.secrets.outputs.ANTHROPIC_API_KEY }}
-          GH_TOKEN: ${{ steps.github-token.outputs.token }}
+          GH_TOKEN: ${{ steps.github-token-agent.outputs.token || steps.github-token.outputs.token }}
           # Fallback ONLY, for a repo the camunda-scoped App token cannot reach.
           GH_PAT: ${{ steps.secrets.outputs.GH_PAT }}
           SUITE_DIR: ${{ steps.ws.outputs.suite }}
@@ -592,9 +629,14 @@ jobs:
           # A spec that could not run anywhere (e.g. it needs a project this
           # environment cannot provide) must not read as "verified".
           unsupported=$(jq '[.[] | .plan.unsupported[]?] | unique_by(.file) | length' /tmp/cells.json)
+          # A cell that repaired the tests but could not push left the fix on a
+          # runner that is now gone: the branch still fails. Verifying code the
+          # PR does not carry is the one way this report can actively mislead.
+          undelivered=$(jq '[.[] | select(.applicable and .verdict == "fixed"
+                             and ((.meta.pushed != true) or (.meta.push_blocked == true)))] | length' /tmp/cells.json)
           if [ "$total" -eq 0 ] && [ "$unsupported" -eq 0 ]; then
             status=not-applicable
-          elif [ "$bad" -eq 0 ] && [ "$unsupported" -eq 0 ]; then
+          elif [ "$bad" -eq 0 ] && [ "$unsupported" -eq 0 ] && [ "$undelivered" -eq 0 ]; then
             status=verified
           else
             status=unverified
@@ -605,6 +647,7 @@ jobs:
             echo "bad=${bad}"
             echo "changed=${changed}"
             echo "unsupported=${unsupported}"
+            echo "undelivered=${undelivered}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Render verification section
@@ -628,7 +671,9 @@ jobs:
               [ "`\(.cell)` (db=\(.database), tasklist=\(.tasklist_mode))",
                 (.baseline // "—"),
                 (if .verdict == "green" then "✅ green (no change needed)"
-                 elif .verdict == "fixed" then "✅ fixed"
+                 elif .verdict == "fixed" then
+                   (if (.meta.pushed == true) and (.meta.push_blocked != true)
+                    then "✅ fixed" else "❌ fixed but NOT pushed" end)
                  elif .verdict == "partial" then "⚠️ partially fixed"
                  elif .verdict == "not-applicable" then "— not run here"
                  else "❌ \(.verdict)" end),
@@ -641,6 +686,11 @@ jobs:
             jq -r '.[] | .meta.manual_markers[]? |
               "- manual marker `\(.path)`:\(.line) — **\(.outcome)**" +
               (if .note then " — \(.note)" else "" end)' /tmp/cells.json
+            jq -r '.[] | select(.verdict == "fixed" and ((.meta.pushed != true) or (.meta.push_blocked == true))) |
+              "- ❌ `\(.cell)`: the agent repaired these tests but could NOT push them — " +
+              "this branch does not contain the fix" +
+              (if .meta.push_blocked_reason
+               then " (\(.meta.push_blocked_reason | gsub("\n"; " ")))" else "" end) + "."' /tmp/cells.json
             jq -r '[.[] | .plan.unsupported[]?] | unique_by(.file)[] |
               "- ⚠️ `\(.file)` was NOT verified — it only runs under \(.projects | join(", ")), " +
               "which this environment does not provide."' /tmp/cells.json
