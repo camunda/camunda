@@ -124,7 +124,7 @@ class PartitionRestoreServiceTest {
         new RaftPartition(partitionMetadata, null, dataDirectoryToRestore.toFile(), meterRegistry);
     restoreService =
         new PartitionRestoreService(
-            backupStore, raftPartition, nodeId, snapshotPath -> Map.of(), meterRegistry);
+            backupStore, raftPartition, nodeId, snapshotPath -> Map.of(), meterRegistry, true);
 
     journal =
         SegmentedJournal.builder(meterRegistry)
@@ -415,6 +415,27 @@ class PartitionRestoreServiceTest {
 
     // then
     assertThat(backupStore.restoredIds).containsExactly(backup.id());
+  }
+
+  @Test
+  void shouldNotStoreConfigurationWhenStoringRestoredMembersIsDisabled() throws Exception {
+    // given
+    appendRecord(1, "data");
+    appendConfiguration(List.of("0", "1"), List.of());
+    appendRecord(2, "data");
+    appendRecord(3, "checkpoint");
+    takeSnapshot(1, 1);
+    takeBackup(1, 3);
+    final var service =
+        new PartitionRestoreService(
+            backupStore, raftPartition, nodeId, snapshotPath -> Map.of(), meterRegistry, false);
+
+    // when
+    service.restore(1, BackupValidator.none());
+
+    // then
+    assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".conf")).doesNotExist();
+    assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".meta")).doesNotExist();
   }
 
   private void hasRestoredMembers(final Configuration configuration) {
