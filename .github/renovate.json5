@@ -811,6 +811,18 @@
     },
 
     {
+      description: "Pin jqwik below 1.10.0. Since 1.10.0 jqwik prints an intentional prompt-injection payload to stdout once per test fork, hidden by ANSI escapes on TTYs but fully visible to AI coding agents and CI logs (see https://github.com/jqwik-team/jqwik/issues/708 and https://github.com/camunda/camunda/issues/54280). Do not raise this pin unless upstream removes the payload.",
+      matchManagers: [
+        "maven",
+      ],
+      matchPackageNames: [
+        "net.jqwik:jqwik",
+        "net.jqwik:jqwik-api",
+        "net.jqwik:jqwik-time",
+      ],
+      allowedVersions: "<1.10.0",
+    },
+    {
       description: "Prevent supply-chain-attacks by not creating branches or PRs before the minimum release age.",
       matchPackageNames: [
         "*",
