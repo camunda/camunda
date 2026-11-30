@@ -324,7 +324,7 @@ test('should match the start date range picker snapshot when open', async ({oper
 	await page.goto(operatePreviewProcessesPage.processesUrl);
 	await page.getByRole('button', {name: 'More filters'}).click();
 	await page.getByRole('menuitem', {name: 'Start date range'}).click();
-	await page.getByRole('button', {name: 'Start date range', exact: true}).click();
+	await page.getByRole('button', {name: /^Start date range/}).click();
 	const picker = page.getByRole('dialog');
 	await expect(picker).toBeVisible();
 

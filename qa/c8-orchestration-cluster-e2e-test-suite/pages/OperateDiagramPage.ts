@@ -23,7 +23,10 @@ export class OperateDiagramPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.diagram = this.page.getByTestId('diagram-canvas');
+    this.diagram = this.page.getByRole('region', {
+      name: 'Diagram',
+      exact: true,
+    });
     this.resetDiagramZoomButton = this.page.getByRole('button', {
       name: 'Reset diagram zoom',
     });
@@ -88,13 +91,13 @@ export class OperateDiagramPage {
   getIncidentsOverlay(elementId: string): Locator {
     return this.diagram
       .locator(`[data-container-id="${elementId}"]`)
-      .getByRole('img', {name: /^Incidents(: \d+)?$/});
+      .getByRole('img', {name: /Incidents(: \d+)?$/});
   }
 
   getExecutionCountOverlay(elementId: string): Locator {
     return this.diagram
       .locator(`[data-container-id="${elementId}"]`)
-      .getByTitle('Execution Count', {exact: true});
+      .getByRole('img', {name: /Execution Count: \d+$/});
   }
 
   getStateOverlay(elementId: string) {
@@ -123,7 +126,7 @@ export class OperateDiagramPage {
     return this.page
       .locator(`[data-container-id=${elementName}]`)
       .getByRole('img', {
-        name: new RegExp(`^${STATE_OVERLAY_LABELS[state]}(: \\d+)?$`),
+        name: new RegExp(`${STATE_OVERLAY_LABELS[state]}(: \\d+)?$`),
       });
   }
 
