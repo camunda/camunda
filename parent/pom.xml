@@ -915,6 +915,18 @@
         <version>${version.camunda-fanout}</version>
       </dependency>
 
+      <dependency>
+        <groupId>io.camunda.fanout</groupId>
+        <artifactId>fanout-client</artifactId>
+        <version>${version.camunda-fanout}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda.fanout</groupId>
+        <artifactId>fanout-client-test</artifactId>
+        <version>${version.camunda-fanout}</version>
+      </dependency>
+
       <!-- Webapps Common -->
       <dependency>
         <groupId>io.camunda</groupId>

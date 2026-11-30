@@ -20,6 +20,7 @@ import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.processing.EngineProcessors;
 import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSender;
+import io.camunda.zeebe.engine.processing.policy.hub.HubFeed;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
 import io.camunda.zeebe.engine.processing.streamprocessor.ProbeNotifier;
 import io.camunda.zeebe.engine.state.DefaultZeebeDbFactory;
@@ -117,6 +118,7 @@ import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.awaitility.Awaitility;
+import org.jspecify.annotations.Nullable;
 import org.junit.rules.ExternalResource;
 import org.junit.runner.Description;
 import org.junit.runners.model.Statement;
@@ -142,6 +144,7 @@ public final class EngineRule extends ExternalResource {
   private JobStreamer jobStreamer = JobStreamer.noop();
   private ProbeNotifier probeNotifier = ProbeNotifier.noop();
   private SecretStoreRegistry secretStoreRegistry = new SecretStoreRegistry(Map.of());
+  private @Nullable HubFeed hubFeed;
 
   private final FeatureFlags featureFlags = FeatureFlags.createDefaultForTests();
   private ArrayList<TestInterPartitionCommandSender> interPartitionCommandSenders;
@@ -271,6 +274,11 @@ public final class EngineRule extends ExternalResource {
 
   public EngineRule withSecretStoreRegistry(final SecretStoreRegistry secretStoreRegistry) {
     this.secretStoreRegistry = secretStoreRegistry;
+    return this;
+  }
+
+  public EngineRule withHubFeed(final HubFeed hubFeed) {
+    this.hubFeed = hubFeed;
     return this;
   }
 
@@ -414,7 +422,8 @@ public final class EngineRule extends ExternalResource {
                         probeNotifier,
                         searchClientsProxy,
                         brokerRequestAuthorizationConverter,
-                        secretStoreRegistry)
+                        secretStoreRegistry,
+                        hubFeed)
                     .withListener(
                         new ProcessingExporterTransistor(
                             environmentRule.getLogStream(partitionId)));

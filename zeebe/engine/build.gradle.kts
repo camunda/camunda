@@ -16,12 +16,8 @@ dependencies {
   implementation(libs.io.camunda.security.library.validation)
   implementation(libs.io.camunda.security.library.api)
   implementation(libs.io.camunda.security.library.core)
-  implementation(libs.io.camunda.fanout.fanout.protocol) {
-    // as in pom.xml: only the generated models, not the JSON reader and writer
-    exclude(group = "tools.jackson.core")
-    exclude(group = "com.networknt", module = "json-schema-validator")
-    exclude(group = "org.jruby.joni", module = "joni")
-  }
+  implementation(libs.io.camunda.fanout.fanout.protocol)
+  implementation(libs.io.camunda.fanout.fanout.client)
   implementation(project(":camunda-secret-store-api"))
   api(libs.org.agrona.agrona)
   implementation(libs.org.slf4j.slf4j.api)
@@ -52,6 +48,7 @@ dependencies {
   implementation(libs.com.fasterxml.jackson.dataformat.jackson.dataformat.toml)
   implementation(project(":camunda-search-client"))
   implementation(project(":camunda-search-domain"))
+  testImplementation(libs.io.camunda.fanout.fanout.client.test)
   testImplementation(project(":zeebe-scheduler"))
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
   testImplementation(project(":zeebe-logstreams"))

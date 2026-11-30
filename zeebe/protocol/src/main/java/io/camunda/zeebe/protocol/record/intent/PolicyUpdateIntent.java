@@ -24,7 +24,8 @@ public enum PolicyUpdateIntent implements Intent {
   VERSION_COMMITTED(5),
   CANCEL(6),
   CANCELED(7),
-  FAILED(8);
+  FAILED(8),
+  REJECT(9);
 
   private final short value;
 
@@ -71,6 +72,8 @@ public enum PolicyUpdateIntent implements Intent {
         return CANCELED;
       case 8:
         return FAILED;
+      case 9:
+        return REJECT;
       default:
         return Intent.UNKNOWN;
     }
