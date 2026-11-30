@@ -93,10 +93,11 @@ public class RoleRepositoryES implements RoleRepository {
   public void upsert(final RoleDto role) {
     if (get(role.roleId()).isEmpty()) {
       // an addMember racing a delete of this id can leave members behind; a new role must not
-      // inherit them
+      // inherit them, so abort rather than skip an orphan written during the cleanup
       taskRepositoryES.tryDeleteByQueryRequest(
           membersOf(role.roleId()),
           "orphaned members of role " + role.roleId(),
+          true,
           true,
           ROLE_INDEX_NAME);
     }
