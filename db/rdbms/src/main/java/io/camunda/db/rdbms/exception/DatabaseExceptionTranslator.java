@@ -25,9 +25,7 @@ import java.util.Set;
  */
 public final class DatabaseExceptionTranslator {
 
-  /**
-   * Oracle error code for "maximum number of expressions in a list is 1000".
-   */
+  /** Oracle error code for "maximum number of expressions in a list is 1000". */
   static final int ORA_01795_IN_LIST_TOO_LARGE = 1795;
 
   /**
@@ -45,8 +43,7 @@ public final class DatabaseExceptionTranslator {
   static final Set<String> SERVER_TERMINATED_CONNECTION_SQL_STATES =
       Set.of("57P01", "57P02", "57P03");
 
-  private DatabaseExceptionTranslator() {
-  }
+  private DatabaseExceptionTranslator() {}
 
   /**
    * Wraps a MyBatis mapper so that every call, read or write, has its runtime exceptions passed
@@ -57,13 +54,13 @@ public final class DatabaseExceptionTranslator {
   }
 
   /**
-   * Inspects the exception chain for known database errors. If one is found, returns a
-   * {@link CamundaSearchException} with the appropriate reason; otherwise returns the original
-   * exception unchanged.
+   * Inspects the exception chain for known database errors. If one is found, returns a {@link
+   * CamundaSearchException} with the appropriate reason; otherwise returns the original exception
+   * unchanged.
    *
    * @param e the exception to inspect
    * @return a {@link CamundaSearchException} if a known database error is detected, or {@code e}
-   * itself
+   *     itself
    */
   public static RuntimeException translateIfNeeded(final RuntimeException e) {
     if (isOracleInListSizeExceeded(e)) {
@@ -98,7 +95,7 @@ public final class DatabaseExceptionTranslator {
         final var state = sqlException.getSQLState();
         if (state != null
             && (state.startsWith(CONNECTION_ERROR_SQL_STATE_PREFIX)
-            || SERVER_TERMINATED_CONNECTION_SQL_STATES.contains(state))) {
+                || SERVER_TERMINATED_CONNECTION_SQL_STATES.contains(state))) {
           return true;
         }
       }
