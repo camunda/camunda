@@ -7,6 +7,7 @@
  */
 package io.camunda.configuration;
 
+import io.camunda.configuration.security.CamundaSecurity;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -23,6 +24,7 @@ public class Camunda {
   private Data data = new Data();
   private Api api = new Api();
   private Expression expression = new Expression();
+  private CamundaSecurity security = new CamundaSecurity();
 
   public Cluster getCluster() {
     return cluster;
@@ -62,5 +64,13 @@ public class Camunda {
 
   public void setExpression(final Expression expression) {
     this.expression = expression;
+  }
+
+  public CamundaSecurity getSecurity() {
+    return security;
+  }
+
+  public void setSecurity(final CamundaSecurity security) {
+    this.security = security;
   }
 }

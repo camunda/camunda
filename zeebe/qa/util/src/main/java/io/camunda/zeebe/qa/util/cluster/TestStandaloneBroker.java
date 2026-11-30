@@ -17,6 +17,7 @@ import io.camunda.application.commons.security.CamundaSecurityConfiguration.Camu
 import io.camunda.authentication.config.AuthenticationProperties;
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.UnifiedConfigurationHelper;
+import io.camunda.configuration.beanoverrides.BpmnParserPropertiesOverride;
 import io.camunda.configuration.beanoverrides.GatewayRestPropertiesOverride;
 import io.camunda.configuration.beanoverrides.SearchEngineConnectPropertiesOverride;
 import io.camunda.configuration.beans.BrokerBasedProperties;
@@ -65,7 +66,8 @@ public final class TestStandaloneBroker extends TestSpringApplication<TestStanda
         UnifiedConfigurationHelper.class,
         UnifiedConfiguration.class,
         GatewayRestPropertiesOverride.class,
-        SearchEngineConnectPropertiesOverride.class);
+        SearchEngineConnectPropertiesOverride.class,
+        BpmnParserPropertiesOverride.class);
 
     config = new BrokerBasedProperties();
 
