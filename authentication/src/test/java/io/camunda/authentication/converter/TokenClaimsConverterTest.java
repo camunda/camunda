@@ -23,6 +23,7 @@ import io.camunda.search.entities.TenantEntity;
 import io.camunda.security.configuration.AuthenticationConfiguration;
 import io.camunda.security.configuration.OidcAuthenticationConfiguration;
 import io.camunda.security.configuration.SecurityConfiguration;
+import io.camunda.security.entity.AuthenticationMethod;
 import io.camunda.service.GroupServices;
 import io.camunda.service.MappingRuleServices;
 import io.camunda.service.RoleServices;
@@ -69,6 +70,7 @@ public class TokenClaimsConverterTest {
       MockitoAnnotations.openMocks(this).close();
 
       when(securityConfiguration.getAuthentication()).thenReturn(authenticationConfiguration);
+      authenticationConfiguration.setMethod(AuthenticationMethod.OIDC);
       authenticationConfiguration.setOidc(oidcAuthenticationConfiguration);
       when(oidcAuthenticationConfiguration.getUsernameClaim()).thenReturn(USERNAME_CLAIM);
       when(oidcAuthenticationConfiguration.getClientIdClaim()).thenReturn(APPLICATION_ID_CLAIM);
@@ -177,6 +179,7 @@ public class TokenClaimsConverterTest {
       MockitoAnnotations.openMocks(this).close();
 
       when(securityConfiguration.getAuthentication()).thenReturn(authenticationConfiguration);
+      authenticationConfiguration.setMethod(AuthenticationMethod.OIDC);
       authenticationConfiguration.setOidc(oidcAuthenticationConfiguration);
       when(oidcAuthenticationConfiguration.getUsernameClaim()).thenReturn(USERNAME_CLAIM);
       when(oidcAuthenticationConfiguration.getClientIdClaim()).thenReturn(APPLICATION_ID_CLAIM);
@@ -410,6 +413,7 @@ public class TokenClaimsConverterTest {
       MockitoAnnotations.openMocks(this).close();
 
       when(securityConfiguration.getAuthentication()).thenReturn(authenticationConfiguration);
+      authenticationConfiguration.setMethod(AuthenticationMethod.OIDC);
       authenticationConfiguration.setOidc(oidcAuthenticationConfiguration);
       when(oidcAuthenticationConfiguration.getUsernameClaim()).thenReturn("sub");
       when(oidcAuthenticationConfiguration.getClientIdClaim()).thenReturn("not-tested");

@@ -26,6 +26,7 @@ import io.camunda.security.configuration.AuthenticationConfiguration;
 import io.camunda.security.configuration.OidcAuthenticationConfiguration;
 import io.camunda.security.configuration.ProvidersConfiguration;
 import io.camunda.security.configuration.SecurityConfiguration;
+import io.camunda.security.entity.AuthenticationMethod;
 import io.camunda.service.GroupServices;
 import io.camunda.service.MappingRuleServices;
 import io.camunda.service.RoleServices;
@@ -57,6 +58,7 @@ public class DefaultMembershipServiceTest {
   void setUp() throws Exception {
     MockitoAnnotations.openMocks(this).close();
     when(securityConfiguration.getAuthentication()).thenReturn(authenticationConfiguration);
+    authenticationConfiguration.setMethod(AuthenticationMethod.OIDC);
     authenticationConfiguration.setOidc(oidcAuthenticationConfiguration);
     when(groupServices.getGroupsByMemberTypeAndMemberIds(any(), any())).thenReturn(List.of());
     when(roleServices.getRolesByMemberTypeAndMemberIds(any(), any())).thenReturn(List.of());
@@ -307,6 +309,28 @@ public class DefaultMembershipServiceTest {
             Map.of("sub", "demo", "iss", "https://default.example.com", "groups", List.of("g1")),
             "demo",
             PrincipalType.USER);
+
+    // when
+    resolver.groups();
+
+    // then
+    verify(groupServices).getGroupsByMemberTypeAndMemberIds(any(), any());
+  }
+
+  @Test
+  void shouldLoadGroupsFromCamundaWithBasicAuthenticationEvenWithAGroupsClaim() {
+    // given — a leftover groups claim must not decide the groups of a basic login
+    authenticationConfiguration.setMethod(AuthenticationMethod.BASIC);
+    when(oidcAuthenticationConfiguration.isGroupsClaimConfigured()).thenReturn(true);
+    when(oidcAuthenticationConfiguration.getGroupsClaim()).thenReturn("groups");
+    final var service =
+        new DefaultMembershipService(
+            mappingRuleServices,
+            tenantServices,
+            roleServices,
+            groupServices,
+            securityConfiguration);
+    final var resolver = service.newResolver(Map.of(), "demo", PrincipalType.USER);
 
     // when
     resolver.groups();

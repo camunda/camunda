@@ -861,6 +861,7 @@ public class AuthenticationInterceptorTest {
   private static AuthenticationConfiguration authenticationOf(
       final OidcAuthenticationConfiguration oidc) {
     final var authentication = new AuthenticationConfiguration();
+    authentication.setMethod(AuthenticationMethod.OIDC);
     authentication.setOidc(oidc);
     return authentication;
   }

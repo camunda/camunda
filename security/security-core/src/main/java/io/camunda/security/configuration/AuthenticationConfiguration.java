@@ -71,9 +71,13 @@ public class AuthenticationConfiguration {
    * use the one of the {@code oidc} block.
    *
    * @param issuer the {@code iss} of a token, or {@code null}
-   * @return the groups claim, or {@code null} when the groups of the token's user come from Camunda
+   * @return the groups claim, or {@code null} when the groups of the token's user come from
+   *     Camunda, which is always the case without OIDC
    */
   public String getGroupsClaim(final String issuer) {
+    if (method != AuthenticationMethod.OIDC) {
+      return null;
+    }
     final var providers = oidcProviders();
     if (providers.size() == 1) {
       return groupsClaimOf(providers.get(0));
@@ -117,6 +121,9 @@ public class AuthenticationConfiguration {
   }
 
   /**
+   * With a single provider this is always the opposite of {@link #isExternalGroupsEnabled()}; with
+   * several, both can be {@code true}.
+   *
    * @return whether Camunda manages the groups of the users of at least one OIDC provider, which is
    *     when that provider has no groups claim. Without OIDC, Camunda manages all groups.
    */

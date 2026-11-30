@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.security.configuration.AuthenticationConfiguration;
 import io.camunda.security.configuration.OidcAuthenticationConfiguration;
+import io.camunda.security.entity.AuthenticationMethod;
 import io.camunda.security.oidc.OidcClaimsProvider;
 import io.camunda.zeebe.gateway.interceptors.impl.AuthenticationHandler.Oidc;
 import java.util.List;
@@ -115,6 +116,7 @@ class AuthenticationHandlerOidcUserInfoTest {
   private static AuthenticationConfiguration authenticationOf(
       final OidcAuthenticationConfiguration oidc) {
     final var authentication = new AuthenticationConfiguration();
+    authentication.setMethod(AuthenticationMethod.OIDC);
     authentication.setOidc(oidc);
     return authentication;
   }
