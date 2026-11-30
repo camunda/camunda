@@ -8,6 +8,7 @@
 package io.atomix.raft;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.MemberId;
@@ -28,8 +29,14 @@ import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.log.entry.ConfigurationEntry;
+import io.atomix.raft.storage.log.entry.InitialEntry;
+import io.atomix.raft.storage.log.entry.RaftLogEntry;
+import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
 import io.atomix.raft.storage.system.Configuration;
 import io.atomix.utils.concurrent.SingleThreadContext;
+import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
+import io.camunda.zeebe.test.util.junit.RegressionTest;
 import io.camunda.zeebe.test.util.junit.SlowTest;
 import io.camunda.zeebe.util.FileUtil;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -208,12 +215,7 @@ final class ReconfigurationTest {
       final Consumer<RaftPartitionConfig> configCustomizer) {
     final var memberId = membershipService.getLocalMember().id();
     final var protocol = protocolFactory.newServerProtocol(memberId);
-    final var storage =
-        RaftStorage.builder(meterRegistry)
-            .withDirectory(dir.resolve(memberId.toString()).toFile())
-            .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
-            .withMaxSegmentSize(1024 * 10)
-            .build();
+    final var storage = storage(dir, memberId);
     final var partitionConfig =
         new RaftPartitionConfig()
             .setElectionTimeout(Duration.ofMillis(500))
@@ -229,6 +231,14 @@ final class ReconfigurationTest {
             .build();
     servers.add(server);
     return server;
+  }
+
+  private RaftStorage storage(final Path dir, final MemberId memberId) {
+    return RaftStorage.builder(meterRegistry)
+        .withDirectory(dir.resolve(memberId.toString()).toFile())
+        .withSnapshotStore(new TestSnapshotStore(new AtomicReference<>()))
+        .withMaxSegmentSize(1024 * 10)
+        .build();
   }
 
   @Nested
@@ -2236,6 +2246,137 @@ final class ReconfigurationTest {
 
     private Map<MemberId, Type> newMembers() {
       return Map.of(id1, Type.ACTIVE, id2, Type.ACTIVE);
+    }
+  }
+
+  @Nested
+  final class Restoring {
+    // The restore stores this time, because every replica must store the same configuration
+    private static final long RESTORED_CONFIGURATION_TIME = 1L;
+    private final MemberId id1 = MemberId.from("1");
+    private final MemberId id2 = MemberId.from("2");
+    private final MemberId id3 = MemberId.from("3");
+    private final MemberId id4 = MemberId.from("4");
+
+    /**
+     * The checkpoint record can follow a committed joint configuration entry before the final
+     * entry. Then the restored log ends in the joint configuration. The restore stores the restored
+     * members at the last index. Raft must use these members and must not leave the joint
+     * configuration towards its new members.
+     */
+    @RegressionTest("https://github.com/camunda/camunda/issues/60088")
+    void shouldUseRestoredMembersWhenRestoredLogEndsInJointConfiguration(@TempDir final Path tmp)
+        throws FlushException {
+      // given
+      // In the backed up cluster, member 3 leaves. The backup ends before the final configuration.
+      final var backup =
+          List.of(
+              new RaftLogEntry(1, new InitialEntry()),
+              applicationEntry(1, 1),
+              new RaftLogEntry(
+                  1,
+                  new ConfigurationEntry(
+                      System.currentTimeMillis(),
+                      activeMembers(id1, id2),
+                      activeMembers(id1, id2, id3))),
+              // the checkpoint record
+              applicationEntry(1, 2));
+      final var restoredMembers = List.of(id1, id2, id3);
+      for (final var memberId : restoredMembers) {
+        restore(tmp, memberId, backup, restoredMembers);
+      }
+
+      // when
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      final var started =
+          CompletableFuture.allOf(
+              m1.bootstrap(id1, id2, id3),
+              m2.bootstrap(id1, id2, id3),
+              m3.bootstrap(id1, id2, id3));
+
+      // then
+      assertThat(appendEntry(awaitLeader(m1, m2, m3)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+      awaitAgreedMembers(List.of(m1, m2, m3), id1, id2, id3);
+      assertThat(started).succeedsWithin(Duration.ofSeconds(30));
+
+      // A later membership change needs a leader that is not in joint consensus
+      final var m4 = createServer(tmp, StaticClusterMembershipService.of(id4, id1, id2, id3));
+      assertThat(m4.join(id1, id2, id3)).succeedsWithin(Duration.ofSeconds(30));
+      awaitAgreedMembers(List.of(m1, m2, m3, m4), id1, id2, id3, id4);
+      assertThat(appendEntry(awaitLeader(m1, m2, m3, m4)).commit())
+          .succeedsWithin(Duration.ofSeconds(10));
+    }
+
+    /**
+     * Leaves the data directory of the member in the state that the restore leaves it. The restore
+     * copies the log of the backup and stores the restored members at the last index.
+     */
+    private void restore(
+        final Path dir,
+        final MemberId memberId,
+        final List<RaftLogEntry> backup,
+        final List<MemberId> restoredMembers)
+        throws FlushException {
+      final var storage = storage(dir, memberId);
+      try (final var metaStore = storage.openMetaStore();
+          final var log = storage.openLog(metaStore, null)) {
+        backup.forEach(log::append);
+        log.flush();
+        final var last = log.getLastEntry();
+        metaStore.storeConfiguration(
+            new Configuration(
+                last.index(),
+                last.term(),
+                RESTORED_CONFIGURATION_TIME,
+                activeMembers(restoredMembers.toArray(MemberId[]::new))));
+      }
+    }
+
+    private static RaftLogEntry applicationEntry(final long term, final long position) {
+      return new RaftLogEntry(
+          term, new SerializedApplicationEntry(position, position, ByteBuffer.allocate(0)));
+    }
+
+    private static List<RaftMember> activeMembers(final MemberId... memberIds) {
+      return Arrays.stream(memberIds)
+          .<RaftMember>map(
+              memberId ->
+                  new DefaultRaftMember(
+                      memberId, Type.ACTIVE, Instant.ofEpochMilli(RESTORED_CONFIGURATION_TIME)))
+          .toList();
+    }
+
+    private static void awaitAgreedMembers(
+        final List<RaftServer> replicas, final MemberId... expectedMembers) {
+      Awaitility.await("every replica uses the members %s".formatted(List.of(expectedMembers)))
+          .untilAsserted(
+              () -> {
+                assertThat(replicas)
+                    .allSatisfy(
+                        replica -> {
+                          final var configuration =
+                              replica.getContext().getCluster().getConfiguration();
+                          assertThat(configuration.requiresJointConsensus())
+                              .describedAs("%s is in joint consensus", replica.name())
+                              .isFalse();
+                          assertThat(configuration.newMembers())
+                              .describedAs("the members of %s", replica.name())
+                              .extracting(RaftMember::memberId, RaftMember::getType)
+                              .containsExactlyInAnyOrderElementsOf(
+                                  Arrays.stream(expectedMembers)
+                                      .map(memberId -> tuple(memberId, Type.ACTIVE))
+                                      .toList());
+                        });
+                assertThat(replicas)
+                    .describedAs("the configuration index of every replica")
+                    .extracting(
+                        replica -> replica.getContext().getCluster().getConfiguration().index())
+                    .containsOnly(
+                        replicas.getFirst().getContext().getCluster().getConfiguration().index());
+              });
     }
   }
 }
