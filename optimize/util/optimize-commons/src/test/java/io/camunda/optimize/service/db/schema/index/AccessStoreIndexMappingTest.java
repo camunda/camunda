@@ -72,7 +72,7 @@ class AccessStoreIndexMappingTest {
   }
 
   @Test
-  void shouldMapTheAuthorizationFieldsOfTheOrchestrationClusterAuthorizationIndex() {
+  void shouldMapTheAuthorizationFields() {
     // when
     final Map<String, Property.Kind> kinds = kinds(new AuthorizationIndexES());
 
@@ -84,9 +84,7 @@ class AccessStoreIndexMappingTest {
                 "ownerId", Property.Kind.Keyword,
                 "ownerType", Property.Kind.Keyword,
                 "resourceType", Property.Kind.Keyword,
-                "resourceMatcher", Property.Kind.Short,
                 "resourceId", Property.Kind.Keyword,
-                "resourcePropertyName", Property.Kind.Keyword,
                 "permissionTypes", Property.Kind.Keyword));
   }
 

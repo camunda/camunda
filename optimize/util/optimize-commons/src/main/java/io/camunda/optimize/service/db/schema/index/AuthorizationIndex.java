@@ -19,9 +19,7 @@ public abstract class AuthorizationIndex<TBuilder> extends DefaultIndexMappingCr
   public static final String OWNER_ID = "ownerId";
   public static final String OWNER_TYPE = "ownerType";
   public static final String RESOURCE_TYPE = "resourceType";
-  public static final String RESOURCE_MATCHER = "resourceMatcher";
   public static final String RESOURCE_ID = "resourceId";
-  public static final String RESOURCE_PROPERTY_NAME = "resourcePropertyName";
   public static final String PERMISSION_TYPES = "permissionTypes";
 
   @Override
@@ -31,9 +29,7 @@ public abstract class AuthorizationIndex<TBuilder> extends DefaultIndexMappingCr
         .properties(OWNER_ID, p -> p.keyword(k -> k))
         .properties(OWNER_TYPE, p -> p.keyword(k -> k))
         .properties(RESOURCE_TYPE, p -> p.keyword(k -> k))
-        .properties(RESOURCE_MATCHER, p -> p.short_(s -> s))
         .properties(RESOURCE_ID, p -> p.keyword(k -> k))
-        .properties(RESOURCE_PROPERTY_NAME, p -> p.keyword(k -> k))
         .properties(PERMISSION_TYPES, p -> p.keyword(k -> k));
   }
 
