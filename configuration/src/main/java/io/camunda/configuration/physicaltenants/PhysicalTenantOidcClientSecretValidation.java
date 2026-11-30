@@ -113,7 +113,8 @@ final class PhysicalTenantOidcClientSecretValidation {
       final Binder binder,
       final List<ConfigurationPropertyName> rootNames,
       final List<ConfigurationPropertyName> tenantNames) {
-    final OidcConfiguration root = bindProvider(binder, rootNames, new OidcConfiguration());
+    final OidcConfiguration root =
+        PhysicalTenantConfigUtil.bindProvider(binder, rootNames, new OidcConfiguration());
     if (root.getClientSecret() == null || root.getClientSecret().isBlank()) {
       return false;
     }
@@ -129,7 +130,10 @@ final class PhysicalTenantOidcClientSecretValidation {
     }
     // Bind in the same order as the runtime merge, so that the check sees the same values.
     final OidcConfiguration merged =
-        bindProvider(binder, tenantNames, bindProvider(binder, rootNames, new OidcConfiguration()));
+        PhysicalTenantConfigUtil.bindProvider(
+            binder,
+            tenantNames,
+            PhysicalTenantConfigUtil.bindProvider(binder, rootNames, new OidcConfiguration()));
     // private_key_jwt does not send the secret.
     if (OidcConfiguration.CLIENT_AUTHENTICATION_METHOD_PRIVATE_KEY_JWT.equals(
         merged.getClientAuthenticationMethod())) {
@@ -139,14 +143,6 @@ final class PhysicalTenantOidcClientSecretValidation {
     // as configured.
     return !OidcIssuerUris.isSame(root.getIssuerUri(), merged.getIssuerUri())
         || !Objects.equals(root.getTokenUri(), merged.getTokenUri());
-  }
-
-  private static OidcConfiguration bindProvider(
-      final Binder binder,
-      final List<ConfigurationPropertyName> names,
-      final OidcConfiguration target) {
-    names.forEach(name -> binder.bind(name, Bindable.ofInstance(target)));
-    return target;
   }
 
   /**
