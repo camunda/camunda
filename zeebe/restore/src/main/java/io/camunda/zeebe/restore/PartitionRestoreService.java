@@ -64,13 +64,21 @@ public class PartitionRestoreService {
   private final int brokerId;
   private final SnapshotFileInfoProvider fileInfoProvider;
   private final MeterRegistry meterRegistry;
+  private final boolean storeRestoredMembers;
 
+  /**
+   * @param storeRestoredMembers whether the restore stores the members of {@code partition} as the
+   *     Raft configuration. Enable it only when the brokers start the partition on these members.
+   *     Else Raft and the topology disagree on the members. See {@link
+   *     #storeRestoredConfiguration}.
+   */
   public PartitionRestoreService(
       final BackupStore backupStore,
       final RaftPartition partition,
       final int brokerId,
       final SnapshotFileInfoProvider fileInfoProvider,
-      final MeterRegistry meterRegistry) {
+      final MeterRegistry meterRegistry,
+      final boolean storeRestoredMembers) {
     this.backupStore = backupStore;
     partitionId = partition.id().number();
     rootDirectory = partition.dataDirectory().toPath();
@@ -78,6 +86,7 @@ public class PartitionRestoreService {
     this.brokerId = brokerId;
     this.fileInfoProvider = Objects.requireNonNull(fileInfoProvider);
     this.meterRegistry = meterRegistry;
+    this.storeRestoredMembers = storeRestoredMembers;
   }
 
   /**
@@ -127,7 +136,9 @@ public class PartitionRestoreService {
         FileUtil.deleteFolder(restoreTarget);
       }
       restoredJournal.flush();
-      storeRestoredConfiguration(restoredJournal);
+      if (storeRestoredMembers) {
+        storeRestoredConfiguration(restoredJournal);
+      }
     }
 
     // TODO: As an additional consistency check:
