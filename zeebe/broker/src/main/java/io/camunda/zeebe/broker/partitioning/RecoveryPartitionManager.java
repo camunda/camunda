@@ -551,13 +551,16 @@ public final class RecoveryPartitionManager
     final var registry = MicrometerUtil.wrap(meterRegistry, PartitionKeyNames.tags(metadata.id()));
     final var factory = new RaftPartitionFactory(brokerCfg);
     try {
+      // The metadata comes from the live topology, and the broker starts the partition from it.
+      // Thus Raft can use the restored members.
       final var restoreService =
           new PartitionRestoreService(
               store,
               factory.createRaftPartition(metadata, registry),
               brokerInfo.getNodeId(),
               new RocksDBSnapshotFileInfoProvider(),
-              registry);
+              registry,
+              true);
       restoreService.restore(restore, BackupValidator.none());
     } catch (final Exception e) {
       throw new CompletionException("Failed to restore partition %s".formatted(metadata.id()), e);
