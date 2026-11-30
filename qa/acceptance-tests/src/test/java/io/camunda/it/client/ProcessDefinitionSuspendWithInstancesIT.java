@@ -214,7 +214,8 @@ public class ProcessDefinitionSuspendWithInstancesIT {
                           assertThat(item.getItemKey()).isEqualTo(childKey.get());
                           assertThat(item.getStatus()).isEqualTo(BatchOperationItemState.COMPLETED);
                         }));
-    assertThat(getState(childKey.get())).isEqualTo(ProcessInstanceState.SUSPENDED);
+    waitForProcessInstancesToBeSuspended(
+        camundaClient, f -> f.processInstanceKey(childKey.get()), 1);
     assertThat(getState(parentKey)).isEqualTo(ProcessInstanceState.ACTIVE);
   }
 
