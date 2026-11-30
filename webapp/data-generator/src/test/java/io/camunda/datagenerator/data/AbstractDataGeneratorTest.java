@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.operate.data;
+package io.camunda.datagenerator.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -20,7 +20,6 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.cluster.PhysicalTenantIds;
-import io.camunda.operate.exceptions.OperateRuntimeException;
 import io.camunda.search.schema.SchemaManagerContainer;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
@@ -34,6 +33,7 @@ import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperation
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRecord;
 import io.camunda.zeebe.protocol.record.value.deployment.ProcessMetadataValue;
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -141,10 +141,23 @@ class AbstractDataGeneratorTest {
         .thenReturn(CompletableFuture.failedFuture(new RuntimeException("401")));
 
     // when
+    final Long processDefinitionKey =
+        generator.deployProcess(true, "tenant1", "usertest/single-task.bpmn");
+
+    // then
+    assertThat(processDefinitionKey).isNull();
+    verify(resourceServices)
+        .deployResources(any(DeployResourcesRequest.class), eq(anonymousAuthentication));
+  }
+
+  @Test
+  void shouldSwallowMissingResourceWhenIgnoreExceptionIsTrue() {
+    // when
     final Long processDefinitionKey = generator.deployProcess(true, "tenant1", "missing.bpmn");
 
     // then
     assertThat(processDefinitionKey).isNull();
+    verifyNoInteractions(resourceServices);
   }
 
   @Test
@@ -205,7 +218,7 @@ class AbstractDataGeneratorTest {
     // when / then
     assertThatThrownBy(
             () -> generator.startProcessInstance(false, "tenant1", "orderProcess", "{invalid"))
-        .isInstanceOf(OperateRuntimeException.class);
+        .isInstanceOf(UncheckedIOException.class);
     verifyNoInteractions(processInstanceServices);
   }
 

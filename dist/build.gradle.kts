@@ -414,7 +414,7 @@ dependencies {
   implementation(project(":webapp-server"))
   implementation(project(":operate-webapp"))
   implementation(project(":identity-webjar"))
-  implementation(project(":operate-data-generator"))
+  implementation(project(":webapp-data-generator"))
   implementation(project(":webapps-common"))
   implementation(project(":webapps-backup"))
   implementation(project(":webapps-schema"))

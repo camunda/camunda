@@ -414,7 +414,7 @@ registerProject(":zeebe-exporter-test", "zeebe/exporter-test")
 
 registerProject(":zeebe-db", "zeebe/zb-db")
 
-registerProject(":operate-data-generator", "operate/data-generator")
+registerProject(":webapp-data-generator", "webapp/data-generator")
 
 registerProject(":zeebe-bpmn-model", "zeebe/bpmn-model")
 

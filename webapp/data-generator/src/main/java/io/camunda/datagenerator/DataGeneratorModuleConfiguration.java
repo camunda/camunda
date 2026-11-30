@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.operate;
+package io.camunda.datagenerator;
 
 import io.camunda.client.CamundaClient;
 import jakarta.annotation.PostConstruct;
@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Profile;
 
 @Configuration
 @ComponentScan(
-    basePackages = "io.camunda.operate.data",
+    basePackages = "io.camunda.datagenerator.data",
     nameGenerator = FullyQualifiedAnnotationBeanNameGenerator.class)
 @Profile({"dev-data", "usertest-data"})
 public class DataGeneratorModuleConfiguration {

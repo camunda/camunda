@@ -4,20 +4,15 @@
 
   <parent>
     <groupId>io.camunda</groupId>
-    <artifactId>operate-parent</artifactId>
+    <artifactId>webapp-parent</artifactId>
     <version>8.11.0-SNAPSHOT</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
-  <artifactId>operate-data-generator</artifactId>
+  <artifactId>webapp-data-generator</artifactId>
 
-  <name>Operate Data Generator</name>
+  <name>Webapp Data Generator</name>
 
   <dependencies>
-
-    <dependency>
-      <groupId>io.camunda</groupId>
-      <artifactId>operate-common</artifactId>
-    </dependency>
 
     <dependency>
       <groupId>io.camunda</groupId>

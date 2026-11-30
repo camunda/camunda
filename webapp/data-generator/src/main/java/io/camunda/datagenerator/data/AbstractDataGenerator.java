@@ -5,9 +5,8 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.operate.data;
+package io.camunda.datagenerator.data;
 
-import static io.camunda.operate.util.ThreadUtil.sleepFor;
 import static io.camunda.webapps.schema.entities.AbstractExporterEntity.DEFAULT_TENANT_ID;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -16,8 +15,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.worker.JobWorker;
 import io.camunda.client.impl.command.StreamUtil;
 import io.camunda.cluster.PhysicalTenantIds;
-import io.camunda.operate.data.usertest.UserTestDataGenerator;
-import io.camunda.operate.exceptions.OperateRuntimeException;
+import io.camunda.datagenerator.data.usertest.UserTestDataGenerator;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.search.query.ProcessDefinitionQuery;
 import io.camunda.search.schema.SchemaManagerContainer;
@@ -37,6 +35,7 @@ import jakarta.annotation.PreDestroy;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -278,8 +277,7 @@ public abstract class AbstractDataGenerator implements DataGenerator {
       }
       return deploymentRecord;
     } catch (final IOException e) {
-      throw new OperateRuntimeException(
-          "Cannot deploy resource from classpath. " + e.getMessage(), e);
+      throw new UncheckedIOException("Cannot deploy resource from classpath. " + e.getMessage(), e);
     }
   }
 
@@ -356,7 +354,7 @@ public abstract class AbstractDataGenerator implements DataGenerator {
     try {
       return VARIABLES_MAPPER.readValue(payload, new TypeReference<Map<String, Object>>() {});
     } catch (final IOException e) {
-      throw new OperateRuntimeException("Cannot parse process instance variables payload", e);
+      throw new UncheckedIOException("Cannot parse process instance variables payload", e);
     }
   }
 
@@ -389,5 +387,13 @@ public abstract class AbstractDataGenerator implements DataGenerator {
   private <T> T executeCamundaServiceAnonymously(
       final Function<CamundaAuthentication, CompletableFuture<T>> method) {
     return method.apply(authenticationProvider.getAnonymousCamundaAuthentication()).join();
+  }
+
+  protected static void sleepFor(final long milliseconds) {
+    try {
+      Thread.sleep(milliseconds);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
   }
 }

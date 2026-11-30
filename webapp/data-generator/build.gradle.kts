@@ -1,7 +1,6 @@
 plugins { id("buildlogic.server-conventions") }
 
 dependencies {
-  implementation(project(":operate-common"))
   implementation(project(":camunda-cluster"))
   implementation(project(":webapps-schema"))
   implementation(project(":camunda-schema-manager"))
@@ -29,4 +28,4 @@ dependencies {
   testRuntimeOnly(libs.org.junit.jupiter.junit.jupiter.engine)
 }
 
-description = "Operate Data Generator"
+description = "Webapp Data Generator"
