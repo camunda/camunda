@@ -38,9 +38,7 @@ public final class Decoding {
    */
   public static <T> T required(final @Nullable T value, final String key) {
     if (value == null) {
-      throw new MsgpackPropertyException(
-          new StringValue(key),
-          "Expected a value or default value to be specified, but has nothing");
+      throw unset(key);
     }
     return value;
   }
@@ -110,11 +108,7 @@ public final class Decoding {
 
   /** Wraps {@code target} around a string of the source buffer, see {@link #readString}. */
   public static UnsafeBuffer readString(final MsgPackReader reader, final UnsafeBuffer target) {
-    final int length = reader.readStringLength();
-    final int offset = reader.getOffset();
-    reader.skipBytes(length);
-    target.wrap(reader.getBuffer(), offset, length);
-    return target;
+    return slice(reader, reader.readStringLength(), target);
   }
 
   /** Reads a binary as a new view on the source buffer, see {@link #readString}. */
@@ -124,7 +118,11 @@ public final class Decoding {
 
   /** Wraps {@code target} around a binary of the source buffer, see {@link #readString}. */
   public static UnsafeBuffer readBinary(final MsgPackReader reader, final UnsafeBuffer target) {
-    final int length = reader.readBinaryLength();
+    return slice(reader, reader.readBinaryLength(), target);
+  }
+
+  private static UnsafeBuffer slice(
+      final MsgPackReader reader, final int length, final UnsafeBuffer target) {
     final int offset = reader.getOffset();
     reader.skipBytes(length);
     target.wrap(reader.getBuffer(), offset, length);
@@ -202,19 +200,18 @@ public final class Decoding {
    * copy a string, binary, raw value or document, which are only views on another buffer.
    */
   public static @Nullable UnsafeBuffer copy(final @Nullable DirectBuffer source) {
-    if (source == null) {
-      return null;
-    }
-    final byte[] bytes = new byte[source.capacity()];
-    source.getBytes(0, bytes);
-    return new UnsafeBuffer(bytes);
+    return source == null ? null : new UnsafeBuffer(bytesOf(source));
   }
 
   /** Wraps {@code target} around a new array holding the bytes of {@code source}. */
   public static void copyInto(final DirectBuffer source, final UnsafeBuffer target) {
+    target.wrap(bytesOf(source));
+  }
+
+  private static byte[] bytesOf(final DirectBuffer source) {
     final byte[] bytes = new byte[source.capacity()];
     source.getBytes(0, bytes);
-    target.wrap(bytes);
+    return bytes;
   }
 
   /**

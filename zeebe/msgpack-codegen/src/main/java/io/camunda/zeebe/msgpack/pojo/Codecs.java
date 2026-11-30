@@ -30,7 +30,7 @@ public final class Codecs {
           if (BaseValue.class.isAssignableFrom(type)) {
             return BASE_VALUE_CODEC;
           }
-          return generated(type, "Codec", MsgpackCodec.class);
+          return generatedCodec(type);
         }
       };
 
@@ -41,9 +41,9 @@ public final class Codecs {
     return (MsgpackCodec<T>) CODECS.get(type);
   }
 
-  private static <R> R generated(final Class<?> type, final String suffix, final Class<R> role) {
+  private static MsgpackCodec<?> generatedCodec(final Class<?> type) {
     try {
-      final var generated = Class.forName(type.getName() + suffix, true, type.getClassLoader());
+      final var generated = Class.forName(type.getName() + "Codec", true, type.getClassLoader());
       final var instance = generated.getField("INSTANCE").get(null);
       if (instance == null) {
         // ClassValue would cache null for good
@@ -51,11 +51,11 @@ public final class Codecs {
             "%s.INSTANCE is not initialized yet: is it resolved during its own class initialization?"
                 .formatted(generated.getName()));
       }
-      return role.cast(instance);
+      return (MsgpackCodec<?>) instance;
     } catch (final ReflectiveOperationException e) {
       throw new IllegalArgumentException(
-          "No msgpack %s for %s: it is neither a @MsgpackPojo nor a BaseValue"
-              .formatted(suffix.toLowerCase(), type.getName()),
+          "No msgpack codec for %s: it is neither a @MsgpackPojo nor a BaseValue"
+              .formatted(type.getName()),
           e);
     }
   }
