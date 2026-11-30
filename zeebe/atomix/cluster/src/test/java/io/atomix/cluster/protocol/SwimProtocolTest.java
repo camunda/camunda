@@ -203,20 +203,10 @@ public class SwimProtocolTest extends ConcurrentTestCase {
         .untilAsserted(() -> assertThat(notifiedValues.getLast()).isEqualTo("published"));
   }
 
-  /**
-   * Peers accept new properties of a member only together with a higher incarnation number. Probes
-   * and syncs can reach a peer before the gossip of a metadata change does, so they must carry the
-   * properties published with the current incarnation number: if they carried properties changed
-   * since, and those were reverted before the next metadata check, the peer would keep the
-   * intermediate value forever, as no later incarnation number would ever correct it.
-   */
   @Test
   public void shouldNotLeaveRemotePeerWithIntermediatePropertyValue() throws Exception {
-    // given - the gossip of member 1 never reaches member 2, and no probe or sync can reach it
-    // before the test changes the published property; the gossip interval of member 1 is long
-    // enough that no further metadata check runs while the test changes the properties below, and
-    // the failure timeout long enough that neither member drops the other while they are
-    // partitioned
+    // given - member 1 and 2 are partitioned; a long gossip interval keeps member 1 from checking
+    // its metadata again, a long failure timeout keeps either member from dropping the other
     reset(false);
     final var protocol1 =
         startProtocol(
@@ -244,8 +234,8 @@ public class SwimProtocolTest extends ConcurrentTestCase {
           }
         });
 
-    // when - the property changes right after its value was published, a probe or sync reaches
-    // member 2, and the property is reverted to the published value before the next check
+    // when - the property changes after it was published, a probe or sync reaches member 2, and
+    // the property is reverted before the next metadata check
     member1.properties().setProperty("foo", "published");
     assertThat(published.await(30, TimeUnit.SECONDS)).isTrue();
     member1.properties().setProperty("foo", "changed");
