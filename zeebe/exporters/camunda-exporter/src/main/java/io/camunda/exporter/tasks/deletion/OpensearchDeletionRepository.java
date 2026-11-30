@@ -68,7 +68,10 @@ public class OpensearchDeletionRepository extends OpensearchRepository
             .query(query)
             .size(batchSize)
             .source(s -> s.fetch(false))
-            .sort(sort -> sort.field(field -> field.field("id").order(SortOrder.Asc)));
+            .sort(sort -> sort.field(field -> field.field("id").order(SortOrder.Asc)))
+            // the same id can exist in several indices matched by the pattern (e.g. runtime and
+            // dated); without a tiebreaker, search_after would skip the remaining ones
+            .sort(sort -> sort.field(field -> field.field("_index").order(SortOrder.Asc)));
 
     if (searchAfter != null) {
       ((SearchAfterOS) searchAfter).apply(requestBuilder);
