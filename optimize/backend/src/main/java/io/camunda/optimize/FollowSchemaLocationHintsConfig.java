@@ -8,15 +8,17 @@
 package io.camunda.optimize;
 
 import io.camunda.optimize.service.util.BundledSchemaBpmnParser;
+import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 
 /**
  * Hands {@code camunda.security.bpmn.follow-schema-location-hints} to the BPMN model, which is
- * static and reads it as a system property each time it parses. It only turns the setting on, so it
- * never undoes the same setting made through a system property or by another component in the same
- * JVM.
+ * static and reads it as a system property each time it parses. It also accepts {@code
+ * zeebe.followSchemaLocationHints} from the Optimize configuration, which 8.6 and 8.7 use. It only
+ * turns the setting on, so it never undoes the same setting made through a system property or by
+ * another component in the same JVM.
  */
 @Configuration
 public class FollowSchemaLocationHintsConfig {
@@ -25,8 +27,11 @@ public class FollowSchemaLocationHintsConfig {
 
   public FollowSchemaLocationHintsConfig(
       @Value("${camunda.security.bpmn.follow-schema-location-hints:false}")
-          final boolean followSchemaLocationHints) {
-    this.followSchemaLocationHints = followSchemaLocationHints;
+          final boolean followSchemaLocationHints,
+      final ConfigurationService configurationService) {
+    this.followSchemaLocationHints =
+        followSchemaLocationHints
+            || configurationService.getConfiguredZeebe().isFollowSchemaLocationHints();
   }
 
   @PostConstruct
