@@ -1974,6 +1974,12 @@ camunda: # Type: io.camunda.configuration.Camunda
         assigned: null # Type: List<String>, Env: CAMUNDA_SECURITY_AUTHENTICATION_PROVIDERS_ASSIGNED
     
     authorizations: null # Type: io.camunda.security.api.model.config.AuthorizationsConfiguration, Env: CAMUNDA_SECURITY_AUTHORIZATIONS
+    bpmn: # Type: io.camunda.configuration.security.Bpmn  
+      # Whether parsing a BPMN model follows the `xsi:schemaLocation` hints in it. By default, models are
+      # validated only against the bundled schemas. Enable this to parse models the way earlier versions
+      # did, for example to recover models that only parsed because a hinted schema defaulted an attribute.
+      follow-schema-location-hints: false # Type: Boolean, Env: CAMUNDA_SECURITY_BPMN_FOLLOWSCHEMALOCATIONHINTS
+    
     cluster-admin: # Type: io.camunda.configuration.security.ClusterAdmin  
       basic: # Type: io.camunda.configuration.security.clusteradmin.ClusterAdminBasic  
         # Statically configured cluster-admin users for HTTP Basic authentication.
