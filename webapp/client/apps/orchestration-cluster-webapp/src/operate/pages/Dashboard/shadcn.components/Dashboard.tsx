@@ -25,7 +25,7 @@ const noInstancesTableSkeletonColumns = (header: string): DataTableColumn<NoInst
 const Dashboard: React.FC = () => {
 	const {t} = useTranslation();
 	const {data: count, isPending, isError, isSuccess, refetch} = useRunningInstancesCount();
-	const hasNoInstances = count?.total === 0;
+	const hasNoInstances = isSuccess && count.total === 0;
 
 	return (
 		<PageLayout id="main-content" tabIndex={-1} padding="none" width="full" className="h-full">
