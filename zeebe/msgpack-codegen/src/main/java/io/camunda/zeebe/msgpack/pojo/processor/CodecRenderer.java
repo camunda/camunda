@@ -159,7 +159,7 @@ final class CodecRenderer {
             ? fill(
                 """
                         default -> {
-                          r.skipValue();
+                          Decoding.skipValue(r);
                           target.$field.append(r.getBuffer(), entryStart, r.getOffset() - entryStart);
                         }
                 """,
@@ -212,8 +212,9 @@ final class CodecRenderer {
                   final int keyLength = r.readStringLength();
                   final int keyOffset = r.getOffset();
                   r.skipBytes(keyLength);
+                  final int property = indexOf(r.getBuffer(), keyOffset, keyLength, i);
                   try {
-                    switch (indexOf(r.getBuffer(), keyOffset, keyLength, i)) {
+                    switch (property) {
             $cases\
                     }
                   } catch (final RuntimeException e) {

@@ -338,26 +338,30 @@ final class MsgpackPojoProcessorTest {
   @ParameterizedTest
   @ValueSource(strings = {"cc", "cd00", "d90561", "c40501"})
   void shouldRejectATruncatedUnknownProperty(final String truncatedValue) throws Exception {
-    // given a class that does not keep unknown properties, and a map with the unknown key "u"
-    // whose value is cut off after its header
-    final var codec =
+    // given a map with the unknown key "u" whose value is cut off after its header, whether
+    // unknown properties are kept or skipped
+    final var keeping = codecOf("long key = 1L;");
+    final var skipping =
         codecOf(
             source(
                 "Sample",
                 pojoClass("Sample", "long key = 1L;")
                     .replace("@MsgpackPojo", "@MsgpackPojo(unknownProperties = false)")));
     final var message = HexFormat.of().parseHex("81a175" + truncatedValue);
-    final var read = codec.newInstance();
-    read.reset();
 
-    // when
-    final ThrowingCallable readMessage = () -> codec.read(read, message);
+    for (final var codec : List.of(keeping, skipping)) {
+      final var read = codec.newInstance();
+      read.reset();
 
-    // then
-    assertThatThrownBy(readMessage)
-        .hasMessageContaining("'u'")
-        .rootCause()
-        .isInstanceOf(MsgpackReaderException.class);
+      // when
+      final ThrowingCallable readMessage = () -> codec.read(read, message);
+
+      // then
+      assertThatThrownBy(readMessage)
+          .hasMessageContaining("'u'")
+          .rootCause()
+          .isInstanceOf(MsgpackReaderException.class);
+    }
   }
 
   @Test
