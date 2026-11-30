@@ -30,17 +30,17 @@ runs:
         fi
         case "$ARTIFACT" in
           distball)
-            object='camunda-zeebe-*.tar.gz'
+            objects='camunda-zeebe-*.tar.gz'
             timeout_minutes=2
             ;;
           m2-installed)
-            object='m2-installed.tar'
+            objects='m2-installed.tar'
             timeout_minutes=1
             ;;
           gradle-parity-inputs)
             # Object names must match the upload side exactly; no rename on either
             # hop so producer and consumer never have to keep a mapping in sync.
-            object='gradle-distribution.tar gradle-dist-dependencies.json'
+            objects='gradle-distribution.tar gradle-dist-dependencies.json'
             timeout_minutes=2
             ;;
           *)
@@ -49,12 +49,13 @@ runs:
             ;;
         esac
         mkdir -p "$DOWNLOAD_PATH"
-        printf 'object=%s\ntimeout-minutes=%s\n' "$object" "$timeout_minutes" >> "$GITHUB_OUTPUT"
+        printf 'objects=%s\ntimeout-minutes=%s\n' \
+          "$objects" "$timeout_minutes" >> "$GITHUB_OUTPUT"
     - name: Download from GCS
       if: github.event.pull_request.head.repo.fork != true
       uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
       env:
-        ARTIFACT_OBJECT: ${{ steps.artifact.outputs.object }}
+        ARTIFACT_OBJECTS: ${{ steps.artifact.outputs.objects }}
         DOWNLOAD_PATH: ${{ inputs.path }}
       with:
         max_attempts: 5
@@ -65,8 +66,9 @@ runs:
           set -euo pipefail
           # An artifact may resolve to several objects; build one URL per name
           # (gcloud expands wildcards server-side) and copy them in one call.
+          IFS=' ' read -r -a objects <<< "$ARTIFACT_OBJECTS"
           urls=()
-          for object in $ARTIFACT_OBJECT; do
+          for object in "${objects[@]}"; do
             urls+=("gs://${GCS_BUILD_CACHE_BUCKET}/${GITHUB_RUN_ID}/${object}")
           done
           gcloud storage cp "${urls[@]}" "${DOWNLOAD_PATH}/"
