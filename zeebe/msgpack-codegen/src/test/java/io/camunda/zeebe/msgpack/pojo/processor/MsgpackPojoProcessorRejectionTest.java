@@ -55,6 +55,20 @@ final class MsgpackPojoProcessorRejectionTest {
                             pojoClass("Sample", "long key;").replace("final", "static final")))),
             "top-level"),
         classes(
+            "abstract class",
+            List.of(
+                source(
+                    "Sample",
+                    pojoClass("Sample", "long key;")
+                        .replace("public final class", "public abstract class"))),
+            "must not be abstract"),
+        classes(
+            "generic class",
+            List.of(source("Sample", "@MsgpackPojo public final class Sample<T> { long key; }")),
+            "generic"),
+        fields("private Sample() {} long key;", "no-arg constructor"),
+        fields("Sample(final int x) {} long key;", "no-arg constructor"),
+        classes(
             "field of a superclass",
             superclassField("long inherited;"),
             "inherited",
@@ -76,6 +90,14 @@ final class MsgpackPojoProcessorRejectionTest {
             "long key; UnknownProperties extra = new UnknownProperties();",
             "extra",
             "must be final"),
+        fields(
+            "long key; @Key(\"u\") final UnknownProperties extra = new UnknownProperties();",
+            "extra",
+            "must not be annotated"),
+        fields(
+            "long key; @Nullable final UnknownProperties extra = new UnknownProperties();",
+            "extra",
+            "must not be annotated"),
         classes(
             "unknown properties field with unknownProperties = false",
             List.of(
@@ -121,20 +143,21 @@ final class MsgpackPojoProcessorRejectionTest {
         // agrona lists
         fields("IntArrayList key = new IntArrayList();", "key", "must be final"),
         fields("LongArrayList key = new LongArrayList();", "key", "must be final"),
-        // documents
-        fields("@Document long doc;", "doc", "document requires a DirectBuffer"),
-        fields(
-            "@Document @Raw DirectBuffer doc = Decoding.EMPTY;",
-            "doc",
-            "document cannot be combined"),
-        fields(
-            "@Document @Binary DirectBuffer doc = Decoding.EMPTY;",
-            "doc",
-            "document cannot be combined"),
+        // buffer format annotations
+        fields("@Raw long doc;", "doc", "require a DirectBuffer"),
+        fields("@Binary long doc;", "doc", "require a DirectBuffer"),
+        fields("@Document long doc;", "doc", "require a DirectBuffer"),
+        fields("@Raw @Binary DirectBuffer doc = Decoding.EMPTY;", "doc", "cannot be combined"),
+        fields("@Document @Raw DirectBuffer doc = Decoding.EMPTY;", "doc", "cannot be combined"),
+        fields("@Document @Binary DirectBuffer doc = Decoding.EMPTY;", "doc", "cannot be combined"),
         fields("@Document final DirectBuffer doc = Decoding.EMPTY;", "doc", "must not be final"),
         // lists of nested objects
         fields("List<Inner> key = new ArrayList<>();", "key", "must be final"),
         fields("final List<String> items = new ArrayList<>();", "Unsupported type", "items"),
+        fields(
+            "final List<io.camunda.zeebe.msgpack.UnpackedObject> items = new ArrayList<>();",
+            "items",
+            "must not be abstract"),
         classes(
             "list item without a public constructor",
             List.of(

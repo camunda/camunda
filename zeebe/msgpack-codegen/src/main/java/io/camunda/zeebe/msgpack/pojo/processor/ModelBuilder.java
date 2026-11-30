@@ -61,6 +61,7 @@ final class ModelBuilder {
    */
   Model build(final TypeElement type) {
     requireTopLevel(type);
+    requireInstantiable(type);
     requireRecyclable(type);
     requireNoInheritedFields(type);
     requireNoCycle(type);
@@ -74,6 +75,25 @@ final class ModelBuilder {
   private static void requireTopLevel(final TypeElement type) {
     if (type.getNestingKind() != NestingKind.TOP_LEVEL) {
       throw new IllegalArgumentException("@MsgpackPojo class must be a top-level class");
+    }
+  }
+
+  /**
+   * {@code <Pojo>Ops} creates the prototype {@code DEFAULTS = new <Pojo>()} in the same package.
+   */
+  private static void requireInstantiable(final TypeElement type) {
+    final boolean hasNoArgConstructor =
+        type.getEnclosedElements().stream()
+            .anyMatch(
+                e ->
+                    e.getKind() == ElementKind.CONSTRUCTOR
+                        && !e.getModifiers().contains(Modifier.PRIVATE)
+                        && ((ExecutableElement) e).getParameters().isEmpty());
+    if (type.getModifiers().contains(Modifier.ABSTRACT)
+        || !type.getTypeParameters().isEmpty()
+        || !hasNoArgConstructor) {
+      throw new IllegalArgumentException(
+          "@MsgpackPojo class must not be abstract or generic, and needs a no-arg constructor that is not private");
     }
   }
 
@@ -226,6 +246,11 @@ final class ModelBuilder {
       throw new IllegalArgumentException(
           "UnknownProperties field %s must be final".formatted(fieldName));
     }
+    if (!field.getAnnotationMirrors().isEmpty()
+        || !field.asType().getAnnotationMirrors().isEmpty()) {
+      throw new IllegalArgumentException(
+          "UnknownProperties field %s must not be annotated".formatted(fieldName));
+    }
   }
 
   /** Validates a stored field and describes it; {@code keys} collects the keys of the class. */
@@ -234,9 +259,9 @@ final class ModelBuilder {
     final var raw = field.getAnnotation(Raw.class) != null;
     final var binary = field.getAnnotation(Binary.class) != null;
     final var document = field.getAnnotation(Document.class) != null;
-    if (document && (raw || binary)) {
+    if (raw && binary || document && (raw || binary)) {
       throw new IllegalArgumentException(
-          "Field %s: document cannot be combined with raw or binary".formatted(fieldName));
+          "Field %s: raw, binary and document cannot be combined".formatted(fieldName));
     }
     final var keyAnnotation = field.getAnnotation(Key.class);
     final var key = keyAnnotation == null ? fieldName : keyAnnotation.value();
@@ -248,10 +273,14 @@ final class ModelBuilder {
           "Field " + fieldName + " uses the key '" + key + "' of another field");
     }
     final var mirror = field.asType();
-    final var kind = typeOf(mirror, raw, binary, document, fieldName);
-    if (document && kind != Type.DOCUMENT) {
-      throw new IllegalArgumentException(
-          "Field %s: document requires a DirectBuffer or UnsafeBuffer field".formatted(fieldName));
+    var kind = typeOf(mirror, fieldName);
+    if (raw || binary || document) {
+      if (kind != Type.STRING) {
+        throw new IllegalArgumentException(
+            "Field %s: raw, binary and document require a DirectBuffer or UnsafeBuffer field"
+                .formatted(fieldName));
+      }
+      kind = raw ? Type.RAW : binary ? Type.BINARY : Type.DOCUMENT;
     }
     final var inPlace = isUnsafeBuffer(mirror);
     final var presence = presenceOf(field, kind, inPlace);
@@ -331,12 +360,7 @@ final class ModelBuilder {
     }
   }
 
-  private Type typeOf(
-      final TypeMirror mirror,
-      final boolean raw,
-      final boolean binary,
-      final boolean document,
-      final String field) {
+  private Type typeOf(final TypeMirror mirror, final String field) {
     switch (mirror.getKind()) {
       case LONG:
         return Type.LONG;
@@ -349,7 +373,7 @@ final class ModelBuilder {
         final var element = (TypeElement) declared.asElement();
         final var name = element.getQualifiedName().toString();
         if (name.equals(DIRECT_BUFFER) || name.equals(UNSAFE_BUFFER)) {
-          return raw ? Type.RAW : binary ? Type.BINARY : document ? Type.DOCUMENT : Type.STRING;
+          return Type.STRING;
         }
         if (name.equals(REQUIRED_LONG)) {
           return Type.REQUIRED_LONG;
@@ -464,15 +488,16 @@ final class ModelBuilder {
   /** Items are created while reading, so the generated codec must be able to call {@code new}. */
   private static void requirePublicConstructor(final TypeElement item, final String field) {
     final boolean found =
-        item.getEnclosedElements().stream()
-            .anyMatch(
-                e ->
-                    e.getKind() == ElementKind.CONSTRUCTOR
-                        && e.getModifiers().contains(Modifier.PUBLIC)
-                        && ((ExecutableElement) e).getParameters().isEmpty());
+        !item.getModifiers().contains(Modifier.ABSTRACT)
+            && item.getEnclosedElements().stream()
+                .anyMatch(
+                    e ->
+                        e.getKind() == ElementKind.CONSTRUCTOR
+                            && e.getModifiers().contains(Modifier.PUBLIC)
+                            && ((ExecutableElement) e).getParameters().isEmpty());
     if (!found) {
       throw new IllegalArgumentException(
-          "Items of the list %s are created while reading, so %s needs a public constructor without parameters"
+          "Items of the list %s are created while reading, so %s must not be abstract and needs a public constructor without parameters"
               .formatted(field, item.getQualifiedName()));
     }
   }
