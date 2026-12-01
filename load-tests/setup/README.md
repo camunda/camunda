@@ -441,8 +441,9 @@ values.
 A load test can run as **one zone-aware cluster spread over two namespaces**, `<name>-ra` and
 `<name>-rb`, to exercise cross-namespace replication and Elasticsearch export between regions.
 Each namespace is scaffolded and installed like a normal load test (3 brokers, its own Elasticsearch);
-the settings that join them come from the static fragments in `<version>/dual-region/`, next to the
-values of the version they are written for. Any scenario works
+the settings that join them come from static fragments in the version's `values/` folder
+(`camunda-platform-values-dual-region.yaml` and `camunda-platform-dual-region-*.yaml`), copied into the
+namespace folder like its other values files, as they are written for the chart of that version. Any scenario works
 (`realistic`, `typical`, `max`, …): the load generators run in region A and drive the whole cluster.
 
 ```sh
@@ -471,12 +472,12 @@ name, and the cluster name, identical in both (brokers only join their own), is 
 With `dual_region=true` the Makefile layers two things on top, following the documented
 [zone-aware Helm setup](https://docs.camunda.io/docs/self-managed/deployment/helm/configure/multi-region-zone-awareness/):
 
-- `dual-region/values.yaml` of the version, passed with `-f`, plus `--set` for the local zone and the shared
+- `camunda-platform-values-dual-region.yaml`, passed with `-f`, plus `--set` for the local zone and the shared
   cluster name: the platform chart's own `orchestration.partitioning` (zone-aware scheme, one zone
   per namespace). The chart derives the cluster size, replication factor and the namespace-qualified
   advertised host from it, and names the broker StatefulSet `camunda-<zone>`, so the pods are
   `camunda-region-a-0`, …. The `camunda` and `camunda-gateway` services keep their names.
-- `camunda-platform-dual-region-override.yaml`, assembled from the other fragments in the version's `dual-region/`
+- `camunda-platform-dual-region-override.yaml`, assembled from the other `camunda-platform-dual-region-*.yaml` fragments
   (namespaces and the history and retention blocks of the defaults file substituted in) and passed
   as `application-override.yml`: what the chart
   leaves to the user for a cluster spanning more than one zone. That is the initial contact points
@@ -496,7 +497,7 @@ generated override adds it. Optimize is unavailable while region A is down, as t
 Without Optimize that exporter is not generated.
 
 Limits: `secondary_storage=elasticsearch` or `none` only, no physical tenants, and
-`main`/`stable-810` only (the versions with a `dual_region_dir`: the zone-aware chart values need chart v15). The
+`main`/`stable-810` only (the versions with `camunda-platform-values-dual-region.yaml`: the zone-aware chart values need chart v15). The
 brokers only become ready once both namespaces are installed.
 
 In the GitHub workflow, set the `dual-region` input of `camunda-load-test.yml`. It deploys
