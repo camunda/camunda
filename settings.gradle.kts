@@ -111,6 +111,14 @@ dependencyResolutionManagement {
         maven("https://maven-central.storage-download.googleapis.com/maven2")
         mavenCentral()
 
+        // camunda-security-library is released separately; its snapshots are published here (the
+        // same repository Maven declares in bom/pom.xml).
+        maven("https://artifacts.camunda.com/artifactory/camunda-identity-snapshots/") {
+            name = "camunda-identity-snapshots"
+            mavenContent { snapshotsOnly() }
+            content { includeModuleByRegex("io\\.camunda", "camunda-security-library.*") }
+        }
+
         ivy {
             name = "NodeJsDist"
             url = uri("https://nodejs.org/dist")
