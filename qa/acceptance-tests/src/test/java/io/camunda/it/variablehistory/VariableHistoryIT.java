@@ -59,14 +59,14 @@ import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.Refresh;
 
 /**
- * Verifies the variable history search against the {@code variable-history} index. Nothing exports
- * variable history yet, so the test writes the documents itself, shaped like the exporter writes
- * them: the id is {@code <partitionId>-<position>} and the key encodes the same two parts.
+ * Verifies the variable history search and get against the {@code variable-history} index. The test
+ * writes the documents itself, shaped like the exporter writes them: the id is {@code
+ * <partitionId>-<position>} and the key encodes the same two parts.
  */
 @MultiDbTest
 @DisabledIfSystemProperty(named = "test.integration.camunda.database.type", matches = "(?i)rdbms.*")
 @DisabledIfSystemProperty(named = "test.integration.camunda.database.type", matches = "(?i)aws_os")
-class VariableHistorySearchIT {
+class VariableHistoryIT {
 
   @MultiDbTestApplication
   static final TestStandaloneBroker BROKER =
@@ -109,8 +109,9 @@ class VariableHistorySearchIT {
 
   private static final OffsetDateTime T0 = OffsetDateTime.parse("2025-01-01T10:00:00Z");
   private static final OffsetDateTime T1 = T0.plusHours(1);
-  private static final String PREVIEW = "\"a long value cut a";
-  private static final String FULL_VALUE = "\"a long value cut at the size limit\"";
+  private static final int VALUE_SIZE_LIMIT = 8191;
+  private static final String FULL_VALUE = "\"" + "x".repeat(2 * VALUE_SIZE_LIMIT) + "\"";
+  private static final String PREVIEW = FULL_VALUE.substring(0, VALUE_SIZE_LIMIT);
 
   private static final HttpClient HTTP = HttpClient.newHttpClient();
   private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -397,6 +398,80 @@ class VariableHistorySearchIT {
     assertThat(response.at("/page/totalItems").asLong()).isEqualTo(5);
   }
 
+  @Test
+  void shouldGetAChangeWithItsFullValue() throws Exception {
+    // given
+    assertThat(FULL_VALUE.length()).isGreaterThan(VALUE_SIZE_LIMIT);
+
+    // when
+    final var response = get(ADMIN, itemKey(4));
+
+    // then
+    assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(200);
+    final var change = MAPPER.readTree(response.body());
+    assertThat(change.get("variableHistoryItemKey").asText()).isEqualTo(String.valueOf(itemKey(4)));
+    assertThat(change.get("value").asText()).isEqualTo(FULL_VALUE);
+    assertThat(change.has("isTruncated")).isFalse();
+  }
+
+  @Test
+  void shouldGetAChangeWhoseValueIsNotAPreview() throws Exception {
+    // when
+    final var response = get(ADMIN, itemKey(1));
+
+    // then
+    assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(200);
+    final var change = MAPPER.readTree(response.body());
+    assertThat(change.get("variableHistoryItemKey").asText()).isEqualTo(String.valueOf(itemKey(1)));
+    assertThat(change.get("value").asText()).isEqualTo("\"order-1\"");
+  }
+
+  @Test
+  void shouldGetAChangeOfAProcessDefinitionTheUserMayRead() throws Exception {
+    // when
+    final var response = get(PROCESS_1_USER, itemKey(1));
+
+    // then
+    assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(200);
+    final var change = MAPPER.readTree(response.body());
+    assertThat(change.get("variableHistoryItemKey").asText()).isEqualTo(String.valueOf(itemKey(1)));
+    assertThat(change.get("value").asText()).isEqualTo("\"order-1\"");
+  }
+
+  @Test
+  void shouldNotFindAnUnknownChange() throws Exception {
+    // given
+    final var unknownKey = itemKey(999);
+
+    // when
+    final var response = get(ADMIN, unknownKey);
+
+    // then
+    assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(404);
+    assertThat(MAPPER.readTree(response.body()).get("detail").asText())
+        .isEqualTo("Variable history item with key '%d' not found".formatted(unknownKey));
+  }
+
+  @Test
+  void shouldForbidAChangeOfAProcessDefinitionTheUserMayNotRead() throws Exception {
+    // when
+    final var response = get(PROCESS_1_USER, itemKey(5));
+
+    // then
+    assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(403);
+  }
+
+  @Test
+  void shouldNotFindAChangeOfATenantTheUserIsNotAssignedTo() throws Exception {
+    // when
+    final var response = get(TENANT_A_USER, itemKey(6));
+
+    // then
+    assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(404);
+    assertThat(MAPPER.readTree(response.body()).get("detail").asText())
+        .isEqualTo("Variable history item with key '%d' not found".formatted(itemKey(6)));
+  }
+
   static Stream<Arguments> filters() {
     return Stream.of(
         Arguments.of(
@@ -482,8 +557,7 @@ class VariableHistorySearchIT {
   private static void index(final List<VariableHistoryEntity> changes) throws IOException {
     final var isElasticsearch = databaseType.storageType() == ELASTICSEARCH;
     final var index =
-        new IndexDescriptors(
-                VariableHistorySearchIT.class.getSimpleName().toLowerCase(), isElasticsearch)
+        new IndexDescriptors(VariableHistoryIT.class.getSimpleName().toLowerCase(), isElasticsearch)
             .get(VariableHistoryTemplate.class)
             .getFullQualifiedName();
 
@@ -514,20 +588,31 @@ class VariableHistorySearchIT {
 
   private static HttpResponse<String> post(final String user, final String query, final Object body)
       throws Exception {
-    final var base = BROKER.restAddress().toString();
-    final var separator = base.endsWith("/") ? "" : "/";
     final var request =
-        HttpRequest.newBuilder()
-            .uri(URI.create(base + separator + "v2/variables/history/search" + query))
+        request(user, "v2/variables/history/search" + query)
             .header("Content-Type", "application/json")
-            .header(
-                "Authorization",
-                "Basic "
-                    + Base64.getEncoder()
-                        .encodeToString((user + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8)))
             .POST(BodyPublishers.ofString(MAPPER.writeValueAsString(body)))
             .build();
     return HTTP.send(request, BodyHandlers.ofString());
+  }
+
+  private static HttpResponse<String> get(final String user, final long variableHistoryItemKey)
+      throws Exception {
+    final var request =
+        request(user, "v2/variables/history/" + variableHistoryItemKey).GET().build();
+    return HTTP.send(request, BodyHandlers.ofString());
+  }
+
+  private static HttpRequest.Builder request(final String user, final String path) {
+    final var base = BROKER.restAddress().toString();
+    final var separator = base.endsWith("/") ? "" : "/";
+    return HttpRequest.newBuilder()
+        .uri(URI.create(base + separator + path))
+        .header(
+            "Authorization",
+            "Basic "
+                + Base64.getEncoder()
+                    .encodeToString((user + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8)));
   }
 
   private static Instant timestamp(final JsonNode item) {
