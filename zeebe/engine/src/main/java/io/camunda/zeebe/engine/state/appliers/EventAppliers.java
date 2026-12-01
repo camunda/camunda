@@ -1009,6 +1009,8 @@ public final class EventAppliers implements EventApplier {
     register(CaseIntent.STAGE_UPDATED, NOOP_EVENT_APPLIER);
     register(CaseIntent.COMPLETED, NOOP_EVENT_APPLIER);
     register(CaseIntent.TERMINATED, NOOP_EVENT_APPLIER);
+    register(CaseIntent.SUSPENDED, NOOP_EVENT_APPLIER);
+    register(CaseIntent.RESUMED, NOOP_EVENT_APPLIER);
   }
 
   private void registerCompensationSubscriptionApplier(

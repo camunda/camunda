@@ -34,7 +34,13 @@ public enum CaseIntent implements Intent {
   TERMINATED(3),
 
   /** The business id of the root process instance of the case was assigned after the creation. */
-  BUSINESS_ID_ASSIGNED(4);
+  BUSINESS_ID_ASSIGNED(4),
+
+  /** The root process instance of the case was suspended. The record carries the full case. */
+  SUSPENDED(5),
+
+  /** The root process instance of the case was resumed. The record carries the full case. */
+  RESUMED(6);
 
   private final short value;
 
@@ -54,6 +60,10 @@ public enum CaseIntent implements Intent {
         return TERMINATED;
       case 4:
         return BUSINESS_ID_ASSIGNED;
+      case 5:
+        return SUSPENDED;
+      case 6:
+        return RESUMED;
       default:
         return UNKNOWN;
     }
