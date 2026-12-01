@@ -161,6 +161,8 @@ var defaultScenarios = []scenario{
 	// region-b renders the exporter without deploying Optimize.
 	{Name: "optimize-realistic-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
 	{Name: "optimize-realistic-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	// Without secondary storage there is nothing to export to, so no exporters are generated.
+	{Name: "none-dual-region-ra", Storage: "none", DualRegion: true},
 }
 
 // dualRegionVersions are the setup versions with dual_region_supported=true.
@@ -374,9 +376,9 @@ func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
 		{"namespace-without-suffix", "main", "elasticsearch", withOptimize,
 			"dual_region=true requires a namespace ending in -ra or -rb"},
 		{"opensearch", "main", "opensearch", withOptimize,
-			"dual_region=true requires secondary_storage=elasticsearch"},
+			"dual_region=true requires secondary_storage=elasticsearch or none"},
 		{"without-optimize", "main", "elasticsearch", dualRegionVars,
-			"dual_region=true requires enable_optimize=true"},
+			"dual_region=true with secondary_storage=elasticsearch requires enable_optimize=true"},
 		{"physical-tenants", "main", "elasticsearch", append(slices.Clone(withOptimize), "physical_tenant_count=1"),
 			"dual_region=true does not support physical_tenant_count > 0"},
 	}

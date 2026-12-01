@@ -479,7 +479,7 @@ With `dual_region=true` the Makefile layers two things on top, following the doc
   (namespaces and the history and retention blocks of the defaults file substituted in) and passed
   as `application-override.yml`: what the chart
   leaves to the user for a cluster spanning more than one zone. That is the initial contact points
-  (every broker of both zones, e.g. `camunda-region-a-0.camunda-region-a.<namespace>.svc`) and one Camunda
+  (every broker of both zones, e.g. `camunda-region-a-0.camunda-region-a.<namespace>.svc`) and, with `secondary_storage=elasticsearch`, one Camunda
   exporter per region (`camundaregiona`, `camundaregionb`) in place of the autoconfigured one. Each
   exporter id writes to the same Elasticsearch on every broker, so both regions get every record
   and a leadership change between regions never resumes an exporter against the other
@@ -494,7 +494,7 @@ regions export the `zeebe-record` indices to region A's Elasticsearch, which Opt
 chart does not enable that exporter for a cluster spanning two regions, so the generated override
 adds it. Optimize is unavailable while region A is down, as the docs describe.
 
-Limits: `secondary_storage=elasticsearch` with `enable_optimize=true` only, no physical tenants, and
+Limits: `secondary_storage=elasticsearch` (with `enable_optimize=true`) or `none` only, no physical tenants, and
 `main`/`stable-810` only (`dual_region_supported`: the zone-aware chart values need chart v15). The
 brokers only become ready once both namespaces are installed.
 
