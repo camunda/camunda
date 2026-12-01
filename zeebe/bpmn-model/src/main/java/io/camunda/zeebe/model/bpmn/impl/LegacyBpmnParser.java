@@ -50,7 +50,7 @@ public final class LegacyBpmnParser extends BpmnParser {
   }
 
   @Override
-  protected boolean isLegacyMode() {
+  protected boolean followsSchemaLocationHints() {
     return true;
   }
 
