@@ -100,6 +100,4 @@ dependencies {
   testAnnotationProcessor(libs.org.openjdk.jmh.jmh.generator.annprocess)
 }
 
-tasks.withType<Test>().configureEach { jvmArgs("-Xmx2g") }
-
 description = "Zeebe Broker"

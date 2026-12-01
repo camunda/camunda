@@ -102,7 +102,9 @@ apply the documented policy for transitive patch-version differences.
 - `-Pjunit.thread.count=N` sets the fixed JUnit parallelism; default is `2` when parallel tests
   are enabled.
 - `-Ptest.jvm.maxheap=SIZE` sets the test JVM maximum heap, for example
-  `-Ptest.jvm.maxheap=2g`.
+  `-Ptest.jvm.maxheap=6g`. The default is `2g`; without it Gradle forks test workers with `512m`.
+  A module whose suite needs more sets `maxHeapSize` under the same guard, so this property still
+  overrides it.
 - `-PincludeSlowTests` includes tests normally excluded as slow.
 - `-PincludePerformanceTests` includes performance-tagged tests.
 - `-PincludeStraceTests` includes strace-tagged tests.
