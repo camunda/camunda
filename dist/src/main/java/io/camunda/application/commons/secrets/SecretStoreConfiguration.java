@@ -422,6 +422,7 @@ public class SecretStoreConfiguration {
       final String tenantId,
       final String property,
       final AwsSecretsManagerStore config) {
+    config.validate(property);
     return AwsSecretsManagerSecretStore.fromConfig(
         new AwsSecretsManagerStoreConfig(
             config.getRegion(),
@@ -440,6 +441,7 @@ public class SecretStoreConfiguration {
       final String tenantId,
       final String property,
       final GcpSecretManagerStore config) {
+    config.validate(property);
     return GcpSecretManagerSecretStore.fromConfig(
         new GcpSecretManagerStoreConfig(
             config.getProjectId(),
