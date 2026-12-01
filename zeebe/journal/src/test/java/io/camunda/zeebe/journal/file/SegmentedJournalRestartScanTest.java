@@ -1,0 +1,156 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.journal.file;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.camunda.zeebe.journal.CorruptedJournalException;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Regression tests for https://github.com/camunda/camunda/issues/69499: a flushed record that reads
+ * back as zeros must fail the restart, also in a rolled segment.
+ */
+final class SegmentedJournalRestartScanTest {
+
+  private static final int ENTRIES_PER_SEGMENT = 2;
+
+  private final TestJournalFactory journalFactory =
+      new TestJournalFactory("test", ENTRIES_PER_SEGMENT);
+
+  private @TempDir Path directory;
+
+  @Test
+  void shouldFailRestartWhenAFlushedRecordOfARolledSegmentIsZeroed() throws IOException {
+    // given - a hole in the middle one of three flushed segments
+    appendEntries(6);
+    JournalCorruption.zeroRecord(segmentFile(2), 3, 3);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("index 3");
+  }
+
+  @Test
+  void shouldFailRestartWhenTheFirstRecordOfTheJournalIsZeroed() throws IOException {
+    // given
+    appendEntries(6);
+    JournalCorruption.zeroRecord(segmentFile(1), 1, 1);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("index 1");
+  }
+
+  @Test
+  void shouldFailRestartWhenTheLastFlushedRecordOfARolledSegmentIsZeroed() throws IOException {
+    // given - the hole is at the last flushed index, with unflushed records after it
+    appendEntries(6);
+    JournalCorruption.zeroRecord(segmentFile(2), 3, 3);
+    journalFactory.metaStore().storeLastFlushedIndex(3);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("index 3");
+  }
+
+  @Test
+  void shouldNameTheMissingRecordWhenTheLastSegmentHasAHole() throws IOException {
+    // given - restart already fails here, but on the pre-created segment after the last one
+    appendEntries(6);
+    JournalCorruption.zeroRecord(segmentFile(3), 5, 5);
+
+    // when / then - the hole is reported, and the load failure is kept
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("index 5")
+        .satisfies(
+            e ->
+                assertThat(e.getSuppressed())
+                    .singleElement()
+                    .isInstanceOf(CorruptedJournalException.class));
+  }
+
+  @Test
+  void shouldOpenRestartWhenTheZeroedRecordsWereNotFlushed() throws IOException {
+    // given - the same hole, but above the last flushed index
+    appendEntries(6);
+    JournalCorruption.zeroRecord(segmentFile(3), 5, 5);
+    journalFactory.metaStore().storeLastFlushedIndex(3);
+
+    // when / then
+    try (final var journal = openJournal()) {
+      assertThat(journal.getLastIndex()).isEqualTo(4);
+    }
+  }
+
+  @Test
+  void shouldNameTheMissingRecordWhenItIsTheOnlyRecordOfTheLastSegment() throws IOException {
+    // given
+    appendEntries(5);
+    JournalCorruption.zeroRecord(segmentFile(3), 5, 5);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("index 5");
+  }
+
+  @Test
+  void shouldReportTheOriginalFailureWhenTheSegmentBeforeIsIntact() throws IOException {
+    // given - a checksum failure in a rolled segment, after an intact rolled segment
+    appendEntries(6);
+    JournalCorruption.corruptRecordData(segmentFile(2), 3, 3);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("checksum");
+  }
+
+  @Test
+  void shouldReportTheLoadFailureWhenTheSegmentThatFailsWasWritten() throws IOException {
+    // given - the descriptor of the last segment is unreadable, and the segment before is intact
+    appendEntries(6);
+    Files.write(segmentFile(3), new byte[] {0x7F}, StandardOpenOption.WRITE);
+
+    // when / then
+    assertThatThrownBy(this::openJournal)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("version of segment");
+  }
+
+  private void appendEntries(final int count) {
+    final var journal = journalFactory.journal(journalFactory.segmentsManager(directory));
+    for (long asqn = 1; asqn <= count; asqn++) {
+      journal.append(asqn, journalFactory.entry());
+    }
+    journal.close();
+
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(count);
+  }
+
+  private SegmentedJournal openJournal() {
+    final var restartFactory = new TestJournalFactory("test", ENTRIES_PER_SEGMENT);
+    JournalCrash.copyLastFlushedIndex(journalFactory.metaStore(), restartFactory.metaStore());
+    return restartFactory.journal(restartFactory.segmentsManager(directory));
+  }
+
+  private Path segmentFile(final long segmentId) {
+    return directory.resolve("data").resolve("journal-%d.log".formatted(segmentId));
+  }
+}
