@@ -14,12 +14,10 @@ import org.jspecify.annotations.Nullable;
 public class CpuAllocation {
 
   /**
-   * Controls how per-tenant CPU budgets are allocated across physical tenants on this broker. When
-   * set to {@code none} (the default), CPU allocation is disabled and all CPU allocation validation
-   * and behaviour are skipped, leaving broker behaviour unchanged. When set to {@code fixed}, each
-   * physical tenant receives a fixed CPU budget derived from its configured {@code share}; this
-   * requires {@code camunda.system.actor-pool.enabled=true} and a valid {@code share} for every
-   * physical tenant.
+   * Controls whether the broker validates CPU shares on startup. With {@code none} (the default),
+   * the broker ignores shares and its behaviour is unchanged. With {@code fixed}, startup requires
+   * {@code camunda.system.actor-pool.enabled=true} and a valid {@code share} for every physical
+   * tenant. This setting does not yet enforce a CPU limit or change actor pool sizing.
    *
    * <p>This setting is cluster-wide (not overridable per physical tenant) and static: each broker
    * reads it on startup, changes require a rolling restart, and all brokers must use matching
@@ -40,7 +38,7 @@ public class CpuAllocation {
   private double minimumShare = 0.1;
 
   /**
-   * The CPU share allocated to a physical tenant, expressed in CPU per partition replica (not per
+   * The configured CPU share of a physical tenant, expressed in CPU per partition replica (not per
    * tenant and not per broker). Set at the root ({@code camunda.system.cpu-allocation.share}), this
    * acts as an explicit default inherited by every physical tenant (including {@code default}) that
    * does not declare its own {@code
