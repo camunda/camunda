@@ -1,10 +1,10 @@
 {
   "metadata": {
     "sourceRepo": "https://github.com/camunda/camunda",
-    "commit": "bf89032e7f2e9e13d54953c4117e4fccc0de66d1",
-    "generatedAt": "2026-11-30T12:08:46.994Z",
+    "commit": "8301ffd6d708750e2fad05aac26063dc9849940d",
+    "generatedAt": "2026-12-01T12:11:42.378Z",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "77d211af2ebd568c318ed76589290a33e427ab83568de531727deb6699c5d021"
+    "specSha256": "9fc0738c88d47fbab48089b5e5ee2838c5630c2fb737423ff7085bde553d480c"
   },
   "responses": [
     {
@@ -952,7 +952,8 @@
                     "USER",
                     "USER_TASK",
                     "VARIABLE",
-                    "CLIENT"
+                    "CLIENT",
+                    "PROBE"
                   ]
                 },
                 {
@@ -1199,7 +1200,8 @@
               "USER",
               "USER_TASK",
               "VARIABLE",
-              "CLIENT"
+              "CLIENT",
+              "PROBE"
             ]
           },
           {
@@ -12176,7 +12178,8 @@
                     "USER",
                     "USER_TASK",
                     "VARIABLE",
-                    "CLIENT"
+                    "CLIENT",
+                    "PROBE"
                   ]
                 },
                 {
