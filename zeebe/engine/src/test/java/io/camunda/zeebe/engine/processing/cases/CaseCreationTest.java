@@ -18,12 +18,14 @@ import io.camunda.zeebe.model.bpmn.builder.StartEventBuilder;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
+import io.camunda.zeebe.protocol.record.value.CaseStageRecordValue;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
@@ -31,8 +33,8 @@ import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.function.UnaryOperator;
 import org.assertj.core.groups.Tuple;
 import org.junit.ClassRule;
@@ -87,14 +89,20 @@ public final class CaseCreationTest {
 
     // then
     final var created = awaitCaseCreated(processInstanceKey);
-    assertThat(created.getValue().getStages().entrySet())
+    assertThat(awaitCaseStagesCreated(processInstanceKey))
         .extracting(
-            Entry::getKey,
-            entry -> entry.getValue().getName(),
-            entry -> entry.getValue().getState())
+            record -> record.getValue().getElementId(),
+            record -> record.getValue().getName(),
+            record -> record.getValue().getState())
         .containsExactly(
             tuple("stage-a", "Stage A", CaseStageState.NOT_STARTED),
             tuple("stage-b", "Stage B", CaseStageState.NOT_STARTED));
+    assertThat(awaitCaseStagesCreated(processInstanceKey))
+        .allSatisfy(
+            record -> {
+              assertThat(record.getKey()).isEqualTo(created.getValue().getCaseKey());
+              assertThat(record.getPosition()).isGreaterThan(created.getPosition());
+            });
   }
 
   @Test
@@ -456,7 +464,7 @@ public final class CaseCreationTest {
     assertThat(
             RecordingExporter.records()
                 .limitToProcessInstance(processInstanceKey)
-                .withValueType(ValueType.CASE)
+                .withValueTypes(ValueType.CASE, ValueType.CASE_STAGE)
                 .asList())
         .isEmpty();
   }
@@ -748,12 +756,64 @@ public final class CaseCreationTest {
             businessId,
             title,
             processInstance.getStorageOrdinal());
-    assertThat(created.getValue().getStages().entrySet())
+
+    final var stageRecords = awaitCaseStagesCreated(processInstanceKey);
+    assertThat(stageRecords)
         .extracting(
-            Entry::getKey,
-            entry -> entry.getValue().getName(),
-            entry -> entry.getValue().getState())
+            record -> record.getValue().getElementId(),
+            record -> record.getValue().getName(),
+            record -> record.getValue().getState())
         .containsExactly(stages);
+    assertThat(stageRecords)
+        .allSatisfy(
+            record -> {
+              assertThat(record.getKey()).isEqualTo(caseKey);
+              assertThat(record.getValue())
+                  .extracting(
+                      CaseStageRecordValue::getCaseKey,
+                      CaseStageRecordValue::getProcessInstanceKey,
+                      CaseStageRecordValue::getProcessDefinitionKey,
+                      CaseStageRecordValue::getBpmnProcessId,
+                      CaseStageRecordValue::getTenantId,
+                      CaseStageRecordValue::getStorageOrdinal,
+                      CaseStageRecordValue::isStart,
+                      CaseStageRecordValue::isAlternative,
+                      CaseStageRecordValue::getNextStageIds)
+                  .containsExactly(
+                      caseKey,
+                      processInstanceKey,
+                      processInstance.getProcessDefinitionKey(),
+                      processId,
+                      tenantId,
+                      processInstance.getStorageOrdinal(),
+                      false,
+                      false,
+                      List.of());
+            });
+  }
+
+  /**
+   * Returns the CASE_STAGE.CREATED records of the case of the process instance, in the order they
+   * were written. The stages are created before the process instance is activated, so only the
+   * records up to the activation of the process are considered.
+   */
+  @SuppressWarnings("unchecked")
+  private static List<Record<CaseStageRecordValue>> awaitCaseStagesCreated(
+      final long processInstanceKey) {
+    final var caseKey = awaitCaseCreated(processInstanceKey).getValue().getCaseKey();
+    final var processActivated =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementType(BpmnElementType.PROCESS)
+            .getFirst();
+
+    return RecordingExporter.records()
+        .limit(record -> record.getPosition() == processActivated.getPosition())
+        .withValueType(ValueType.CASE_STAGE)
+        .withIntent(CaseStageIntent.CREATED)
+        .map(record -> (Record<CaseStageRecordValue>) (Record<?>) record)
+        .filter(record -> record.getValue().getCaseKey() == caseKey)
+        .toList();
   }
 
   private static void assertCaseCreatedBeforeProcessInstanceIsActivated(
