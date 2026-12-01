@@ -379,6 +379,8 @@ final class CodecRenderer {
               fill(
                   """
                   final $type $x = new $type();
+                  // the contract is a reset before every read, also for list items
+                  $x.reset();
                   $codec.read(r, $x);
                   $list.add($x);
                   """,
