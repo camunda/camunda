@@ -4,19 +4,25 @@
 
 **Status**: Proposed (8.11)
 
+**Deciders**
+- Christian Thiel
+- Patrick Wunderlich
+- Roman Smirnov
+
 **Purpose**: Defines where the connection to Hub runs, how it hands Hub messages to the engine one
 at a time, and how the engine keeps its position in the Hub sequence.
 
 **Audience**: Zeebe engineers working on Hub-managed identity or on scheduled tasks of the engine;
-engineers building the Hub client library; and AI agents reasoning about how Hub messages reach the
+engineers building the fanout library; and AI agents reasoning about how Hub messages reach the
 engine.
 
 ## Context
 
 In hub-managed mode, Hub sends messages to an OC in one sequence per physical tenant. Policy change
 sets are the first message type ([ADR 0014](0014-811-hub-managed-identity-policy-updates.md)); more
-will follow. The Hub client library offers a pull API: the caller asks for the next message after a
-sequence number, owns that position, and the call blocks until Hub has a message.
+will follow. The fanout library (`camunda-fanout-library`) is the client for Hub. It offers a pull
+API: the caller asks for the next message after a sequence number, owns that position, and the call
+blocks until Hub has a message.
 
 ADR 0014 left three questions open: which component runs the client, how polling pauses while an
 update is in progress, and how the client learns where to resume. Engine actors must never block,
@@ -96,7 +102,7 @@ its own.
   makes that safe. Hub receives every outcome at least once, and may receive it again.
 - A new message type needs its mapping to commands and its own events that update the Hub event
   status; the scheduling, the inbox and the position stay as they are.
-- The engine depends on the Hub client library and its message model.
+- The engine depends on the fanout library and its message model.
 - Every leader of partition 1 uses one virtual thread for the client.
 
 ## Source
