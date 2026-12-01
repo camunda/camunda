@@ -7,7 +7,7 @@ metadata:
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-main-optimize-realistic-dual-region-a
+    app.kubernetes.io/instance: c8-golden-main-optimize-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test
@@ -25,7 +25,7 @@ spec:
     matchLabels:
       app: camunda-platform
       app.kubernetes.io/name: camunda-platform
-      app.kubernetes.io/instance: c8-golden-main-optimize-realistic-dual-region-a
+      app.kubernetes.io/instance: c8-golden-main-optimize-dual-region-ra
       app.kubernetes.io/managed-by: Helm
       app.kubernetes.io/part-of: camunda-platform
       app.kubernetes.io/component: optimize
@@ -34,7 +34,7 @@ spec:
       labels:
         app: camunda-platform
         app.kubernetes.io/name: camunda-platform
-        app.kubernetes.io/instance: c8-golden-main-optimize-realistic-dual-region-a
+        app.kubernetes.io/instance: c8-golden-main-optimize-dual-region-ra
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: camunda-platform
         camunda.io/created-by: golden-test
@@ -45,7 +45,7 @@ spec:
       annotations:
 
         checksum/config-identity-env: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
-        checksum/config-shared-identity-env: adb483d8c6ad4ba5edc03e5a47d7f95e8b59ed7165c1a196d61ed29fb903b45d
+        checksum/config-shared-identity-env: 505556a53bde3bbad7340651c5f5140cb7acb07b04822d491f26063079bd1265
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -151,7 +151,7 @@ spec:
               value: "1000"
           envFrom:
             - configMapRef:
-                name: c8-golden-main-optimize-realistic-dual-region-a-camunda-platfor-identity-env-vars
+                name: c8-golden-main-optimize-dual-region-ra-camunda-platform-identity-env-vars
           resources:
             limits:
               cpu: 2000m
@@ -207,7 +207,7 @@ spec:
           type: RuntimeDefault
       nodeSelector:
         component: benchmark-n2-standard-4
-        topology.kubernetes.io/zone: europe-west1-c
+        topology.kubernetes.io/zone: europe-west1-b
       tolerations:
         - effect: NoSchedule
           key: nodepool

@@ -4,7 +4,7 @@ kind: Service
 apiVersion: v1
 metadata:
   name: prom-els-exporter
-  namespace: c8-golden-stable-810-optimize-realistic-dual-region-a
+  namespace: c8-golden-stable-810-optimize-dual-region-ra
   labels:
 
     app.kubernetes.io/name: prometheus-elasticsearch-exporter

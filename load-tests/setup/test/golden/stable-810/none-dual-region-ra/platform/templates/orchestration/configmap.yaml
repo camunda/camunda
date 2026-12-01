@@ -6,7 +6,7 @@ metadata:
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-a
+    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test
@@ -90,7 +90,7 @@ data:
         # The Node ID depends on the StatefulSet Pod's name so it cannot be templated in the StatefulSet level.
         # The value of "node-id" is calculated in the "startup.sh" file and exported as "VALUES_ORCHESTRATION_NODE_ID" env var.
         node-id: "${VALUES_ORCHESTRATION_NODE_ID:}"
-        name: c8-golden-dual-region
+        name: c8-golden-stable-810-none-dual-region
         size: "6"
         replication-factor: "4"
         partition-count: "3"
@@ -253,14 +253,12 @@ data:
     # access, so it can call the coordinated `/cluster/v2/rebalance` endpoint.
     camunda.security.cluster-admin.oidc.clients[0]: leader-balancer
   application-override.yml: |
-    # dual region (generate-dual-region-values.sh): zone region-a of c8-golden-stable-810-none-dual-region-a + c8-golden-dual-region-peer.
     camunda:
       cluster:
-        # every broker, as the chart lists them for a single zone
         initial-contact-points:
-          - camunda-region-a-0.camunda-region-a.c8-golden-stable-810-none-dual-region-a.svc.cluster.local:26502
-          - camunda-region-a-1.camunda-region-a.c8-golden-stable-810-none-dual-region-a.svc.cluster.local:26502
-          - camunda-region-a-2.camunda-region-a.c8-golden-stable-810-none-dual-region-a.svc.cluster.local:26502
-          - camunda-region-b-0.camunda-region-b.c8-golden-dual-region-peer.svc.cluster.local:26502
-          - camunda-region-b-1.camunda-region-b.c8-golden-dual-region-peer.svc.cluster.local:26502
-          - camunda-region-b-2.camunda-region-b.c8-golden-dual-region-peer.svc.cluster.local:26502
+          - camunda-region-a-0.camunda-region-a.c8-golden-stable-810-none-dual-region-ra.svc.cluster.local:26502
+          - camunda-region-a-1.camunda-region-a.c8-golden-stable-810-none-dual-region-ra.svc.cluster.local:26502
+          - camunda-region-a-2.camunda-region-a.c8-golden-stable-810-none-dual-region-ra.svc.cluster.local:26502
+          - camunda-region-b-0.camunda-region-b.c8-golden-stable-810-none-dual-region-rb.svc.cluster.local:26502
+          - camunda-region-b-1.camunda-region-b.c8-golden-stable-810-none-dual-region-rb.svc.cluster.local:26502
+          - camunda-region-b-2.camunda-region-b.c8-golden-stable-810-none-dual-region-rb.svc.cluster.local:26502
