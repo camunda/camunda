@@ -8,6 +8,7 @@
 package io.camunda.zeebe.journal.file;
 
 import com.google.common.base.Preconditions;
+import io.camunda.zeebe.journal.CorruptedJournalException.MissingRecord;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.record.JournalRecordReaderUtil;
 import io.camunda.zeebe.journal.record.SBESerializer;
@@ -94,6 +95,16 @@ final class SegmentReader implements Iterator<JournalRecord> {
       if (shouldIndex) {
         this.index.index(nextEntry, nextPosition);
       }
+    }
+
+    // stopping at a record the segment contained before the walk means that it is unreadable.
+    // The last index is the one read before the walk: appends do not wait for readers, so a
+    // later one could cover a record that simply was not written yet when the walk passed it
+    if (segment.isOpen() && getNextIndex() < index && getNextIndex() <= lastIndex) {
+      throw new MissingRecord(
+          ("Expected to seek to the record at index %d, but the record at index %d of %s cannot be"
+                  + " read; the journal is likely corrupted")
+              .formatted(index, getNextIndex(), segment));
     }
   }
 

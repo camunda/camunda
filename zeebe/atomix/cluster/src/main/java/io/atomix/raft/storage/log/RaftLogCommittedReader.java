@@ -19,6 +19,7 @@ package io.atomix.raft.storage.log;
 import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.atomix.raft.storage.serializer.RaftEntrySerializer;
 import io.camunda.zeebe.journal.CorruptedJournalException;
+import io.camunda.zeebe.journal.CorruptedJournalException.MissingRecord;
 import java.util.NoSuchElementException;
 
 /** Raft log reader that reads only committed entries. */
@@ -83,8 +84,13 @@ public class RaftLogCommittedReader implements RaftLogReader {
    */
   private boolean isMissingFromLog(final long index) {
     try (final var probe = log.openUncommittedReader()) {
-      if (probe.seek(index) > index || probe.hasNext()) {
-        return false;
+      try {
+        if (probe.seek(index) > index || probe.hasNext()) {
+          return false;
+        }
+      } catch (final MissingRecord e) {
+        // the seek stopped at an unreadable entry
+        return true;
       }
       final long firstIndex = log.getFirstIndex();
       return firstIndex > 0 && firstIndex <= index && index <= log.getLastIndex();
@@ -101,7 +107,12 @@ public class RaftLogCommittedReader implements RaftLogReader {
    */
   private void failIfSeekStoppedAtMissingEntry(final long asqn, final long commitIndex) {
     try (final var probe = log.openUncommittedReader()) {
-      long index = probe.seek(nextIndex);
+      long index;
+      try {
+        index = probe.seek(nextIndex);
+      } catch (final MissingRecord e) {
+        throw missingCommittedEntry(nextIndex, commitIndex);
+      }
       while (index <= commitIndex) {
         if (!probe.hasNext()) {
           if (isMissingFromLog(index)) {
@@ -150,7 +161,12 @@ public class RaftLogCommittedReader implements RaftLogReader {
     final long upperBoundIndex = log.getCommitIndex() + 1;
     final long boundIndex = Math.min(index, upperBoundIndex);
 
-    nextIndex = reader.seek(boundIndex);
+    try {
+      nextIndex = reader.seek(boundIndex);
+    } catch (final MissingRecord e) {
+      // stay at the unreadable entry the seek stopped at, so that hasNext reports it
+      nextIndex = reader.getNextIndex();
+    }
     return nextIndex;
   }
 
@@ -161,7 +177,12 @@ public class RaftLogCommittedReader implements RaftLogReader {
 
   public long seekToAsqn(final long asqn) {
     final long commitIndex = log.getCommitIndex();
-    nextIndex = reader.seekToAsqn(asqn, commitIndex);
+    try {
+      nextIndex = reader.seekToAsqn(asqn, commitIndex);
+    } catch (final MissingRecord e) {
+      // as for a seek to an index: the check below reports the entry the seek stopped at
+      nextIndex = reader.getNextIndex();
+    }
     if (failOnMissingCommittedEntry) {
       failIfSeekStoppedAtMissingEntry(asqn, commitIndex);
     }
