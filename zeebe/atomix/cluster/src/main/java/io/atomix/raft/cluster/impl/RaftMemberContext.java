@@ -23,6 +23,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogReader;
+import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.SnapshotChunkReader;
 import java.nio.ByteBuffer;
@@ -52,6 +53,10 @@ public final class RaftMemberContext {
   private int failures;
   private long failureTime;
   private volatile RaftLogReader reader;
+  private RaftLog raftLog;
+  // A reset is also called while handling a response, where a failure only completes a future.
+  // Kept to fail the next read for the member, which the heartbeat does on the Raft thread.
+  private CorruptedJournalException readerFailure;
   private SnapshotChunkReader snapshotChunkReader;
   private IndexedRaftLogEntry currentEntry;
   // the index of the next entry to send, also when there is no current entry because the log
@@ -150,6 +155,8 @@ public final class RaftMemberContext {
   }
 
   private void openReader(final RaftLog log) {
+    raftLog = log;
+    readerFailure = null;
     reader = newReader(log);
     if (reader != null) {
       resetReaderAtEndOfLog(reader);
@@ -605,7 +612,30 @@ public final class RaftMemberContext {
     return Math.max(0, logReplicationLag + snapshotReplicationLag);
   }
 
+  /**
+   * @throws io.camunda.zeebe.journal.CorruptedJournalException when the next entry is committed,
+   *     but missing from the log
+   */
   public boolean hasNextEntry() {
+    if (readerFailure != null) {
+      throw readerFailure;
+    }
+
+    if (reader.hasNext()) {
+      return true;
+    }
+
+    // legitimate ends: the uncommitted tail, compacted entries, and a log reset for a snapshot
+    if (nextIndex > raftLog.getCommitIndex()
+        || nextIndex < raftLog.getFirstIndex()
+        || nextIndex > raftLog.getLastIndex()) {
+      return false;
+    }
+
+    raftLog.failIfCommittedEntryIsMissing(nextIndex);
+
+    // the entry is there: the reader's segment was compacted, and it only moves on after a seek
+    reader.seek(nextIndex);
     return reader.hasNext();
   }
 
@@ -631,10 +661,16 @@ public final class RaftMemberContext {
     // set nextIndex explicitly so that it is visible even if currentEntry is null (e.g. if the log
     // starts after the previous entry)
     nextIndex = index;
-    if (reader.seek(index - 1) == index - 1) {
-      currentEntry = reader.next();
-    } else {
-      currentEntry = null;
+    try {
+      if (reader.seek(index - 1) == index - 1) {
+        currentEntry = reader.next();
+      } else {
+        currentEntry = null;
+      }
+      readerFailure = null;
+    } catch (final CorruptedJournalException e) {
+      readerFailure = e;
+      throw e;
     }
 
     resetLogReplicationLag(reader);
