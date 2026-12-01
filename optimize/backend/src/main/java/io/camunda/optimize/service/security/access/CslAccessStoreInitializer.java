@@ -227,26 +227,32 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   }
 
   /**
-   * A grant on a role reaches nobody until the role has a member that reaches someone, and a grant
-   * on a stored group until the group has a member.
+   * A grant on a role reaches nobody until the role exists and has a member that reaches someone,
+   * and a grant on a stored group until the group exists and has a member. Existence matters
+   * because members can outlive a deleted role or group, and resolution only finds existing ones.
    */
   private boolean hasHolder(final AuthorizationDto authorization) {
     return switch (authorization.ownerType()) {
-      case ROLE ->
-          roleRepository.getMembers(authorization.ownerId()).stream()
-              .anyMatch(
-                  member ->
-                      member.memberType() != EntityType.GROUP
-                          || groupHasMembers(member.memberId()));
-      case GROUP -> groupHasMembers(authorization.ownerId());
+      case ROLE -> roleReachesSomeone(authorization.ownerId());
+      case GROUP -> groupReachesSomeone(authorization.ownerId());
       default -> true;
     };
   }
 
-  private boolean groupHasMembers(final String groupId) {
+  private boolean roleReachesSomeone(final String roleId) {
+    return roleRepository.get(roleId).isPresent()
+        && roleRepository.getMembers(roleId).stream()
+            .anyMatch(
+                member ->
+                    member.memberType() != EntityType.GROUP
+                        || groupReachesSomeone(member.memberId()));
+  }
+
+  private boolean groupReachesSomeone(final String groupId) {
     // with a groups claim, group members live in the identity provider and cannot be checked
     return securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
-        || !groupRepository.getMembers(groupId).isEmpty();
+        || (groupRepository.get(groupId).isPresent()
+            && !groupRepository.getMembers(groupId).isEmpty());
   }
 
   /**
