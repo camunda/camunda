@@ -14,6 +14,7 @@ import io.camunda.zeebe.util.retry.RetryConfiguration;
 import io.camunda.zeebe.util.retry.RetryDecorator;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.Set;
@@ -62,6 +63,8 @@ public final class Retrier {
       // the low-level client throws this for statuses the transport does not turn into an ES error
       case final ResponseException e ->
           TRANSIENT_STATUSES.contains(e.getResponse().getStatusCode());
+      // a timeout is an InterruptedIOException too, but nothing interrupted the thread
+      case final SocketTimeoutException ignored -> true;
       default ->
           error instanceof IOException
               && !(error instanceof SSLException

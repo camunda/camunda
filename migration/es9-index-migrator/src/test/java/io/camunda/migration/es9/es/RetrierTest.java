@@ -16,7 +16,9 @@ import co.elastic.clients.transport.TransportException;
 import co.elastic.clients.transport.http.TransportHttpClient;
 import io.camunda.zeebe.util.retry.RetryConfiguration;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.lang.reflect.Proxy;
+import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -150,6 +152,45 @@ final class RetrierTest {
                       throw gatewayFailure(404);
                     }))
         .isInstanceOf(TransportException.class);
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void shouldRetryASocketTimeout() throws IOException {
+    // given: a timeout is an InterruptedIOException, which is otherwise not retried
+    final var calls = new AtomicInteger();
+
+    // when
+    final var result =
+        retry.call(
+            "read",
+            () -> {
+              if (calls.incrementAndGet() < 2) {
+                throw new SocketTimeoutException("read timed out");
+              }
+              return "done";
+            });
+
+    // then
+    assertThat(result).isEqualTo("done");
+    assertThat(calls).hasValue(2);
+  }
+
+  @Test
+  void shouldNotRetryAnInterruption() {
+    // given
+    final var calls = new AtomicInteger();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                retry.call(
+                    "read",
+                    () -> {
+                      calls.incrementAndGet();
+                      throw new InterruptedIOException("interrupted");
+                    }))
+        .isInstanceOf(InterruptedIOException.class);
     assertThat(calls).hasValue(1);
   }
 
