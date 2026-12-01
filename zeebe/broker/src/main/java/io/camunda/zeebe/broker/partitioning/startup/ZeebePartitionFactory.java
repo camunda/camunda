@@ -12,6 +12,7 @@ import io.atomix.raft.partition.RaftPartition;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.SecurityConfiguration;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -117,6 +118,7 @@ public final class ZeebePartitionFactory implements Closeable {
   private final ClusterConfigurationService clusterConfigurationService;
   private final ReentrantLock rocksDbResourcesLock = new ReentrantLock();
   private RocksDbResources rocksDbResources;
+  private final BackupReadRateLimiter backupReadRateLimiter;
 
   public ZeebePartitionFactory(
       final ActorSchedulingService actorSchedulingService,
@@ -137,7 +139,8 @@ public final class ZeebePartitionFactory implements Closeable {
       final SecurityConfiguration securityConfig,
       final SearchClientsProxy searchClientsProxy,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final ClusterConfigurationService clusterConfigurationService) {
+      final ClusterConfigurationService clusterConfigurationService,
+      final BackupReadRateLimiter backupReadRateLimiter) {
     this.actorSchedulingService = actorSchedulingService;
     this.brokerCfg = brokerCfg;
     this.localBroker = localBroker;
@@ -157,6 +160,7 @@ public final class ZeebePartitionFactory implements Closeable {
     this.searchClientsProxy = searchClientsProxy;
     this.brokerRequestAuthorizationConverter = brokerRequestAuthorizationConverter;
     this.clusterConfigurationService = clusterConfigurationService;
+    this.backupReadRateLimiter = backupReadRateLimiter;
   }
 
   public ZeebePartition constructPartition(
@@ -298,7 +302,7 @@ public final class ZeebePartitionFactory implements Closeable {
         new ZeebeDbPartitionTransitionStep(),
         new MigrationTransitionStep(),
         new QueryServicePartitionTransitionStep(),
-        new BackupStoreTransitionStep(),
+        new BackupStoreTransitionStep(backupReadRateLimiter),
         new BackupServiceTransitionStep(),
         new InterPartitionCommandServiceStep(),
         new StreamProcessorTransitionStep(),

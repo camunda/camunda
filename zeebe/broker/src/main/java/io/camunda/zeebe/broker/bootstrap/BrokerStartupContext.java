@@ -14,6 +14,7 @@ import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.SecurityConfiguration;
 import io.camunda.security.oidc.OidcClaimsProvider;
 import io.camunda.service.UserServices;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
@@ -118,6 +119,13 @@ public interface BrokerStartupContext {
   JobStreamService getJobStreamService();
 
   void setJobStreamService(final JobStreamService jobStreamService);
+
+  /**
+   * The limiter for how fast backups read from the data disk. It is created once per broker and
+   * shared across all partitions, so that all backups of the broker together stay within the
+   * configured rate.
+   */
+  BackupReadRateLimiter getBackupReadRateLimiter();
 
   ClusterConfigurationService getClusterConfigurationService();
 

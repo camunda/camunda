@@ -7,15 +7,21 @@
  */
 package io.camunda.zeebe.broker.system.configuration.backup;
 
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.schedule.Schedule;
+import io.camunda.zeebe.broker.Loggers;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ConfigurationEntry;
 import java.time.Duration;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.util.unit.DataSize;
 
 @NullMarked
 public class BackupCfg implements ConfigurationEntry {
+
+  /** The lowest {@link #getMaxReadRate() maxReadRate} in bytes per second. */
+  public static final long MIN_MAX_READ_RATE_BYTES = BackupReadRateLimiter.MIN_BYTES_PER_SECOND;
 
   private BackupStoreType store = BackupStoreType.NONE;
 
@@ -32,6 +38,7 @@ public class BackupCfg implements ConfigurationEntry {
   private long offset = 0L;
   private @Nullable Duration readTimeout;
   private @Nullable Duration writeTimeout;
+  private @Nullable DataSize maxReadRate;
 
   public S3BackupStoreConfig getS3() {
     return s3;
@@ -108,6 +115,8 @@ public class BackupCfg implements ConfigurationEntry {
         .append(readTimeout)
         .append(", writeTimeout=")
         .append(writeTimeout)
+        .append(", maxReadRate=")
+        .append(maxReadRate)
         .append('}');
     return sb.toString();
   }
@@ -174,6 +183,60 @@ public class BackupCfg implements ConfigurationEntry {
 
   public void setWriteTimeout(final @Nullable Duration writeTimeout) {
     this.writeTimeout = writeTimeout;
+  }
+
+  public @Nullable DataSize getMaxReadRate() {
+    return maxReadRate;
+  }
+
+  public void setMaxReadRate(final @Nullable DataSize maxReadRate) {
+    this.maxReadRate = maxReadRate;
+  }
+
+  public interface BackupStoreFactory {
+    /**
+     * Creates the limiter for {@link BackupCfg#getMaxReadRate()}. All partitions of a broker read
+     * from the same disk, so create it once per broker and pass it to every store the broker
+     * creates; each call returns a limiter with its own budget. Returns an unlimited limiter for
+     * stores that do not limit their reads.
+     */
+    static BackupReadRateLimiter createReadRateLimiter(final BackupCfg backupCfg) {
+      final var maxReadRate = backupCfg.getMaxReadRate();
+      if (maxReadRate == null) {
+        return BackupReadRateLimiter.unlimited();
+      }
+      return switch (backupCfg.getStore()) {
+        case NONE -> BackupReadRateLimiter.unlimited();
+        case S3 -> {
+          final var limiter = BackupReadRateLimiter.of(maxReadRate.toBytes());
+          Loggers.SYSTEM_LOGGER.info(
+              "Limiting the backup reads of this broker to {} per second", maxReadRate);
+          warnIfWriteTimeoutIsTooShort(backupCfg.getWriteTimeout());
+          yield limiter;
+        }
+        case GCS, AZURE, FILESYSTEM -> {
+          Loggers.SYSTEM_LOGGER.warn(
+              "Backup maxReadRate is set to {} per second, but only the S3 backup store limits its reads. Backups to store {} are not limited.",
+              maxReadRate,
+              backupCfg.getStore());
+          yield BackupReadRateLimiter.unlimited();
+        }
+      };
+    }
+
+    /**
+     * A limited upload writes nothing while it waits for the read limit, and the S3 client aborts
+     * an upload that writes nothing for its write timeout.
+     */
+    private static void warnIfWriteTimeoutIsTooShort(final @Nullable Duration writeTimeout) {
+      if (writeTimeout != null
+          && writeTimeout.compareTo(BackupReadRateLimiter.MAX_READ_PAUSE) <= 0) {
+        Loggers.SYSTEM_LOGGER.warn(
+            "The backup writeTimeout of {} is not longer than the {} an upload may pause while it waits for the backup read limit. The S3 client may abort such uploads; increase the write timeout.",
+            writeTimeout,
+            BackupReadRateLimiter.MAX_READ_PAUSE);
+      }
+    }
   }
 
   public enum BackupStoreType {

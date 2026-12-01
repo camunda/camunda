@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 import io.atomix.raft.RaftServer.Role;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.azure.AzureBackupStore;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupStore;
 import io.camunda.zeebe.backup.gcs.GcsBackupStore;
 import io.camunda.zeebe.backup.s3.S3BackupStore;
@@ -23,8 +24,19 @@ import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import java.util.Objects;
 
 public final class BackupStoreTransitionStep implements PartitionTransitionStep {
+
+  private final BackupReadRateLimiter readRateLimiter;
+
+  /**
+   * @param readRateLimiter the limiter shared by all partitions of the broker, so that their
+   *     backups together stay within the configured read rate
+   */
+  public BackupStoreTransitionStep(final BackupReadRateLimiter readRateLimiter) {
+    this.readRateLimiter = Objects.requireNonNull(readRateLimiter);
+  }
 
   @Override
   public ActorFuture<Void> prepareTransition(
@@ -107,11 +119,11 @@ public final class BackupStoreTransitionStep implements PartitionTransitionStep 
     return "BackupStore";
   }
 
-  private static BackupStore createS3Store(final BackupCfg backupCfg) {
+  private BackupStore createS3Store(final BackupCfg backupCfg) {
     final var storeConfig =
         S3BackupStoreConfig.toStoreConfig(
             backupCfg.getS3(), backupCfg.getReadTimeout(), backupCfg.getWriteTimeout());
-    return S3BackupStore.of(storeConfig);
+    return S3BackupStore.of(storeConfig, readRateLimiter);
   }
 
   private static BackupStore createGcsStore(final BackupCfg backupCfg) {
