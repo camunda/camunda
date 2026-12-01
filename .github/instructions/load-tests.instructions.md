@@ -71,6 +71,21 @@ observability flags) still carry the `CUSTOMIZATION:` comment.
 6. **Scheduled release load tests**: `camunda-scheduled-release-load-tests.yml` hardcodes release
    tags per stable branch. Patch releases need no update. A PR that creates a new minor version or
    deprecates a stable branch must update this workflow.
+7. **New load test mode**: a PR that adds a new deployment topology, secondary storage type or input
+   of `camunda-load-test.yml` (dual region, physical tenants) needs the following. A PR that only
+   combines existing inputs or tweaks the values of an existing scenario does not.
+   - **A manual run of the head commit**: `gh workflow run camunda-load-test.yml --ref <pr-branch>
+     --field ref=<pr-branch> --field name=<unique-name>`. `--ref` picks the workflow file, so new inputs
+     exist, `ref` what is built (it defaults to `main`), `name` is required and becomes the namespace. The PR links the run and what was observed (cluster healthy,
+     workload stable, the new feature working). A green smoke run does not count, it never starts the mode.
+   - **Daily or weekly integration in the same PR**: weekly (`camunda-weekly-load-tests.yml`) for
+     long-running reliability, a new job calling `camunda-load-test.yml`. Daily
+     (`camunda-daily-load-tests.yml`) for stress, regression and performance, always at max load: a new
+     matrix variant with its `variant-order` pair, with new inputs passed through `stress-load-test.yml`.
+     The stable legs call each stable branch's own copy of the workflow, so stable coverage needs the
+     mode backported first. If it cannot be integrated yet, link a follow-up issue that says why.
+   - **Fit**: it follows the setup's conventions, reuses existing mechanisms instead of a parallel one, and
+     updates `load-tests/setup/README.md` and the `load-test-ops` skill.
 
 ## Scripts and k6
 
