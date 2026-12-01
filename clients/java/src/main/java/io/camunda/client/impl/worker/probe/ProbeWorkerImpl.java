@@ -222,6 +222,8 @@ final class ProbeWorkerImpl implements ProbeWorker, Closeable {
     }
     result.whenComplete(
         (response, error) -> {
+          // the finished poll holds the probes and their secret values: don't keep it reachable
+          pendingPoll = null;
           if (error != null) {
             onPollError(error);
           } else {
