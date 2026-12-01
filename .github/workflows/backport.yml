@@ -75,7 +75,7 @@ jobs:
           #   1. PR author being "backport-action" or "monorepo-devops-automation[bot]"
           #   2. Body containing "Backport of #NNNN" (parsed to link to parent PR)
           # Changing either will break tracking.
-          # See: .ci/scripts/stale-backport-scripts/collect-stale-backports.sh
+          # See: stale-backport-tracker/scripts/collect-stale-backports.sh in camunda/infra-global-github-actions
           pull_description: |-
             ⤵️ Backport of #${pull_number} → `${target_branch}`
 
