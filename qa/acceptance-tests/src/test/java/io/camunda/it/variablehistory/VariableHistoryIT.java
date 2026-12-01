@@ -59,9 +59,9 @@ import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.Refresh;
 
 /**
- * Verifies the variable history search and get against the {@code variable-history} index. Nothing
- * exports variable history yet, so the test writes the documents itself, shaped like the exporter
- * writes them: the id is {@code <partitionId>-<position>} and the key encodes the same two parts.
+ * Verifies the variable history search and get against the {@code variable-history} index. The test
+ * writes the documents itself, shaped like the exporter writes them: the id is {@code
+ * <partitionId>-<position>} and the key encodes the same two parts.
  */
 @MultiDbTest
 @DisabledIfSystemProperty(named = "test.integration.camunda.database.type", matches = "(?i)rdbms.*")
@@ -109,9 +109,9 @@ class VariableHistoryIT {
 
   private static final OffsetDateTime T0 = OffsetDateTime.parse("2025-01-01T10:00:00Z");
   private static final OffsetDateTime T1 = T0.plusHours(1);
-  private static final String PREVIEW = "\"a long value cut a";
   private static final int VALUE_SIZE_LIMIT = 8191;
   private static final String FULL_VALUE = "\"" + "x".repeat(2 * VALUE_SIZE_LIMIT) + "\"";
+  private static final String PREVIEW = FULL_VALUE.substring(0, VALUE_SIZE_LIMIT);
 
   private static final HttpClient HTTP = HttpClient.newHttpClient();
   private static final ObjectMapper MAPPER = new ObjectMapper();
