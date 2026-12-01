@@ -36,9 +36,8 @@
 #   --platform-helm-values VALUE  Extra --set args for the platform Helm chart
 #   --load-test-setup-helm-values VALUE  Extra --set args for the load-test-setup Helm chart
 #   --scenario SCENARIO           Workload scenario to run
-#   --dual-region-zone ZONE       Make the namespace one half of a dual region cluster: region-a or
-#                                 region-b. The namespace must end in -ra or -rb respectively; see
-#                                 load-tests/setup/dual-region
+#   --dual-region                 Make the namespace one half of a dual region cluster. It must end in
+#                                 -ra or -rb; see load-tests/setup/dual-region
 
 set -euo pipefail
 
@@ -65,7 +64,7 @@ load_test_load=""
 platform_helm_values=""
 load_test_setup_helm_values=""
 scenario=""
-dual_region_zone=""
+dual_region=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -77,7 +76,7 @@ while [[ $# -gt 0 ]]; do
     --platform-helm-values) platform_helm_values="$2"; shift 2 ;;
     --load-test-setup-helm-values) load_test_setup_helm_values="$2"; shift 2 ;;
     --scenario) scenario="$2"; shift 2 ;;
-    --dual-region-zone) dual_region_zone="$2"; shift 2 ;;
+    --dual-region) dual_region=true; shift ;;
     *) echo "::error::Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -164,12 +163,9 @@ make_args=(
   additional_load_test_setup_configuration="$additional_load_test_setup_configuration"
 )
 
-# common.mk validates the zone and the namespace suffix, so a wrong one fails there.
-if [[ -n "${dual_region_zone}" ]]; then
-  make_args+=(
-    dual_region=true
-    dual_region_zone="${dual_region_zone}"
-  )
+# common.mk validates the namespace suffix and the other dual region requirements.
+if [[ "${dual_region}" == "true" ]]; then
+  make_args+=(dual_region=true)
 fi
 
 make "${make_args[@]}"

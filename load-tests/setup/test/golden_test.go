@@ -39,9 +39,9 @@ var update = flag.Bool("update-golden", false,
 // Rendered k6 manifests (templates/k6) are left out of every scenario unless
 // its PathFilter selects them, as in the "k6" scenario.
 //
-// DualRegionZone, when set ("region-a" or "region-b"), renders the platform and load-test-setup
-// charts as that half of a dual region cluster (dual_region=true). The scenario name must end in
-// -ra or -rb, as the namespace does. A set Workload is passed to both renders. The scenario=max overrides that
+// DualRegion renders the platform and load-test-setup charts as one half of a dual region cluster
+// (dual_region=true). The scenario name must end in -ra (region A) or -rb (region B), as the
+// namespace does. A set Workload is passed to both renders. The scenario=max overrides that
 // the dual region application-override.yml merges in have no golden scenario,
 // as dual region is not stress tested. Only supported on versions with dual_region_supported=true
 // (main, stable-810).
@@ -71,7 +71,7 @@ type scenario struct {
 	Workload            string // "" = default profile; e.g. "max", "realistic"
 	SetupTarget         string // named make target for template-load-test-setup variants
 	PhysicalTenantCount int
-	DualRegionZone      string // "" = single region; "region-a" | "region-b"
+	DualRegion          bool   // one half of a dual region cluster, named by the -ra/-rb suffix
 	PlatformOnly        bool
 	PathFilter          []string
 	ExtraArgs           []string // extra newLoadTest.sh flags, e.g. "--use-pgbouncer"
@@ -159,20 +159,16 @@ var defaultScenarios = []scenario{
 	// generators and without the leader balancer. Optimize runs in region A only, but the
 	// brokers of both regions export the zeebe-record indices to region A's Elasticsearch, so
 	// region-b renders the exporter without deploying Optimize.
-	{Name: "optimize-realistic-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-a", Workload: "realistic"},
-	{Name: "optimize-realistic-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-b", Workload: "realistic"},
-	// Without secondary storage there is nothing to export to, so no exporters are generated.
-	{Name: "none-dual-region-ra", Storage: "none", DualRegionZone: "region-a"},
+	{Name: "optimize-realistic-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	{Name: "optimize-realistic-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
 }
 
 // dualRegionVersions are the setup versions with dual_region_supported=true.
 var dualRegionVersions = []string{"main", "stable-810"}
 
-// dualRegionVars returns the make variables that render a namespace as one half of a dual
-// region cluster. The namespace must end in -ra for region-a and -rb for region-b.
-func dualRegionVars(zone string) []string {
-	return []string{"dual_region=true", "dual_region_zone=" + zone}
-}
+// dualRegionVars are the make variables that render a namespace as one half of a dual region
+// cluster, which must end in -ra or -rb.
+var dualRegionVars = []string{"dual_region=true"}
 
 // versions lists the setup directories under test, each the name of a directory
 // under load-tests/setup/ that contains a newLoadTest.sh.
@@ -224,7 +220,7 @@ func generateScenarios(versions []string, scenarios []scenario) []versionedScena
 				continue
 			}
 
-			if s.DualRegionZone != "" && !slices.Contains(dualRegionVersions, v) {
+			if s.DualRegion && !slices.Contains(dualRegionVersions, v) {
 				continue
 			}
 
@@ -258,9 +254,9 @@ func TestGoldenFiles(t *testing.T) {
 
 			// Checked before Workload: that branch renders only the load-test-setup chart, while
 			// a dual region workload also changes the platform's application-override.yml.
-			if s.DualRegionZone != "" {
-				renderAndAssert(t, s.Version, s.Name, "platform", ns, "template", s.Workload, s.PathFilter, dualRegionVars(s.DualRegionZone)...)
-				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter, dualRegionVars(s.DualRegionZone)...)
+			if s.DualRegion {
+				renderAndAssert(t, s.Version, s.Name, "platform", ns, "template", s.Workload, s.PathFilter, dualRegionVars...)
+				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter, dualRegionVars...)
 				return
 			}
 
@@ -364,6 +360,8 @@ func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
 // inputs, but a manual `make install dual_region=true ...` only goes through common.mk. The
 // checks are parse-time $(error)s, so `make -n` triggers them without rendering any chart.
 func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
+	// The scaffolded namespaces have Optimize disabled, so the other cases pass it explicitly.
+	withOptimize := append(slices.Clone(dualRegionVars), "enable_optimize=true")
 	cases := []struct {
 		name    string
 		version string
@@ -371,15 +369,15 @@ func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
 		vars    []string
 		want    string
 	}{
-		{"unsupported-version", "stable-89", "elasticsearch", dualRegionVars("region-a"),
+		{"unsupported-version", "stable-89", "elasticsearch", withOptimize,
 			"dual_region=true is not supported for this Camunda version"},
-		{"opensearch", "main", "opensearch", dualRegionVars("region-a"),
-			"dual_region=true requires secondary_storage=elasticsearch or none"},
-		{"invalid-zone", "main", "elasticsearch", dualRegionVars("region-c"),
-			"dual_region=true requires dual_region_zone to be region-a or region-b"},
-		{"wrong-namespace-suffix", "main", "elasticsearch", dualRegionVars("region-b"),
-			"dual_region=true requires a namespace ending in -rb for dual_region_zone=region-b"},
-		{"physical-tenants", "main", "elasticsearch", append(dualRegionVars("region-a"), "physical_tenant_count=1"),
+		{"namespace-without-suffix", "main", "elasticsearch", withOptimize,
+			"dual_region=true requires a namespace ending in -ra or -rb"},
+		{"opensearch", "main", "opensearch", withOptimize,
+			"dual_region=true requires secondary_storage=elasticsearch"},
+		{"without-optimize", "main", "elasticsearch", dualRegionVars,
+			"dual_region=true requires enable_optimize=true"},
+		{"physical-tenants", "main", "elasticsearch", append(slices.Clone(withOptimize), "physical_tenant_count=1"),
 			"dual_region=true does not support physical_tenant_count > 0"},
 	}
 
@@ -388,7 +386,11 @@ func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
 			t.Parallel()
 
 			// given
-			ns := Scaffold(t, c.version, "c8-golden-dual-region-reject-"+c.name+"-ra", c.storage, "false")
+			suffix := "-ra"
+			if c.name == "namespace-without-suffix" {
+				suffix = ""
+			}
+			ns := Scaffold(t, c.version, "c8-golden-dual-region-reject-"+c.name+suffix, c.storage, "false")
 			defer ns.Cleanup()
 
 			// when

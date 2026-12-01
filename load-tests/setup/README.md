@@ -451,8 +451,8 @@ the settings that join them come from the static fragments in `dual-region/`. An
 ./newLoadTest.sh --availability-zone europe-west1-b c8-demo-ra elasticsearch 1 true
 ./newLoadTest.sh --availability-zone europe-west1-c c8-demo-rb elasticsearch 1 true
 
-make -C c8-demo-ra install dual_region=true dual_region_zone=region-a
-make -C c8-demo-rb install dual_region=true dual_region_zone=region-b
+make -C c8-demo-ra install dual_region=true
+make -C c8-demo-rb install dual_region=true
 ```
 
 Region A runs the load generators and, where the scenario enables it (`max`), the leader balancer
@@ -463,16 +463,9 @@ The install order doesn't matter. Each partition has half its replicas in each r
 majority of them, so no partition elects a leader, and nothing is processed or exported, until
 both namespaces run.
 
-The `dual_region_*` variables of `common.mk`:
-
-|     Variable       |                                Meaning                                |
-|--------------------|-----------------------------------------------------------------------|
-| `dual_region`      | `true` to enable                                                      |
-| `dual_region_zone` | `region-a` or `region-b`: the zone of the brokers in this namespace   |
-
-The namespaces must be named `<cluster name>-ra` and `<cluster name>-rb` (zone `region-a` in the
-`-ra` one). Each namespace finds the other by this name, and the cluster name, identical in both
-(brokers only join their own), is the name without the suffix.
+`dual_region=true` takes no other input. The namespaces must be named `<cluster name>-ra` (region A)
+and `<cluster name>-rb` (region B): the suffix selects the half, each namespace finds the other by
+name, and the cluster name, identical in both (brokers only join their own), is the name without it.
 
 With `dual_region=true` the Makefile layers two things on top, following the documented
 [zone-aware Helm setup](https://docs.camunda.io/docs/self-managed/deployment/helm/configure/multi-region-zone-awareness/):
@@ -486,7 +479,7 @@ With `dual_region=true` the Makefile layers two things on top, following the doc
   (namespaces and the history and retention blocks of the defaults file substituted in) and passed
   as `application-override.yml`: what the chart
   leaves to the user for a cluster spanning more than one zone. That is the initial contact points
-  (every broker of both zones, e.g. `camunda-region-a-0.camunda-region-a.<namespace>.svc`) and, with `secondary_storage=elasticsearch`, one Camunda
+  (every broker of both zones, e.g. `camunda-region-a-0.camunda-region-a.<namespace>.svc`) and one Camunda
   exporter per region (`camundaregiona`, `camundaregionb`) in place of the autoconfigured one. Each
   exporter id writes to the same Elasticsearch on every broker, so both regions get every record
   and a leadership change between regions never resumes an exporter against the other
@@ -501,7 +494,7 @@ regions export the `zeebe-record` indices to region A's Elasticsearch, which Opt
 chart does not enable that exporter for a cluster spanning two regions, so the generated override
 adds it. Optimize is unavailable while region A is down, as the docs describe.
 
-Limits: `secondary_storage=elasticsearch` or `none` only, no physical tenants, and
+Limits: `secondary_storage=elasticsearch` with `enable_optimize=true` only, no physical tenants, and
 `main`/`stable-810` only (`dual_region_supported`: the zone-aware chart values need chart v15). The
 brokers only become ready once both namespaces are installed.
 
