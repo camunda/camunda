@@ -13,4 +13,5 @@ add a listener that is called when the enabled set grows. The sets are `ClusterB
 | `impl/` | `StubClusterBehaviorTracker`: a temporary tracker that returns the supported set it is given and an empty enabled set, and never calls its listeners. |
 
 Consumers, such as the engine, depend on `api/`. Only the broker, which creates the tracker,
-depends on `impl/`.
+depends on `impl/`. The broker creates it in `ClusterBehaviorTrackerStep` and hands it to the
+engine of each partition through `EngineDependencies`.

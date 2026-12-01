@@ -48,6 +48,7 @@ public final class BrokerStartupProcess {
     final var result = new ArrayList<StartupStep<BrokerStartupContext>>();
 
     result.add(new ClusterServicesStep());
+    result.add(new ClusterBehaviorTrackerStep());
     result.add(new ClusterConfigurationManagerStep());
 
     // must be executed before any disk space usage listeners are registered

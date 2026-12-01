@@ -161,6 +161,21 @@
       <artifactId>zeebe-workflow-engine-api</artifactId>
     </dependency>
 
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-behavior</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-behavior-tracker-api</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-behavior-tracker-impl</artifactId>
+    </dependency>
+
     <!--
       TestEngineFactory discovers the implementation through ServiceLoader at test runtime.
       Maven has no test-runtime-only scope; runtime keeps engine classes off test compilation,
