@@ -43,18 +43,15 @@ import org.junit.Rule;
 import org.junit.Test;
 
 /**
- * Guards the assumption behind {@link PolicyChangeSetSplitter#DEFAULT_MAX_ENTRIES_PER_CHUNK}: the
- * identity command that applying an entry writes takes at most {@link #ASSUMED_OVERHEAD} bytes more
- * in the batch than the entry takes in its chunk. If record metadata or an identity record grows,
- * this test fails before a chunk of the maximum size no longer fits into the batch that applies it.
+ * Guards {@link PolicyChangeSetSplitter#COMMAND_OVERHEAD}: the identity command that applying an
+ * entry writes takes at most that many bytes more in the batch than the entry takes in its chunk.
+ * If record metadata or an identity record grows, this test fails before the batch that applies a
+ * chunk can outgrow the budget the splitter keeps it in.
  *
  * <p>It applies every kind of entry, as created, updated and deleted, and compares the size of each
  * identity command in the log, as the batch counts it, with the size of its entry.
  */
 public final class PolicyChangeSetCommandOverheadTest {
-
-  /** Measured at about 140 to 200 bytes; the limit of the splitter assumes up to this. */
-  private static final int ASSUMED_OVERHEAD = 256;
 
   /** What the batch counts per record besides metadata and value: key, source index, framing. */
   private static final int RECORD_FRAMING = Long.BYTES + Integer.BYTES + 12 + 8;
@@ -116,7 +113,7 @@ public final class PolicyChangeSetCommandOverheadTest {
             (command, overhead) ->
                 assertThat(overhead)
                     .describedAs("bytes that %s takes more than its entry", command)
-                    .isLessThanOrEqualTo(ASSUMED_OVERHEAD));
+                    .isLessThanOrEqualTo(PolicyChangeSetSplitter.COMMAND_OVERHEAD));
   }
 
   /** The section of the entries that the command applies, or {@code null} if no entry does. */
@@ -155,7 +152,7 @@ public final class PolicyChangeSetCommandOverheadTest {
             deletions);
     final var updateId = "update-" + UUID.randomUUID();
     recordSmallestEntrySizes(PolicyChangeSetMapper.map(changeSet, version, updateId).get());
-    new PolicyChangeSetSplitter(PolicyChangeSetSplitter.DEFAULT_MAX_CHUNK_SIZE)
+    new PolicyChangeSetSplitter(PolicyChangeSetSplitter.DEFAULT_CHUNK_BUDGET)
         .split(changeSet, version, updateId)
         .get()
         .forEach(

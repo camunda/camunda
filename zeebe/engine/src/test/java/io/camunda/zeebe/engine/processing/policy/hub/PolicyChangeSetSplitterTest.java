@@ -32,8 +32,8 @@ import org.junit.jupiter.api.Test;
 
 final class PolicyChangeSetSplitterTest {
 
-  /** Fits the identifiers and a few entries, so a change set of a dozen entries needs chunks. */
-  private static final int SMALL_CHUNK_SIZE = 1024;
+  /** Fits a few entries, so a change set of a dozen entries needs chunks. */
+  private static final int SMALL_BUDGET = 1024;
 
   private static final String UPDATE_ID = "update-1";
 
@@ -48,7 +48,7 @@ final class PolicyChangeSetSplitterTest {
 
     // when
     final var chunks =
-        new PolicyChangeSetSplitter(PolicyChangeSetSplitter.DEFAULT_MAX_CHUNK_SIZE)
+        new PolicyChangeSetSplitter(PolicyChangeSetSplitter.DEFAULT_CHUNK_BUDGET)
             .split(changeSet, 9L, "update-9")
             .get();
 
@@ -70,7 +70,7 @@ final class PolicyChangeSetSplitterTest {
 
     // when
     final var chunks =
-        new PolicyChangeSetSplitter(SMALL_CHUNK_SIZE).split(changeSet, 1L, UPDATE_ID).get();
+        new PolicyChangeSetSplitter(SMALL_BUDGET).split(changeSet, 1L, UPDATE_ID).get();
 
     // then
     assertThat(chunks).hasSize(1);
@@ -79,18 +79,16 @@ final class PolicyChangeSetSplitterTest {
   }
 
   @Test
-  void shouldSplitALargeChangeSetIntoChunksThatFit() {
+  void shouldSplitALargeChangeSetIntoChunks() {
     // given
     final var changeSet = delta(tenants(30), noDeletions());
 
     // when
     final var chunks =
-        new PolicyChangeSetSplitter(SMALL_CHUNK_SIZE).split(changeSet, 1L, UPDATE_ID).get();
+        new PolicyChangeSetSplitter(SMALL_BUDGET).split(changeSet, 1L, UPDATE_ID).get();
 
-    // then every chunk fits, carries the update's identifiers, and knows its place
+    // then every chunk carries the update's identifiers and knows its place
     assertThat(chunks).hasSizeGreaterThan(1);
-    assertThat(chunks)
-        .allSatisfy(chunk -> assertThat(chunk.getLength()).isLessThanOrEqualTo(SMALL_CHUNK_SIZE));
     assertThat(chunks).extracting(PolicyUpdateRecord::getUpdateId).containsOnly(UPDATE_ID);
     assertThat(chunks)
         .extracting(PolicyUpdateRecord::getChunkIndex)
@@ -103,51 +101,8 @@ final class PolicyChangeSetSplitterTest {
   }
 
   @Test
-  void shouldNeverExceedTheMaximumChunkSize() {
-    // given many small entries in two sections, so that lists grow past 15 entries and the chunk
-    // count past 127, whose headers and numbers take more bytes than in an empty chunk
-    final var changeSet =
-        delta(
-            new PolicyUpserts(
-                IntStream.range(0, 300)
-                    .mapToObj(index -> new PolicyTenant("t" + index, "T", null))
-                    .toList(),
-                List.of(),
-                List.of(),
-                List.of(),
-                IntStream.range(0, 300)
-                    .mapToObj(index -> new PolicyMembership("GROUP", "g", "USER", "u" + index))
-                    .toList(),
-                List.of()),
-            noDeletions());
-
-    // when split with every maximum size in a range
-    for (int maxChunkSize = 500; maxChunkSize <= 2500; maxChunkSize++) {
-      final int max = maxChunkSize;
-      final var chunks = new PolicyChangeSetSplitter(max).split(changeSet, 1L, UPDATE_ID).get();
-
-      // then
-      assertThat(chunks)
-          .describedAs("chunks of at most %d bytes", max)
-          .allSatisfy(chunk -> assertThat(chunk.getLength()).isLessThanOrEqualTo(max));
-    }
-  }
-
-  @Test
-  void shouldRejectAMaximumChunkSizeTooSmallForTheIdentifiers() {
-    // given
-    final var changeSet = delta(noUpserts(), noDeletions());
-
-    // when
-    final var result = new PolicyChangeSetSplitter(10).split(changeSet, 1L, UPDATE_ID);
-
-    // then
-    assertThat(result.getLeft()).contains(UPDATE_ID).contains("10 bytes");
-  }
-
-  @Test
-  void shouldStartANewChunkOnceItHoldsTheMaximumNumberOfEntries() {
-    // given two tenants and two roles, and room for three entries per chunk
+  void shouldStartANewChunkOnceTheNextEntryExceedsTheBudget() {
+    // given two tenants and two roles, and a budget for exactly two tenants and one role
     final var changeSet =
         delta(
             new PolicyUpserts(
@@ -158,14 +113,15 @@ final class PolicyChangeSetSplitterTest {
                 List.of(),
                 List.of()),
             noDeletions());
+    final var update = PolicyChangeSetMapper.map(changeSet, 1L, UPDATE_ID).get();
+    final int budget =
+        2 * costOf(new PolicyUpdateRecord().setTenants(List.of(update.getTenants().getFirst())))
+            + costOf(new PolicyUpdateRecord().setRoles(List.of(update.getRoles().getFirst())));
 
     // when
-    final var chunks =
-        new PolicyChangeSetSplitter(PolicyChangeSetSplitter.DEFAULT_MAX_CHUNK_SIZE, 3)
-            .split(changeSet, 1L, UPDATE_ID)
-            .get();
+    final var chunks = new PolicyChangeSetSplitter(budget).split(changeSet, 1L, UPDATE_ID).get();
 
-    // then the limit counts the entries of all sections of a chunk
+    // then the budget counts the entries of all sections of a chunk
     assertThat(chunks).hasSize(2);
     assertThat(chunks.get(0).getTenants())
         .extracting(TenantRecordValue::getTenantId)
@@ -180,9 +136,9 @@ final class PolicyChangeSetSplitterTest {
   }
 
   @Test
-  void shouldSplitManySmallDeletesByTheirNumber() {
-    // given 35,000 tenant deletes, which fit into one chunk of the default size, but whose delete
-    // commands would not fit into the batch that applies it
+  void shouldCountTheCommandsOfManySmallDeletes() {
+    // given 35,000 tenant deletes, which take about 1 MB as entries, but whose delete commands
+    // would not fit into the batch that applies a chunk of all of them
     final var tenantIds = IntStream.range(0, 35_000).mapToObj(index -> "t" + index).toList();
     final var changeSet =
         delta(
@@ -191,18 +147,19 @@ final class PolicyChangeSetSplitterTest {
 
     // when
     final var chunks =
-        new PolicyChangeSetSplitter(PolicyChangeSetSplitter.DEFAULT_MAX_CHUNK_SIZE)
+        new PolicyChangeSetSplitter(PolicyChangeSetSplitter.DEFAULT_CHUNK_BUDGET)
             .split(changeSet, 1L, UPDATE_ID)
             .get();
 
-    // then
-    assertThat(chunks).hasSize(9);
+    // then no chunk holds more commands than the budget pays the overhead for
+    assertThat(chunks).hasSizeGreaterThan(8);
     assertThat(chunks)
         .allSatisfy(
             chunk ->
                 assertThat(chunk.getDeletes())
                     .hasSizeLessThanOrEqualTo(
-                        PolicyChangeSetSplitter.DEFAULT_MAX_ENTRIES_PER_CHUNK));
+                        PolicyChangeSetSplitter.DEFAULT_CHUNK_BUDGET
+                            / PolicyChangeSetSplitter.COMMAND_OVERHEAD));
     assertThat(chunks.stream().flatMap(chunk -> chunk.getDeletes().stream()))
         .extracting(PolicyDeleteEntryValue::getId)
         .containsExactlyElementsOf(tenantIds);
@@ -229,7 +186,7 @@ final class PolicyChangeSetSplitterTest {
 
     // when
     final var chunks =
-        new PolicyChangeSetSplitter(SMALL_CHUNK_SIZE)
+        new PolicyChangeSetSplitter(SMALL_BUDGET)
             .split(delta(upserts, deletions), 1L, UPDATE_ID)
             .get();
 
@@ -273,7 +230,7 @@ final class PolicyChangeSetSplitterTest {
   void shouldSplitTheSameChangeSetIntoTheSameChunks() {
     // given
     final var changeSet = delta(tenants(30), noDeletions());
-    final var splitter = new PolicyChangeSetSplitter(SMALL_CHUNK_SIZE);
+    final var splitter = new PolicyChangeSetSplitter(SMALL_BUDGET);
 
     // when
     final var first = splitter.split(changeSet, 5L, UPDATE_ID).get();
@@ -289,7 +246,7 @@ final class PolicyChangeSetSplitterTest {
     final var changeSet =
         delta(
             new PolicyUpserts(
-                List.of(new PolicyTenant("tenant", "x".repeat(SMALL_CHUNK_SIZE), null)),
+                List.of(new PolicyTenant("tenant", "x".repeat(SMALL_BUDGET), null)),
                 List.of(),
                 List.of(),
                 List.of(),
@@ -298,14 +255,13 @@ final class PolicyChangeSetSplitterTest {
             noDeletions());
 
     // when
-    final var result =
-        new PolicyChangeSetSplitter(SMALL_CHUNK_SIZE).split(changeSet, 1L, UPDATE_ID);
+    final var result = new PolicyChangeSetSplitter(SMALL_BUDGET).split(changeSet, 1L, UPDATE_ID);
 
     // then
     assertThat(result.getLeft())
         .contains(changeSet.policyId())
         .contains("tenants")
-        .contains(Integer.toString(SMALL_CHUNK_SIZE));
+        .contains(Integer.toString(SMALL_BUDGET));
   }
 
   @Test
@@ -314,8 +270,7 @@ final class PolicyChangeSetSplitterTest {
     final var changeSet = changeSet(PolicyChangeSetKind.SNAPSHOT, noUpserts(), noDeletions());
 
     // when
-    final var result =
-        new PolicyChangeSetSplitter(SMALL_CHUNK_SIZE).split(changeSet, 1L, UPDATE_ID);
+    final var result = new PolicyChangeSetSplitter(SMALL_BUDGET).split(changeSet, 1L, UPDATE_ID);
 
     // then
     assertThat(result.getLeft()).contains("SNAPSHOT");
@@ -331,6 +286,14 @@ final class PolicyChangeSetSplitterTest {
         List.of(),
         List.of(),
         List.of());
+  }
+
+  /** What the entries of the record cost, as the splitter counts them. */
+  private static int costOf(final PolicyUpdateRecord entries) {
+    final int entryCount = entries.getTenants().size() + entries.getRoles().size();
+    return entries.getLength()
+        - new PolicyUpdateRecord().getLength()
+        + entryCount * PolicyChangeSetSplitter.COMMAND_OVERHEAD;
   }
 
   private static String tenantId(final int index) {
