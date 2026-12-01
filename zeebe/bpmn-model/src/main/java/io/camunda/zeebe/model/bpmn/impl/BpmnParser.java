@@ -93,12 +93,12 @@ public class BpmnParser extends AbstractModelParser {
       final String[] pairs = element.getAttributeNS(XSI_NS, "schemaLocation").trim().split("\\s+");
       for (int j = 0; j + 1 < pairs.length; j += 2) {
         if (!BPMN20_NS.equals(pairs[j])) {
-          hints.add(pairs[j] + " " + pairs[j + 1]);
+          hints.add(singleLine(pairs[j] + " " + pairs[j + 1]));
         }
       }
       final String noNamespaceHint = element.getAttributeNS(XSI_NS, "noNamespaceSchemaLocation");
       if (!noNamespaceHint.isEmpty()) {
-        hints.add("(no namespace) " + noNamespaceHint);
+        hints.add(singleLine("(no namespace) " + noNamespaceHint));
       }
     }
     if (hints.isEmpty()) {
@@ -118,6 +118,10 @@ public class BpmnParser extends AbstractModelParser {
     } else {
       LOG.debug(message, processIds, hints, "disabled");
     }
+  }
+
+  private static String singleLine(final String hint) {
+    return hint.replaceAll("\\p{Cntrl}", "_");
   }
 
   @Override
