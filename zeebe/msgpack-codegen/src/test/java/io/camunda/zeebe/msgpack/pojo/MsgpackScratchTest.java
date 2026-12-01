@@ -15,6 +15,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -30,19 +31,35 @@ final class MsgpackScratchTest {
   void shouldNotReferenceTheCallerBufferAfterACodecCall(
       final String description, final boolean fails, final Consumer<MutableDirectBuffer> call) {
     // given the reader and writer of this thread, and a buffer of the caller
-    final var writer = MsgpackScratch.acquire().writer(new UnsafeBuffer(new byte[8]), 0);
-    final var reader = MsgpackScratch.acquire().reader(new UnsafeBuffer(new byte[8]), 0, 8);
-    final var bytes = new byte[64];
+    try (final var scratch = MsgpackScratch.acquire()) {
+      final var writer = scratch.writer(new UnsafeBuffer(new byte[8]), 0);
+      final var reader = scratch.reader(new UnsafeBuffer(new byte[8]), 0, 8);
+      final var bytes = new byte[64];
 
-    // when
-    final var failure = catchThrowable(() -> call.accept(new UnsafeBuffer(bytes)));
+      // when
+      final var failure = catchThrowable(() -> call.accept(new UnsafeBuffer(bytes)));
 
-    // then
-    assertThat(failure != null).as("%s fails", description).isEqualTo(fails);
-    assertThat(reader.getBuffer().byteArray()).isNotSameAs(bytes);
-    final var before = bytes.clone();
-    catchThrowable(() -> writer.writeInteger(1));
-    assertThat(bytes).as("bytes after a write through the scratch writer").isEqualTo(before);
+      // then
+      assertThat(failure != null).as("%s fails", description).isEqualTo(fails);
+      assertThat(reader.getBuffer().byteArray()).isNotSameAs(bytes);
+      final var before = bytes.clone();
+      catchThrowable(() -> writer.writeInteger(1));
+      assertThat(bytes).as("bytes after a write through the scratch writer").isEqualTo(before);
+    }
+  }
+
+  @Test
+  void shouldNotGiveTheHeldScratchToATryAcquire() {
+    // given an outer scope holds the scratch of this thread
+    try (final var outer = MsgpackScratch.acquire()) {
+      // then a caller that needs its own reader and writer gets none
+      assertThat(MsgpackScratch.tryAcquire()).isNull();
+    }
+
+    // and after the outer scope closed, the scratch is free again
+    try (final var scratch = MsgpackScratch.tryAcquire()) {
+      assertThat(scratch).isNotNull();
+    }
   }
 
   static Stream<Arguments> codecCalls() {

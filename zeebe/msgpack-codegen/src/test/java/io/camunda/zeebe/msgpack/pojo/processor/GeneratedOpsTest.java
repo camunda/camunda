@@ -24,6 +24,7 @@ import io.camunda.zeebe.msgpack.Recyclable;
 import io.camunda.zeebe.msgpack.UnpackedObject;
 import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
 import io.camunda.zeebe.msgpack.pojo.MsgpackOps;
+import io.camunda.zeebe.msgpack.pojo.MsgpackScratch;
 import io.camunda.zeebe.msgpack.pojo.UnknownProperties;
 import io.camunda.zeebe.msgpack.pojo.processor.InMemoryCompiler.Result;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
@@ -127,6 +128,28 @@ final class GeneratedOpsTest {
     ((MsgpackBufferValue<?>) source).reset();
 
     // then the target still stores the copied value
+    assertThat(bytes(target)).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldCopyANestedValueWithoutRebindingTheScratchOfTheThread() throws Exception {
+    // given an outer scope of this thread holds the scratch, whose writer writes into its buffer
+    final var buffer = new UnsafeBuffer(new byte[64]);
+    final var source = read(message(0));
+    final var target = instance();
+    final var expected = bytes(source);
+    try (final var outer = MsgpackScratch.acquire()) {
+      final var writer = outer.writer(buffer, 0);
+
+      // when the source is copied, which reads and writes its nested legacy value
+      copy(source, target);
+
+      // then the writer of the outer scope still writes into its own buffer
+      assertThat(writer.writeInteger(1)).isEqualTo(1);
+      assertThat(buffer.getByte(0)).isEqualTo((byte) 1);
+    }
+
+    // and the copy is deep
     assertThat(bytes(target)).isEqualTo(expected);
   }
 
