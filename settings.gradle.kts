@@ -280,8 +280,6 @@ registerProject(":zeebe-journal", "zeebe/journal")
 
 registerProject(":camunda-search-domain", "search/search-domain")
 
-registerProject(":operate-qa-it-tests", "operate/qa/integration-tests")
-
 registerProject(":operate-webapp", "operate/webapp")
 
 registerProject(":camunda-spring-boot-4-starter", "clients/camunda-spring-boot-4-starter")

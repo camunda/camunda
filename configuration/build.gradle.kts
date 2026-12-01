@@ -66,7 +66,6 @@ dependencies {
   annotationProcessor(libs.org.springframework.boot.spring.boot.configuration.processor)
   api(libs.org.springframework.spring.beans)
   api(libs.org.springframework.spring.context)
-  implementation(project(":operate-common"))
   implementation(project(":zeebe-gateway"))
   implementation(project(":zeebe-broker"))
   implementation(project(":zeebe-cluster-config-api"))

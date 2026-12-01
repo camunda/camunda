@@ -59,7 +59,7 @@ class OperateDecisionInstancePage {
   }
 
   async gotoDecisionInstancePage(options: {id: string}): Promise<void> {
-    await this.page.goto(`/decisions/${options.id}`);
+    await this.page.goto(`/operate/decisions/${options.id}`);
   }
 
   async clickViewProcessInstanceLink(

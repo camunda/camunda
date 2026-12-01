@@ -33,7 +33,6 @@ dependencies {
   testImplementation(project(":zeebe-util"))
   testImplementation(project(":dynamic-node-id-provider"))
   testImplementation(project(":zeebe-qa-util"))
-  testImplementation(project(":operate-webapp"))
   testImplementation(project(":camunda-qa-util"))
   testImplementation(project(":zeebe-test-util"))
   testImplementation(project(":zeebe-scheduler"))

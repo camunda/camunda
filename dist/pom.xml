@@ -363,11 +363,6 @@
 
     <dependency>
       <groupId>io.camunda</groupId>
-      <artifactId>operate-webapp</artifactId>
-    </dependency>
-
-    <dependency>
-      <groupId>io.camunda</groupId>
       <artifactId>identity-webjar</artifactId>
     </dependency>
 
@@ -1147,10 +1142,6 @@
               <mainClass>io.camunda.zeebe.restore.RestoreApp</mainClass>
             </program>
             <program>
-              <id>operate</id>
-              <mainClass>io.camunda.application.StandaloneOperate</mainClass>
-            </program>
-            <program>
               <id>schema</id>
               <mainClass>io.camunda.application.StandaloneSchemaManager</mainClass>
             </program>
@@ -1268,7 +1259,7 @@
             <ignoredNonTestScopedDependency>org.apache.httpcomponents.core5:httpcore5</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>io.camunda:zeebe-bpmn-model</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>io.camunda:camunda-client-java</ignoredNonTestScopedDependency>
-            <!-- Reach dist transitively (compile) via camunda-authentication and operate-webapp;
+            <!-- Reach dist transitively (compile) via camunda-authentication;
                  only EncodedSlashIntegrationTest references them directly. Declaring them here as
                  test-scope would shadow that transitive compile scope and break spring-boot:start
                  at runtime (see PR #52064). -->
@@ -1334,7 +1325,7 @@
             <dep>io.camunda:zeebe-backup-store-azure</dep>
           </ignoredUnusedDeclaredDependencies>
           <!-- Referenced directly only by EncodedSlashIntegrationTest (test code) but reach dist
-               transitively at compile scope via camunda-authentication / operate-webapp. We
+               transitively at compile scope via camunda-authentication. We
                cannot declare them as test-scope: that would shadow the transitive compile
                scope and break spring-boot:start at runtime (PR #52064). -->
           <ignoredUsedUndeclaredDependencies>
