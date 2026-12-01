@@ -561,9 +561,11 @@ class OperateProcessInstancePage {
   }
 
   async navigateToRootScope() {
-    const rootNodeName = await this.rootProcessNode.getAttribute('aria-label');
+    // Tree items no longer carry an aria-label (axe 4.14 dropped it so the
+    // accessible name comes from visible content), so there is nothing to read
+    // back. Click the root node's own label cell to select the root scope.
     await this.rootProcessNode
-      .getByText(rootNodeName!, {exact: true})
+      .locator('.cds--tree-node__label__details')
       .first()
       .click();
   }
@@ -1034,11 +1036,24 @@ class OperateProcessInstancePage {
     await this.modifyDialogContinueButton.click();
   }
 
+  // A history tree node's own label lives in its `.cds--tree-node__label__details`
+  // cell. Tree items dropped their per-node aria-label (axe 4.14), so a parent's
+  // accessible name now spans its whole subtree; match the own label cell and
+  // climb to the owning treeitem rather than relying on the accessible name.
+  private historyNodeByName(name: string | RegExp): Locator {
+    return this.instanceHistory
+      .locator('.cds--tree-node__label__details')
+      .filter({
+        has: this.page.getByText(name, {exact: typeof name === 'string'}),
+      })
+      .locator('..')
+      .locator('..');
+  }
+
   async checkIfPresentExpandeingElementsInMainProcess(
     mainProcessName: string,
   ): Promise<number> {
-    const expandingElements = this.instanceHistory
-      .getByLabel(mainProcessName, {exact: true})
+    const expandingElements = this.historyNodeByName(mainProcessName)
       .getByRole('group')
       .locator('.cds--tree-parent-node__toggle-icon');
     return await expandingElements.count();
@@ -1072,10 +1087,7 @@ class OperateProcessInstancePage {
   async getNestedParentLocatorInHistory(
     parentElementName: string,
   ): Promise<Locator> {
-    return this.instanceHistory.getByRole('treeitem', {
-      name: parentElementName,
-      exact: true,
-    });
+    return this.historyNodeByName(parentElementName);
   }
 
   async getNestedGroupInHistoryLocator(
@@ -1101,15 +1113,14 @@ class OperateProcessInstancePage {
     itemName: string,
     expectedStatus: string[],
   ): Promise<void> {
-    const historyItems = this.instanceHistory.getByRole('treeitem', {
-      name: itemName,
-      exact: true,
-    });
+    const historyItems = this.historyNodeByName(itemName);
     await expect(historyItems).toHaveCount(expectedStatus.length);
     const states = await Promise.all(
       (await historyItems.all()).map((historyItem) =>
         historyItem
-          .getByRole('img', {name: / state$/})
+          // The decorative state icon is inside an aria-hidden wrapper (axe 4.14),
+          // so it no longer resolves by role; read its aria-label off the DOM.
+          .locator('[role="img"][aria-label$=" state"]')
           .first()
           .getAttribute('aria-label'),
       ),

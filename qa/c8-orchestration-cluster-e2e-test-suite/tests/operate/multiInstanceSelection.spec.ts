@@ -77,7 +77,7 @@ test.describe('Multi Instance Flow Node Selection', () => {
         operateProcessInstancePage.getSelectedTreeItemsInHistory(
           /multiInstanceProcess/,
         ),
-      ).toHaveAttribute('aria-label', 'multiInstanceProcess', {
+      ).toBeVisible({
         timeout: 30000,
       });
     });
