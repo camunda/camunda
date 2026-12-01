@@ -698,7 +698,7 @@ public final class DbProcessState implements MutableProcessState {
       }
       final var process =
           getProcessByProcessIdAndVersion(processIdBuffer, candidateVersion, tenantId);
-      if (process != null && process.isActive()) {
+      if (process != null && canStartInstances(process)) {
         return Optional.of(process);
       }
     }

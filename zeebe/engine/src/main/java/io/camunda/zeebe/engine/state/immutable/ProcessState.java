@@ -33,9 +33,9 @@ public interface ProcessState {
       DirectBuffer processId, final String tenantId);
 
   /**
-   * Latest active version (see {@link DeployedProcess#isActive()}) strictly below {@code version}.
-   * Skips draining versions. Unlike {@link #getLatestActiveProcessVersionByProcessId}, suspended
-   * versions are not skipped.
+   * Latest active version (see {@link DeployedProcess#isActive()}) strictly below {@code version}
+   * that can start instances. Skips draining and suspended versions, the same as {@link
+   * #getLatestActiveProcessVersionByProcessId}.
    */
   Optional<DeployedProcess> findLatestActiveProcessVersionBefore(
       DirectBuffer processId, int version, String tenantId);
