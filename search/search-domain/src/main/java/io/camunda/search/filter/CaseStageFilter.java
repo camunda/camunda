@@ -20,12 +20,12 @@ import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public record CaseStageFilter(
-    List<Operation<String>> elementIdOperations, List<Operation<String>> statusOperations)
+    List<Operation<String>> elementIdOperations, List<Operation<String>> stateOperations)
     implements FilterBase {
 
   public static final class Builder implements ObjectBuilder<CaseStageFilter> {
     private @Nullable List<Operation<String>> elementIdOperations;
-    private @Nullable List<Operation<String>> statusOperations;
+    private @Nullable List<Operation<String>> stateOperations;
 
     public Builder elementIdOperations(final List<Operation<String>> operations) {
       elementIdOperations = addValuesToList(elementIdOperations, operations);
@@ -42,26 +42,26 @@ public record CaseStageFilter(
       return elementIdOperations(collectValues(operation, operations));
     }
 
-    public Builder statusOperations(final List<Operation<String>> operations) {
-      statusOperations = addValuesToList(statusOperations, operations);
+    public Builder stateOperations(final List<Operation<String>> operations) {
+      stateOperations = addValuesToList(stateOperations, operations);
       return this;
     }
 
-    public Builder statuses(final String value, final String... values) {
-      return statusOperations(FilterUtil.mapDefaultToOperation(value, values));
+    public Builder states(final String value, final String... values) {
+      return stateOperations(FilterUtil.mapDefaultToOperation(value, values));
     }
 
     @SafeVarargs
-    public final Builder statusOperations(
+    public final Builder stateOperations(
         final Operation<String> operation, final Operation<String>... operations) {
-      return statusOperations(collectValues(operation, operations));
+      return stateOperations(collectValues(operation, operations));
     }
 
     @Override
     public CaseStageFilter build() {
       return new CaseStageFilter(
           Objects.requireNonNullElseGet(elementIdOperations, Collections::emptyList),
-          Objects.requireNonNullElseGet(statusOperations, Collections::emptyList));
+          Objects.requireNonNullElseGet(stateOperations, Collections::emptyList));
     }
   }
 }

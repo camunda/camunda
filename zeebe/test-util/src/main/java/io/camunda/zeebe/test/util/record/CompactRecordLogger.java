@@ -1155,13 +1155,15 @@ public class CompactRecordLogger {
       result
           .append(" stages:")
           .append(
-              value.getStages().stream()
+              value.getStages().entrySet().stream()
                   .map(
-                      stage ->
-                          stage.getElementId()
-                              + (stage.getName().isEmpty() ? "" : "(" + stage.getName() + ")")
+                      entry ->
+                          entry.getKey()
+                              + (entry.getValue().getName().isEmpty()
+                                  ? ""
+                                  : "(" + entry.getValue().getName() + ")")
                               + "="
-                              + stage.getState())
+                              + entry.getValue().getState())
                   .collect(Collectors.joining(", ", "[", "]")));
     }
     return result

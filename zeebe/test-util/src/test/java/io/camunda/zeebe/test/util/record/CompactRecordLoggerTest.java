@@ -208,15 +208,15 @@ class CompactRecordLoggerTest {
                       .withBpmnProcessId("order-process")
                       .withBusinessId("")
                       .withTitle("Order #42 for ACME")
-                      .addStages(
+                      .putStage(
+                          "review",
                           ImmutableCaseStageValue.builder()
-                              .withElementId("review")
                               .withName("Review")
                               .withState(CaseStageState.ACTIVE)
                               .build())
-                      .addStages(
+                      .putStage(
+                          "approve",
                           ImmutableCaseStageValue.builder()
-                              .withElementId("approve")
                               .withName("")
                               .withState(CaseStageState.NOT_STARTED)
                               .build())

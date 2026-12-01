@@ -18,12 +18,12 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceBusinessIdIntent;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
-import io.camunda.zeebe.protocol.record.value.CaseRecordValue.CaseStageValue;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ImmutableCaseRecordValue;
 import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.util.Map.Entry;
 import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
@@ -74,8 +74,11 @@ public final class CaseBusinessIdAssignmentTest {
             ImmutableCaseRecordValue.copyOf(assigned.getValue())
                 .withBusinessId(created.getValue().getBusinessId()))
         .isEqualTo(ImmutableCaseRecordValue.copyOf(created.getValue()));
-    assertThat(assigned.getValue().getStages())
-        .extracting(CaseStageValue::getElementId, CaseStageValue::getName, CaseStageValue::getState)
+    assertThat(assigned.getValue().getStages().entrySet())
+        .extracting(
+            Entry::getKey,
+            entry -> entry.getValue().getName(),
+            entry -> entry.getValue().getState())
         .containsExactly(tuple("stage-a", "Stage A", CaseStageState.NOT_STARTED));
   }
 

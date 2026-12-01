@@ -51,7 +51,7 @@ public class CaseBusinessIdAssignedApplierTest {
     assertThat(stored).isNotNull();
     assertThat(stored.getBusinessId()).isEqualTo("B-1");
     assertThat(stored.getTitle()).isEqualTo("Loan for ACME");
-    assertThat(stored.getStages()).hasSize(1);
+    assertThat(stored.getStages()).containsOnlyKeys("review");
   }
 
   private static CaseRecord newCase(final long caseKey, final long processInstanceKey) {
