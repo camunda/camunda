@@ -18,6 +18,7 @@ package io.camunda.client.api.search.filter;
 import io.camunda.client.api.search.enums.ProcessDefinitionState;
 import io.camunda.client.api.search.filter.builder.StringProperty;
 import io.camunda.client.api.search.request.TypedFilterableRequest.SearchRequestFilter;
+import java.util.List;
 import java.util.function.Consumer;
 
 public interface ProcessDefinitionFilter extends SearchRequestFilter {
@@ -120,4 +121,15 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @return the updated filter
    */
   ProcessDefinitionFilter state(final ProcessDefinitionState state);
+
+  /**
+   * Filters process definitions by alternative groups combined with OR. A process definition
+   * matches if the top-level filters and at least one of the groups match. Each consumer configures
+   * one group; {@link #isLatestVersion(boolean)} has no effect inside a group and must be set on
+   * the top-level filter.
+   *
+   * @param filters one consumer per alternative group
+   * @return the updated filter
+   */
+  ProcessDefinitionFilter orFilters(final List<Consumer<ProcessDefinitionFilter>> filters);
 }
