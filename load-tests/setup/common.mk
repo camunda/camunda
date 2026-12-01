@@ -30,10 +30,12 @@
 #   support, so physical_tenant_count > 0 fails fast instead of silently
 #   rendering an incomplete overlay.
 #
-# - dual_region_supported
-#   Set to `true` for versions whose platform chart supports the zone-aware
-#   `orchestration.partitioning` values of dual-region/values.yaml (chart v15,
-#   Camunda 8.10, and later), so dual_region=true fails fast elsewhere instead of failing the render.
+# - dual_region_dir
+#   The folder with the dual region fragments of the version, relative to a scaffolded namespace
+#   folder (e.g. ../main/dual-region). Set it for versions whose platform chart supports the
+#   zone-aware `orchestration.partitioning` values of values.yaml in it (chart v15, Camunda 8.10, and
+#   later), so dual_region=true fails fast elsewhere instead of failing the render. The fragments
+#   are chart specific, so each version keeps its own.
 #
 # - prefer_rest
 #   Whether the load testers prefer REST over gRPC (matches the load-tester
@@ -60,7 +62,7 @@ optimize_self_sufficient_storages ?= elasticsearch opensearch
 scenario_max_override_key ?= orchestration.extraConfiguration[1].content=
 install_storage_target ?= install-storage
 physical_tenants_supported ?= true
-dual_region_supported ?= false
+dual_region_dir ?=
 prefer_rest ?= true
 cluster_rebalance_supported ?= true
 k6_data_read_supported ?= true
@@ -78,10 +80,10 @@ chaos ?= false
 # Pass directly: make install physical_tenant_count=3 secondary_storage=postgresql
 physical_tenant_count ?= 0
 # Make this namespace one half of a cluster that spans two namespaces, <name>-ra (region A) and
-# <name>-rb (region B), the suffix selects the half (see the fragments in dual-region/). Run
+# <name>-rb (region B), the suffix selects the half (see the fragments in dual_region_dir). Run
 # `make install dual_region=true` in both. Needs secondary_storage=elasticsearch or none, and no
-# physical tenants. With elasticsearch, enable_optimize=true is required: Optimize runs in region A
-# only, and every broker exports to the Elasticsearch of both regions and what Optimize imports.
+# physical tenants. With elasticsearch every broker exports to the Elasticsearch of both regions, and
+# with enable_optimize=true also what Optimize imports, which runs in region A only.
 dual_region ?= false
 # The cluster name is shared by both namespaces (brokers only join a cluster of their own name).
 _dual_region_letter = $(if $(filter %-ra,$(namespace)),a,$(if $(filter %-rb,$(namespace)),b))
@@ -138,7 +140,7 @@ endif
 
 # A dual region cluster fills the application-override.yml slot that scenario=max would set, through
 # the same key; the generate-dual-region-values target merges the scenario=max overrides into its
-# file. The zone topology itself goes through chart values (dual-region/values.yaml, below).
+# file. The zone topology itself goes through chart values (values.yaml of dual_region_dir, below).
 ifeq ($(dual_region),true)
 ifeq ($(scenario_max_override_key),)
 $(error dual_region=true requires scenario_max_override_key to be declared by the version Makefile)
@@ -200,7 +202,7 @@ endif
 # dual_region=true needs a version whose chart supports it, and the settings that tell this
 # namespace which half it is. (Nested conditionals are left-aligned, see above.)
 ifeq ($(dual_region),true)
-ifneq ($(dual_region_supported),true)
+ifeq ($(dual_region_dir),)
 $(error dual_region=true is not supported for this Camunda version)
 endif
 ifeq ($(_dual_region_letter),)
@@ -208,11 +210,6 @@ $(error dual_region=true requires a namespace ending in -ra or -rb)
 endif
 ifeq ($(filter $(secondary_storage),elasticsearch none),)
 $(error dual_region=true requires secondary_storage=elasticsearch or none)
-endif
-ifeq ($(secondary_storage),elasticsearch)
-ifneq ($(enable_optimize),true)
-$(error dual_region=true with secondary_storage=elasticsearch requires enable_optimize=true)
-endif
 endif
 ifneq ($(physical_tenant_count),0)
 $(error dual_region=true does not support physical_tenant_count > 0)
@@ -255,7 +252,7 @@ endif
 # Layer the zone-aware topology of a dual region cluster on top: the same static values in both
 # namespaces, with only the local zone and the shared cluster name set per namespace.
 ifeq ($(dual_region),true)
-platform_values += -f ../dual-region/values.yaml \
+platform_values += -f $(dual_region_dir)/values.yaml \
 	--set orchestration.partitioning.zone=region-$(_dual_region_letter) \
 	--set-string global.zeebeClusterName=$(_dual_region_cluster_name)
 endif
@@ -437,13 +434,14 @@ install-load-test-physical-tenants:
 endif
 
 # Assembles camunda-platform-dual-region-override.yaml, the application-override.yml of a dual region
-# cluster, from the static fragments in ../dual-region: the scenario=max overrides (if any), the
-# contact points of all brokers, and with elasticsearch the exporters (including the one Optimize
-# reads). Namespaces and the history/retention blocks of the defaults file are substituted into them,
-# then the fragments are merged into one document.
+# cluster, from the static fragments in dual_region_dir: the scenario=max overrides (if any), the
+# contact points of all brokers, and with elasticsearch the exporters, plus the one Optimize reads
+# when it is enabled. Namespaces and the history/retention blocks of the defaults file are
+# substituted into them, then the fragments are merged into one document.
 _dual_region_fragments = $(if $(filter max,$(scenario)),camunda-platform-override-values.yaml) \
-	../dual-region/contact-points.yaml \
-	$(if $(filter elasticsearch,$(secondary_storage)),../dual-region/exporters.yaml ../dual-region/optimize-exporter.yaml)
+	$(dual_region_dir)/contact-points.yaml \
+	$(if $(filter elasticsearch,$(secondary_storage)),$(dual_region_dir)/exporters.yaml \
+	$(if $(filter true,$(enable_optimize)),$(dual_region_dir)/optimize-exporter.yaml))
 _dual_region_archive_wait = $(if $(filter max,$(scenario)),$(scenario_max_archive_wait))
 
 .PHONY: generate-dual-region-values

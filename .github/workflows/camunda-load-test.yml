@@ -91,7 +91,7 @@ on:
         required: false
         default: 0
       dual-region:
-        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; with elasticsearch Optimize must be enabled and runs in region A only.'
+        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize, if enabled, runs in region A only.'
         type: boolean
         required: false
         default: false
@@ -211,7 +211,7 @@ on:
         required: false
         default: 0
       dual-region:
-        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; with elasticsearch Optimize must be enabled and runs in region A only.'
+        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize, if enabled, runs in region A only.'
         type: boolean
         required: false
         default: false
@@ -364,15 +364,11 @@ jobs:
             echo "::error::Invalid input combination: 'dual-region' requires secondary-storage-type 'elasticsearch' or 'none', got '${SECONDARY_STORAGE_TYPE}'."
             exit 1
           fi
-          if [[ "${SECONDARY_STORAGE_TYPE}" == "elasticsearch" && "${ENABLE_OPTIMIZE}" != "true" ]]; then
-            echo "::error::Invalid input combination: 'dual-region' with secondary-storage-type 'elasticsearch' requires enable-optimize, which runs in region A only."
-            exit 1
-          fi
           if [[ "${PHYSICAL_TENANT_COUNT}" != "0" ]]; then
             echo "::error::Invalid input combination: 'dual-region' cannot be combined with physical-tenant-count."
             exit 1
           fi
-          # Only versions whose platform chart supports zone-aware partitioning (dual_region_supported).
+          # Only versions whose platform chart supports zone-aware partitioning (dual_region_dir in the version Makefile).
           if [[ "${TARGET_VERSION}" != "main" && "${TARGET_VERSION}" != "stable-810" ]]; then
             echo "::error::Invalid input combination: 'dual-region' requires target-version 'main' or 'stable-810', got '${TARGET_VERSION}'."
             exit 1
