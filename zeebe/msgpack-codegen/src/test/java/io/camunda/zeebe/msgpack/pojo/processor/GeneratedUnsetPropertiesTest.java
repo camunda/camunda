@@ -143,8 +143,8 @@ final class GeneratedUnsetPropertiesTest {
     // then an unset property leaves no comma behind, also before the unknown property
     assertThat(printed)
         .containsExactly(
-            "{\"second\":1,\"third\":1,\"u\":[packed value (length=1)]}",
-            "{\"second\":1,\"u\":[packed value (length=1)]}",
-            "{\"u\":[packed value (length=1)]}");
+            "{\"second\":1,\"third\":1,\"u\":\"[packed value (length=1)]\"}",
+            "{\"second\":1,\"u\":\"[packed value (length=1)]\"}",
+            "{\"u\":\"[packed value (length=1)]\"}");
   }
 }

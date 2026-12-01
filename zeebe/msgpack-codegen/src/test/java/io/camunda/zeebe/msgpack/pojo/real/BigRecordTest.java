@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.util.buffer.BufferWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -193,6 +194,22 @@ final class BigRecordTest {
         .hasMessageContaining("'index'");
   }
 
+  @Test
+  void shouldKeepAnUnknownPropertyLikeTheLegacyRecord() {
+    // given a message of a fully set record with one extra key that the record does not declare
+    final var message = withExtraKey(write(legacyExcept("")), "futureField");
+
+    // when both records read it
+    final var legacy = new LegacyBigRecord();
+    legacy.wrap(new UnsafeBuffer(message), 0, message.length);
+    final var generated = filledExcept("");
+    generated.wrap(new UnsafeBuffer(message), 0, message.length);
+
+    // then both write it back after the declared properties, with the same bytes and string
+    assertThat(write(generated)).isEqualTo(write(legacy));
+    assertThat(generated.toString()).isEqualTo(legacy.toString());
+  }
+
   /** A non-nullable enum has a default, but cannot be written once it is assigned null. */
   @Test
   void shouldFailToWriteANullEnumThatHasADefault() throws Exception {
@@ -231,6 +248,26 @@ final class BigRecordTest {
     final var buffer = new ExpandableArrayBuffer();
     final int length = value.write(buffer, 0);
     return Arrays.copyOf(buffer.byteArray(), length);
+  }
+
+  /** The same map with one extra entry that the record does not declare. */
+  private static byte[] withExtraKey(final byte[] message, final String key) {
+    final var reader = new MsgPackReader();
+    reader.wrap(new UnsafeBuffer(message), 0, message.length);
+    final int size = reader.readMapHeader();
+    final var out = new ExpandableArrayBuffer();
+    final var writer = new MsgPackWriter().wrap(out, 0);
+    writer.writeMapHeader(size + 1);
+    for (int i = 0; i < size; i++) {
+      final int start = reader.getOffset();
+      final int keyLength = reader.readStringLength();
+      reader.skipBytes(keyLength);
+      reader.skipValue();
+      writer.writeRaw(reader.getBuffer(), start, reader.getOffset() - start);
+    }
+    writer.writeString(new UnsafeBuffer(key.getBytes(StandardCharsets.UTF_8)));
+    writer.writeInteger(1234567L);
+    return Arrays.copyOf(out.byteArray(), writer.getOffset());
   }
 
   /** The same map without the entry of one key. */

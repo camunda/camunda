@@ -66,7 +66,7 @@ public final class UnknownProperties {
   }
 
   /**
-   * Appends every entry as {@code "key":[packed value (length=n)]}, the form in which an {@code
+   * Appends every entry as {@code "key":"[packed value (length=n)]"}, the form in which an {@code
    * UnpackedObject} prints properties it does not declare, with a comma before each entry that does
    * not come first in the object.
    *
@@ -86,9 +86,9 @@ public final class UnknownProperties {
       builder
           .append('"')
           .append(key)
-          .append("\":[packed value (length=")
+          .append("\":\"[packed value (length=")
           .append(reader.getOffset() - valueStart)
-          .append(")]");
+          .append(")]\"");
     }
   }
 
