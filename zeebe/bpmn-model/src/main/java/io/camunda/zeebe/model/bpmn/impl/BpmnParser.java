@@ -76,14 +76,13 @@ public class BpmnParser extends AbstractModelParser {
     return model;
   }
 
-  /** Whether this parser uses the schemas that the hints in a model point at. */
-  protected boolean followsSchemaLocationHints() {
+  protected boolean isLegacyMode() {
     return false;
   }
 
   private void logSchemaLocationHints(final BpmnModelInstanceImpl model) {
-    final boolean followed = followsSchemaLocationHints();
-    if (!followed && !LOG.isDebugEnabled()) {
+    final boolean legacy = isLegacyMode();
+    if (!legacy && !LOG.isDebugEnabled()) {
       return;
     }
     final Document document = (Document) model.getDocument().getDomSource().getNode();
@@ -113,11 +112,11 @@ public class BpmnParser extends AbstractModelParser {
     }
     final String message =
         "The BPMN model with process ids {} has xsi:schemaLocation hints for namespaces other"
-            + " than BPMN: {}. The hints are {}.";
-    if (followed) {
-      LOG.warn(message, processIds, hints, "followed");
+            + " than BPMN: {}. Parser mode: {}.";
+    if (legacy) {
+      LOG.warn(message, processIds, hints, "legacy");
     } else {
-      LOG.debug(message, processIds, hints, "ignored");
+      LOG.debug(message, processIds, hints, "default");
     }
   }
 
