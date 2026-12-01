@@ -498,34 +498,29 @@
     <if
       test="filter.batchOperationKeyOperations != null and !filter.batchOperationKeyOperations.isEmpty()">
       <foreach collection="filter.batchOperationKeyOperations" item="operation">
-        AND BATCH_OPERATION_KEY
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="BATCH_OPERATION_KEY"/></include>
       </foreach>
     </if>
     <if
       test="filter.operationTypeOperations != null and !filter.operationTypeOperations.isEmpty()">
       <foreach collection="filter.operationTypeOperations" item="operation">
-        AND OPERATION_TYPE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="OPERATION_TYPE"/></include>
       </foreach>
     </if>
     <if
       test="filter.stateOperations != null and !filter.stateOperations.isEmpty()">
       <foreach collection="filter.stateOperations" item="operation">
-        AND STATE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="STATE"/></include>
       </foreach>
     </if>
     <if test="filter.actorTypeOperations != null and !filter.actorTypeOperations.isEmpty()">
       <foreach collection="filter.actorTypeOperations" item="operation">
-        AND ACTOR_TYPE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ACTOR_TYPE"/></include>
       </foreach>
     </if>
     <if test="filter.actorIdOperations != null and !filter.actorIdOperations.isEmpty()">
       <foreach collection="filter.actorIdOperations" item="operation">
-        AND ACTOR_ID
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ACTOR_ID"/></include>
       </foreach>
     </if>
   </sql>
@@ -569,8 +564,7 @@
     <if
       test="filter.batchOperationKeyOperations != null and !filter.batchOperationKeyOperations.isEmpty()">
       <foreach collection="filter.batchOperationKeyOperations" item="operation">
-        AND bi.BATCH_OPERATION_KEY
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="bi.BATCH_OPERATION_KEY"/></include>
       </foreach>
     </if>
     <if test="filter.itemKeyOperations != null and !filter.itemKeyOperations.isEmpty()">
@@ -589,15 +583,13 @@
     <if
       test="filter.stateOperations != null and !filter.stateOperations.isEmpty()">
       <foreach collection="filter.stateOperations" item="operation">
-        AND bi.STATE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="bi.STATE"/></include>
       </foreach>
     </if>
     <if
       test="filter.operationTypeOperations != null and !filter.operationTypeOperations.isEmpty()">
       <foreach collection="filter.operationTypeOperations" item="operation">
-        AND bo.OPERATION_TYPE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="bo.OPERATION_TYPE"/></include>
       </foreach>
     </if>
   </sql>
