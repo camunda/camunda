@@ -7,8 +7,11 @@
  */
 package io.camunda.optimize.service.util;
 
+import io.camunda.optimize.util.LogUtil;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.Source;
@@ -17,6 +20,11 @@ import javax.xml.validation.Schema;
 import javax.xml.validation.SchemaFactory;
 import org.camunda.bpm.model.bpmn.BpmnModelInstance;
 import org.camunda.bpm.model.bpmn.impl.BpmnParser;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 
 /**
@@ -37,6 +45,9 @@ public final class BundledSchemaBpmnParser extends BpmnParser {
   public static final String FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY =
       "camunda.security.bpmn.follow-schema-location-hints";
 
+  private static final Logger LOG = LoggerFactory.getLogger(BundledSchemaBpmnParser.class);
+  private static final String XSI_NS = "http://www.w3.org/2001/XMLSchema-instance";
+  private static final String BPMN20_NS = "http://www.omg.org/spec/BPMN/20100524/MODEL";
   private static final String JAXP_SCHEMA_LANGUAGE =
       "http://java.sun.com/xml/jaxp/properties/schemaLanguage";
   private static final String JAXP_SCHEMA_SOURCE =
@@ -47,10 +58,57 @@ public final class BundledSchemaBpmnParser extends BpmnParser {
   private BundledSchemaBpmnParser() {}
 
   public static BpmnModelInstance readModelFromStream(final InputStream stream) {
-    if (Boolean.getBoolean(FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY)) {
-      return org.camunda.bpm.model.bpmn.Bpmn.readModelFromStream(stream);
+    final boolean followHints = Boolean.getBoolean(FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY);
+    final BpmnModelInstance model =
+        followHints
+            ? org.camunda.bpm.model.bpmn.Bpmn.readModelFromStream(stream)
+            : INSTANCE.parseModelFromStream(stream);
+    try {
+      logSchemaLocationHints(model, followHints);
+    } catch (final RuntimeException e) {
+      LOG.debug("Could not log the schema location hints of a parsed BPMN model", e);
     }
-    return INSTANCE.parseModelFromStream(stream);
+    return model;
+  }
+
+  private static void logSchemaLocationHints(
+      final BpmnModelInstance model, final boolean followHints) {
+    if (!followHints && !LOG.isDebugEnabled()) {
+      return;
+    }
+    final Document document = (Document) model.getDocument().getDomSource().getNode();
+    final List<String> hints = new ArrayList<>();
+    final NodeList elements = document.getElementsByTagName("*");
+    for (int i = 0; i < elements.getLength(); i++) {
+      final Element element = (Element) elements.item(i);
+      final String[] pairs = element.getAttributeNS(XSI_NS, "schemaLocation").trim().split("\\s+");
+      for (int j = 0; j + 1 < pairs.length; j += 2) {
+        if (!BPMN20_NS.equals(pairs[j])) {
+          hints.add(LogUtil.sanitizeLogMessage(pairs[j] + " " + pairs[j + 1]));
+        }
+      }
+      final String noNamespaceHint = element.getAttributeNS(XSI_NS, "noNamespaceSchemaLocation");
+      if (!noNamespaceHint.isEmpty()) {
+        hints.add(LogUtil.sanitizeLogMessage("(no namespace) " + noNamespaceHint));
+      }
+    }
+    if (hints.isEmpty()) {
+      return;
+    }
+
+    final List<String> processIds = new ArrayList<>();
+    final NodeList processes = document.getElementsByTagNameNS(BPMN20_NS, "process");
+    for (int i = 0; i < processes.getLength(); i++) {
+      processIds.add(((Element) processes.item(i)).getAttribute("id"));
+    }
+    final String message =
+        "The BPMN model with process ids {} has xsi:schemaLocation hints for namespaces other"
+            + " than BPMN: {}. Following hints is {}.";
+    if (followHints) {
+      LOG.warn(message, processIds, hints, "enabled");
+    } else {
+      LOG.debug(message, processIds, hints, "disabled");
+    }
   }
 
   @Override
