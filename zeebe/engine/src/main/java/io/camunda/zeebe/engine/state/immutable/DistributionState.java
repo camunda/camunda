@@ -9,6 +9,8 @@ package io.camunda.zeebe.engine.state.immutable;
 
 import io.camunda.zeebe.engine.state.distribution.DistributionMetadata;
 import io.camunda.zeebe.engine.state.distribution.PersistedCommandDistribution;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import java.util.Optional;
 
@@ -126,6 +128,12 @@ public interface DistributionState {
    * queued.
    */
   Optional<String> getQueueIdForDistribution(long distributionKey);
+
+  /**
+   * Returns a copy of the hook of the given distribution for the given trigger, the command to
+   * write once the distribution reaches the trigger, or an empty optional if there is none.
+   */
+  Optional<CommandDistributionHook> getHook(long distributionKey, Trigger trigger);
 
   /**
    * Returns whether there are any queued distributions for the given queue.

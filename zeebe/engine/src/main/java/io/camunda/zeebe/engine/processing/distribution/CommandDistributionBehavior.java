@@ -19,6 +19,8 @@ import io.camunda.zeebe.engine.state.routing.RoutingInfo;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
@@ -31,6 +33,8 @@ import io.camunda.zeebe.stream.api.records.TypedRecord;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The network communication between the partitions is unreliable. To allow communication between
@@ -170,9 +174,13 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       final Intent intent,
       final T value,
       final AuthInfo authInfo,
-      final Set<Integer> partitions) {
+      final Set<Integer> partitions,
+      final Hooks hooks) {
     if (partitions.isEmpty()
         || (partitions.size() == 1 && partitions.contains(currentPartitionId))) {
+      // no other partition must acknowledge or complete the command, so all of them did already
+      triggerHook(distributionKey, hooks.onAllAcknowledged());
+      triggerHook(distributionKey, hooks.onAllCompleted());
       return;
     }
 
@@ -190,8 +198,12 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       distributionRecord.setAuthInfo(authInfo);
     }
 
+    hooks.forEach(distributionRecord::addHook);
+    // a distribution without hooks stays a STARTED v1 event, so it remains readable by older
+    // versions that don't know STARTED v2
+    final var startedVersion = hooks.isEmpty() ? 1 : 2;
     stateWriter.appendFollowUpEvent(
-        distributionKey, CommandDistributionIntent.STARTED, distributionRecord);
+        distributionKey, CommandDistributionIntent.STARTED, distributionRecord, startedVersion);
 
     partitions.stream()
         .filter(partition -> partition != currentPartitionId)
@@ -414,12 +426,30 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
     Optional.ofNullable(distributionRecord.getQueueId()).ifPresent(this::continueAfterQueue);
 
+    // read before FINISHED, as it removes the hook
+    final var onAllAcknowledged =
+        distributionState.getHook(distributionKey, Trigger.ALL_ACKNOWLEDGED).orElse(null);
     stateWriter.appendFollowUpEvent(
         distributionKey, CommandDistributionIntent.FINISHED, distributionRecord);
+    triggerHook(distributionKey, onAllAcknowledged);
+
+    // read before COMPLETED, as it removes the hook
+    final var onAllCompleted =
+        distributionState.getHook(distributionKey, Trigger.ALL_COMPLETED).orElse(null);
     stateWriter.appendFollowUpEvent(
         distributionKey, CommandDistributionIntent.COMPLETED, distributionRecord);
+    triggerHook(distributionKey, onAllCompleted);
 
     getMetrics().removeActiveDistribution();
+  }
+
+  /** Triggers the given hook, if any: writes its command. */
+  private void triggerHook(
+      final long distributionKey, final @Nullable CommandDistributionHook hook) {
+    if (hook == null) {
+      return;
+    }
+    commandWriter.appendFollowUpCommand(distributionKey, hook.getIntent(), hook.getCommandValue());
   }
 
   public void onScheduledRetry(
@@ -469,6 +499,26 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     /** Specifies that this command will be distributed to all partitions except the local one. */
     DistributionRequestBuilder forOtherPartitions();
 
+    /**
+     * Specifies the command that this partition writes once all partitions acknowledged the
+     * distributed command, right after FINISHED, keyed by the distribution key. In a one-partition
+     * cluster it is written right away. To act on several things, let that command fan out.
+     *
+     * @throws IllegalStateException if the distribution already has such a command
+     */
+    <T extends UnifiedRecordValue> DistributionRequestBuilder onAllAcknowledged(
+        Intent intent, T value);
+
+    /**
+     * Specifies the command that this partition writes once all partitions completed the
+     * distributed command, right after COMPLETED, keyed by the distribution key. In a one-partition
+     * cluster it is written right away, after the onAllAcknowledged command.
+     *
+     * @throws IllegalStateException if the distribution already has such a command
+     */
+    <T extends UnifiedRecordValue> DistributionRequestBuilder onAllCompleted(
+        Intent intent, T value);
+
     /** Distributes the command as specified. */
     <T extends UnifiedRecordValue> void distribute(TypedRecord<T> command);
 
@@ -498,6 +548,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     final long key;
     String queue;
     Set<Integer> partitions = routingInfo.desiredPartitions();
+    Hooks hooks = Hooks.NONE;
 
     public DistributionRequest(final long key) {
       this.key = key;
@@ -540,6 +591,27 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     }
 
     @Override
+    public <T extends UnifiedRecordValue> DistributionRequestBuilder onAllAcknowledged(
+        final Intent intent, final T value) {
+      hooks = hooks.withOnAllAcknowledged(hook(Trigger.ALL_ACKNOWLEDGED, intent, value));
+      return this;
+    }
+
+    @Override
+    public <T extends UnifiedRecordValue> DistributionRequestBuilder onAllCompleted(
+        final Intent intent, final T value) {
+      hooks = hooks.withOnAllCompleted(hook(Trigger.ALL_COMPLETED, intent, value));
+      return this;
+    }
+
+    private static CommandDistributionHook hook(
+        final Trigger trigger, final Intent intent, final UnifiedRecordValue value) {
+      return new CommandDistributionHook()
+          .setTrigger(trigger)
+          .setCommand(Objects.requireNonNull(intent), Objects.requireNonNull(value));
+    }
+
+    @Override
     public <T extends UnifiedRecordValue> void distribute(final TypedRecord<T> command) {
       distributeCommand(
           queue,
@@ -548,7 +620,8 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
           command.getIntent(),
           command.getValue(),
           command.getAuthInfo(),
-          partitions);
+          partitions,
+          hooks);
     }
 
     @Override
@@ -561,7 +634,8 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
           Objects.requireNonNull(intent),
           Objects.requireNonNull(value),
           authInfo,
-          partitions);
+          partitions,
+          hooks);
     }
 
     @Override
@@ -579,6 +653,43 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     public <T extends UnifiedRecordValue> void continueWith(
         final ValueType valueType, final Intent intent, final T value, final AuthInfo authInfo) {
       requestContinuation(queue, key, valueType, intent, value, authInfo);
+    }
+  }
+
+  /** The hooks of a distribution, at most one per trigger. */
+  record Hooks(
+      @Nullable CommandDistributionHook onAllAcknowledged,
+      @Nullable CommandDistributionHook onAllCompleted) {
+    static final Hooks NONE = new Hooks(null, null);
+
+    boolean isEmpty() {
+      return onAllAcknowledged == null && onAllCompleted == null;
+    }
+
+    /** Visits the present hooks. */
+    void forEach(final Consumer<CommandDistributionHook> visitor) {
+      if (onAllAcknowledged != null) {
+        visitor.accept(onAllAcknowledged);
+      }
+      if (onAllCompleted != null) {
+        visitor.accept(onAllCompleted);
+      }
+    }
+
+    Hooks withOnAllAcknowledged(final CommandDistributionHook hook) {
+      if (onAllAcknowledged != null) {
+        throw new IllegalStateException(
+            "Expected at most one onAllAcknowledged hook per distribution, but it already has one");
+      }
+      return new Hooks(hook, onAllCompleted);
+    }
+
+    Hooks withOnAllCompleted(final CommandDistributionHook hook) {
+      if (onAllCompleted != null) {
+        throw new IllegalStateException(
+            "Expected at most one onAllCompleted hook per distribution, but it already has one");
+      }
+      return new Hooks(onAllAcknowledged, hook);
     }
   }
 }

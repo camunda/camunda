@@ -8,6 +8,8 @@
 package io.camunda.zeebe.engine.state.mutable;
 
 import io.camunda.zeebe.engine.state.immutable.DistributionState;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 
 public interface MutableDistributionState extends DistributionState {
@@ -20,6 +22,23 @@ public interface MutableDistributionState extends DistributionState {
    */
   void addCommandDistribution(
       final long distributionKey, final CommandDistributionRecord commandDistributionRecord);
+
+  /**
+   * Adds the hook of a distribution for the hook's trigger: the command to write once the
+   * distribution reaches that trigger.
+   *
+   * @param distributionKey the key of the distribution
+   * @param hook the hook, the distribution must not have one for its trigger yet
+   */
+  void addHook(long distributionKey, CommandDistributionHook hook);
+
+  /**
+   * Removes the hook of a distribution for the given trigger, if it has one.
+   *
+   * @param distributionKey the key of the distribution
+   * @param trigger the trigger of the hook
+   */
+  void removeHook(long distributionKey, Trigger trigger);
 
   /**
    * Removed a distribution from the state

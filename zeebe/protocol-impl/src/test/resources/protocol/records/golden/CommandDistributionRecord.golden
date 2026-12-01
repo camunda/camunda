@@ -7,7 +7,9 @@
  */
 package io.camunda.zeebe.protocol.impl.record.value.distribution;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.camunda.zeebe.msgpack.property.ArrayProperty;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
@@ -16,6 +18,7 @@ import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.value.ValueArray;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfoProperty;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
@@ -34,6 +37,8 @@ import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListener
 import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListenerRecord;
 import io.camunda.zeebe.protocol.impl.record.value.group.GroupRecord;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageSubscriptionRecord;
+import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
+import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.resource.ResourceDeletionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.scaling.ScaleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalRecord;
@@ -67,6 +72,7 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
   private static final StringValue COMMAND_VALUE_KEY = new StringValue("commandValue");
   private static final StringValue AUTH_INFO_KEY = new StringValue("authInfo");
   private static final StringValue START_TIME_KEY = new StringValue("startTime");
+  private static final StringValue HOOKS_KEY = new StringValue("hooks");
 
   // You'll need to register any of the records value's that you want to distribute
   static {
@@ -81,6 +87,9 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
     RECORDS_BY_TYPE.put(ValueType.ROLE, RoleRecord::new);
     RECORDS_BY_TYPE.put(ValueType.TENANT, TenantRecord::new);
     RECORDS_BY_TYPE.put(ValueType.MAPPING_RULE, MappingRuleRecord::new);
+    RECORDS_BY_TYPE.put(ValueType.POLICY_UPDATE, PolicyUpdateRecord::new);
+    RECORDS_BY_TYPE.put(
+        ValueType.PROCESS_DEFINITION_SUSPENSION, ProcessDefinitionSuspensionRecord::new);
     RECORDS_BY_TYPE.put(ValueType.GROUP, GroupRecord::new);
     RECORDS_BY_TYPE.put(ValueType.SCALE, ScaleRecord::new);
     RECORDS_BY_TYPE.put(ValueType.IDENTITY_SETUP, IdentitySetupRecord::new);
@@ -107,15 +116,20 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
   private final MsgPackReader commandValueReader = new MsgPackReader();
   private final LongProperty startTimeProperty = new LongProperty(START_TIME_KEY, -1L);
 
+  // only set on STARTED; persisted in COMMAND_DISTRIBUTION_HOOKS; not exported
+  private final ArrayProperty<CommandDistributionHook> hooksProperty =
+      new ArrayProperty<>(HOOKS_KEY, CommandDistributionHook::new);
+
   public CommandDistributionRecord() {
-    super(7);
+    super(8);
     declareProperty(partitionIdProperty)
         .declareProperty(queueIdProperty)
         .declareProperty(valueTypeProperty)
         .declareProperty(intentProperty)
         .declareProperty(commandValueProperty)
         .declareProperty(authInfoProperty)
-        .declareProperty(startTimeProperty);
+        .declareProperty(startTimeProperty)
+        .declareProperty(hooksProperty);
   }
 
   public CommandDistributionRecord wrap(final CommandDistributionRecord other) {
@@ -146,25 +160,39 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
 
   @Override
   public Intent getIntent() {
-    final int intentValue = intentProperty.getValue();
+    return toIntent(getValueType(), intentProperty.getValue());
+  }
+
+  /** Reads the stored intent value back into the intent of the given value type. */
+  static Intent toIntent(final ValueType valueType, final int intentValue) {
     if (intentValue < 0 || intentValue > Short.MAX_VALUE) {
       throw new IllegalStateException(
           String.format(
               "Expected to read the intent, but it's persisted value '%d' is not a short integer",
               intentValue));
     }
-    return Intent.fromProtocolValue(getValueType(), (short) intentValue);
+    return Intent.fromProtocolValue(valueType, (short) intentValue);
   }
 
   @Override
   public UnifiedRecordValue getCommandValue() {
+    return toConcreteCommandValue(
+        getValueType(), commandValueProperty.getValue(), commandValueWriter);
+  }
+
+  /**
+   * Reads the stored command value back into a concrete instance of the record value of the given
+   * type, e.g. a {@link DeploymentRecord} for {@link ValueType#DEPLOYMENT}.
+   */
+  static UnifiedRecordValue toConcreteCommandValue(
+      final ValueType valueType,
+      final UnifiedRecordValue storedCommandValue,
+      final MsgPackWriter commandValueWriter) {
     // fetch a concrete instance of the record value by type
-    final var valueType = getValueType();
     if (valueType == ValueType.NULL_VAL) {
       return null;
     }
 
-    final var storedCommandValue = commandValueProperty.getValue();
     if (storedCommandValue.isEmpty()) {
       return storedCommandValue;
     }
@@ -235,6 +263,23 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
 
   public CommandDistributionRecord setStartTime(final long startTimeProperty) {
     this.startTimeProperty.setValue(startTimeProperty);
+    return this;
+  }
+
+  /**
+   * @return the hooks of this distribution
+   */
+  @JsonIgnore
+  public ValueArray<CommandDistributionHook> getHooks() {
+    return hooksProperty;
+  }
+
+  /**
+   * Adds a copy of the given hook, a command to write once the distribution reaches the hook's
+   * trigger.
+   */
+  public CommandDistributionRecord addHook(final CommandDistributionHook hook) {
+    hooksProperty.add().copyFrom(hook);
     return this;
   }
 

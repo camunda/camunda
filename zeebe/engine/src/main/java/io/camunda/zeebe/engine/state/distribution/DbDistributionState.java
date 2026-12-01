@@ -11,6 +11,7 @@ import io.camunda.zeebe.db.ColumnFamily;
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.db.impl.DbCompositeKey;
+import io.camunda.zeebe.db.impl.DbEnumValue;
 import io.camunda.zeebe.db.impl.DbForeignKey;
 import io.camunda.zeebe.db.impl.DbInt;
 import io.camunda.zeebe.db.impl.DbLong;
@@ -19,6 +20,8 @@ import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.engine.Loggers;
 import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import java.util.Optional;
 import org.agrona.collections.MutableBoolean;
@@ -44,6 +47,14 @@ public class DbDistributionState implements MutableDistributionState {
   /** [distribution key] => [persisted command distribution] */
   private final ColumnFamily<DbLong, PersistedCommandDistribution>
       commandDistributionRecordColumnFamily;
+
+  /** [distribution key | trigger] => [hook of the distribution for the trigger] */
+  private final ColumnFamily<
+          DbCompositeKey<DbLong, DbEnumValue<Trigger>>, PersistedDistributionHook>
+      hooksColumnFamily;
+
+  private final DbEnumValue<Trigger> triggerKey;
+  private final DbCompositeKey<DbLong, DbEnumValue<Trigger>> distributionHookKey;
 
   /** [distribution key | partition id] => [DistributionMetadata] */
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DistributionMetadata>
@@ -94,6 +105,15 @@ public class DbDistributionState implements MutableDistributionState {
             distributionPartitionKey,
             DbNil.INSTANCE);
 
+    triggerKey = new DbEnumValue<>(Trigger.class);
+    distributionHookKey = new DbCompositeKey<>(distributionKey, triggerKey);
+    hooksColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_HOOKS,
+            transactionContext,
+            distributionHookKey,
+            new PersistedDistributionHook());
+
     distributionMetadataColumnFamily =
         zeebeDb.createColumnFamily(
             ZbColumnFamilies.COMMAND_DISTRIBUTION_METADATA,
@@ -128,6 +148,23 @@ public class DbDistributionState implements MutableDistributionState {
     this.distributionKey.wrapLong(distributionKey);
     commandDistributionRecordColumnFamily.insert(
         this.distributionKey, new PersistedCommandDistribution().wrap(commandDistributionRecord));
+  }
+
+  @Override
+  public void addHook(final long distributionKey, final CommandDistributionHook hook) {
+    this.distributionKey.wrapLong(distributionKey);
+    triggerKey.setValue(hook.getTrigger());
+    hooksColumnFamily.insert(distributionHookKey, new PersistedDistributionHook().setHook(hook));
+  }
+
+  @Override
+  public void removeHook(final long distributionKey, final Trigger trigger) {
+    this.distributionKey.wrapLong(distributionKey);
+    triggerKey.setValue(trigger);
+    // most distributions have no hooks: a delete would still write a tombstone, so check first
+    if (hooksColumnFamily.exists(distributionHookKey)) {
+      hooksColumnFamily.deleteIfExists(distributionHookKey);
+    }
   }
 
   @Override
@@ -385,6 +422,20 @@ public class DbDistributionState implements MutableDistributionState {
 
     return Optional.ofNullable(commandDistributionRecordColumnFamily.get(this.distributionKey))
         .flatMap(PersistedCommandDistribution::getQueueId);
+  }
+
+  @Override
+  public Optional<CommandDistributionHook> getHook(
+      final long distributionKey, final Trigger trigger) {
+    this.distributionKey.wrapLong(distributionKey);
+    triggerKey.setValue(trigger);
+    return Optional.ofNullable(hooksColumnFamily.get(distributionHookKey))
+        .map(
+            persisted -> {
+              final var copy = new CommandDistributionHook();
+              copy.copyFrom(persisted.getHook());
+              return copy;
+            });
   }
 
   @Override
