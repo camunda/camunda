@@ -112,7 +112,6 @@ public final class ResumeProcessInstanceBatchReferenceTest {
     assertResumedOnceWithBatchReference(instance.processInstanceKey(), 3L);
   }
 
-  /** Regression test for https://github.com/camunda/camunda/issues/68540 */
   @Test
   public void shouldCarryResumeBatchReferenceWhenCancelBatchEndsInstanceWhileResuming() {
     // given
