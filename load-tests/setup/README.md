@@ -21,6 +21,7 @@ Follow these guides to install each of them:
 * docker https://docs.docker.com/install/
 * kubens/kubectx https://github.com/ahmetb/kubectx
 * yq (mikefarah, v4) https://github.com/mikefarah/yq, for the generated physical tenant and dual region values
+* envsubst (GNU gettext, `gettext-base` on Debian and Ubuntu), for the dual region values
 * OPTIONAL go https://golang.org/doc/install
 
 For detailed instructions on accessing the benchmark cluster, see the [benchmark cluster access guide](https://github.com/camunda/infra-core/blob/stage/docs/kubernetes-cluster/benchmark-cluster-access.md).

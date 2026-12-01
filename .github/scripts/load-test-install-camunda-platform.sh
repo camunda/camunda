@@ -37,7 +37,7 @@
 #   --load-test-setup-helm-values VALUE  Extra --set args for the load-test-setup Helm chart
 #   --scenario SCENARIO           Workload scenario to run
 #   --dual-region                 Make the namespace one half of a dual region cluster. It must end in
-#                                 -ra or -rb; see load-tests/setup/dual-region
+#                                 -ra or -rb; see the dual region section of load-tests/setup/README.md
 
 set -euo pipefail
 
