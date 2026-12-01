@@ -869,6 +869,114 @@ class UserTaskSearchIT {
   }
 
   @Test
+  void shouldRetrieveTasksByRootProcessInstanceKeyIncludingCalledProcessTasks() {
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.rootProcessInstanceKey(parentProcessInstanceKey))
+            .send()
+            .join();
+
+    // then - the task of the called process is found by the key of the calling root process
+    assertThat(result.items())
+        .isNotEmpty()
+        .extracting(UserTask::getRootProcessInstanceKey)
+        .containsOnly(parentProcessInstanceKey);
+    assertThat(result.items()).extracting(UserTask::getUserTaskKey).contains(childUserTaskKey);
+  }
+
+  @Test
+  void shouldNotRetrieveTasksOfOtherRootsByRootProcessInstanceKey() {
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(f -> f.rootProcessInstanceKey(childProcessInstanceKey))
+            .send()
+            .join();
+
+    // then - childProcessInstanceKey is a child, never a root, so no task has it as its root
+    assertThat(result.items()).isEmpty();
+  }
+
+  @Test
+  void shouldExcludeTasksOfRootByNotEqualsRootProcessInstanceKey() {
+    // given - the called process task belongs to the parent root, the "process-2" task to its own
+    final var process2InstanceKey = processInstanceKeyOfProcess2();
+
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(
+                f ->
+                    f.processInstanceKey(b -> b.in(childProcessInstanceKey, process2InstanceKey))
+                        .rootProcessInstanceKey(b -> b.neq(parentProcessInstanceKey)))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items())
+        .extracting(UserTask::getProcessInstanceKey)
+        .containsExactly(process2InstanceKey);
+  }
+
+  @Test
+  void shouldExcludeTasksOfRootByNotInRootProcessInstanceKey() {
+    // given
+    final var process2InstanceKey = processInstanceKeyOfProcess2();
+
+    // when
+    final var result =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(
+                f ->
+                    f.processInstanceKey(b -> b.in(childProcessInstanceKey, process2InstanceKey))
+                        .rootProcessInstanceKey(b -> b.notIn(parentProcessInstanceKey)))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items())
+        .extracting(UserTask::getProcessInstanceKey)
+        .containsExactly(process2InstanceKey);
+  }
+
+  @Test
+  void shouldFilterByRootProcessInstanceKeyExists() {
+    // given
+    final var process2InstanceKey = processInstanceKeyOfProcess2();
+
+    // when
+    final var withRootKey =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(
+                f ->
+                    f.processInstanceKey(b -> b.in(childProcessInstanceKey, process2InstanceKey))
+                        .rootProcessInstanceKey(b -> b.exists(true)))
+            .send()
+            .join();
+    final var withoutRootKey =
+        camundaClient
+            .newUserTaskSearchRequest()
+            .filter(
+                f ->
+                    f.processInstanceKey(b -> b.in(childProcessInstanceKey, process2InstanceKey))
+                        .rootProcessInstanceKey(b -> b.exists(false)))
+            .send()
+            .join();
+
+    // then - every task created by this version carries a root key
+    assertThat(withRootKey.items())
+        .extracting(UserTask::getProcessInstanceKey)
+        .containsExactlyInAnyOrder(childProcessInstanceKey, process2InstanceKey);
+    assertThat(withoutRootKey.items()).isEmpty();
+  }
+
+  @Test
   void shouldReturnUserTaskVariablesWithRootProcessInstanceKey() {
     // when - get variables from child user task
     final var result =
@@ -2008,6 +2116,17 @@ class UserTaskSearchIT {
     assertThat(task02Count).isPositive();
     assertThat(task01Count).isPositive();
     assertThat(result.page().totalItems()).isEqualTo(task02Count + task01Count);
+  }
+
+  private static long processInstanceKeyOfProcess2() {
+    return camundaClient
+        .newUserTaskSearchRequest()
+        .filter(f -> f.bpmnProcessId("process-2"))
+        .send()
+        .join()
+        .items()
+        .getFirst()
+        .getProcessInstanceKey();
   }
 
   private static long countUserTasks(final Consumer<UserTaskFilter> filter) {
