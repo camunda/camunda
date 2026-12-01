@@ -10,6 +10,7 @@ package io.camunda.zeebe.clusterbehavior;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior.Comparison;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -347,6 +348,77 @@ final class ClusterBehaviorTest {
     assertThat(ClusterBehavior.isSuperset(v2, v1))
         .as("same ordinals, the version of the supported set is newer")
         .isTrue();
+  }
+
+  @Test
+  void shouldCompareTwoSets() {
+    // given
+    final int[] ordinals = concat(range(0, 70), 100);
+    final var set = ClusterBehavior.ofOrdinals(V1, ordinals);
+    final var superset = ClusterBehavior.ofOrdinals(V1, concat(ordinals, 200));
+    final var other = ClusterBehavior.ofOrdinals(V1, concat(range(0, 70), 101));
+
+    // when, then
+    assertThat(ClusterBehavior.compare(superset, set))
+        .as("first set has every ordinal of the second and 200")
+        .isEqualTo(Comparison.GREATER);
+    assertThat(ClusterBehavior.compare(set, superset))
+        .as("second set has every ordinal of the first and 200")
+        .isEqualTo(Comparison.LOWER);
+    assertThat(ClusterBehavior.compare(set, ClusterBehavior.ofOrdinals(V1, ordinals)))
+        .as("same ordinals")
+        .isEqualTo(Comparison.EQUAL);
+    assertThat(ClusterBehavior.compare(set, other))
+        .as("first set has 100, second set has 101")
+        .isEqualTo(Comparison.INCOMPARABLE);
+  }
+
+  @Test
+  void shouldCompareWithTheEmptySet() {
+    // given
+    final var empty = ClusterBehavior.empty();
+    final var nonEmpty = ClusterBehavior.ofOrdinals(V1, 0, 2);
+
+    // when, then
+    assertThat(ClusterBehavior.compare(empty, empty))
+        .as("the empty set compared with itself")
+        .isEqualTo(Comparison.EQUAL);
+    assertThat(ClusterBehavior.compare(nonEmpty, empty))
+        .as("a non-empty set compared with the empty set")
+        .isEqualTo(Comparison.GREATER);
+    assertThat(ClusterBehavior.compare(empty, nonEmpty))
+        .as("the empty set compared with a non-empty set")
+        .isEqualTo(Comparison.LOWER);
+  }
+
+  @Test
+  void shouldIgnoreTheVersionInTheComparison() {
+    // given
+    final var v1 = ClusterBehavior.ofOrdinals(V1, 0, 2);
+    final var v2 = ClusterBehavior.ofOrdinals(V2, 0, 2);
+
+    // when
+    final var comparison = ClusterBehavior.compare(v1, v2);
+
+    // then
+    assertThat(comparison).as("same ordinals with different versions").isEqualTo(Comparison.EQUAL);
+  }
+
+  @Test
+  void shouldCountUnknownOrdinalsInTheComparison() {
+    // given ordinal 10_000, which no catalog lists
+    final int[] ordinals = concat(range(0, 70), 100);
+    final var set = ClusterBehavior.ofOrdinals(V1, ordinals);
+    final var withUnknown = ClusterBehavior.ofOrdinals(V1, concat(ordinals, 10_000));
+    final var withOther = ClusterBehavior.ofOrdinals(V1, concat(ordinals, 200));
+
+    // when, then
+    assertThat(ClusterBehavior.compare(withUnknown, set))
+        .as("the unknown ordinal makes the set greater")
+        .isEqualTo(Comparison.GREATER);
+    assertThat(ClusterBehavior.compare(withUnknown, withOther))
+        .as("the unknown ordinal against ordinal 200")
+        .isEqualTo(Comparison.INCOMPARABLE);
   }
 
   @Test

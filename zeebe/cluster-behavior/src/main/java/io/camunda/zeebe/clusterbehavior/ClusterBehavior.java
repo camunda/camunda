@@ -217,6 +217,42 @@ public final class ClusterBehavior {
     return true;
   }
 
+  /**
+   * How the capabilities of {@code a} relate to those of {@code b}, as sets: {@link
+   * Comparison#GREATER} if {@code a} is a strict superset of {@code b}, {@link Comparison#LOWER} if
+   * it is a strict subset, {@link Comparison#EQUAL} if both are the same set, and {@link
+   * Comparison#INCOMPARABLE} if neither contains the other. Like {@link #isSuperset}, it ignores
+   * the behavior versions and counts ordinals that the catalog of this binary does not list.
+   *
+   * <p>Examples, with each set written as its ordinals:
+   *
+   * <pre>
+   * compare({0, 1, 2}, {0, 1})  == GREATER       // a has 2 in addition
+   * compare({0, 1}, {0, 1, 2})  == LOWER         // b has 2 in addition
+   * compare({0, 1}, {1, 0})     == EQUAL         // the same set, whatever the behavior versions
+   * compare({0, 1}, {0, 2})     == INCOMPARABLE  // a has 1, which b lacks, and b has 2
+   * </pre>
+   *
+   * @param a the set to classify, for example an enabled set that a broker received
+   * @param b the set to classify it against, for example the enabled set the broker holds
+   * @return how {@code a} relates to {@code b}; swapping the arguments turns {@link
+   *     Comparison#GREATER} into {@link Comparison#LOWER} and the other way around, and keeps
+   *     {@link Comparison#EQUAL} and {@link Comparison#INCOMPARABLE}
+   */
+  public static Comparison compare(final ClusterBehavior a, final ClusterBehavior b) {
+    final boolean aContainsB = isSuperset(a, b);
+    final boolean bContainsA = isSuperset(b, a);
+    if (aContainsB && bContainsA) {
+      return Comparison.EQUAL;
+    } else if (aContainsB) {
+      return Comparison.GREATER;
+    } else if (bContainsA) {
+      return Comparison.LOWER;
+    } else {
+      return Comparison.INCOMPARABLE;
+    }
+  }
+
   @Override
   public boolean equals(final @Nullable Object o) {
     if (this == o) {
@@ -243,5 +279,19 @@ public final class ClusterBehavior {
         + ", lastSupportedCapability="
         + lastSupportedCapability
         + "}";
+  }
+
+  /**
+   * The result of {@link #compare}: how the capabilities of {@code a} relate to those of {@code b}.
+   */
+  public enum Comparison {
+    /** {@code a} is a strict superset of {@code b}: it has every capability of b and more. */
+    GREATER,
+    /** {@code a} is a strict subset of {@code b}: b has every capability of a and more. */
+    LOWER,
+    /** {@code a} and {@code b} have the same capabilities. */
+    EQUAL,
+    /** Neither contains the other: each has a capability the other lacks. */
+    INCOMPARABLE
   }
 }

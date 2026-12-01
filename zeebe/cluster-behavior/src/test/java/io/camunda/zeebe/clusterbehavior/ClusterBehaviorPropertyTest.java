@@ -9,6 +9,7 @@ package io.camunda.zeebe.clusterbehavior;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior.Comparison;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.util.HashSet;
 import java.util.Set;
@@ -54,6 +55,82 @@ final class ClusterBehaviorPropertyTest {
     assertThat(superset)
         .as("superset of %s and %s", pair.get1(), pair.get2())
         .isEqualTo(pair.get1().containsAll(pair.get2()));
+  }
+
+  @Property
+  void shouldAgreeWithTheNaiveComparison(
+      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
+    // given the two sets with different versions
+    final var a = behavior(V1, pair.get1());
+    final var b = behavior(V2, pair.get2());
+
+    // when
+    final var comparison = ClusterBehavior.compare(a, b);
+
+    // then
+    Statistics.label("comparison").collect(comparison);
+    Statistics.label("comparison")
+        .coverage(
+            coverage -> {
+              for (final var result : Comparison.values()) {
+                coverage.check(result).percentage(p -> p >= 5);
+              }
+            });
+    assertThat(comparison)
+        .as("comparison of %s and %s", pair.get1(), pair.get2())
+        .isEqualTo(naiveCompare(pair.get1(), pair.get2()));
+  }
+
+  @Property
+  void shouldMirrorTheComparisonWhenTheSetsAreSwapped(
+      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
+    // given
+    final var a = behavior(V1, pair.get1());
+    final var b = behavior(V2, pair.get2());
+
+    // when
+    final var forward = ClusterBehavior.compare(a, b);
+    final var backward = ClusterBehavior.compare(b, a);
+
+    // then
+    final var mirrored =
+        switch (forward) {
+          case GREATER -> Comparison.LOWER;
+          case LOWER -> Comparison.GREATER;
+          case EQUAL, INCOMPARABLE -> forward;
+        };
+    assertThat(backward)
+        .as("comparison of %s and %s, swapped", pair.get1(), pair.get2())
+        .isEqualTo(mirrored);
+  }
+
+  @Property
+  void shouldCompareEqualExactlyWhenTheSetsAreEqual(
+      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
+    // given
+    final var a = behavior(V1, pair.get1());
+    final var b = behavior(V2, pair.get2());
+
+    // when
+    final var comparison = ClusterBehavior.compare(a, b);
+
+    // then
+    assertThat(comparison == Comparison.EQUAL)
+        .as("comparison is EQUAL for %s and %s", pair.get1(), pair.get2())
+        .isEqualTo(a.equals(b));
+  }
+
+  private static Comparison naiveCompare(final Set<Integer> a, final Set<Integer> b) {
+    if (a.equals(b)) {
+      return Comparison.EQUAL;
+    }
+    if (a.containsAll(b)) {
+      return Comparison.GREATER;
+    }
+    if (b.containsAll(a)) {
+      return Comparison.LOWER;
+    }
+    return Comparison.INCOMPARABLE;
   }
 
   private static ClusterBehavior behavior(final SemanticVersion version, final Set<Integer> set) {
