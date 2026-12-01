@@ -93,7 +93,7 @@ Read PNG screenshots directly. For a trace: `unzip -l trace.zip`, then extract w
    difference is real and usually belongs in the product or chart, not the test.
 5. **Is the assertion still correct?** For anything about intended behaviour — a default,
    whether a feature exists in this version, eventual-consistency timing — check
-   `camunda-docs/versioned_docs/version-<X.Y>/` and cite it in the PR body. Match the
+   `camunda-docs/versioned_docs/version-<X.Y>/` and cite it in `root_cause`. Match the
    version tree exactly. Skip this for pure selector drift.
 
 ## Regression, or an intended change the test has not caught up with?
@@ -115,8 +115,12 @@ Whichever case applies, check it before running the intended/regression test bel
 blamed PR's file list has no plausible connection to the failing surface (e.g. a Zeebe engine
 test fix blamed for a Tasklist frontend failure), that test does not apply — the real cause
 predates this commit and simply surfaced on the run it happened to trigger, or no commit-level
-attribution exists at all. Say so explicitly in the PR body, and go find the real cause the
-normal way (recent commits touching the failing component, `git log --oneline -- <path>`).
+attribution exists at all. Say so explicitly in `root_cause`, and go find the real cause in
+the evidence you have: `./.alwaysgreen-data/artifacts/reference-commits.md` for the paths it
+covers, and `nightly-siblings.md` for whether the nightly fails the same way. There is no
+`git log` to run — you have no shell, and the clones here are shallow — so when the history
+that would settle it is not staged, say in `root_cause` that it still needs checking rather
+than inventing a cause.
 
 Record the verdict as `"blame_relevant": true` or `false` in `./fix-meta.json` (omit only
 when the prompt supplied no blame PR at all). The workflow reads this before requesting review
@@ -148,7 +152,7 @@ nothing — skip to the weaker signals below rather than reading it as a regress
 Two weaker signals, for when the first is inconclusive. A Conventional-Commit `feat:` that
 renames user-visible copy is usually deliberate, while `refactor:`/`fix:` that changes copy
 usually is not. And `camunda-docs` describing the new copy or behaviour for this version
-settles it as intended — cite it in the PR body.
+settles it as intended — cite it in `root_cause`.
 
 If it is still genuinely ambiguous, do **not** pick one. Write `category: "not-determined"`
 to `./fix-meta.json` with the evidence and name both candidate fixes. A human deciding in
@@ -163,7 +167,7 @@ is filed and nothing needs closing.
 
 **A test-side fix does not turn the run green by itself.** The helm e2e job runs the
 published `@camunda/e2e-test-suite` package, not the repo source, so a locator fix takes
-effect only once that package is published. Say so in the PR body: until then the pipeline
+effect only once that package is published. Say so in `fix`: until then the pipeline
 stays red and the same failure will be re-dispatched unless your PR carries the coverage
 block.
 
@@ -189,7 +193,7 @@ Which component failed to become ready decides the repo. A chart-side cause — 
 default, a template, Keycloak or Identity wiring, a probe or resource setting — belongs in
 `camunda-platform-helm` under the chart directory named in your prompt. A component that is
 configured correctly and still crashes on startup is a product bug, and belongs in
-`camunda`. Say which of the two you concluded, and why, in the PR body.
+`camunda`. Say which of the two you concluded, and why, in `root_cause`.
 
 `camunda-platform-helm` has no release branches: the version is the directory, so the PR
 targets that repo's default branch. Chart goldens are generated, and you cannot regenerate
@@ -240,7 +244,7 @@ behind them:
 **Do not fan a fix out across version directories.** Only the dispatched version failed;
 the differences between version directories often encode real product differences that
 should stay encoded, and editing a passing sibling risks breaking it. If the same bug
-plausibly affects another version, say so in the PR body instead of changing it.
+plausibly affects another version, say so in `root_cause` instead of changing it.
 
 ## Which branch the PR targets
 
@@ -317,6 +321,13 @@ missing one — these are the only keys it accepts:
 ```
 
 `category` is one value, never the list: `test`, `chart`, `product`, `ci` or `not-determined`.
+
+You do not write the PR body — the workflow builds it from this file. `root_cause` becomes
+its **Root cause** section and `fix` its **Fix** section (1000 characters each); `reason` is
+the Slack reply and job summary when `change` is null (2000). There is no field for anything
+else, and an extra key fails validation, so whatever a reviewer has to see — a `camunda-docs`
+citation, why you ruled the blamed author out, chart versus product — belongs in one of those
+three and nowhere else.
 
 `change` describes the patch you left in the working tree — you do not open a PR, so it
 carries no number, URL or branch. Set it to `null` when you changed nothing.
