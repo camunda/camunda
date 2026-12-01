@@ -86,7 +86,7 @@ final class BpmnParserSchemaLocationHintsLogTest {
                     .contains("process_a")
                     .contains("http://vendor.example/schema")
                     .contains("http://example.invalid/vendor.xsd")
-                    .contains("Parser mode: default"));
+                    .contains("Following hints is disabled"));
   }
 
   @Test
@@ -231,7 +231,7 @@ final class BpmnParserSchemaLocationHintsLogTest {
                 assertThat(message)
                     .contains("http://vendor.example/schema")
                     .contains(vendorSchema.toUri().toString())
-                    .contains("Parser mode: legacy"));
+                    .contains("Following hints is enabled"));
   }
 
   private List<String> warnings() {
