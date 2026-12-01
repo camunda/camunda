@@ -44,6 +44,7 @@ public enum Intent implements io.camunda.zeebe.protocol.record.intent.Intent {
 
   // FORM, PROCESS
   DELETED,
+  FULLY_DELETED,
   RECURRED_AFTER_BACKOFF,
   ASSIGNED,
   UNKNOWN;

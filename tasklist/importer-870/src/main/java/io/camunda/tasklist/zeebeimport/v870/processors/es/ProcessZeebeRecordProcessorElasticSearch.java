@@ -46,7 +46,7 @@ public class ProcessZeebeRecordProcessorElasticSearch {
       LoggerFactory.getLogger(ProcessZeebeRecordProcessorElasticSearch.class);
 
   private static final Set<String> STATES_TO_PERSIST = Set.of(ProcessIntent.CREATED.name());
-  private static final Set<String> STATES_TO_DELETE = Set.of(ProcessIntent.DELETED.name());
+  private static final Set<String> STATES_TO_DELETE = Set.of(ProcessIntent.FULLY_DELETED.name());
 
   @Autowired
   @Qualifier("tasklistObjectMapper")
