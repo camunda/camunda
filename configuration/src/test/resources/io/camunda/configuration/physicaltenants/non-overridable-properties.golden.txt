@@ -160,6 +160,8 @@ system.actor.idle.max-park-period
 system.actor.idle.max-spins
 system.actor.idle.max-yields
 system.actor.idle.min-park-period
+system.cpu-allocation.minimum-share
+system.cpu-allocation.mode
 system.cpu-thread-count
 system.io-thread-count
 system.restore.ignore-files-in-target

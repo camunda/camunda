@@ -2218,6 +2218,34 @@ camunda: # Type: io.camunda.configuration.Camunda
     # Controls whether the system clock or mutable one. When enabled, time progression can be controlled
     # programmatically for testing purposes.
     clock-controlled: false # Type: Boolean, Env: CAMUNDA_SYSTEM_CLOCKCONTROLLED
+    cpu-allocation: # Type: io.camunda.configuration.system.CpuAllocation  
+      # The lowest allowed `share` for any physical tenant, expressed in CPU per partition replica (not per
+      # tenant and not per broker). Must be a finite positive number when `mode` is not `none`.
+      # This setting is cluster-wide (not overridable per physical tenant) and static: each broker reads it
+      # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
+      # during a rolling restart is tolerated). Ignored when `mode` is `none`. Experimental.
+      minimum-share: 0.1 # Type: Double, Env: CAMUNDA_SYSTEM_CPUALLOCATION_MINIMUMSHARE
+      # Controls how per-tenant CPU budgets are allocated across physical tenants on this broker. When set
+      # to `none` (the default), CPU allocation is disabled and all CPU allocation validation and behaviour
+      # are skipped, leaving broker behaviour unchanged. When set to `fixed`, each physical tenant receives
+      # a fixed CPU budget derived from its configured `share`; this requires
+      # `camunda.system.actor-pool.enabled=true` and a valid `share` for every physical tenant.
+      # This setting is cluster-wide (not overridable per physical tenant) and static: each broker reads it
+      # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
+      # during a rolling restart is tolerated). Experimental.
+      mode: "none" # Type: io.camunda.configuration.system.CpuAllocation$CpuAllocationMode, Env: CAMUNDA_SYSTEM_CPUALLOCATION_MODE
+      # The CPU share allocated to a physical tenant, expressed in CPU per partition replica (not per tenant
+      # and not per broker). Set at the root (`camunda.system.cpu-allocation.share`), this acts as an
+      # explicit default inherited by every physical tenant (including `default`) that does not declare its
+      # own `camunda.physical-tenants.[tenant-id].system.cpu-allocation.share`.
+      # Defaults to `null` (no implicit share): when `mode` is not `none`, every physical tenant must
+      # resolve a finite share greater than or equal to `minimum-share`, either via the root default or via
+      # a per-tenant override, or the broker refuses to start.
+      # This setting is static: each broker reads it on startup, changes require a rolling restart, and all
+      # brokers must use matching values (brief skew during a rolling restart is tolerated). Ignored when
+      # `mode` is `none`. Experimental.
+      share: null # Type: Double, Env: CAMUNDA_SYSTEM_CPUALLOCATION_SHARE
+    
     # Controls the number of non-blocking CPU threads in the broker-wide actor pool. When
     # `camunda.system.actor-pool.enabled` is true, this still sizes the shared pool for actors that are
     # not specific to a physical tenant; each tenant's pool is additional. WARNING: You should never

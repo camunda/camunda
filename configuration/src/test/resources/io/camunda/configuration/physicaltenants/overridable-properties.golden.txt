@@ -586,6 +586,7 @@ security.initialization.users
 system.actor-pool.cpu-thread-count
 system.actor-pool.io-thread-count
 system.clock-controlled
+system.cpu-allocation.share
 system.legacy-query-api.enabled
 webapps.identity.enabled
 webapps.identity.ui-enabled

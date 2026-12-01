@@ -99,6 +99,33 @@ class PhysicalTenantOverridePolicyValidationTest {
   }
 
   @Test
+  void shouldAllowTenantOverridingCpuAllocationShare() {
+    // given a tenant overriding its own CPU allocation share
+    final MockEnvironment environment =
+        environmentWith(
+            Map.of("camunda.physical-tenants.tenanta.system.cpu-allocation.share", 0.5));
+
+    // when / then per-tenant CPU share is permitted
+    assertThatCode(() -> PhysicalTenantOverridePolicyValidation.validate(environment))
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"mode", "minimum-share"})
+  void shouldRejectTenantOverridingClusterWideCpuAllocationProperty(final String property) {
+    // given a tenant attempting to override a cluster-wide cpu-allocation property
+    final MockEnvironment environment =
+        environmentWith(
+            Map.of("camunda.physical-tenants.tenanta.system.cpu-allocation." + property, "fixed"));
+
+    // when / then cluster-wide cpu-allocation properties remain non-overridable
+    assertThatExceptionOfType(UnifiedConfigurationException.class)
+        .isThrownBy(() -> PhysicalTenantOverridePolicyValidation.validate(environment))
+        .withMessageContaining("tenanta")
+        .withMessageContaining("system.cpu-allocation." + property);
+  }
+
+  @Test
   void shouldRejectTenantOverridingLicenseProperty() {
     // given a tenant overriding the cluster-wide license
     final MockEnvironment environment =
