@@ -21,9 +21,16 @@ class UserRequestValidatorTest {
 
   private static final Pattern PERMISSIVE_ID_PATTERN = Pattern.compile("^[a-z0-9/%?;#.]+$");
 
+  private static final Pattern ANY_BUT_WILDCARD_ID_PATTERN = Pattern.compile("^[^*]+$");
+
   private final UserRequestValidator validator =
       new UserRequestValidator(
           new UserValidator(new IdentifierValidator(PERMISSIVE_ID_PATTERN, PERMISSIVE_ID_PATTERN)));
+
+  private final UserRequestValidator anyCharacterValidator =
+      new UserRequestValidator(
+          new UserValidator(
+              new IdentifierValidator(ANY_BUT_WILDCARD_ID_PATTERN, ANY_BUT_WILDCARD_ID_PATTERN)));
 
   @ParameterizedTest
   @ValueSource(strings = {".", "..", "qa%b", "qa;b", "%", ";"})
@@ -39,6 +46,51 @@ class UserRequestValidatorTest {
     assertThat(result.get().getDetail())
         .isEqualTo(
             UserRequestValidator.ERROR_MESSAGE_UNADDRESSABLE_USERNAME.formatted(username) + ".");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "qa//b",
+        "//",
+        "qa//",
+        "//qa",
+        "qa\\b",
+        "qa\0b",
+        "qa\rb",
+        "qa\nb",
+        "qa\u2028b",
+        "qa\u2029b",
+        "qa\tb",
+        "qa\u0085b",
+        "a/../b",
+        "a/./b",
+        "a/..",
+        "./a"
+      })
+  void shouldRejectUsernameThatTheHttpLayerRefusesInThePath(final String username) {
+    // given
+    final var request = userRequestWith(username);
+
+    // when
+    final var result = anyCharacterValidator.validateCreateRequest(request);
+
+    // then
+    assertThat(result).isPresent();
+    assertThat(result.get().getDetail()).contains("cannot be addressed");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/qa", "qa/", "/", "qa/b", "émile", "qa b", "a/.b/c", "a/b.."})
+  void shouldAcceptUsernameThatTheHttpLayerAcceptsInThePath(final String username) {
+    // given
+    final var request = userRequestWith(username);
+
+    // when
+    final var result = anyCharacterValidator.validateCreateRequest(request);
+
+    // then
+    assertThat(result).isEmpty();
   }
 
   @ParameterizedTest
