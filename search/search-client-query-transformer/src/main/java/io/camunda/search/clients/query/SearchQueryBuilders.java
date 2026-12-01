@@ -561,7 +561,8 @@ public final class SearchQueryBuilders {
                               op.values().stream()
                                   .map(value -> matchPhrase(field, value))
                                   .toList()));
-                  case LIKE ->
+                  // analyzed text fields are already matched case-insensitively
+                  case LIKE, LIKE_IGNORE_CASE ->
                       wildcardQuery(field, Objects.requireNonNull(op.value()).toLowerCase());
                   default -> throw unexpectedOperation("String", op.operator());
                 })
@@ -603,7 +604,7 @@ public final class SearchQueryBuilders {
         case IN ->
             innerClauses.add(
                 or(op.values().stream().map(value -> matchPhrase(field, value)).toList()));
-        case LIKE ->
+        case LIKE, LIKE_IGNORE_CASE ->
             innerClauses.add(
                 wildcardQuery(field, Objects.requireNonNull(op.value()).toLowerCase()));
         default -> throw unexpectedOperation("String", op.operator());
