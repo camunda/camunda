@@ -11,7 +11,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior.Comparison;
 import io.camunda.zeebe.util.SemanticVersion;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
 import net.jqwik.api.Arbitraries;
@@ -120,6 +122,42 @@ final class ClusterBehaviorPropertyTest {
         .isEqualTo(a.equals(b));
   }
 
+  @Property
+  void shouldBeEqualWhateverTheOrderOfTheOrdinalsAndTheVersion(
+      @ForAll("setsInAnyOrder") final Tuple2<Set<Integer>, List<Integer>> setAndOrdinals) {
+    // given the same ordinals in another order, with duplicates and another version
+    final var set = behavior(V1, setAndOrdinals.get1());
+
+    // when
+    final var shuffled =
+        ClusterBehavior.ofOrdinals(
+            V2, setAndOrdinals.get2().stream().mapToInt(Integer::intValue).toArray());
+
+    // then
+    assertThat(shuffled)
+        .as("set built from %s", setAndOrdinals.get2())
+        .isEqualTo(set)
+        .hasSameHashCodeAs(set);
+  }
+
+  @Property
+  void shouldNotBeEqualWhenOneOrdinalDiffers(
+      @ForAll("setsWithAnOrdinal") final Tuple2<Set<Integer>, Integer> setAndOrdinal) {
+    // given the set with the ordinal added or removed
+    final Set<Integer> ordinals = setAndOrdinal.get1();
+    final int ordinal = setAndOrdinal.get2();
+    final var set = behavior(V1, ordinals);
+    final Set<Integer> toggled =
+        ordinals.contains(ordinal) ? without(ordinals, ordinal) : with(ordinals, ordinal);
+
+    // when
+    final var other = behavior(V1, toggled);
+
+    // then
+    assertThat(other).as("%s and %s", toggled, ordinals).isNotEqualTo(set);
+    assertThat(set).as("%s and %s", ordinals, toggled).isNotEqualTo(other);
+  }
+
   private static Comparison naiveCompare(final Set<Integer> a, final Set<Integer> b) {
     if (a.equals(b)) {
       return Comparison.EQUAL;
@@ -174,6 +212,34 @@ final class ClusterBehaviorPropertyTest {
     final Arbitrary<Tuple2<Set<Integer>, Set<Integer>>> derived =
         ordinalSets().flatMap(set -> derive(set).map(other -> Tuple.of(set, other)));
     return Arbitraries.oneOf(independent, derived);
+  }
+
+  /** A set and its ordinals in a random order, with some of them twice. */
+  @Provide
+  Arbitrary<Tuple2<Set<Integer>, List<Integer>>> setsInAnyOrder() {
+    return ordinalSets()
+        .flatMap(
+            set -> {
+              final List<Integer> ordinals = new ArrayList<>(set);
+              set.stream().limit(3).forEach(ordinals::add);
+              return Arbitraries.shuffle(ordinals).map(shuffled -> Tuple.of(set, shuffled));
+            });
+  }
+
+  /**
+   * A set and an ordinal to add or remove: one of its own, so that removing a far ordinal drops a
+   * stored word, or any up to the far ordinals.
+   */
+  @Provide
+  Arbitrary<Tuple2<Set<Integer>, Integer>> setsWithAnOrdinal() {
+    return ordinalSets()
+        .flatMap(
+            set -> {
+              final Arbitrary<Integer> anyOrdinal = Arbitraries.integers().between(0, 5_000);
+              final Arbitrary<Integer> ordinal =
+                  set.isEmpty() ? anyOrdinal : Arbitraries.oneOf(Arbitraries.of(set), anyOrdinal);
+              return ordinal.map(o -> Tuple.of(set, o));
+            });
   }
 
   private static Arbitrary<Set<Integer>> derive(final Set<Integer> set) {
