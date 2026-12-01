@@ -40,7 +40,13 @@ public interface ProcessingSession {
   default void appendBatchOperationReferenceToFollowUps(final long batchOperationReference) {
     if (batchOperationReference != batchOperationReferenceNullValue()) {
       appendMetadataToFollowUps(
-          metadata -> metadata.batchOperationReference(batchOperationReference));
+          metadata -> {
+            // a follow-up can belong to another batch than the processed command, e.g. RESUMED
+            // of a resume batch written while a cancel batch terminates the instance
+            if (metadata.getBatchOperationReference() == batchOperationReferenceNullValue()) {
+              metadata.batchOperationReference(batchOperationReference);
+            }
+          });
     }
   }
 

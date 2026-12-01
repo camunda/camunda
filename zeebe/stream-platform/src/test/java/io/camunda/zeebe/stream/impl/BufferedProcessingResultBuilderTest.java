@@ -148,6 +148,33 @@ class BufferedProcessingResultBuilderTest {
     assertThat(entry.recordMetadata().getInternalOperation()).isEqualTo(ownReference);
   }
 
+  @RegressionTest("https://github.com/camunda/camunda/issues/68540")
+  void shouldKeepBatchOperationReferenceOfFollowUp() {
+    // given
+    final var builder = new BufferedProcessingResultBuilder(LARGE_BATCH_PREDICATE);
+    builder.appendBatchOperationReferenceToFollowUps(123L);
+
+    // when
+    builder.appendRecordReturnEither(
+        1L,
+        new ProcessInstanceCreationRecord(),
+        new RecordMetadata()
+            .recordType(RecordType.EVENT)
+            .intent(ProcessInstanceCreationIntent.CREATED)
+            .batchOperationReference(456L));
+    builder.appendRecordReturnEither(
+        2L,
+        new ProcessInstanceCreationRecord(),
+        new RecordMetadata()
+            .recordType(RecordType.EVENT)
+            .intent(ProcessInstanceCreationIntent.CREATED));
+
+    // then
+    assertThat(builder.build().getRecordBatch().entries())
+        .map(entry -> ((RecordBatchEntry) entry).recordMetadata().getBatchOperationReference())
+        .containsExactly(456L, 123L);
+  }
+
   @RegressionTest("https://github.com/camunda/camunda/issues/69323")
   void shouldAppendFullClaimsOnlyToCheckedFollowUps() {
     // given
