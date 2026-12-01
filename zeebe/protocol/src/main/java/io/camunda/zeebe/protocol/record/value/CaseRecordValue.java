@@ -88,5 +88,21 @@ public interface CaseRecordValue extends RecordValue, ProcessInstanceRelated, Te
      * @return the state of the stage
      */
     CaseStageState getState();
+
+    /**
+     * @return {@code true} if the case can start with this stage
+     */
+    boolean isStart();
+
+    /**
+     * @return {@code true} if the stage is marked as alternative
+     */
+    boolean isAlternative();
+
+    /**
+     * @return the element ids of the stages the case can enter directly after this stage, or an
+     *     empty list if none
+     */
+    List<String> getNextStageIds();
   }
 }

@@ -147,7 +147,24 @@ public final class CaseRecord extends UnifiedRecordValue implements CaseRecordVa
 
   public CaseRecord addStage(
       final String elementId, final String name, final CaseStageState state) {
-    stagesProp.add().setElementId(elementId).setName(name).setState(state);
+    return addStage(elementId, name, state, false, false, List.of());
+  }
+
+  public CaseRecord addStage(
+      final String elementId,
+      final String name,
+      final CaseStageState state,
+      final boolean start,
+      final boolean alternative,
+      final List<String> nextStageIds) {
+    stagesProp
+        .add()
+        .setElementId(elementId)
+        .setName(name)
+        .setState(state)
+        .setStart(start)
+        .setAlternative(alternative)
+        .setNextStageIds(nextStageIds);
     return this;
   }
 

@@ -10,12 +10,16 @@ package io.camunda.zeebe.protocol.impl.record.value.cases;
 import static io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord.ELEMENT_ID_KEY;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.camunda.zeebe.msgpack.property.ArrayProperty;
+import io.camunda.zeebe.msgpack.property.BooleanProperty;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.ObjectValue;
+import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue.CaseStageValue;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 
@@ -31,10 +35,19 @@ public final class CaseStageRecord extends ObjectValue implements CaseStageValue
   private final StringProperty nameProp = new StringProperty("name", "");
   private final EnumProperty<CaseStageState> stateProp =
       new EnumProperty<>("state", CaseStageState.class, CaseStageState.NOT_STARTED);
+  private final BooleanProperty startProp = new BooleanProperty("start", false);
+  private final BooleanProperty alternativeProp = new BooleanProperty("alternative", false);
+  private final ArrayProperty<StringValue> nextStageIdsProp =
+      new ArrayProperty<>("nextStageIds", StringValue::new);
 
   public CaseStageRecord() {
-    super(3);
-    declareProperty(elementIdProp).declareProperty(nameProp).declareProperty(stateProp);
+    super(6);
+    declareProperty(elementIdProp)
+        .declareProperty(nameProp)
+        .declareProperty(stateProp)
+        .declareProperty(startProp)
+        .declareProperty(alternativeProp)
+        .declareProperty(nextStageIdsProp);
   }
 
   @Override
@@ -64,6 +77,40 @@ public final class CaseStageRecord extends ObjectValue implements CaseStageValue
 
   public CaseStageRecord setState(final CaseStageState state) {
     stateProp.setValue(state);
+    return this;
+  }
+
+  @Override
+  public boolean isStart() {
+    return startProp.getValue();
+  }
+
+  public CaseStageRecord setStart(final boolean start) {
+    startProp.setValue(start);
+    return this;
+  }
+
+  @Override
+  public boolean isAlternative() {
+    return alternativeProp.getValue();
+  }
+
+  public CaseStageRecord setAlternative(final boolean alternative) {
+    alternativeProp.setValue(alternative);
+    return this;
+  }
+
+  @Override
+  public List<String> getNextStageIds() {
+    return nextStageIdsProp.stream()
+        .map(StringValue::getValue)
+        .map(BufferUtil::bufferAsString)
+        .toList();
+  }
+
+  public CaseStageRecord setNextStageIds(final List<String> nextStageIds) {
+    nextStageIdsProp.reset();
+    nextStageIds.forEach(id -> nextStageIdsProp.add().wrap(BufferUtil.wrapString(id)));
     return this;
   }
 }
