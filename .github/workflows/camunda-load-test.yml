@@ -91,7 +91,7 @@ on:
         required: false
         default: 0
       dual-region:
-        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize, if enabled, runs in region A only.'
+        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch and Optimize enabled; Optimize runs in region A only.'
         type: boolean
         required: false
         default: false
@@ -211,7 +211,7 @@ on:
         required: false
         default: 0
       dual-region:
-        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize, if enabled, runs in region A only.'
+        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch and Optimize enabled; Optimize runs in region A only.'
         type: boolean
         required: false
         default: false
@@ -360,8 +360,12 @@ jobs:
       - name: Validate dual region inputs
         if: ${{ inputs.dual-region }}
         run: |
-          if [[ "${SECONDARY_STORAGE_TYPE}" != "elasticsearch" && "${SECONDARY_STORAGE_TYPE}" != "none" ]]; then
-            echo "::error::Invalid input combination: 'dual-region' requires secondary-storage-type 'elasticsearch' or 'none', got '${SECONDARY_STORAGE_TYPE}'."
+          if [[ "${SECONDARY_STORAGE_TYPE}" != "elasticsearch" ]]; then
+            echo "::error::Invalid input combination: 'dual-region' requires secondary-storage-type 'elasticsearch', got '${SECONDARY_STORAGE_TYPE}'."
+            exit 1
+          fi
+          if [[ "${ENABLE_OPTIMIZE}" != "true" ]]; then
+            echo "::error::Invalid input combination: 'dual-region' requires enable-optimize, which runs in region A only."
             exit 1
           fi
           if [[ "${PHYSICAL_TENANT_COUNT}" != "0" ]]; then
@@ -727,10 +731,10 @@ jobs:
           # --set k6.tests.default.enabled=true.
           install_namespace "${NAMESPACE}-rb" \
             --load-test-load "${LOAD_TEST_LOAD}" \
-            --dual-region-zone region-b
+            --dual-region
           install_namespace "${NAMESPACE}-ra" \
             --load-test-load "${LOAD_TEST_LOAD}" \
-            --dual-region-zone region-a
+            --dual-region
 
       - name: Annotate namespace with workflow run URL
         env:
