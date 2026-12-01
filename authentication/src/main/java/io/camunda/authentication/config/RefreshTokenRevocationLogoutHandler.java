@@ -274,14 +274,13 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
     ResponseEntity<String> response;
     try {
       response = postRevocation(grantRequest, revocationEndpoint, revocationEndpoint);
-      final var tokenEndpoint = clientRegistration.getProviderDetails().getTokenUri();
-      if (isAssertionAudienceRejected(
-          clientRegistration, response, revocationEndpoint, tokenEndpoint)) {
+      final var issuer = clientRegistration.getProviderDetails().getIssuerUri();
+      if (isAssertionAudienceRejected(clientRegistration, response, revocationEndpoint, issuer)) {
         LOG.debug(
             "The revocation endpoint of OIDC registration '{}' rejected the client assertion."
-                + " Retrying with the token endpoint as its audience.",
+                + " Retrying with the issuer as its audience.",
             safeId);
-        response = postRevocation(grantRequest, revocationEndpoint, tokenEndpoint);
+        response = postRevocation(grantRequest, revocationEndpoint, issuer);
       }
     } catch (final RuntimeException e) {
       // Type only, same reasoning as the net in logout(), but with the identifiers that make the
@@ -353,27 +352,29 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
 
   /**
    * Whether the provider refused the client assertion of the first request because of its audience,
-   * so that sending it again with the token endpoint as audience can succeed.
+   * so that sending it again with the issuer as audience can succeed.
    *
    * <p>Providers disagree on the audience of an assertion that authenticates a revocation request:
-   * Okta accepts only the endpoint that is invoked, while Keycloak accepts only its issuer and its
-   * token, introspection, PAR and CIBA endpoints. No single value satisfies both, and Keycloak
-   * rejects an {@code aud} claim with several values. A provider reports a wrong audience as {@code
-   * invalid_client}, which is the only signal available, so any {@code invalid_client} answer to a
-   * {@code private_key_jwt} client triggers the second request. A revocation that really failed for
-   * another client problem fails again and is logged as before.
+   * Okta accepts only the endpoint that is invoked, Keycloak accepts only its issuer and its token,
+   * introspection, PAR and CIBA endpoints, and Auth0 documents the issuer as the only accepted
+   * value. No single value satisfies Okta and the other two, and Keycloak rejects an {@code aud}
+   * claim with several values. The issuer is the one value both Keycloak and Auth0 accept. A
+   * provider reports a wrong audience as {@code invalid_client}, which is the only signal
+   * available, so any {@code invalid_client} answer to a {@code private_key_jwt} client triggers
+   * the second request. A revocation that really failed for another client problem fails again and
+   * is logged as before.
    */
   private static boolean isAssertionAudienceRejected(
       final ClientRegistration clientRegistration,
       final ResponseEntity<String> response,
       final String revocationEndpoint,
-      final String tokenEndpoint) {
+      final String issuer) {
     return ClientAuthenticationMethod.PRIVATE_KEY_JWT.equals(
             clientRegistration.getClientAuthenticationMethod())
         && response.getStatusCode().is4xxClientError()
         && "invalid_client".equals(errorCode(response.getBody()))
-        && StringUtils.hasText(tokenEndpoint)
-        && !tokenEndpoint.equals(revocationEndpoint);
+        && StringUtils.hasText(issuer)
+        && !issuer.equals(revocationEndpoint);
   }
 
   /**
