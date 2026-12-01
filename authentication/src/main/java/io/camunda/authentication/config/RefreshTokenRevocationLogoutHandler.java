@@ -156,11 +156,9 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
    *
    * <p>Kept as the raw resolver rather than a built {@link
    * NimbusJwtClientAuthenticationParametersConverter} because the converter's {@code aud} claim has
-   * to be this specific revocation endpoint, which is only known once {@link #revokeRefreshToken}
-   * resolves it, not at construction time: Okta rejects a {@code private_key_jwt} assertion whose
-   * audience is the token endpoint, which is what the converter defaults to, when the request it
-   * authenticates is sent anywhere else. {@link #clientAuthenticationParameters} builds one
-   * converter per revocation request instead.
+   * to be chosen per request, once {@link #revokeRefreshToken} has resolved the revocation endpoint
+   * and seen how the provider answers, not at construction time. {@link
+   * #clientAuthenticationParameters} builds one converter per revocation request instead.
    */
   private final Function<ClientRegistration, JWK> jwkResolver;
 
@@ -270,41 +268,21 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
             authorizedClient.getAccessToken(),
             authorizedClient.getRefreshToken());
 
-    final MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-    form.set(OAuth2ParameterNames.TOKEN, authorizedClient.getRefreshToken().getTokenValue());
-    form.set(OAuth2ParameterNames.TOKEN_TYPE_HINT, REFRESH_TOKEN_TYPE_HINT);
     // Inside the try: signing a client assertion can fail on a missing or unreadable keystore,
     // and that failure has to keep the registration id rather than falling through to the net in
     // logout(), which has none.
-    final ResponseEntity<String> response;
+    ResponseEntity<String> response;
     try {
-      form.addAll(clientAuthenticationParameters(grantRequest, revocationEndpoint));
-      // Encoded here and written through the streaming overload rather than handed to
-      // body(Object): DefaultRestClient#logBody appends the body object to a DEBUG line before
-      // invoking a message converter, and a MultiValueMap renders every entry (the refresh token,
-      // the client secret, the client assertion) into the log. The streaming path never reaches
-      // that call.
-      final var encodedForm = formUrlEncode(form);
-      response =
-          restClient
-              .post()
-              .uri(revocationEndpoint)
-              .headers(
-                  headers -> {
-                    headers.addAll(HEADERS_CONVERTER.convert(grantRequest));
-                    // Without this the streaming body has no known length and the JDK client
-                    // sends Transfer-Encoding: chunked, which some IdP front-ends, WAFs and older
-                    // reverse proxies reject with 400 or 411. Revocation would then fail where
-                    // login succeeds, visible only as a WARN on every logout.
-                    headers.setContentLength(encodedForm.length);
-                  })
-              .body((StreamingHttpOutputMessage.Body) out -> out.write(encodedForm))
-              .retrieve()
-              // Inspect the status rather than letting RestClient raise on 4xx/5xx: the default
-              // handler would put the response body, which can echo request parameters, into an
-              // exception message, and the refresh token is one of those parameters.
-              .onStatus(anyStatus -> true, (req, res) -> {})
-              .toEntity(String.class);
+      response = postRevocation(grantRequest, revocationEndpoint, revocationEndpoint);
+      final var tokenEndpoint = clientRegistration.getProviderDetails().getTokenUri();
+      if (isAssertionAudienceRejected(
+          clientRegistration, response, revocationEndpoint, tokenEndpoint)) {
+        LOG.debug(
+            "The revocation endpoint of OIDC registration '{}' rejected the client assertion."
+                + " Retrying with the token endpoint as its audience.",
+            safeId);
+        response = postRevocation(grantRequest, revocationEndpoint, tokenEndpoint);
+      }
     } catch (final RuntimeException e) {
       // Type only, same reasoning as the net in logout(), but with the identifiers that make the
       // line actionable in a multi-provider deployment.
@@ -332,6 +310,70 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
       return;
     }
     LOG.debug("Revoked the refresh token for OIDC registration '{}'.", safeId);
+  }
+
+  /**
+   * Sends one revocation request whose client assertion, if the client uses one, names {@code
+   * audience}.
+   */
+  private ResponseEntity<String> postRevocation(
+      final OAuth2RefreshTokenGrantRequest grantRequest,
+      final String revocationEndpoint,
+      final String audience) {
+    final MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+    form.set(OAuth2ParameterNames.TOKEN, grantRequest.getRefreshToken().getTokenValue());
+    form.set(OAuth2ParameterNames.TOKEN_TYPE_HINT, REFRESH_TOKEN_TYPE_HINT);
+    form.addAll(clientAuthenticationParameters(grantRequest, audience));
+    // Encoded here and written through the streaming overload rather than handed to
+    // body(Object): DefaultRestClient#logBody appends the body object to a DEBUG line before
+    // invoking a message converter, and a MultiValueMap renders every entry (the refresh token,
+    // the client secret, the client assertion) into the log. The streaming path never reaches
+    // that call.
+    final var encodedForm = formUrlEncode(form);
+    return restClient
+        .post()
+        .uri(revocationEndpoint)
+        .headers(
+            headers -> {
+              headers.addAll(HEADERS_CONVERTER.convert(grantRequest));
+              // Without this the streaming body has no known length and the JDK client
+              // sends Transfer-Encoding: chunked, which some IdP front-ends, WAFs and older
+              // reverse proxies reject with 400 or 411. Revocation would then fail where
+              // login succeeds, visible only as a WARN on every logout.
+              headers.setContentLength(encodedForm.length);
+            })
+        .body((StreamingHttpOutputMessage.Body) out -> out.write(encodedForm))
+        .retrieve()
+        // Inspect the status rather than letting RestClient raise on 4xx/5xx: the default
+        // handler would put the response body, which can echo request parameters, into an
+        // exception message, and the refresh token is one of those parameters.
+        .onStatus(anyStatus -> true, (req, res) -> {})
+        .toEntity(String.class);
+  }
+
+  /**
+   * Whether the provider refused the client assertion of the first request because of its audience,
+   * so that sending it again with the token endpoint as audience can succeed.
+   *
+   * <p>Providers disagree on the audience of an assertion that authenticates a revocation request:
+   * Okta accepts only the endpoint that is invoked, while Keycloak accepts only its issuer and its
+   * token, introspection, PAR and CIBA endpoints. No single value satisfies both, and Keycloak
+   * rejects an {@code aud} claim with several values. A provider reports a wrong audience as {@code
+   * invalid_client}, which is the only signal available, so any {@code invalid_client} answer to a
+   * {@code private_key_jwt} client triggers the second request. A revocation that really failed for
+   * another client problem fails again and is logged as before.
+   */
+  private static boolean isAssertionAudienceRejected(
+      final ClientRegistration clientRegistration,
+      final ResponseEntity<String> response,
+      final String revocationEndpoint,
+      final String tokenEndpoint) {
+    return ClientAuthenticationMethod.PRIVATE_KEY_JWT.equals(
+            clientRegistration.getClientAuthenticationMethod())
+        && response.getStatusCode().is4xxClientError()
+        && "invalid_client".equals(errorCode(response.getBody()))
+        && StringUtils.hasText(tokenEndpoint)
+        && !tokenEndpoint.equals(revocationEndpoint);
   }
 
   /**
@@ -379,14 +421,13 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
    * revocation request.
    */
   private MultiValueMap<String, String> clientAuthenticationParameters(
-      final OAuth2RefreshTokenGrantRequest grantRequest, final String revocationEndpoint) {
+      final OAuth2RefreshTokenGrantRequest grantRequest, final String audience) {
     final ClientRegistration clientRegistration = grantRequest.getClientRegistration();
     final ClientAuthenticationMethod method = clientRegistration.getClientAuthenticationMethod();
     final MultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
 
     if (jwkResolver != null) {
-      final var assertion =
-          assertionConverter(jwkResolver, revocationEndpoint).convert(grantRequest);
+      final var assertion = assertionConverter(jwkResolver, audience).convert(grantRequest);
       if (assertion != null) {
         parameters.set(OAuth2ParameterNames.CLIENT_ID, clientRegistration.getClientId());
         parameters.addAll(assertion);
@@ -404,15 +445,14 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
   }
 
   /**
-   * Built fresh for each revocation request rather than cached, because the audience has to be this
-   * specific {@code revocationEndpoint}: {@link NimbusJwtClientAuthenticationParametersConverter}
-   * defaults the {@code aud} claim to {@code
-   * clientRegistration.getProviderDetails().getTokenUri()}, which is correct for the token endpoint
-   * this converter was written for but wrong here, and <a
+   * Built fresh for each revocation request rather than cached, because the audience differs
+   * between the first request and its retry (see {@link #isAssertionAudienceRejected}): {@link
+   * NimbusJwtClientAuthenticationParametersConverter} defaults the {@code aud} claim to {@code
+   * clientRegistration.getProviderDetails().getTokenUri()}, which Keycloak accepts but <a
    * href="https://support.okta.com/help/s/article/the-audience-claim-for-client-assertion-must-be-the-endpoint-invoked-for-the-request">Okta
-   * rejects an assertion whose audience is not the endpoint actually invoked</a>. The customizer
-   * runs after the converter sets that default, so overwriting {@code context.getClaims()} here is
-   * what makes the override take effect rather than build alongside it.
+   * rejects for any request sent to another endpoint</a>. The customizer runs after the converter
+   * sets that default, so overwriting {@code context.getClaims()} here is what makes the override
+   * take effect rather than build alongside it.
    *
    * <p>Also forces RS256, to match how {@code OidcTokenEndpointCustomizer} signs the token
    * endpoint's assertion, so a provider that pins the algorithm on its client accepts both requests
@@ -420,14 +460,14 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
    */
   private static Converter<OAuth2RefreshTokenGrantRequest, MultiValueMap<String, String>>
       assertionConverter(
-          final Function<ClientRegistration, JWK> jwkResolver, final String revocationEndpoint) {
+          final Function<ClientRegistration, JWK> jwkResolver, final String audience) {
     final var converter =
         new NimbusJwtClientAuthenticationParametersConverter<OAuth2RefreshTokenGrantRequest>(
             jwkResolver);
     converter.setJwtClientAssertionCustomizer(
         context -> {
           context.getHeaders().algorithm(SignatureAlgorithm.RS256);
-          context.getClaims().audience(List.of(revocationEndpoint));
+          context.getClaims().audience(List.of(audience));
         });
     return converter;
   }
@@ -467,12 +507,18 @@ public final class RefreshTokenRevocationLogoutHandler implements LogoutHandler 
    * error} are places an IdP or a proxy may echo a request parameter into.
    */
   private static String errorCodeSuffix(final String body) {
+    final var error = errorCode(body);
+    return error.isEmpty() ? "" : ", error=" + error;
+  }
+
+  /** The {@code error} code of a failed response if it is a recognised one, otherwise empty. */
+  private static String errorCode(final String body) {
     if (!StringUtils.hasText(body)) {
       return "";
     }
     try {
       final var error = OBJECT_MAPPER.readTree(body).path("error").asText("");
-      return KNOWN_ERROR_CODES.contains(error) ? ", error=" + error : "";
+      return KNOWN_ERROR_CODES.contains(error) ? error : "";
     } catch (final IOException notJson) {
       // IOException rather than Jackson's own JsonProcessingException, which it extends: reading a
       // String cannot fail any other way, and naming the Jackson type would make this module
