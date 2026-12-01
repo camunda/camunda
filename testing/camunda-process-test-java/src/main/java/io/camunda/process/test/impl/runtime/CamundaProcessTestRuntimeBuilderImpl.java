@@ -22,8 +22,6 @@ import io.camunda.process.test.api.CamundaProcessTestRuntimeMode;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
-import io.camunda.process.test.impl.cleanup.CleanupStrategyFactory;
-import io.camunda.process.test.impl.cleanup.DefaultCleanupStrategyFactory;
 import io.camunda.process.test.impl.containers.CamundaContainer.MultiTenancyConfiguration;
 import io.camunda.process.test.impl.containers.ContainerFactory;
 import java.net.URI;
@@ -32,7 +30,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
@@ -44,8 +41,6 @@ public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestR
       LoggerFactory.getLogger(CamundaProcessTestRuntimeBuilderImpl.class);
 
   private ContainerFactory containerFactory = new ContainerFactory();
-
-  private CleanupStrategyFactory cleanupStrategyFactory = new DefaultCleanupStrategyFactory();
 
   private String camundaDockerImageName =
       CamundaProcessTestRuntimeDefaults.CAMUNDA_DOCKER_IMAGE_NAME;
@@ -107,35 +102,15 @@ public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestR
 
   private boolean isMultiTenancyEnabled = CamundaProcessTestRuntimeDefaults.MULTI_TENANCY_ENABLED;
 
-  private String coverageReportDirectory =
-      CamundaProcessTestRuntimeDefaults.COVERAGE_REPORT_DIRECTORY;
-
-  private List<String> coverageExcludedProcesses =
-      CamundaProcessTestRuntimeDefaults.COVERAGE_EXCLUDED_PROCESSES;
-
-  private List<String> coverageExcludedDecisions =
-      CamundaProcessTestRuntimeDefaults.COVERAGE_EXCLUDED_DECISIONS;
-
   private CamundaClientBuilderFactory camundaClientBuilderFactory =
       CamundaProcessTestRuntimeDefaults.CAMUNDA_CLIENT_BUILDER_FACTORY;
   private Consumer<CamundaClientBuilder> camundaClientOverrides = cb -> {};
-
-  private Optional<Duration> assertionTimeout =
-      CamundaProcessTestRuntimeDefaults.ASSERTION_PROPERTIES.getAssertionTimeout();
-  private Optional<Duration> assertionInterval =
-      CamundaProcessTestRuntimeDefaults.ASSERTION_PROPERTIES.getAssertionInterval();
 
   // ============ For testing =================
 
   public CamundaProcessTestRuntimeBuilderImpl withContainerFactory(
       final ContainerFactory containerFactory) {
     this.containerFactory = containerFactory;
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilderImpl withCleanupStrategyFactory(
-      final CleanupStrategyFactory cleanupStrategyFactory) {
-    this.cleanupStrategyFactory = cleanupStrategyFactory;
     return this;
   }
 
@@ -327,24 +302,6 @@ public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestR
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilderImpl withCoverageReportDirectory(
-      final String coverageReportDirectory) {
-    this.coverageReportDirectory = coverageReportDirectory;
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilderImpl withCoverageExcludedProcesses(
-      final List<String> coverageExcludedProcesses) {
-    this.coverageExcludedProcesses = coverageExcludedProcesses;
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilderImpl withCoverageExcludedDecisions(
-      final List<String> coverageExcludedDecisions) {
-    this.coverageExcludedDecisions = coverageExcludedDecisions;
-    return this;
-  }
-
   public CamundaProcessTestRuntimeBuilderImpl withContainerProvider(
       final CamundaProcessTestContainerProvider containerProvider) {
     containerProviders.add(containerProvider);
@@ -354,18 +311,6 @@ public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestR
   public CamundaProcessTestRuntimeBuilderImpl withContainerProvidersServiceLoaderEnabled(
       final boolean enabled) {
     containerProvidersServiceLoaderEnabled = enabled;
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilderImpl withAssertionTimeout(
-      final Duration assertionTimeout) {
-    this.assertionTimeout = Optional.ofNullable(assertionTimeout);
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilderImpl withAssertionInterval(
-      final Duration assertionInterval) {
-    this.assertionInterval = Optional.ofNullable(assertionInterval);
     return this;
   }
 
@@ -514,18 +459,6 @@ public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestR
     return remoteRuntimeConnectionTimeout;
   }
 
-  public String getCoverageReportDirectory() {
-    return coverageReportDirectory;
-  }
-
-  public List<String> getCoverageExcludedProcesses() {
-    return coverageExcludedProcesses;
-  }
-
-  public List<String> getCoverageExcludedDecisions() {
-    return coverageExcludedDecisions;
-  }
-
   public CamundaClientBuilderFactory getConfiguredCamundaClientBuilderFactory() {
     return () -> {
       final CamundaClientBuilder clientBuilder = camundaClientBuilderFactory.get();
@@ -549,17 +482,5 @@ public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestR
 
   public boolean isContainerProvidersServiceLoaderEnabled() {
     return containerProvidersServiceLoaderEnabled;
-  }
-
-  public Optional<Duration> getAssertionTimeout() {
-    return assertionTimeout;
-  }
-
-  public Optional<Duration> getAssertionInterval() {
-    return assertionInterval;
-  }
-
-  public CleanupStrategyFactory getCleanupStrategyFactory() {
-    return cleanupStrategyFactory;
   }
 }

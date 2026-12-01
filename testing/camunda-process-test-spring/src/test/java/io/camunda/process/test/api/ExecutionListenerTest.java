@@ -16,16 +16,11 @@
 package io.camunda.process.test.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -39,26 +34,23 @@ import io.camunda.client.spring.properties.CamundaClientProperties;
 import io.camunda.process.test.api.coverage.CoverageCollector;
 import io.camunda.process.test.api.coverage.CoverageCollectorBuilder;
 import io.camunda.process.test.api.judge.ChatModelAdapter;
-import io.camunda.process.test.api.judge.JudgeConfig;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.api.similarity.EmbeddingModelAdapter;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
-import io.camunda.process.test.impl.cleanup.CleanupStrategy;
 import io.camunda.process.test.impl.client.CamundaClockClient;
 import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestRuntimeConfiguration;
+import io.camunda.process.test.impl.lifecycle.TestCaseLifecycleImpl;
 import io.camunda.process.test.impl.proxy.CamundaClientProxy;
 import io.camunda.process.test.impl.proxy.CamundaProcessTestContextProxy;
 import io.camunda.process.test.impl.proxy.TestCaseRunnerProxy;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilderImpl;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
 import io.camunda.process.test.impl.testresult.ProcessTestResult;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -70,7 +62,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
-import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationContext;
@@ -85,7 +76,7 @@ public class ExecutionListenerTest {
   private static final Consumer<String> NOOP = s -> {};
 
   @Mock(answer = Answers.RETURNS_SELF)
-  private CamundaProcessTestRuntimeBuilderImpl camundaRuntimeBuilder;
+  private CamundaProcessTestRuntimeBuilder camundaRuntimeBuilder;
 
   @Mock(answer = Answers.RETURNS_SELF)
   private CoverageCollectorBuilder processCoverageBuilder;
@@ -101,7 +92,6 @@ public class ExecutionListenerTest {
   @Mock private CamundaProcessTestResultCollector camundaProcessTestResultCollector;
   @Mock private CamundaClientBuilderFactory camundaClientBuilderFactory;
   @Mock private CamundaClientProperties camundaClientProperties;
-  @Mock private CleanupStrategy cleanupStrategy;
 
   @Mock(answer = Answers.RETURNS_DEEP_STUBS)
   private CamundaClientBuilder camundaClientBuilder;
@@ -136,7 +126,7 @@ public class ExecutionListenerTest {
   }
 
   @BeforeEach
-  void configureMocks() {
+  void configureMocks() throws Exception {
     when(camundaRuntimeBuilder.build()).thenReturn(camundaContainerRuntime);
 
     when(camundaContainerRuntime.getCamundaGrpcApiAddress()).thenReturn(GRPC_API_ADDRESS);
@@ -150,6 +140,10 @@ public class ExecutionListenerTest {
 
     when(processCoverageBuilder.build()).thenReturn(processCoverage);
     when(testContext.getApplicationContext()).thenReturn(applicationContext);
+    lenient().doReturn(ExecutionListenerTest.class).when(testContext).getTestClass();
+    lenient()
+        .when(testContext.getTestMethod())
+        .thenReturn(ExecutionListenerTest.class.getDeclaredMethod("configureMocks"));
     lenient()
         .when(applicationContext.getBean(CamundaClientProxy.class))
         .thenReturn(camundaClientProxy);
@@ -160,9 +154,13 @@ public class ExecutionListenerTest {
     lenient()
         .when(applicationContext.getBean(TestCaseRunnerProxy.class))
         .thenReturn(testCaseRunnerProxy);
+    // don't delete the data, the mocked runtime has no cluster to delete from
+    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
+        new CamundaProcessTestRuntimeConfiguration();
+    runtimeConfiguration.setDataDeletionMode(DataDeletionMode.NONE);
     lenient()
         .when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
-        .thenReturn(new CamundaProcessTestRuntimeConfiguration());
+        .thenReturn(runtimeConfiguration);
     lenient()
         .when(applicationContext.getBean(CamundaClientProperties.class))
         .thenReturn(camundaClientProperties);
@@ -170,7 +168,6 @@ public class ExecutionListenerTest {
     lenient()
         .when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class))
         .thenReturn(Map.of());
-    lenient().when(applicationContext.getBean(CleanupStrategy.class)).thenReturn(cleanupStrategy);
   }
 
   @Test
@@ -296,44 +293,6 @@ public class ExecutionListenerTest {
   }
 
   @Test
-  void shouldCloseClockClient() throws Exception {
-    // given
-    final CamundaProcessTestExecutionListener listener =
-        new CamundaProcessTestExecutionListener(
-            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-    listener.beforeTestClass(testContext);
-    setField(listener, "camundaClockClient", camundaClockClient);
-
-    // when
-    listener.afterTestClass(testContext);
-
-    // then
-    verify(camundaClockClient).close();
-  }
-
-  @Test
-  void shouldIgnoreFailureWhenClosingClockClient() throws Exception {
-    // given
-    final CamundaProcessTestExecutionListener listener =
-        new CamundaProcessTestExecutionListener(
-            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-    listener.beforeTestClass(testContext);
-    setField(listener, "camundaClockClient", camundaClockClient);
-    CamundaAssert.setJudgeConfig(mock(JudgeConfig.class));
-
-    doThrow(new RuntimeException("Expected: failed to close")).when(camundaClockClient).close();
-
-    // when
-    listener.afterTestClass(testContext);
-
-    // then
-    verify(camundaContainerRuntime).close();
-    assertThat(CamundaAssert.getJudgeConfig()).isNull();
-  }
-
-  @Test
   void shouldCloseCamundaClient() throws Exception {
     // given
     final CamundaProcessTestExecutionListener listener =
@@ -411,126 +370,6 @@ public class ExecutionListenerTest {
     // then
     assertThat(outputBuilder.toString()).isEmpty();
     verify(camundaProcessTestResultCollector, never()).collect();
-  }
-
-  @Test
-  void shouldCleanupDataInBetweenTests() throws Exception {
-    // given
-    final CamundaProcessTestExecutionListener listener =
-        new CamundaProcessTestExecutionListener(
-            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-    // when
-    listener.beforeTestClass(testContext);
-    listener.beforeTestMethod(testContext);
-
-    listener.afterTestMethod(testContext);
-
-    // then
-    verify(cleanupStrategy).cleanup(any(), any(), any());
-  }
-
-  @Test
-  void shouldNotUsePreviousTestCaseIfClusterIsNotReady() throws Exception {
-    // given
-    final CamundaProcessTestExecutionListener listener =
-        new CamundaProcessTestExecutionListener(
-            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-    final Instant previousTestCaseStartTime = Instant.parse("2026-03-01T10:00:00Z");
-
-    listener.beforeTestClass(testContext);
-    setClientMocks(listener);
-    when(camundaClockClient.getCurrentTime()).thenReturn(previousTestCaseStartTime);
-
-    // a previous test case that passed
-    listener.beforeTestMethod(testContext);
-    setTestResultCollectorMock(listener);
-    listener.afterTestMethod(testContext);
-
-    // a test case that fails because the cluster is not ready
-    final RuntimeException exception = new RuntimeException("Expected: cluster not ready");
-    doThrow(exception).when(camundaContainerRuntime).waitUntilClusterReady(any());
-    assertThatThrownBy(() -> listener.beforeTestMethod(testContext)).isEqualTo(exception);
-    // lenient: afterTestMethod doesn't check the outcome of a test case that never started
-    lenient().when(testContext.getTestException()).thenReturn(exception);
-
-    // when
-    listener.afterTestMethod(testContext);
-
-    // then
-    verify(camundaProcessTestResultCollector, never()).collect();
-
-    final ArgumentCaptor<Instant> testCaseStartTimes = ArgumentCaptor.forClass(Instant.class);
-    verify(cleanupStrategy, times(2)).cleanup(any(), any(), testCaseStartTimes.capture());
-    assertThat(testCaseStartTimes.getAllValues()).containsExactly(previousTestCaseStartTime, null);
-  }
-
-  @Test
-  void shouldResetClockInBetweenTests() throws Exception {
-    // given
-    final CamundaProcessTestExecutionListener listener =
-        new CamundaProcessTestExecutionListener(
-            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-    // when
-    listener.beforeTestClass(testContext);
-    listener.beforeTestMethod(testContext);
-
-    // The clock client will attempt to call resetTime() and we need to prevent
-    // it from trying to execute real code (the HTTP call will fail).
-    setClientMocks(listener);
-    listener.afterTestMethod(testContext);
-
-    // then
-    verify(camundaClockClient).resetTime();
-  }
-
-  @Test
-  void shouldSkipClockResetIfDisabled() throws Exception {
-    // given
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
-    runtimeConfiguration.setClockResetEnabled(false);
-    when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
-        .thenReturn(runtimeConfiguration);
-
-    final CamundaProcessTestExecutionListener listener =
-        new CamundaProcessTestExecutionListener(
-            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-    // when
-    listener.beforeTestClass(testContext);
-    listener.beforeTestMethod(testContext);
-
-    setClientMocks(listener);
-    listener.afterTestMethod(testContext);
-
-    // then
-    verify(camundaClockClient, never()).resetTime();
-  }
-
-  @Test
-  void shouldSkipDataDeletionIfDisabled() throws Exception {
-    // given
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
-    runtimeConfiguration.setDataDeletionMode(DataDeletionMode.NONE);
-    when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
-        .thenReturn(runtimeConfiguration);
-
-    final CamundaProcessTestExecutionListener listener =
-        new CamundaProcessTestExecutionListener(
-            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-    // when
-    listener.beforeTestClass(testContext);
-    listener.beforeTestMethod(testContext);
-
-    setClientMocks(listener);
-    listener.afterTestMethod(testContext);
-
-    // then
-    verify(camundaManagementClient, never()).purgeCluster();
   }
 
   @AfterEach
@@ -634,129 +473,154 @@ public class ExecutionListenerTest {
     assertThat(CamundaAssert.getJudgeConfig()).isNull();
   }
 
-  private void setClientMocks(final CamundaProcessTestExecutionListener listener) {
-    setField(listener, "camundaManagementClient", camundaManagementClient);
-    setField(listener, "camundaClockClient", camundaClockClient);
+  @Test
+  void shouldResetClockByDefault() throws Exception {
+    // given
+    final CamundaProcessTestExecutionListener listener =
+        new CamundaProcessTestExecutionListener(
+            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+    // when
+    listener.beforeTestClass(testContext);
+    listener.beforeTestMethod(testContext);
+    setClientMocks(listener);
+    listener.afterTestMethod(testContext);
+
+    // then
+    verify(camundaClockClient).resetTime();
   }
 
-  private static void setField(
-      final CamundaProcessTestExecutionListener listener,
-      final String fieldName,
-      final Object value) {
-    try {
-      final Field field = listener.getClass().getDeclaredField(fieldName);
-      field.setAccessible(true);
-      // beforeTestClass builds a real client; close it so that replacing it doesn't leak it
-      if (field.get(listener) instanceof final AutoCloseable previousValue) {
-        previousValue.close();
-      }
-      field.set(listener, value);
-    } catch (final Throwable t) {
-      throw new RuntimeException(t);
-    }
+  @Test
+  void shouldNotResetClockIfDisabled() throws Exception {
+    // given
+    final CamundaProcessTestRuntimeConfiguration configuration =
+        new CamundaProcessTestRuntimeConfiguration();
+    configuration.setDataDeletionMode(DataDeletionMode.NONE);
+    configuration.setClockResetEnabled(false);
+
+    when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
+        .thenReturn(configuration);
+
+    final CamundaProcessTestExecutionListener listener =
+        new CamundaProcessTestExecutionListener(
+            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+    // when
+    listener.beforeTestClass(testContext);
+    listener.beforeTestMethod(testContext);
+    setClientMocks(listener);
+    listener.afterTestMethod(testContext);
+
+    // then
+    verify(camundaClockClient, never()).resetTime();
+  }
+
+  @Test
+  void shouldDeleteDataWithConfiguredDataDeletionMode() throws Exception {
+    // given
+    final CamundaProcessTestRuntimeConfiguration configuration =
+        new CamundaProcessTestRuntimeConfiguration();
+    configuration.setDataDeletionMode(DataDeletionMode.CLUSTER_PURGE);
+
+    when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
+        .thenReturn(configuration);
+
+    final CamundaProcessTestExecutionListener listener =
+        new CamundaProcessTestExecutionListener(
+            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+    // when
+    listener.beforeTestClass(testContext);
+    listener.beforeTestMethod(testContext);
+    setClientMocks(listener);
+    listener.afterTestMethod(testContext);
+
+    // then
+    verify(camundaManagementClient).purgeCluster();
+  }
+
+  @Test
+  void shouldNotDeleteDataIfDataDeletionModeIsNone() throws Exception {
+    // given
+    final CamundaProcessTestExecutionListener listener =
+        new CamundaProcessTestExecutionListener(
+            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+    // when
+    listener.beforeTestClass(testContext);
+    listener.beforeTestMethod(testContext);
+    setClientMocks(listener);
+    listener.afterTestMethod(testContext);
+
+    // then
+    verify(camundaManagementClient, never()).purgeCluster();
+  }
+
+  @Test
+  void shouldConfigureQueryPageLimit() {
+    // given
+    final CamundaProcessTestRuntimeConfiguration configuration =
+        new CamundaProcessTestRuntimeConfiguration();
+    configuration.setDataDeletionMode(DataDeletionMode.NONE);
+    configuration.setQueryPageLimit(123);
+
+    when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
+        .thenReturn(configuration);
+
+    final CamundaProcessTestExecutionListener listener =
+        new CamundaProcessTestExecutionListener(
+            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+    // when
+    listener.beforeTestClass(testContext);
+
+    // then
+    assertThat(listener.lifecycleForTesting().getQueryPageLimit()).isEqualTo(123);
+    verify(processCoverageBuilder).queryPageLimit(123);
+  }
+
+  @Test
+  void shouldConfigureSemanticSimilarity() {
+    // given
+    final EmbeddingModelAdapter embeddingModel = text -> new float[] {1.0f};
+    lenient()
+        .when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class))
+        .thenReturn(Map.of("embeddingModel", embeddingModel));
+
+    final CamundaProcessTestRuntimeConfiguration configuration =
+        new CamundaProcessTestRuntimeConfiguration();
+    configuration.setDataDeletionMode(DataDeletionMode.NONE);
+    configuration.getSimilarity().setThreshold(0.7);
+
+    when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
+        .thenReturn(configuration);
+
+    final CamundaProcessTestExecutionListener listener =
+        new CamundaProcessTestExecutionListener(
+            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+    // when
+    listener.beforeTestClass(testContext);
+
+    // then
+    assertThat(CamundaAssert.getSemanticSimilarityConfig())
+        .isNotNull()
+        .satisfies(
+            config -> {
+              assertThat(config.getEmbeddingModel()).isSameAs(embeddingModel);
+              assertThat(config.getThreshold()).isEqualTo(0.7);
+            });
+  }
+
+  private void setClientMocks(final CamundaProcessTestExecutionListener listener) {
+    // beforeTestClass builds real clients; the hooks close them so that replacing doesn't leak
+    listener.lifecycleForTesting().useManagementClient(camundaManagementClient);
+    listener.lifecycleForTesting().useClockClient(camundaClockClient);
   }
 
   private void setTestResultCollectorMock(final CamundaProcessTestExecutionListener listener) {
-    try {
-      final Field cmcField = listener.getClass().getDeclaredField("processTestResultCollector");
-      cmcField.setAccessible(true);
-      cmcField.set(listener, camundaProcessTestResultCollector);
-    } catch (final Throwable t) {
-      throw new RuntimeException(t);
-    }
-  }
-
-  @Nested
-  class BeforeEachTests {
-
-    @Test
-    void shouldWaitForClusterToBeReady() {
-      // given
-      final CamundaProcessTestExecutionListener listener =
-          new CamundaProcessTestExecutionListener(
-              camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      // when
-      listener.beforeTestClass(testContext);
-      listener.beforeTestMethod(testContext);
-
-      // then
-      verify(camundaContainerRuntime).waitUntilClusterReady(any());
-    }
-
-    @Test
-    void shouldFailIfClusterIsNotReady() {
-      // given
-      final CamundaProcessTestExecutionListener listener =
-          new CamundaProcessTestExecutionListener(
-              camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      final RuntimeException exception = new RuntimeException("Expected: cluster not ready");
-      doThrow(exception).when(camundaContainerRuntime).waitUntilClusterReady(any());
-
-      listener.beforeTestClass(testContext);
-
-      // when/then
-      assertThatThrownBy(() -> listener.beforeTestMethod(testContext)).isEqualTo(exception);
-    }
-
-    @Test
-    void shouldReadCurrentTimeOnceClusterIsReady() {
-      // given
-      final CamundaProcessTestExecutionListener listener =
-          new CamundaProcessTestExecutionListener(
-              camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      listener.beforeTestClass(testContext);
-      setField(listener, "camundaClockClient", camundaClockClient);
-
-      // when
-      listener.beforeTestMethod(testContext);
-
-      // then
-      final InOrder inOrder = inOrder(camundaContainerRuntime, camundaClockClient);
-      inOrder.verify(camundaContainerRuntime).waitUntilClusterReady(any());
-      inOrder.verify(camundaClockClient).getCurrentTime();
-    }
-
-    @Test
-    void shouldNotReadCurrentTimeIfClusterIsNotReady() {
-      // given
-      final CamundaProcessTestExecutionListener listener =
-          new CamundaProcessTestExecutionListener(
-              camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      doThrow(new RuntimeException("Expected: cluster not ready"))
-          .when(camundaContainerRuntime)
-          .waitUntilClusterReady(any());
-
-      listener.beforeTestClass(testContext);
-      setField(listener, "camundaClockClient", camundaClockClient);
-
-      // when
-      assertThatThrownBy(() -> listener.beforeTestMethod(testContext))
-          .hasMessage("Expected: cluster not ready");
-
-      // then
-      verify(camundaClockClient, never()).getCurrentTime();
-    }
-
-    @Test
-    void shouldStartTestCaseIfCurrentTimeCannotBeRead() {
-      // given
-      final CamundaProcessTestExecutionListener listener =
-          new CamundaProcessTestExecutionListener(
-              camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      listener.beforeTestClass(testContext);
-      setField(listener, "camundaClockClient", camundaClockClient);
-
-      when(camundaClockClient.getCurrentTime())
-          .thenThrow(new RuntimeException("Expected: time cannot be read"));
-
-      // when / then
-      assertThatCode(() -> listener.beforeTestMethod(testContext)).doesNotThrowAnyException();
-    }
+    ((TestCaseLifecycleImpl) listener.testCaseForTesting())
+        .useResultCollector(camundaProcessTestResultCollector);
   }
 
   @Nested
