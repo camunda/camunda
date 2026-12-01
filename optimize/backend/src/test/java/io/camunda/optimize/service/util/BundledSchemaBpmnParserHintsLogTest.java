@@ -70,6 +70,24 @@ class BundledSchemaBpmnParserHintsLogTest {
   }
 
   @Test
+  void shouldKeepAHintWithLineBreaksOnOneLogLine() {
+    // when
+    parse(
+        model(
+            "xsi:noNamespaceSchemaLocation=\"http://example.invalid/one&#10;two&#13;three.xsd\""));
+
+    // then
+    assertThat(logs.getEvents())
+        .singleElement()
+        .satisfies(
+            event ->
+                assertThat(event.getMessage())
+                    .doesNotContain("\n")
+                    .doesNotContain("\r")
+                    .contains("http://example.invalid/one_two_three.xsd"));
+  }
+
+  @Test
   void shouldLogOnEveryParse() {
     // given
     final String model =
