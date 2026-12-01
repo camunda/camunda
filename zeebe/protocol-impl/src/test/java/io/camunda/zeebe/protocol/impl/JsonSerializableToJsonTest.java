@@ -5903,6 +5903,7 @@ final class JsonSerializableToJsonTest {
                     .setTitle("Order #42 for ACME")
                     .addStage(
                         "review", "Review", CaseStageState.ACTIVE, true, false, List.of("ship"))
+                    .addStage("ship", "Ship", CaseStageState.NOT_STARTED, false, true, List.of())
                     .setStorageOrdinal(1001),
         """
         {
@@ -5914,16 +5915,22 @@ final class JsonSerializableToJsonTest {
           "tenantId": "tenant-1",
           "businessId": "order-42",
           "title": "Order #42 for ACME",
-          "stages": [
-            {
-              "elementId": "review",
+          "stages": {
+            "review": {
               "name": "Review",
               "state": "ACTIVE",
               "start": true,
               "alternative": false,
               "nextStageIds": ["ship"]
+            },
+            "ship": {
+              "name": "Ship",
+              "state": "NOT_STARTED",
+              "start": false,
+              "alternative": true,
+              "nextStageIds": []
             }
-          ],
+          },
           "storageOrdinal": 1001
         }
         """

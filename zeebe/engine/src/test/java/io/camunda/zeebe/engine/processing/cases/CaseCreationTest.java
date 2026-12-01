@@ -24,7 +24,6 @@ import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
-import io.camunda.zeebe.protocol.record.value.CaseRecordValue.CaseStageValue;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
@@ -33,6 +32,7 @@ import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.function.UnaryOperator;
 import org.assertj.core.groups.Tuple;
 import org.junit.ClassRule;
@@ -87,8 +87,11 @@ public final class CaseCreationTest {
 
     // then
     final var created = awaitCaseCreated(processInstanceKey);
-    assertThat(created.getValue().getStages())
-        .extracting(CaseStageValue::getElementId, CaseStageValue::getName, CaseStageValue::getState)
+    assertThat(created.getValue().getStages().entrySet())
+        .extracting(
+            Entry::getKey,
+            entry -> entry.getValue().getName(),
+            entry -> entry.getValue().getState())
         .containsExactly(
             tuple("stage-a", "Stage A", CaseStageState.NOT_STARTED),
             tuple("stage-b", "Stage B", CaseStageState.NOT_STARTED));
@@ -745,8 +748,11 @@ public final class CaseCreationTest {
             businessId,
             title,
             processInstance.getStorageOrdinal());
-    assertThat(created.getValue().getStages())
-        .extracting(CaseStageValue::getElementId, CaseStageValue::getName, CaseStageValue::getState)
+    assertThat(created.getValue().getStages().entrySet())
+        .extracting(
+            Entry::getKey,
+            entry -> entry.getValue().getName(),
+            entry -> entry.getValue().getState())
         .containsExactly(stages);
   }
 

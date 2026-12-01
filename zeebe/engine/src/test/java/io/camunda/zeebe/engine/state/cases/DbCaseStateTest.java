@@ -15,8 +15,8 @@ import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
-import io.camunda.zeebe.protocol.record.value.CaseRecordValue.CaseStageValue;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
+import java.util.Map.Entry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,8 +54,11 @@ public class DbCaseStateTest {
     assertThat(stored.getBusinessId()).isEmpty();
     assertThat(stored.getTitle()).isEqualTo("Loan for ACME");
     assertThat(stored.getStorageOrdinal()).isEqualTo(7);
-    assertThat(stored.getStages())
-        .extracting(CaseStageValue::getElementId, CaseStageValue::getName, CaseStageValue::getState)
+    assertThat(stored.getStages().entrySet())
+        .extracting(
+            Entry::getKey,
+            entry -> entry.getValue().getName(),
+            entry -> entry.getValue().getState())
         .containsExactly(
             tuple("review", "Review", CaseStageState.NOT_STARTED),
             tuple("ship", "Ship", CaseStageState.NOT_STARTED));
@@ -142,8 +145,11 @@ public class DbCaseStateTest {
     assertThat(stored).isNotNull();
     assertThat(stored.getBusinessId()).isEqualTo("B-1");
     assertThat(stored.getTitle()).isEqualTo("Loan for ACME");
-    assertThat(stored.getStages())
-        .extracting(CaseStageValue::getElementId, CaseStageValue::getName, CaseStageValue::getState)
+    assertThat(stored.getStages().entrySet())
+        .extracting(
+            Entry::getKey,
+            entry -> entry.getValue().getName(),
+            entry -> entry.getValue().getState())
         .containsExactly(
             tuple("review", "Review", CaseStageState.NOT_STARTED),
             tuple("ship", "Ship", CaseStageState.NOT_STARTED));
