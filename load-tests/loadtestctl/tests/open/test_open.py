@@ -2,6 +2,8 @@ import base64
 import json
 import socket
 import subprocess
+import tempfile
+from typing import IO
 from unittest import mock
 
 import pytest
@@ -33,14 +35,14 @@ def test_should_use_the_namespace_of_the_current_context() -> None:
     assert kubectl.call_args.args[:3] == ("config", "view", "--minify")
 
 
-def test_should_fail_when_the_context_has_no_namespace() -> None:
+def test_should_fall_back_to_the_default_namespace_when_the_context_sets_none() -> None:
     # given
-    with (
-        mock.patch(FORWARD_KUBECTL, return_value=completed("")),
-        # when / then
-        pytest.raises(OpenError, match="pass --namespace"),
-    ):
-        forward.current_namespace()
+    with mock.patch(FORWARD_KUBECTL, return_value=completed("")):
+        # when
+        namespace = forward.current_namespace()
+
+    # then
+    assert namespace == "default"
 
 
 def test_should_always_forward_keycloak_with_the_app() -> None:
@@ -63,14 +65,20 @@ def test_should_fail_when_the_local_port_is_taken() -> None:
             forward.ensure_port_free(port)
 
 
-def test_should_terminate_started_forwards_when_one_fails() -> None:
+def test_should_terminate_started_forwards_and_report_the_error_when_one_fails() -> None:
     # given
-    healthy = mock.Mock(poll=mock.Mock(return_value=None))
-    broken = mock.Mock(poll=mock.Mock(return_value=1), stderr=mock.Mock(read=mock.Mock(return_value=b"boom")))
+    healthy = mock.Mock(poll=mock.Mock(return_value=None), wait=mock.Mock(return_value=0))
+    broken = mock.Mock(poll=mock.Mock(return_value=1), wait=mock.Mock(return_value=1))
+
+    def popen(command: list[str], stderr: IO[bytes], **_: object) -> mock.Mock:
+        process = healthy if "svc/optimize" in command else broken
+        if process is broken:
+            stderr.write(b"boom")
+        return process
 
     with (
         mock.patch.object(forward, "ensure_port_free"),
-        mock.patch("loadtestctl.open.forward.subprocess.Popen", side_effect=[healthy, broken]),
+        mock.patch("loadtestctl.open.forward.subprocess.Popen", side_effect=popen),
         mock.patch("loadtestctl.open.forward.time.sleep"),
         # when
         pytest.raises(OpenError, match="svc/keycloak failed: boom"),
@@ -79,6 +87,46 @@ def test_should_terminate_started_forwards_when_one_fails() -> None:
 
     # then
     healthy.terminate.assert_called_once()
+
+
+def test_should_report_which_forward_exited_while_waiting() -> None:
+    # given
+    log = tempfile.TemporaryFile()  # noqa: SIM115
+    log.write(b"connection lost")
+    dead = forward.Running(Forward("optimize", 80, 8083), mock.Mock(poll=mock.Mock(return_value=1)), log)
+
+    # when / then
+    with pytest.raises(OpenError, match="svc/optimize exited: connection lost"):
+        forward.wait([dead], poll_seconds=0)
+
+
+def test_should_try_the_next_clipboard_tool_when_the_first_one_fails() -> None:
+    # given
+    results = [completed(returncode=1), completed()]
+
+    with (
+        mock.patch("loadtestctl.open.credentials.shutil.which", return_value="/usr/bin/tool"),
+        mock.patch("loadtestctl.open.credentials.subprocess.run", side_effect=results) as run,
+    ):
+        # when
+        copied = credentials.copy_to_clipboard("s3cret")
+
+    # then
+    assert copied
+    assert run.call_count == 2
+
+
+def test_should_exit_with_one_when_kubectl_is_missing() -> None:
+    # given
+    error = FileNotFoundError(2, "No such file", "kubectl")
+
+    with mock.patch.object(forward, "current_namespace", side_effect=error):
+        # when
+        exit_code, output = run_open("optimize")
+
+    # then
+    assert exit_code == 1
+    assert "kubectl was not found" in output
 
 
 def test_should_decode_the_first_user_password() -> None:

@@ -20,14 +20,17 @@ def read_password(namespace: str) -> str:
         raise OpenError(f"Could not read secret {SECRET_NAME}: {result.stderr.strip()}")
     try:
         return base64.b64decode(json.loads(result.stdout)["data"][FIRST_USER_SECRET_KEY]).decode()
-    except (KeyError, ValueError) as error:
+    except (KeyError, TypeError, ValueError) as error:
         raise OpenError(f"Secret {SECRET_NAME} has no usable key {FIRST_USER_SECRET_KEY}") from error
 
 
 def copy_to_clipboard(text: str) -> bool:
     for command in CLIPBOARDS:
-        if shutil.which(command[0]):
-            return subprocess.run(command, input=text, text=True, check=False).returncode == 0
+        # Try every installed tool: wl-copy is also installed on X11 desktops, where it fails and xclip works.
+        if shutil.which(command[0]) and (
+            subprocess.run(command, input=text, text=True, check=False, capture_output=True).returncode == 0
+        ):
+            return True
     return False
 
 

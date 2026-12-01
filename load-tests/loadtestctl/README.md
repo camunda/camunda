@@ -283,6 +283,7 @@ Variables are substituted in the raw query file before YAML decoding:
 - Keycloak is always forwarded on `localhost:18080`, as the OIDC redirect URIs are fixed to it. Optimize uses `localhost:8083`, Identity `localhost:8084`, Operate and Tasklist `localhost:8080`. Two load tests therefore cannot be open at once.
 - The namespace defaults to the one of the current `kubectl` context, `--namespace` overrides it.
 - The user is `demo`. The password comes from the `camunda-credentials` secret and is copied to the clipboard (`wl-copy`, `xclip` or `pbcopy`). Without a clipboard the command to read it is printed, and `--show-password` prints it.
+- The service names and ports are those of 8.8 and later, 8.7 has separate Operate and Tasklist services.
 - Optimize shows `No static resource for request '/'` when its image was built without the frontend (`build-frontend=false`, the dispatch default).
 
 ## Development

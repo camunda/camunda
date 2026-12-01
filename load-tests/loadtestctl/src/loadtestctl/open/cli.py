@@ -65,13 +65,16 @@ def open_command(app: str, namespace: str | None, no_browser: bool, show_passwor
     try:
         namespace = namespace or forward.current_namespace()
         target = APPS[app]
-        print_login(namespace, show_password)
         processes = forward.start(namespace, forward.forwards_for(target))
+        print_login(namespace, show_password)
         url = f"http://localhost:{target.local_port}{target.path}"
         log(f"Forwarding {namespace} {app}: {url} (Ctrl-C to stop)")
         if not no_browser:
             open_browser(url)
         forward.wait(processes)
+    except FileNotFoundError as error:
+        log(f"{error.filename} was not found on the PATH")
+        sys.exit(1)
     except OpenError as error:
         log(str(error))
         sys.exit(1)
