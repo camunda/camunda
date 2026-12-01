@@ -145,9 +145,10 @@ configurations.named("testRuntimeClasspath") {
 }
 
 tasks.withType<Test>().configureEach {
-  maxHeapSize = "3g"
   timeout.set(Duration.ofSeconds(10_800))
 }
+
+testJvmHeap.set("3g")
 
 // Mirrors the Maven failsafe base <excludedGroups> in qa/acceptance-tests/pom.xml: these tag
 // groups are owned by dedicated CI shards (rdbms, multi-db, compatibility, nightly, and

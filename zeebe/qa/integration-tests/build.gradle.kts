@@ -134,11 +134,7 @@ configurations.named("testRuntimeClasspath") {
 
 description = "Zeebe QA Integration Tests"
 
-tasks.withType<Test>().configureEach {
-  if (providers.gradleProperty("test.jvm.maxheap").orNull == null) {
-    jvmArgs("-Xmx3g")
-  }
-}
+testJvmHeap.set("3g")
 
 // read by the environment-variable secret stores of PhysicalTenantEnvSecretIsolationIT and
 // EnvSecretStoreProcessIT; mirrors the failsafe <environmentVariables> in pom.xml

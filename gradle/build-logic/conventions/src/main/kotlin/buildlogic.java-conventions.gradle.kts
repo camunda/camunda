@@ -3,7 +3,9 @@ import buildlogic.skipWhen
 import buildlogic.requiredVersion
 import com.diffplug.gradle.spotless.SpotlessCheck
 import com.diffplug.gradle.spotless.SpotlessExtension
+import io.camunda.gradle.flags.TestJvmHeap
 import io.camunda.gradle.flags.asEnabledFlag
+import io.camunda.gradle.flags.testJvmMaxHeap
 import io.camunda.gradle.pom.PomResolver
 import io.camunda.gradle.pom.promotedErrorProneChecks
 import net.ltgt.gradle.errorprone.errorprone
@@ -143,7 +145,9 @@ val includeStraceTests = providers.gradleProperty("includeStraceTests").asEnable
 val randomizedCategoryTag = "io.camunda.zeebe.engine.processing.randomized.RandomizedTestCategory"
 val parallelTests = providers.gradleProperty("parallel.tests").asEnabledFlag().get()
 val junitThreadCount = providers.gradleProperty("junit.thread.count").getOrElse("2")
-val testJvmMaxHeap = providers.gradleProperty("test.jvm.maxheap").orNull
+// Test JVM heap: per module with testJvmHeap.set("4g"), for the whole build with
+// -Ptest.jvm.maxheap, 2g otherwise.
+val testJvmHeap = extensions.create("testJvmHeap", TestJvmHeap::class.java)
 val testMaxForks = providers.gradleProperty("test.max.forks").orNull?.toInt() ?: 1
 val testRetryMaxRetries =
   providers.gradleProperty("test.max.retries").map { it.toInt() }.getOrElse(0)
@@ -163,9 +167,7 @@ tasks.withType<Test>().configureEach {
     "--enable-native-access=ALL-UNNAMED",
   )
 
-  if (testJvmMaxHeap != null) {
-    jvmArgs("-Xmx$testJvmMaxHeap")
-  }
+  maxHeapSize = providers.testJvmMaxHeap(testJvmHeap.maxHeapSize).get()
 
   // Maven Surefire runs forked JVMs with UTF-8 regardless of the host locale; match that here so
   // tests behave the same whether the CI runner locale is UTF-8 or ASCII (e.g. C/POSIX).
