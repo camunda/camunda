@@ -9,6 +9,9 @@ package io.camunda.optimize.rest.security.csl;
 
 import static io.camunda.optimize.rest.security.csl.OptimizeWebAppProviderAdapter.OPTIMIZE_WEB_APP;
 
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
+import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.core.port.in.AuthorizationCheckPort;
 import io.camunda.security.core.port.out.AuthorizedComponentsPort;
@@ -19,6 +22,7 @@ import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
@@ -43,20 +47,52 @@ import org.springframework.security.web.access.intercept.AuthorizationFilter;
     name = "optimize.security.csl.enabled",
     havingValue = "true",
     matchIfMissing = true)
-@ConditionalOnBean(OptimizeComponentAccessPolicy.class)
 public class OptimizeComponentAccessConfiguration {
 
+  /*
+   * The check port the filters ask. In SaaS and while Management Identity decides, it is
+   * Optimize's adapter over the edition's policy. When the access store decides, neither bean
+   * exists, so CSL registers its own AuthorizationService over the store adapters.
+   */
+
   @Bean
-  public AuthorizationCheckPort authorizationCheckPort(final OptimizeComponentAccessPolicy policy) {
+  @Conditional(CCSaaSCondition.class)
+  public AuthorizationCheckPort saasAuthorizationCheckPort(
+      final OptimizeComponentAccessPolicy policy) {
+    return new OptimizeComponentAuthorizationAdapter(policy);
+  }
+
+  @Bean
+  @Conditional(CCSMCondition.class)
+  @ConditionalOnProperty(
+      name = CslAccessStoreCondition.MANAGEMENT_IDENTITY_ENABLED,
+      havingValue = "true",
+      matchIfMissing = true)
+  public AuthorizationCheckPort managementIdentityAuthorizationCheckPort(
+      final OptimizeComponentAccessPolicy policy) {
     return new OptimizeComponentAuthorizationAdapter(policy);
   }
 
   /** Feeds {@code authorizedComponents} of the current user reported by {@code /me}. */
   @Bean
+  @ConditionalOnBean(OptimizeComponentAccessPolicy.class)
   public AuthorizedComponentsPort authorizedComponentsPort(
       final OptimizeComponentAccessPolicy policy) {
     return authentication ->
         policy.checkAccess(authentication).isRight() ? List.of(OPTIMIZE_WEB_APP) : List.of();
+  }
+
+  /** The same, asking CSL's check port, when the access store decides and there is no policy. */
+  @Bean
+  @Conditional(CslAccessStoreCondition.class)
+  public AuthorizedComponentsPort storeAuthorizedComponentsPort(
+      final AuthorizationCheckPort authorizationCheckPort) {
+    return authentication ->
+        authorizationCheckPort
+                .check(authentication, OptimizeStoreBearerAccessFilter.OPTIMIZE_ACCESS)
+                .isRight()
+            ? List.of(OPTIMIZE_WEB_APP)
+            : List.of();
   }
 
   /**

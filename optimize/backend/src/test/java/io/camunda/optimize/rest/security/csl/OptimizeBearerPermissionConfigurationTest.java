@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 
 import io.camunda.optimize.service.security.CCSMTokenService;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
+import io.camunda.security.core.port.in.AuthorizationCheckPort;
 import io.camunda.security.spring.security.SecurityHeadersCustomizer;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -56,6 +57,28 @@ class OptimizeBearerPermissionConfigurationTest {
     // given: no profile set defaults to CCSM (see ConfigurationService#getOptimizeProfile), and
     // the csl.enabled flag defaults to true (matchIfMissing)
     runner.run(context -> assertThat(context).hasSingleBean(SecurityHeadersCustomizer.class));
+  }
+
+  @Test
+  void shouldCheckBearerTokensWithManagementIdentityByDefault() {
+    runner.run(
+        context ->
+            assertThat(context)
+                .hasBean("bearerPermissionFilterCustomizer")
+                .doesNotHaveBean("storeBearerAccessFilterCustomizer"));
+  }
+
+  @Test
+  void shouldCheckBearerTokensAgainstTheStoreWhenManagementIdentityIsOff() {
+    // given: with Management Identity off, asking it for write:* would deny every user
+    runner
+        .withPropertyValues("optimize.security.management-identity.enabled=false")
+        .withBean(AuthorizationCheckPort.class, () -> mock(AuthorizationCheckPort.class))
+        .run(
+            context ->
+                assertThat(context)
+                    .hasSingleBean(SecurityHeadersCustomizer.class)
+                    .hasBean("storeBearerAccessFilterCustomizer"));
   }
 
   @Test

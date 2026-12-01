@@ -8,6 +8,7 @@
 package io.camunda.optimize.rest.security.csl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
@@ -50,12 +51,42 @@ class OptimizeComponentAccessConfigurationTest {
   }
 
   @Test
-  void shouldBackOffWithoutAnEditionPolicy() {
-    runner.run(
-        context ->
-            assertThat(context)
-                .doesNotHaveBean(AuthorizationCheckPort.class)
-                .doesNotHaveBean(SecurityHeadersCustomizer.class));
+  void shouldLeaveTheCheckPortToCslWhenTheAccessStoreDecides() {
+    // given CSL's own check port, which it registers only when Optimize registers none, and no
+    // edition policy, as Management Identity's is off
+    final AuthorizationCheckPort cslCheckPort = mock(AuthorizationCheckPort.class);
+
+    // when
+    runner
+        .withPropertyValues("optimize.security.management-identity.enabled=false")
+        .withBean(AuthorizationCheckPort.class, () -> cslCheckPort)
+        .run(
+            context -> {
+              // then the filters ask it, and /me is fed from it
+              assertThat(context.getBean(AuthorizationCheckPort.class)).isSameAs(cslCheckPort);
+              assertThat(context).hasBean("storeAuthorizedComponentsPort");
+            });
+  }
+
+  @Test
+  void shouldRegisterNoStoreBeansWhileManagementIdentityDecides() {
+    runner
+        .withBean(OptimizeComponentAccessPolicy.class, () -> GRANT)
+        .run(context -> assertThat(context).doesNotHaveBean("storeAuthorizedComponentsPort"));
+  }
+
+  @Test
+  void shouldKeepTheEditionCheckPortInSaasWhateverTheManagementIdentitySwitch() {
+    // given the switch means nothing in SaaS, where there is no store to decide
+    runner
+        .withPropertyValues(
+            "spring.profiles.active=cloud", "optimize.security.management-identity.enabled=false")
+        .withBean(OptimizeComponentAccessPolicy.class, () -> GRANT)
+        .run(
+            context ->
+                assertThat(context)
+                    .getBean(AuthorizationCheckPort.class)
+                    .isInstanceOf(OptimizeComponentAuthorizationAdapter.class));
   }
 
   @Test
