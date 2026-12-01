@@ -51,7 +51,7 @@ import io.camunda.process.test.impl.proxy.CamundaClientProxy;
 import io.camunda.process.test.impl.proxy.CamundaProcessTestContextProxy;
 import io.camunda.process.test.impl.proxy.TestCaseRunnerProxy;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilder;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilderImpl;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
 import io.camunda.process.test.impl.testresult.ProcessTestResult;
 import java.lang.reflect.Field;
@@ -85,7 +85,7 @@ public class ExecutionListenerTest {
   private static final Consumer<String> NOOP = s -> {};
 
   @Mock(answer = Answers.RETURNS_SELF)
-  private CamundaProcessTestRuntimeBuilder camundaRuntimeBuilder;
+  private CamundaProcessTestRuntimeBuilderImpl camundaRuntimeBuilder;
 
   @Mock(answer = Answers.RETURNS_SELF)
   private CoverageCollectorBuilder processCoverageBuilder;
