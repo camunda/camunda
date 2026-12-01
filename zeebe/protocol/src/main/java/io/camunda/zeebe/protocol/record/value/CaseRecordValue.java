@@ -18,8 +18,6 @@ package io.camunda.zeebe.protocol.record.value;
 import io.camunda.zeebe.protocol.record.ImmutableProtocol;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
-import java.util.List;
-import java.util.Map;
 import org.immutables.value.Value;
 
 /**
@@ -61,45 +59,4 @@ public interface CaseRecordValue extends RecordValue, ProcessInstanceRelated, Te
    * @return the title of the case, or an empty string if none
    */
   String getTitle();
-
-  /**
-   * Returns the stages of the case, keyed by the element id of the BPMN element that models the
-   * stage. Every case event carries the full case, including all of its stages with their current
-   * state.
-   *
-   * @return the stages by their element id, or an empty map if none
-   */
-  Map<String, CaseStageValue> getStages();
-
-  /** A stage of a case. */
-  @Value.Immutable
-  @ImmutableProtocol(builder = ImmutableCaseStageValue.Builder.class)
-  interface CaseStageValue {
-
-    /**
-     * @return the name of the stage, or an empty string if it has none
-     */
-    String getName();
-
-    /**
-     * @return the state of the stage
-     */
-    CaseStageState getState();
-
-    /**
-     * @return {@code true} if the case can start with this stage
-     */
-    boolean isStart();
-
-    /**
-     * @return {@code true} if the stage is marked as alternative
-     */
-    boolean isAlternative();
-
-    /**
-     * @return the element ids of the stages the case can enter directly after this stage, or an
-     *     empty list if none
-     */
-    List<String> getNextStageIds();
-  }
 }

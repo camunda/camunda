@@ -479,7 +479,10 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
   CASE_KEY_BY_ROOT_PROCESS_INSTANCE_KEY(178, PARTITION_LOCAL),
 
   /** The Hub events partition 1 has received, keyed [seqNo]. Only partition 1 uses it. */
-  HUB_EVENT(179, PARTITION_LOCAL);
+  HUB_EVENT(179, PARTITION_LOCAL),
+
+  /** caseKey, elementId -> stage: the stages of the cases. */
+  CASE_STAGE(180, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

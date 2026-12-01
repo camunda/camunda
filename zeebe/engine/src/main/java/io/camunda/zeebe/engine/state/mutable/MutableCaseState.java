@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.state.mutable;
 
 import io.camunda.zeebe.engine.state.immutable.CaseState;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
+import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
@@ -19,4 +20,7 @@ public interface MutableCaseState extends CaseState {
 
   /** Replaces the stored case with the same case key. */
   void updateCase(CaseRecord caseRecord);
+
+  /** Stores a new stage of a case, under the case key and element id of the stage. */
+  void createStage(CaseStageRecord caseStageRecord);
 }

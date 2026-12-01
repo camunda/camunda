@@ -27,6 +27,7 @@ import io.camunda.zeebe.protocol.record.intent.BatchOperationExecutionIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
 import io.camunda.zeebe.protocol.record.intent.BufferedCommandIntent;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
 import io.camunda.zeebe.protocol.record.intent.ClockIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterBehaviorIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterVariableIntent;
@@ -1011,11 +1012,14 @@ public final class EventAppliers implements EventApplier {
   private void registerCaseAppliers(final MutableProcessingState state) {
     register(CaseIntent.CREATED, new CaseCreatedApplier(state));
     register(CaseIntent.BUSINESS_ID_ASSIGNED, new CaseBusinessIdAssignedApplier(state));
-    register(CaseIntent.STAGE_UPDATED, NOOP_EVENT_APPLIER);
-    register(CaseIntent.COMPLETED, NOOP_EVENT_APPLIER);
-    register(CaseIntent.TERMINATED, NOOP_EVENT_APPLIER);
     register(CaseIntent.SUSPENDED, NOOP_EVENT_APPLIER);
     register(CaseIntent.RESUMED, NOOP_EVENT_APPLIER);
+    register(CaseIntent.COMPLETED, NOOP_EVENT_APPLIER);
+    register(CaseIntent.TERMINATED, NOOP_EVENT_APPLIER);
+    register(CaseStageIntent.CREATED, new CaseStageCreatedApplier(state));
+    register(CaseStageIntent.ACTIVATED, NOOP_EVENT_APPLIER);
+    register(CaseStageIntent.COMPLETED, NOOP_EVENT_APPLIER);
+    register(CaseStageIntent.TERMINATED, NOOP_EVENT_APPLIER);
   }
 
   private void registerCompensationSubscriptionApplier(

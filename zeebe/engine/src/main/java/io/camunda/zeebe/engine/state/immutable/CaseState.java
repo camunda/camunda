@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.state.immutable;
 
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
+import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -33,4 +34,15 @@ public interface CaseState {
    * @return the case, or {@code null} if the process instance has none
    */
   @Nullable CaseRecord getCaseByProcessInstanceKey(long processInstanceKey);
+
+  /**
+   * Returns a stage of a case.
+   *
+   * <p>The returned record is a fresh instance that the caller may change.
+   *
+   * @param caseKey the key of the case the stage belongs to
+   * @param elementId the id of the BPMN element that models the stage
+   * @return the stage, or {@code null} if the case has no stage with this element id
+   */
+  @Nullable CaseStageRecord getStage(long caseKey, String elementId);
 }
