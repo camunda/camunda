@@ -307,15 +307,16 @@ jobs:
         run: |-
           dashboard="https://dashboard.benchmark.camunda.cloud/d/zeebe-dashboard/zeebe"
           if [[ "${DUAL_REGION}" == "true" ]]; then
-            # a dual region run has no namespace of the bare name, only its two regions
-            DASHBOARD_LINKS="**[Grafana: region A](${dashboard}?var-namespace=${NAMESPACE}-ra)** | **[Grafana: region B](${dashboard}?var-namespace=${NAMESPACE}-rb)**"
+            # a dual region run has no namespace of the bare name, only its two regions; the
+            # dashboard's namespace variable is multi-value, so one link shows both
+            DASHBOARD_LINK="${dashboard}?var-namespace=${NAMESPACE}-ra&var-namespace=${NAMESPACE}-rb"
           else
-            DASHBOARD_LINKS="**[Open Grafana Dashboard](${dashboard}?var-namespace=${NAMESPACE})**"
+            DASHBOARD_LINK="${dashboard}?var-namespace=${NAMESPACE}"
           fi
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Load test: \`${NAMESPACE}\`
 
-          > 📊 ${DASHBOARD_LINKS}
+          > 📊 **[Open Grafana Dashboard](${DASHBOARD_LINK})**
 
           | Input | Value |
           |-------|-------|
