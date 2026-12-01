@@ -253,27 +253,28 @@ final class SystemContextLoaderTest {
   }
 
   @Test
-  void shouldRejectCpuAllocationFixedModeWhenTenantShareIsMissing() {
-    // given - mode=fixed with tenant actor pools enabled, but tenanta has no share
+  void shouldRejectCpuAllocationFixedModeWhenNeitherTenantNorRootSetsShare() {
+    // given - mode=fixed with tenant actor pools enabled and no root share
     final var rootCamunda = new Camunda();
     rootCamunda.getSystem().getActorPool().setEnabled(true);
     rootCamunda.getSystem().getCpuAllocation().setMode(CpuAllocationMode.FIXED);
-    rootCamunda.getSystem().getCpuAllocation().setShare(1.0);
-    final var tenantCamunda = new Camunda();
+    final var defaultTenantCamunda = new Camunda();
+    defaultTenantCamunda.getSystem().getCpuAllocation().setShare(1.0);
     final var loader =
         newLoader(
             rootCamunda,
             new BrokerCfg(),
             Map.of(
                 PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
-                rootCamunda,
+                defaultTenantCamunda,
                 "tenanta",
-                tenantCamunda));
+                new Camunda()));
 
     // when - then
     assertThatCode(loader::createSystemContext)
         .isInstanceOf(UnifiedConfigurationException.class)
-        .hasMessageContaining("tenanta");
+        .hasMessageContaining("tenanta")
+        .hasMessageContaining("camunda.system.cpu-allocation.share");
   }
 
   @Test

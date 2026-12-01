@@ -918,10 +918,13 @@ class PhysicalTenantResolverTest {
 
   @Test
   void shouldApplyCpuAllocationShareOverridesAndInheritRootDefault() {
-    // given a root default share and two tenants: tenanta overrides it, tenantb inherits it, and
-    // default is synthesized from the root
+    // given fixed allocation with a root share, a tenant override, and a tenant without an override
     setProperties(
         Map.of(
+            "camunda.system.actor-pool.enabled",
+            true,
+            "camunda.system.cpu-allocation.mode",
+            "fixed",
             "camunda.system.cpu-allocation.share",
             1.0,
             "camunda.physical-tenants.tenanta.system.cpu-allocation.share",
@@ -937,17 +940,19 @@ class PhysicalTenantResolverTest {
     final PhysicalTenantResolver resolver = newResolver();
 
     // then tenanta keeps its override while tenantb and the synthesized default inherit the root
+    final var root = resolver.forPhysicalTenant(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
     assertThat(resolver.forPhysicalTenant("tenanta").getSystem().getCpuAllocation().getShare())
         .isEqualTo(0.5);
     assertThat(resolver.forPhysicalTenant("tenantb").getSystem().getCpuAllocation().getShare())
         .isEqualTo(1.0);
-    assertThat(
-            resolver
-                .forPhysicalTenant(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
-                .getSystem()
-                .getCpuAllocation()
-                .getShare())
-        .isEqualTo(1.0);
+    assertThat(root.getSystem().getCpuAllocation().getShare()).isEqualTo(1.0);
+    assertThatCode(
+            () ->
+                CpuAllocationValidation.validate(
+                    root.getSystem().getCpuAllocation(),
+                    root.getSystem().getActorPool().isEnabled(),
+                    resolver.getAll()))
+        .doesNotThrowAnyException();
   }
 
   @Test
