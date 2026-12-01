@@ -850,8 +850,9 @@ class OperateProcessInstancePage {
   async expandTreeItemInHistory(
     name: string | RegExp,
     exact?: boolean,
+    index: number = 0,
   ): Promise<void> {
-    const treeItem = this.findTreeItemInHistory(name, exact).first();
+    const treeItem = this.findTreeItemInHistory(name, exact).nth(index);
     const isExpanded = await treeItem.getAttribute('aria-expanded');
 
     if (isExpanded === 'false') {
