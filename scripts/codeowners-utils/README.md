@@ -206,7 +206,6 @@ Each file is classified with:
 - `qa/acceptance-tests/` → acceptance
 - `qa/` → integration
 - `zeebe/qa/` → integration
-- `operate/qa/` → integration
 - **Overrides previous testType** - Location-based rules take precedence
 
 **Characteristics**:
@@ -267,7 +266,7 @@ npm run collect-tests -- --strategies naming,annotation,location
 
 ### ⚠️ IMPORTANT: QA Modules
 
-**In `qa/`, `zeebe/qa/`, and `operate/qa/` modules:**
+**In `qa/` and `zeebe/qa/` modules:**
 
 - **Surefire is SKIPPED** (no unit tests run via surefire)
 - **ALL tests run via Failsafe** (integration test plugin)

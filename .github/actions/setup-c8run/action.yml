@@ -170,12 +170,6 @@ runs:
       if: ${{ inputs.source-build == 'true' }}
       uses: ./.github/actions/npm-ci-with-retry
       with:
-        directory: ./operate/client
-
-    - name: Install node dependencies
-      if: ${{ inputs.source-build == 'true' }}
-      uses: ./.github/actions/npm-ci-with-retry
-      with:
         directory: ./identity/client
 
     - uses: ./.github/actions/build-zeebe

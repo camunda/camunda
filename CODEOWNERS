@@ -50,8 +50,6 @@
 ###################
 
 # CI Files
-/.github/workflows/operate-playwright.yml                 @camunda/core-features
-/.github/workflows/ci-operate.yml                         @camunda/core-features
 /.github/workflows/ci-optimize.yml                        @camunda/core-features
 /.github/workflows/optimize-check-c4.yml                  @camunda/core-features
 /.github/workflows/optimize-e2e-smoke.yml                 @camunda/bi-intelligence
@@ -86,10 +84,7 @@
 /.github/workflows/check-saas-version.yml                         @camunda/data-layer
 /.github/workflows/zeebe-rdbms-integration-tests.yml              @camunda/data-layer
 /.github/workflows/zeebe-search-integration-tests.yml             @camunda/data-layer
-/.github/workflows/operate-test-backup-restore.yml                @camunda/data-layer
-/.github/workflows/operate-test-importer.yml                      @camunda/data-layer
 /.github/workflows/data-layer-nightly-tests.yml                   @camunda/data-layer
-/.github/workflows/ci-operate.yml                                 @camunda/core-features @camunda/data-layer
 
 # Unit Test Suites
 /operate/common/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java    @camunda/data-layer

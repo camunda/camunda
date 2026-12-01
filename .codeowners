@@ -323,8 +323,6 @@ optimize.Dockerfile         @camunda/core-features
 /.github/actions/run-maven/ @camunda/core-features
 /.github/optimize/scripts/ @camunda/core-features
 /.github/workflows/assign-urgency-to-issue* @camunda/core-features
-/.github/workflows/operate-playwright.yml @camunda/core-features
-/.github/workflows/ci-operate.yml @camunda/core-features
 /.github/workflows/ci-webapp-client.yml @camunda/orchestration-cluster-webapps
 /.github/workflows/ci-webapp-run-ut-reuseable.yml @camunda/core-features
 /.github/workflows/ci-optimize.yml @camunda/core-features
@@ -407,8 +405,6 @@ optimize.Dockerfile         @camunda/core-features
 /.github/actions/setup-aws-opensearch-env/* @camunda/data-layer
 /.github/workflows/ci-database-integration-tests-reusable.yml @camunda/data-layer
 /.github/workflows/data-layer-nightly-tests.yml @camunda/data-layer
-/.github/workflows/operate-test-backup-restore.yml @camunda/data-layer
-/.github/workflows/operate-test-importer.yml @camunda/data-layer
 
 ################################
 ## @camunda/distribution

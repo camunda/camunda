@@ -101,11 +101,6 @@ jobs:
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           minimus: true
       - uses: ./.github/actions/build-frontend
-        name: Build Operate Frontend
-        with:
-          directory: ./operate/client
-          package-manager: "npm"
-      - uses: ./.github/actions/build-frontend
         name: Build Unified Webapp Frontend
         with:
           directory: ./webapp/client

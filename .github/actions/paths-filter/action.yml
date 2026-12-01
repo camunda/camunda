@@ -69,27 +69,6 @@ outputs:
         steps.ci-github-actions.outputs.ci-relevant == 'true' ||
         steps.filter-identity.outputs.identity-frontend-change == 'true'
       }}
-  operate-backend-changes:
-    description: Output whether Operate backend build should be run based on GitHub event and files changed
-    value: >-
-      ${{
-        github.event_name == 'push' ||
-        github.event_name == 'schedule' ||
-        steps.ci-github-actions.outputs.ci-relevant == 'true' ||
-        steps.filter-operate.outputs.operate-backend-change == 'true' ||
-        steps.filter-common.outputs.webapps-change == 'true' ||
-        steps.filter-common.outputs.maven-change == 'true' ||
-        steps.filter-common.outputs.dockerfile-change == 'true'
-      }}
-  operate-frontend-changes:
-    description: Output whether Operate frontend build should be run based on GitHub event and files changed
-    value: >-
-      ${{
-        github.event_name == 'push' ||
-        github.event_name == 'schedule' ||
-        steps.ci-github-actions.outputs.ci-relevant == 'true' ||
-        steps.filter-operate.outputs.operate-frontend-change == 'true'
-      }}
   optimize-frontend-changes:
     description: Output whether Optimize frontend tests should be run based on GitHub event and files changed
     value: >-
@@ -397,7 +376,6 @@ runs:
           - 'webapps-schema/**'
 
         frontend-change:
-          - 'operate/client/**'
           - 'identity/client/**'
           - 'optimize/client/**'
 
@@ -485,18 +463,6 @@ runs:
         zeebe-change:
           - 'zeebe/**'
           - 'clients/**'
-
-  - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-    id: filter-operate
-    with:
-      base: ${{ github.event.merge_group.base_ref || '' }}
-      ref: ${{ github.event.merge_group.head_ref || github.ref }}
-      filters: |
-        operate-backend-change:
-          - 'operate/!(client/**)/**'
-
-        operate-frontend-change:
-          - operate/client/**
 
   - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
     id: filter-optimize

@@ -94,11 +94,6 @@ jobs:
         uses: ./.github/actions/build-frontend
         with:
           directory: ./optimize/client
-      - name: Build operate frontend
-        uses: ./.github/actions/build-frontend
-        with:
-          directory: ./operate/client
-          package-manager: npm
       - name: Build unified webapp frontend
         uses: ./.github/actions/build-frontend
         with:

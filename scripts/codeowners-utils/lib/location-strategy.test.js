@@ -17,9 +17,6 @@ test('LocationStrategy - classifyByLocation identifies QA integration tests', ()
 
   const result2 = classifyByLocation('zeebe/qa/update-tests/src/test/java/io/camunda/zeebe/test/SnapshotTest.java');
   assert.equal(result2.type, 'integration');
-
-  const result3 = classifyByLocation('operate/qa/integration-tests/src/test/java/io/camunda/operate/SomeIT.java');
-  assert.equal(result3.type, 'integration');
 });
 
 test('LocationStrategy - classifyByLocation returns null for standard paths', () => {

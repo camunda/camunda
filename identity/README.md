@@ -24,10 +24,10 @@ mvn clean install -DskipTests=true -DskipChecks -Dskip.fe.build=false -DskipQaBu
 
 2. Run elasticsearch by using one of the already configured docker-compose file in our codebase.
 
-Example (using Operate's configuration):
+Example (using the webapp's configuration):
 
 ```
-docker compose -f operate/docker-compose.yml up -d elasticsearch
+docker compose -f webapp/docker-compose.yml up -d elasticsearch
 ```
 
 3. Run the application with initial setup variables:
