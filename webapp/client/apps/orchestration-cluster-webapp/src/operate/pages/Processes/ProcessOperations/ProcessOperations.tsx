@@ -9,10 +9,12 @@
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useNavigate} from '@tanstack/react-router';
 import {InlineLoading, Link, ListItem, Stack, Tag, Tooltip} from '@carbon/react';
 import type {ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {DrainingTag} from '#/operate/components/DrainingTag/DrainingTag';
 import {DangerButton} from '#/operate/shared/OperationItem/DangerButton';
+import {OperationItem} from '#/operate/shared/OperationItem/OperationItem';
 import {OperationItems} from '#/operate/shared/OperationItems/OperationItems';
 import {DeleteButtonContainer} from './styled';
 import {DeleteDefinitionModal} from '#/operate/shared/DeleteDefinitionModal/DeleteDefinitionModal';
@@ -25,6 +27,8 @@ import {endpoints} from '#/shared/http/endpoints';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {getProcessDefinitionName} from '#/operate/pages/Processes/getProcessDefinitionName';
 import {useDefinitionRunningInstancesCount} from './useDefinitionRunningInstancesCount';
+import {useDefinitionSuspension, type SuspensionAction} from './useDefinitionSuspension';
+import {SuspensionModal} from './SuspensionModal';
 
 type Props = {
 	definition: ProcessDefinition;
@@ -33,8 +37,15 @@ type Props = {
 const ProcessOperations: React.FC<Props> = ({definition}) => {
 	const {t} = useTranslation();
 	const queryClient = useQueryClient();
+	const navigate = useNavigate();
 	const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
+	const [suspensionAction, setSuspensionAction] = useState<SuspensionAction | null>(null);
 	const name = getProcessDefinitionName(definition);
+	const {changeSuspension, isPending: isSuspensionPending} = useDefinitionSuspension(
+		definition,
+		(batchOperationKey) =>
+			void navigate({to: '/operate/batch-operations/$batchOperationKey', params: {batchOperationKey}}),
+	);
 
 	const {data: runningInstancesCount} = useDefinitionRunningInstancesCount(definition.processDefinitionKey);
 
@@ -63,6 +74,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 
 	const {data: draining} = useQuery(drainingProcessDefinitionsQuery());
 	const isDeleted = definition.state === 'DELETED';
+	const isSuspended = definition.state === 'SUSPENDED';
 	const isDraining =
 		!isDeleted && (definition.state === 'DRAINING' || !!draining?.byKey.has(definition.processDefinitionKey));
 	const hasRunningInstances = (runningInstancesCount ?? 0) > 0;
@@ -70,7 +82,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 	return (
 		<>
 			<DeleteButtonContainer>
-				{isOperationRunning && <InlineLoading />}
+				{(isOperationRunning || isSuspensionPending) && <InlineLoading />}
 				{isDraining ? (
 					<DrainingTag
 						label={t('operate.dashboard.draining')}
@@ -86,7 +98,31 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 								</Tag>
 							</Tooltip>
 						)}
+						{isSuspended && (
+							<Tooltip
+								label={t('operate.processes.definitionSuspension.suspendedDescription')}
+								align="left-top"
+								autoAlign
+							>
+								<Tag type="gray" size="md" tabIndex={0}>
+									{t('operate.processes.definitionSuspension.suspended')}
+								</Tag>
+							</Tooltip>
+						)}
 						<OperationItems>
+							{!isDeleted && (
+								<OperationItem
+									type={isSuspended ? 'RESUME_PROCESS_INSTANCE' : 'SUSPEND_PROCESS_INSTANCE'}
+									title={t(
+										isSuspended
+											? 'operate.processes.definitionSuspension.resumeButtonTitle'
+											: 'operate.processes.definitionSuspension.suspendButtonTitle',
+										{name, version: definition.version},
+									)}
+									disabled={isSuspensionPending}
+									onClick={() => setSuspensionAction(isSuspended ? 'resume' : 'suspend')}
+								/>
+							)}
 							<DangerButton
 								type="DELETE"
 								title={
@@ -166,6 +202,18 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 					deleteDefinition();
 				}}
 			/>
+			{suspensionAction !== null && (
+				<SuspensionModal
+					action={suspensionAction}
+					name={name}
+					version={definition.version}
+					onClose={() => setSuspensionAction(null)}
+					onConfirm={(includeProcessInstances) => {
+						setSuspensionAction(null);
+						changeSuspension({action: suspensionAction, includeProcessInstances});
+					}}
+				/>
+			)}
 		</>
 	);
 };
