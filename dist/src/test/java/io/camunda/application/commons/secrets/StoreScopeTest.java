@@ -8,6 +8,7 @@
 package io.camunda.application.commons.secrets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.camunda.configuration.Secrets.AwsSecretsManagerStore;
 import io.camunda.configuration.Secrets.AzureKeyVaultStore;
@@ -141,6 +142,110 @@ class StoreScopeTest {
 
     // then
     assertThat(result).isTrue();
+  }
+
+  @Test
+  void shouldOverlapWhenThePathsAreApartButTheDirectoriesAreOne(@TempDir final Path directory)
+      throws IOException {
+    // given: the scopes a bind mount produces, whose real paths don't show that they are one
+    // directory — a unit test can't mount, so this models what realPath resolves to in that case
+    final var mounted = Files.createSymbolicLink(directory.resolve("mounted"), directory);
+    final var jobs = new StoreScope(null, "/etc/camunda/jobs/", null, null, directory);
+    final var config = new StoreScope(null, "/etc/camunda/config-secrets/", null, null, mounted);
+
+    // when
+    final var result = jobs.overlaps(config);
+
+    // then
+    assertThat(result).isTrue();
+  }
+
+  @Test
+  void shouldOverlapWhenOneDirectoryIsInsideTheOtherAtAnotherPath(@TempDir final Path directory)
+      throws IOException {
+    // given: one directory mounted at a path of its own, and the other a mount of a directory
+    // inside it, as when a host directory and one of its subdirectories are mounted separately
+    final var host = Files.createDirectories(directory.resolve("host"));
+    final var inside = Files.createDirectories(host.resolve("config"));
+    final var mounted = Files.createSymbolicLink(directory.resolve("mounted"), inside);
+    final var jobs = new StoreScope(null, "/etc/camunda/jobs/", null, null, host);
+    final var config = new StoreScope(null, "/srv/config/", null, null, mounted);
+
+    // when
+    final var result = jobs.overlaps(config);
+
+    // then
+    assertThat(result).isTrue();
+  }
+
+  @Test
+  void shouldOverlapFromEitherSideWhenOneDirectoryIsMountedInsideTheOther(
+      @TempDir final Path directory) throws IOException {
+    // given
+    final var host = Files.createDirectories(directory.resolve("host"));
+    final var inside = Files.createDirectories(host.resolve("nested/config"));
+    final var mounted = Files.createSymbolicLink(directory.resolve("mounted"), inside);
+    final var outer = new StoreScope(null, "/etc/camunda/jobs/", null, null, host);
+    final var inner = new StoreScope(null, "/srv/config/", null, null, mounted);
+
+    // when
+    final var result = inner.overlaps(outer);
+
+    // then
+    assertThat(result).isTrue();
+  }
+
+  @Test
+  void shouldRejectADirectoryWithTooManyDirectoriesBelowItToRuleOutAnOverlap(
+      @TempDir final Path directory) throws IOException {
+    // given
+    final var host = Files.createDirectories(directory.resolve("host"));
+    for (int i = 0; i < 1_000; i++) {
+      Files.createDirectory(host.resolve("directory-" + i));
+    }
+    final var config = Files.createDirectories(directory.resolve("config"));
+    final var jobs = new StoreScope(null, "/etc/camunda/jobs/", null, null, host);
+    final var configuration = new StoreScope(null, "/srv/config/", null, null, config);
+
+    // when
+    final var result = catchThrowable(() -> jobs.overlaps(configuration));
+
+    // then
+    assertThat(result)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(host.toString());
+  }
+
+  @Test
+  void shouldNotOverlapWhenADirectoryDoesNotExist(@TempDir final Path directory)
+      throws IOException {
+    // given
+    final var existing = Files.createDirectories(directory.resolve("jobs"));
+    final var jobs = new StoreScope(null, "/etc/camunda/jobs/", null, null, existing);
+    final var config =
+        new StoreScope(null, "/srv/config/", null, null, directory.resolve("missing"));
+
+    // when
+    final var result = jobs.overlaps(config);
+
+    // then
+    assertThat(result).isFalse();
+  }
+
+  @Test
+  void shouldNotOverlapWhenTwoDirectoriesAreApartAtEveryPath(@TempDir final Path directory)
+      throws IOException {
+    // given
+    final var jobs = Files.createDirectories(directory.resolve("jobs"));
+    final var config = Files.createDirectories(directory.resolve("config"));
+    final var first = new StoreScope(null, "/etc/camunda/jobs/", null, null, jobs);
+    final var second = new StoreScope(null, "/etc/camunda/config-secrets/", null, null, config);
+
+    // when
+    final var result = first.overlaps(second);
+
+    // then
+    assertThat(result).isFalse();
   }
 
   @ParameterizedTest
