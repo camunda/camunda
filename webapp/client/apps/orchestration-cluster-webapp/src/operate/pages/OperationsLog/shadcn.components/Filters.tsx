@@ -406,6 +406,9 @@ const ProcessVersionSelect: React.FC<{
 		if (item.state === 'DELETED') {
 			return t('operate.operationsLog.filters.deletedVersion', {version: item.version});
 		}
+		if (item.state === 'SUSPENDED') {
+			return t('operate.operationsLog.filters.suspendedVersion', {version: item.version});
+		}
 		return String(item.version);
 	};
 	const items =
