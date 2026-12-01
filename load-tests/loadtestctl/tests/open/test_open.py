@@ -89,6 +89,40 @@ def test_should_terminate_started_forwards_and_report_the_error_when_one_fails()
     healthy.terminate.assert_called_once()
 
 
+def alive_forward(service: str, port: int) -> forward.Running:
+    process = mock.Mock(poll=mock.Mock(return_value=None))
+    return forward.Running(Forward(service, 80, port), process, tempfile.TemporaryFile())
+
+
+def test_should_wait_until_every_forward_listens() -> None:
+    # given
+    running = [alive_forward("optimize", 8083), alive_forward("keycloak", 18080)]
+    listening = {8083: [False, True], 18080: [True]}
+
+    with (
+        mock.patch.object(forward, "is_listening", side_effect=lambda port: listening[port].pop(0)),
+        mock.patch("loadtestctl.open.forward.time.sleep") as sleep,
+    ):
+        # when
+        forward.wait_ready(running, timeout_seconds=30)
+
+    # then
+    assert sleep.call_count == 1
+
+
+def test_should_fail_when_a_forward_is_not_ready_in_time() -> None:
+    # given
+    running = [alive_forward("optimize", 8083)]
+
+    with (
+        mock.patch.object(forward, "is_listening", return_value=False),
+        mock.patch("loadtestctl.open.forward.time.sleep"),
+        # when
+        pytest.raises(OpenError, match="svc/optimize was not ready after 0 seconds"),
+    ):
+        forward.wait_ready(running, timeout_seconds=0)
+
+
 def test_should_report_which_forward_exited_while_waiting() -> None:
     # given
     log = tempfile.TemporaryFile()  # noqa: SIM115

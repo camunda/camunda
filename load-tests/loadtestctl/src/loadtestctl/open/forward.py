@@ -42,10 +42,14 @@ def current_namespace() -> str:
     return result.stdout.strip() or "default"
 
 
-def ensure_port_free(port: int) -> None:
+def is_listening(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        if probe.connect_ex(("127.0.0.1", port)) == 0:
-            raise OpenError(f"Local port {port} is already in use, is another load test open?")
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def ensure_port_free(port: int) -> None:
+    if is_listening(port):
+        raise OpenError(f"Local port {port} is already in use, is another load test open?")
 
 
 @dataclass
@@ -60,7 +64,7 @@ class Running:
         return self.log.read().decode(errors="replace").strip()
 
 
-def start(namespace: str, forwards: Sequence[Forward], settle_seconds: float = 2.0) -> list[Running]:
+def start(namespace: str, forwards: Sequence[Forward], ready_timeout_seconds: float = 30.0) -> list[Running]:
     """Start the forwards, terminating all of them again when one fails to start."""
     for forward in forwards:
         ensure_port_free(forward.local_port)
@@ -81,14 +85,27 @@ def start(namespace: str, forwards: Sequence[Forward], settle_seconds: float = 2
                 stderr=log,
             )
             running.append(Running(forward, process, log))
-        time.sleep(settle_seconds)
-        for item in running:
-            if item.process.poll() is not None:
-                raise OpenError(f"Port-forward to svc/{item.forward.service} failed: {item.error()}")
+        wait_ready(running, ready_timeout_seconds)
     except BaseException:
         stop(running)
         raise
     return running
+
+
+def wait_ready(running: Sequence[Running], timeout_seconds: float, poll_seconds: float = 0.2) -> None:
+    """Block until every forward listens, as kubectl binds the port only once the forward works."""
+    deadline = time.monotonic() + timeout_seconds
+    pending = list(running)
+    while pending:
+        for item in pending:
+            if item.process.poll() is not None:
+                raise OpenError(f"Port-forward to svc/{item.forward.service} failed: {item.error()}")
+        pending = [item for item in pending if not is_listening(item.forward.local_port)]
+        if pending and time.monotonic() >= deadline:
+            services = ", ".join(f"svc/{item.forward.service}" for item in pending)
+            raise OpenError(f"Port-forward to {services} was not ready after {timeout_seconds:g} seconds")
+        if pending:
+            time.sleep(poll_seconds)
 
 
 def stop(running: Sequence[Running]) -> None:
