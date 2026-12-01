@@ -14,6 +14,7 @@ import io.atomix.cluster.messaging.MessagingConfig;
 import io.atomix.cluster.protocol.SwimMembershipProtocolConfig;
 import io.atomix.utils.net.Address;
 import io.camunda.application.commons.actor.ActorSchedulerConfiguration.SchedulerConfiguration;
+import io.camunda.application.commons.actor.ActorSchedulerConfiguration.SchedulerIdentity;
 import io.camunda.application.commons.broker.client.BrokerClientConfiguration.BrokerClientCfg;
 import io.camunda.application.commons.condition.ConditionalOnAnyHttpGatewayEnabled;
 import io.camunda.application.commons.job.HttpJobHandlerConfiguration.ActivateJobHandlerConfiguration;
@@ -104,16 +105,27 @@ public final class GatewayBasedConfiguration {
   }
 
   @Bean
+  public SchedulerIdentity schedulerIdentity() {
+    return new SchedulerIdentity("Gateway", properties.getCluster().getMemberId());
+  }
+
+  @Bean
   public SchedulerConfiguration schedulerConfiguration() {
     final var cpuThreads = properties.getThreads().getManagementThreads();
     // We set ioThreads to zero as the Gateway isn't using any IO threads.
     final var ioThreads = 0;
     final var metricsEnabled = false;
-    final var nodeId = properties.getCluster().getMemberId();
+    final var identity = schedulerIdentity();
     // the gateway is the only component of the process, so it needs no separate scheduler
     final var gatewayCpuThreads = 0;
     return new SchedulerConfiguration(
-        cpuThreads, ioThreads, gatewayCpuThreads, metricsEnabled, "Gateway", nodeId, false);
+        cpuThreads,
+        ioThreads,
+        gatewayCpuThreads,
+        metricsEnabled,
+        identity.prefix(),
+        identity.nodeId(),
+        false);
   }
 
   @Bean

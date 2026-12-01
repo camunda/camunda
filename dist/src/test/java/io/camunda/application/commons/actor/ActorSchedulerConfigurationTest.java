@@ -17,6 +17,7 @@ import io.camunda.application.commons.configuration.ActorPoolSizing;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.scheduler.Actor;
@@ -301,9 +302,10 @@ final class ActorSchedulerConfigurationTest {
    * persisted: the default count of its pool is derived from the static distribution.
    */
   private ActorPoolSizing sizingOf(final String tenantId, final int partitionCount) {
-    final var config = new BrokerCfg();
-    config.getData().setDirectory(dataDirectory.toString());
-    return new ActorPoolSizing(config, Map.of(tenantId, partitionCount));
+    return new ActorPoolSizing(
+        new BrokerCfg(),
+        new ResolvedDataDirectory(dataDirectory.toString()),
+        Map.of(tenantId, partitionCount));
   }
 
   private static ObjectProvider<ActorPoolSizing> providerOf(final ActorPoolSizing sizing) {

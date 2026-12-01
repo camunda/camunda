@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
 import io.camunda.application.commons.configuration.ActorPoolSizing.ThreadCounts;
+import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.FixedPartitionCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
@@ -48,7 +49,7 @@ final class ActorPoolSizingTest {
     config.getThreads().setIoThreadCount(4);
 
     // when
-    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+    final var counts = sizing(config, partitionCountPerTenant(config)).sharedCounts();
 
     // then
     assertThat(counts).isEqualTo(new ThreadCounts(1, 4));
@@ -61,7 +62,7 @@ final class ActorPoolSizingTest {
     persistPartitions(config, 5);
 
     // when
-    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+    final var counts = sizing(config, partitionCountPerTenant(config)).sharedCounts();
 
     // then
     assertThat(counts).isEqualTo(new ThreadCounts(5, 5));
@@ -86,7 +87,7 @@ final class ActorPoolSizingTest {
                     group.addMember(member, BrokerPartitionState.initialize(partitionsOf(2, 4)))));
 
     // when
-    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+    final var counts = sizing(config, partitionCountPerTenant(config)).sharedCounts();
 
     // then the shared pool runs the partition actors of every tenant of the broker
     assertThat(counts).isEqualTo(new ThreadCounts(5, 5));
@@ -99,7 +100,7 @@ final class ActorPoolSizingTest {
     persistPartitions(config, 0);
 
     // when
-    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+    final var counts = sizing(config, partitionCountPerTenant(config)).sharedCounts();
 
     // then the persisted assignment wins over the distribution, and is floored
     assertThat(counts).isEqualTo(new ThreadCounts(2, 2));
@@ -113,7 +114,7 @@ final class ActorPoolSizingTest {
     persistPartitions(config, 5);
 
     // when
-    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+    final var counts = sizing(config, partitionCountPerTenant(config)).sharedCounts();
 
     // then the shared pool only runs the actors that are not specific to a tenant, so the
     // partitions of the broker say nothing about its load
@@ -138,7 +139,7 @@ final class ActorPoolSizingTest {
                     group.addMember(member, BrokerPartitionState.initialize(partitionsOf(2)))));
 
     // when
-    final var sizing = new ActorPoolSizing(config, Map.of("tenant-a", 8, "tenant-b", 8));
+    final var sizing = sizing(config, Map.of("tenant-a", 8, "tenant-b", 8));
 
     // then each tenant pool is sized from the partitions of its own tenant
     assertThat(sizing.tenantDefaultCount("tenant-a")).isEqualTo(5);
@@ -151,8 +152,7 @@ final class ActorPoolSizingTest {
     final var config = config(8, 3, 3);
 
     // when
-    final var count =
-        new ActorPoolSizing(config, partitionCountPerTenant(config)).tenantDefaultCount(TENANT);
+    final var count = sizing(config, partitionCountPerTenant(config)).tenantDefaultCount(TENANT);
 
     // then the round robin assigns all eight partitions to the only broker of the cluster
     assertThat(count).isEqualTo(8);
@@ -164,8 +164,7 @@ final class ActorPoolSizingTest {
     final var config = config(0, 1, 1);
 
     // when
-    final var count =
-        new ActorPoolSizing(config, partitionCountPerTenant(config)).tenantDefaultCount(TENANT);
+    final var count = sizing(config, partitionCountPerTenant(config)).tenantDefaultCount(TENANT);
 
     // then a pool is only created when an actor is submitted, so it holds at least one thread
     assertThat(count).isEqualTo(1);
@@ -179,7 +178,7 @@ final class ActorPoolSizingTest {
     final var config = config(partitions, replication, brokers);
 
     // when
-    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+    final var counts = sizing(config, partitionCountPerTenant(config)).sharedCounts();
 
     // then
     assertThat(counts).isEqualTo(new ThreadCounts(expected, expected));
@@ -202,7 +201,7 @@ final class ActorPoolSizingTest {
                 fixedPartition(5, 1)));
 
     // when
-    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+    final var counts = sizing(config, partitionCountPerTenant(config)).sharedCounts();
 
     // then broker 0 is explicitly assigned 4 partitions even though a round robin would give it 2
     assertThat(counts).isEqualTo(new ThreadCounts(4, 4));
@@ -222,7 +221,7 @@ final class ActorPoolSizingTest {
                 List.of(new ZoneCfg("zone-a", 3, 2, 1), new ZoneCfg("zone-b", 3, 1, 2))));
 
     // when
-    final var counts = new ActorPoolSizing(config, partitionCountPerTenant(config)).sharedCounts();
+    final var counts = sizing(config, partitionCountPerTenant(config)).sharedCounts();
 
     // then
     assertThat(counts).isEqualTo(new ThreadCounts(4, 4));
@@ -244,7 +243,7 @@ final class ActorPoolSizingTest {
                 List.of(new ZoneCfg("zone-a", 1, 1, 100), new ZoneCfg("zone-b", 1, 1, 10))));
 
     // when
-    final var sizing = new ActorPoolSizing(config, partitionCountPerTenant(config));
+    final var sizing = sizing(config, partitionCountPerTenant(config));
 
     // then the sizing does not fail, and both pools keep their minimum
     assertThat(sizing.sharedCounts()).isEqualTo(new ThreadCounts(2, 2));
@@ -276,9 +275,14 @@ final class ActorPoolSizingTest {
     return partition;
   }
 
+  private ActorPoolSizing sizing(
+      final BrokerCfg config, final Map<String, Integer> partitionCountsPerTenant) {
+    return new ActorPoolSizing(
+        config, new ResolvedDataDirectory(dataDirectory.toString()), partitionCountsPerTenant);
+  }
+
   private BrokerCfg config(final int partitions, final int replication, final int brokers) {
     final var config = new BrokerCfg();
-    config.getData().setDirectory(dataDirectory.toString());
     final var cluster = config.getCluster();
     cluster.setNodeId(0);
     cluster.setPartitionsCount(partitions);

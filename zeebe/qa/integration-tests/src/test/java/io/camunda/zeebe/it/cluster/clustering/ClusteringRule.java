@@ -44,6 +44,7 @@ import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.bootstrap.BrokerContext;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -383,9 +384,11 @@ public class ClusteringRule extends ExternalResource {
             "Broker",
             meterRegistry);
 
+    final var dataDirectory = new ResolvedDataDirectory(brokerCfg.getData().getDirectory());
     final var scheduler =
         new ActorSchedulerConfiguration(
-                brokerSpringConfig.schedulerConfiguration(brokerSpringConfig.actorPoolSizing()),
+                brokerSpringConfig.schedulerConfiguration(
+                    brokerSpringConfig.actorPoolSizing(dataDirectory)),
                 IdleStrategySupplier.ofDefault(),
                 actorClockConfiguration,
                 meterRegistry)
@@ -550,7 +553,7 @@ public class ClusteringRule extends ExternalResource {
             .scheduler();
 
     final var clusterConfiguration =
-        new AtomixClusterConfiguration(clusterConfig, actorConfig, meterRegistry);
+        new AtomixClusterConfiguration(clusterConfig, config.schedulerIdentity(), meterRegistry);
     final var atomixCluster = clusterConfiguration.atomixCluster();
     atomixCluster.start().join();
 

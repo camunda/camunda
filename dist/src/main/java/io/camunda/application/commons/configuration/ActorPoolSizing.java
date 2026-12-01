@@ -7,6 +7,7 @@
  */
 package io.camunda.application.commons.configuration;
 
+import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.partitioning.topology.StaticConfigurationGenerator;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ThreadsCfg;
@@ -37,6 +38,7 @@ public final class ActorPoolSizing {
   private static final Logger LOGGER = LoggerFactory.getLogger(ActorPoolSizing.class);
 
   private final BrokerCfg config;
+  private final Path dataDirectory;
   private final Map<String, Integer> configuredPartitionCountsPerTenant;
 
   /**
@@ -44,8 +46,11 @@ public final class ActorPoolSizing {
    *     tenant, as the cluster would bootstrap
    */
   public ActorPoolSizing(
-      final BrokerCfg config, final Map<String, Integer> configuredPartitionCountsPerTenant) {
+      final BrokerCfg config,
+      final ResolvedDataDirectory resolvedDataDirectory,
+      final Map<String, Integer> configuredPartitionCountsPerTenant) {
     this.config = config;
+    dataDirectory = Path.of(resolvedDataDirectory.directory());
     this.configuredPartitionCountsPerTenant = configuredPartitionCountsPerTenant;
   }
 
@@ -75,9 +80,7 @@ public final class ActorPoolSizing {
    */
   public int tenantDefaultCount(final String tenantId) {
     final var memberId = config.getCluster().getMemberId();
-    final var persisted =
-        AssignedPartitionsReader.readPartitionCounts(
-            Path.of(config.getData().getDirectory()), memberId);
+    final var persisted = AssignedPartitionsReader.readPartitionCounts(dataDirectory, memberId);
     final int assigned =
         persisted.containsKey(tenantId)
             ? persisted.get(tenantId)
@@ -118,9 +121,7 @@ public final class ActorPoolSizing {
 
   private int assignedPartitions() {
     final var memberId = config.getCluster().getMemberId();
-    final var persisted =
-        AssignedPartitionsReader.readPartitionCounts(
-            Path.of(config.getData().getDirectory()), memberId);
+    final var persisted = AssignedPartitionsReader.readPartitionCounts(dataDirectory, memberId);
     // an empty map means the persisted assignment is not known, e.g. on the first start
     final var partitionCounts = persisted.isEmpty() ? expectedPartitionCounts() : persisted;
     return partitionCounts.values().stream().mapToInt(Integer::intValue).sum();

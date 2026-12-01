@@ -130,6 +130,13 @@ public final class ActorSchedulerConfiguration {
         .setIdleStrategySupplier(idleStrategySupplier);
   }
 
+  /** Scheduler naming, available to Atomix before partition-based pool sizing is possible. */
+  public record SchedulerIdentity(String prefix, String nodeId) {
+    public String name() {
+      return "%s-%s".formatted(prefix, nodeId);
+    }
+  }
+
   /**
    * @param gatewayCpuThreads the CPU threads of a separate scheduler for the gateway side, see
    *     {@link GatewayActorScheduler}. With 0, the gateway side uses the scheduler of this

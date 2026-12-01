@@ -13,6 +13,7 @@ import io.atomix.cluster.MemberId;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.system.configuration.ThreadsCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneAwareCfg;
@@ -82,23 +83,24 @@ final class BrokerBasedConfigurationTest {
   }
 
   @Test
-  void shouldSizeTheSharedSchedulerFromThePartitionsOfAllTenants() throws IOException {
-    // given a broker without dedicated tenant pools that holds three partitions of tenant-a and
-    // two of tenant-b
+  void shouldSizeActorPoolsFromTheResolvedDataDirectory() throws IOException {
+    // given an assignment persisted in a node-specific directory, not the configured base
     final var properties = brokerProperties();
     final var configuration = brokerConfiguration(properties);
+    final var nodeDirectory = dataDirectoryOf(properties).resolve("node-0");
     persistAssignedPartitions(
-        dataDirectoryOf(properties),
-        properties.getCluster().getMemberId(),
-        Map.of("tenant-a", 3, "tenant-b", 2));
+        nodeDirectory, properties.getCluster().getMemberId(), Map.of("tenant-a", 3, "tenant-b", 2));
 
     // when
-    final var schedulerConfiguration =
-        configuration.schedulerConfiguration(configuration.actorPoolSizing());
+    final var sizing =
+        configuration.actorPoolSizing(new ResolvedDataDirectory(nodeDirectory.toString()));
+    final var schedulerConfiguration = configuration.schedulerConfiguration(sizing);
 
-    // then the shared pool runs the partition actors of every tenant of the broker
+    // then shared sizing uses all local partitions, while tenant sizing uses only its own
     assertThat(schedulerConfiguration.cpuThreads()).isEqualTo(5);
     assertThat(schedulerConfiguration.ioThreads()).isEqualTo(5);
+    assertThat(sizing.tenantDefaultCount("tenant-a")).isEqualTo(3);
+    assertThat(sizing.tenantDefaultCount("tenant-b")).isEqualTo(2);
   }
 
   @Test
@@ -113,8 +115,10 @@ final class BrokerBasedConfigurationTest {
         Map.of("tenant-a", 3, "tenant-b", 2));
 
     // when
-    final var schedulerConfiguration =
-        configuration.schedulerConfiguration(configuration.actorPoolSizing());
+    final var sizing =
+        configuration.actorPoolSizing(
+            new ResolvedDataDirectory(dataDirectoryOf(properties).toString()));
+    final var schedulerConfiguration = configuration.schedulerConfiguration(sizing);
 
     // then the partition actors run on the pools of their tenants, so the partitions of the broker
     // say nothing about the shared pool
