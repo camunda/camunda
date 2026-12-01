@@ -239,7 +239,7 @@ prerequisites:
       Every component, unit and visual case here lives in the legacy client.
       The migration will either carry them across or silently drop them, and
       nothing currently watches which.
-    status: not started
+    status: open
 
 lifecycle:
   isolation: >

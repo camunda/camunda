@@ -3,7 +3,7 @@
 // VENDORED FILE — do not edit here.
 //
 // Source of truth: camunda/c8-cross-component-e2e-tests, scripts/coverage-writeback.mjs
-// Vendored at:     b61c91c6c3e4de67fa2d91833b35191c60ed0f72
+// Vendored at:     4ba674e9382e255b9e8e59d2142b4b1a971f1a5c
 //
 // The rule this applies — only `planned` becomes `automated`, and only on
 // evidence that a test by that id exists — is owned by that repository, which
