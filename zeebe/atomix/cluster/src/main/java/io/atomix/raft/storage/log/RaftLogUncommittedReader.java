@@ -62,6 +62,10 @@ public class RaftLogUncommittedReader implements RaftLogReader {
     return journalReader.seek(index);
   }
 
+  public long getNextIndex() {
+    return journalReader.getNextIndex();
+  }
+
   @Override
   public long seekToLast() {
     return journalReader.seekToLast();
