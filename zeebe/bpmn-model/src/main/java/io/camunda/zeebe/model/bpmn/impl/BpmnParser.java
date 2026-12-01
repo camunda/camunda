@@ -22,6 +22,8 @@ import static io.camunda.zeebe.model.bpmn.impl.BpmnModelConstants.BPMN_20_SCHEMA
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import java.io.InputStream;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.validation.Schema;
@@ -31,6 +33,11 @@ import org.camunda.bpm.model.xml.impl.ModelImpl;
 import org.camunda.bpm.model.xml.impl.parser.AbstractModelParser;
 import org.camunda.bpm.model.xml.impl.util.ReflectUtil;
 import org.camunda.bpm.model.xml.instance.DomDocument;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 
 /**
@@ -39,6 +46,9 @@ import org.xml.sax.SAXException;
  * @author Daniel Meyer
  */
 public class BpmnParser extends AbstractModelParser {
+
+  private static final Logger LOG = LoggerFactory.getLogger(BpmnParser.class);
+  private static final String XSI_NS = "http://www.w3.org/2001/XMLSchema-instance";
 
   public BpmnParser() {
     schemaFactory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
@@ -60,7 +70,55 @@ public class BpmnParser extends AbstractModelParser {
 
   @Override
   public BpmnModelInstanceImpl parseModelFromStream(final InputStream inputStream) {
-    return (BpmnModelInstanceImpl) super.parseModelFromStream(inputStream);
+    final BpmnModelInstanceImpl model =
+        (BpmnModelInstanceImpl) super.parseModelFromStream(inputStream);
+    logSchemaLocationHints(model);
+    return model;
+  }
+
+  /** Whether this parser uses the schemas that the hints in a model point at. */
+  protected boolean followsSchemaLocationHints() {
+    return false;
+  }
+
+  private void logSchemaLocationHints(final BpmnModelInstanceImpl model) {
+    final boolean followed = followsSchemaLocationHints();
+    if (!followed && !LOG.isDebugEnabled()) {
+      return;
+    }
+    final Document document = (Document) model.getDocument().getDomSource().getNode();
+    final List<String> hints = new ArrayList<>();
+    final NodeList elements = document.getElementsByTagName("*");
+    for (int i = 0; i < elements.getLength(); i++) {
+      final Element element = (Element) elements.item(i);
+      final String[] pairs = element.getAttributeNS(XSI_NS, "schemaLocation").trim().split("\\s+");
+      for (int j = 0; j + 1 < pairs.length; j += 2) {
+        if (!BPMN20_NS.equals(pairs[j])) {
+          hints.add(pairs[j] + " " + pairs[j + 1]);
+        }
+      }
+      final String noNamespaceHint = element.getAttributeNS(XSI_NS, "noNamespaceSchemaLocation");
+      if (!noNamespaceHint.isEmpty()) {
+        hints.add("(no namespace) " + noNamespaceHint);
+      }
+    }
+    if (hints.isEmpty()) {
+      return;
+    }
+
+    final List<String> processIds = new ArrayList<>();
+    final NodeList processes = document.getElementsByTagNameNS(BPMN20_NS, "process");
+    for (int i = 0; i < processes.getLength(); i++) {
+      processIds.add(((Element) processes.item(i)).getAttribute("id"));
+    }
+    final String message =
+        "The BPMN model with process ids {} has xsi:schemaLocation hints for namespaces other"
+            + " than BPMN: {}. The hints are {}.";
+    if (followed) {
+      LOG.warn(message, processIds, hints, "followed");
+    } else {
+      LOG.debug(message, processIds, hints, "ignored");
+    }
   }
 
   @Override
