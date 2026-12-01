@@ -289,7 +289,8 @@ final class StandaloneGatewaySecurityTest {
 
     final var clusterConfig = gatewayConfig.clusterConfig();
     final var clusterConfiguration =
-        new AtomixClusterConfiguration(clusterConfig, null, meterRegistry);
+        new AtomixClusterConfiguration(
+            clusterConfig, gatewayConfig.schedulerIdentity(), meterRegistry);
     atomixCluster = clusterConfiguration.atomixCluster();
     final ActorSchedulerConfiguration actorSchedulerConfiguration =
         new ActorSchedulerConfiguration(

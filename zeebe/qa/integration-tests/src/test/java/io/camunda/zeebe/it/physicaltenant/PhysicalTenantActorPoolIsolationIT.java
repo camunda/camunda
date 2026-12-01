@@ -20,6 +20,7 @@ import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
@@ -29,8 +30,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Verifies that, with an actor pool per physical tenant, a tenant that blocks all of its actor
- * threads does not stall its neighbour. Every tenant pool has a single CPU thread; the test
- * occupies tenant A's, standing in for a long-running job such as a slow FEEL evaluation.
+ * threads does not stall its neighbour. The test occupies tenant A's only CPU thread, standing in
+ * for a long-running job such as a slow FEEL evaluation.
  *
  * <p>With the tenant pools disabled, the partitions of all tenants run on the broker-wide
  * scheduler, so a tenant that blocks its threads takes them from its neighbour.
@@ -39,23 +40,20 @@ import org.junit.jupiter.api.Test;
 final class PhysicalTenantActorPoolIsolationIT {
 
   private static final String TENANT_A = "tenanta";
+  private static final int DEFAULT_PARTITION_COUNT = 3;
 
   private static final PhysicalTenantsITHelper TENANTS =
       PhysicalTenantsITHelper.builder()
-          .withTenant(PhysicalTenantsITHelper.DEFAULT_TENANT_ID, Storage.none())
-          .withTenant(TENANT_A, Storage.none())
+          .withTenant(
+              PhysicalTenantsITHelper.DEFAULT_TENANT_ID, Storage.none(), DEFAULT_PARTITION_COUNT)
+          .withTenant(TENANT_A, Storage.none(), 1)
           .build();
 
-  @TestZeebe
+  @TestZeebe(partitionCount = DEFAULT_PARTITION_COUNT)
   private final TestStandaloneBroker broker =
       TENANTS
           .configure(new TestStandaloneBroker().withUnauthenticatedAccess())
-          .withUnifiedConfig(
-              camunda -> {
-                final var tenantPool = camunda.getSystem().getActorPool();
-                tenantPool.setEnabled(true);
-                tenantPool.setCpuThreadCount(1);
-              });
+          .withUnifiedConfig(camunda -> camunda.getSystem().getActorPool().setEnabled(true));
 
   @AutoClose private CamundaClient defaultClient;
   @AutoClose private CamundaClient tenantAClient;
@@ -101,6 +99,45 @@ final class PhysicalTenantActorPoolIsolationIT {
 
     // and tenant A recovers once its thread is released
     awaitWritesAccepted(tenantAClient);
+  }
+
+  @Test
+  void shouldSizeEachActorPoolFromItsOwnPartitions() {
+    // given
+    final var defaultTenant = PhysicalTenantsITHelper.DEFAULT_TENANT_ID;
+    final var defaultPartition = awaitPartition(defaultTenant);
+    final var tenantAPartition = awaitPartition(TENANT_A);
+
+    // when
+    final var defaultThreads = actorThreadNames(defaultPartition, defaultTenant);
+    final var tenantAThreads = actorThreadNames(tenantAPartition, TENANT_A);
+
+    // then
+    assertThat(defaultThreads)
+        .containsExactlyInAnyOrder(
+            defaultTenant + "-zb-actors-0",
+            defaultTenant + "-zb-actors-1",
+            defaultTenant + "-zb-actors-2",
+            defaultTenant + "-zb-fs-workers-0",
+            defaultTenant + "-zb-fs-workers-1",
+            defaultTenant + "-zb-fs-workers-2");
+    assertThat(tenantAThreads)
+        .containsExactlyInAnyOrder(TENANT_A + "-zb-actors-0", TENANT_A + "-zb-fs-workers-0");
+  }
+
+  private static List<String> actorThreadNames(
+      final ZeebePartition partition, final String tenantId) {
+    final var group = new AtomicReference<ThreadGroup>();
+    partition.run(() -> group.set(Thread.currentThread().getThreadGroup()));
+    await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(group.get()).isNotNull());
+    return Thread.getAllStackTraces().keySet().stream()
+        .filter(thread -> thread.getThreadGroup() == group.get())
+        .map(Thread::getName)
+        .filter(
+            name ->
+                name.startsWith(tenantId + "-zb-actors-")
+                    || name.startsWith(tenantId + "-zb-fs-workers-"))
+        .toList();
   }
 
   private ZeebePartition awaitPartition(final String tenantId) {

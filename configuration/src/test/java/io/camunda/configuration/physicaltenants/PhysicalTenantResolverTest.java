@@ -99,19 +99,13 @@ class PhysicalTenantResolverTest {
   }
 
   @Test
-  void shouldApplyPhysicalTenantActorPoolThreadCountsToEachTenantBrokerConfig() {
-    // given a broker-wide actor pool with different CPU and IO thread counts for each tenant
+  void shouldApplyPhysicalTenantActorPoolEnablementToEachTenantBrokerConfig() {
+    // given a broker-wide actor pool that every tenant inherits
     setProperties(
         Map.of(
             "camunda.system.actor-pool.enabled", true,
-            "camunda.system.actor-pool.cpu-thread-count", 4,
-            "camunda.system.actor-pool.io-thread-count", 6,
-            "camunda.physical-tenants.tenanta.system.actor-pool.cpu-thread-count", 1,
-            "camunda.physical-tenants.tenanta.system.actor-pool.io-thread-count", 2,
             "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
                 "tenanta",
-            "camunda.physical-tenants.tenantb.system.actor-pool.cpu-thread-count", 3,
-            "camunda.physical-tenants.tenantb.system.actor-pool.io-thread-count", 5,
             "camunda.physical-tenants.tenantb.data.secondary-storage.elasticsearch.index-prefix",
                 "tenantb"),
         "tenanta",
@@ -122,19 +116,67 @@ class PhysicalTenantResolverTest {
     final var tenantA =
         BrokerBasedPropertiesOverride.convert(resolver.forPhysicalTenant("tenanta"))
             .getThreads()
-            .getPhysicalTenantActorPool();
+            .isPhysicalTenantActorPoolEnabled();
     final var tenantB =
         BrokerBasedPropertiesOverride.convert(resolver.forPhysicalTenant("tenantb"))
             .getThreads()
-            .getPhysicalTenantActorPool();
+            .isPhysicalTenantActorPoolEnabled();
 
-    // then each broker config keeps actor-pool enablement and its own thread counts
-    assertThat(tenantA.enabled()).isTrue();
-    assertThat(tenantA.cpuThreads()).isEqualTo(1);
-    assertThat(tenantA.ioThreads()).isEqualTo(2);
-    assertThat(tenantB.enabled()).isTrue();
-    assertThat(tenantB.cpuThreads()).isEqualTo(3);
-    assertThat(tenantB.ioThreads()).isEqualTo(5);
+    // then each broker config keeps the switch
+    assertThat(tenantA).isTrue();
+    assertThat(tenantB).isTrue();
+  }
+
+  @Test
+  void shouldApplyPhysicalTenantActorPoolThreadCountsToEachTenantConfiguration() {
+    // given a broker-wide default for the tenant pools and two tenants, one of which overrides it
+    setProperties(
+        Map.of(
+            "camunda.system.actor-pool.enabled", true,
+            "camunda.system.actor-pool.cpu-thread-count", 4,
+            "camunda.system.actor-pool.io-thread-count", 6,
+            "camunda.physical-tenants.tenanta.system.actor-pool.cpu-thread-count", 1,
+            "camunda.physical-tenants.tenanta.system.actor-pool.io-thread-count", 2,
+            "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                "tenanta",
+            "camunda.physical-tenants.tenantb.data.secondary-storage.elasticsearch.index-prefix",
+                "tenantb"),
+        "tenanta",
+        "tenantb");
+
+    // when
+    final PhysicalTenantResolver resolver = newResolver();
+    final var tenantA = resolver.forPhysicalTenant("tenanta").getSystem().getActorPool();
+    final var tenantB = resolver.forPhysicalTenant("tenantb").getSystem().getActorPool();
+
+    // then the overriding tenant keeps its own counts, the other keeps the broker-wide default
+    assertThat(tenantA.getCpuThreadCount()).isEqualTo(1);
+    assertThat(tenantA.getIoThreadCount()).isEqualTo(2);
+    assertThat(tenantB.getCpuThreadCount()).isEqualTo(4);
+    assertThat(tenantB.getIoThreadCount()).isEqualTo(6);
+  }
+
+  @Test
+  void shouldKeepSharedThreadCountsIndependentOfTenantActorPoolOverrides() {
+    // given a tenant that overrides the counts of its own pool
+    setProperties(
+        Map.of(
+            "camunda.system.cpu-thread-count", 4,
+            "camunda.system.io-thread-count", 6,
+            "camunda.physical-tenants.tenanta.system.actor-pool.cpu-thread-count", 1,
+            "camunda.physical-tenants.tenanta.system.actor-pool.io-thread-count", 2,
+            "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                "tenanta"),
+        "tenanta");
+
+    // when
+    final Camunda tenantA = newResolver().forPhysicalTenant("tenanta");
+
+    // then the override sizes only the tenant pool, not the shared pool of the broker
+    assertThat(tenantA.getSystem().getActorPool().getCpuThreadCount()).isEqualTo(1);
+    assertThat(tenantA.getSystem().getActorPool().getIoThreadCount()).isEqualTo(2);
+    assertThat(tenantA.getSystem().getCpuThreadCount()).isEqualTo(4);
+    assertThat(tenantA.getSystem().getIoThreadCount()).isEqualTo(6);
   }
 
   @ParameterizedTest

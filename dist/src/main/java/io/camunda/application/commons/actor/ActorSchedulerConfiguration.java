@@ -8,13 +8,15 @@
 package io.camunda.application.commons.actor;
 
 import io.camunda.application.commons.actor.ActorIdleStrategyConfiguration.IdleStrategySupplier;
+import io.camunda.application.commons.configuration.ActorPoolSizing;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
-import io.camunda.zeebe.broker.system.configuration.TenantActorPoolCfg;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Objects;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -74,14 +76,21 @@ public final class ActorSchedulerConfiguration {
    * The schedulers of the physical tenants. With the tenant pool disabled, all tenants use the
    * scheduler of the broker. Otherwise each tenant gets a scheduler of its own, named after the
    * broker-wide one and the tenant, when its first partition actor is submitted.
+   *
+   * <p>The sizing is taken as an {@link ObjectProvider} because the pools can only be enabled from
+   * the broker configuration, which a standalone gateway does not have: the gateway runs without
+   * the {@code broker} profile, so it has no {@link ActorPoolSizing} bean and must not need one.
    */
   @Bean
   public PhysicalTenantActorSchedulers physicalTenantActorSchedulers(
-      final ActorScheduler scheduler, final PhysicalTenantResolver physicalTenantResolver) {
-    if (!schedulerConfiguration.tenantActorPool().enabled()) {
+      final ActorScheduler scheduler,
+      final PhysicalTenantResolver physicalTenantResolver,
+      final ObjectProvider<ActorPoolSizing> actorPoolSizingProvider) {
+    if (!schedulerConfiguration.tenantActorPoolEnabled()) {
       return PhysicalTenantActorSchedulers.shared(scheduler);
     }
 
+    final var actorPoolSizing = actorPoolSizingProvider.getObject();
     // a fixed parent keeps the tenant groups siblings, whichever thread creates them
     final var tenantThreadGroups = new ThreadGroup("physical-tenants");
     return PhysicalTenantActorSchedulers.dedicated(
@@ -89,6 +98,9 @@ public final class ActorSchedulerConfiguration {
           final var tenantActorPool =
               physicalTenantResolver.forPhysicalTenant(physicalTenantId).getSystem().getActorPool();
           tenantActorPool.validate();
+          // no floor like the shared pool has: a tenant pool only runs the actors of its own
+          // partitions, so one replica needs one thread
+          final int defaultThreadCount = actorPoolSizing.tenantDefaultCount(physicalTenantId);
           return newScheduler(schedulerConfiguration.schedulerPrefix())
               .setSchedulerName(
                   String.format(
@@ -96,8 +108,12 @@ public final class ActorSchedulerConfiguration {
                       schedulerConfiguration.schedulerPrefix(),
                       schedulerConfiguration.nodeId(),
                       physicalTenantId))
-              .setCpuBoundActorThreadCount(tenantActorPool.getCpuThreadCount())
-              .setIoBoundActorThreadCount(tenantActorPool.getIoThreadCount())
+              .setCpuBoundActorThreadCount(
+                  Objects.requireNonNullElse(
+                      tenantActorPool.getCpuThreadCount(), defaultThreadCount))
+              .setIoBoundActorThreadCount(
+                  Objects.requireNonNullElse(
+                      tenantActorPool.getIoThreadCount(), defaultThreadCount))
               .setActorThreadFactory(
                   new DefaultActorThreadFactory(
                       physicalTenantId + "-",
@@ -114,12 +130,19 @@ public final class ActorSchedulerConfiguration {
         .setIdleStrategySupplier(idleStrategySupplier);
   }
 
+  /** Scheduler naming, available to Atomix before partition-based pool sizing is possible. */
+  public record SchedulerIdentity(String prefix, String nodeId) {
+    public String name() {
+      return "%s-%s".formatted(prefix, nodeId);
+    }
+  }
+
   /**
    * @param gatewayCpuThreads the CPU threads of a separate scheduler for the gateway side, see
    *     {@link GatewayActorScheduler}. With 0, the gateway side uses the scheduler of this
    *     configuration.
-   * @param tenantActorPool the settings of the schedulers of the physical tenants, see {@link
-   *     PhysicalTenantActorSchedulers}
+   * @param tenantActorPoolEnabled whether each physical tenant gets a scheduler of its own, see
+   *     {@link PhysicalTenantActorSchedulers}
    */
   public record SchedulerConfiguration(
       int cpuThreads,
@@ -128,5 +151,5 @@ public final class ActorSchedulerConfiguration {
       boolean metricsEnabled,
       String schedulerPrefix,
       String nodeId,
-      TenantActorPoolCfg tenantActorPool) {}
+      boolean tenantActorPoolEnabled) {}
 }

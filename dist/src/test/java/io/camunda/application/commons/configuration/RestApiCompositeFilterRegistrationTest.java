@@ -16,8 +16,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.camunda.application.commons.configuration.WorkingDirectoryConfiguration.WorkingDirectory;
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.beans.GatewayBasedProperties;
+import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.dynamic.nodeid.NodeInstance;
 import io.camunda.zeebe.dynamic.nodeid.Version;
@@ -38,6 +40,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.autoconfigure.context.LifecycleProperties;
+import org.springframework.mock.env.MockEnvironment;
 
 /**
  * The composite filter wrapping user-defined REST API filters must not reach the request path when
@@ -156,7 +159,8 @@ final class RestApiCompositeFilterRegistrationTest {
         new WorkingDirectory(workingDirectory, true),
         nodeIdProvider,
         properties,
-        new LifecycleProperties());
+        new LifecycleProperties(),
+        PhysicalTenantResolver.of(new MockEnvironment(), new Camunda()));
   }
 
   private GatewayBasedConfiguration gatewayConfiguration(final List<FilterCfg> filters) {

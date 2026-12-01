@@ -36,12 +36,15 @@ import io.camunda.client.api.response.BrokerInfo;
 import io.camunda.client.api.response.Topology;
 import io.camunda.client.impl.util.AddressUtil;
 import io.camunda.cluster.PhysicalTenantIds;
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.beans.GatewayBasedProperties;
+import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.bootstrap.BrokerContext;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -122,6 +125,7 @@ import org.junit.runners.model.Statement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.context.LifecycleProperties;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -380,9 +384,11 @@ public class ClusteringRule extends ExternalResource {
             "Broker",
             meterRegistry);
 
+    final var dataDirectory = new ResolvedDataDirectory(brokerCfg.getData().getDirectory());
     final var scheduler =
         new ActorSchedulerConfiguration(
-                brokerSpringConfig.schedulerConfiguration(),
+                brokerSpringConfig.schedulerConfiguration(
+                    brokerSpringConfig.actorPoolSizing(dataDirectory)),
                 IdleStrategySupplier.ofDefault(),
                 actorClockConfiguration,
                 meterRegistry)
@@ -547,7 +553,7 @@ public class ClusteringRule extends ExternalResource {
             .scheduler();
 
     final var clusterConfiguration =
-        new AtomixClusterConfiguration(clusterConfig, actorConfig, meterRegistry);
+        new AtomixClusterConfiguration(clusterConfig, config.schedulerIdentity(), meterRegistry);
     final var atomixCluster = clusterConfiguration.atomixCluster();
     atomixCluster.start().join();
 
@@ -1042,7 +1048,11 @@ public class ClusteringRule extends ExternalResource {
 
     final var staticNodeIdProvider = NodeIdProvider.staticProvider(cfg.getCluster().getNodeId());
     return new BrokerBasedConfiguration(
-        workingDir, staticNodeIdProvider, cfg, new LifecycleProperties());
+        workingDir,
+        staticNodeIdProvider,
+        cfg,
+        new LifecycleProperties(),
+        PhysicalTenantResolver.of(new MockEnvironment(), new Camunda()));
   }
 
   public Leader getCurrentLeaderForPartition(final int partition) {
