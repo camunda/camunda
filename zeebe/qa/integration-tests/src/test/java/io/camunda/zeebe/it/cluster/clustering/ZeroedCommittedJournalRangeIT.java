@@ -83,6 +83,46 @@ final class ZeroedCommittedJournalRangeIT {
                     .isNotEqualTo(PartitionBrokerHealth.HEALTHY));
   }
 
+  @Test
+  void shouldElectAnotherLeaderWhenTheLeaderCannotReplicateZeroedCommittedEntries()
+      throws IOException {
+    // given - a follower that misses committed entries, which read back as zeros on the leader
+    final var leader = cluster.leaderForPartition(PARTITION_ID);
+    final var follower =
+        cluster.brokers().values().stream().filter(b -> b != leader).findFirst().orElseThrow();
+
+    try (final var leaderClient = leader.newClientBuilder().build()) {
+      publishMessages(leaderClient, 10);
+      follower.stop();
+
+      final var segment = onlySegmentOf(leader);
+      final long zeroedFrom = JournalSegmentFiles.awaitAppendsStopped(segment, 0);
+      publishMessages(leaderClient, 10);
+      final long zeroedUntil = JournalSegmentFiles.awaitAppendsStopped(segment, zeroedFrom);
+      final long processedPosition = processedPosition(PartitionsActuator.of(leader));
+      JournalSegmentFiles.zero(segment, zeroedFrom, zeroedUntil);
+
+      // when - the leader has to read the zeroed entries for the follower
+      follower.start();
+
+      // then - another broker leads, and the follower replays the entries it got from it
+      final int leaderId = Integer.parseInt(leader.nodeId().id());
+      final var followerPartitions = PartitionsActuator.of(follower);
+      Awaitility.await("another broker leads the partition, and the follower caught up")
+          .atMost(Duration.ofSeconds(60))
+          .ignoreExceptions()
+          .untilAsserted(
+              () -> {
+                assertThat(leaderOf(leaderClient)).isNotNull().isNotEqualTo(leaderId);
+                assertThat(partitionHealthOf(leaderClient, follower))
+                    .contains(PartitionBrokerHealth.HEALTHY);
+                assertThat(processedPosition(followerPartitions))
+                    .isGreaterThanOrEqualTo(processedPosition);
+              });
+      publishMessages(leaderClient, 1);
+    }
+  }
+
   private void publishMessages(final int count) {
     publishMessages(client, count);
   }
@@ -128,6 +168,18 @@ final class ZeroedCommittedJournalRangeIT {
         .filter(p -> p.getPartitionId() == PARTITION_ID)
         .findFirst()
         .map(p -> p.getHealth());
+  }
+
+  /** Returns the node id of the broker leading the partition, or null if there is none. */
+  private static Integer leaderOf(final CamundaClient client) {
+    return client.newTopologyRequest().send().join().getBrokers().stream()
+        .filter(
+            b ->
+                b.getPartitions().stream()
+                    .anyMatch(p -> p.getPartitionId() == PARTITION_ID && p.isLeader()))
+        .map(b -> b.getNodeId())
+        .findFirst()
+        .orElse(null);
   }
 
   private static Path onlySegmentOf(final TestStandaloneBroker broker) {
