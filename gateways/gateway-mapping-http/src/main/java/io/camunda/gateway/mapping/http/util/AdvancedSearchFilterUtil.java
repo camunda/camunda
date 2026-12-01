@@ -174,10 +174,10 @@ public class AdvancedSearchFilterUtil {
     if (value == null) {
       return Optional.empty();
     }
-    return findValueIssue(value).map(issue -> violationMessage(issue, property.getName()));
+    return findInvalidFilterValue(value).map(issue -> violationMessage(issue, property.getName()));
   }
 
-  private static String violationMessage(final ValueIssue issue, final String property) {
+  private static String violationMessage(final InvalidFilterValue issue, final String property) {
     return switch (issue) {
       case EMPTY -> ERROR_MESSAGE_EMPTY_FILTER_PROPERTY.formatted(property);
       case NULL_LIST_VALUE -> ERROR_MESSAGE_NULL_FILTER_PROPERTY_VALUE.formatted(property);
@@ -206,7 +206,7 @@ public class AdvancedSearchFilterUtil {
   }
 
   /** Why the value of an advanced filter property cannot be used as given. */
-  public enum ValueIssue {
+  public enum InvalidFilterValue {
     /** No operator yields an operation, for example {@code {"$in": []}}. */
     EMPTY,
     /**
@@ -222,16 +222,16 @@ public class AdvancedSearchFilterUtil {
    * get$In}, once and reports what is wrong with it. Any other value, and a usable filter, has no
    * issue.
    */
-  public static Optional<ValueIssue> findValueIssue(final Object value) {
+  public static Optional<InvalidFilterValue> findInvalidFilterValue(final Object value) {
     return readOperands(value).flatMap(AdvancedSearchFilterUtil::classify);
   }
 
-  private static Optional<ValueIssue> classify(final List<Object> operands) {
+  private static Optional<InvalidFilterValue> classify(final List<Object> operands) {
     if (operands.stream().anyMatch(AdvancedSearchFilterUtil::isListWithNull)) {
-      return Optional.of(ValueIssue.NULL_LIST_VALUE);
+      return Optional.of(InvalidFilterValue.NULL_LIST_VALUE);
     }
     if (operands.stream().noneMatch(AdvancedSearchFilterUtil::isUsableOperand)) {
-      return Optional.of(ValueIssue.EMPTY);
+      return Optional.of(InvalidFilterValue.EMPTY);
     }
     return Optional.empty();
   }
