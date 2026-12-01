@@ -48,8 +48,9 @@ import org.immutables.value.Value.Style.ValidationMethod;
     get = {"is*", "get*"},
     // do not generate code which relies on Guava or other libraries
     jdkOnly = true,
-    // A nested variable can change after construction, invalidating a cached hash.
-    defaults = @Value.Immutable(lazyhash = false),
+    // do not pre-compute the hash, instead compute it once the first time it's required and memoize
+    // it
+    defaults = @Value.Immutable(lazyhash = true),
     // allow null values to be passed; this allows for partial deserialization
     validationMethod = ValidationMethod.NONE,
     clearBuilder = true,
