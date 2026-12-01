@@ -220,6 +220,27 @@ public interface UserTaskFilterBase extends SearchRequestFilter {
   UserTaskFilterBase processInstanceKey(final Consumer<BasicLongProperty> fn);
 
   /**
+   * Filters user tasks by the specified root process instance key. The root process instance is the
+   * top-level ancestor of the process instance hierarchy, so this also matches user tasks of called
+   * process instances. User tasks created before 8.9 don't have a root process instance key and are
+   * not matched.
+   *
+   * @param rootProcessInstanceKey the root process instance key of the user task
+   * @return the updated filter
+   */
+  UserTaskFilterBase rootProcessInstanceKey(final Long rootProcessInstanceKey);
+
+  /**
+   * Filters user tasks by the specified root process instance key using {@link BasicLongProperty}
+   * consumer. User tasks created before 8.9 don't have a root process instance key and are not
+   * matched.
+   *
+   * @param fn the root process instance key {@link BasicLongProperty} consumer of the user task
+   * @return the updated filter
+   */
+  UserTaskFilterBase rootProcessInstanceKey(final Consumer<BasicLongProperty> fn);
+
+  /**
    * Filters user tasks by the specified tenant ID.
    *
    * @param tenantId representing the tenant associated with this task
