@@ -18,7 +18,6 @@ import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.clusterbehavior.tracker.api.ClusterBehaviorTracker;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
-import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,10 +84,7 @@ class ClusterBehaviorTrackerStepTest {
     @Test
     void shouldUseTheBinaryVersionAsBehaviorVersion() {
       // given
-      final var binaryVersion =
-          VersionUtil.getSemanticVersion()
-              .map(SemanticVersion::withoutPreRelease)
-              .orElse(ClusterBehavior.UNKNOWN_VERSION);
+      final var binaryVersion = VersionUtil.getSemanticVersion().orElseThrow().withoutPreRelease();
 
       // when
       sut.startup(testBrokerStartupContext);
@@ -108,6 +104,9 @@ class ClusterBehaviorTrackerStepTest {
       // then
       final var tracker = testBrokerStartupContext.getClusterBehaviorTracker();
       assertThat(tracker.enabled()).isEqualTo(ClusterBehavior.empty());
+      // equals ignores the behavior version, so this tells the empty set apart from the supported
+      // set while the catalog has no entries
+      assertThat(tracker.enabled().behaviorVersion()).isEqualTo(ClusterBehavior.UNKNOWN_VERSION);
     }
   }
 
