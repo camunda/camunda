@@ -40,8 +40,8 @@ var update = flag.Bool("update-golden", false,
 // its PathFilter selects them, as in the "k6" scenario.
 //
 // DualRegionZone, when set ("region-a" or "region-b"), renders the platform and load-test-setup
-// charts as that half of a dual region cluster (dual_region=true) against the fixed
-// dualRegionPeerNamespace. A set Workload is passed to both renders. The scenario=max overrides that
+// charts as that half of a dual region cluster (dual_region=true). The scenario name must end in
+// -ra or -rb, as the namespace does. A set Workload is passed to both renders. The scenario=max overrides that
 // the dual region application-override.yml merges in have no golden scenario,
 // as dual region is not stress tested. Only supported on versions with dual_region_supported=true
 // (main, stable-810).
@@ -159,31 +159,19 @@ var defaultScenarios = []scenario{
 	// generators and without the leader balancer. Optimize runs in region A only, but the
 	// brokers of both regions export the zeebe-record indices to region A's Elasticsearch, so
 	// region-b renders the exporter without deploying Optimize.
-	{Name: "optimize-realistic-dual-region-a", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-a", Workload: "realistic"},
-	{Name: "optimize-realistic-dual-region-b", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-b", Workload: "realistic"},
+	{Name: "optimize-realistic-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-a", Workload: "realistic"},
+	{Name: "optimize-realistic-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegionZone: "region-b", Workload: "realistic"},
 	// Without secondary storage there is nothing to export to, so no exporters are generated.
-	{Name: "none-dual-region-a", Storage: "none", DualRegionZone: "region-a"},
+	{Name: "none-dual-region-ra", Storage: "none", DualRegionZone: "region-a"},
 }
 
 // dualRegionVersions are the setup versions with dual_region_supported=true.
 var dualRegionVersions = []string{"main", "stable-810"}
 
-// dualRegionPeerNamespace and dualRegionClusterName are fixed, so the rendered contact points,
-// exporter URLs and cluster name are deterministic.
-const (
-	dualRegionPeerNamespace = "c8-golden-dual-region-peer"
-	dualRegionClusterName   = "c8-golden-dual-region"
-)
-
 // dualRegionVars returns the make variables that render a namespace as one half of a dual
-// region cluster.
+// region cluster. The namespace must end in -ra for region-a and -rb for region-b.
 func dualRegionVars(zone string) []string {
-	return []string{
-		"dual_region=true",
-		"dual_region_zone=" + zone,
-		"dual_region_peer_namespace=" + dualRegionPeerNamespace,
-		"dual_region_cluster_name=" + dualRegionClusterName,
-	}
+	return []string{"dual_region=true", "dual_region_zone=" + zone}
 }
 
 // versions lists the setup directories under test, each the name of a directory
@@ -413,12 +401,8 @@ func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
 			"dual_region=true requires secondary_storage=elasticsearch or none"},
 		{"invalid-zone", "main", "elasticsearch", dualRegionVars("region-c"),
 			"dual_region=true requires dual_region_zone to be region-a or region-b"},
-		{"missing-peer", "main", "elasticsearch",
-			[]string{"dual_region=true", "dual_region_zone=region-a", "dual_region_cluster_name=" + dualRegionClusterName},
-			"dual_region=true requires dual_region_peer_namespace"},
-		{"missing-cluster-name", "main", "elasticsearch",
-			[]string{"dual_region=true", "dual_region_zone=region-a", "dual_region_peer_namespace=" + dualRegionPeerNamespace},
-			"dual_region=true requires dual_region_cluster_name"},
+		{"wrong-namespace-suffix", "main", "elasticsearch", dualRegionVars("region-b"),
+			"dual_region=true requires a namespace ending in -rb for dual_region_zone=region-b"},
 		{"physical-tenants", "main", "elasticsearch", append(dualRegionVars("region-a"), "physical_tenant_count=1"),
 			"dual_region=true does not support physical_tenant_count > 0"},
 	}
@@ -428,7 +412,7 @@ func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
 			t.Parallel()
 
 			// given
-			ns := Scaffold(t, c.version, "c8-golden-dual-region-reject-"+c.name, c.storage, "false")
+			ns := Scaffold(t, c.version, "c8-golden-dual-region-reject-"+c.name+"-ra", c.storage, "false")
 			defer ns.Cleanup()
 
 			// when

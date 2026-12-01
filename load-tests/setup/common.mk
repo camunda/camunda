@@ -78,18 +78,20 @@ chaos ?= false
 # Pass directly: make install physical_tenant_count=3 secondary_storage=postgresql
 physical_tenant_count ?= 0
 # Make this namespace one half of a cluster that spans two namespaces, "region-a" and "region-b"
-# (see the fragments in dual-region/). Run `make install` in both namespaces, each with the
-# zone of its own brokers and the namespace of the other region:
-#   make install dual_region=true dual_region_zone=region-a dual_region_peer_namespace=c8-x-rb \
-#       dual_region_cluster_name=c8-x
+# (see the fragments in dual-region/). Run `make install` in both namespaces (c8-x-ra and c8-x-rb),
+# each with the zone of its own brokers:
+#   make install dual_region=true dual_region_zone=region-a
 # Needs secondary_storage=elasticsearch or none, and no physical tenants; with elasticsearch, every
 # broker exports to the Elasticsearch of both regions. Optimize runs in region A only, with
 # enable_optimize=true in both namespaces so the brokers of both regions export what it imports.
 dual_region ?= false
 dual_region_zone ?=
-dual_region_peer_namespace ?=
-# Must be the same in both namespaces: brokers only join a cluster of their own name.
-dual_region_cluster_name ?=
+# The namespaces are always <cluster name>-ra and <cluster name>-rb. The cluster name is shared by
+# both (brokers only join a cluster of their own name), and each namespace finds the other by name.
+_dual_region_letter = $(patsubst region-%,%,$(dual_region_zone))
+_dual_region_cluster_name = $(patsubst %-r$(_dual_region_letter),%,$(namespace))
+_dual_region_namespace_a = $(_dual_region_cluster_name)-ra
+_dual_region_namespace_b = $(_dual_region_cluster_name)-rb
 # Optional: additional Helm configuration for the Camunda Platform release.
 # Use this to pass extra `--set`/`-f` flags, for example:
 #   make install additional_platform_configuration="--set zeebeGateway.env[0].name=FOO --set zeebeGateway.env[0].value=bar"
@@ -208,11 +210,8 @@ endif
 ifeq ($(filter $(dual_region_zone),region-a region-b),)
 $(error dual_region=true requires dual_region_zone to be region-a or region-b)
 endif
-ifeq ($(dual_region_peer_namespace),)
-$(error dual_region=true requires dual_region_peer_namespace)
-endif
-ifeq ($(dual_region_cluster_name),)
-$(error dual_region=true requires dual_region_cluster_name)
+ifeq ($(_dual_region_cluster_name),$(namespace))
+$(error dual_region=true requires a namespace ending in -r$(_dual_region_letter) for dual_region_zone=$(dual_region_zone))
 endif
 ifeq ($(filter $(secondary_storage),elasticsearch none),)
 $(error dual_region=true requires secondary_storage=elasticsearch or none)
@@ -260,7 +259,7 @@ endif
 ifeq ($(dual_region),true)
 platform_values += -f ../dual-region/values.yaml \
 	--set orchestration.partitioning.zone=$(dual_region_zone) \
-	--set-string global.zeebeClusterName=$(dual_region_cluster_name)
+	--set-string global.zeebeClusterName=$(_dual_region_cluster_name)
 endif
 
 # Disable Optimize if not enabled (or when there is no secondary storage backend;
@@ -444,8 +443,6 @@ endif
 # contact points of all brokers, and with elasticsearch the exporters (plus the one Optimize reads, if
 # Optimize is enabled). Namespaces and the history/retention blocks of the defaults file are
 # substituted into them, then the fragments are merged into one document.
-_dual_region_namespace_a = $(if $(filter region-a,$(dual_region_zone)),$(namespace),$(dual_region_peer_namespace))
-_dual_region_namespace_b = $(if $(filter region-a,$(dual_region_zone)),$(dual_region_peer_namespace),$(namespace))
 _dual_region_fragments = $(if $(filter max,$(scenario)),camunda-platform-override-values.yaml) \
 	../dual-region/contact-points.yaml \
 	$(if $(filter elasticsearch,$(secondary_storage)),../dual-region/exporters.yaml) \

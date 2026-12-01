@@ -37,9 +37,8 @@
 #   --load-test-setup-helm-values VALUE  Extra --set args for the load-test-setup Helm chart
 #   --scenario SCENARIO           Workload scenario to run
 #   --dual-region-zone ZONE       Make the namespace one half of a dual region cluster: region-a or
-#                                 region-b. Needs the next two options; see load-tests/setup/dual-region
-#   --dual-region-peer-namespace NAMESPACE  Namespace of the other region
-#   --dual-region-cluster-name NAME         Cluster name shared by both regions
+#                                 region-b. The namespace must end in -ra or -rb respectively; see
+#                                 load-tests/setup/dual-region
 
 set -euo pipefail
 
@@ -67,8 +66,6 @@ platform_helm_values=""
 load_test_setup_helm_values=""
 scenario=""
 dual_region_zone=""
-dual_region_peer_namespace=""
-dual_region_cluster_name=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -81,8 +78,6 @@ while [[ $# -gt 0 ]]; do
     --load-test-setup-helm-values) load_test_setup_helm_values="$2"; shift 2 ;;
     --scenario) scenario="$2"; shift 2 ;;
     --dual-region-zone) dual_region_zone="$2"; shift 2 ;;
-    --dual-region-peer-namespace) dual_region_peer_namespace="$2"; shift 2 ;;
-    --dual-region-cluster-name) dual_region_cluster_name="$2"; shift 2 ;;
     *) echo "::error::Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -169,14 +164,11 @@ make_args=(
   additional_load_test_setup_configuration="$additional_load_test_setup_configuration"
 )
 
-# common.mk validates the dual region settings, so a missing zone, peer or cluster name fails there.
-# Any one of them selects dual region, so a partial set is rejected instead of ignored.
-if [[ -n "${dual_region_zone}${dual_region_peer_namespace}${dual_region_cluster_name}" ]]; then
+# common.mk validates the zone and the namespace suffix, so a wrong one fails there.
+if [[ -n "${dual_region_zone}" ]]; then
   make_args+=(
     dual_region=true
     dual_region_zone="${dual_region_zone}"
-    dual_region_peer_namespace="${dual_region_peer_namespace}"
-    dual_region_cluster_name="${dual_region_cluster_name}"
   )
 fi
 

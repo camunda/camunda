@@ -727,14 +727,10 @@ jobs:
           # --set k6.tests.default.enabled=true.
           install_namespace "${NAMESPACE}-rb" \
             --load-test-load "${LOAD_TEST_LOAD}" \
-            --dual-region-zone region-b \
-            --dual-region-peer-namespace "${NAMESPACE}-ra" \
-            --dual-region-cluster-name "${NAMESPACE}"
+            --dual-region-zone region-b
           install_namespace "${NAMESPACE}-ra" \
             --load-test-load "${LOAD_TEST_LOAD}" \
-            --dual-region-zone region-a \
-            --dual-region-peer-namespace "${NAMESPACE}-rb" \
-            --dual-region-cluster-name "${NAMESPACE}"
+            --dual-region-zone region-a
 
       - name: Annotate namespace with workflow run URL
         env:
