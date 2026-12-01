@@ -294,6 +294,9 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
   remaining old-path deletions, then drop the adapter's processors; appliers stay for replay. Not
   done in 8.11, because old receivers keep creating old-path work during the rolling update, and the
   old state has no distribution keys to convert from.
+- **Hooks as their own events:** register each hook with its own event next to `STARTED`, instead
+  of carrying all hooks in `STARTED`, when many or large hooks push `STARTED` toward the max record
+  size.
 - **Supersession and a CANCELLED outcome:** when distributions cancel each other's work, for
   example a resume that must cancel a still-running suspend.
 - **Post-completion markers:** when reprocessing a redelivered command after its work is done
