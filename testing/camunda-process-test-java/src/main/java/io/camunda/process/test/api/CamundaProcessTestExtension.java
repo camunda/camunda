@@ -24,36 +24,16 @@ import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.judge.JudgeConfig;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.api.similarity.SemanticSimilarityConfig;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
-import io.camunda.process.test.impl.assertions.CamundaDataSource;
-import io.camunda.process.test.impl.assertions.util.InstantProbeAwaitBehavior;
-import io.camunda.process.test.impl.cleanup.CleanupStrategy;
-import io.camunda.process.test.impl.cleanup.CleanupStrategyFactory;
-import io.camunda.process.test.impl.client.CamundaClockClient;
-import io.camunda.process.test.impl.client.CamundaClockClientImpl;
-import io.camunda.process.test.impl.client.CamundaManagementClient;
-import io.camunda.process.test.impl.deployment.TestDeploymentService;
-import io.camunda.process.test.impl.extension.CamundaProcessTestContextImpl;
-import io.camunda.process.test.impl.extension.ConditionalBehaviorEngine;
-import io.camunda.process.test.impl.judge.ChatModelAdapterResolver;
+import io.camunda.process.test.impl.lifecycle.CamundaProcessTestLifecycleImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilderImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeDefaults;
-import io.camunda.process.test.impl.runtime.properties.SemanticSimilarityProperties;
-import io.camunda.process.test.impl.similarity.EmbeddingModelAdapterResolver;
-import io.camunda.process.test.impl.testCases.CamundaTestCaseRunner;
-import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
-import io.camunda.process.test.impl.testresult.CamundaProcessTestResultPrinter;
-import io.camunda.process.test.impl.testresult.ProcessTestResult;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.net.URI;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -113,48 +93,29 @@ public class CamundaProcessTestExtension
   private static final String STORE_KEY_COVERAGE_COLLECTOR = "camunda-process-test-coverage";
 
   private static final Logger LOG = LoggerFactory.getLogger(CamundaProcessTestExtension.class);
-  private static final CamundaAssertAwaitBehavior INSTANT_PROBE = new InstantProbeAwaitBehavior();
 
-  private final List<AutoCloseable> createdClients = new ArrayList<>();
-  private final TestDeploymentService testDeploymentService = new TestDeploymentService();
-
-  private final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder;
-  private final CamundaProcessTestResultPrinter processTestResultPrinter;
+  private final CamundaProcessTestRuntimeBuilder runtimeBuilder;
+  private final CamundaProcessTestLifecycleBuilder lifecycleBuilder;
   private final CoverageCollectorBuilder coverageCollectorBuilder;
 
-  private CoverageCollector coverageCollector;
   private CamundaProcessTestRuntime runtime;
-  private CamundaProcessTestResultCollector processTestResultCollector;
-
-  private JudgeConfig judgeConfig;
-  private SemanticSimilarityConfig semanticSimilarityConfig;
-
-  private JsonMapper jsonMapper;
-
-  private CamundaManagementClient camundaManagementClient;
-  private CamundaClockClient camundaClockClient;
-  private CamundaClient testCaseClient;
-  private CamundaDataSource dataSource;
-  private boolean clockResetEnabled = CamundaProcessTestRuntimeDefaults.CLOCK_RESET_ENABLED;
-  private DataDeletionMode dataDeletionMode = CamundaProcessTestRuntimeDefaults.DATA_DELETION_MODE;
-  private Instant testCaseStartTime;
-
-  private CamundaProcessTestContext camundaProcessTestContext;
-  private final ConditionalBehaviorEngine conditionalBehaviorEngine =
-      new ConditionalBehaviorEngine();
+  private CamundaProcessTestLifecycle lifecycle;
+  private TestCaseLifecycle testCase;
 
   CamundaProcessTestExtension(
-      final CamundaProcessTestRuntimeBuilderImpl containerRuntimeBuilder,
+      final CamundaProcessTestRuntimeBuilder containerRuntimeBuilder,
       final CoverageCollectorBuilder coverageCollectorBuilder,
       final Consumer<String> testResultPrintStream) {
     runtimeBuilder = containerRuntimeBuilder;
+    lifecycleBuilder = CamundaProcessTestLifecycle.newBuilder().printStream(testResultPrintStream);
     this.coverageCollectorBuilder =
         coverageCollectorBuilder
-            .reportDirectory(runtimeBuilder.getCoverageReportDirectory())
-            .excludeProcessDefinitionIds(runtimeBuilder.getCoverageExcludedProcesses())
-            .excludeDecisionDefinitionIds(runtimeBuilder.getCoverageExcludedDecisions())
+            .reportDirectory(CamundaProcessTestRuntimeDefaults.COVERAGE_REPORT_DIRECTORY)
+            .excludeProcessDefinitionIds(
+                CamundaProcessTestRuntimeDefaults.COVERAGE_EXCLUDED_PROCESSES)
+            .excludeDecisionDefinitionIds(
+                CamundaProcessTestRuntimeDefaults.COVERAGE_EXCLUDED_DECISIONS)
             .printStream(testResultPrintStream);
-    processTestResultPrinter = new CamundaProcessTestResultPrinter(testResultPrintStream);
   }
 
   /**
@@ -188,7 +149,7 @@ public class CamundaProcessTestExtension
     // The coverage of all test classes of the test run is reported together. Share the collector
     // between the extension instances using the store of the root context, which lives as long as
     // the test run. The first test class creates it.
-    coverageCollector =
+    final CoverageCollector coverageCollector =
         context
             .getRoot()
             .getStore(NAMESPACE)
@@ -197,101 +158,15 @@ public class CamundaProcessTestExtension
                 key -> coverageCollectorBuilder.build(),
                 CoverageCollector.class);
 
-    // create runtime
+    // create runtime and lifecycle
     runtime = runtimeBuilder.build();
-    runtime.start();
-
-    camundaManagementClient = createManagementClient();
-    camundaClockClient = new CamundaClockClientImpl(runtime.getCamundaClientBuilderFactory());
-
-    camundaProcessTestContext =
-        new CamundaProcessTestContextImpl(
-            runtime,
-            createdClients::add,
-            camundaClockClient,
-            CamundaAssert::getAwaitBehavior,
-            jsonMapper,
-            conditionalBehaviorEngine,
-            () -> dataSource);
+    lifecycle = lifecycleBuilder.runtime(runtime).coverageCollector(coverageCollector).build();
+    lifecycle.start();
 
     // put in store
     final Store store = context.getStore(NAMESPACE);
     store.put(STORE_KEY_RUNTIME, runtime);
-    store.put(STORE_KEY_CONTEXT, camundaProcessTestContext);
-
-    // initializations
-    initializeJsonMapper(jsonMapper);
-    initializeJudgeConfig();
-    initializeAssertions(runtimeBuilder);
-    initializeSemanticSimilarityConfig();
-  }
-
-  private CamundaManagementClient createManagementClient() {
-    return CamundaManagementClient.createClient(runtime.getCamundaMonitoringApiAddress());
-  }
-
-  private void initializeJsonMapper(final JsonMapper jsonMapper) {
-    if (jsonMapper != null) {
-      CamundaAssert.setJsonMapper(jsonMapper);
-    }
-  }
-
-  private void initializeJudgeConfig() {
-    if (judgeConfig != null) {
-      CamundaAssert.setJudgeConfig(judgeConfig);
-      return;
-    }
-
-    if (CamundaAssert.getJudgeConfig() != null) {
-      return;
-    }
-
-    if (!CamundaProcessTestRuntimeDefaults.JUDGE_PROPERTIES.hasProviderConfigured()) {
-      return;
-    }
-
-    ChatModelAdapterResolver.resolve(
-            CamundaProcessTestRuntimeDefaults.JUDGE_PROPERTIES.toProviderConfig())
-        .map(
-            adapter ->
-                JudgeConfig.of(
-                        adapter,
-                        CamundaProcessTestRuntimeDefaults.JUDGE_PROPERTIES.getThreshold(),
-                        CamundaProcessTestRuntimeDefaults.JUDGE_PROPERTIES.getCustomPrompt())
-                    .withAttachDocuments(
-                        CamundaProcessTestRuntimeDefaults.JUDGE_PROPERTIES.isAttachDocuments()))
-        .ifPresent(CamundaAssert::setJudgeConfig);
-  }
-
-  private void initializeAssertions(final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder) {
-    runtimeBuilder.getAssertionTimeout().ifPresent(CamundaAssert::setAssertionTimeout);
-    runtimeBuilder.getAssertionInterval().ifPresent(CamundaAssert::setAssertionInterval);
-  }
-
-  private void initializeSemanticSimilarityConfig() {
-    if (semanticSimilarityConfig != null) {
-      CamundaAssert.setSemanticSimilarityConfig(semanticSimilarityConfig);
-      return;
-    }
-    if (CamundaAssert.getSemanticSimilarityConfig() != null) {
-      return;
-    }
-    final SemanticSimilarityProperties semanticSimilarityProperties =
-        CamundaProcessTestRuntimeDefaults.SEMANTIC_SIMILARITY_PROPERTIES;
-    if (!semanticSimilarityProperties.hasProviderConfigured()) {
-      return;
-    }
-    EmbeddingModelAdapterResolver.resolve(semanticSimilarityProperties.toProviderConfig())
-        .map(
-            adapter -> {
-              SemanticSimilarityConfig config =
-                  SemanticSimilarityConfig.of(adapter, semanticSimilarityProperties.getThreshold());
-              if (!semanticSimilarityProperties.isDefaultPreprocessorsEnabled()) {
-                config = config.withoutPreprocessors();
-              }
-              return config;
-            })
-        .ifPresent(CamundaAssert::setSemanticSimilarityConfig);
+    store.put(STORE_KEY_CONTEXT, lifecycle.getContext());
   }
 
   private boolean hasProcessTestExtension(final ExtensionContext context) {
@@ -317,58 +192,28 @@ public class CamundaProcessTestExtension
 
   @Override
   public void beforeEach(final ExtensionContext context) throws Exception {
-    if (runtime == null) {
+    if (lifecycle == null) {
       throw new IllegalStateException(
           "The CamundaProcessTestExtension failed to start because the runtime is not created. "
               + "Make sure that you registering the extension on a static field.");
     }
 
     // forget the previous test case, so that afterEach doesn't use it if this method fails
-    testCaseStartTime = null;
-    testCaseClient = null;
-    dataSource = null;
-    processTestResultCollector = null;
+    testCase = lifecycle.newTestCase();
 
     // inject fields
+    final CamundaProcessTestContext camundaProcessTestContext = lifecycle.getContext();
     try {
       injectField(context, CamundaClient.class, camundaProcessTestContext::createClient);
       injectField(context, CamundaProcessTestContext.class, () -> camundaProcessTestContext);
-      injectField(
-          context,
-          TestCaseRunner.class,
-          () -> new CamundaTestCaseRunner(camundaProcessTestContext));
+      injectField(context, TestCaseRunner.class, lifecycle::createTestCaseRunner);
     } catch (final Exception e) {
-      closeCreatedClients();
+      testCase.cleanup();
       runtime.close();
       throw e;
     }
 
-    // wait until the cluster is ready to accept new operations, retrying until success or timeout.
-    // Reading the time below needs a ready cluster.
-    runtime.waitUntilClusterReady(Duration.ofSeconds(10));
-
-    // initialize assertions
-    testCaseStartTime = readCurrentRuntimeTime();
-    testCaseClient = camundaProcessTestContext.createClient();
-    dataSource =
-        new CamundaDataSource(
-            testCaseClient, testCaseStartTime, CamundaProcessTestRuntimeDefaults.QUERY_PAGE_LIMIT);
-    CamundaAssert.initialize(dataSource);
-
-    // initialize result collector
-    processTestResultCollector = new CamundaProcessTestResultCollector(dataSource);
-
-    // deploy resources if present
-    testDeploymentService.deployTestResources(
-        context.getRequiredTestMethod(),
-        context.getRequiredTestClass(),
-        camundaProcessTestContext.createClient());
-
-    // set up conditional behavior engine for this test
-    conditionalBehaviorEngine.start(
-        () -> CamundaAssert.initialize(dataSource),
-        evaluation -> CamundaAssert.withAwaitBehaviorOverride(INSTANT_PROBE, evaluation),
-        CamundaAssert.getAwaitBehavior().getAssertionInterval());
+    testCase.begin(context.getRequiredTestClass(), context.getRequiredTestMethod());
   }
 
   private <T> void injectField(
@@ -404,46 +249,18 @@ public class CamundaProcessTestExtension
 
   @Override
   public void afterEach(final ExtensionContext context) {
-    if (runtime == null) {
+    if (lifecycle == null || testCase == null) {
       // Skip if the runtime is not created.
       return;
     }
 
-    // stop conditional behavior engine before cleanup
-    conditionalBehaviorEngine.stop();
-
-    // no data source means that beforeEach failed before the test case could start
-    if (dataSource != null) {
-      try {
-        coverageCollector.collectTestRunCoverage(
-            CoverageTestIdentifier.of(
-                context.getRequiredTestClass(),
-                getCoverageTestName(context),
-                getDisplayName(context)),
-            testCaseClient,
-            testCaseStartTime);
-      } catch (final Throwable t) {
-        LOG.warn("Failed to collect test process coverage, skipping.", t);
-      }
-
-      if (isTestFailed(context)) {
-        printTestResults();
-      }
-    }
-    CamundaAssert.reset();
-    closeCreatedClients();
-    // final steps: reset the time and delete data
-    // It's important that the runtime clock is reset before the cleanup is started, as doing it
-    // the other way around leads to race conditions and inconsistencies in the tests
-    if (clockResetEnabled) {
-      resetRuntimeClock();
-    } else {
-      LOG.info("Runtime clock reset is disabled. Skipping.");
-    }
-    deleteRuntimeData();
+    testCase.end(
+        CoverageTestIdentifier.of(
+            context.getRequiredTestClass(), getCoverageTestName(context), getDisplayName(context)),
+        isTestFailed(context));
   }
 
-  private String getCoverageTestName(final ExtensionContext context) {
+  private static String getCoverageTestName(final ExtensionContext context) {
     final String testMethodName = context.getRequiredTestMethod().getName();
     final Class<?> testClass = context.getRequiredTestClass();
     if (testClass.getEnclosingClass() != null) {
@@ -464,81 +281,15 @@ public class CamundaProcessTestExtension
         .orElse(null);
   }
 
-  private void printTestResults() {
-    try {
-      // collect test results
-      final ProcessTestResult testResult = processTestResultCollector.collect();
-      // print test results
-      processTestResultPrinter.print(testResult);
-    } catch (final Throwable t) {
-      LOG.warn("Failed to collect test results, skipping.", t);
-    }
-  }
-
-  private void deleteRuntimeData() {
-    final CleanupStrategyFactory cleanupStrategyFactory =
-        runtimeBuilder.getCleanupStrategyFactory();
-    final CleanupStrategy cleanupStrategy = cleanupStrategyFactory.create(dataDeletionMode);
-
-    try {
-      cleanupStrategy.cleanup(
-          camundaManagementClient,
-          () -> runtime.getCamundaClientBuilderFactory().get().build(),
-          testCaseStartTime);
-
-    } catch (final Throwable t) {
-      LOG.warn(
-          "Failed to delete the runtime data, skipping. Check the runtime for details. "
-              + "Note that a dirty runtime may cause failures in other test cases.",
-          t);
-    }
-  }
-
-  private void resetRuntimeClock() {
-    try {
-      LOG.debug("Resetting the time");
-      camundaClockClient.resetTime();
-      LOG.debug("Time reset");
-    } catch (final Throwable t) {
-      LOG.warn(
-          "Failed to reset the time, skipping. Check the runtime for details. "
-              + "Note that a dirty runtime may cause failures in other test cases.",
-          t);
-    }
-  }
-
-  private Instant readCurrentRuntimeTime() {
-    try {
-      return camundaClockClient.getCurrentTime();
-    } catch (final Exception e) {
-      LOG.warn(
-          "Failed to read the current runtime time. Test case isolation by start time will be "
-              + "disabled for this test case.",
-          e);
-      return null;
-    }
-  }
-
   @Override
   public void afterAll(final ExtensionContext context) throws Exception {
-    if (runtime == null || !hasProcessTestExtension(context)) {
+    if (lifecycle == null || !hasProcessTestExtension(context)) {
       // Skip if the runtime is not created, or if this is a nested process test.
       return;
     }
 
-    try {
-      coverageCollector.generateReport(
-          CoverageTestIdentifier.suiteIdOf(context.getRequiredTestClass()));
-    } catch (final Throwable t) {
-      LOG.warn("Failed to report process coverage, skipping.", t);
-    }
-
-    CamundaAssert.setJudgeConfig(null);
-    CamundaAssert.setSemanticSimilarityConfig(null);
-
-    closeQuietly(camundaClockClient, "clock client");
-
-    runtime.close();
+    lifecycle.reportCoverage(CoverageTestIdentifier.suiteIdOf(context.getRequiredTestClass()));
+    lifecycle.close();
   }
 
   private static boolean isTestFailed(final ExtensionContext extensionContext) {
@@ -848,7 +599,7 @@ public class CamundaProcessTestExtension
   @Deprecated
   public CamundaProcessTestExtension withCoverageExcludedProcesses(
       final String... processDefinitionIds) {
-    runtimeBuilder.withCoverageExcludedProcesses(Arrays.asList(processDefinitionIds));
+    coverageCollectorBuilder.excludeProcessDefinitionIds(Arrays.asList(processDefinitionIds));
     return this;
   }
 
@@ -865,7 +616,7 @@ public class CamundaProcessTestExtension
   @Deprecated
   public CamundaProcessTestExtension withCoverageExcludedDecisions(
       final String... decisionDefinitionIds) {
-    runtimeBuilder.withCoverageExcludedDecisions(Arrays.asList(decisionDefinitionIds));
+    coverageCollectorBuilder.excludeDecisionDefinitionIds(Arrays.asList(decisionDefinitionIds));
     return this;
   }
 
@@ -882,7 +633,7 @@ public class CamundaProcessTestExtension
    */
   @Deprecated
   public CamundaProcessTestExtension withCoverageReportDirectory(final String reportDirectory) {
-    runtimeBuilder.withCoverageReportDirectory(reportDirectory);
+    coverageCollectorBuilder.reportDirectory(reportDirectory);
     return this;
   }
 
@@ -904,7 +655,7 @@ public class CamundaProcessTestExtension
    * @return the extension builder
    */
   public CamundaProcessTestExtension withClockResetEnabled(final boolean enabled) {
-    clockResetEnabled = enabled;
+    lifecycleBuilder.clockResetEnabled(enabled);
     return this;
   }
 
@@ -915,7 +666,7 @@ public class CamundaProcessTestExtension
    * @return the extension builder
    */
   public CamundaProcessTestExtension withDataDeletionMode(final DataDeletionMode mode) {
-    dataDeletionMode = mode;
+    lifecycleBuilder.dataDeletionMode(mode);
     return this;
   }
 
@@ -926,7 +677,7 @@ public class CamundaProcessTestExtension
    * @return the extension builder
    */
   public CamundaProcessTestExtension withJudgeConfig(final JudgeConfig judgeConfig) {
-    this.judgeConfig = judgeConfig;
+    lifecycleBuilder.judgeConfig(judgeConfig);
     return this;
   }
 
@@ -938,7 +689,7 @@ public class CamundaProcessTestExtension
    */
   public CamundaProcessTestExtension withSemanticSimilarityConfig(
       final SemanticSimilarityConfig semanticSimilarityConfig) {
-    this.semanticSimilarityConfig = semanticSimilarityConfig;
+    lifecycleBuilder.semanticSimilarityConfig(semanticSimilarityConfig);
     return this;
   }
 
@@ -949,7 +700,7 @@ public class CamundaProcessTestExtension
    * @return the extension builder
    */
   public CamundaProcessTestExtension withJsonMapper(final JsonMapper jsonMapper) {
-    this.jsonMapper = jsonMapper;
+    lifecycleBuilder.jsonMapper(jsonMapper);
     return this;
   }
 
@@ -979,21 +730,13 @@ public class CamundaProcessTestExtension
     return this;
   }
 
-  private void closeCreatedClients() {
-    for (final AutoCloseable client : createdClients) {
-      closeQuietly(client, "client");
-    }
-    createdClients.clear();
+  /** Returns the lifecycle, for testing. */
+  CamundaProcessTestLifecycleImpl lifecycleForTesting() {
+    return (CamundaProcessTestLifecycleImpl) lifecycle;
   }
 
-  private static void closeQuietly(final AutoCloseable closeable, final String name) {
-    if (closeable == null) {
-      return;
-    }
-    try {
-      closeable.close();
-    } catch (final Exception e) {
-      LOG.debug("Failed to close {}, continue.", name, e);
-    }
+  /** Returns the lifecycle of the current test case, for testing. */
+  TestCaseLifecycle testCaseForTesting() {
+    return testCase;
   }
 }

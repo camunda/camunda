@@ -98,7 +98,7 @@ public class CamundaProcessTestLifecycleImpl implements CamundaProcessTestLifecy
     this.clockResetEnabled = clockResetEnabled;
     this.dataDeletionMode = dataDeletionMode;
     this.coverageCollector = coverageCollector;
-    cleanupStrategy = new DefaultCleanupStrategyFactory().create(dataDeletionMode);
+    cleanupStrategy = DefaultCleanupStrategyFactory.create(dataDeletionMode);
     processTestResultPrinter = new CamundaProcessTestResultPrinter(printStream);
   }
 

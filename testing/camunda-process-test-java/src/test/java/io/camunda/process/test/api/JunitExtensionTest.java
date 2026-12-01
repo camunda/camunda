@@ -16,12 +16,8 @@
 package io.camunda.process.test.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -35,20 +31,16 @@ import io.camunda.process.test.api.coverage.CoverageCollector;
 import io.camunda.process.test.api.coverage.CoverageCollectorBuilder;
 import io.camunda.process.test.api.judge.JudgeConfig;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.api.similarity.SemanticSimilarityConfig;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
-import io.camunda.process.test.impl.cleanup.CleanupStrategy;
-import io.camunda.process.test.impl.cleanup.CleanupStrategyFactory;
 import io.camunda.process.test.impl.client.CamundaClockClient;
+import io.camunda.process.test.impl.lifecycle.TestCaseLifecycleImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilderImpl;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
 import io.camunda.process.test.impl.testresult.ProcessTestResult;
 import io.camunda.process.test.utils.FakeChatModelAdapterProvider;
-import java.lang.reflect.Field;
 import java.net.URI;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -64,10 +56,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Store;
 import org.junit.jupiter.api.extension.TestInstances;
-import org.junit.platform.commons.util.ExceptionUtils;
 import org.mockito.Answers;
-import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -80,7 +69,7 @@ public class JunitExtensionTest {
   private static final Consumer<String> NOOP = s -> {};
 
   @Mock(answer = Answers.RETURNS_SELF)
-  private CamundaProcessTestRuntimeBuilderImpl camundaRuntimeBuilder;
+  private CamundaProcessTestRuntimeBuilder camundaRuntimeBuilder;
 
   @Mock(answer = Answers.RETURNS_SELF)
   private CoverageCollectorBuilder processCoverageBuilder;
@@ -90,8 +79,6 @@ public class JunitExtensionTest {
   @Mock private CamundaClockClient camundaClockClient;
   @Mock private CamundaProcessTestResultCollector camundaProcessTestResultCollector;
   @Mock private CamundaProcessTestContainerProvider containerProvider;
-  @Mock private CleanupStrategyFactory cleanupStrategyFactory;
-  @Mock private CleanupStrategy cleanupStrategy;
 
   @Mock private ExtensionContext extensionContext;
   @Mock private TestInstances testInstances;
@@ -103,7 +90,7 @@ public class JunitExtensionTest {
   private TestCaseRunner testCaseRunner;
 
   @BeforeEach
-  void configureMocks() {
+  void configureMocks() throws Exception {
     when(camundaRuntimeBuilder.build()).thenReturn(camundaContainerRuntime);
     when(camundaContainerRuntime.getCamundaGrpcApiAddress()).thenReturn(GRPC_API_ADDRESS);
     when(camundaContainerRuntime.getCamundaRestApiAddress()).thenReturn(REST_API_ADDRESS);
@@ -115,6 +102,10 @@ public class JunitExtensionTest {
                     .restAddress(REST_API_ADDRESS));
 
     when(extensionContext.getTestClass()).thenReturn(Optional.of(MainProcessTest.class));
+    lenient().doReturn(MainProcessTest.class).when(extensionContext).getRequiredTestClass();
+    lenient()
+        .when(extensionContext.getRequiredTestMethod())
+        .thenReturn(MainProcessTest.class.getDeclaredMethod("testMethod"));
     when(extensionContext.getRequiredTestInstances()).thenReturn(testInstances);
     when(testInstances.getAllInstances()).thenReturn(Collections.singletonList(this));
     when(extensionContext.getStore(any())).thenReturn(store);
@@ -240,42 +231,6 @@ public class JunitExtensionTest {
   }
 
   @Test
-  void shouldCloseClockClient() throws Exception {
-    // given
-    final CamundaProcessTestExtension extension =
-        new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-    extension.beforeAll(extensionContext);
-    setClockClientMock(extension);
-    extension.beforeEach(extensionContext);
-
-    // when
-    extension.afterAll(extensionContext);
-
-    // then
-    verify(camundaClockClient).close();
-  }
-
-  @Test
-  void shouldIgnoreFailureWhenClosingClockClient() throws Exception {
-    // given
-    final CamundaProcessTestExtension extension =
-        new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-    extension.beforeAll(extensionContext);
-    setClockClientMock(extension);
-    extension.beforeEach(extensionContext);
-
-    doThrow(new RuntimeException("Expected: failed to close")).when(camundaClockClient).close();
-
-    // when
-    extension.afterAll(extensionContext);
-
-    // then
-    verify(camundaContainerRuntime).close();
-  }
-
-  @Test
   void shouldNotStartAndCloseRuntimeInNestedContext() throws Exception {
     // given
     final CamundaProcessTestExtension extension =
@@ -329,10 +284,7 @@ public class JunitExtensionTest {
             .withCamundaEnv(camundaEnvVars)
             .withCamundaEnv("env-3", "test-3")
             .withCamundaExposedPort(100)
-            .withCamundaExposedPort(200)
-            .withCoverageReportDirectory("custom/reports")
-            .withCoverageExcludedProcesses("process-1", "process-2")
-            .withCoverageExcludedDecisions("decision-1", "decision-2");
+            .withCamundaExposedPort(200);
 
     // when
     extension.beforeAll(extensionContext);
@@ -349,12 +301,27 @@ public class JunitExtensionTest {
 
     verify(camundaRuntimeBuilder).withCamundaExposedPort(100);
     verify(camundaRuntimeBuilder).withCamundaExposedPort(200);
+  }
 
-    verify(camundaRuntimeBuilder).withCoverageReportDirectory("custom/reports");
-    verify(camundaRuntimeBuilder)
-        .withCoverageExcludedProcesses(Arrays.asList("process-1", "process-2"));
-    verify(camundaRuntimeBuilder)
-        .withCoverageExcludedDecisions(Arrays.asList("decision-1", "decision-2"));
+  @Test
+  void shouldConfigureCoverageReport() throws Exception {
+    // given
+    final CamundaProcessTestExtension extension =
+        new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP)
+            .withCoverageReportDirectory("custom/reports")
+            .withCoverageExcludedProcesses("process-1", "process-2")
+            .withCoverageExcludedDecisions("decision-1", "decision-2");
+
+    // when
+    extension.beforeAll(extensionContext);
+    extension.beforeEach(extensionContext);
+
+    // then
+    verify(processCoverageBuilder).reportDirectory("custom/reports");
+    verify(processCoverageBuilder)
+        .excludeProcessDefinitionIds(Arrays.asList("process-1", "process-2"));
+    verify(processCoverageBuilder)
+        .excludeDecisionDefinitionIds(Arrays.asList("decision-1", "decision-2"));
   }
 
   @Test
@@ -428,126 +395,19 @@ public class JunitExtensionTest {
   }
 
   private void setClockClientMock(final CamundaProcessTestExtension extension) {
-    setField(extension, "camundaClockClient", camundaClockClient);
-  }
-
-  private void setField(
-      final CamundaProcessTestExtension extension, final String fieldName, final Object value) {
-    try {
-      final Field field = extension.getClass().getDeclaredField(fieldName);
-      field.setAccessible(true);
-      // beforeAll builds a real client; close it so that replacing it doesn't leak it
-      final Object previousValue = field.get(extension);
-      if (previousValue instanceof AutoCloseable) {
-        ((AutoCloseable) previousValue).close();
-      }
-      field.set(extension, value);
-    } catch (final Throwable t) {
-      ExceptionUtils.throwAsUncheckedException(t);
-    }
+    // beforeAll builds a real client; the hook closes it so that replacing it doesn't leak it
+    extension.lifecycleForTesting().useClockClient(camundaClockClient);
   }
 
   @CamundaProcessTest
   private static final class MainProcessTest {
+    void testMethod() {}
+
     static class NestedProcessTest {}
   }
 
   @Nested
-  class BeforeEachTests {
-
-    @Test
-    void shouldWaitForClusterToBeReady() throws Exception {
-      // given
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      // when
-      extension.beforeAll(extensionContext);
-      extension.beforeEach(extensionContext);
-
-      // then
-      verify(camundaContainerRuntime).waitUntilClusterReady(any());
-    }
-
-    @Test
-    void shouldFailIfClusterIsNotReady() {
-      // given
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      final RuntimeException exception = new RuntimeException("Expected: cluster not ready");
-      doThrow(exception).when(camundaContainerRuntime).waitUntilClusterReady(any());
-
-      extension.beforeAll(extensionContext);
-
-      // when/then
-      assertThatThrownBy(() -> extension.beforeEach(extensionContext)).isEqualTo(exception);
-    }
-
-    @Test
-    void shouldReadCurrentTimeOnceClusterIsReady() throws Exception {
-      // given
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      extension.beforeAll(extensionContext);
-      setField(extension, "camundaClockClient", camundaClockClient);
-
-      // when
-      extension.beforeEach(extensionContext);
-
-      // then
-      final InOrder inOrder = inOrder(camundaContainerRuntime, camundaClockClient);
-      inOrder.verify(camundaContainerRuntime).waitUntilClusterReady(any());
-      inOrder.verify(camundaClockClient).getCurrentTime();
-    }
-
-    @Test
-    void shouldNotReadCurrentTimeIfClusterIsNotReady() {
-      // given
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      doThrow(new RuntimeException("Expected: cluster not ready"))
-          .when(camundaContainerRuntime)
-          .waitUntilClusterReady(any());
-
-      extension.beforeAll(extensionContext);
-      setClockClientMock(extension);
-
-      // when
-      assertThatThrownBy(() -> extension.beforeEach(extensionContext))
-          .hasMessage("Expected: cluster not ready");
-
-      // then
-      verify(camundaClockClient, never()).getCurrentTime();
-    }
-
-    @Test
-    void shouldStartTestCaseIfCurrentTimeCannotBeRead() {
-      // given
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      extension.beforeAll(extensionContext);
-      setClockClientMock(extension);
-
-      when(camundaClockClient.getCurrentTime())
-          .thenThrow(new RuntimeException("Expected: time cannot be read"));
-
-      // when / then
-      assertThatCode(() -> extension.beforeEach(extensionContext)).doesNotThrowAnyException();
-    }
-  }
-
-  @Nested
   class AfterEachTests {
-
-    @BeforeEach
-    void configureMocks() {
-      when(camundaRuntimeBuilder.getCleanupStrategyFactory()).thenReturn(cleanupStrategyFactory);
-      when(cleanupStrategyFactory.create(any())).thenReturn(cleanupStrategy);
-    }
 
     @Test
     void shouldPrintResultIfTestFailed() throws Exception {
@@ -555,7 +415,8 @@ public class JunitExtensionTest {
       final StringBuilder outputBuilder = new StringBuilder();
       final CamundaProcessTestExtension extension =
           new CamundaProcessTestExtension(
-              camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append);
+                  camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append)
+              .withDataDeletionMode(DataDeletionMode.NONE);
 
       when(camundaProcessTestResultCollector.collect()).thenReturn(new ProcessTestResult());
 
@@ -582,7 +443,8 @@ public class JunitExtensionTest {
       final StringBuilder outputBuilder = new StringBuilder();
       final CamundaProcessTestExtension extension =
           new CamundaProcessTestExtension(
-              camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append);
+                  camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append)
+              .withDataDeletionMode(DataDeletionMode.NONE);
 
       // when
       extension.beforeAll(extensionContext);
@@ -600,158 +462,9 @@ public class JunitExtensionTest {
       verify(camundaProcessTestResultCollector, never()).collect();
     }
 
-    @Test
-    void shouldCleanupData() throws Exception {
-      // given
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      // when
-      extension.beforeAll(extensionContext);
-      extension.beforeEach(extensionContext);
-
-      setClockClientMock(extension);
-
-      extension.afterEach(extensionContext);
-
-      // then
-      verify(cleanupStrategy).cleanup(any(), any(), any());
-    }
-
-    @Test
-    void shouldResetClock() throws Exception {
-      // given
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      // when
-      extension.beforeAll(extensionContext);
-      extension.beforeEach(extensionContext);
-
-      setClockClientMock(extension);
-
-      extension.afterEach(extensionContext);
-
-      // then
-      verify(camundaClockClient).resetTime();
-    }
-
-    @Test
-    void shouldSkipClockResetIfDisabled() throws Exception {
-      // given
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP)
-              .withClockResetEnabled(false);
-
-      // when
-      extension.beforeAll(extensionContext);
-      extension.beforeEach(extensionContext);
-
-      setClockClientMock(extension);
-
-      extension.afterEach(extensionContext);
-
-      // then
-      verify(camundaClockClient, never()).resetTime();
-    }
-
-    @Test
-    void shouldNotUsePreviousTestCaseIfClusterIsNotReady() throws Exception {
-      // given
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-      final Instant previousTestCaseStartTime = Instant.parse("2026-03-01T10:00:00Z");
-
-      extension.beforeAll(extensionContext);
-      setClockClientMock(extension);
-      when(camundaClockClient.getCurrentTime()).thenReturn(previousTestCaseStartTime);
-
-      // a previous test case that passed
-      extension.beforeEach(extensionContext);
-      setTestResultCollectorMock(extension);
-      extension.afterEach(extensionContext);
-
-      // a test case that fails because the cluster is not ready
-      final RuntimeException exception = new RuntimeException("Expected: cluster not ready");
-      doThrow(exception).when(camundaContainerRuntime).waitUntilClusterReady(any());
-      assertThatThrownBy(() -> extension.beforeEach(extensionContext)).isEqualTo(exception);
-      // lenient: afterEach doesn't check the outcome of a test case that never started
-      lenient().when(extensionContext.getExecutionException()).thenReturn(Optional.of(exception));
-
-      // when
-      extension.afterEach(extensionContext);
-
-      // then
-      verify(camundaProcessTestResultCollector, never()).collect();
-
-      final ArgumentCaptor<Instant> testCaseStartTimes = ArgumentCaptor.forClass(Instant.class);
-      verify(cleanupStrategy, times(2)).cleanup(any(), any(), testCaseStartTimes.capture());
-      assertThat(testCaseStartTimes.getAllValues())
-          .containsExactly(previousTestCaseStartTime, null);
-    }
-
     private void setTestResultCollectorMock(final CamundaProcessTestExtension extension) {
-      try {
-        final Field cmcField = extension.getClass().getDeclaredField("processTestResultCollector");
-        cmcField.setAccessible(true);
-        cmcField.set(extension, camundaProcessTestResultCollector);
-      } catch (final Throwable t) {
-        ExceptionUtils.throwAsUncheckedException(t);
-      }
-    }
-  }
-
-  @Nested
-  class AssertionConfigurationTest {
-
-    @AfterEach
-    void resetAssertion() {
-      CamundaAssert.setAssertionTimeout(CamundaAssert.DEFAULT_ASSERTION_TIMEOUT);
-      CamundaAssert.setAssertionInterval(CamundaAssert.DEFAULT_ASSERTION_INTERVAL);
-    }
-
-    @Test
-    void shouldSetAssertionTimeoutFromConfig() throws Exception {
-      // given
-      final Duration assertionTimeout = Duration.ofMinutes(5);
-      final Duration assertionInterval = Duration.ofMillis(123);
-
-      when(camundaRuntimeBuilder.getAssertionTimeout()).thenReturn(Optional.of(assertionTimeout));
-      when(camundaRuntimeBuilder.getAssertionInterval()).thenReturn(Optional.of(assertionInterval));
-
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      // when
-      extension.beforeAll(extensionContext);
-      extension.beforeEach(extensionContext);
-
-      // then
-      final CamundaAssertAwaitBehavior awaitBehavior = CamundaAssert.getAwaitBehavior();
-      assertThat(awaitBehavior.getAssertionTimeout()).isEqualTo(assertionTimeout);
-      assertThat(awaitBehavior.getAssertionInterval()).isEqualTo(assertionInterval);
-    }
-
-    @Test
-    void shouldNotOverrideAssertionTimeoutIfNotSetInConfig() throws Exception {
-      // given
-      final Duration assertionTimeout = Duration.ofMinutes(1);
-      final Duration assertionInterval = Duration.ofMillis(50);
-
-      CamundaAssert.setAssertionTimeout(assertionTimeout);
-      CamundaAssert.setAssertionInterval(assertionInterval);
-
-      final CamundaProcessTestExtension extension =
-          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
-
-      // when
-      extension.beforeAll(extensionContext);
-      extension.beforeEach(extensionContext);
-
-      // then
-      final CamundaAssertAwaitBehavior awaitBehavior = CamundaAssert.getAwaitBehavior();
-      assertThat(awaitBehavior.getAssertionTimeout()).isEqualTo(assertionTimeout);
-      assertThat(awaitBehavior.getAssertionInterval()).isEqualTo(assertionInterval);
+      ((TestCaseLifecycleImpl) extension.testCaseForTesting())
+          .useResultCollector(camundaProcessTestResultCollector);
     }
   }
 
