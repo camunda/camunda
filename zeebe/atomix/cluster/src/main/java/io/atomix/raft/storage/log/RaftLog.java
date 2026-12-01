@@ -26,6 +26,8 @@ import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.atomix.raft.storage.serializer.RaftEntrySerializer;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
+import io.camunda.zeebe.journal.CorruptedJournalException;
+import io.camunda.zeebe.journal.CorruptedJournalException.MissingRecord;
 import io.camunda.zeebe.journal.Journal;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.SegmentInfo;
@@ -91,8 +93,53 @@ public final class RaftLog implements Closeable {
         this, new RaftLogUncommittedReader(journal.openReader()), true);
   }
 
-  void onMissingCommittedEntry() {
+  /**
+   * To be called by a reader that has nothing to read at a committed index.
+   *
+   * @throws CorruptedJournalException when the log should contain the entry, but cannot return it
+   */
+  public void failIfCommittedEntryIsMissing(final long index) {
+    if (isMissingFromLog(index)) {
+      throw missingCommittedEntry(index);
+    }
+  }
+
+  /**
+   * Tells a missing entry apart from a reader that has nothing to read because it was left behind:
+   * the segment it reads was compacted away, or the log was reset for a snapshot. Only a new reader
+   * shows which one it is, and it does not move the reader that stopped, which stays where it is
+   * until it is sought again.
+   *
+   * <p>The new reader stops before the index if the log ends there, and after it if the index is
+   * compacted. The log can also be compacted or reset between the calls here, which is why the
+   * first index is read last: it is then already past the index. It is read without the journal
+   * lock, and is 0 while a reset has removed the segments but not yet added the new first one.
+   *
+   * <p>A reset may also start the log at the commit index, as a follower does before it appends the
+   * entries from there on. The log is then empty at an index that is committed, which only the last
+   * index tells apart from an entry that was appended and cannot be read back.
+   */
+  private boolean isMissingFromLog(final long index) {
+    try (final var probe = openUncommittedReader()) {
+      try {
+        if (probe.seek(index) > index || probe.hasNext()) {
+          return false;
+        }
+      } catch (final MissingRecord e) {
+        // the seek stopped at an unreadable entry
+        return true;
+      }
+      final long firstIndex = getFirstIndex();
+      return firstIndex > 0 && firstIndex <= index && index <= getLastIndex();
+    }
+  }
+
+  /** Counts the entry as missing and returns the failure for it. */
+  CorruptedJournalException missingCommittedEntry(final long index) {
     metrics.observeMissingCommittedEntry();
+    return new CorruptedJournalException(
+        "Expected to read the committed entry at index %d (commit index %d), but the log has no entry at that index"
+            .formatted(index, commitIndex));
   }
 
   public boolean isOpen() {

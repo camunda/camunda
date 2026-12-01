@@ -61,40 +61,10 @@ public class RaftLogCommittedReader implements RaftLogReader {
     if (reader.hasNext()) {
       return true;
     }
-    if (failOnMissingCommittedEntry && isMissingFromLog(nextIndex)) {
-      throw missingCommittedEntry(nextIndex, commitIndex);
+    if (failOnMissingCommittedEntry) {
+      log.failIfCommittedEntryIsMissing(nextIndex);
     }
     return false;
-  }
-
-  /**
-   * Tells a missing entry apart from a reader that has nothing to read because it was left behind:
-   * the segment it reads was compacted away, or the log was reset for a snapshot. Only a new reader
-   * shows which one it is, and it must not move this reader, which stays where it is until it is
-   * sought again.
-   *
-   * <p>The new reader stops before the index if the log ends there, and after it if the index is
-   * compacted. The log can also be compacted or reset between the calls here, which is why the
-   * first index is read last: it is then already past the index. It is read without the journal
-   * lock, and is 0 while a reset has removed the segments but not yet added the new first one.
-   *
-   * <p>A reset may also start the log at the commit index, as a follower does before it appends the
-   * entries from there on. The log is then empty at an index that is committed, which only the last
-   * index tells apart from an entry that was appended and cannot be read back.
-   */
-  private boolean isMissingFromLog(final long index) {
-    try (final var probe = log.openUncommittedReader()) {
-      try {
-        if (probe.seek(index) > index || probe.hasNext()) {
-          return false;
-        }
-      } catch (final MissingRecord e) {
-        // the seek stopped at an unreadable entry
-        return true;
-      }
-      final long firstIndex = log.getFirstIndex();
-      return firstIndex > 0 && firstIndex <= index && index <= log.getLastIndex();
-    }
   }
 
   /**
@@ -111,13 +81,11 @@ public class RaftLogCommittedReader implements RaftLogReader {
       try {
         index = probe.seek(nextIndex);
       } catch (final MissingRecord e) {
-        throw missingCommittedEntry(nextIndex, commitIndex);
+        throw log.missingCommittedEntry(nextIndex);
       }
       while (index <= commitIndex) {
         if (!probe.hasNext()) {
-          if (isMissingFromLog(index)) {
-            throw missingCommittedEntry(index, commitIndex);
-          }
+          log.failIfCommittedEntryIsMissing(index);
           return;
         }
         final var entry = probe.next();
@@ -129,14 +97,6 @@ public class RaftLogCommittedReader implements RaftLogReader {
     } catch (final NoSuchElementException e) {
       // compacted or reset between hasNext and next, so nothing is missing
     }
-  }
-
-  private CorruptedJournalException missingCommittedEntry(
-      final long index, final long commitIndex) {
-    log.onMissingCommittedEntry();
-    return new CorruptedJournalException(
-        "Expected to read the committed entry at index %d (commit index %d), but the log has no entry at that index"
-            .formatted(index, commitIndex));
   }
 
   @Override
