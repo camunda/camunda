@@ -449,8 +449,13 @@ final class ModelBuilder {
     if (arguments.size() != 1) {
       return null;
     }
-    // compares the erased element, so type annotations like @Nullable do not matter
     final var argument = arguments.get(0);
+    if (argument.getKind() == TypeKind.WILDCARD || argument.getKind() == TypeKind.TYPEVAR) {
+      throw new IllegalArgumentException(
+          "Elements of the list %s must have a concrete type, not a wildcard or a type variable"
+              .formatted(field));
+    }
+    // compares the erased element, so type annotations like @Nullable do not matter
     if (isType(argument, DIRECT_BUFFER)) {
       return new ListElement(ListElement.Kind.STRING, DIRECT_BUFFER, false, false, null);
     }
@@ -497,7 +502,18 @@ final class ModelBuilder {
     }
   }
 
+  /**
+   * A type that javac could not resolve must never compare equal to an expected type: {@code
+   * isSameType} reports {@code true} for two erroneous types, which would silently classify any
+   * unresolvable field as the expected one instead of rejecting it. Erroneous types have the kind
+   * {@link TypeKind#ERROR}; an {@code instanceof ErrorType} check is not reliable, because javac
+   * also wraps types that carry type annotations, e.g. {@code @Nullable}, in a class that
+   * implements it.
+   */
   private boolean isType(final TypeMirror mirror, final String qualifiedName) {
+    if (mirror.getKind() != TypeKind.DECLARED) {
+      return false;
+    }
     final var expected = processingEnv.getElementUtils().getTypeElement(qualifiedName);
     final var types = processingEnv.getTypeUtils();
     return expected != null

@@ -125,6 +125,23 @@ final class MsgpackPojoProcessorRejectionTest {
         fields("final List<List<String>> key = new ArrayList<>();", "Unsupported type", "key"),
         fields("final List key = new ArrayList();", "Unsupported type", "key"),
         fields("final List<long[]> key = new ArrayList<>();", "Unsupported type", "key"),
+        fields(
+            "final List<? extends Long> key = new ArrayList<>();",
+            "key",
+            "wildcard or a type variable"),
+        fields(
+            "final List<? extends DirectBuffer> key = new ArrayList<>();",
+            "key",
+            "wildcard or a type variable"),
+        fields("final List<?> key = new ArrayList<>();", "key", "wildcard or a type variable"),
+        fields(
+            "final List<List<? extends Long>> key = new ArrayList<>();",
+            "key",
+            "wildcard or a type variable"),
+        // a type javac cannot resolve must be reported as unsupported, not mistaken for another
+        // type: isSameType compares two erroneous types as equal
+        fields("final NoSuch key;", "Unsupported type", "key"),
+        fields("final List<NoSuch> key = new ArrayList<>();", "Unsupported type", "key"),
         classes(
             "enum overriding toString()",
             List.of(
