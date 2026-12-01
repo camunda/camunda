@@ -309,7 +309,7 @@ final class GeneratedOpsTest {
         .isEqualTo(
             "{\"key\":42,\"count\":8,\"flag\":false,\"name\":\"zeebe\",\"payload\":\""
                 + base64.encodeToString("bin".getBytes(StandardCharsets.UTF_8))
-                + "\",\"raw\":[packed value (length=3)],\"doc\":\""
+                + "\",\"raw\":\"[packed value (length=3)]\",\"doc\":\""
                 + base64.encodeToString(
                     encoded(
                         d -> {
@@ -320,11 +320,11 @@ final class GeneratedOpsTest {
                 + "\",\"fixed\":\"fx\",\"kind\":\"ONE\",\"ids\":[\"a\",\"b\"],"
                 + "\"versions\":[1,300,5000000000],\"counts\":[1,70000],"
                 + "\"keys\":[5,-6000000000],"
-                + "\"inner\":{\"value\":9,\"itemFuture\":[packed value (length=1)]},"
+                + "\"inner\":{\"value\":9,\"itemFuture\":\"[packed value (length=1)]\"},"
                 + "\"legacy\":{\"value\":11},"
-                + "\"items\":[{\"value\":1},{\"value\":2,\"itemFuture\":[packed value (length=1)]}],"
+                + "\"items\":[{\"value\":1},{\"value\":2,\"itemFuture\":\"[packed value (length=1)]\"}],"
                 + "\"legacyItems\":[{\"value\":5}],"
-                + "\"future\":[packed value (length=1)]}");
+                + "\"future\":\"[packed value (length=1)]\"}");
   }
 
   @Test

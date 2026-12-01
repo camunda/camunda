@@ -123,7 +123,7 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   state overrides both methods.
 - `toString` of `MsgpackBufferValue` prints the stored properties as JSON in the format of
   `UnpackedObject`: `{"key":value,...}` in declaration order, strings and enums quoted, binaries and
-  documents as quoted base64, raw values as `[packed value (length=n)]`, and the entries of unknown
+  documents as quoted base64, raw values as `"[packed value (length=n)]"`, and the entries of unknown
   properties last, in the same form. A field annotated `@Sanitized` prints
   `"***"` instead of its value, also when its POJO is nested in another one (a nested
   `UnpackedObject` only masks at the top level). The stored format is not affected.

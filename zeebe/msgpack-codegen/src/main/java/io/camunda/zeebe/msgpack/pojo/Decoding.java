@@ -249,12 +249,13 @@ public final class Decoding {
     builder.append('"').append(Base64.getEncoder().encodeToString(bytes)).append('"');
   }
 
-  /** Appends a raw value as JSON like {@code PackedValue}: only its length. */
+  /** Appends a raw value as JSON like {@code PackedValue}: only its length, quoted. */
   public static void appendRaw(final StringBuilder builder, final @Nullable DirectBuffer value) {
     builder
+        .append('"')
         .append("[packed value (length=")
         .append(value == null ? 0 : value.capacity())
-        .append(")]");
+        .append(")]\"");
   }
 
   /** Appends an enum constant as JSON like {@code EnumValue}: quoted name, or null. */
