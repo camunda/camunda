@@ -86,7 +86,7 @@ final class BpmnParserSchemaLocationHintsLogTest {
                     .contains("process_a")
                     .contains("http://vendor.example/schema")
                     .contains("http://example.invalid/vendor.xsd")
-                    .contains("ignored"));
+                    .contains("Parser mode: default"));
   }
 
   @Test
@@ -231,7 +231,7 @@ final class BpmnParserSchemaLocationHintsLogTest {
                 assertThat(message)
                     .contains("http://vendor.example/schema")
                     .contains(vendorSchema.toUri().toString())
-                    .contains("followed"));
+                    .contains("Parser mode: legacy"));
   }
 
   private List<String> warnings() {
