@@ -51,6 +51,7 @@ import io.atomix.utils.concurrent.SingleThreadContext;
 import io.camunda.zeebe.journal.JournalException;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
+import io.camunda.zeebe.test.util.logging.RecordingAppender;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -63,6 +64,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Logger;
+import org.awaitility.Awaitility;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.jupiter.api.AutoClose;
@@ -327,6 +332,51 @@ public class LeaderRoleTest {
     // then
     assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
     assertThat(caughtError.get()).isInstanceOf(RaftException.class);
+  }
+
+  @Test
+  public void shouldLogEntryIndexWhenReplicationFails() throws InterruptedException {
+    // given
+    final var recorder = new RecordingAppender();
+    final var logger = (Logger) LogManager.getLogger(LeaderRole.class);
+    recorder.start();
+    logger.addAppender(recorder);
+    try {
+      final CountDownLatch latch = new CountDownLatch(1);
+      final CountDownLatch writeLatch = new CountDownLatch(1);
+      when(context.getCommitIndex()).thenReturn(0L);
+      when(context.getCluster().getReplicationTargets()).thenReturn(Set.of());
+      final AppendListener listener =
+          new AppendListener() {
+            @Override
+            public void onWrite(final IndexedRaftLogEntry indexed) {
+              writeLatch.countDown();
+            }
+
+            @Override
+            public void onCommitError(final long index, final Throwable error) {
+              latch.countDown();
+            }
+          };
+      leaderRole.appendEntry(2, 3, ByteBuffer.allocate(Integer.BYTES).putInt(0, 1), listener);
+      assertThat(writeLatch.await(10, TimeUnit.SECONDS)).isTrue();
+
+      // when
+      leaderRole.stop().join();
+
+      // then
+      assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+      Awaitility.await()
+          .untilAsserted(
+              () ->
+                  assertThat(recorder.getAppendedEvents())
+                      .filteredOn(e -> e.getLevel() == Level.WARN)
+                      .extracting(e -> e.getMessage().getFormattedMessage())
+                      .contains("Failed to replicate entry: 1"));
+    } finally {
+      logger.removeAppender(recorder);
+      recorder.stop();
+    }
   }
 
   @Test
