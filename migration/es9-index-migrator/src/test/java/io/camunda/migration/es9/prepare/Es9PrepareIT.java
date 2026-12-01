@@ -8,6 +8,7 @@
 package io.camunda.migration.es9.prepare;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
@@ -28,6 +29,7 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.junit.jupiter.api.AfterAll;
@@ -56,6 +58,10 @@ final class Es9PrepareIT {
   private static final String UNKNOWN_NO_GROUP = "stray-index";
   private static final String CLOSED = "zeebe-record-closed_8.2.0_2023-01-02";
   private static final String LONG_NAME = "optimize-" + "x".repeat(240);
+  private static final String RED = "zeebe-record-red_8.2.0_2023-01-03";
+  private static final String SYSTEM_INDEX = ".tasks";
+  private static final String UNKNOWN_STREAM = "unknown-stream";
+  private static final String DELETABLE_STREAM = ".logs-deprecation.test";
 
   private static final String COPY_OF_COPIED_OC = "es9-migration-tmp-" + COPIED_OC;
 
@@ -68,7 +74,9 @@ final class Es9PrepareIT {
           UNKNOWN_OUT_OF_DATE, "{\"a\":1}",
           UNKNOWN_NO_GROUP, "{\"a\":1}",
           CLOSED, "{}",
-          LONG_NAME, "{}");
+          LONG_NAME, "{}",
+          RED, "{\"a\":1}",
+          SYSTEM_INDEX, "{}");
 
   private static final HttpClient HTTP = HttpClient.newHttpClient();
 
@@ -91,12 +99,27 @@ final class Es9PrepareIT {
       }
       http(
           "PUT",
+          url + "/_index_template/streams",
+          "{\"index_patterns\":[\""
+              + UNKNOWN_STREAM
+              + "\",\""
+              + DELETABLE_STREAM
+              + "\"],\"data_stream\":{},\"template\":{\"settings\":{\"number_of_replicas\":0}}}");
+      for (final var stream : List.of(UNKNOWN_STREAM, DELETABLE_STREAM)) {
+        http("PUT", url + "/_data_stream/" + stream, null);
+        http(
+            "POST",
+            url + "/" + stream + "/_doc?refresh=true",
+            "{\"@timestamp\":\"2023-01-01T00:00:00Z\"}");
+      }
+      http(
+          "PUT",
           url + "/_snapshot/fixtures",
           "{\"type\":\"fs\",\"settings\":{\"location\":\"" + REPOSITORY_PATH + "\"}}");
       http(
           "PUT",
           url + "/_snapshot/fixtures/all?wait_for_completion=true",
-          "{\"indices\":\"*\",\"include_global_state\":false}");
+          "{\"indices\":\"*," + SYSTEM_INDEX + "\",\"include_global_state\":false}");
     } finally {
       es7.stop();
     }
@@ -128,6 +151,9 @@ final class Es9PrepareIT {
         "DELETE",
         url + "/" + String.join(",", FIXTURES.keySet()) + "?ignore_unavailable=true",
         null);
+    for (final var stream : List.of(UNKNOWN_STREAM, DELETABLE_STREAM)) {
+      http("DELETE", url + "/_data_stream/" + stream, null, 404);
+    }
     http("DELETE", url + "/" + COPY_OF_COPIED_OC + "?ignore_unavailable=true", null);
     http("DELETE", url + "/unrelated-index?ignore_unavailable=true", null);
     http("DELETE", url + "/" + StateStore.INDEX + "?ignore_unavailable=true", null);
@@ -352,6 +378,70 @@ final class Es9PrepareIT {
     assertThat(result).isInstanceOf(ModeResult.Done.class);
   }
 
+  @Test
+  void shouldBlockUnreadableIndex() throws Exception {
+    // given: a primary shard that no node may hold leaves the index red
+    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    http(
+        "POST",
+        url + "/_snapshot/fixtures/all/_restore",
+        "{\"indices\":\""
+            + RED
+            + "\",\"index_settings\":{\"index.routing.allocation.include._name\":\"no-such-node\"}}");
+    await()
+        .untilAsserted(
+            () ->
+                assertThat(client.cat().indices(i -> i.index(RED)).indices())
+                    .singleElement()
+                    .satisfies(index -> assertThat(index.health()).isEqualTo("red")));
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result))
+        .contains(ReasonCode.UNKNOWN_INDEX.with(RED + " is unreadable"));
+  }
+
+  @Test
+  void shouldLeaveAPre8SystemIndexToElasticsearchAndReportOptimize() throws Exception {
+    // given
+    restore(SYSTEM_INDEX);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"optimize\"]}");
+  }
+
+  @Test
+  void shouldNotBlockAPre8DataStreamThatMigrateDeletes() throws Exception {
+    // given
+    restore(DELETABLE_STREAM);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"optimize\"]}");
+  }
+
+  @Test
+  void shouldBlockAPre8DataStreamThatNoRuleCovers() throws Exception {
+    // given
+    restore(UNKNOWN_STREAM);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result))
+        .contains(ReasonCode.UNKNOWN_INDEX.with("data stream " + UNKNOWN_STREAM));
+  }
+
   private static void createCopy(final boolean swapStarted, final long baseline) throws Exception {
     http(
         "PUT",
@@ -409,12 +499,22 @@ final class Es9PrepareIT {
 
   private static void http(final String method, final String url, final String body)
       throws Exception {
+    http(method, url, body, null);
+  }
+
+  /** Fails unless the status is below 300 or equals {@code tolerated}. */
+  private static void http(
+      final String method, final String url, final String body, final Integer tolerated)
+      throws Exception {
     final var request =
         HttpRequest.newBuilder(URI.create(url))
             .header("Content-Type", "application/json")
             .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
             .build();
     final var response = HTTP.send(request, BodyHandlers.ofString());
+    if (tolerated != null && response.statusCode() == tolerated) {
+      return;
+    }
     assertThat(response.statusCode()).as("%s %s: %s", method, url, response.body()).isLessThan(300);
   }
 
