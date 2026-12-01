@@ -180,6 +180,39 @@ test.describe('Admin authorizations', () => {
 		await expect(adminAuthorizationsPage.row('new.user')).toBeVisible();
 	});
 
+	test('should show a created probe authorization in the probe tab', async ({adminAuthorizationsPage, network}) => {
+		network.use(
+			mockQueryAuthorizationsEndpoint({successResponse: HttpResponse.json(createQueryAuthorizationsResponse())}),
+		);
+		await adminAuthorizationsPage.goto('?resourceType=PROBE');
+		await adminAuthorizationsPage.addButton.click();
+		await expect(adminAuthorizationsPage.addModal.dialog).toBeVisible();
+
+		const probeId = 'validate-configuration/io.camunda:aws-credential:1';
+		const created = createAuthorization({
+			authorizationKey: '43',
+			ownerId: 'new.user',
+			resourceType: 'PROBE',
+			resourceId: probeId,
+			permissionTypes: ['CREATE', 'ANSWER'],
+		});
+		network.use(
+			mockCreateAuthorizationEndpoint({successResponse: HttpResponse.json({authorizationKey: '43'})}),
+			mockGetAuthorizationEndpoint({successResponse: HttpResponse.json(created)}),
+			mockQueryAuthorizationsEndpoint({
+				successResponse: HttpResponse.json(createQueryAuthorizationsResponse({items: [created]})),
+			}),
+		);
+
+		await adminAuthorizationsPage.addModal.usernameInput.fill('new.user');
+		await adminAuthorizationsPage.addModal.resourceIdInput.fill(probeId);
+		await adminAuthorizationsPage.addModal.permissionCheckbox('CREATE').click();
+		await adminAuthorizationsPage.addModal.createButton.click();
+
+		await expect(adminAuthorizationsPage.addModal.dialog).not.toBeVisible();
+		await expect(adminAuthorizationsPage.row(probeId)).toBeVisible();
+	});
+
 	test('should delete an authorization', async ({adminAuthorizationsPage, network}) => {
 		network.use(
 			mockQueryAuthorizationsEndpoint({
