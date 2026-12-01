@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.service.util;
 
+import io.camunda.optimize.util.LogUtil;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -79,12 +80,12 @@ public final class BundledSchemaBpmnParser extends BpmnParser {
       final String[] pairs = element.getAttributeNS(XSI_NS, "schemaLocation").trim().split("\\s+");
       for (int j = 0; j + 1 < pairs.length; j += 2) {
         if (!BPMN20_NS.equals(pairs[j])) {
-          hints.add(pairs[j] + " " + pairs[j + 1]);
+          hints.add(LogUtil.sanitizeLogMessage(pairs[j] + " " + pairs[j + 1]));
         }
       }
       final String noNamespaceHint = element.getAttributeNS(XSI_NS, "noNamespaceSchemaLocation");
       if (!noNamespaceHint.isEmpty()) {
-        hints.add("(no namespace) " + noNamespaceHint);
+        hints.add(LogUtil.sanitizeLogMessage("(no namespace) " + noNamespaceHint));
       }
     }
     if (hints.isEmpty()) {
