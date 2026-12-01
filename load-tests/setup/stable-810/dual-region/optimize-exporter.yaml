@@ -1,0 +1,17 @@
+# owner: @camunda/reliability-testing
+#
+# The legacy Elasticsearch exporter that writes the zeebe-record indices Optimize imports. The chart
+# does not enable it for a cluster that spans two regions. Optimize runs in region A only and reads
+# region A's Elasticsearch, so it always writes there. ${LEGACY_RETENTION} is the
+# orchestration.retention block of camunda-platform-values-defaults.yaml.
+camunda:
+  data:
+    exporters:
+      elasticsearch:
+        class-name: io.camunda.zeebe.exporter.ElasticsearchExporter
+        args:
+          url: http://elasticsearch-es-http.${REGION_A_NAMESPACE}.svc.cluster.local:9200
+          index:
+            prefix: zeebe-record
+            numberOfReplicas: "1"
+          retention: ${LEGACY_RETENTION}

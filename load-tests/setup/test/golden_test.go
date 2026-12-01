@@ -43,7 +43,7 @@ var update = flag.Bool("update-golden", false,
 // (dual_region=true). The scenario name must end in -ra (region A) or -rb (region B), as the
 // namespace does. A set Workload is passed to both renders. The scenario=max overrides that
 // the dual region application-override.yml merges in have no golden scenario,
-// as dual region is not stress tested. Only supported on versions with dual_region_supported=true
+// as dual region is not stress tested. Only supported on versions with a dual_region_dir
 // (main, stable-810).
 //
 // PlatformOnly, when true, renders only the platform chart. Use it for
@@ -161,11 +161,13 @@ var defaultScenarios = []scenario{
 	// region-b renders the exporter without deploying Optimize.
 	{Name: "optimize-realistic-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
 	{Name: "optimize-realistic-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	// Without Optimize the legacy zeebe-record exporter is not generated, only the region exporters.
+	{Name: "elasticsearch-dual-region-ra", Storage: "elasticsearch", Optimize: false, DualRegion: true},
 	// Without secondary storage there is nothing to export to, so no exporters are generated.
 	{Name: "none-dual-region-ra", Storage: "none", DualRegion: true},
 }
 
-// dualRegionVersions are the setup versions with dual_region_supported=true.
+// dualRegionVersions are the setup versions with a dual_region_dir.
 var dualRegionVersions = []string{"main", "stable-810"}
 
 // dualRegionVars are the make variables that render a namespace as one half of a dual region
@@ -377,8 +379,6 @@ func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
 			"dual_region=true requires a namespace ending in -ra or -rb"},
 		{"opensearch", "main", "opensearch", withOptimize,
 			"dual_region=true requires secondary_storage=elasticsearch or none"},
-		{"without-optimize", "main", "elasticsearch", dualRegionVars,
-			"dual_region=true with secondary_storage=elasticsearch requires enable_optimize=true"},
 		{"physical-tenants", "main", "elasticsearch", append(slices.Clone(withOptimize), "physical_tenant_count=1"),
 			"dual_region=true does not support physical_tenant_count > 0"},
 	}
