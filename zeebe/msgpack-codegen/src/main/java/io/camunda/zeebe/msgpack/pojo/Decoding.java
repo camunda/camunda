@@ -12,6 +12,7 @@ import io.camunda.zeebe.msgpack.spec.MsgPackCodes;
 import io.camunda.zeebe.msgpack.spec.MsgPackFormat;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackType;
+import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.msgpack.spec.MsgpackReaderException;
 import io.camunda.zeebe.msgpack.value.BaseValue;
 import io.camunda.zeebe.msgpack.value.DocumentValue;
@@ -222,10 +223,21 @@ public final class Decoding {
   public static void copyValue(final BaseValue source, final BaseValue target) {
     final int length = source.getEncodedLength();
     final var buffer = new UnsafeBuffer(new byte[length]);
-    try (final var scratch = MsgpackScratch.acquire()) {
-      source.write(scratch.writer(buffer, 0));
+    final var scratch = MsgpackScratch.tryAcquire();
+    if (scratch != null) {
+      try (scratch) {
+        source.write(scratch.writer(buffer, 0));
+        target.reset();
+        target.read(scratch.reader(buffer, 0, length));
+      }
+    } else {
+      // an outer scope of this thread holds the scratch, whose reader and writer must not be
+      // rebound: use owned ones, which this allocation-heavy path can afford
+      final var writer = new MsgPackWriter();
+      final var reader = new MsgPackReader();
+      source.write(writer.wrap(buffer, 0));
       target.reset();
-      target.read(scratch.reader(buffer, 0, length));
+      target.read(reader.wrap(buffer, 0, length));
     }
   }
 

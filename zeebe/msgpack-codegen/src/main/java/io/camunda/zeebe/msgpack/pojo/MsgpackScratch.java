@@ -12,6 +12,7 @@ import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Per-thread reader and writer for callers that cannot own them, e.g. classes that still have to
@@ -27,8 +28,10 @@ import org.agrona.concurrent.UnsafeBuffer;
  * }</pre>
  *
  * <p>{@link #acquire()} returns the same instance on each call on a thread, so it does not
- * allocate. The reader and writer are reused by the next call: do not keep them. Codecs never call
- * back into this class, so calls cannot overlap.
+ * allocate. The reader and writer are reused by the next call: do not keep them. One scope at a
+ * time holds the scratch: a call that needs its own reader and writer while an outer scope of the
+ * same thread holds the instance uses {@link #tryAcquire()}, which reports the instance as held
+ * instead of rebinding its reader and writer away from the outer scope.
  *
  * <p>{@link #close()} wraps the reader and writer around an empty buffer, so that the thread does
  * not keep the caller's buffer reachable until its next call. Values read before the close stay
@@ -42,12 +45,29 @@ public final class MsgpackScratch implements AutoCloseable {
 
   private final MsgPackWriter writer = new MsgPackWriter();
   private final MsgPackReader reader = new MsgPackReader();
+  private boolean held;
 
   private MsgpackScratch() {}
 
-  /** Returns the scratch instance of this thread. */
+  /** Returns the scratch instance of this thread, marking it as held until the close. */
   public static MsgpackScratch acquire() {
-    return CURRENT.get();
+    final var scratch = CURRENT.get();
+    scratch.held = true;
+    return scratch;
+  }
+
+  /**
+   * Returns the scratch instance of this thread, or null if an outer scope of this thread already
+   * holds it: the caller needs its own reader and writer then, since acquiring would rebind them
+   * away from the outer scope.
+   */
+  public static @Nullable MsgpackScratch tryAcquire() {
+    final var scratch = CURRENT.get();
+    if (scratch.held) {
+      return null;
+    }
+    scratch.held = true;
+    return scratch;
   }
 
   public MsgPackWriter writer(final MutableDirectBuffer buffer, final int offset) {
@@ -58,9 +78,10 @@ public final class MsgpackScratch implements AutoCloseable {
     return reader.wrap(buffer, offset, length);
   }
 
-  /** Wraps the reader and the writer around an empty buffer. */
+  /** Wraps the reader and the writer around an empty buffer, and releases the hold. */
   @Override
   public void close() {
+    held = false;
     writer.wrap(EMPTY, 0);
     reader.wrap(EMPTY, 0, 0);
   }
