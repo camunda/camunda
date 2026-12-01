@@ -52,8 +52,7 @@ final class ZeebeProtocolModuleTest {
     final byte[] serialized = MAPPER.writeValueAsBytes(record);
 
     // when
-    final Record<RecordValue> deserialized =
-        (Record<RecordValue>) MAPPER.readValue(serialized, Record.class);
+    final Record<?> deserialized = MAPPER.readValue(serialized, new TypeReference<Record<?>>() {});
 
     // then
     RecordAssert.assertThat(deserialized).isEqualTo(record);

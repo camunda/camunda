@@ -73,8 +73,9 @@ final class AnnotationIntrospector extends NopAnnotationIntrospector {
 
   @Override
   public Object findDeserializationConverter(final Annotated ann) {
-    final JavaType type = protocolBuilderParameter(ann);
-    if (type != null && type.isJavaLangObject()) {
+    final AnnotatedMethod setter = protocolBuilderSetter(ann);
+    // Jackson can resolve the value in Record<?> as Object, but the setter requires a RecordValue.
+    if (setter != null && setter.getRawParameterType(0) == Object.class) {
       return new UnmodifiableJsonCollections();
     }
     return super.findDeserializationConverter(ann);
@@ -82,19 +83,22 @@ final class AnnotationIntrospector extends NopAnnotationIntrospector {
 
   @Override
   public Object findDeserializationContentConverter(final AnnotatedMember member) {
-    final JavaType type = protocolBuilderParameter(member);
-    if (type != null && type.hasRawClass(Map.class) && type.getContentType().isJavaLangObject()) {
-      return new UnmodifiableJsonCollections();
+    final AnnotatedMethod setter = protocolBuilderSetter(member);
+    if (setter != null) {
+      final JavaType type = setter.getParameterType(0);
+      if (type.hasRawClass(Map.class) && type.getContentType().isJavaLangObject()) {
+        return new UnmodifiableJsonCollections();
+      }
     }
     return super.findDeserializationContentConverter(member);
   }
 
-  private static JavaType protocolBuilderParameter(final Annotated ann) {
+  private static AnnotatedMethod protocolBuilderSetter(final Annotated ann) {
     if (ann instanceof AnnotatedMethod) {
       final AnnotatedMethod method = (AnnotatedMethod) ann;
       if (method.getParameterCount() == 1
           && method.getDeclaringClass().isAnnotationPresent(ImmutableProtocol.Builder.class)) {
-        return method.getParameterType(0);
+        return method;
       }
     }
     return null;
