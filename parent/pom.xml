@@ -171,7 +171,7 @@
     <version.jqwik>1.9.3</version.jqwik>
     <version.jmock>2.13.1</version.jmock>
     <version.jmh>1.37</version.jmh>
-    <version.lincheck>3.7</version.lincheck>
+    <version.lincheck>4.0</version.lincheck>
     <version.json-smart>2.6.1</version.json-smart>
     <version.byte-buddy>1.18.17-jdk5</version.byte-buddy>
     <version.revapi>0.28.4</version.revapi>
