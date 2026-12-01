@@ -16,8 +16,10 @@ import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.configuration.Camunda;
+import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.configuration.system.CpuAllocation.CpuAllocationMode;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.NoopSecretStore;
 import io.camunda.secretstore.SecretStoreRegistry;
@@ -229,6 +231,72 @@ final class SystemContextLoaderTest {
                 .secretStoreRegistry()
                 .getStores())
         .isEmpty();
+  }
+
+  @Test
+  void shouldRejectCpuAllocationFixedModeWhenTenantActorPoolsAreDisabled() {
+    // given - mode=fixed without tenant actor pools enabled
+    final var rootCamunda = new Camunda();
+    rootCamunda.getSystem().getCpuAllocation().setMode(CpuAllocationMode.FIXED);
+    rootCamunda.getSystem().getCpuAllocation().setShare(1.0);
+    final var loader =
+        newLoader(
+            rootCamunda,
+            new BrokerCfg(),
+            Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, rootCamunda));
+
+    // when - then
+    assertThatCode(loader::createSystemContext)
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("camunda.system.cpu-allocation.mode")
+        .hasMessageContaining("camunda.system.actor-pool.enabled");
+  }
+
+  @Test
+  void shouldRejectCpuAllocationFixedModeWhenTenantShareIsMissing() {
+    // given - mode=fixed with tenant actor pools enabled, but tenanta has no share
+    final var rootCamunda = new Camunda();
+    rootCamunda.getSystem().getActorPool().setEnabled(true);
+    rootCamunda.getSystem().getCpuAllocation().setMode(CpuAllocationMode.FIXED);
+    rootCamunda.getSystem().getCpuAllocation().setShare(1.0);
+    final var tenantCamunda = new Camunda();
+    final var loader =
+        newLoader(
+            rootCamunda,
+            new BrokerCfg(),
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                rootCamunda,
+                "tenanta",
+                tenantCamunda));
+
+    // when - then
+    assertThatCode(loader::createSystemContext)
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("tenanta");
+  }
+
+  @Test
+  void shouldAcceptValidCpuAllocationConfig() {
+    // given - mode=fixed, tenant actor pools enabled, and valid shares for every tenant
+    final var rootCamunda = new Camunda();
+    rootCamunda.getSystem().getActorPool().setEnabled(true);
+    rootCamunda.getSystem().getCpuAllocation().setMode(CpuAllocationMode.FIXED);
+    rootCamunda.getSystem().getCpuAllocation().setShare(1.0);
+    final var tenantCamunda = new Camunda();
+    tenantCamunda.getSystem().getCpuAllocation().setShare(0.5);
+    final var loader =
+        newLoader(
+            rootCamunda,
+            new BrokerCfg(),
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                rootCamunda,
+                "tenanta",
+                tenantCamunda));
+
+    // when - then
+    assertThatCode(loader::createSystemContext).doesNotThrowAnyException();
   }
 
   private SystemContextLoader newLoader(

@@ -12,6 +12,7 @@ import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.application.commons.security.EngineSecurityConfigFactory;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
+import io.camunda.configuration.physicaltenants.CpuAllocationValidation;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
@@ -218,6 +219,11 @@ public final class SystemContextLoader {
   }
 
   public SystemContext createSystemContext() {
+    CpuAllocationValidation.validate(
+        rootCamunda.getSystem().getCpuAllocation(),
+        rootCamunda.getSystem().getActorPool().isEnabled(),
+        physicalTenantResolver.getAll());
+
     final Map<String, PhysicalTenantContext> physicalTenantContexts = new LinkedHashMap<>();
     physicalTenantResolver
         .getAll()
