@@ -1,15 +1,21 @@
 # description: Tracks stale backport PRs and notifies authors via GitHub comments and Slack.
-# Runs every hours on weekdays, on manual dispatch, and can be called by other workflows.
+# Runs every hour on weekdays and on manual dispatch. The implementation is the shared
+# stale-backport-tracker workflow in camunda/infra-global-github-actions; this file only holds
+# the schedule and camunda's own values.
 # type: CI Helper
 # owner: @camunda/engineering-operations
 ---
 name: Stale Backport Tracker
 
 on:
-  schedule:
-    # Run every hour during weekday business hours (UTC): 6–18
-    # First run at 6 AM creates a new message; subsequent runs update it in-place.
-    - cron: '0 6-18 * * 1-5'
+  # TEMPORARY (testing): runs once per push to this branch.
+  push:
+    branches:
+      - feat-backport-tracker
+  # schedule:
+  #   # Run every hour during weekday business hours (UTC): 6–18
+  #   # First run at 6 AM creates a new message; subsequent runs update it in-place.
+  #   - cron: '0 6-18 * * 1-5'
   workflow_dispatch:
     inputs:
       target_branch:
@@ -18,7 +24,7 @@ on:
         default: ''
         type: string
       dry_run:
-        description: 'Run in dry-run mode (no GitHub comments or labels will be created)'
+        description: 'Run in dry-run mode (nothing is written: no GitHub comments or labels, no Slack message)'
         required: false
         default: true
         type: boolean
@@ -47,33 +53,6 @@ on:
         required: false
         default: ''
         type: string
-  workflow_call:
-    inputs:
-      target_branch:
-        description: 'Filter to a specific stable branch'
-        required: false
-        default: ''
-        type: string
-      notify_slack:
-        description: 'Post results to Slack'
-        required: false
-        default: true
-        type: boolean
-      notify_github:
-        description: 'Add comments to stale backport PRs'
-        required: false
-        default: false
-        type: boolean
-      stale_hours_threshold:
-        description: 'Hours after which a backport PR is considered stale'
-        required: false
-        default: '24'
-        type: string
-      slack_channel_id:
-        description: 'Slack channel ID to post the report to. Required when notify_slack is true — the default #top-monorepo-ci channel is only used by the scheduled cron trigger.'
-        required: false
-        default: ''
-        type: string
 
 defaults:
   run:
@@ -85,11 +64,10 @@ env:
   TEST_OWNER: '@camunda/engineering-operations'
 
 jobs:
-  collect-stale-backports:
-    name: Collect stale backport PRs
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
+  stale-backports:
+    name: Stale backports
     permissions:
+<<<<<<< HEAD
       id-token: write # Vault JWT login
       contents: read
     outputs:
@@ -111,55 +89,45 @@ jobs:
           vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-url: ${{ secrets.VAULT_ADDR }}
+=======
+      id-token: write # Vault JWT login in the called workflow
+    # TEMPORARY: the shared workflow is called from the feat-reuse-backport-tracker branch of
+    # camunda/infra-global-github-actions (PR #930). Replace with the released SHA
+    # (`@<sha> # stale-backport-tracker-X.Y.Z`) once that PR is merged and released.
+    uses: camunda/infra-global-github-actions/.github/workflows/stale-backport-tracker.yml@0a064e189923e3cf533dde42a8e26ccfdbeec068 # feat-reuse-backport-tracker
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+    with:
+      repositories: camunda/camunda,camunda/zeebe-process-test
+      # The schedule posts to #top-monorepo-ci (channel ID from Vault). A manual run posts only to the
+      # channel typed in, and only when "Post results to Slack" is on.
+      slack_channel_id: ${{ inputs.slack_channel_id || '' }}
+      # TEMPORARY (testing): the push trigger behaves like the schedule (notifications on, channel from
+      # Vault), but it is always a dry run, so nothing is written. Restore to
+      # `github.event_name == 'schedule'` in the three lines below, together with the cron.
+      slack_channel_id_vault_key: ${{ (github.event_name == 'schedule' || github.event_name == 'push') && 'SLACK_TOPMONOREPOCI_CHANNEL_ID' || '' }}
+      notify_slack: ${{ github.event_name == 'schedule' || github.event_name == 'push' || (inputs.notify_slack && inputs.slack_channel_id != '') }}
+      notify_github: ${{ github.event_name == 'schedule' || github.event_name == 'push' || inputs.notify_github }}
+      # TEMPORARY (testing): the push trigger is always a dry run. Restore to
+      # `github.event_name == 'workflow_dispatch' && inputs.dry_run` with the cron.
+      dry_run: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+      # TEMPORARY (testing): a manual run uses its own report title, so it never finds, updates or unpins
+      # the production report in #top-monorepo-ci. Remove this line before merging.
+      report_title: ${{ github.event_name == 'workflow_dispatch' && 'TEST Stale Backport Check' || 'Stale Backport PRs' }}
+      target_branch: ${{ inputs.target_branch || '' }}
+      stale_hours_threshold: ${{ inputs.stale_hours_threshold || '24' }}
+      target_backport_pr: ${{ inputs.target_backport_pr || '' }}
+>>>>>>> c5c18bc4724 (feat: updated structure aligned with the infra-global-github-actions repo)
 
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Collect stale backport PRs
-        id: collect
-        env:
-          GH_TOKEN: ${{ steps.github-token.outputs.token }}
-          REPOSITORIES: "camunda/camunda,camunda/zeebe-process-test"
-          STALE_HOURS_THRESHOLD: ${{ inputs.stale_hours_threshold || '24' }}
-          TARGET_BRANCH: ${{ inputs.target_branch || '' }}
-        run: |
-          chmod +x .ci/scripts/stale-backport-scripts/collect-stale-backports.sh
-          stale_data=$(.ci/scripts/stale-backport-scripts/collect-stale-backports.sh)
-
-          total_stale=$(echo "$stale_data" | jq '[.[].backport_prs | length] | add // 0')
-          has_stale="false"
-          if [[ "$total_stale" -gt 0 ]]; then
-            has_stale="true"
-          fi
-
-          # Use heredoc delimiter for multi-line JSON output
-          {
-            echo "stale_data<<STALE_EOF"
-            echo "$stale_data"
-            echo "STALE_EOF"
-            echo "has_stale=$has_stale"
-            echo "total_stale=$total_stale"
-          } >> "$GITHUB_OUTPUT"
-
-          echo "📊 Summary: $total_stale stale backport PR(s) found"
-
-  # CI health observation for the collect job runs in a SEPARATE downstream job to
-  # avoid registering Vault secrets in the collect job's scope. When Vault secrets
-  # are masked in the same job that emits `stale_data` via `outputs:`, GHA's
-  # cross-job output guard does a substring match against every registered secret
-  # value. The Vault URL (VAULT_ADDR) contains the substring "camunda", which is
-  # also present in every PR URL (github.com/camunda/camunda/pull/N) inside
-  # stale_data — causing the entire output to be silently dropped with the warning:
-  #   "Skip output 'stale_data' since it may contain secret."
-  # That regression was introduced by commit d300af0b on 2026-06-03 and broke the
-  # tracker (Slack posted false "no stale backports" while the collect job had
-  # found 5). Keeping the Observe step in its own job isolates the Vault secret
-  # registration to a scope that does not emit cross-job outputs.
-  observe-collect-status:
-    name: Observe Collect job status
-    needs: collect-stale-backports
+  # CI Health observation runs in a separate job after the tracker, as before: the shared workflow
+  # does not report CI Health itself, and keeping Vault secrets out of the collect job's scope is what
+  # protects its `stale_data` output (see the shared workflow).
+  observe:
+    name: Observe tracker status
+    needs: stale-backports
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -177,6 +145,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+<<<<<<< HEAD
           job_name: collect-stale-backports
           job_id: ${{ needs.collect-stale-backports.outputs.job_id }}
           build_status: ${{ needs.collect-stale-backports.result }}
@@ -549,6 +518,10 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
+=======
+          job_name: stale-backport-tracker
+          build_status: ${{ needs.stale-backports.result }}
+>>>>>>> c5c18bc4724 (feat: updated structure aligned with the infra-global-github-actions repo)
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
