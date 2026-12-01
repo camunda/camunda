@@ -52,7 +52,9 @@ class AdvancedSearchFilterUtilTest {
   private static final List<List<Operation<String>>> STRING_OPERATIONS =
       List.of(
           List.of(Operation.like("th%")),
-          List.of(Operation.in("this", "that"), Operation.like("th%")));
+          List.of(Operation.likeIgnoreCase("th%")),
+          List.of(Operation.in("this", "that"), Operation.like("th%")),
+          List.of(Operation.like("th%"), Operation.likeIgnoreCase("TH%")));
 
   private static final List<List<Operation<OffsetDateTime>>> DATE_TIME_OPERATIONS =
       List.of(
