@@ -480,7 +480,7 @@ Benchmark clusters have authentication enabled. Logging into Operate, Tasklist a
 [`loadtestctl open`](../loadtestctl/README.md#open) port-forwards the app and Keycloak, copies the `demo` password to the clipboard and opens the browser. It uses the namespace of the current `kubectl` context, or `--namespace`:
 
 ```sh
-loadtestctl open operate   # or tasklist, optimize, identity
+loadtestctl open operate   # or tasklist, optimize
 ```
 
 Log in with user `demo` and the password from the clipboard.
@@ -500,6 +500,8 @@ browser instance:
 ```sh
 google-chrome --user-data-dir=/tmp/pt-sso --host-resolver-rules="MAP keycloak 127.0.0.1"
 ```
+
+Run `loadtestctl open <app> --no-browser` and open the printed URL in that browser, as the command would otherwise open your default one.
 
 For other browsers, add this line to `/etc/hosts`:
 

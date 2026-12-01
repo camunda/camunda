@@ -35,7 +35,8 @@ def open_browser(url: str) -> None:
     if opener is None:
         log(f"No browser opener found, open {url} yourself")
         return
-    subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Its own session, so that Ctrl-C to stop the forwards does not kill a browser this command started.
+    subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def print_login(namespace: str, show_password: bool) -> None:
@@ -65,6 +66,7 @@ def open_command(app: str, namespace: str | None, no_browser: bool, show_passwor
     try:
         namespace = namespace or forward.current_namespace()
         target = APPS[app]
+        log("Waiting for the port-forwards")
         processes = forward.start(namespace, forward.forwards_for(target))
         print_login(namespace, show_password)
         url = f"http://localhost:{target.local_port}{target.path}"

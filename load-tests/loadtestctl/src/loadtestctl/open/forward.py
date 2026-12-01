@@ -42,13 +42,18 @@ def current_namespace() -> str:
     return result.stdout.strip() or "default"
 
 
-def is_listening(port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        return probe.connect_ex(("127.0.0.1", port)) == 0
+def is_listening(port: int, host: str = "127.0.0.1") -> bool:
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            return probe.connect_ex((host, port)) == 0
+    except OSError:
+        return False
 
 
 def ensure_port_free(port: int) -> None:
-    if is_listening(port):
+    """Browsers may resolve localhost to either address, so a listener on one of them is a conflict."""
+    if is_listening(port) or is_listening(port, "::1"):
         raise OpenError(f"Local port {port} is already in use, is another load test open?")
 
 
@@ -81,6 +86,7 @@ def start(namespace: str, forwards: Sequence[Forward], ready_timeout_seconds: fl
                     f"svc/{forward.service}",
                     f"{forward.local_port}:{forward.remote_port}",
                 ],
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=log,
             )
@@ -103,7 +109,8 @@ def wait_ready(running: Sequence[Running], timeout_seconds: float, poll_seconds:
         pending = [item for item in pending if not is_listening(item.forward.local_port)]
         if pending and time.monotonic() >= deadline:
             services = ", ".join(f"svc/{item.forward.service}" for item in pending)
-            raise OpenError(f"Port-forward to {services} was not ready after {timeout_seconds:g} seconds")
+            details = " ".join(item.error() for item in pending).strip()
+            raise OpenError(f"Port-forward to {services} was not ready after {timeout_seconds:g} seconds: {details}")
         if pending:
             time.sleep(poll_seconds)
 

@@ -123,6 +123,30 @@ def test_should_fail_when_a_forward_is_not_ready_in_time() -> None:
         forward.wait_ready(running, timeout_seconds=0)
 
 
+def test_should_treat_an_ipv6_listener_as_a_taken_port() -> None:
+    # given
+    with (
+        mock.patch.object(forward, "is_listening", side_effect=lambda port, host="127.0.0.1": host == "::1"),
+        # when
+        pytest.raises(OpenError, match="port 8083 is already in use"),
+    ):
+        forward.ensure_port_free(8083)
+
+
+def test_should_report_kubectl_output_when_a_forward_is_not_ready_in_time() -> None:
+    # given
+    item = alive_forward("optimize", 8083)
+    item.log.write(b"Unable to connect to the server")
+
+    with (
+        mock.patch.object(forward, "is_listening", return_value=False),
+        mock.patch("loadtestctl.open.forward.time.sleep"),
+        # when
+        pytest.raises(OpenError, match="Unable to connect to the server"),
+    ):
+        forward.wait_ready([item], timeout_seconds=0)
+
+
 def test_should_report_which_forward_exited_while_waiting() -> None:
     # given
     log = tempfile.TemporaryFile()  # noqa: SIM115
@@ -148,7 +172,11 @@ def test_should_try_the_next_clipboard_tool_when_the_first_one_fails() -> None:
     # then
     assert copied
     assert run.call_count == 2
-    assert all(call.kwargs["stdout"] == subprocess.DEVNULL for call in run.call_args_list)
+    # Both streams off pipes: the tools stay alive to serve the clipboard and would keep run() waiting.
+    assert all(
+        call.kwargs["stdout"] == subprocess.DEVNULL and call.kwargs["stderr"] == subprocess.DEVNULL
+        for call in run.call_args_list
+    )
 
 
 def test_should_exit_with_one_when_kubectl_is_missing() -> None:
