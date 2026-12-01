@@ -43,7 +43,7 @@ var update = flag.Bool("update-golden", false,
 // (dual_region=true). The scenario name must end in -ra (region A) or -rb (region B), as the
 // namespace does. A set Workload is passed to both renders. The scenario=max overrides that
 // the dual region application-override.yml merges in have no golden scenario,
-// as dual region is not stress tested. Only supported on versions with a dual_region_dir
+// as dual region is not stress tested. Only supported on versions with camunda-platform-values-dual-region.yaml
 // (main, stable-810).
 //
 // PlatformOnly, when true, renders only the platform chart. Use it for
@@ -167,7 +167,7 @@ var defaultScenarios = []scenario{
 	{Name: "none-dual-region-ra", Storage: "none", DualRegion: true},
 }
 
-// dualRegionVersions are the setup versions with a dual_region_dir.
+// dualRegionVersions are the setup versions with camunda-platform-values-dual-region.yaml.
 var dualRegionVersions = []string{"main", "stable-810"}
 
 // dualRegionVars are the make variables that render a namespace as one half of a dual region

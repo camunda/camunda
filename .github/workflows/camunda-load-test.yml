@@ -368,7 +368,7 @@ jobs:
             echo "::error::Invalid input combination: 'dual-region' cannot be combined with physical-tenant-count."
             exit 1
           fi
-          # Only versions whose platform chart supports zone-aware partitioning (dual_region_dir in the version Makefile).
+          # Only versions whose platform chart supports zone-aware partitioning (the version has camunda-platform-values-dual-region.yaml).
           if [[ "${TARGET_VERSION}" != "main" && "${TARGET_VERSION}" != "stable-810" ]]; then
             echo "::error::Invalid input combination: 'dual-region' requires target-version 'main' or 'stable-810', got '${TARGET_VERSION}'."
             exit 1
