@@ -71,7 +71,7 @@ fun starterPomVersion(key: String): String {
     return baseStarterVersion
 }
 
-val quickly = providers.gradleProperty("quickly").asEnabledFlag().getOrElse(false)
+val quickly = providers.gradleProperty("quickly").asEnabledFlag().get()
 
 rootProject.name = "camunda-8-root"
 
@@ -120,7 +120,7 @@ dependencyResolutionManagement {
         }
 
         // mavenLocal — only when explicitly requested via -PuseMavenLocal
-        if (providers.gradleProperty("useMavenLocal").isPresent) {
+        if (providers.gradleProperty("useMavenLocal").asEnabledFlag().get()) {
             mavenLocal()
         }
     }
