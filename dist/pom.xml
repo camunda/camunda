@@ -555,6 +555,11 @@
 
     <dependency>
       <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-jul</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
       <artifactId>log4j-core-test</artifactId>
       <scope>test</scope>
     </dependency>
@@ -696,6 +701,21 @@
           <artifactId>spring-boot-starter-logging</artifactId>
         </exclusion>
       </exclusions>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-log4j2</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
     </dependency>
 
     <dependency>
@@ -1279,6 +1299,12 @@
             <dependency>jakarta.servlet:jakarta.servlet-api</dependency>
             <!-- Provides Swagger UI and swagger-config through Spring auto-configuration -->
             <dependency>org.springdoc:springdoc-openapi-starter-webmvc-ui</dependency>
+            <!-- Loaded by name: java.util.logging.manager is set to log4j-jul's LogManager -->
+            <dependency>org.apache.logging.log4j:log4j-jul</dependency>
+            <!-- Provide Spring Boot's log4j2, security and OAuth2 resource server auto-configuration -->
+            <dependency>org.springframework.boot:spring-boot-starter-log4j2</dependency>
+            <dependency>org.springframework.boot:spring-boot-starter-security</dependency>
+            <dependency>org.springframework.boot:spring-boot-starter-oauth2-resource-server</dependency>
 
             <!-- Needed for configuring the Identity SDK by providing an IdentityConfiguration bean -->
             <dependency>io.camunda:identity-spring-boot-autoconfigure</dependency>
