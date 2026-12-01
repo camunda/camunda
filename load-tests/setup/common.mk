@@ -79,9 +79,9 @@ chaos ?= false
 physical_tenant_count ?= 0
 # Make this namespace one half of a cluster that spans two namespaces, <name>-ra (region A) and
 # <name>-rb (region B), the suffix selects the half (see the fragments in dual-region/). Run
-# `make install dual_region=true` in both. The setup is fixed: secondary_storage=elasticsearch with
-# enable_optimize=true (Optimize runs in region A only, and every broker exports to the Elasticsearch
-# of both regions and what Optimize imports), no physical tenants.
+# `make install dual_region=true` in both. Needs secondary_storage=elasticsearch or none, and no
+# physical tenants. With elasticsearch, enable_optimize=true is required: Optimize runs in region A
+# only, and every broker exports to the Elasticsearch of both regions and what Optimize imports.
 dual_region ?= false
 # The cluster name is shared by both namespaces (brokers only join a cluster of their own name).
 _dual_region_letter = $(if $(filter %-ra,$(namespace)),a,$(if $(filter %-rb,$(namespace)),b))
@@ -206,11 +206,13 @@ endif
 ifeq ($(_dual_region_letter),)
 $(error dual_region=true requires a namespace ending in -ra or -rb)
 endif
-ifneq ($(secondary_storage),elasticsearch)
-$(error dual_region=true requires secondary_storage=elasticsearch)
+ifeq ($(filter $(secondary_storage),elasticsearch none),)
+$(error dual_region=true requires secondary_storage=elasticsearch or none)
 endif
+ifeq ($(secondary_storage),elasticsearch)
 ifneq ($(enable_optimize),true)
-$(error dual_region=true requires enable_optimize=true)
+$(error dual_region=true with secondary_storage=elasticsearch requires enable_optimize=true)
+endif
 endif
 ifneq ($(physical_tenant_count),0)
 $(error dual_region=true does not support physical_tenant_count > 0)
@@ -436,23 +438,26 @@ endif
 
 # Assembles camunda-platform-dual-region-override.yaml, the application-override.yml of a dual region
 # cluster, from the static fragments in ../dual-region: the scenario=max overrides (if any), the
-# contact points of all brokers, and the exporters (including the one Optimize reads). Namespaces and
-# the history/retention blocks of the defaults file are substituted into them, then the fragments are
-# merged into one document.
+# contact points of all brokers, and with elasticsearch the exporters (including the one Optimize
+# reads). Namespaces and the history/retention blocks of the defaults file are substituted into them,
+# then the fragments are merged into one document.
 _dual_region_fragments = $(if $(filter max,$(scenario)),camunda-platform-override-values.yaml) \
-	../dual-region/contact-points.yaml ../dual-region/exporters.yaml ../dual-region/optimize-exporter.yaml
+	../dual-region/contact-points.yaml \
+	$(if $(filter elasticsearch,$(secondary_storage)),../dual-region/exporters.yaml ../dual-region/optimize-exporter.yaml)
 _dual_region_archive_wait = $(if $(filter max,$(scenario)),$(scenario_max_archive_wait))
 
 .PHONY: generate-dual-region-values
 generate-dual-region-values:
 	set -e; \
 	export REGION_A_NAMESPACE='$(_dual_region_namespace_a)' REGION_B_NAMESPACE='$(_dual_region_namespace_b)'; \
-	HISTORY="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.history' camunda-platform-values-defaults.yaml)"; \
-	if [ -n '$(_dual_region_archive_wait)' ]; then \
-	  HISTORY="$$(yq eval --output-format=json --indent=0 '.waitPeriodBeforeArchiving = "$(_dual_region_archive_wait)"' <<<"$$HISTORY")"; \
+	if [ '$(secondary_storage)' = elasticsearch ]; then \
+	  HISTORY="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.history' camunda-platform-values-defaults.yaml)"; \
+	  if [ -n '$(_dual_region_archive_wait)' ]; then \
+	    HISTORY="$$(yq eval --output-format=json --indent=0 '.waitPeriodBeforeArchiving = "$(_dual_region_archive_wait)"' <<<"$$HISTORY")"; \
+	  fi; \
+	  LEGACY_RETENTION="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.retention | .policyName = "zeebe-record-retention-policy"' camunda-platform-values-defaults.yaml)"; \
+	  export HISTORY LEGACY_RETENTION; \
 	fi; \
-	LEGACY_RETENTION="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.retention | .policyName = "zeebe-record-retention-policy"' camunda-platform-values-defaults.yaml)"; \
-	export HISTORY LEGACY_RETENTION; \
 	for fragment in $(_dual_region_fragments); do \
 	  envsubst '$$REGION_A_NAMESPACE $$REGION_B_NAMESPACE $$HISTORY $$LEGACY_RETENTION' < "$$fragment"; echo '---'; \
 	done | yq eval-all '(. as $$fragment ireduce ({}; . * $$fragment)) | ... comments=""' > camunda-platform-dual-region-override.yaml
