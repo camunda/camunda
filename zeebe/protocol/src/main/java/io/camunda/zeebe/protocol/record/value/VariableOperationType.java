@@ -48,7 +48,10 @@ public enum VariableOperationType {
    */
   JOB_COMPLETION,
 
-  /** A fail job request with variables. */
+  /**
+   * A fail job request with variables. The causing element is the element of the job. For a
+   * listener job, that is the element that owns the listener.
+   */
   JOB_FAILURE,
 
   /** A throw error request from a job with variables. */
