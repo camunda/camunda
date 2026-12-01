@@ -18,6 +18,7 @@ package io.camunda.zeebe.model.bpmn.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -184,6 +185,29 @@ final class BpmnParserSchemaLocationHintsLogTest {
                     .doesNotContain("\n")
                     .doesNotContain("\r")
                     .contains("http://example.invalid/one_two_three.xsd"));
+  }
+
+  @Test
+  void shouldStillParseWhenLoggingTheHintsFails() {
+    // given
+    final BpmnParser parser =
+        new BpmnParser() {
+          @Override
+          protected boolean followsSchemaLocationHints() {
+            throw new IllegalStateException("simulated failure while logging");
+          }
+        };
+    final String xml =
+        model(
+            "xsi:schemaLocation=\"http://vendor.example/schema http://example.invalid/vendor.xsd\"",
+            "process_a");
+
+    // when
+    final BpmnModelInstance model =
+        parser.parseModelFromStream(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+    // then
+    assertThat(model.getDefinitions()).isNotNull();
   }
 
   @Test
