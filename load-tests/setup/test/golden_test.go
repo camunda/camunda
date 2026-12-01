@@ -157,8 +157,8 @@ var defaultScenarios = []scenario{
 	// generators and without the leader balancer. Optimize runs in region A only, but the
 	// brokers of both regions export the zeebe-record indices to region A's Elasticsearch, so
 	// region-b renders the exporter without deploying Optimize.
-	{Name: "optimize-realistic-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
-	{Name: "optimize-realistic-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	{Name: "optimize-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	{Name: "optimize-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
 	// scenario=max adds its broker overrides to the dual region override file and shortens the
 	// archiver wait of the exporters, the one branch of the merge the scenarios above do not take.
 	{Name: "max-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "max"},
