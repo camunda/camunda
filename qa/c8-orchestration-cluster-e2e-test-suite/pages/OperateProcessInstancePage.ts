@@ -561,15 +561,13 @@ class OperateProcessInstancePage {
   }
 
   async navigateToRootScope() {
-    // getAttribute only waits for the treeitem to be attached, not for its
-    // aria-label to be populated; the instance-history tree re-renders as
-    // modifications are added, so read the label only once it is set to avoid
-    // passing null into getByText.
-    await expect(this.rootProcessNode).toHaveAttribute('aria-label', /\S/);
-    const rootNodeName = await this.rootProcessNode.getAttribute('aria-label');
+    // The root treeitem carries no aria-label; its accessible name comes from
+    // its label text. Click the node's own label row directly (Playwright
+    // auto-waits for it through the tree re-render that adding a modification
+    // triggers) instead of reading a never-present attribute to build a
+    // getByText selector.
     await this.rootProcessNode
-      .getByText(rootNodeName!, {exact: true})
-      .first()
+      .locator('> .cds--tree-node__label > .cds--tree-node__label__details')
       .click();
   }
 
