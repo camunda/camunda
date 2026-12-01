@@ -226,16 +226,27 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
             || OPTIMIZE_ADMIN_COMPONENT.equals(authorization.resourceId()));
   }
 
-  /** A grant on a role, or on a stored group, reaches nobody until it has a member. */
+  /**
+   * A grant on a role reaches nobody until the role has a member that reaches someone, and a grant
+   * on a stored group until the group has a member.
+   */
   private boolean hasHolder(final AuthorizationDto authorization) {
     return switch (authorization.ownerType()) {
-      case ROLE -> !roleRepository.getMembers(authorization.ownerId()).isEmpty();
-      // with a groups claim, group members live in the identity provider and cannot be checked
-      case GROUP ->
-          securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
-              || !groupRepository.getMembers(authorization.ownerId()).isEmpty();
+      case ROLE ->
+          roleRepository.getMembers(authorization.ownerId()).stream()
+              .anyMatch(
+                  member ->
+                      member.memberType() != EntityType.GROUP
+                          || groupHasMembers(member.memberId()));
+      case GROUP -> groupHasMembers(authorization.ownerId());
       default -> true;
     };
+  }
+
+  private boolean groupHasMembers(final String groupId) {
+    // with a groups claim, group members live in the identity provider and cannot be checked
+    return securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
+        || !groupRepository.getMembers(groupId).isEmpty();
   }
 
   /**

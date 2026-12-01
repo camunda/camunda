@@ -385,6 +385,37 @@ class CslAccessStoreInitializerTest {
   }
 
   @Test
+  void shouldFailWhenTheAdminRoleOnlyHasAnEmptyStoredGroup() {
+    // given the admin role's only member is a stored group without members, and no groups claim
+    groups.upsert(new GroupDto("admins", "Admins", null));
+    adminMembers("groups", List.of("admins"));
+
+    // when / then nobody could administer Optimize
+    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+  }
+
+  @Test
+  void shouldStartWhenTheAdminRoleHasATokenGroup() {
+    // given group members come from the token, so Optimize cannot see them
+    properties.getAuthentication().getOidc().setGroupsClaim("groups");
+    adminMembers("groups", List.of("admins"));
+
+    // when / then
+    start();
+  }
+
+  @Test
+  void shouldStartWhenTheAdminRoleHasAStoredGroupWithMembers() {
+    // given
+    groups.upsert(new GroupDto("admins", "Admins", null));
+    groups.addMember("admins", new GroupMemberDto(EntityType.USER, "demo"));
+    adminMembers("groups", List.of("admins"));
+
+    // when / then
+    start();
+  }
+
+  @Test
   void shouldRejectAGroupThatListsAnUnknownRole() {
     // given
     adminMembers("users", List.of("demo"));
