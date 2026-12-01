@@ -165,6 +165,28 @@ final class BpmnParserSchemaLocationHintsLogTest {
   }
 
   @Test
+  void shouldKeepAHintWithLineBreaksOnOneLogLine() {
+    // given
+    final String xml =
+        model(
+            "xsi:noNamespaceSchemaLocation=\"http://example.invalid/one&#10;two&#13;three.xsd\"",
+            "process_a");
+
+    // when
+    parse(xml);
+
+    // then
+    assertThat(debugLogs())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .doesNotContain("\n")
+                    .doesNotContain("\r")
+                    .contains("http://example.invalid/one_two_three.xsd"));
+  }
+
+  @Test
   void shouldLogOnEveryParse() {
     // given
     final String xml =
