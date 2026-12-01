@@ -50,6 +50,11 @@ public final class LegacyBpmnParser extends BpmnParser {
   }
 
   @Override
+  protected boolean followsSchemaLocationHints() {
+    return true;
+  }
+
+  @Override
   protected String resolveAccessExternalSchemaProperty() {
     // the default of AbstractModelParser, so -Djavax.xml.accessExternalSchema still applies
     final String configured = System.getProperty(JAXP_ACCESS_EXTERNAL_SCHEMA_SYSTEM_PROPERTY);
