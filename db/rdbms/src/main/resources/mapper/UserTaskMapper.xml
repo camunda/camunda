@@ -261,8 +261,7 @@
       </if>
       <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
         <foreach collection="filter.nameOperations" item="operation">
-          AND ut.NAME
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ut.NAME"/></include>
         </foreach>
       </if>
       <if test="filter.elementInstanceKeys != null and !filter.elementInstanceKeys.isEmpty()">
@@ -274,20 +273,17 @@
       <if
         test="filter.processDefinitionIdOperations != null and !filter.processDefinitionIdOperations.isEmpty()">
         <foreach collection="filter.processDefinitionIdOperations" item="operation">
-          AND ut.PROCESS_DEFINITION_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ut.PROCESS_DEFINITION_ID"/></include>
         </foreach>
       </if>
       <if test="filter.assigneeOperations != null and !filter.assigneeOperations.isEmpty()">
         <foreach collection="filter.assigneeOperations" item="operation">
-          AND ut.ASSIGNEE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ut.ASSIGNEE"/></include>
         </foreach>
       </if>
       <if test="filter.businessIdOperations != null and !filter.businessIdOperations.isEmpty()">
         <foreach collection="filter.businessIdOperations" item="operation">
-          AND ut.BUSINESS_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ut.BUSINESS_ID"/></include>
         </foreach>
       </if>
       <if test="filter.priorityOperations != null and !filter.priorityOperations.isEmpty()">
@@ -298,8 +294,7 @@
       </if>
       <if test="filter.stateOperations != null and !filter.stateOperations.isEmpty()">
         <foreach collection="filter.stateOperations" item="operation">
-          AND ut.STATE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ut.STATE"/></include>
         </foreach>
       </if>
       <if test="filter.isSuspended == true">
@@ -324,8 +319,7 @@
       </if>
       <if test="filter.tenantIdOperations != null and !filter.tenantIdOperations.isEmpty()">
         <foreach collection="filter.tenantIdOperations" item="operation">
-          AND ut.TENANT_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ut.TENANT_ID"/></include>
         </foreach>
       </if>
 
@@ -343,8 +337,7 @@
         AND EXISTS (Select * from ${prefix}CANDIDATE_GROUP cg where cg.USER_TASK_KEY =
         ut.USER_TASK_KEY
         <foreach collection="filter.candidateGroupOperations" item="operation">
-          AND cg.CANDIDATE_GROUP
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="cg.CANDIDATE_GROUP"/></include>
         </foreach>
         )
       </if>
@@ -353,8 +346,7 @@
         AND EXISTS (Select * from ${prefix}CANDIDATE_USER cu where cu.USER_TASK_KEY =
         ut.USER_TASK_KEY
         <foreach collection="filter.candidateUserOperations" item="operation">
-          AND cu.CANDIDATE_USER
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="cu.CANDIDATE_USER"/></include>
         </foreach>
         )
       </if>

@@ -86,8 +86,7 @@
       </if>
       <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
         <foreach collection="filter.nameOperations" item="operation">
-          AND VAR_NAME
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="VAR_NAME"/></include>
         </foreach>
       </if>
       <if test="filter.isTruncated != null">
@@ -302,8 +301,7 @@
       </if>
       <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
         <foreach collection="filter.nameOperations" item="operation">
-          AND l.VAR_NAME
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="l.VAR_NAME"/></include>
         </foreach>
       </if>
     </where>
