@@ -24,6 +24,7 @@ import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
 import io.camunda.zeebe.engine.processing.processinstance.BusinessIdValidator;
+import io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceCreationHelper;
 import io.camunda.zeebe.engine.state.deployment.DeployedProcess;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -487,23 +488,11 @@ public final class CallActivityProcessor
    */
   private Either<Failure, DeployedProcess> rejectIfCannotCreateNewInstances(
       final DeployedProcess process) {
-    final String reason;
-    if (process.isDraining()) {
-      reason = "it is being deleted";
-    } else if (stateBehavior.isSuspended(process.getKey())) {
-      reason = "it is suspended";
-    } else {
-      return Either.right(process);
-    }
-    return Either.left(
-        new Failure(
-            String.format(
-                "Expected to call process with BPMN process id '%s' and version %d (key %d), but %s.",
-                BufferUtil.bufferAsString(process.getBpmnProcessId()),
-                process.getVersion(),
-                process.getKey(),
-                reason),
-            ErrorType.CALLED_ELEMENT_ERROR));
+    return ProcessInstanceCreationHelper.cannotCreateNewInstancesReason(
+            process, stateBehavior.isSuspended(process.getKey()))
+        .<Either<Failure, DeployedProcess>>map(
+            reason -> Either.left(new Failure(reason, ErrorType.CALLED_ELEMENT_ERROR)))
+        .orElseGet(() -> Either.right(process));
   }
 
   private Either<Failure, DeployedProcess> checkProcessHasNoneStartEvent(
