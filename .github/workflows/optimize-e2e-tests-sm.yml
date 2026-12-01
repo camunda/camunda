@@ -103,6 +103,15 @@ jobs:
       - name: Wait for front-end to start
         run: ./.github/optimize/scripts/wait-for.sh http://localhost:3000/ready
 
+      - name: Pin Chrome 157 for TestCafe
+        run: |
+          CHROME_BIN=$(npx --yes @puppeteer/browsers@3.3.0 install chrome@157.0.8103.78 --path "$RUNNER_TEMP/chrome" | awk '{print $2}')
+          for name in google-chrome google-chrome-stable google-chrome-unstable; do
+            sudo ln -sf "$CHROME_BIN" "/usr/local/bin/$name"
+            which "$name"
+          done
+          google-chrome --version
+
       - name: Run tests
         working-directory: ./optimize/client
         run: yarn run e2e:ci:sm:headless
