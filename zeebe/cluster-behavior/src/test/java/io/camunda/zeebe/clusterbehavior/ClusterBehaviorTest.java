@@ -222,6 +222,134 @@ final class ClusterBehaviorTest {
   }
 
   @Test
+  void shouldContainTheEmptySet() {
+    // given
+    final var empty = ClusterBehavior.empty();
+    final var nonEmpty = ClusterBehavior.ofOrdinals(V1, concat(range(0, 70), 100));
+
+    // when, then
+    assertThat(ClusterBehavior.isSuperset(empty, empty))
+        .as("the empty set contains the empty set")
+        .isTrue();
+    assertThat(ClusterBehavior.isSuperset(nonEmpty, empty))
+        .as("a non-empty set contains the empty set")
+        .isTrue();
+    assertThat(ClusterBehavior.isSuperset(empty, nonEmpty))
+        .as("the empty set does not contain a non-empty set")
+        .isFalse();
+  }
+
+  @Test
+  void shouldNotContainASetWithAHigherFirstUnsupportedCapability() {
+    // given the enabled set has ordinal 10, which the supported set lacks below its last ordinal
+    final var supported = ClusterBehavior.ofOrdinals(V1, concat(range(0, 10), 20));
+    final var enabled = ClusterBehavior.ofOrdinals(V1, range(0, 11));
+
+    // when
+    final boolean superset = ClusterBehavior.isSuperset(supported, enabled);
+
+    // then
+    assertThat(superset).as("supported set lacks ordinal 10 of the enabled set").isFalse();
+  }
+
+  @Test
+  void shouldNotContainASetWithAHigherLastCapability() {
+    // given the enabled set has ordinal 21, above everything in the supported set
+    final var supported = ClusterBehavior.ofOrdinals(V1, concat(range(0, 10), 20));
+    final var enabled = ClusterBehavior.ofOrdinals(V1, concat(range(0, 5), 21));
+
+    // when
+    final boolean superset = ClusterBehavior.isSuperset(supported, enabled);
+
+    // then
+    assertThat(superset).as("supported set lacks ordinal 21 of the enabled set").isFalse();
+  }
+
+  @Test
+  void shouldCheckAGapInTheSameWord() {
+    // given the supported set has gaps at 1 and 3
+    final var supported = ClusterBehavior.ofOrdinals(V1, 0, 2, 4);
+
+    // when, then
+    assertThat(ClusterBehavior.isSuperset(supported, ClusterBehavior.ofOrdinals(V1, 0, 2)))
+        .as("enabled set without the gaps")
+        .isTrue();
+    assertThat(ClusterBehavior.isSuperset(supported, ClusterBehavior.ofOrdinals(V1, 0, 3)))
+        .as("enabled set with ordinal 3, a gap of the supported set")
+        .isFalse();
+  }
+
+  @Test
+  void shouldCompareSetsThatStartAtDifferentWords() {
+    // given the supported set stores words 2 and 3 (first unsupported 130), the enabled sets store
+    // words 0 to 2 (first unsupported 3)
+    final var supported = ClusterBehavior.ofOrdinals(V1, concat(range(0, 130), 140, 200));
+    final var contained = ClusterBehavior.ofOrdinals(V1, concat(range(0, 3), 5, 64, 129, 140));
+    final var notContained = ClusterBehavior.ofOrdinals(V1, concat(range(0, 3), 5, 64, 141));
+
+    // when, then
+    assertThat(ClusterBehavior.isSuperset(supported, contained))
+        .as("enabled ordinals below 130 are implied, 140 is stored in the supported set")
+        .isTrue();
+    assertThat(ClusterBehavior.isSuperset(supported, notContained))
+        .as("enabled ordinal 141 is missing from the stored word 2 of the supported set")
+        .isFalse();
+  }
+
+  @Test
+  void shouldCheckASupersetWhoseFirstUnsupportedCapabilityIsOnAWordBoundary() {
+    // given every ordinal of words 0 and 1, and no stored word
+    final var supported = ClusterBehavior.ofOrdinals(V1, range(0, 128));
+
+    // when, then
+    assertThat(
+            ClusterBehavior.isSuperset(
+                supported, ClusterBehavior.ofOrdinals(V1, concat(range(0, 64), 100))))
+        .as("enabled set within the implied ordinals")
+        .isTrue();
+    assertThat(
+            ClusterBehavior.isSuperset(
+                supported, ClusterBehavior.ofOrdinals(V1, concat(range(0, 64), 128))))
+        .as("enabled ordinal 128, the first one past the supported set")
+        .isFalse();
+    assertThat(
+            ClusterBehavior.isSuperset(
+                ClusterBehavior.ofOrdinals(V1, concat(range(0, 64), 100)), supported))
+        .as("a set with gaps does not contain every ordinal up to 127")
+        .isFalse();
+  }
+
+  @Test
+  void shouldCountUnknownOrdinalsInTheSupersetCheck() {
+    // given ordinal 10_000, which no catalog lists
+    final var withUnknown = ClusterBehavior.ofOrdinals(V1, concat(range(0, 5), 10_000));
+    final var withoutUnknown = ClusterBehavior.ofOrdinals(V1, range(0, 5));
+
+    // when, then
+    assertThat(ClusterBehavior.isSuperset(withUnknown, ClusterBehavior.ofOrdinals(V1, 0, 10_000)))
+        .as("a set with the unknown ordinal contains a set with it")
+        .isTrue();
+    assertThat(ClusterBehavior.isSuperset(withoutUnknown, withUnknown))
+        .as("a set without the unknown ordinal does not contain a set with it")
+        .isFalse();
+  }
+
+  @Test
+  void shouldIgnoreTheVersionInTheSupersetCheck() {
+    // given
+    final var v1 = ClusterBehavior.ofOrdinals(V1, 0, 2);
+    final var v2 = ClusterBehavior.ofOrdinals(V2, 0, 2);
+
+    // when, then
+    assertThat(ClusterBehavior.isSuperset(v1, v2))
+        .as("same ordinals, the version of the supported set is older")
+        .isTrue();
+    assertThat(ClusterBehavior.isSuperset(v2, v1))
+        .as("same ordinals, the version of the supported set is newer")
+        .isTrue();
+  }
+
+  @Test
   void shouldRejectANegativeOrdinalInTheFactory() {
     // when, then
     assertThatThrownBy(() -> ClusterBehavior.ofOrdinals(V1, 0, -1))

@@ -176,6 +176,47 @@ public final class ClusterBehavior {
         != 0;
   }
 
+  /**
+   * Whether {@code supported} contains every capability of {@code enabled}. The behavior versions
+   * are ignored, and ordinals that the catalog of this binary does not list count like any other.
+   *
+   * <p>It compares whole words of the canonical form: the words below the first stored one are all
+   * ones and the words past the last stored one are zeros.
+   *
+   * <p>Examples, with each set written as its ordinals:
+   *
+   * <pre>
+   * isSuperset({0, 1, 2, 5}, {0, 2})  == true   // every enabled ordinal is supported
+   * isSuperset({0, 1, 2}, {0, 1, 2})  == true   // a set contains itself
+   * isSuperset({0, 1, 2}, {})         == true   // any set contains the empty set
+   * isSuperset({0, 1, 2}, {0, 3})     == false  // 3 is enabled but not supported
+   * </pre>
+   *
+   * @param supported the set that has to contain the other one, for example the capabilities that
+   *     this binary supports
+   * @param enabled the set to look for in {@code supported}, for example the capabilities that the
+   *     cluster has enabled
+   * @return {@code true} if every ordinal of {@code enabled} is in {@code supported}, also when
+   *     both sets are equal
+   */
+  public static boolean isSuperset(final ClusterBehavior supported, final ClusterBehavior enabled) {
+    if (enabled.firstUnsupportedCapability > supported.firstUnsupportedCapability
+        || enabled.lastSupportedCapability > supported.lastSupportedCapability) {
+      return false;
+    }
+
+    // the enabled words before supported.firstWord are covered by the ordinals the supported set
+    // implies; the first check makes the offset non-negative, and the second keeps the index into
+    // the supported words within its stored words
+    final int offset = supported.firstWord - enabled.firstWord;
+    for (int j = offset; j < enabled.capabilityBitmask.length; j++) {
+      if ((enabled.capabilityBitmask[j] & ~supported.capabilityBitmask[j - offset]) != 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   @Override
   public boolean equals(final @Nullable Object o) {
     if (this == o) {

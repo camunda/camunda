@@ -4,6 +4,8 @@ dependencies {
   api(project(":zeebe-util"))
   api(project(":zeebe-protocol"))
   implementation(libs.org.jspecify.jspecify)
+  testImplementation(libs.net.jqwik.jqwik)
+  testImplementation(libs.net.jqwik.jqwik.api)
 }
 
 description = "Zeebe Cluster Behavior"
