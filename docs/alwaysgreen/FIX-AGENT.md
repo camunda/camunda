@@ -76,7 +76,8 @@ is running and returning errors is visible. Retention is 1 day, so it may be abs
 replaying an older run — treat absence as "no cluster evidence", not as "the cluster was
 fine".
 
-Read PNG screenshots directly. For a trace: `unzip -l trace.zip`, then extract what you need.
+Read PNG screenshots directly. The traces are staged already extracted, so read the files
+where they lie — you have no shell, and there is no `unzip` to run.
 
 ## Diagnosis order
 
@@ -115,12 +116,13 @@ Whichever case applies, check it before running the intended/regression test bel
 blamed PR's file list has no plausible connection to the failing surface (e.g. a Zeebe engine
 test fix blamed for a Tasklist frontend failure), that test does not apply — the real cause
 predates this commit and simply surfaced on the run it happened to trigger, or no commit-level
-attribution exists at all. Say so explicitly in `root_cause`, and go find the real cause in
+attribution exists at all. Say so explicitly in `root_cause` — or in `reason` when you end up
+changing nothing — and go find the real cause in
 the evidence you have: `./.alwaysgreen-data/artifacts/reference-commits.md` for the paths it
 covers, and `nightly-siblings.md` for whether the nightly fails the same way. There is no
 `git log` to run — you have no shell, and the clones here are shallow — so when the history
-that would settle it is not staged, say in `root_cause` that it still needs checking rather
-than inventing a cause.
+that would settle it is not staged, say in `root_cause`, or in `reason` when `change` is
+null, that it still needs checking rather than inventing a cause.
 
 Record the verdict as `"blame_relevant": true` or `false` in `./fix-meta.json` (omit only
 when the prompt supplied no blame PR at all). The workflow reads this before requesting review
@@ -193,7 +195,8 @@ Which component failed to become ready decides the repo. A chart-side cause — 
 default, a template, Keycloak or Identity wiring, a probe or resource setting — belongs in
 `camunda-platform-helm` under the chart directory named in your prompt. A component that is
 configured correctly and still crashes on startup is a product bug, and belongs in
-`camunda`. Say which of the two you concluded, and why, in `root_cause`.
+`camunda`. Say which of the two you concluded, and why, in `root_cause` — or in `reason`
+when the evidence supports neither and you change nothing.
 
 `camunda-platform-helm` has no release branches: the version is the directory, so the PR
 targets that repo's default branch. Chart goldens are generated, and you cannot regenerate
@@ -220,7 +223,9 @@ the package ships compiled `.js` while the source is `.ts`, so
 
 The SM smoke suite is **shared** with the SM nightly, which has its own fix agent. A
 change there must not regress the nightly for the same version, and a competing
-`failing-test-fix` PR may already exist — check before editing.
+`failing-test-fix` PR may already exist. You cannot look for one — no network, no token — so
+keep the diff to the dispatched specs and say in `fix` that it touches shared SM smoke files,
+so the reviewer can check for an overlapping PR before merging.
 
 ## Which version directory to edit
 
@@ -296,7 +301,11 @@ between an uninvolved contributor and an unwanted mention.
   them.
 - **No command execution or network access.** Diagnose with the read/search/edit tools
   provided by the workflow. Do not try to commit, push, open a PR, or invoke a shell —
-  the workflow lints, commits and publishes the patch after you stop.
+  the workflow commits and publishes the patch after you stop. It checks whitespace only
+  (`git diff --cached --check`); nothing runs prettier or eslint, so a `.ts` edit that
+  ignores the e2e repo's formatting — `printWidth` 80, single quotes, no bracket spacing,
+  trailing commas everywhere — passes here and fails that repo's CI once the PR is open.
+  Match the file you are editing.
 
 ## Result manifest
 
@@ -328,6 +337,13 @@ the Slack reply and job summary when `change` is null (2000). There is no field 
 else, and an extra key fails validation, so whatever a reviewer has to see — a `camunda-docs`
 citation, why you ruled the blamed author out, chart versus product — belongs in one of those
 three and nowhere else.
+
+Which of the three depends on whether you changed anything. With a patch, the evidence goes in
+`root_cause` and `fix`. With no patch — the blame ruled out and no cause found, a helm verdict
+of neither, a product bug nobody has filed yet — `change` is `null` and all of it goes in
+`reason`; the validate step sees an unmodified tree and rejects a `change` invented to carry
+text, so the diagnosis would be lost with the run. Everywhere below that names `root_cause`
+means `reason` instead in that case.
 
 `change` describes the patch you left in the working tree — you do not open a PR, so it
 carries no number, URL or branch. Set it to `null` when you changed nothing.
