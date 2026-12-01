@@ -42,6 +42,7 @@ import io.camunda.zeebe.protocol.record.value.TenantRecordValue;
 import io.camunda.zeebe.util.Either;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -61,11 +62,16 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The change set names entity, owner, resource, matcher and permission types as text, which the
  * library does not check against the broker's types. The mapper rejects a change set with a text
- * that names no such type, so no chunk of it is ever written. Whether a known type fits its place,
- * for example a mapping rule as a membership target, is checked by the engine.
+ * that names no such type, or a membership target other than a tenant, role or group, so no chunk
+ * of it is ever written.
  */
 @NullMarked
 final class PolicyChangeSetMapper {
+
+  /** The entity types that have members; a mapping rule has none. */
+  private static final Set<PolicyUpdateEntityType> MEMBERSHIP_TARGETS =
+      EnumSet.of(
+          PolicyUpdateEntityType.TENANT, PolicyUpdateEntityType.ROLE, PolicyUpdateEntityType.GROUP);
 
   private PolicyChangeSetMapper() {}
 
@@ -89,7 +95,7 @@ final class PolicyChangeSetMapper {
       return Either.right(record(changeSet, seqNo, updateId));
     } catch (final UnknownTypeException e) {
       return Either.left(
-          "Expected policy change set of policy '%s' to name only known types, but %s"
+          "Expected policy change set of policy '%s' to name only supported types, but %s"
               .formatted(changeSet.policyId(), e.getMessage()));
     }
   }
@@ -156,8 +162,7 @@ final class PolicyChangeSetMapper {
 
   private static PolicyMembershipEntryValue membership(final PolicyMembership membership) {
     return new PolicyMembershipEntry()
-        .setTargetType(
-            parse(PolicyUpdateEntityType.class, "membership target type", membership.targetType()))
+        .setTargetType(parse("membership target type", membership.targetType(), MEMBERSHIP_TARGETS))
         .setTargetId(membership.targetId())
         .setMemberType(parse(EntityType.class, "membership member type", membership.memberType()))
         .setMemberId(membership.memberId());
@@ -234,20 +239,26 @@ final class PolicyChangeSetMapper {
   /** The constant of the given type with the given name; never the type's {@code UNSPECIFIED}. */
   private static <E extends Enum<E>> E parse(
       final Class<E> type, final String field, final String name) {
-    for (final var constant : type.getEnumConstants()) {
-      if (constant.name().equals(name) && !"UNSPECIFIED".equals(name)) {
+    return parse(
+        field,
+        name,
+        Arrays.stream(type.getEnumConstants())
+            .filter(constant -> !"UNSPECIFIED".equals(constant.name()))
+            .toList());
+  }
+
+  /** The one of the allowed constants with the given name. */
+  private static <E extends Enum<E>> E parse(
+      final String field, final String name, final Collection<E> allowed) {
+    for (final var constant : allowed) {
+      if (constant.name().equals(name)) {
         return constant;
       }
     }
     throw new UnknownTypeException(
         "the %s '%s' is none of %s"
             .formatted(
-                field,
-                name,
-                Arrays.stream(type.getEnumConstants())
-                    .map(Enum::name)
-                    .filter(constant -> !"UNSPECIFIED".equals(constant))
-                    .collect(Collectors.joining(", "))));
+                field, name, allowed.stream().map(Enum::name).collect(Collectors.joining(", "))));
   }
 
   private static final class UnknownTypeException extends RuntimeException {

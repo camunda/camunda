@@ -37,6 +37,8 @@ import io.camunda.zeebe.protocol.record.value.PolicyUpdateEntityType;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class PolicyChangeSetMapperTest {
 
@@ -225,5 +227,30 @@ final class PolicyChangeSetMapperTest {
     assertThat(result.getLeft())
         .contains("membership target type 'UNSPECIFIED'")
         .doesNotContain("none of UNSPECIFIED");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldRejectAMappingRuleAsMembershipTarget(final boolean added) {
+    // given a membership in a mapping rule, which has no members
+    final var membership = List.of(new PolicyMembership("MAPPING_RULE", "rule-1", "USER", "alice"));
+    final var changeSet =
+        added
+            ? delta(
+                new PolicyUpserts(
+                    List.of(), List.of(), List.of(), List.of(), membership, List.of()),
+                noDeletions())
+            : delta(
+                noUpserts(),
+                new PolicyDeletions(
+                    List.of(), List.of(), List.of(), List.of(), membership, List.of()));
+
+    // when
+    final var result = PolicyChangeSetMapper.map(changeSet, 1L, UPDATE_ID);
+
+    // then
+    assertThat(result.getLeft())
+        .contains("membership target type 'MAPPING_RULE'")
+        .contains("none of TENANT, ROLE, GROUP");
   }
 }
