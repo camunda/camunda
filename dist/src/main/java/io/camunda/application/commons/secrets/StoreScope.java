@@ -14,10 +14,14 @@ import io.camunda.configuration.Secrets.FileStore;
 import io.camunda.configuration.Secrets.GcpSecretManagerStore;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -32,11 +36,18 @@ import org.jspecify.annotations.Nullable;
  * @param prefix the prefix of every secret id the store reads
  * @param container the one secret the store reads, if it reads secrets out of a container
  * @param alias one more secret the store can read, when its prefix is the start of a full ARN
+ * @param directory the directory a file store reads, which a bind mount can also reach at a path
+ *     its real form doesn't show; {@code null} for every other store type
  */
 record StoreScope(
-    @Nullable String backend, String prefix, @Nullable String container, @Nullable String alias) {
+    @Nullable String backend,
+    String prefix,
+    @Nullable String container,
+    @Nullable String alias,
+    @Nullable Path directory) {
 
   private static final int HTTPS_PORT = 443;
+  private static final int MAX_DIRECTORIES_WALKED = 1_000;
   private static final Pattern PROJECT_NUMBER = Pattern.compile("[0-9]+");
   private static final Pattern SECRET_ARN =
       Pattern.compile("arn:[^:]+:secretsmanager:[^:]*:[^:]*:secret:(.*)");
@@ -45,13 +56,26 @@ record StoreScope(
 
   StoreScope(
       final @Nullable String backend, final String prefix, final @Nullable String container) {
-    this(backend, prefix, container, null);
+    this(backend, prefix, container, null, null);
+  }
+
+  StoreScope(
+      final @Nullable String backend,
+      final String prefix,
+      final @Nullable String container,
+      final @Nullable String alias) {
+    this(backend, prefix, container, alias, null);
   }
 
   static StoreScope of(final FileStore store) {
-    final var directory = realPath(Path.of(store.getPath())).toString();
+    final var directory = realPath(Path.of(store.getPath()));
+    final var prefix = directory.toString();
     return new StoreScope(
-        null, directory.endsWith(File.separator) ? directory : directory + File.separator, null);
+        null,
+        prefix.endsWith(File.separator) ? prefix : prefix + File.separator,
+        null,
+        null,
+        directory);
   }
 
   static StoreScope of(final EnvStore store) {
@@ -114,7 +138,9 @@ record StoreScope(
     if (other.container != null) {
       return (other.prefix + other.container).startsWith(prefix);
     }
-    return prefix.startsWith(other.prefix) || other.prefix.startsWith(prefix);
+    return prefix.startsWith(other.prefix)
+        || other.prefix.startsWith(prefix)
+        || sameFileWithin(directory, other.directory);
   }
 
   private boolean reaches(final @Nullable String name) {
@@ -122,6 +148,62 @@ record StoreScope(
       return false;
     }
     return container == null ? name.startsWith(prefix) : (prefix + container).equals(name);
+  }
+
+  /**
+   * Whether one of two directories is the other, or inside it, by file identity rather than by
+   * path: a bind mount makes the same directory reachable at several paths, so two disjoint real
+   * paths can still be one directory. A directory that doesn't exist yet has no identity, so its
+   * stores are told apart by their paths alone.
+   */
+  private static boolean sameFileWithin(
+      final @Nullable Path directory, final @Nullable Path other) {
+    return directory != null
+        && other != null
+        && (containsFile(directory, other) || containsFile(other, directory));
+  }
+
+  /**
+   * Whether {@code within} is the directory, or lies inside it, following symlinks. Looking up from
+   * {@code within} finds a directory that is reached through its own path; looking down from the
+   * directory also finds one that is mounted elsewhere, which has no ancestor in common with it.
+   */
+  private static boolean containsFile(final Path directory, final Path within) {
+    for (@Nullable Path path = within; path != null; path = path.getParent()) {
+      if (isSameFile(path, directory)) {
+        return true;
+      }
+    }
+    return holds(directory, within);
+  }
+
+  /**
+   * Whether {@code within} is one of the directories below {@code directory}. At most {@link
+   * #MAX_DIRECTORIES_WALKED} directories are looked at, so that a store pointed at a large tree
+   * doesn't hold up startup; a tree larger than that is rejected rather than taken to be apart, as
+   * it could hide a mount of the other directory beyond the ones looked at.
+   */
+  private static boolean holds(final Path directory, final Path within) {
+    final var finder = new DirectoryFinder(within);
+    try {
+      Files.walkFileTree(directory, finder);
+    } catch (final IOException | UncheckedIOException unreadable) {
+      return finder.found;
+    }
+    if (finder.exhausted) {
+      throw new IllegalStateException(
+          "Can't tell whether the secrets directory %s holds the one at %s, as there are more than %d directories below it; point the store at a directory with fewer below it"
+              .formatted(directory, within, MAX_DIRECTORIES_WALKED));
+    }
+    return finder.found;
+  }
+
+  private static boolean isSameFile(final Path one, final Path other) {
+    try {
+      return Files.isSameFile(one, other);
+    } catch (final IOException missing) {
+      return false;
+    }
   }
 
   /**
@@ -180,5 +262,37 @@ record StoreScope(
     return uri.getHost().toLowerCase(Locale.ROOT)
         + ":"
         + (uri.getPort() == -1 ? HTTPS_PORT : uri.getPort());
+  }
+
+  /** Walks the directories below a directory, without following symlinks, looking for one. */
+  private static final class DirectoryFinder extends SimpleFileVisitor<Path> {
+    private final Path target;
+    private int remaining = MAX_DIRECTORIES_WALKED;
+    private boolean found;
+    private boolean exhausted;
+
+    private DirectoryFinder(final Path target) {
+      this.target = target;
+    }
+
+    @Override
+    public FileVisitResult preVisitDirectory(
+        final Path directory, final BasicFileAttributes attrs) {
+      if (isSameFile(directory, target)) {
+        found = true;
+        return FileVisitResult.TERMINATE;
+      }
+      if (remaining == 0) {
+        exhausted = true;
+        return FileVisitResult.TERMINATE;
+      }
+      remaining--;
+      return FileVisitResult.CONTINUE;
+    }
+
+    @Override
+    public FileVisitResult visitFileFailed(final Path file, final IOException unreadable) {
+      return FileVisitResult.CONTINUE;
+    }
   }
 }
