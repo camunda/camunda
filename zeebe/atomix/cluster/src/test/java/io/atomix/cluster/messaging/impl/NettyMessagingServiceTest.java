@@ -32,12 +32,17 @@ import io.camunda.zeebe.test.util.junit.RegressionTest;
 import io.camunda.zeebe.test.util.socket.SocketUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.timeout.IdleStateEvent;
 import io.netty.util.ReferenceCountUtil;
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -72,6 +77,7 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Netty messaging service test. */
 final class NettyMessagingServiceTest {
@@ -91,8 +97,12 @@ final class NettyMessagingServiceTest {
   }
 
   private NettyMessagingService newMessagingService() {
+    return newMessagingService(newAddress());
+  }
+
+  private NettyMessagingService newMessagingService(final Address address) {
     return new NettyMessagingService(
-        CLUSTER_NAME, newAddress(), defaultConfig(), "testingPrefix", registry);
+        CLUSTER_NAME, address, defaultConfig(), "testingPrefix", registry);
   }
 
   private Address newAddress() {
@@ -130,6 +140,74 @@ final class NettyMessagingServiceTest {
               return Long.parseLong(columns[UID_COLUMN]) == uid;
             })
         .count();
+  }
+
+  @ParameterizedTest(name = "keepAlive={0}")
+  @ValueSource(booleans = {true, false})
+  void shouldNotWriteRequestThatExpiredDuringHandshake(final boolean keepAlive) throws Exception {
+    // given
+    final var subject = nextSubject();
+    final var loopback = InetAddress.getLoopbackAddress();
+    try (final var clientPort = SocketUtil.reserveNextPort();
+        final var client =
+            newMessagingService(Address.from(loopback.getHostAddress(), clientPort.port()));
+        final var server = new ServerSocket(0, 1, loopback)) {
+      client.disableHeartbeats();
+      startMessagingServices(client);
+      server.setSoTimeout(5000);
+      final var address = Address.from(loopback.getHostAddress(), server.getLocalPort());
+      final var response =
+          client.sendAndReceive(address, subject, new byte[] {1}, keepAlive, Duration.ZERO);
+      try (final var socket = server.accept()) {
+        // when
+        completeHandshakeAfterTimeout(socket, response);
+
+        // then
+        if (keepAlive) {
+          assertThat(client.getChannelPool().getChannel(address, subject))
+              .succeedsWithin(Duration.ofSeconds(5));
+          final byte[] freshPayload = {2};
+          assertThat(client.sendAsync(address, subject, freshPayload))
+              .succeedsWithin(Duration.ofSeconds(5));
+          assertThat(readFirstRequest(socket, address).payload()).containsExactly(freshPayload);
+        } else {
+          assertThat(socket.getInputStream().read())
+              .as("EOF without a request frame")
+              .isEqualTo(-1);
+        }
+      }
+    }
+  }
+
+  private static ProtocolRequest readFirstRequest(final Socket socket, final Address address)
+      throws IOException {
+    final var codec =
+        new EmbeddedChannel(ProtocolVersion.latest().createProtocol(address).newDecoder());
+    try {
+      final var input = socket.getInputStream();
+      final var bytes = new byte[256];
+      while (true) {
+        final int length = input.read(bytes);
+        assertThat(length).as("request bytes before EOF").isPositive();
+        if (codec.writeInbound(Unpooled.copiedBuffer(bytes, 0, length))) {
+          return codec.readInbound();
+        }
+      }
+    } finally {
+      codec.finishAndReleaseAll();
+    }
+  }
+
+  private static void completeHandshakeAfterTimeout(
+      final Socket socket, final CompletableFuture<byte[]> response) throws IOException {
+    socket.setSoTimeout(5000);
+    final var handshake = socket.getInputStream().readNBytes(Integer.BYTES + Short.BYTES);
+    assertThat(handshake).hasSize(Integer.BYTES + Short.BYTES);
+    assertThat(response)
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(TimeoutException.class);
+    socket.getOutputStream().write(handshake);
   }
 
   @Nested
