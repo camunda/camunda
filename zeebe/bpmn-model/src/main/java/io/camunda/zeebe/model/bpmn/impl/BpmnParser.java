@@ -72,7 +72,11 @@ public class BpmnParser extends AbstractModelParser {
   public BpmnModelInstanceImpl parseModelFromStream(final InputStream inputStream) {
     final BpmnModelInstanceImpl model =
         (BpmnModelInstanceImpl) super.parseModelFromStream(inputStream);
-    logSchemaLocationHints(model);
+    try {
+      logSchemaLocationHints(model);
+    } catch (final RuntimeException e) {
+      LOG.debug("Could not log the schema location hints of a parsed BPMN model", e);
+    }
     return model;
   }
 
