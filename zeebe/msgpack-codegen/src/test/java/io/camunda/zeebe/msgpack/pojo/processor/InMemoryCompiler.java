@@ -168,6 +168,7 @@ final class InMemoryCompiler {
     final var compiler = ToolProvider.getSystemJavaCompiler();
     final var diagnostics = new DiagnosticCollector<JavaFileObject>();
     final var output = new HashMap<String, ByteArrayOutputStream>();
+    final var generated = new HashMap<String, ByteArrayOutputStream>();
     final var fileManager =
         new ForwardingJavaFileManager<>(compiler.getStandardFileManager(diagnostics, null, null)) {
           @Override
@@ -181,14 +182,16 @@ final class InMemoryCompiler {
               @Override
               public OutputStream openOutputStream() {
                 final var stream = new ByteArrayOutputStream();
-                output.put(className, stream);
+                (kind == JavaFileObject.Kind.SOURCE ? generated : output).put(className, stream);
                 return stream;
               }
 
               // javac reads the generated sources back
               @Override
               public CharSequence getCharContent(final boolean ignoreEncodingErrors) {
-                return output.get(className).toString(StandardCharsets.UTF_8);
+                return (kind == JavaFileObject.Kind.SOURCE ? generated : output)
+                    .get(className)
+                    .toString(StandardCharsets.UTF_8);
               }
             };
           }
@@ -224,7 +227,7 @@ final class InMemoryCompiler {
         warnings.add(d.getMessage(null));
       }
     }
-    return new Result(errors, warnings, output);
+    return new Result(errors, warnings, output, generated);
   }
 
   record Source(String name, String code) {}
@@ -233,12 +236,19 @@ final class InMemoryCompiler {
       List<String> errors,
       List<String> warnings,
       Map<String, ByteArrayOutputStream> output,
+      Map<String, ByteArrayOutputStream> sources,
       ClassLoader loader) {
     Result(
         final List<String> errors,
         final List<String> warnings,
-        final Map<String, ByteArrayOutputStream> output) {
-      this(errors, warnings, output, loader(output));
+        final Map<String, ByteArrayOutputStream> output,
+        final Map<String, ByteArrayOutputStream> sources) {
+      this(errors, warnings, output, sources, loader(output));
+    }
+
+    /** The generated source of {@code sample.<name>}, e.g. {@code SampleCodec}. */
+    String generatedSource(final String name) {
+      return sources.get("sample." + name).toString(StandardCharsets.UTF_8);
     }
 
     /**
