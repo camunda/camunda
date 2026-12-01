@@ -693,6 +693,10 @@ public final class NettyMessagingService implements ManagedMessagingService {
         .whenComplete(
             (channel, channelError) -> {
               if (channelError == null) {
+                if (responseFuture.isDone()) {
+                  openFutures.remove(responseFuture);
+                  return;
+                }
                 final ClientConnection connection = getOrCreateClientConnection(channel);
                 callback
                     .apply(connection)
@@ -766,6 +770,10 @@ public final class NettyMessagingService implements ManagedMessagingService {
         .whenComplete(
             (channel, channelError) -> {
               if (channelError == null) {
+                if (future.isDone()) {
+                  channel.close();
+                  return;
+                }
                 callback
                     .apply(getOrCreateClientConnection(channel))
                     .whenComplete(
