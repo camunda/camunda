@@ -56,7 +56,11 @@ public final class BundledSchemaBpmnParser extends BpmnParser {
         followHints
             ? org.camunda.bpm.model.bpmn.Bpmn.readModelFromStream(stream)
             : INSTANCE.parseModelFromStream(stream);
-    logSchemaLocationHints(model, followHints);
+    try {
+      logSchemaLocationHints(model, followHints);
+    } catch (final RuntimeException e) {
+      LOG.debug("Could not log the schema location hints of a parsed BPMN model", e);
+    }
     return model;
   }
 
