@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.processing.processdefinition;
 
+import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslTenantCheck;
@@ -53,7 +54,8 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
       final Writers writers,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
-      final CommandDistributionBehavior commandDistributionBehavior) {
+      final CommandDistributionBehavior commandDistributionBehavior,
+      final StartEventHandover startEventHandover) {
     behavior =
         new ProcessDefinitionSuspensionBehavior(
             processingState,
@@ -61,6 +63,7 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
             cslCheck,
             tenantCheck,
             commandDistributionBehavior,
+            startEventHandover,
             "suspend");
     this.keyGenerator = keyGenerator;
     stateWriter = writers.state();
@@ -77,7 +80,8 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
 
     final var value = command.getValue();
     final long key = keyGenerator.nextKey();
-    final boolean hasStateChanges = suspendVersions(value, resolved.get());
+    final boolean hasStateChanges =
+        behavior.withStartEventHandover(value, () -> suspendVersions(value, resolved.get()));
 
     stateWriter.appendFollowUpEvent(key, ProcessDefinitionSuspensionIntent.SUSPENDED, value);
     if (hasStateChanges) {
@@ -92,12 +96,17 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
   public void processDistributedCommand(
       final TypedRecord<ProcessDefinitionSuspensionRecord> command) {
     final var value = command.getValue();
-    final var versions =
-        behavior.findVersionsWithOutcome(value, ProcessDefinitionSuspensionOutcome.SUSPENDED);
-    while (versions.hasNext()) {
-      stateWriter.appendFollowUpEvent(
-          keyGenerator.nextKey(), ProcessIntent.SUSPENDED, versions.next().toProcessRecord());
-    }
+    behavior.withStartEventHandover(
+        value,
+        () -> {
+          final var versions =
+              behavior.findVersionsWithOutcome(value, ProcessDefinitionSuspensionOutcome.SUSPENDED);
+          while (versions.hasNext()) {
+            stateWriter.appendFollowUpEvent(
+                keyGenerator.nextKey(), ProcessIntent.SUSPENDED, versions.next().toProcessRecord());
+          }
+          return null;
+        });
 
     stateWriter.appendFollowUpEvent(
         command.getKey(), ProcessDefinitionSuspensionIntent.SUSPENDED, value);

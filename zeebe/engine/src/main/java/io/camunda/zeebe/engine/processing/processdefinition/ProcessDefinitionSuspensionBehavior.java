@@ -12,6 +12,7 @@ import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
 
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.zeebe.engine.processing.Rejection;
+import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.AuthorizationRejectionMapper;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
@@ -40,6 +41,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.agrona.DirectBuffer;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -86,6 +89,7 @@ public final class ProcessDefinitionSuspensionBehavior {
   private final CslAuthorizationCheck cslCheck;
   private final CslTenantCheck tenantCheck;
   private final CommandDistributionBehavior commandDistributionBehavior;
+  private final StartEventHandover startEventHandover;
   private final String verb;
 
   ProcessDefinitionSuspensionBehavior(
@@ -94,6 +98,7 @@ public final class ProcessDefinitionSuspensionBehavior {
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final CommandDistributionBehavior commandDistributionBehavior,
+      final StartEventHandover startEventHandover,
       final String verb) {
     processState = processingState.getProcessState();
     tenantState = processingState.getTenantState();
@@ -102,6 +107,7 @@ public final class ProcessDefinitionSuspensionBehavior {
     this.cslCheck = cslCheck;
     this.tenantCheck = tenantCheck;
     this.commandDistributionBehavior = commandDistributionBehavior;
+    this.startEventHandover = startEventHandover;
     this.verb = verb;
   }
 
@@ -313,6 +319,30 @@ public final class ProcessDefinitionSuspensionBehavior {
 
   boolean isSuspended(final DeployedProcess process) {
     return processState.isSuspended(process.getKey());
+  }
+
+  /**
+   * Runs the state change of a command, then hands the start events of its BPMN process ID over
+   * from the version that owned them before to the version that owns them after.
+   */
+  <T> T withStartEventHandover(
+      final ProcessDefinitionSuspensionRecord value, final Supplier<T> stateChange) {
+    final @Nullable DirectBuffer bpmnProcessId = bpmnProcessIdOf(value);
+    if (bpmnProcessId == null) {
+      // A command by key whose definition is gone on this partition: nothing to change or hand over
+      return stateChange.get();
+    }
+    return startEventHandover.applyAndHandOver(bpmnProcessId, value.getTenantId(), stateChange);
+  }
+
+  /** A command by key names no BPMN process ID, so it is read from the definition with that key. */
+  private @Nullable DirectBuffer bpmnProcessIdOf(final ProcessDefinitionSuspensionRecord value) {
+    if (!isByKey(value)) {
+      return wrapString(value.getBpmnProcessId());
+    }
+    final @Nullable DeployedProcess process =
+        processState.getProcessByKeyAndTenant(value.getProcessDefinitionKey(), value.getTenantId());
+    return process == null ? null : process.getBpmnProcessId();
   }
 
   /**

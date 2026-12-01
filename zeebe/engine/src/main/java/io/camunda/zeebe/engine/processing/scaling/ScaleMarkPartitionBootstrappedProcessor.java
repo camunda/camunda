@@ -10,9 +10,8 @@ package io.camunda.zeebe.engine.processing.scaling;
 import io.camunda.zeebe.engine.processing.ExcludeAuthorizationCheck;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnProcessDeletionBehavior;
-import io.camunda.zeebe.engine.processing.deployment.StartEventSubscriptionManager;
+import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
-import io.camunda.zeebe.engine.processing.resource.StartEventSubscriptions;
 import io.camunda.zeebe.engine.processing.streamprocessor.DistributedTypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
@@ -43,16 +42,16 @@ public class ScaleMarkPartitionBootstrappedProcessor
   private final RoutingState routingState;
   private final CommandDistributionBehavior distributionBehavior;
   private final ProcessState processState;
-  private final StartEventSubscriptions startEventSubscriptions;
+  private final StartEventHandover startEventHandover;
   private final BpmnProcessDeletionBehavior processDeletionBehavior;
 
   public ScaleMarkPartitionBootstrappedProcessor(
-      final int partitionId,
       final KeyGenerator keyGenerator,
       final Writers writers,
       final ProcessingState processingState,
       final CommandDistributionBehavior distributionBehavior,
-      final BpmnBehaviors bpmnBehaviors) {
+      final BpmnBehaviors bpmnBehaviors,
+      final StartEventHandover startEventHandover) {
     this.keyGenerator = keyGenerator;
     rejectionWriter = writers.rejection();
     responseWriter = writers.response();
@@ -60,14 +59,7 @@ public class ScaleMarkPartitionBootstrappedProcessor
     routingState = processingState.getRoutingState();
     this.distributionBehavior = distributionBehavior;
     processState = processingState.getProcessState();
-    final var startEventSubscriptionManager =
-        new StartEventSubscriptionManager(processingState, keyGenerator, stateWriter);
-    startEventSubscriptions =
-        new StartEventSubscriptions(
-            partitionId,
-            bpmnBehaviors.expressionProcessor(),
-            bpmnBehaviors.catchEventBehavior(),
-            startEventSubscriptionManager);
+    this.startEventHandover = startEventHandover;
     processDeletionBehavior = bpmnBehaviors.processDeletionBehavior();
   }
 
@@ -110,14 +102,13 @@ public class ScaleMarkPartitionBootstrappedProcessor
 
     stateWriter.appendFollowUpEvent(scalingKey, ScaleIntent.PARTITION_BOOTSTRAPPED, scaleUp);
 
+    // isNewlyBootstrappedPartition was computed before PARTITION_BOOTSTRAPPED was appended: it is
+    // true only for the first time this partition is bootstrapped, not for a repeated command
     if (isNewlyBootstrappedPartition) {
       // inherited draining definitions have no local instances here, so finalize their drain now
       processDeletionBehavior.finalizeDrainingDefinitionsWithoutLocalInstances();
-    }
-    // if the partition that has completed bootstrapping is the current one and the command was
-    // not already processed, resubscribe to all message start events and signals
-    if (scaleUp.getRedistributedPartitions().contains(command.getPartitionId())
-        && !routingState.currentPartitions().contains(command.getPartitionId())) {
+      // the new partition holds no subscriptions yet: subscribe the start events of each latest
+      // active version (message, signal and conditional, never timers)
       subscribeToStartEventsAndSignals();
     }
     if (!wasAlreadyBootstrapped && areAllPartitionsBootstrapped()) {
@@ -129,10 +120,10 @@ public class ScaleMarkPartitionBootstrappedProcessor
   private void subscribeToStartEventsAndSignals() {
     processState.forEachProcessWithLatestVersion(
         persistedProcess -> {
-          final var deployed =
-              processState.getLatestProcessVersionByProcessId(
+          final var owner =
+              startEventHandover.latestActiveVersion(
                   persistedProcess.getBpmnProcessId(), persistedProcess.getTenantId());
-          startEventSubscriptions.resubscribeToStartEvents(deployed);
+          startEventHandover.handOver(null, owner);
           return true;
         });
   }
