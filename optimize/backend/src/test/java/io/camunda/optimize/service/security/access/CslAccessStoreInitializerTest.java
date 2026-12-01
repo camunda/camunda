@@ -299,6 +299,10 @@ class CslAccessStoreInitializerTest {
   @ValueSource(strings = {"mappingRules", "mappingrules", "mapping-rules", "mapping.rules"})
   void shouldAcceptTheAdminMappingRuleKeysTheOrchestrationClusterAccepts(final String kind) {
     // given the key as written in YAML, or as Spring binds it from MAPPING_RULES
+    properties
+        .getInitialization()
+        .getMappingRules()
+        .add(new ConfiguredMappingRule("finance", "department", "finance"));
     adminMembers(kind, List.of("finance"));
 
     // when
@@ -439,6 +443,44 @@ class CslAccessStoreInitializerTest {
 
     // when / then
     assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+  }
+
+  @Test
+  void shouldFailWhenTheAdminGroupOnlyHasAMissingMappingRule() {
+    // given no principal can resolve into the group through a mapping rule that does not exist
+    groups.upsert(new GroupDto("admins", "Admins", null));
+    groups.addMember("admins", new GroupMemberDto(EntityType.MAPPING_RULE, "deleted-rule"));
+    authorizations.upsert(adminGrantOnGroup("admins"));
+
+    // when / then
+    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+  }
+
+  @Test
+  void shouldFailWhenTheAdminGrantGoesToAMissingMappingRule() {
+    // given
+    authorizations.upsert(
+        CslAccessStoreInitializer.initializedAuthorization(
+            AuthorizationOwnerType.MAPPING_RULE,
+            "deleted-rule",
+            AuthorizationResourceType.COMPONENT,
+            "optimize-admin",
+            Set.of(PermissionType.ACCESS)));
+
+    // when / then
+    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+  }
+
+  @Test
+  void shouldStartWhenTheAdminGroupHasAnExistingMappingRule() {
+    // given
+    mappingRules.upsert(new MappingRuleDto("finance", "department", "finance", "finance"));
+    groups.upsert(new GroupDto("admins", "Admins", null));
+    groups.addMember("admins", new GroupMemberDto(EntityType.MAPPING_RULE, "finance"));
+    authorizations.upsert(adminGrantOnGroup("admins"));
+
+    // when / then
+    start();
   }
 
   @Test

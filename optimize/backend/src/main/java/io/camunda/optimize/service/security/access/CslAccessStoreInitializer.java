@@ -227,32 +227,33 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   }
 
   /**
-   * A grant on a role reaches nobody until the role exists and has a member that reaches someone,
-   * and a grant on a stored group until the group exists and has a member. Existence matters
-   * because members can outlive a deleted role or group, and resolution only finds existing ones.
+   * Whether the grant's owner reaches a principal that access resolution can find: users and
+   * clients always, a mapping rule if it exists, and a role or stored group if it exists and one of
+   * its members reaches someone. Members can outlive a deleted role, group or mapping rule, and
+   * resolution only finds existing ones.
    */
   private boolean hasHolder(final AuthorizationDto authorization) {
-    return switch (authorization.ownerType()) {
-      case ROLE -> roleReachesSomeone(authorization.ownerId());
-      case GROUP -> groupReachesSomeone(authorization.ownerId());
-      default -> true;
+    return reachesSomeone(
+        StoreAuthorizationScopeAdapter.entityType(authorization.ownerType()),
+        authorization.ownerId());
+  }
+
+  private boolean reachesSomeone(final EntityType type, final String id) {
+    return switch (type) {
+      case USER, CLIENT -> true;
+      case MAPPING_RULE -> mappingRuleRepository.get(id).isPresent();
+      // with a groups claim, group members live in the identity provider and cannot be checked
+      case GROUP ->
+          securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
+              || (groupRepository.get(id).isPresent()
+                  && groupRepository.getMembers(id).stream()
+                      .anyMatch(member -> reachesSomeone(member.memberType(), member.memberId())));
+      case ROLE ->
+          roleRepository.get(id).isPresent()
+              && roleRepository.getMembers(id).stream()
+                  .anyMatch(member -> reachesSomeone(member.memberType(), member.memberId()));
+      default -> false;
     };
-  }
-
-  private boolean roleReachesSomeone(final String roleId) {
-    return roleRepository.get(roleId).isPresent()
-        && roleRepository.getMembers(roleId).stream()
-            .anyMatch(
-                member ->
-                    member.memberType() != EntityType.GROUP
-                        || groupReachesSomeone(member.memberId()));
-  }
-
-  private boolean groupReachesSomeone(final String groupId) {
-    // with a groups claim, group members live in the identity provider and cannot be checked
-    return securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
-        || (groupRepository.get(groupId).isPresent()
-            && !groupRepository.getMembers(groupId).isEmpty());
   }
 
   /**
