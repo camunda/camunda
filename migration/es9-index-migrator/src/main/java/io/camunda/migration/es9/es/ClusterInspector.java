@@ -10,6 +10,7 @@ package io.camunda.migration.es9.es;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch._types.Level;
+import co.elastic.clients.elasticsearch._types.ShardStatistics;
 import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
 import co.elastic.clients.elasticsearch.indices.DataStream;
 import co.elastic.clients.elasticsearch.indices.IndexSettings;
@@ -168,15 +169,27 @@ public final class ClusterInspector {
 
   /**
    * A closed or unreadable index cannot be counted; it is a blocker anyway, so its count does not
-   * matter.
+   * matter. A refresh or count that failed on a shard still answers with HTTP 200 and would count
+   * too few documents, so it is retried like a transient error instead of being trusted.
    */
   private long exactDocCount(final String index) throws IOException {
     return retrier.call(
         "count " + index,
         () -> {
-          client.indices().refresh(r -> r.index(index));
-          return client.count(c -> c.index(index)).count();
+          requireNoFailedShards(client.indices().refresh(r -> r.index(index)).shards(), index);
+          final var count = client.count(c -> c.index(index));
+          requireNoFailedShards(count.shards(), index);
+          return count.count();
         });
+  }
+
+  static void requireNoFailedShards(final @Nullable ShardStatistics shards, final String index)
+      throws IOException {
+    if (shards != null && shards.failed().intValue() > 0) {
+      throw new IOException(
+          "%d of %d shards of %s failed to answer"
+              .formatted(shards.failed().intValue(), shards.total().intValue(), index));
+    }
   }
 
   /** Streams with at least one backing index in {@code pre8Names}, by stream name. */
