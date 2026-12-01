@@ -357,7 +357,7 @@ public class UserControllerTest {
               "type": "about:blank",
               "status": 400,
               "title": "INVALID_ARGUMENT",
-              "detail": "The provided username '%s' cannot be addressed in /v2/users/{username}. It must not be '.' or '..' and must not contain '%%' or ';'.",
+              "detail": "The provided username '%s' cannot be addressed in /v2/users/{username}. It must not contain '%%', ';', '\\\\', '//', a '.' or '..' path segment, or control and line-separator characters.",
               "instance": "%s"
             }"""
               .formatted(username, USER_BASE_URL));

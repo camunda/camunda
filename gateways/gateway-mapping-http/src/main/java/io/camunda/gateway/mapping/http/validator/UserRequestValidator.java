@@ -13,6 +13,7 @@ import io.camunda.gateway.protocol.model.UserRequest;
 import io.camunda.gateway.protocol.model.UserUpdateRequest;
 import io.camunda.security.validation.UserValidator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -22,8 +23,11 @@ public class UserRequestValidator {
 
   static final String ERROR_MESSAGE_UNADDRESSABLE_USERNAME =
       "The provided username '%s' cannot be addressed in /v2/users/{username}. "
-          + "It must not be '.' or '..' and must not contain '%%' or ';'";
+          + "It must not contain '%%', ';', '\\', '//', a '.' or '..' path segment, "
+          + "or control and line-separator characters";
 
+  private static final int LINE_SEPARATOR = '\u2028';
+  private static final int PARAGRAPH_SEPARATOR = '\u2029';
   private static final Set<String> DOT_SEGMENTS = Set.of(".", "..");
 
   private final UserValidator userValidator;
@@ -51,10 +55,24 @@ public class UserRequestValidator {
 
   private static void validateUsernameIsAddressable(
       final String username, final List<String> violations) {
-    if (username != null
-        && (DOT_SEGMENTS.contains(username) || username.contains("%") || username.contains(";"))) {
+    if (username != null && !isAddressable(username)) {
       violations.add(ERROR_MESSAGE_UNADDRESSABLE_USERNAME.formatted(username));
     }
+  }
+
+  private static boolean isAddressable(final String username) {
+    return Arrays.stream(username.split("/", -1)).noneMatch(DOT_SEGMENTS::contains)
+        && !username.contains("%")
+        && !username.contains(";")
+        && !username.contains("\\")
+        && !username.contains("//")
+        && username.chars().noneMatch(UserRequestValidator::isUnaddressableCharacter);
+  }
+
+  private static boolean isUnaddressableCharacter(final int codePoint) {
+    return Character.isISOControl(codePoint)
+        || codePoint == LINE_SEPARATOR
+        || codePoint == PARAGRAPH_SEPARATOR;
   }
 
   public Optional<ProblemDetail> validateUpdateRequest(final UserUpdateRequest request) {
