@@ -25,6 +25,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupDeletionIncomplete;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupInInvalidStateException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReadException;
@@ -125,9 +126,16 @@ public final class S3BackupStore implements BackupStore {
   }
 
   S3BackupStore(final S3BackupConfig config, final S3AsyncClient client) {
+    this(config, client, BackupReadRateLimiter.unlimited());
+  }
+
+  S3BackupStore(
+      final S3BackupConfig config,
+      final S3AsyncClient client,
+      final BackupReadRateLimiter readRateLimiter) {
     this.config = config;
     this.client = client;
-    fileSetManager = new FileSetManager(client, config);
+    fileSetManager = new FileSetManager(client, config, readRateLimiter);
     replicationAwaiter = ReplicationAwaiter.of(client, config);
     final var basePath = config.basePath();
     final var basePrefix = basePath.map(base -> base + "/").map(Pattern::quote).orElse("");
@@ -141,6 +149,15 @@ public final class S3BackupStore implements BackupStore {
 
   public static BackupStore of(final S3BackupConfig config) {
     return new S3BackupStore(config);
+  }
+
+  /**
+   * @param readRateLimiter limits how fast the store reads the files of a backup from the local
+   *     disk; pass the same limiter to all stores that read from the same disk
+   */
+  public static BackupStore of(
+      final S3BackupConfig config, final BackupReadRateLimiter readRateLimiter) {
+    return new S3BackupStore(config, buildClient(config), readRateLimiter);
   }
 
   private Optional<BackupIdentifier> tryParseKeyAsId(final String key) {
