@@ -38,11 +38,17 @@ public record CaseEntity(
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record CaseStageEntity(
-      String elementId, String name, boolean alternative, CaseStageState state) {
+      String elementId,
+      String name,
+      boolean start,
+      boolean alternative,
+      CaseStageState state,
+      List<String> nextStageIds) {
     public CaseStageEntity {
       Objects.requireNonNull(elementId, "elementId");
       Objects.requireNonNull(name, "name");
       Objects.requireNonNull(state, "state");
+      nextStageIds = nextStageIds != null ? new ArrayList<>(nextStageIds) : new ArrayList<>();
     }
   }
 
