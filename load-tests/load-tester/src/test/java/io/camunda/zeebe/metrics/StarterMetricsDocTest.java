@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.metrics.StarterMetricsDoc.StarterMetricKeyNames;
 import io.micrometer.core.instrument.Meter.Type;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 class StarterMetricsDocTest {
@@ -29,5 +30,33 @@ class StarterMetricsDocTest {
             StarterMetricKeyNames.NAME,
             StarterMetricKeyNames.PROCESS_ID,
             StarterMetricKeyNames.NB_THREADS);
+  }
+
+  @Test
+  void shouldDefineResponseLatencyBuckets() {
+    // given
+    final var metric = StarterLatencyMetricsDoc.RESPONSE_LATENCY;
+
+    // when / then
+    assertThat(metric.getName()).isEqualTo("starter.response.latency");
+    assertThat(metric.getTimerSLOs())
+        .containsExactly(
+            Duration.ofMillis(10),
+            Duration.ofMillis(25),
+            Duration.ofMillis(50),
+            Duration.ofMillis(75),
+            Duration.ofMillis(100),
+            Duration.ofMillis(250),
+            Duration.ofMillis(300),
+            Duration.ofMillis(400),
+            Duration.ofMillis(500),
+            Duration.ofMillis(750),
+            Duration.ofSeconds(1),
+            Duration.ofMillis(2500),
+            Duration.ofSeconds(5),
+            Duration.ofMillis(7500),
+            Duration.ofSeconds(10),
+            Duration.ofSeconds(15),
+            Duration.ofSeconds(30));
   }
 }
