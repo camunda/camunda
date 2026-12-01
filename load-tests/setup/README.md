@@ -451,10 +451,8 @@ the settings that join them come from the static fragments in `dual-region/`. An
 ./newLoadTest.sh --availability-zone europe-west1-b c8-demo-ra elasticsearch 1 true
 ./newLoadTest.sh --availability-zone europe-west1-c c8-demo-rb elasticsearch 1 true
 
-make -C c8-demo-ra install dual_region=true dual_region_zone=region-a \
-  dual_region_peer_namespace=c8-demo-rb dual_region_cluster_name=c8-demo
-make -C c8-demo-rb install dual_region=true dual_region_zone=region-b \
-  dual_region_peer_namespace=c8-demo-ra dual_region_cluster_name=c8-demo
+make -C c8-demo-ra install dual_region=true dual_region_zone=region-a
+make -C c8-demo-rb install dual_region=true dual_region_zone=region-b
 ```
 
 Region A runs the load generators and, where the scenario enables it (`max`), the leader balancer
@@ -467,12 +465,14 @@ both namespaces run.
 
 The `dual_region_*` variables of `common.mk`:
 
-|           Variable           |                                 Meaning                                  |
-|------------------------------|--------------------------------------------------------------------------|
-| `dual_region`                | `true` to enable                                                         |
-| `dual_region_zone`           | `region-a` or `region-b`: the zone of the brokers in this namespace      |
-| `dual_region_peer_namespace` | the namespace of the other region                                        |
-| `dual_region_cluster_name`   | cluster name, identical in both namespaces (brokers only join their own) |
+|     Variable       |                                Meaning                                |
+|--------------------|-----------------------------------------------------------------------|
+| `dual_region`      | `true` to enable                                                      |
+| `dual_region_zone` | `region-a` or `region-b`: the zone of the brokers in this namespace   |
+
+The namespaces must be named `<cluster name>-ra` and `<cluster name>-rb` (zone `region-a` in the
+`-ra` one). Each namespace finds the other by this name, and the cluster name, identical in both
+(brokers only join their own), is the name without the suffix.
 
 With `dual_region=true` the Makefile layers two things on top, following the documented
 [zone-aware Helm setup](https://docs.camunda.io/docs/self-managed/deployment/helm/configure/multi-region-zone-awareness/):
