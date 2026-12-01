@@ -28,6 +28,7 @@ import io.camunda.zeebe.protocol.record.intent.DecisionRequirementsIntent;
 import io.camunda.zeebe.protocol.record.intent.FormIntent;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
+import io.camunda.zeebe.protocol.record.intent.MessageStartEventSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.intent.ResourceDeletionIntent;
@@ -740,6 +741,31 @@ public class ResourceDeletionMultiPartitionTest {
         deletion, v2Key, TimerIntent.CREATED, TimerIntent.CANCELED);
   }
 
+  @Test
+  public void shouldHandOverMessageStartEventOnAllPartitionsWhenDeletingOwner() {
+    // given - v2 owns the message start event
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deployWithStartEvent(processId, "v1", s -> s.message(processId + "-msg"));
+    final long v2Key = deployWithStartEvent(processId, "v2", s -> s.message(processId + "-msg"));
+
+    // when
+    engine.resourceDeletion().withResourceKey(v2Key).delete();
+
+    // then - v1 holds the subscription on every partition, v2 lost it everywhere
+    final var deletion = awaitResourceDeletion();
+    awaitMessageSubscriptionsOnAllPartitions(
+        deletion,
+        v1Key,
+        MessageStartEventSubscriptionIntent.CREATED,
+        MessageStartEventSubscriptionIntent.DELETED,
+        MessageStartEventSubscriptionIntent.CREATED);
+    awaitMessageSubscriptionsOnAllPartitions(
+        deletion,
+        v2Key,
+        MessageStartEventSubscriptionIntent.CREATED,
+        MessageStartEventSubscriptionIntent.DELETED);
+  }
+
   /**
    * Deploys a version with a start event that is configured by the given function, and waits until
    * every partition has it. A different task ID makes a new version of the same process.
@@ -820,6 +846,30 @@ public class ResourceDeletionMultiPartitionTest {
                       .describedAs("timers of %d on partition %d", processDefinitionKey, partition)
                       .extracting(Record::getIntent)
                       .containsExactly(expected));
+    }
+  }
+
+  private static void awaitMessageSubscriptionsOnAllPartitions(
+      final Record<ResourceDeletionRecordValue> deletion,
+      final long processDefinitionKey,
+      final Intent... intents) {
+    for (int partitionId = 1; partitionId <= PARTITION_COUNT; partitionId++) {
+      final int partition = partitionId;
+      RecordingExporter.await()
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          recordsOfPartition(deletion, partition)
+                              .messageStartEventSubscriptionRecords()
+                              .onlyEvents()
+                              .withProcessDefinitionKey(processDefinitionKey)
+                              .withPartitionId(partition)
+                              .toList())
+                      .describedAs(
+                          "message subscriptions of %d on partition %d",
+                          processDefinitionKey, partition)
+                      .extracting(Record::getIntent)
+                      .containsExactly(intents));
     }
   }
 

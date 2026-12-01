@@ -206,6 +206,23 @@ class ProcessDefinitionSuspensionSuspendProcessorTest {
     verify(commandDistributionBehavior).acknowledgeCommand(command);
   }
 
+  @Test
+  void shouldNotHandOverStartEventsWhenDistributedCommandNamesAnUnknownDefinition() {
+    // given - the definition with this key is not known on this partition
+    final var processor = newProcessor();
+    final var value = new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(10L);
+    final var command = mock(TypedRecord.class);
+    when(command.getValue()).thenReturn(value);
+    when(processState.getProcessByKeyAndTenant(10L, value.getTenantId())).thenReturn(null);
+
+    // when
+    processor.processDistributedCommand(command);
+
+    // then - there is no BPMN process ID to hand over for, and the command is still acknowledged
+    verify(startEventHandover, never()).applyAndHandOver(any(), any(), any());
+    verify(commandDistributionBehavior).acknowledgeCommand(command);
+  }
+
   private ProcessDefinitionSuspensionSuspendProcessor newProcessor() {
     return new ProcessDefinitionSuspensionSuspendProcessor(
         processingState,

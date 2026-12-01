@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.scaling;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.state.immutable.RoutingState;
 import io.camunda.zeebe.engine.util.EngineRule;
@@ -15,7 +16,11 @@ import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.builder.StartEventBuilder;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
+import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.intent.ConditionalSubscriptionIntent;
+import io.camunda.zeebe.protocol.record.intent.MessageStartEventSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
+import io.camunda.zeebe.protocol.record.intent.SignalSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.scaling.ScaleIntent;
 import io.camunda.zeebe.protocol.record.value.deployment.Process;
 import io.camunda.zeebe.test.util.Strings;
@@ -64,6 +69,102 @@ public class ScaleUpStartEventSubscriptionTest {
   }
 
   @Test
+  public void shouldSubscribeMessageStartEventOfOwnerWhenLatestVersionIsSuspended() {
+    // given - v1 is the owner because v2 is suspended
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deploy(processId, "v1", s -> s.message(processId + "-msg"));
+    final long v2Key = deploy(processId, "v2", s -> s.message(processId + "-msg"));
+    suspend(v2Key);
+    inheritOnNewPartition(v1Key, v2Key);
+
+    // when
+    engine.scale().markPartitionBootstrapped().markBootstrapped(NEW_PARTITION);
+
+    // then - the suspended version doesn't get a subscription
+    assertThat(
+            bootstrapRecordsOfNewPartition()
+                .messageStartEventSubscriptionRecords()
+                .onlyEvents()
+                .toList())
+        .extracting(r -> r.getValue().getProcessDefinitionKey(), Record::getIntent)
+        .containsExactly(tuple(v1Key, MessageStartEventSubscriptionIntent.CREATED));
+  }
+
+  @Test
+  public void shouldSubscribeSignalStartEventOfOwnerWhenLatestVersionIsSuspended() {
+    // given - v1 is the owner because v2 is suspended
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deploy(processId, "v1", s -> s.signal(processId + "-sig"));
+    final long v2Key = deploy(processId, "v2", s -> s.signal(processId + "-sig"));
+    suspend(v2Key);
+    inheritOnNewPartition(v1Key, v2Key);
+
+    // when
+    engine.scale().markPartitionBootstrapped().markBootstrapped(NEW_PARTITION);
+
+    // then - the suspended version doesn't get a subscription
+    assertThat(bootstrapRecordsOfNewPartition().signalSubscriptionRecords().onlyEvents().toList())
+        .extracting(r -> r.getValue().getProcessDefinitionKey(), Record::getIntent)
+        .containsExactly(tuple(v1Key, SignalSubscriptionIntent.CREATED));
+  }
+
+  @Test
+  public void shouldSubscribeConditionalStartEventOfOwnerWhenLatestVersionIsSuspended() {
+    // given - v1 is the owner because v2 is suspended
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deploy(processId, "v1", s -> s.condition(c -> c.condition("=x > 0")));
+    final long v2Key = deploy(processId, "v2", s -> s.condition(c -> c.condition("=x > 0")));
+    suspend(v2Key);
+    inheritOnNewPartition(v1Key, v2Key);
+
+    // when
+    engine.scale().markPartitionBootstrapped().markBootstrapped(NEW_PARTITION);
+
+    // then - the suspended version doesn't get a subscription
+    assertThat(
+            bootstrapRecordsOfNewPartition().conditionalSubscriptionRecords().onlyEvents().toList())
+        .extracting(r -> r.getValue().getProcessDefinitionKey(), Record::getIntent)
+        .containsExactly(tuple(v1Key, ConditionalSubscriptionIntent.CREATED));
+  }
+
+  @Test
+  public void shouldNotCreateTimerOnNewPartition() {
+    // given - v1 is the owner because v2 is suspended
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deploy(processId, "v1", s -> s.timerWithCycle("R/PT1M"));
+    final long v2Key = deploy(processId, "v2", s -> s.timerWithCycle("R/PT1M"));
+    suspend(v2Key);
+    inheritOnNewPartition(v1Key, v2Key);
+
+    // when
+    engine.scale().markPartitionBootstrapped().markBootstrapped(NEW_PARTITION);
+
+    // then - timer start events only exist on the deployment partition
+    assertThat(bootstrapRecordsOfNewPartition().timerRecords().toList()).isEmpty();
+  }
+
+  @Test
+  public void shouldSubscribeMessageStartEventOfLatestVersionWhenNothingIsSuspended() {
+    // given - both versions are active, so the highest one is the owner
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deploy(processId, "v1", s -> s.message(processId + "-msg"));
+    final long v2Key = deploy(processId, "v2", s -> s.message(processId + "-msg"));
+    inheritOnNewPartition(v1Key, v2Key, null);
+
+    // when
+    engine.scale().markPartitionBootstrapped().markBootstrapped(NEW_PARTITION);
+
+    // then
+    assertThat(
+            bootstrapRecordsOfNewPartition()
+                .messageStartEventSubscriptionRecords()
+                .onlyEvents()
+                .toList())
+        .extracting(r -> r.getValue().getProcessDefinitionKey(), Record::getIntent)
+        .containsExactly(tuple(v2Key, MessageStartEventSubscriptionIntent.CREATED));
+  }
+
+  @Test
   public void shouldNotCreateTimerOnNewPartitionWhenNothingIsSuspended() {
     // given - both versions are active, so the highest one is the owner
     final var processId = Strings.newRandomValidBpmnId();
@@ -76,6 +177,27 @@ public class ScaleUpStartEventSubscriptionTest {
 
     // then - timer start events only exist on the deployment partition
     assertThat(bootstrapRecordsOfNewPartition().timerRecords().toList()).isEmpty();
+  }
+
+  @Test
+  public void shouldSubscribeMessageStartEventOfOwnerWhenLatestVersionIsDraining() {
+    // given - v1 is the owner because v2 is draining
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deploy(processId, "v1", s -> s.message(processId + "-msg"));
+    final long v2Key = deploy(processId, "v2", s -> s.message(processId + "-msg"));
+    inheritOnNewPartition(v1Key, v2Key, ProcessIntent.DRAINING);
+
+    // when
+    engine.scale().markPartitionBootstrapped().markBootstrapped(NEW_PARTITION);
+
+    // then - the draining version doesn't get a subscription
+    assertThat(
+            bootstrapRecordsOfNewPartition()
+                .messageStartEventSubscriptionRecords()
+                .onlyEvents()
+                .toList())
+        .extracting(r -> r.getValue().getProcessDefinitionKey(), Record::getIntent)
+        .containsExactly(tuple(v1Key, MessageStartEventSubscriptionIntent.CREATED));
   }
 
   private long deploy(
@@ -96,6 +218,14 @@ public class ScaleUpStartEventSubscriptionTest {
         .getProcessesMetadata()
         .getFirst()
         .getProcessDefinitionKey();
+  }
+
+  private void suspend(final long processDefinitionKey) {
+    engine.processDefinitionSuspension().withProcessDefinitionKey(processDefinitionKey).suspend();
+  }
+
+  private void inheritOnNewPartition(final long v1Key, final long v2Key) {
+    inheritOnNewPartition(v1Key, v2Key, ProcessIntent.SUSPENDED);
   }
 
   /**

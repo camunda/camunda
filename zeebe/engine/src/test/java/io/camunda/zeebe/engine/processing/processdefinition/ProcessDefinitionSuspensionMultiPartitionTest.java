@@ -14,21 +14,29 @@ import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.model.bpmn.builder.StartEventBuilder;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
+import io.camunda.zeebe.protocol.record.intent.ConditionalSubscriptionIntent;
+import io.camunda.zeebe.protocol.record.intent.Intent;
+import io.camunda.zeebe.protocol.record.intent.MessageStartEventSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
+import io.camunda.zeebe.protocol.record.intent.SignalSubscriptionIntent;
+import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionOutcome;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionResolvedVersionValue;
 import io.camunda.zeebe.protocol.record.value.deployment.Process;
 import io.camunda.zeebe.test.util.Strings;
+import io.camunda.zeebe.test.util.record.RecordStream;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TestWatcher;
@@ -257,8 +265,408 @@ public class ProcessDefinitionSuspensionMultiPartitionTest {
         .isTrue();
   }
 
+  @Test
+  public void shouldCreateTimerOnDeploymentPartitionOnlyWhenSuspendingOwner() {
+    // given - v2 owns the timer start event
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deployWithStartEvent(processId, "v1", s -> s.timerWithCycle("R/PT1M"));
+    final long v2Key = deployWithStartEvent(processId, "v2", s -> s.timerWithCycle("R/PT1M"));
+
+    // when
+    final var suspended =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).suspend();
+
+    // then - the timer of v1 exists once, on the deployment partition only
+    assertDistributionFinished(suspended);
+    assertTimersOnDeploymentPartitionOnly(
+        suspended, v1Key, TimerIntent.CREATED, TimerIntent.CANCELED, TimerIntent.CREATED);
+    assertTimersOnDeploymentPartitionOnly(
+        suspended, v2Key, TimerIntent.CREATED, TimerIntent.CANCELED);
+  }
+
+  @Test
+  public void shouldCreateTimerOnDeploymentPartitionOnlyWhenResumingVersionNewerThanOwner() {
+    // given - v1 owns the timer start event because v2 is suspended
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deployWithStartEvent(processId, "v1", s -> s.timerWithCycle("R/PT1M"));
+    final long v2Key = deployWithStartEvent(processId, "v2", s -> s.timerWithCycle("R/PT1M"));
+    assertDistributionFinished(
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).suspend());
+
+    // when
+    final var resumed =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).resume();
+
+    // then - the timer of v2 exists once again, on the deployment partition only
+    assertDistributionFinished(resumed);
+    assertTimersOnDeploymentPartitionOnly(
+        resumed,
+        v1Key,
+        TimerIntent.CREATED,
+        TimerIntent.CANCELED,
+        TimerIntent.CREATED,
+        TimerIntent.CANCELED);
+    assertTimersOnDeploymentPartitionOnly(
+        resumed, v2Key, TimerIntent.CREATED, TimerIntent.CANCELED, TimerIntent.CREATED);
+  }
+
+  @Test
+  public void shouldHandOverMessageStartEventOnAllPartitionsWhenSuspendingOwner() {
+    // given - v2 owns the message start event
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deployWithStartEvent(processId, "v1", s -> s.message(processId + "-msg"));
+    final long v2Key = deployWithStartEvent(processId, "v2", s -> s.message(processId + "-msg"));
+
+    // when
+    final var suspended =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).suspend();
+
+    // then - v1 holds the subscription on every partition, v2 lost it everywhere
+    assertDistributionFinished(suspended);
+    assertMessageSubscriptionsOnAllPartitions(
+        suspended,
+        v1Key,
+        MessageStartEventSubscriptionIntent.CREATED,
+        MessageStartEventSubscriptionIntent.DELETED,
+        MessageStartEventSubscriptionIntent.CREATED);
+    assertMessageSubscriptionsOnAllPartitions(
+        suspended,
+        v2Key,
+        MessageStartEventSubscriptionIntent.CREATED,
+        MessageStartEventSubscriptionIntent.DELETED);
+  }
+
+  @Test
+  public void shouldHandOverSignalStartEventOnAllPartitionsWhenSuspendingOwner() {
+    // given - v2 owns the signal start event
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deployWithStartEvent(processId, "v1", s -> s.signal(processId + "-sig"));
+    final long v2Key = deployWithStartEvent(processId, "v2", s -> s.signal(processId + "-sig"));
+
+    // when
+    final var suspended =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).suspend();
+
+    // then - v1 holds the subscription on every partition, v2 lost it everywhere
+    assertDistributionFinished(suspended);
+    assertSignalSubscriptionsOnAllPartitions(
+        suspended,
+        v1Key,
+        SignalSubscriptionIntent.CREATED,
+        SignalSubscriptionIntent.DELETED,
+        SignalSubscriptionIntent.CREATED);
+    assertSignalSubscriptionsOnAllPartitions(
+        suspended, v2Key, SignalSubscriptionIntent.CREATED, SignalSubscriptionIntent.DELETED);
+  }
+
+  @Test
+  public void shouldHandOverMessageStartEventOnAllPartitionsWhenResumingVersionNewerThanOwner() {
+    // given - v1 owns the message start event because v2 is suspended
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deployWithStartEvent(processId, "v1", s -> s.message(processId + "-msg"));
+    final long v2Key = deployWithStartEvent(processId, "v2", s -> s.message(processId + "-msg"));
+    assertDistributionFinished(
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).suspend());
+
+    // when
+    final var resumed =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).resume();
+
+    // then - v2 holds the subscription on every partition again, v1 lost it everywhere
+    assertDistributionFinished(resumed);
+    assertMessageSubscriptionsOnAllPartitions(
+        resumed,
+        v1Key,
+        MessageStartEventSubscriptionIntent.CREATED,
+        MessageStartEventSubscriptionIntent.DELETED,
+        MessageStartEventSubscriptionIntent.CREATED,
+        MessageStartEventSubscriptionIntent.DELETED);
+    assertMessageSubscriptionsOnAllPartitions(
+        resumed,
+        v2Key,
+        MessageStartEventSubscriptionIntent.CREATED,
+        MessageStartEventSubscriptionIntent.DELETED,
+        MessageStartEventSubscriptionIntent.CREATED);
+  }
+
+  @Test
+  public void shouldHandOverSignalStartEventOnAllPartitionsWhenResumingVersionNewerThanOwner() {
+    // given - v1 owns the signal start event because v2 is suspended
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deployWithStartEvent(processId, "v1", s -> s.signal(processId + "-sig"));
+    final long v2Key = deployWithStartEvent(processId, "v2", s -> s.signal(processId + "-sig"));
+    assertDistributionFinished(
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).suspend());
+
+    // when
+    final var resumed =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).resume();
+
+    // then - v2 holds the subscription on every partition again, v1 lost it everywhere
+    assertDistributionFinished(resumed);
+    assertSignalSubscriptionsOnAllPartitions(
+        resumed,
+        v1Key,
+        SignalSubscriptionIntent.CREATED,
+        SignalSubscriptionIntent.DELETED,
+        SignalSubscriptionIntent.CREATED,
+        SignalSubscriptionIntent.DELETED);
+    assertSignalSubscriptionsOnAllPartitions(
+        resumed,
+        v2Key,
+        SignalSubscriptionIntent.CREATED,
+        SignalSubscriptionIntent.DELETED,
+        SignalSubscriptionIntent.CREATED);
+  }
+
+  @Test
+  public void shouldHandOverConditionalStartEventOnAllPartitionsWhenSuspendingOwner() {
+    // given - v2 owns the conditional start event
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key =
+        deployWithStartEvent(processId, "v1", s -> s.condition(c -> c.condition("=x > 0")));
+    final long v2Key =
+        deployWithStartEvent(processId, "v2", s -> s.condition(c -> c.condition("=x > 0")));
+
+    // when
+    final var suspended =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).suspend();
+
+    // then - v1 holds the subscription on every partition, v2 lost it everywhere
+    assertDistributionFinished(suspended);
+    assertConditionalSubscriptionsOnAllPartitions(
+        suspended,
+        v1Key,
+        ConditionalSubscriptionIntent.CREATED,
+        ConditionalSubscriptionIntent.DELETED,
+        ConditionalSubscriptionIntent.CREATED);
+    assertConditionalSubscriptionsOnAllPartitions(
+        suspended,
+        v2Key,
+        ConditionalSubscriptionIntent.CREATED,
+        ConditionalSubscriptionIntent.DELETED);
+  }
+
+  @Test
+  public void
+      shouldHandOverConditionalStartEventOnAllPartitionsWhenResumingVersionNewerThanOwner() {
+    // given - v1 owns the conditional start event because v2 is suspended
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key =
+        deployWithStartEvent(processId, "v1", s -> s.condition(c -> c.condition("=x > 0")));
+    final long v2Key =
+        deployWithStartEvent(processId, "v2", s -> s.condition(c -> c.condition("=x > 0")));
+    assertDistributionFinished(
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).suspend());
+
+    // when
+    final var resumed =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(v2Key).resume();
+
+    // then - v2 holds the subscription on every partition again, v1 lost it everywhere
+    assertDistributionFinished(resumed);
+    assertConditionalSubscriptionsOnAllPartitions(
+        resumed,
+        v1Key,
+        ConditionalSubscriptionIntent.CREATED,
+        ConditionalSubscriptionIntent.DELETED,
+        ConditionalSubscriptionIntent.CREATED,
+        ConditionalSubscriptionIntent.DELETED);
+    assertConditionalSubscriptionsOnAllPartitions(
+        resumed,
+        v2Key,
+        ConditionalSubscriptionIntent.CREATED,
+        ConditionalSubscriptionIntent.DELETED,
+        ConditionalSubscriptionIntent.CREATED);
+  }
+
+  @Test
+  public void shouldNotTouchOwnerStartEventsOnAnyPartitionWhenSuspendingAndResumingNonOwner() {
+    // given - v2 owns the timer start event of one process and the message start event of another
+    final var timerProcessId = Strings.newRandomValidBpmnId();
+    final var messageProcessId = Strings.newRandomValidBpmnId();
+    final long timerV1Key =
+        deployWithStartEvent(timerProcessId, "v1", s -> s.timerWithCycle("R/PT1M"));
+    final long timerV2Key =
+        deployWithStartEvent(timerProcessId, "v2", s -> s.timerWithCycle("R/PT1M"));
+    final long messageV1Key =
+        deployWithStartEvent(messageProcessId, "v1", s -> s.message(messageProcessId + "-msg"));
+    final long messageV2Key =
+        deployWithStartEvent(messageProcessId, "v2", s -> s.message(messageProcessId + "-msg"));
+
+    // when - the older versions are suspended and resumed again
+    for (final long olderVersionKey : new long[] {timerV1Key, messageV1Key}) {
+      assertDistributionFinished(
+          engine.processDefinitionSuspension().withProcessDefinitionKey(olderVersionKey).suspend());
+    }
+    final var resumedTimer =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(timerV1Key).resume();
+    final var resumedMessage =
+        engine.processDefinitionSuspension().withProcessDefinitionKey(messageV1Key).resume();
+    assertDistributionFinished(resumedTimer);
+    assertDistributionFinished(resumedMessage);
+
+    // then - the owner keeps its timer and subscriptions: nothing is cancelled, and nothing is
+    // created again, which would restart a timer cycle. The older versions are not touched either.
+    assertTimersOnDeploymentPartitionOnly(resumedTimer, timerV2Key, TimerIntent.CREATED);
+    assertTimersOnDeploymentPartitionOnly(
+        resumedTimer, timerV1Key, TimerIntent.CREATED, TimerIntent.CANCELED);
+    assertMessageSubscriptionsOnAllPartitions(
+        resumedMessage, messageV2Key, MessageStartEventSubscriptionIntent.CREATED);
+    assertMessageSubscriptionsOnAllPartitions(
+        resumedMessage,
+        messageV1Key,
+        MessageStartEventSubscriptionIntent.CREATED,
+        MessageStartEventSubscriptionIntent.DELETED);
+  }
+
   private long deploy(final String processId) {
     return deploy(processId, "task");
+  }
+
+  /**
+   * Deploys a version with a start event that is configured by the given function, and waits until
+   * every partition has it. A different task ID makes a new version of the same process.
+   */
+  private long deployWithStartEvent(
+      final String processId, final String taskId, final UnaryOperator<StartEventBuilder> start) {
+    final BpmnModelInstance process =
+        start
+            .apply(Bpmn.createExecutableProcess(processId).startEvent())
+            .task(taskId)
+            .endEvent()
+            .done();
+    final long processDefinitionKey =
+        engine
+            .deployment()
+            .withXmlResource(process)
+            .deploy()
+            .getValue()
+            .getProcessesMetadata()
+            .getFirst()
+            .getProcessDefinitionKey();
+    for (int partitionId = 2; partitionId <= PARTITION_COUNT; partitionId++) {
+      RecordingExporter.processRecords(ProcessIntent.CREATED)
+          .withPartitionId(partitionId)
+          .withProcessDefinitionKey(processDefinitionKey)
+          .await();
+    }
+    return processDefinitionKey;
+  }
+
+  /**
+   * The records a partition wrote while it applied the given command: everything up to the next
+   * command after its request event. Partitions export independently, so there is no point in
+   * another partition's log that is known to follow all of them.
+   */
+  private static RecordStream recordsOfPartition(
+      final Record<ProcessDefinitionSuspensionRecordValue> requestEvent, final int partitionId) {
+    final var ownRequestEvent = requestEventOnPartition(requestEvent, partitionId);
+    return RecordingExporter.records()
+        .withPartitionId(partitionId)
+        .limit(
+            r ->
+                r.getPosition() > ownRequestEvent.getPosition()
+                    && r.getRecordType() == RecordType.COMMAND);
+  }
+
+  private static void assertTimersOnDeploymentPartitionOnly(
+      final Record<ProcessDefinitionSuspensionRecordValue> requestEvent,
+      final long processDefinitionKey,
+      final Intent... intents) {
+    for (int partitionId = 1; partitionId <= PARTITION_COUNT; partitionId++) {
+      final int partition = partitionId;
+      // timers of a definition only exist on the deployment partition
+      final Intent[] expected = partition == 1 ? intents : new Intent[0];
+      RecordingExporter.await()
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          recordsOfPartition(requestEvent, partition)
+                              .timerRecords()
+                              .onlyEvents()
+                              .withProcessDefinitionKey(processDefinitionKey)
+                              .filter(
+                                  r ->
+                                      r.getIntent() == TimerIntent.CREATED
+                                          || r.getIntent() == TimerIntent.CANCELED)
+                              .toList())
+                      .describedAs("timers of %d on partition %d", processDefinitionKey, partition)
+                      .extracting(Record::getIntent)
+                      .containsExactly(expected));
+    }
+  }
+
+  private static void assertMessageSubscriptionsOnAllPartitions(
+      final Record<ProcessDefinitionSuspensionRecordValue> requestEvent,
+      final long processDefinitionKey,
+      final Intent... intents) {
+    for (int partitionId = 1; partitionId <= PARTITION_COUNT; partitionId++) {
+      final int partition = partitionId;
+      RecordingExporter.await()
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          recordsOfPartition(requestEvent, partition)
+                              .messageStartEventSubscriptionRecords()
+                              .onlyEvents()
+                              .withProcessDefinitionKey(processDefinitionKey)
+                              .withPartitionId(partition)
+                              .toList())
+                      .describedAs(
+                          "message subscriptions of %d on partition %d",
+                          processDefinitionKey, partition)
+                      .extracting(Record::getIntent)
+                      .containsExactly(intents));
+    }
+  }
+
+  private static void assertSignalSubscriptionsOnAllPartitions(
+      final Record<ProcessDefinitionSuspensionRecordValue> requestEvent,
+      final long processDefinitionKey,
+      final Intent... intents) {
+    for (int partitionId = 1; partitionId <= PARTITION_COUNT; partitionId++) {
+      final int partition = partitionId;
+      RecordingExporter.await()
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          recordsOfPartition(requestEvent, partition)
+                              .signalSubscriptionRecords()
+                              .onlyEvents()
+                              .withProcessDefinitionKey(processDefinitionKey)
+                              .withPartitionId(partition)
+                              .toList())
+                      .describedAs(
+                          "signal subscriptions of %d on partition %d",
+                          processDefinitionKey, partition)
+                      .extracting(Record::getIntent)
+                      .containsExactly(intents));
+    }
+  }
+
+  private static void assertConditionalSubscriptionsOnAllPartitions(
+      final Record<ProcessDefinitionSuspensionRecordValue> requestEvent,
+      final long processDefinitionKey,
+      final Intent... intents) {
+    for (int partitionId = 1; partitionId <= PARTITION_COUNT; partitionId++) {
+      final int partition = partitionId;
+      RecordingExporter.await()
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          recordsOfPartition(requestEvent, partition)
+                              .conditionalSubscriptionRecords()
+                              .onlyEvents()
+                              .withProcessDefinitionKey(processDefinitionKey)
+                              .withPartitionId(partition)
+                              .toList())
+                      .describedAs(
+                          "conditional subscriptions of %d on partition %d",
+                          processDefinitionKey, partition)
+                      .extracting(Record::getIntent)
+                      .containsExactly(intents));
+    }
   }
 
   /** A different element ID makes a new version of the same process. */
