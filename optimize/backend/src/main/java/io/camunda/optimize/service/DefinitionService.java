@@ -21,12 +21,14 @@ import io.camunda.optimize.dto.optimize.ProcessDefinitionOptimizeDto;
 import io.camunda.optimize.dto.optimize.ProcessInstanceDto;
 import io.camunda.optimize.dto.optimize.SimpleDefinitionDto;
 import io.camunda.optimize.dto.optimize.TenantDto;
+import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.definition.DefinitionResponseDto;
 import io.camunda.optimize.dto.optimize.query.definition.DefinitionWithTenantIdsDto;
 import io.camunda.optimize.dto.optimize.query.definition.TenantIdWithDefinitionsDto;
 import io.camunda.optimize.dto.optimize.query.definition.TenantWithDefinitionsResponseDto;
 import io.camunda.optimize.dto.optimize.rest.DefinitionVersionResponseDto;
 import io.camunda.optimize.rest.exceptions.ForbiddenException;
+import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
 import io.camunda.optimize.service.db.reader.DefinitionReader;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
@@ -66,6 +68,8 @@ public class DefinitionService implements ConfigurationReloadable {
   private final DefinitionReader definitionReader;
   private final DataSourceDefinitionAuthorizationService definitionAuthorizationService;
   private final TenantService tenantService;
+  private final AgentDefinitionReader agentDefinitionReader;
+  private final ConfigurationService configurationService;
 
   private final LoadingCache<String, Map<String, DefinitionOptimizeResponseDto>>
       latestProcessDefinitionCache;
@@ -76,10 +80,13 @@ public class DefinitionService implements ConfigurationReloadable {
       final DefinitionReader definitionReader,
       final DataSourceDefinitionAuthorizationService definitionAuthorizationService,
       final TenantService tenantService,
+      final AgentDefinitionReader agentDefinitionReader,
       final ConfigurationService configurationService) {
     this.definitionReader = definitionReader;
     this.definitionAuthorizationService = definitionAuthorizationService;
     this.tenantService = tenantService;
+    this.agentDefinitionReader = agentDefinitionReader;
+    this.configurationService = configurationService;
 
     final CacheConfiguration definitionCacheConfiguration =
         configurationService.getCaches().getDefinitions();
@@ -217,6 +224,31 @@ public class DefinitionService implements ConfigurationReloadable {
               return authorizedTenants;
             })
         .orElse(List.of());
+  }
+
+  /**
+   * Keeps the process definitions that have an imported agent definition on at least one of their
+   * tenants, whether or not the agent ever ran. Agent definitions are only imported while agentic
+   * Phase 2 is on, so with Phase 2 off no definition is kept.
+   */
+  public List<DefinitionResponseDto> filterProcessDefinitionsWithAgents(
+      final List<DefinitionResponseDto> processDefinitions) {
+    if (!configurationService.getAgenticPhase2Configuration().isEnabled()) {
+      return List.of();
+    }
+    final Map<String, Set<String>> tenantIdsByProcessDefinitionKey = new HashMap<>();
+    processDefinitions.forEach(
+        definition ->
+            tenantIdsByProcessDefinitionKey
+                .computeIfAbsent(definition.getKey(), key -> new HashSet<>())
+                .addAll(definition.getTenants().stream().map(TenantDto::getId).toList()));
+    final Set<String> keysWithAgents =
+        agentDefinitionReader.getAgentDefinitions(tenantIdsByProcessDefinitionKey).stream()
+            .map(AgentDefinitionDto::getProcessDefinitionKey)
+            .collect(Collectors.toSet());
+    return processDefinitions.stream()
+        .filter(definition -> keysWithAgents.contains(definition.getKey()))
+        .toList();
   }
 
   public List<DefinitionResponseDto> getFullyImportedDefinitions(final String userId) {
