@@ -41,7 +41,8 @@ var update = flag.Bool("update-golden", false,
 //
 // DualRegion renders the platform and load-test-setup charts as one half of a dual region cluster
 // (dual_region=true). The scenario name must end in -ra (region A) or -rb (region B), as the
-// namespace does. A set Workload is passed to both renders. Only supported on versions with camunda-platform-values-dual-region.yaml
+// namespace does. A set Workload is passed to both renders, unless PlatformOnly renders only the platform chart
+// with PlatformScenario. Only supported on versions with camunda-platform-values-dual-region.yaml
 // (main, stable-810).
 //
 // PlatformOnly, when true, renders only the platform chart. Use it for
@@ -161,7 +162,15 @@ var defaultScenarios = []scenario{
 	{Name: "optimize-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
 	// scenario=max adds its broker overrides to the dual region override file and shortens the
 	// archiver wait of the exporters, the one branch of the merge the scenarios above do not take.
-	{Name: "max-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "max"},
+	// The max workload itself is covered by the max scenarios, so only the broker ConfigMap, where
+	// the merged override lands, is snapshot-tested.
+	{Name: "max-dual-region-config-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true,
+		PlatformOnly: true, PlatformScenario: "max",
+		PathFilter: []string{
+			"templates/orchestration/configmap.yaml",
+			"templates/orchestration/configmap-unified.yaml",
+			"templates/zeebe/configmap.yaml",
+		}},
 	// Without Optimize the legacy zeebe-record exporter is not generated, only the region exporters.
 	{Name: "elasticsearch-dual-region-ra", Storage: "elasticsearch", Optimize: false, DualRegion: true},
 	// Without secondary storage there is nothing to export to, so no exporters are generated.
@@ -260,8 +269,14 @@ func TestGoldenFiles(t *testing.T) {
 			// Checked before Workload: that branch renders only the load-test-setup chart, while
 			// a dual region workload also changes the platform's application-override.yml.
 			if s.DualRegion {
-				renderAndAssert(t, s.Version, s.Name, "platform", ns, "template", s.Workload, s.PathFilter, dualRegionVars...)
-				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter, dualRegionVars...)
+				scenario := s.Workload
+				if s.PlatformScenario != "" {
+					scenario = s.PlatformScenario
+				}
+				renderAndAssert(t, s.Version, s.Name, "platform", ns, "template", scenario, s.PathFilter, dualRegionVars...)
+				if !s.PlatformOnly {
+					renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter, dualRegionVars...)
+				}
 				return
 			}
 
