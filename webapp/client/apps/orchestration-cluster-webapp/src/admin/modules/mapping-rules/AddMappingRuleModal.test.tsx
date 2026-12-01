@@ -66,10 +66,10 @@ describe('<AddMappingRuleModal />', () => {
 		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my-rule');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect.poll(() => mockOnClose).toHaveBeenCalledOnce();
 	});
@@ -79,12 +79,14 @@ describe('<AddMappingRuleModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect
 			.element(screen.getByRole('textbox', {name: 'Mapping rule ID'}))
 			.toHaveAttribute('aria-invalid', 'true');
-		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveAttribute('aria-invalid', 'true');
+		await expect
+			.element(screen.getByRole('textbox', {name: 'Mapping rule name'}))
+			.toHaveAttribute('aria-invalid', 'true');
 		await expect.element(screen.getByRole('textbox', {name: 'Claim name'})).toHaveAttribute('aria-invalid', 'true');
 		await expect.element(screen.getByRole('textbox', {name: 'Claim value'})).toHaveAttribute('aria-invalid', 'true');
 	});
@@ -95,13 +97,17 @@ describe('<AddMappingRuleModal />', () => {
 		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'invalid id!');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect
-			.element(screen.getByText('ID must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -'))
+			.element(
+				screen.getByText(
+					'Please enter a valid mapping rule ID: up to 256 characters, using only letters, numbers, and _ ~ @ . + -',
+				),
+			)
 			.toBeVisible();
 	});
 
@@ -114,7 +120,11 @@ describe('<AddMappingRuleModal />', () => {
 		await userEvent.tab();
 
 		await expect
-			.element(screen.getByText('ID must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -'))
+			.element(
+				screen.getByText(
+					'Please enter a valid mapping rule ID: up to 256 characters, using only letters, numbers, and _ ~ @ . + -',
+				),
+			)
 			.toBeVisible();
 	});
 
@@ -126,11 +136,15 @@ describe('<AddMappingRuleModal />', () => {
 
 		// when
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'invalid id!');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		// then
 		await expect
-			.element(screen.getByText('ID must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -'))
+			.element(
+				screen.getByText(
+					'Please enter a valid mapping rule ID: up to 256 characters, using only letters, numbers, and _ ~ @ . + -',
+				),
+			)
 			.toBeVisible();
 	});
 
@@ -142,7 +156,7 @@ describe('<AddMappingRuleModal />', () => {
 
 		// when
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'rule1');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		// then
 		await expect
@@ -162,10 +176,12 @@ describe('<AddMappingRuleModal />', () => {
 
 		// when
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my rule');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		// then
-		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveAttribute('aria-invalid', 'true');
+		await expect
+			.element(screen.getByRole('textbox', {name: 'Mapping rule name'}))
+			.toHaveAttribute('aria-invalid', 'true');
 		await expect
 			.element(screen.getByRole('textbox', {name: 'Mapping rule ID'}))
 			.not.toHaveAttribute('aria-invalid', 'true');
@@ -193,10 +209,10 @@ describe('<AddMappingRuleModal />', () => {
 		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my-rule');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect.element(screen.getByText('A mapping rule with this ID already exists')).toBeVisible();
 	});
@@ -223,10 +239,10 @@ describe('<AddMappingRuleModal />', () => {
 		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my-rule');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect.element(screen.getByText('Failed to create mapping rule')).toBeVisible();
 		await expect
@@ -250,10 +266,10 @@ describe('<AddMappingRuleModal />', () => {
 		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my-rule');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect.element(screen.getByText('Mapping rule created')).toBeVisible();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toHaveLength(1);

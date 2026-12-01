@@ -585,7 +585,7 @@ describe('<AdminTenantDetailPage />', () => {
 		const {screen, onDeleted} = await renderPage();
 
 		await userEvent.click(screen.getByRole('button', {name: 'Delete'}));
-		await userEvent.click(screen.getByRole('alertdialog').getByRole('button', {name: 'Delete'}));
+		await userEvent.click(screen.getByRole('alertdialog').getByRole('button', {name: 'Delete tenant'}));
 
 		await expect.poll(() => onDeleted).toHaveBeenCalled();
 	});

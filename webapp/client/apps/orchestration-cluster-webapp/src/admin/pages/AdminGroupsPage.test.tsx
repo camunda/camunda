@@ -259,7 +259,7 @@ describe('<AdminGroupsPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Row actions'}));
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Edit group'}));
 		await userEvent.fill(screen.getByLabelText('Group name'), 'Ops team');
-		await userEvent.click(screen.getByRole('button', {name: 'Update group'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Edit group'}));
 
 		await expect.element(screen.getByText('Group Ops team updated')).toBeVisible();
 	});

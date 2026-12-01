@@ -295,7 +295,7 @@ const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, idPattern, onClose
 										{t('admin.globalTaskListeners.cancelButton')}
 									</Button>
 									<Button type="button" loading={create.isPending} onClick={form.submit}>
-										{t('admin.globalTaskListeners.saveButton')}
+										{t('admin.globalTaskListeners.createButton')}
 									</Button>
 								</DialogFooter>
 							</>

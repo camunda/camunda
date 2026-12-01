@@ -61,8 +61,8 @@ async function createTenantViaForm(
 	const screen = await render(<AddTenantModal onClose={onClose} onAssign={onAssign} />, {wrapper: getWrapper()});
 
 	await userEvent.fill(screen.getByRole('textbox', {name: 'Tenant ID'}), 'tenant-a');
-	await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'Tenant A');
-	await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+	await userEvent.fill(screen.getByRole('textbox', {name: 'Tenant name'}), 'Tenant A');
+	await userEvent.click(screen.getByRole('button', {name: 'Create tenant', exact: true}));
 
 	return screen;
 }
@@ -105,9 +105,9 @@ describe('<AddTenantModal />', () => {
 		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Tenant ID'}), 'tenant-a');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'Tenant A');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Tenant name'}), 'Tenant A');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Description'}), 'My tenant');
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create tenant', exact: true}));
 
 		await expect.element(screen.getByText('“Tenant A” was created successfully.')).toBeVisible();
 		expect(onClose).not.toHaveBeenCalled();
@@ -156,10 +156,10 @@ describe('<AddTenantModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create tenant', exact: true}));
 
 		await expect.element(screen.getByRole('textbox', {name: 'Tenant ID'})).toHaveAttribute('aria-invalid', 'true');
-		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveAttribute('aria-invalid', 'true');
+		await expect.element(screen.getByRole('textbox', {name: 'Tenant name'})).toHaveAttribute('aria-invalid', 'true');
 	});
 
 	it('should show a validation error for an invalid tenant ID', async () => {
@@ -168,11 +168,13 @@ describe('<AddTenantModal />', () => {
 		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Tenant ID'}), 'invalid id!');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'Tenant A');
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Tenant name'}), 'Tenant A');
+		await userEvent.click(screen.getByRole('button', {name: 'Create tenant', exact: true}));
 
 		await expect
-			.element(screen.getByText('ID must be 1 to 31 characters, using only letters, numbers, and _ . -'))
+			.element(
+				screen.getByText('Please enter a valid Tenant ID: 1 to 31 characters, using only letters, numbers, and _ . -'),
+			)
 			.toBeVisible();
 	});
 
@@ -185,7 +187,9 @@ describe('<AddTenantModal />', () => {
 		await userEvent.tab();
 
 		await expect
-			.element(screen.getByText('ID must be 1 to 31 characters, using only letters, numbers, and _ . -'))
+			.element(
+				screen.getByText('Please enter a valid Tenant ID: 1 to 31 characters, using only letters, numbers, and _ . -'),
+			)
 			.toBeVisible();
 	});
 
@@ -198,8 +202,8 @@ describe('<AddTenantModal />', () => {
 		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Tenant ID'}), 'tenant-a');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'Tenant A');
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Tenant name'}), 'Tenant A');
+		await userEvent.click(screen.getByRole('button', {name: 'Create tenant', exact: true}));
 
 		await expect.element(screen.getByText('Failed to create the tenant')).toBeVisible();
 		expect(onClose).not.toHaveBeenCalled();

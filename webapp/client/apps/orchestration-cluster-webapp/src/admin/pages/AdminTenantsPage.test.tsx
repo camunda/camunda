@@ -120,7 +120,7 @@ describe('<AdminTenantsPage />', () => {
 
 		await userEvent.click(screen.getByRole('button', {name: 'Create tenant'}));
 
-		await expect.element(screen.getByRole('heading', {name: 'Create tenant'})).toBeVisible();
+		await expect.element(screen.getByRole('heading', {name: 'Create new tenant'})).toBeVisible();
 	});
 
 	it('should open the edit modal for a tenant with its fields prefilled', async () => {
@@ -132,7 +132,7 @@ describe('<AdminTenantsPage />', () => {
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Edit'}));
 
 		await expect.element(screen.getByRole('heading', {name: 'Edit tenant'})).toBeVisible();
-		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('Tenant A');
+		await expect.element(screen.getByRole('textbox', {name: 'Tenant name'})).toHaveValue('Tenant A');
 	});
 
 	it('should open the delete confirmation for a tenant', async () => {

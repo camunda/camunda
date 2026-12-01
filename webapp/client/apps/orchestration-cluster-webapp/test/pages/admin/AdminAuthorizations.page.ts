@@ -32,7 +32,7 @@ class AddAuthorizationModal extends View {
 	}
 
 	get createButton() {
-		return this.dialog.getByRole('button', {name: 'Create', exact: true});
+		return this.dialog.getByRole('button', {name: 'Create authorization'});
 	}
 }
 
@@ -42,7 +42,7 @@ class DeleteAuthorizationModal extends View {
 	}
 
 	get confirmButton() {
-		return this.dialog.getByRole('button', {name: 'Delete', exact: true});
+		return this.dialog.getByRole('button', {name: 'Delete authorization'});
 	}
 }
 
