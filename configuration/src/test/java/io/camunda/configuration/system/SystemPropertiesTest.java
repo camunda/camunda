@@ -9,6 +9,7 @@ package io.camunda.configuration.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.beanoverrides.ActorClockControlledPropertiesOverride;
@@ -17,6 +18,7 @@ import io.camunda.configuration.beanoverrides.IdleStrategyPropertiesOverride;
 import io.camunda.configuration.beans.ActorClockControlledProperties;
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.beans.IdleStrategyBasedProperties;
+import io.camunda.configuration.system.CpuAllocation.CpuAllocationMode;
 import java.time.Duration;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -49,17 +51,23 @@ public class SystemPropertiesTest {
         "camunda.system.legacy-query-api.enabled=true",
         "camunda.system.actor-pool.enabled=true",
         "camunda.system.actor-pool.cpu-thread-count=3",
-        "camunda.system.actor-pool.io-thread-count=5"
+        "camunda.system.actor-pool.io-thread-count=5",
+        "camunda.system.cpu-allocation.mode=fixed",
+        "camunda.system.cpu-allocation.minimum-share=0.25",
+        "camunda.system.cpu-allocation.share=1.5"
       })
   class WithOnlyUnifiedConfigSet {
+    final Camunda camunda;
     final BrokerBasedProperties brokerCfg;
     final ActorClockControlledProperties clockCfg;
     final IdleStrategyBasedProperties idleCfg;
 
     WithOnlyUnifiedConfigSet(
+        @Autowired final Camunda camunda,
         @Autowired final BrokerBasedProperties brokerCfg,
         @Autowired final ActorClockControlledProperties clockCfg,
         @Autowired final IdleStrategyBasedProperties idleCfg) {
+      this.camunda = camunda;
       this.brokerCfg = brokerCfg;
       this.clockCfg = clockCfg;
       this.idleCfg = idleCfg;
@@ -113,6 +121,22 @@ public class SystemPropertiesTest {
     @Test
     void shouldSetLegacyQueryApiEnabled() {
       assertThat(brokerCfg.getExperimental().getQueryApi().isEnabled()).isTrue();
+    }
+
+    @Test
+    void shouldSetCpuAllocationMode() {
+      assertThat(camunda.getSystem().getCpuAllocation().getMode())
+          .isEqualTo(CpuAllocationMode.FIXED);
+    }
+
+    @Test
+    void shouldSetCpuAllocationMinimumShare() {
+      assertThat(camunda.getSystem().getCpuAllocation().getMinimumShare()).isEqualTo(0.25);
+    }
+
+    @Test
+    void shouldSetCpuAllocationShare() {
+      assertThat(camunda.getSystem().getCpuAllocation().getShare()).isEqualTo(1.5);
     }
   }
 
@@ -191,9 +215,12 @@ public class SystemPropertiesTest {
 
   @Nested
   class WithNothingSet {
+    final Camunda camunda;
     final BrokerBasedProperties brokerCfg;
 
-    WithNothingSet(@Autowired final BrokerBasedProperties brokerCfg) {
+    WithNothingSet(
+        @Autowired final Camunda camunda, @Autowired final BrokerBasedProperties brokerCfg) {
+      this.camunda = camunda;
       this.brokerCfg = brokerCfg;
     }
 
@@ -210,6 +237,22 @@ public class SystemPropertiesTest {
     @Test
     void shouldLeaveTheTenantPoolDisabled() {
       assertThat(brokerCfg.getThreads().isPhysicalTenantActorPoolEnabled()).isFalse();
+    }
+
+    @Test
+    void shouldDefaultCpuAllocationModeToNone() {
+      assertThat(camunda.getSystem().getCpuAllocation().getMode())
+          .isEqualTo(CpuAllocationMode.NONE);
+    }
+
+    @Test
+    void shouldDefaultCpuAllocationMinimumShare() {
+      assertThat(camunda.getSystem().getCpuAllocation().getMinimumShare()).isEqualTo(0.1);
+    }
+
+    @Test
+    void shouldLeaveCpuAllocationShareUnset() {
+      assertThat(camunda.getSystem().getCpuAllocation().getShare()).isNull();
     }
   }
 

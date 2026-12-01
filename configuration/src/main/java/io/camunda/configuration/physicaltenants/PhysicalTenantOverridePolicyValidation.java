@@ -40,9 +40,10 @@ import org.springframework.core.env.Environment;
  * what a tenant declares) or a deliberate uniform-cluster policy call (see {@link
  * io.camunda.configuration.Camunda}). It is a flat enumeration rather than broader subtrees plus
  * carve-outs: the overridable properties ({@code cluster.partition-count}, {@code
- * system.clock-controlled}, and the actor-pool CPU and IO thread counts) are exceptions to denied
- * parents. Matching is by ancestor, so listing a parent (e.g. {@code cluster.network}) also forbids
- * all of its descendants unless the property is an explicit per-tenant exception.
+ * system.clock-controlled}, the actor-pool CPU and IO thread counts, and {@code
+ * system.cpu-allocation.share}) are exceptions to denied parents. Matching is by ancestor, so
+ * listing a parent (e.g. {@code cluster.network}) also forbids all of its descendants unless the
+ * property is an explicit per-tenant exception.
  *
  * <p>{@code cluster.raft.*} is denied even though {@code RaftPartitionFactory} builds each
  * partition from the per-tenant {@code BrokerCfg} and would honor a per-tenant value correctly —
@@ -61,7 +62,10 @@ final class PhysicalTenantOverridePolicyValidation {
    * each tenant's broker configuration consumes its own value.
    */
   private static final List<ConfigurationPropertyName> PER_TENANT_OVERRIDES =
-      Stream.of("system.actor-pool.cpu-thread-count", "system.actor-pool.io-thread-count")
+      Stream.of(
+              "system.actor-pool.cpu-thread-count",
+              "system.actor-pool.io-thread-count",
+              "system.cpu-allocation.share")
           .map(ConfigurationPropertyName::of)
           .toList();
 
@@ -70,8 +74,8 @@ final class PhysicalTenantOverridePolicyValidation {
    * Enumerated from {@code camunda.cluster.*}, {@code camunda.system.*}, {@code camunda.license.*},
    * the identity-security subtrees of {@code camunda.security.*}, and the {@code BrokerCfg}
    * sections denied by the #56648 review. The cluster partition count and clock-controlled setting
-   * are not included; actor-pool thread counts are explicit exceptions in {@link
-   * #PER_TENANT_OVERRIDES}.
+   * are not included; actor-pool thread counts and the CPU allocation share are explicit exceptions
+   * in {@link #PER_TENANT_OVERRIDES}.
    */
   private static final List<ConfigurationPropertyName> NON_OVERRIDABLE =
       Stream.of(
@@ -105,6 +109,7 @@ final class PhysicalTenantOverridePolicyValidation {
               "system.io-thread-count",
               "system.actor",
               "system.actor-pool",
+              "system.cpu-allocation",
               "system.upgrade",
               "system.restore",
               // camunda.license.* — one license per installation

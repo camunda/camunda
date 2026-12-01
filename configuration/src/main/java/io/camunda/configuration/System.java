@@ -10,6 +10,7 @@ package io.camunda.configuration;
 import io.camunda.configuration.UnifiedConfigurationHelper.BackwardsCompatibilityMode;
 import io.camunda.configuration.system.Actor;
 import io.camunda.configuration.system.ActorPool;
+import io.camunda.configuration.system.CpuAllocation;
 import io.camunda.configuration.system.LegacyQueryApi;
 import io.camunda.configuration.system.Restore;
 import io.camunda.configuration.system.Upgrade;
@@ -65,6 +66,7 @@ public class System {
   @NestedConfigurationProperty private Actor actor = new Actor();
   @NestedConfigurationProperty private Upgrade upgrade = new Upgrade();
   @NestedConfigurationProperty private ActorPool actorPool = new ActorPool();
+  @NestedConfigurationProperty private CpuAllocation cpuAllocation = new CpuAllocation();
   @NestedConfigurationProperty private Restore restore = new Restore();
   @NestedConfigurationProperty private LegacyQueryApi legacyQueryApi = new LegacyQueryApi();
 
@@ -121,6 +123,14 @@ public class System {
 
   public void setActorPool(final ActorPool actorPool) {
     this.actorPool = actorPool;
+  }
+
+  public CpuAllocation getCpuAllocation() {
+    return cpuAllocation;
+  }
+
+  public void setCpuAllocation(final CpuAllocation cpuAllocation) {
+    this.cpuAllocation = cpuAllocation;
   }
 
   public Upgrade getUpgrade() {
