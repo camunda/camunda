@@ -232,6 +232,45 @@ public class ProcessDefinitionQueryControllerTest extends RestControllerTest {
   }
 
   @Test
+  void shouldMapAllFilterFieldsInsideOrGroup() {
+    // given
+    when(processDefinitionServices.search(any(ProcessDefinitionQuery.class), any()))
+        .thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+            {
+              "filter": {
+                "$or": [
+                  { "resourceName": "invoice.bpmn", "version": 2, "hasStartForm": true },
+                  { "versionTag": "stable", "tenantId": "tenant-a" }
+                ]
+              }
+            }""";
+
+    // when
+    webClient
+        .post()
+        .uri(PROCESS_DEFINITION_SEARCH_URL)
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    // then
+    final var captor = ArgumentCaptor.forClass(ProcessDefinitionQuery.class);
+    verify(processDefinitionServices).search(captor.capture(), any());
+    final var orFilters = captor.getValue().filter().orFilters();
+    assertThat(orFilters).hasSize(2);
+    assertThat(orFilters.get(0).resourceNames()).containsExactly("invoice.bpmn");
+    assertThat(orFilters.get(0).versions()).containsExactly(2);
+    assertThat(orFilters.get(0).hasStartForm()).isTrue();
+    assertThat(orFilters.get(1).versionTags()).containsExactly("stable");
+    assertThat(orFilters.get(1).tenantIds()).containsExactly("tenant-a");
+  }
+
+  @Test
   void shouldTreatEmptyOrListAsNoOr() {
     // given
     when(processDefinitionServices.search(any(ProcessDefinitionQuery.class), any()))

@@ -25,6 +25,7 @@ import io.camunda.gateway.protocol.model.CursorBackwardPagination;
 import io.camunda.gateway.protocol.model.CursorForwardPagination;
 import io.camunda.gateway.protocol.model.LimitPagination;
 import io.camunda.gateway.protocol.model.OffsetPagination;
+import io.camunda.gateway.protocol.model.ProcessDefinitionFilterFields;
 import io.camunda.gateway.protocol.model.ProcessInstanceFilterFields;
 import io.camunda.gateway.protocol.model.StringFilterProperty;
 import io.camunda.gateway.protocol.model.UserTaskFilterFields;
@@ -299,19 +300,8 @@ public class SimpleSearchQueryMapper {
     final var filterModel =
         io.camunda.gateway.protocol.model.ProcessDefinitionFilter.Builder.create().build();
     if (filter != null) {
-      ofNullable(filter.getName())
-          .map(SimpleSearchQueryMapper::getStringFilter)
-          .ifPresent(filterModel::name);
+      mapProcessDefinitionFilterFields(toProcessDefinitionFilterFields(filter), filterModel);
       ofNullable(filter.getIsLatestVersion()).ifPresent(filterModel::isLatestVersion);
-      ofNullable(filter.getResourceName()).ifPresent(filterModel::resourceName);
-      ofNullable(filter.getVersion()).ifPresent(filterModel::version);
-      ofNullable(filter.getVersionTag()).ifPresent(filterModel::versionTag);
-      ofNullable(filter.getProcessDefinitionId())
-          .map(SimpleSearchQueryMapper::getStringFilter)
-          .ifPresent(filterModel::processDefinitionId);
-      ofNullable(filter.getTenantId()).ifPresent(filterModel::tenantId);
-      ofNullable(filter.getProcessDefinitionKey()).ifPresent(filterModel::processDefinitionKey);
-      ofNullable(filter.getHasStartForm()).ifPresent(filterModel::hasStartForm);
       ofNullable(filter.get$Or())
           .filter(not(List::isEmpty))
           .ifPresent(
@@ -321,20 +311,44 @@ public class SimpleSearchQueryMapper {
                           .map(
                               fields -> {
                                 final var mapped =
-                                    io.camunda.gateway.protocol.model
-                                        .ProcessDefinitionOrFilterFields.Builder.create()
-                                        .build();
-                                ofNullable(fields.getName())
-                                    .map(SimpleSearchQueryMapper::getStringFilter)
-                                    .ifPresent(mapped::name);
-                                ofNullable(fields.getProcessDefinitionId())
-                                    .map(SimpleSearchQueryMapper::getStringFilter)
-                                    .ifPresent(mapped::processDefinitionId);
+                                    ProcessDefinitionFilterFields.Builder.create().build();
+                                mapProcessDefinitionFilterFields(fields, mapped);
                                 return mapped;
                               })
                           .toList()));
     }
     return filterModel;
+  }
+
+  private static io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilterFields
+      toProcessDefinitionFilterFields(
+          final io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilter source) {
+    return new io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilterFields()
+        .name(source.getName())
+        .resourceName(source.getResourceName())
+        .version(source.getVersion())
+        .versionTag(source.getVersionTag())
+        .processDefinitionId(source.getProcessDefinitionId())
+        .tenantId(source.getTenantId())
+        .processDefinitionKey(source.getProcessDefinitionKey())
+        .hasStartForm(source.getHasStartForm());
+  }
+
+  private static void mapProcessDefinitionFilterFields(
+      final io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilterFields source,
+      final ProcessDefinitionFilterFields target) {
+    ofNullable(source.getName())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::name);
+    ofNullable(source.getResourceName()).ifPresent(target::resourceName);
+    ofNullable(source.getVersion()).ifPresent(target::version);
+    ofNullable(source.getVersionTag()).ifPresent(target::versionTag);
+    ofNullable(source.getProcessDefinitionId())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::processDefinitionId);
+    ofNullable(source.getTenantId()).ifPresent(target::tenantId);
+    ofNullable(source.getProcessDefinitionKey()).ifPresent(target::processDefinitionKey);
+    ofNullable(source.getHasStartForm()).ifPresent(target::hasStartForm);
   }
 
   public static io.camunda.gateway.protocol.model.VariableFilter toVariableFilter(

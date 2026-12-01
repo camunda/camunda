@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.gateway.protocol.model.AdvancedStringFilter;
 import io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilter;
-import io.camunda.gateway.protocol.model.simple.ProcessDefinitionOrFilterFields;
+import io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilterFields;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -25,8 +25,8 @@ class SimpleSearchQueryMapperTest {
             .isLatestVersion(true)
             .$or(
                 List.of(
-                    new ProcessDefinitionOrFilterFields().processDefinitionId("invoice"),
-                    new ProcessDefinitionOrFilterFields().name("Invoice")));
+                    new ProcessDefinitionFilterFields().processDefinitionId("invoice"),
+                    new ProcessDefinitionFilterFields().name("Invoice")));
 
     // when
     final var filter = SimpleSearchQueryMapper.toProcessDefinitionFilter(simpleFilter);
