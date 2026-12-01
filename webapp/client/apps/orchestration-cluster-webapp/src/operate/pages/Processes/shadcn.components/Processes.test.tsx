@@ -255,6 +255,74 @@ describe('<Processes /> (design system)', () => {
 		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order');
 	});
 
+	it('should narrow the process and version options to suspended definitions', async ({worker}) => {
+		const suspendedOrderVersion = createProcessDefinition({
+			processDefinitionId: 'order',
+			name: 'Order',
+			processDefinitionKey: '2251799813685002',
+			version: 2,
+			state: 'SUSPENDED',
+		});
+		worker.use(
+			mockQueryProcessDefinitionsEndpoint({
+				schema: z.object({filter: z.object({state: z.literal('SUSPENDED')})}),
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [suspendedOrderVersion]})),
+				failureResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({
+								processDefinitionId: 'order',
+								name: 'Order',
+								processDefinitionKey: '2251799813685003',
+								version: 3,
+							}),
+							suspendedOrderVersion,
+							createProcessDefinition({
+								processDefinitionId: 'payment',
+								name: 'Payment',
+								processDefinitionKey: '2251799813685009',
+							}),
+						],
+					}),
+				),
+			}),
+		);
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+
+		await userEvent.click(screen.getByText('Suspended definitions only', {exact: true}));
+		await userEvent.click(screen.getByLabelText('Name'));
+		await expect.element(screen.getByRole('option', {name: 'Order'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: 'Payment'})).not.toBeInTheDocument();
+		await userEvent.click(screen.getByRole('option', {name: 'Order'}));
+		await userEvent.click(screen.getByLabelText('Version'));
+
+		await expect.element(screen.getByRole('option', {name: '2 (Suspended)'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '3', exact: true})).not.toBeInTheDocument();
+	});
+
+	it('should mark suspended versions and the latest active version in the version filter', async ({worker}) => {
+		worker.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({processDefinitionId: 'order', name: 'Order', version: 3, state: 'SUSPENDED'}),
+							ORDER_V2,
+							createProcessDefinition({processDefinitionId: 'order', name: 'Order', version: 1}),
+						],
+					}),
+				),
+			}),
+		);
+
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: `${PATH}?process=order`});
+		await userEvent.click(screen.getByLabelText('Version'));
+
+		await expect.element(screen.getByRole('option', {name: '3 (Suspended)'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '2 (Latest active)'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '1', exact: true})).toBeVisible();
+	});
+
 	it('should keep showing an element filter that is absent from the loaded diagram', async () => {
 		const screen = await renderWithRouter(Harness, {
 			path: PATH,

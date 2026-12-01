@@ -129,6 +129,7 @@ const Processes: React.FC<Props> = ({search}) => {
 	const filterOptions = useProcessFilterOptions({
 		process: search.process,
 		version: search.version,
+		suspendedDefinitions: search.suspendedDefinitions,
 		elementId: search.elementId,
 		tenantId: search.tenantId,
 	});
@@ -191,6 +192,7 @@ const Processes: React.FC<Props> = ({search}) => {
 			!search.canceled &&
 			!search.process &&
 			search.version === undefined &&
+			!search.suspendedDefinitions &&
 			search.elementId === undefined &&
 			!hasOptionalFilters &&
 			variable.length === 0 &&
@@ -296,6 +298,7 @@ const Processes: React.FC<Props> = ({search}) => {
 										<ProcessFilters
 											process={search.process}
 											version={search.version}
+											suspendedDefinitions={search.suspendedDefinitions}
 											elementId={search.elementId}
 											options={filterOptions}
 											isLocked={isBatchModification}
