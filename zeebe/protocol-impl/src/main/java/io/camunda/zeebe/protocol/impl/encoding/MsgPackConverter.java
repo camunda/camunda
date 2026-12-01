@@ -252,6 +252,24 @@ public final class MsgPackConverter {
     }
   }
 
+  /**
+   * Please be aware that this method may not thread-safe depending on the object that gets
+   * serialized.
+   *
+   * @param buffer the buffer to be serialized
+   * @param typeRef the type of the object to be deserialized, for generic types such as maps
+   * @return the deserialized object
+   */
+  public static <T> T convertToObject(final DirectBuffer buffer, final TypeReference<T> typeRef) {
+    final byte[] msgpackBytes = BufferUtil.bufferAsArray(buffer);
+
+    try {
+      return MESSSAGE_PACK_OBJECT_MAPPER.readValue(msgpackBytes, typeRef);
+    } catch (final IOException e) {
+      throw new RuntimeException("Failed to deserialize MessagePack to " + typeRef.getType(), e);
+    }
+  }
+
   // We serialize the CamundaAuthentication as JSON for batch operations.
   // To NOT have JsonProperty Annotations on the CamundaAuthentication record, use a mixin.
   // Conditional role memberships are not persisted: OC has none (its MembershipPort keeps the CSL

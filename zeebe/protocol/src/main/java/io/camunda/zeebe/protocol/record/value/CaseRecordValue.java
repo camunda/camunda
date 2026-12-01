@@ -19,6 +19,7 @@ import io.camunda.zeebe.protocol.record.ImmutableProtocol;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
 import java.util.List;
+import java.util.Map;
 import org.immutables.value.Value;
 
 /**
@@ -62,22 +63,18 @@ public interface CaseRecordValue extends RecordValue, ProcessInstanceRelated, Te
   String getTitle();
 
   /**
-   * Returns the stages of the case. Every case event carries the full case, including all of its
-   * stages with their current state.
+   * Returns the stages of the case, keyed by the element id of the BPMN element that models the
+   * stage. Every case event carries the full case, including all of its stages with their current
+   * state.
    *
-   * @return the stages, or an empty list if none
+   * @return the stages by their element id, or an empty map if none
    */
-  List<CaseStageValue> getStages();
+  Map<String, CaseStageValue> getStages();
 
   /** A stage of a case. */
   @Value.Immutable
   @ImmutableProtocol(builder = ImmutableCaseStageValue.Builder.class)
   interface CaseStageValue {
-
-    /**
-     * @return the id of the BPMN element that models the stage
-     */
-    String getElementId();
 
     /**
      * @return the name of the stage, or an empty string if it has none
