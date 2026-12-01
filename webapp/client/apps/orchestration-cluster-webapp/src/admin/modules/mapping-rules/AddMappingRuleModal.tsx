@@ -181,7 +181,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 										{t('admin.mappingRules.cancelButton')}
 									</Button>
 									<Button type="button" loading={create.isPending} onClick={form.submit}>
-										{t('admin.mappingRules.saveButton')}
+										{t('admin.mappingRules.createButton')}
 									</Button>
 								</DialogFooter>
 							</>

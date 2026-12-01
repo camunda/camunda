@@ -176,7 +176,7 @@ describe('<AdminUsersPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}));
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Password'), 'secret123');
-		await userEvent.fill(screen.getByLabelText('Confirm password'), 'secret123');
+		await userEvent.fill(screen.getByLabelText('Repeat password'), 'secret123');
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}).last());
 
 		await expect.element(screen.getByText('User new.user created')).toBeVisible();
@@ -203,7 +203,7 @@ describe('<AdminUsersPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}));
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Password'), 'secret123');
-		await userEvent.fill(screen.getByLabelText('Confirm password'), 'secret123');
+		await userEvent.fill(screen.getByLabelText('Repeat password'), 'secret123');
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}).last());
 
 		await expect.element(screen.getByText('Failed to create user')).toBeVisible();
@@ -218,7 +218,7 @@ describe('<AdminUsersPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}));
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Password'), 'secret123');
-		await userEvent.fill(screen.getByLabelText('Confirm password'), 'different');
+		await userEvent.fill(screen.getByLabelText('Repeat password'), 'different');
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}).last());
 
 		await expect.element(screen.getByText('Passwords do not match')).toBeVisible();
@@ -274,7 +274,7 @@ describe('<AdminUsersPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}));
 		await userEvent.fill(screen.getByLabelText('Username'), 'jane doe');
 		await userEvent.fill(screen.getByLabelText('Password'), 'secret123');
-		await userEvent.fill(screen.getByLabelText('Confirm password'), 'secret123');
+		await userEvent.fill(screen.getByLabelText('Repeat password'), 'secret123');
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}).last());
 
 		// then
@@ -332,7 +332,7 @@ describe('<AdminUsersPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}));
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Password'), 'secret123');
-		await userEvent.fill(screen.getByLabelText('Confirm password'), 'secret123');
+		await userEvent.fill(screen.getByLabelText('Repeat password'), 'secret123');
 		await userEvent.click(screen.getByRole('button', {name: 'Create user'}).last());
 
 		// then

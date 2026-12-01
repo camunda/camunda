@@ -149,9 +149,9 @@ describe('<AdminGlobalTaskListenersPage />', () => {
 	it('should open the add global task listener modal from the page header', async () => {
 		const {screen} = await renderPage();
 
-		await userEvent.click(screen.getByRole('button', {name: 'Add global task listener'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create listener'}));
 
-		await expect.element(screen.getByRole('heading', {name: 'Add global task listener'})).toBeVisible();
+		await expect.element(screen.getByRole('heading', {name: 'Create user task listener'})).toBeVisible();
 	});
 
 	it('should open the edit modal for a global task listener with its fields prefilled', async () => {
@@ -161,7 +161,7 @@ describe('<AdminGlobalTaskListenersPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: /row actions/i}));
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Edit'}));
 
-		await expect.element(screen.getByRole('heading', {name: 'Edit global task listener'})).toBeVisible();
+		await expect.element(screen.getByRole('heading', {name: 'Update user task listener'})).toBeVisible();
 		await expect.element(screen.getByRole('textbox', {name: 'Listener type'})).toHaveValue('my-type');
 	});
 
@@ -172,7 +172,7 @@ describe('<AdminGlobalTaskListenersPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: /row actions/i}));
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Delete'}));
 
-		await expect.element(screen.getByRole('heading', {name: 'Delete global task listener'})).toBeVisible();
+		await expect.element(screen.getByRole('heading', {name: 'Delete user task listener'})).toBeVisible();
 		await expect.element(screen.getByRole('alertdialog').getByText('my-listener')).toBeVisible();
 	});
 });

@@ -166,9 +166,9 @@ describe('<AdminMappingRulesPage />', () => {
 	it('should open the add mapping rule modal from the page header', async () => {
 		const {screen} = await renderPage();
 
-		await userEvent.click(screen.getByRole('button', {name: 'Add mapping rule'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
-		await expect.element(screen.getByRole('heading', {name: 'Add mapping rule'})).toBeVisible();
+		await expect.element(screen.getByRole('heading', {name: 'Create new mapping rule'})).toBeVisible();
 	});
 
 	it('should open the edit modal for a mapping rule with its fields prefilled', async () => {
@@ -179,7 +179,7 @@ describe('<AdminMappingRulesPage />', () => {
 		await userEvent.click(screen.getByRole('menuitem', {name: 'Edit'}));
 
 		await expect.element(screen.getByRole('heading', {name: 'Edit mapping rule'})).toBeVisible();
-		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('My rule');
+		await expect.element(screen.getByRole('textbox', {name: 'Mapping rule name'})).toHaveValue('My rule');
 	});
 
 	it('should open the delete confirmation for a mapping rule', async () => {

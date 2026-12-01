@@ -58,8 +58,8 @@ describe('<EditGlobalTaskListenerModal />', () => {
 			{wrapper: getWrapper()},
 		);
 
-		await expect.element(screen.getByRole('textbox', {name: 'Listener ID'})).toHaveValue('my-listener');
-		await expect.element(screen.getByRole('textbox', {name: 'Listener ID'})).toBeDisabled();
+		await expect.element(screen.getByRole('textbox', {name: 'Task listener ID'})).toHaveValue('my-listener');
+		await expect.element(screen.getByRole('textbox', {name: 'Task listener ID'})).toBeDisabled();
 		await expect.element(screen.getByRole('textbox', {name: 'Listener type'})).toHaveValue('my-type');
 	});
 
@@ -90,7 +90,7 @@ describe('<EditGlobalTaskListenerModal />', () => {
 		);
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'updated-type');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Update'}));
 
 		await expect.poll(() => mockOnClose).toHaveBeenCalledOnce();
 	});
@@ -104,7 +104,7 @@ describe('<EditGlobalTaskListenerModal />', () => {
 
 		await userEvent.fill(screen.getByRole('spinbutton', {name: 'Retries'}), '1.5');
 		await userEvent.fill(screen.getByRole('spinbutton', {name: 'Priority'}), '2.5');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Update'}));
 
 		await expect.element(screen.getByText('Retries must be a whole number of at least 1')).toBeVisible();
 		await expect.element(screen.getByText('Priority must be a whole number, 0 or higher')).toBeVisible();
@@ -136,7 +136,7 @@ describe('<EditGlobalTaskListenerModal />', () => {
 		);
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'updated-type');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Update'}));
 
 		await expect.element(screen.getByText('Failed to update global task listener')).toBeVisible();
 		await expect.element(screen.getByText('Invalid request to update global task listeners')).toBeVisible();
@@ -153,7 +153,7 @@ describe('<EditGlobalTaskListenerModal />', () => {
 
 		// when
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'type1');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Update'}));
 
 		// then
 		await expect

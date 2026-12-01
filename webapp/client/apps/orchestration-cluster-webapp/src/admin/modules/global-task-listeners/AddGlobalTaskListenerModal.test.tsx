@@ -58,12 +58,12 @@ describe('<AddGlobalTaskListenerModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'my-listener');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Task listener ID'}), 'my-listener');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'my-type');
 		await userEvent.click(screen.getByRole('combobox', {name: 'Event types'}));
 		await userEvent.click(screen.getByRole('option', {name: 'Creating'}));
 		await userEvent.keyboard('{Escape}');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		await expect.poll(() => mockOnClose).toHaveBeenCalledOnce();
 	});
@@ -73,9 +73,11 @@ describe('<AddGlobalTaskListenerModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
-		await expect.element(screen.getByRole('textbox', {name: 'Listener ID'})).toHaveAttribute('aria-invalid', 'true');
+		await expect
+			.element(screen.getByRole('textbox', {name: 'Task listener ID'}))
+			.toHaveAttribute('aria-invalid', 'true');
 		await expect.element(screen.getByRole('textbox', {name: 'Listener type'})).toHaveAttribute('aria-invalid', 'true');
 		await expect.element(screen.getByText('At least one event type is required')).toBeVisible();
 	});
@@ -85,13 +87,15 @@ describe('<AddGlobalTaskListenerModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'my-listener');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Task listener ID'}), 'my-listener');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'invalid type!');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		await expect
 			.element(
-				screen.getByText('Listener type must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -'),
+				screen.getByText(
+					'Please enter a valid listener type: up to 256 characters, using only letters, numbers, and _ ~ @ . + -',
+				),
 			)
 			.toBeVisible();
 	});
@@ -101,13 +105,15 @@ describe('<AddGlobalTaskListenerModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'invalid id!');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Task listener ID'}), 'invalid id!');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'my-type');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		await expect
 			.element(
-				screen.getByText('Listener ID must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -'),
+				screen.getByText(
+					'Please enter a valid listener ID: up to 256 characters, using only letters, numbers, and _ ~ @ . + -',
+				),
 			)
 			.toBeVisible();
 	});
@@ -119,9 +125,9 @@ describe('<AddGlobalTaskListenerModal />', () => {
 		});
 
 		// when
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'listener1');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Task listener ID'}), 'listener1');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'mytype');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		// then
 		await expect
@@ -140,7 +146,7 @@ describe('<AddGlobalTaskListenerModal />', () => {
 
 		await userEvent.fill(screen.getByRole('spinbutton', {name: 'Retries'}), '1.5');
 		await userEvent.fill(screen.getByRole('spinbutton', {name: 'Priority'}), '2.5');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		await expect.element(screen.getByText('Retries must be a whole number of at least 1')).toBeVisible();
 		await expect.element(screen.getByText('Priority must be a whole number, 0 or higher')).toBeVisible();
@@ -168,12 +174,12 @@ describe('<AddGlobalTaskListenerModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'my-listener');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Task listener ID'}), 'my-listener');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'my-type');
 		await userEvent.click(screen.getByRole('combobox', {name: 'Event types'}));
 		await userEvent.click(screen.getByRole('option', {name: 'Creating'}));
 		await userEvent.keyboard('{Escape}');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		await expect.element(screen.getByText('Failed to create global task listener')).toBeVisible();
 		await expect.element(screen.getByText('Invalid request to create global task listeners')).toBeVisible();
@@ -202,12 +208,12 @@ describe('<AddGlobalTaskListenerModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'my-listener');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Task listener ID'}), 'my-listener');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'my-type');
 		await userEvent.click(screen.getByRole('combobox', {name: 'Event types'}));
 		await userEvent.click(screen.getByRole('option', {name: 'Creating'}));
 		await userEvent.keyboard('{Escape}');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		await expect.element(screen.getByText('A global task listener with this ID already exists')).toBeVisible();
 		await expect.element(screen.getByText('Failed to create global task listener')).not.toBeInTheDocument();
@@ -226,12 +232,12 @@ describe('<AddGlobalTaskListenerModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'my-listener');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Task listener ID'}), 'my-listener');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'my-type');
 		await userEvent.click(screen.getByRole('combobox', {name: 'Event types'}));
 		await userEvent.click(screen.getByRole('option', {name: 'Creating'}));
 		await userEvent.keyboard('{Escape}');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		await expect.element(screen.getByText('A global task listener with this ID already exists')).toBeVisible();
 		await expect.element(screen.getByText('Failed to create global task listener')).not.toBeInTheDocument();
@@ -242,10 +248,12 @@ describe('<AddGlobalTaskListenerModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'invalid!!%');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Task listener ID'}), 'invalid!!%');
 		await userEvent.tab();
 
-		await expect.element(screen.getByRole('textbox', {name: 'Listener ID'})).toHaveAttribute('aria-invalid', 'true');
+		await expect
+			.element(screen.getByRole('textbox', {name: 'Task listener ID'}))
+			.toHaveAttribute('aria-invalid', 'true');
 	});
 
 	it('should show a validation error for an invalid listener type on blur', async () => {
@@ -257,7 +265,7 @@ describe('<AddGlobalTaskListenerModal />', () => {
 		await userEvent.tab();
 
 		await expect.element(screen.getByRole('textbox', {name: 'Listener type'})).toHaveAttribute('aria-invalid', 'true');
-		await expect.element(screen.getByText(/^Listener type must be 256 characters or fewer/)).toBeVisible();
+		await expect.element(screen.getByText(/^Please enter a valid listener type/)).toBeVisible();
 	});
 
 	it('should show a validation error for invalid retries on blur', async () => {
@@ -299,12 +307,12 @@ describe('<AddGlobalTaskListenerModal />', () => {
 		});
 
 		// when
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener ID'}), 'my-listener');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Task listener ID'}), 'my-listener');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'my-type');
 		await userEvent.click(screen.getByRole('combobox', {name: 'Event types'}));
 		await userEvent.click(screen.getByRole('option', {name: 'Creating'}));
 		await userEvent.keyboard('{Escape}');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create'}));
 
 		// then
 		await expect.element(screen.getByText('Global task listener created')).toBeVisible();

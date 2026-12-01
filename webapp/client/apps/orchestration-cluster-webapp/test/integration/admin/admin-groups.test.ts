@@ -193,7 +193,7 @@ test.describe('Admin groups', () => {
 				successResponse: HttpResponse.json(createQueryGroupsResponse({items: [updated, GROUPS[1]!]})),
 			}),
 		);
-		await adminGroupsPage.dialogButton('Update group').click();
+		await adminGroupsPage.dialogButton('Edit group').click();
 
 		await expect(adminGroupsPage.dialog).toBeHidden();
 		await expect(adminGroupsPage.cell('Platform')).toBeVisible();

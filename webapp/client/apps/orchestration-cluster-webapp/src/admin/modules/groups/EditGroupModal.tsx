@@ -125,7 +125,7 @@ const EditGroupModal: React.FC<Props> = ({isOpen, group, onClose}) => {
 										{t('admin.groups.cancel')}
 									</Button>
 									<Button type="button" loading={update.isPending} onClick={form.submit}>
-										{t('admin.groups.updateGroup')}
+										{t('admin.groups.editGroup')}
 									</Button>
 								</DialogFooter>
 							</>

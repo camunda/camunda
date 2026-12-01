@@ -334,7 +334,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Resource ID'), 'order-process');
 		await userEvent.click(screen.getByLabelText('READ_PROCESS_DEFINITION'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Authorization created')).toBeVisible();
 	});
@@ -365,7 +365,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Resource ID'), 'db-password');
 		await userEvent.click(screen.getByLabelText('READ'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Authorization created')).toBeVisible();
 	});
@@ -418,7 +418,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create authorization'}));
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.click(screen.getByLabelText('COMPLETE'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Authorization created')).toBeVisible();
 	});
@@ -427,7 +427,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		const {screen} = await renderPage();
 
 		await userEvent.click(screen.getByRole('button', {name: 'Create authorization'}));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Owner is required')).toBeVisible();
 		await expect.element(screen.getByText('Resource ID is required')).toBeVisible();
@@ -449,7 +449,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Resource ID'), 'order-process');
 		await userEvent.click(screen.getByLabelText('READ_PROCESS_DEFINITION'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Failed to create authorization')).toBeVisible();
 		await expect.element(screen.getByRole('dialog')).toBeVisible();
@@ -463,7 +463,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		const {screen} = await renderPage({authorizations: [createAuthorization({ownerId: 'john.doe'})]});
 
 		await userEvent.click(screen.getByRole('button', {name: 'Delete authorization'}));
-		await userEvent.click(screen.getByRole('button', {name: 'Delete', exact: true}));
+		await userEvent.click(screen.getByRole('alertdialog').getByRole('button', {name: 'Delete authorization'}));
 
 		await expect.element(screen.getByText('Authorization deleted')).toBeVisible();
 	});
@@ -479,7 +479,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Resource ID'), 'order-process');
 		await userEvent.click(screen.getByLabelText('READ_PROCESS_DEFINITION'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Authorization created')).toBeVisible();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
@@ -496,7 +496,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		const {screen} = await renderPage({authorizations: [authorization]});
 
 		await userEvent.click(screen.getByRole('button', {name: 'Delete authorization'}));
-		await userEvent.click(screen.getByRole('button', {name: 'Delete', exact: true}));
+		await userEvent.click(screen.getByRole('alertdialog').getByRole('button', {name: 'Delete authorization'}));
 
 		await expect.element(screen.getByText('Authorization deleted')).toBeVisible();
 		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
