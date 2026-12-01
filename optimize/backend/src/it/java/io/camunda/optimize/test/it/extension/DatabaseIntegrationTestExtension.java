@@ -186,6 +186,10 @@ public class DatabaseIntegrationTestExtension implements BeforeEachCallback, Aft
     return databaseTestService.getDatabaseEntryById(indexName, entryId, type);
   }
 
+  public void deleteAllIndicesContainingTerm(final String indexTerm) {
+    databaseTestService.deleteAllIndicesContainingTerm(indexTerm);
+  }
+
   public DatabaseType getDatabaseVendor() {
     return databaseTestService.getDatabaseVendor();
   }
