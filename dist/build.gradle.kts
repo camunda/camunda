@@ -5,6 +5,7 @@ import buildlogic.reproducibleArchive
 import buildlogic.requiredVersion
 import buildlogic.filterMavenResources
 import buildlogic.projectArtifact
+import com.diffplug.gradle.spotless.SpotlessExtension
 import io.camunda.gradle.flags.asEnabledFlag
 import io.camunda.gradle.pom.PomResolver
 import org.gradle.api.artifacts.VersionCatalogsExtension
@@ -265,6 +266,10 @@ val shippedConfig: Any =
 if (!providers.environmentVariable("CI").isPresent) {
   tasks.named("compileJava") { finalizedBy(updateDefaultConfig) }
 }
+
+// updateDefaultConfig copies the generated defaults.yaml into src/main/config, inside
+// spotlessJava's source tree. It is not Java, so excluding it costs no formatting coverage.
+extensions.configure<SpotlessExtension> { java { targetExclude("src/main/config/defaults.yaml") } }
 
 val distContents =
   copySpec {

@@ -78,32 +78,29 @@
               <include>**/*.md</include>
             </includes>
             <excludes>
-              <exclude>**/target/**/*.md</exclude>
-              <exclude>**/node_modules/**/*.md</exclude>
-              <exclude>**/build/**/*.md</exclude>
-              <exclude>**/.gradle/**/*.md</exclude>
-              <exclude>.claude/worktrees/**/*.md</exclude>
-              <exclude>operate/client/**/*</exclude>
-              <exclude>optimize/client/**/*.md</exclude>
-              <exclude>webapp/client/**/*</exclude>
+              <exclude>**/target/**</exclude>
+              <exclude>**/node_modules/**</exclude>
+              <exclude>**/build/**</exclude>
+              <exclude>**/.gradle/**</exclude>
+              <exclude>.claude/worktrees/**</exclude>
+              <exclude>operate/client/**</exclude>
+              <exclude>optimize/client/**</exclude>
+              <exclude>webapp/client/**</exclude>
               <!--
               can be removed once upgrading to spotless >= 3.1.0 which supports enabling the
               YamlFrontMatter flexmark extension
               -->
-              <exclude>.github/instructions/**/*.md</exclude>
-              <exclude>.claude/agents/**/*.md</exclude>
-              <exclude>.claude/skills/**/*.md</exclude>
-              <exclude>.agents/skills/**/*.md</exclude>
-              <exclude>.github/agents/**/*.md</exclude>
-              <exclude>.github/workflows/**/*.md</exclude>
-              <exclude>load-tests/skills/**/*.md</exclude>
-              <exclude>docs/monorepo-docs/**/*.md</exclude>
+              <exclude>.github/instructions/**</exclude>
+              <exclude>.claude/agents/**</exclude>
+              <exclude>.claude/skills/**</exclude>
+              <exclude>.agents/skills/**</exclude>
+              <exclude>.github/agents/**</exclude>
+              <exclude>.github/workflows/**</exclude>
+              <exclude>load-tests/skills/**</exclude>
+              <exclude>docs/monorepo-docs/**</exclude>
             </excludes>
             <flexmark/>
           </markdown>
-          <!-- Keep in sync with the kotlin block in gradle/build-logic (buildlogic.root-conventions).
-          Gradle reads the ktfmt version from the same parent pom property, otherwise the two
-          formatters rewrite each other's output. -->
           <kotlin>
             <includes>
               <include>**/*.kt</include>
