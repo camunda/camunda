@@ -31,6 +31,15 @@ describe('resolveLoginRedirect', () => {
 		expect(resolveLoginRedirect(at('/tasklist')).search).toEqual({});
 	});
 
+	it('should omit the redirect for the forbidden page, which the next user may be allowed past', () => {
+		expect(resolveLoginRedirect(at('/admin/forbidden'))).toEqual({to: '/admin/login', search: {}});
+		expect(resolveLoginRedirect(at('/tasklist/forbidden?from=1'))).toEqual({to: '/tasklist/login', search: {}});
+	});
+
+	it('should keep the redirect for a path that only starts like the forbidden page', () => {
+		expect(resolveLoginRedirect(at('/admin/forbidden-users')).search).toEqual({redirect: '/admin/forbidden-users'});
+	});
+
 	it('should not mistake a lookalike prefix for an app', () => {
 		expect(resolveLoginRedirect(at('/administration')).to).toBe('/tasklist/login');
 	});
