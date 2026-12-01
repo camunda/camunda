@@ -7,7 +7,7 @@ metadata:
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-stable-810-optimize-realistic-dual-region-a
+    app.kubernetes.io/instance: c8-golden-stable-810-optimize-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test
@@ -25,7 +25,7 @@ spec:
     matchLabels:
       app: camunda-platform
       app.kubernetes.io/name: camunda-platform
-      app.kubernetes.io/instance: c8-golden-stable-810-optimize-realistic-dual-region-a
+      app.kubernetes.io/instance: c8-golden-stable-810-optimize-dual-region-ra
       app.kubernetes.io/managed-by: Helm
       app.kubernetes.io/part-of: camunda-platform
       app.kubernetes.io/component: optimize
@@ -34,7 +34,7 @@ spec:
       labels:
         app: camunda-platform
         app.kubernetes.io/name: camunda-platform
-        app.kubernetes.io/instance: c8-golden-stable-810-optimize-realistic-dual-region-a
+        app.kubernetes.io/instance: c8-golden-stable-810-optimize-dual-region-ra
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: camunda-platform
         camunda.io/created-by: golden-test
@@ -45,7 +45,7 @@ spec:
       annotations:
 
         checksum/config-identity-env: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
-        checksum/config-shared-identity-env: fc3955408c3eb6c1fe5b1d9aab5f76d9466ec9dd13036e01a92b8db3b761bc61
+        checksum/config-shared-identity-env: 3fb1ccbb83f37445efc5f96e5b68131e864851db5a945f5cc2339c6a05a85eaa
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -151,7 +151,7 @@ spec:
               value: "1000"
           envFrom:
             - configMapRef:
-                name: c8-golden-stable-810-optimize-realistic-dual-region-a-camunda-p-identity-env-vars
+                name: c8-golden-stable-810-optimize-dual-region-ra-camunda-platform-identity-env-vars
           resources:
             limits:
               cpu: 2000m

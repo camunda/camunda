@@ -7,7 +7,7 @@ metadata:
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-a
+    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test
@@ -40,7 +40,7 @@ spec:
   selector:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-a
+    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     app.kubernetes.io/component: zeebe-broker
@@ -57,7 +57,7 @@ metadata:
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-a
+    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test
@@ -90,7 +90,7 @@ spec:
   selector:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-a
+    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     app.kubernetes.io/component: zeebe-broker

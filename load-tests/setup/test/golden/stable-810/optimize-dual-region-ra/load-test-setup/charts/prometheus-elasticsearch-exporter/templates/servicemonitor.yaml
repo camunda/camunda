@@ -4,7 +4,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: prom-els-exporter
-  namespace: c8-golden-stable-810-optimize-realistic-dual-region-a
+  namespace: c8-golden-stable-810-optimize-dual-region-ra
   labels:
 
     app.kubernetes.io/name: prometheus-elasticsearch-exporter
@@ -29,5 +29,5 @@ spec:
       app.kubernetes.io/instance: load-test-setup
   namespaceSelector:
     matchNames:
-      - c8-golden-stable-810-optimize-realistic-dual-region-a
+      - c8-golden-stable-810-optimize-dual-region-ra
   sampleLimit: 0

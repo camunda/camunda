@@ -6,7 +6,7 @@ metadata:
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-main-optimize-realistic-dual-region-a
+    app.kubernetes.io/instance: c8-golden-main-optimize-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test
@@ -90,7 +90,7 @@ data:
         # The Node ID depends on the StatefulSet Pod's name so it cannot be templated in the StatefulSet level.
         # The value of "node-id" is calculated in the "startup.sh" file and exported as "VALUES_ORCHESTRATION_NODE_ID" env var.
         node-id: "${VALUES_ORCHESTRATION_NODE_ID:}"
-        name: c8-golden-dual-region
+        name: c8-golden-main-optimize-dual-region
         size: "6"
         replication-factor: "4"
         partition-count: "3"
@@ -279,19 +279,15 @@ data:
     # which the Optimize overlays also define and would silently replace.
     camunda.security.cluster-admin.oidc.clients[0]: leader-balancer
   application-override.yml: |
-    # dual region (generate-dual-region-values.sh): zone region-a of c8-golden-main-optimize-realistic-dual-region-a + c8-golden-dual-region-peer.
     camunda:
       cluster:
-        # every broker, as the chart lists them for a single zone
         initial-contact-points:
-          - camunda-region-a-0.camunda-region-a.c8-golden-main-optimize-realistic-dual-region-a.svc.cluster.local:26502
-          - camunda-region-a-1.camunda-region-a.c8-golden-main-optimize-realistic-dual-region-a.svc.cluster.local:26502
-          - camunda-region-a-2.camunda-region-a.c8-golden-main-optimize-realistic-dual-region-a.svc.cluster.local:26502
-          - camunda-region-b-0.camunda-region-b.c8-golden-dual-region-peer.svc.cluster.local:26502
-          - camunda-region-b-1.camunda-region-b.c8-golden-dual-region-peer.svc.cluster.local:26502
-          - camunda-region-b-2.camunda-region-b.c8-golden-dual-region-peer.svc.cluster.local:26502
-      # every exporter id writes to the same Elasticsearch on every broker, in both regions, so a
-      # leadership change between regions never resumes an exporter against another Elasticsearch
+          - camunda-region-a-0.camunda-region-a.c8-golden-main-optimize-dual-region-ra.svc.cluster.local:26502
+          - camunda-region-a-1.camunda-region-a.c8-golden-main-optimize-dual-region-ra.svc.cluster.local:26502
+          - camunda-region-a-2.camunda-region-a.c8-golden-main-optimize-dual-region-ra.svc.cluster.local:26502
+          - camunda-region-b-0.camunda-region-b.c8-golden-main-optimize-dual-region-rb.svc.cluster.local:26502
+          - camunda-region-b-1.camunda-region-b.c8-golden-main-optimize-dual-region-rb.svc.cluster.local:26502
+          - camunda-region-b-2.camunda-region-b.c8-golden-main-optimize-dual-region-rb.svc.cluster.local:26502
       data:
         secondary-storage:
           autoconfigure-camunda-exporter: false
@@ -301,24 +297,35 @@ data:
             args:
               connect:
                 type: elasticsearch
-                url: http://elasticsearch-es-http.c8-golden-main-optimize-realistic-dual-region-a.svc.cluster.local:9200
+                url: http://elasticsearch-es-http.c8-golden-main-optimize-dual-region-ra.svc.cluster.local:9200
               createSchema: true
-              # what the autoconfigured exporter would take from camunda-platform-values-defaults.yaml
-              history: {"rolloverBatchSize":500,"retention":{"enabled":true,"minimumAge":"1d","policyName":"camunda-retention-policy"}}
+              history:
+                "rolloverBatchSize": 500
+                "retention":
+                  "enabled": true
+                  "minimumAge": "1d"
+                  "policyName": "camunda-retention-policy"
           camundaregionb:
             class-name: io.camunda.exporter.CamundaExporter
             args:
               connect:
                 type: elasticsearch
-                url: http://elasticsearch-es-http.c8-golden-dual-region-peer.svc.cluster.local:9200
+                url: http://elasticsearch-es-http.c8-golden-main-optimize-dual-region-rb.svc.cluster.local:9200
               createSchema: true
-              # what the autoconfigured exporter would take from camunda-platform-values-defaults.yaml
-              history: {"rolloverBatchSize":500,"retention":{"enabled":true,"minimumAge":"1d","policyName":"camunda-retention-policy"}}
+              history:
+                "rolloverBatchSize": 500
+                "retention":
+                  "enabled": true
+                  "minimumAge": "1d"
+                  "policyName": "camunda-retention-policy"
           elasticsearch:
             class-name: io.camunda.zeebe.exporter.ElasticsearchExporter
             args:
-              url: http://elasticsearch-es-http.c8-golden-main-optimize-realistic-dual-region-a.svc.cluster.local:9200
+              url: http://elasticsearch-es-http.c8-golden-main-optimize-dual-region-ra.svc.cluster.local:9200
               index:
                 prefix: zeebe-record
                 numberOfReplicas: "1"
-              retention: {"enabled":true,"minimumAge":"3d","policyName":"zeebe-record-retention-policy"}
+              retention:
+                "enabled": true
+                "minimumAge": "3d"
+                "policyName": "zeebe-record-retention-policy"

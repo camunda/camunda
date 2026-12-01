@@ -7,7 +7,7 @@ metadata:
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-main-optimize-realistic-dual-region-b
+    app.kubernetes.io/instance: c8-golden-main-optimize-dual-region-rb
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test
@@ -25,7 +25,7 @@ spec:
     matchLabels:
       app: camunda-platform
       app.kubernetes.io/name: camunda-platform
-      app.kubernetes.io/instance: c8-golden-main-optimize-realistic-dual-region-b
+      app.kubernetes.io/instance: c8-golden-main-optimize-dual-region-rb
       app.kubernetes.io/managed-by: Helm
       app.kubernetes.io/part-of: camunda-platform
       app.kubernetes.io/component: connectors
@@ -34,7 +34,7 @@ spec:
       labels:
         app: camunda-platform
         app.kubernetes.io/name: camunda-platform
-        app.kubernetes.io/instance: c8-golden-main-optimize-realistic-dual-region-b
+        app.kubernetes.io/instance: c8-golden-main-optimize-dual-region-rb
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: camunda-platform
         camunda.io/created-by: golden-test
@@ -44,7 +44,7 @@ spec:
 
       annotations:
 
-        checksum/config-identity-env: 5027f36e674d3341866d6ee141333696a63cb7ed802c881dab4b13ca30abc7fe
+        checksum/config-identity-env: c4d992f12dab3f8c1bc3b7bd043fba9bc5ca10224df64ce068ad63eabaae6591
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -76,7 +76,7 @@ spec:
               value: stackdriver
           envFrom:
             - configMapRef:
-                name: c8-golden-main-optimize-realistic-dual-region-b-camunda-platfor-identity-env-vars
+                name: c8-golden-main-optimize-dual-region-rb-camunda-platform-identity-env-vars
           resources:
             limits:
               cpu: 2000m
@@ -115,7 +115,7 @@ spec:
       nodeSelector:
         
         component: benchmark-n2-standard-4
-        topology.kubernetes.io/zone: europe-west1-d
+        topology.kubernetes.io/zone: europe-west1-b
       tolerations:
         
         - effect: NoSchedule

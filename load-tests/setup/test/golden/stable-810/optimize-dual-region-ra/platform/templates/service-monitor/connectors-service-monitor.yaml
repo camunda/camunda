@@ -3,11 +3,11 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: c8-golden-stable-810-optimize-realistic-dual-region-a-camunda-p-connectors
+  name: c8-golden-stable-810-optimize-dual-region-ra-camunda-platform-connectors
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-stable-810-optimize-realistic-dual-region-a
+    app.kubernetes.io/instance: c8-golden-stable-810-optimize-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test

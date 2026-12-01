@@ -3,11 +3,11 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: c8-golden-main-none-dual-region-a-camunda-platform-documentstore-env-vars
+  name: c8-golden-main-none-dual-region-ra-camunda-platform-documentstore-env-vars
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-main-none-dual-region-a
+    app.kubernetes.io/instance: c8-golden-main-none-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test

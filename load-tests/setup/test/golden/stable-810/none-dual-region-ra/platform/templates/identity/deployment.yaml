@@ -7,7 +7,7 @@ metadata:
   labels:
     app: camunda-platform
     app.kubernetes.io/name: camunda-platform
-    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-a
+    app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-ra
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: camunda-platform
     camunda.io/created-by: golden-test
@@ -25,7 +25,7 @@ spec:
     matchLabels:
       app: camunda-platform
       app.kubernetes.io/name: camunda-platform
-      app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-a
+      app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-ra
       app.kubernetes.io/managed-by: Helm
       app.kubernetes.io/part-of: camunda-platform
       app.kubernetes.io/component: identity
@@ -34,7 +34,7 @@ spec:
       labels:
         app: camunda-platform
         app.kubernetes.io/name: camunda-platform
-        app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-a
+        app.kubernetes.io/instance: c8-golden-stable-810-none-dual-region-ra
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: camunda-platform
         camunda.io/created-by: golden-test
@@ -131,7 +131,7 @@ spec:
       nodeSelector:
         
         component: benchmark-n2-standard-4
-        topology.kubernetes.io/zone: europe-west1-d
+        topology.kubernetes.io/zone: europe-west1-c
       tolerations:
         
         - effect: NoSchedule
