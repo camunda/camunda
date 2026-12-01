@@ -42,7 +42,7 @@ var update = flag.Bool("update-golden", false,
 // DualRegionZone, when set ("region-a" or "region-b"), renders the platform and load-test-setup
 // charts as that half of a dual region cluster (dual_region=true) against the fixed
 // dualRegionPeerNamespace. A set Workload is passed to both renders. The scenario=max overrides that
-// generate-dual-region-values.sh folds into its application-override.yml have no golden scenario,
+// the dual region application-override.yml merges in have no golden scenario,
 // as dual region is not stress tested. Only supported on versions with dual_region_supported=true
 // (main, stable-810).
 //

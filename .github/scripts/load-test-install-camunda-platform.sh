@@ -37,7 +37,7 @@
 #   --load-test-setup-helm-values VALUE  Extra --set args for the load-test-setup Helm chart
 #   --scenario SCENARIO           Workload scenario to run
 #   --dual-region-zone ZONE       Make the namespace one half of a dual region cluster: region-a or
-#                                 region-b. Needs the next two options; see generate-dual-region-values.sh
+#                                 region-b. Needs the next two options; see load-tests/setup/dual-region
 #   --dual-region-peer-namespace NAMESPACE  Namespace of the other region
 #   --dual-region-cluster-name NAME         Cluster name shared by both regions
 
