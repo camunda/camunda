@@ -13,21 +13,22 @@ import static org.assertj.core.groups.Tuple.tuple;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue.CaseStageValue;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
+import java.util.List;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
 
 final class CaseRecordTest {
 
   @Test
-  void shouldRoundTripStagesOverMsgPack() {
+  void shouldRoundTripStageGraphOverMsgPack() {
     // given
     final var original =
         new CaseRecord()
             .setProcessInstanceKey(123L)
             .setProcessDefinitionKey(456L)
             .setBpmnProcessId("order-process")
-            .addStage("review", "Review", CaseStageState.ACTIVE)
-            .addStage("ship", "Ship", CaseStageState.NOT_STARTED);
+            .addStage("review", "Review", CaseStageState.ACTIVE, true, false, List.of("ship"))
+            .addStage("ship", "Ship", CaseStageState.NOT_STARTED, false, true, List.of());
 
     // when
     final var buffer = new UnsafeBuffer(new byte[original.getLength()]);
@@ -37,10 +38,16 @@ final class CaseRecordTest {
 
     // then
     assertThat(copy.getStages())
-        .extracting(CaseStageValue::getElementId, CaseStageValue::getName, CaseStageValue::getState)
+        .extracting(
+            CaseStageValue::getElementId,
+            CaseStageValue::getName,
+            CaseStageValue::getState,
+            CaseStageValue::isStart,
+            CaseStageValue::isAlternative,
+            CaseStageValue::getNextStageIds)
         .containsExactly(
-            tuple("review", "Review", CaseStageState.ACTIVE),
-            tuple("ship", "Ship", CaseStageState.NOT_STARTED));
+            tuple("review", "Review", CaseStageState.ACTIVE, true, false, List.of("ship")),
+            tuple("ship", "Ship", CaseStageState.NOT_STARTED, false, true, List.of()));
   }
 
   @Test
