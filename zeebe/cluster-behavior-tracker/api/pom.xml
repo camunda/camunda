@@ -18,6 +18,11 @@
   <artifactId>zeebe-cluster-behavior-tracker-api</artifactId>
   <name>Zeebe Cluster Behavior Tracker API</name>
 
+  <properties>
+    <!-- PIT mutates this module's own package only, see docs/testing/mutation-testing.md -->
+    <pit.targetClasses>io.camunda.zeebe.clusterbehavior.tracker.api.*</pit.targetClasses>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>io.camunda</groupId>
