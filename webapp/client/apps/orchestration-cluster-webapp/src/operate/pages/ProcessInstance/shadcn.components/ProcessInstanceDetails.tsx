@@ -424,6 +424,7 @@ const ProcessInstanceDetails: React.FC = () => {
 			<StructuredList
 				label={t('operate.processInstance.details.listLabel')}
 				headerSize="sm"
+				cellClassName="align-middle"
 				headerColumns={[
 					{cellContent: t('operate.processInstance.details.property'), width: '30%'},
 					{cellContent: t('operate.processInstance.details.value'), width: '70%'},
@@ -456,8 +457,8 @@ const ProcessInstanceDetails: React.FC = () => {
 				/>
 			)}
 			{showWaitingStatus && <ProcessInstanceWaitingStatus waitStates={waitStates} />}
-			<section className="flex flex-col gap-2" aria-busy={isFetchingElement}>
-				<Heading as="h2" variant="heading-sm" className="m-0">
+			<section className="flex flex-col" aria-busy={isFetchingElement}>
+				<Heading as="h2" variant="heading-sm" className="m-0 flex h-12 items-center">
 					{t('operate.processInstance.details.elementInstance')}
 				</Heading>
 				{renderElementInstance()}

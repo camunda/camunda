@@ -138,6 +138,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 			<div
 				className={cn(
 					'flex min-h-0 flex-1 flex-col transition-opacity duration-150',
+					error === null && !isEmptyResult && 'p-4',
 					isPlaceholderData && 'pointer-events-none opacity-50',
 				)}
 			>
@@ -164,9 +165,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 				{error === null && !isEmptyResult && (
 					<StructuredList
 						className="[&_table]:table-fixed"
-						isFlush={false}
 						cellClassName="align-middle"
-						containerClassName="rounded-none border-0 shadow-none"
 						label={t('operate.processInstance.variables.list')}
 						headerSize="sm"
 						headerColumns={[

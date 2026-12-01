@@ -93,7 +93,6 @@ const InputsAndOutputs: React.FC<Props> = ({query}) => {
 							className="mx-4 mt-4 mb-4"
 							label={t('operate.decisionInstance.variablesPanel.inputs')}
 							cellClassName="align-middle"
-							isFlush={false}
 							headerColumns={[
 								{cellContent: t('operate.decisionInstance.variablesPanel.name'), width: inputColumnWidths[0]},
 								{cellContent: t('operate.decisionInstance.variablesPanel.value'), width: inputColumnWidths[1]},
@@ -122,7 +121,6 @@ const InputsAndOutputs: React.FC<Props> = ({query}) => {
 							className="mx-4 mt-4 mb-4"
 							label={t('operate.decisionInstance.variablesPanel.outputs')}
 							cellClassName="align-middle"
-							isFlush={false}
 							headerColumns={[
 								{cellContent: t('operate.decisionInstance.variablesPanel.rule'), width: outputColumnWidths[0]},
 								{cellContent: t('operate.decisionInstance.variablesPanel.name'), width: outputColumnWidths[1]},
