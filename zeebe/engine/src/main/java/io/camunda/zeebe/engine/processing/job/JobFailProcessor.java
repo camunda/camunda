@@ -47,7 +47,9 @@ import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.Either;
 import java.util.List;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class JobFailProcessor
     implements TypedRecordProcessor<JobRecord>, SuspensionAware<JobRecord> {
 
