@@ -416,6 +416,32 @@ class CslAccessStoreInitializerTest {
   }
 
   @Test
+  void shouldFailWhenTheAdminGrantGoesToAMissingGroupWithAnOrphanedMember() {
+    // given a member left behind by a deleted group, which access resolution never finds
+    groups.addMember("admins", new GroupMemberDto(EntityType.USER, "demo"));
+    authorizations.upsert(adminGrantOnGroup("admins"));
+
+    // when / then
+    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+  }
+
+  @Test
+  void shouldFailWhenTheAdminGrantGoesToAMissingRoleWithAnOrphanedMember() {
+    // given a member left behind by a deleted role, which access resolution never finds
+    roles.addMember("former-admins", new RoleMemberDto(EntityType.USER, "demo"));
+    authorizations.upsert(
+        CslAccessStoreInitializer.initializedAuthorization(
+            AuthorizationOwnerType.ROLE,
+            "former-admins",
+            AuthorizationResourceType.COMPONENT,
+            "optimize-admin",
+            Set.of(PermissionType.ACCESS)));
+
+    // when / then
+    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+  }
+
+  @Test
   void shouldRejectAGroupThatListsAnUnknownRole() {
     // given
     adminMembers("users", List.of("demo"));
