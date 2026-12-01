@@ -87,7 +87,7 @@ public final class StoreAuthorizationScopeAdapter implements AuthorizationScopeR
         || resourceIds.contains(grant.resourceId());
   }
 
-  private static EntityType entityType(final AuthorizationOwnerType ownerType) {
+  static EntityType entityType(final AuthorizationOwnerType ownerType) {
     return switch (ownerType) {
       case USER -> EntityType.USER;
       case CLIENT -> EntityType.CLIENT;
