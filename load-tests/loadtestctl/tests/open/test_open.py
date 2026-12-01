@@ -114,6 +114,7 @@ def test_should_try_the_next_clipboard_tool_when_the_first_one_fails() -> None:
     # then
     assert copied
     assert run.call_count == 2
+    assert all(call.kwargs["stdout"] == subprocess.DEVNULL for call in run.call_args_list)
 
 
 def test_should_exit_with_one_when_kubectl_is_missing() -> None:
