@@ -42,10 +42,12 @@ public final class PolicyChangeSetSplitter {
 
   /**
    * How many bytes the identity command that applies an entry takes at most beyond the entry: the
-   * record metadata, and the fields the entry does not have. Measured at 140 to 200 bytes; {@code
+   * record metadata, and the fields the entry does not have. That is up to about 200 bytes, plus
+   * the name of a deleted tenant, which the engine adds to the command it processes; with names of
+   * the maximum length, a tenant delete takes about 460 bytes more than its entry. {@code
    * PolicyChangeSetCommandOverheadTest} fails if a command takes more.
    */
-  static final int COMMAND_OVERHEAD = 256;
+  static final int COMMAND_OVERHEAD = 512;
 
   private final int chunkBudget;
 
