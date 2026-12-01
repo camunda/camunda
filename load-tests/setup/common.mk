@@ -32,7 +32,7 @@
 #
 # - dual_region_supported
 #   Set to `true` for versions whose platform chart supports the zone-aware
-#   `orchestration.partitioning` values that generate-dual-region-values.sh writes (chart v15,
+#   `orchestration.partitioning` values of dual-region/values.yaml (chart v15,
 #   Camunda 8.10, and later), so dual_region=true fails fast elsewhere instead of failing the render.
 #
 # - prefer_rest
@@ -78,7 +78,7 @@ chaos ?= false
 # Pass directly: make install physical_tenant_count=3 secondary_storage=postgresql
 physical_tenant_count ?= 0
 # Make this namespace one half of a cluster that spans two namespaces, "region-a" and "region-b"
-# (see generate-dual-region-values.sh). Run `make install` in both namespaces, each with the
+# (see the fragments in dual-region/). Run `make install` in both namespaces, each with the
 # zone of its own brokers and the namespace of the other region:
 #   make install dual_region=true dual_region_zone=region-a dual_region_peer_namespace=c8-x-rb \
 #       dual_region_cluster_name=c8-x
@@ -139,8 +139,8 @@ _scenario_platform_flags =
 endif
 
 # A dual region cluster fills the application-override.yml slot that scenario=max would set, through
-# the same key; generate-dual-region-values.sh folds the scenario=max overrides into its file. The
-# zone topology itself goes through chart values (camunda-platform-dual-region-values.yaml, below).
+# the same key; the generate-dual-region-values target merges the scenario=max overrides into its
+# file. The zone topology itself goes through chart values (dual-region/values.yaml, below).
 ifeq ($(dual_region),true)
 ifeq ($(scenario_max_override_key),)
 $(error dual_region=true requires scenario_max_override_key to be declared by the version Makefile)
@@ -255,10 +255,12 @@ platform_values += -f camunda-platform-physical-tenants.yaml
 _load_test_setup_flags += --set keycloak.hostname=keycloak
 endif
 
-# Layer the zone-aware topology of a dual region cluster on top, generated at install/template time
-# by generate-dual-region-values.sh (see the generate-dual-region-values target below).
+# Layer the zone-aware topology of a dual region cluster on top: the same static values in both
+# namespaces, with only the local zone and the shared cluster name set per namespace.
 ifeq ($(dual_region),true)
-platform_values += -f camunda-platform-dual-region-values.yaml
+platform_values += -f ../dual-region/values.yaml \
+	--set orchestration.partitioning.zone=$(dual_region_zone) \
+	--set-string global.zeebeClusterName=$(dual_region_cluster_name)
 endif
 
 # Disable Optimize if not enabled (or when there is no secondary storage backend;
@@ -437,13 +439,34 @@ install-load-test-physical-tenants:
 	done
 endif
 
-# Generates camunda-platform-dual-region-values.yaml and camunda-platform-dual-region-override.yaml
-# (see generate-dual-region-values.sh).
+# Assembles camunda-platform-dual-region-override.yaml, the application-override.yml of a dual region
+# cluster, from the static fragments in ../dual-region: the scenario=max overrides (if any), the
+# contact points of all brokers, and with elasticsearch the exporters (plus the one Optimize reads, if
+# Optimize is enabled). Namespaces and the history/retention blocks of the defaults file are
+# substituted into them, then the fragments are merged into one document.
+_dual_region_namespace_a = $(if $(filter region-a,$(dual_region_zone)),$(namespace),$(dual_region_peer_namespace))
+_dual_region_namespace_b = $(if $(filter region-a,$(dual_region_zone)),$(dual_region_peer_namespace),$(namespace))
+_dual_region_fragments = $(if $(filter max,$(scenario)),camunda-platform-override-values.yaml) \
+	../dual-region/contact-points.yaml \
+	$(if $(filter elasticsearch,$(secondary_storage)),../dual-region/exporters.yaml) \
+	$(if $(and $(filter elasticsearch,$(secondary_storage)),$(filter true,$(enable_optimize))),../dual-region/optimize-exporter.yaml)
+_dual_region_archive_wait = $(if $(filter max,$(scenario)),$(scenario_max_archive_wait))
+
 .PHONY: generate-dual-region-values
 generate-dual-region-values:
-	../generate-dual-region-values.sh "$(dual_region_zone)" "$(namespace)" "$(dual_region_peer_namespace)" \
-		"$(dual_region_cluster_name)" "$(secondary_storage)" "$(scenario)" "$(enable_optimize)" \
-		"$(if $(filter max,$(scenario)),$(scenario_max_archive_wait))"
+	set -e; \
+	export REGION_A_NAMESPACE='$(_dual_region_namespace_a)' REGION_B_NAMESPACE='$(_dual_region_namespace_b)'; \
+	if [ '$(secondary_storage)' = elasticsearch ]; then \
+	  HISTORY="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.history' camunda-platform-values-defaults.yaml)"; \
+	  if [ -n '$(_dual_region_archive_wait)' ]; then \
+	    HISTORY="$$(yq eval --output-format=json --indent=0 '.waitPeriodBeforeArchiving = "$(_dual_region_archive_wait)"' <<<"$$HISTORY")"; \
+	  fi; \
+	  LEGACY_RETENTION="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.retention | .policyName = "zeebe-record-retention-policy"' camunda-platform-values-defaults.yaml)"; \
+	  export HISTORY LEGACY_RETENTION; \
+	fi; \
+	for fragment in $(_dual_region_fragments); do \
+	  envsubst '$$REGION_A_NAMESPACE $$REGION_B_NAMESPACE $$HISTORY $$LEGACY_RETENTION' < "$$fragment"; echo '---'; \
+	done | yq eval-all '(. as $$fragment ireduce ({}; . * $$fragment)) | ... comments=""' > camunda-platform-dual-region-override.yaml
 
 # Install/upgrade Camunda Platform helm chart
 .PHONY: install-platform

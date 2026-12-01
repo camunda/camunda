@@ -441,7 +441,7 @@ values.
 A load test can run as **one zone-aware cluster spread over two namespaces**, `<name>-ra` and
 `<name>-rb`, to exercise cross-namespace replication and Elasticsearch export between regions.
 Each namespace is scaffolded and installed like a normal load test (3 brokers, its own Elasticsearch);
-the settings that join them come from `generate-dual-region-values.sh`. Any scenario works
+the settings that join them come from the static fragments in `dual-region/`. Any scenario works
 (`realistic`, `typical`, `max`, …): the load generators run in region A and drive the whole cluster.
 
 ```sh
@@ -474,15 +474,17 @@ The `dual_region_*` variables of `common.mk`:
 | `dual_region_peer_namespace` | the namespace of the other region                                        |
 | `dual_region_cluster_name`   | cluster name, identical in both namespaces (brokers only join their own) |
 
-With `dual_region=true` the Makefile generates two files, following the documented
+With `dual_region=true` the Makefile layers two things on top, following the documented
 [zone-aware Helm setup](https://docs.camunda.io/docs/self-managed/deployment/helm/configure/multi-region-zone-awareness/):
 
-- `camunda-platform-dual-region-values.yaml`, passed with `-f`: the platform chart's own
-  `orchestration.partitioning` (zone-aware scheme, one zone per namespace) and the shared cluster
-  name. The chart derives the cluster size, replication factor and the namespace-qualified
+- `dual-region/values.yaml`, passed with `-f`, plus `--set` for the local zone and the shared
+  cluster name: the platform chart's own `orchestration.partitioning` (zone-aware scheme, one zone
+  per namespace). The chart derives the cluster size, replication factor and the namespace-qualified
   advertised host from it, and names the broker StatefulSet `camunda-<zone>`, so the pods are
   `camunda-region-a-0`, …. The `camunda` and `camunda-gateway` services keep their names.
-- `camunda-platform-dual-region-override.yaml`, passed as `application-override.yml`: what the chart
+- `camunda-platform-dual-region-override.yaml`, assembled from the other fragments in `dual-region/`
+  (namespaces and the history and retention blocks of the defaults file substituted in) and passed
+  as `application-override.yml`: what the chart
   leaves to the user for a cluster spanning more than one zone. That is the initial contact points
   (every broker of both zones, e.g. `camunda-region-a-0.camunda-region-a.<namespace>.svc`) and, with `secondary_storage=elasticsearch`, one Camunda
   exporter per region (`camundaregiona`, `camundaregionb`) in place of the autoconfigured one. Each
