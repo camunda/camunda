@@ -722,5 +722,21 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/46233271388",
     "updated_at": "2026-11-29T06:39:18Z",
     "cooldown_until": "2026-12-02T06:39:18Z"
+  },
+  "faa43122": {
+    "version": "main",
+    "file": "tests/operate/processInstanceModifications.spec.ts",
+    "titlePath": [
+      "Process Instance Modifications",
+      "Variables functionality in modification mode",
+      "after adding a token to CollectMoney",
+      "New variable can be deleted via trash icon before applying"
+    ],
+    "last_action": "open_pr",
+    "last_reason": "iter2 100% vs baseline 0% (+100pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/46591718522",
+    "updated_at": "2026-12-01T08:22:17Z",
+    "cooldown_until": "2026-12-15T08:22:17Z",
+    "pr": "https://github.com/camunda/camunda/pull/71756"
   }
 }
