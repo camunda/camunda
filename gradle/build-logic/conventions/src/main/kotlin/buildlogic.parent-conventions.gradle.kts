@@ -40,6 +40,7 @@ val forcedModules =
       "org.keycloak:keycloak-admin-client" to "keycloak-client",
       "org.keycloak:keycloak-client-common-synced" to "keycloak-client",
       "org.objenesis:objenesis" to "objenesis",
+      "org.conscrypt:conscrypt-openjdk-uber" to "parent-conscrypt",
       "org.ow2.asm:asm" to "asm",
       "commons-codec:commons-codec" to "commons-codec",
       "commons-collections:commons-collections" to "org-apache-commons-commons-collections",
