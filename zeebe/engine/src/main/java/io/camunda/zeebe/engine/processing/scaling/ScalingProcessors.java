@@ -21,6 +21,7 @@ public final class ScalingProcessors {
   private ScalingProcessors() {}
 
   public static void addScalingProcessors(
+      final int partitionId,
       final CommandDistributionBehavior distributionBehavior,
       final BpmnBehaviors bpmnBehaviours,
       final TypedRecordProcessors typedRecordProcessors,
@@ -39,6 +40,11 @@ public final class ScalingProcessors {
         ValueType.SCALE,
         ScaleIntent.MARK_PARTITION_BOOTSTRAPPED,
         new ScaleMarkPartitionBootstrappedProcessor(
-            keyGenerator, writers, processingState, distributionBehavior, bpmnBehaviours));
+            partitionId,
+            keyGenerator,
+            writers,
+            processingState,
+            distributionBehavior,
+            bpmnBehaviours));
   }
 }

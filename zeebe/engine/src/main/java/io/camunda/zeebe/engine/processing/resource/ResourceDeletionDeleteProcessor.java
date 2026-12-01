@@ -97,6 +97,7 @@ public class ResourceDeletionDeleteProcessor
   private final RoutingInfo routingInfo;
 
   public ResourceDeletionDeleteProcessor(
+      final int partitionId,
       final Writers writers,
       final KeyGenerator keyGenerator,
       final ProcessingState processingState,
@@ -124,7 +125,10 @@ public class ResourceDeletionDeleteProcessor
         new StartEventSubscriptionManager(processingState, keyGenerator, stateWriter);
     startEventSubscriptions =
         new StartEventSubscriptions(
-            bpmnBehaviors.expressionProcessor(), catchEventBehavior, startEventSubscriptionManager);
+            partitionId,
+            bpmnBehaviors.expressionProcessor(),
+            catchEventBehavior,
+            startEventSubscriptionManager);
     formState = processingState.getFormState();
     resourceState = processingState.getResourceState();
     tenantState = processingState.getTenantState();

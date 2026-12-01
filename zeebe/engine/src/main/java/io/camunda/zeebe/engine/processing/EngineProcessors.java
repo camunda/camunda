@@ -502,6 +502,7 @@ public final class EngineProcessors {
         membershipStateAdapter);
 
     ScalingProcessors.addScalingProcessors(
+        partitionId,
         commandDistributionBehavior,
         bpmnBehaviors,
         typedRecordProcessors,
@@ -953,6 +954,7 @@ public final class EngineProcessors {
       final RoutingInfo routingInfo) {
     final var resourceDeletionProcessor =
         new ResourceDeletionDeleteProcessor(
+            partitionId,
             writers,
             processingState.getKeyGenerator(),
             processingState,

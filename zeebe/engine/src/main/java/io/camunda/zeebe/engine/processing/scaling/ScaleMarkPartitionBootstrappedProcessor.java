@@ -47,6 +47,7 @@ public class ScaleMarkPartitionBootstrappedProcessor
   private final BpmnProcessDeletionBehavior processDeletionBehavior;
 
   public ScaleMarkPartitionBootstrappedProcessor(
+      final int partitionId,
       final KeyGenerator keyGenerator,
       final Writers writers,
       final ProcessingState processingState,
@@ -63,6 +64,7 @@ public class ScaleMarkPartitionBootstrappedProcessor
         new StartEventSubscriptionManager(processingState, keyGenerator, stateWriter);
     startEventSubscriptions =
         new StartEventSubscriptions(
+            partitionId,
             bpmnBehaviors.expressionProcessor(),
             bpmnBehaviors.catchEventBehavior(),
             startEventSubscriptionManager);

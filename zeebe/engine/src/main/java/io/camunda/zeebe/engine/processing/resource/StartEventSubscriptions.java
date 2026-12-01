@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.processing.resource;
 
 import static io.camunda.zeebe.engine.state.instance.TimerInstance.NO_ELEMENT_INSTANCE;
+import static io.camunda.zeebe.protocol.Protocol.DEPLOYMENT_PARTITION;
 
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
@@ -24,14 +25,17 @@ import io.camunda.zeebe.util.buffer.BufferUtil;
 
 public final class StartEventSubscriptions {
 
+  private final int partitionId;
   private final ExpressionProcessor expressionProcessor;
   private final CatchEventBehavior catchEventBehavior;
   private final StartEventSubscriptionManager startEventSubscriptionManager;
 
   public StartEventSubscriptions(
+      final int partitionId,
       final ExpressionProcessor expressionProcessor,
       final CatchEventBehavior catchEventBehavior,
       final StartEventSubscriptionManager startEventSubscriptionManager) {
+    this.partitionId = partitionId;
     this.expressionProcessor = expressionProcessor;
     this.catchEventBehavior = catchEventBehavior;
     this.startEventSubscriptionManager = startEventSubscriptionManager;
@@ -43,7 +47,9 @@ public final class StartEventSubscriptions {
     }
 
     final var process = deployedProcess.getProcess();
-    if (process.hasTimerStartEvent()) {
+    // Timer start events only exist on the deployment partition. Every partition runs this when a
+    // deletion is distributed, so creating them elsewhere starts one instance per partition.
+    if (partitionId == DEPLOYMENT_PARTITION && process.hasTimerStartEvent()) {
       process.getStartEvents().stream()
           .filter(ExecutableCatchEventElement::isTimer)
           .forEach(
