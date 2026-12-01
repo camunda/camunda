@@ -96,6 +96,9 @@ const latestDefinitionsQuery = (tenantId?: string) =>
 		},
 	});
 
+const suspendedDefinitionsQuery = (tenantId?: string) =>
+	operationsLogDefinitionsQuery({state: 'SUSPENDED', ...(tenantId ? {tenantId} : {})});
+
 const resolvedDefinitionQuery = (process: string, tenantId: string | undefined, version: number) =>
 	operationsLogDefinitionsQuery({
 		processDefinitionId: {$eq: process},
@@ -103,4 +106,10 @@ const resolvedDefinitionQuery = (process: string, tenantId: string | undefined, 
 		version,
 	});
 
-export {operationsLogDefinitionsQuery, selectedDefinitionsQuery, latestDefinitionsQuery, resolvedDefinitionQuery};
+export {
+	operationsLogDefinitionsQuery,
+	selectedDefinitionsQuery,
+	latestDefinitionsQuery,
+	suspendedDefinitionsQuery,
+	resolvedDefinitionQuery,
+};

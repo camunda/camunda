@@ -10,6 +10,7 @@ import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
+import {useSearch} from '@tanstack/react-router';
 import {HttpResponse} from 'msw';
 import {z} from 'zod';
 import {queryProcessDefinitionsRequestBodySchema, type ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
@@ -31,6 +32,7 @@ import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-
 import {Notifications} from '#/shared/notifications/components/Notifications';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {Processes} from './Processes';
+import {processesSearchSchema} from './processesFilter';
 import {registerElementFilterTests} from '../../../../test/fixtures/operate/elementFilterTestCases';
 
 const PROCESS_DEFINITIONS = HttpResponse.json(
@@ -220,6 +222,88 @@ describe('<Processes />', () => {
 
 		await expect.element(screen.getByRole('option', {name: '2', exact: true})).toBeVisible();
 		await expect.element(screen.getByRole('option', {name: '1 (Deleted)'})).toBeVisible();
+	});
+
+	it('should mark suspended versions and the latest active version in the version filter', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({
+								name: 'Order Process',
+								processDefinitionId: 'order-process',
+								version: 3,
+								state: 'SUSPENDED',
+							}),
+							createProcessDefinition({name: 'Order Process', processDefinitionId: 'order-process', version: 2}),
+							createProcessDefinition({name: 'Order Process', processDefinitionId: 'order-process', version: 1}),
+						],
+					}),
+				),
+			}),
+		);
+
+		const screen = await renderPage({process: 'order-process'});
+		await userEvent.click(screen.getByRole('combobox', {name: 'Version'}));
+
+		await expect.element(screen.getByRole('option', {name: '3 (Suspended)'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '2 (Latest active)'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '1', exact: true})).toBeVisible();
+	});
+
+	it('should narrow the process and version options to suspended definitions', async ({worker}) => {
+		const suspendedOrderVersion = createProcessDefinition({
+			name: 'Order Process',
+			processDefinitionId: 'order-process',
+			processDefinitionKey: '2251799813685002',
+			version: 2,
+			state: 'SUSPENDED',
+		});
+		worker.use(
+			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+			mockQueryProcessDefinitionsEndpoint({
+				schema: z.object({filter: z.object({state: z.literal('SUSPENDED')})}),
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [suspendedOrderVersion]})),
+				failureResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({
+								name: 'Order Process',
+								processDefinitionId: 'order-process',
+								processDefinitionKey: '2251799813685003',
+								version: 3,
+							}),
+							suspendedOrderVersion,
+							createProcessDefinition({
+								name: 'Payment Process',
+								processDefinitionId: 'payment-process',
+								processDefinitionKey: '2251799813685009',
+							}),
+						],
+					}),
+				),
+			}),
+		);
+		const screen = await renderWithRouter(
+			() => <Processes {...processesSearchSchema.parse(useSearch({strict: false}))} />,
+			{path: '/operate/processes', initialEntry: '/operate/processes?active=true&incidents=true&suspended=true'},
+		);
+
+		await userEvent.click(screen.getByText('Suspended definitions only', {exact: true}));
+		await userEvent.click(screen.getByRole('combobox', {name: 'Name'}));
+		await expect.element(screen.getByRole('option', {name: 'Order Process'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: 'Payment Process'})).not.toBeInTheDocument();
+		await userEvent.click(screen.getByRole('option', {name: 'Order Process'}));
+		await userEvent.click(screen.getByRole('combobox', {name: 'Version'}));
+
+		await expect.element(screen.getByRole('option', {name: '2 (Suspended)'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '3', exact: true})).not.toBeInTheDocument();
 	});
 
 	it('should not mark a version as deleted while it is still deployed for another tenant', async ({worker}) => {
