@@ -561,6 +561,11 @@ class OperateProcessInstancePage {
   }
 
   async navigateToRootScope() {
+    // getAttribute only waits for the treeitem to be attached, not for its
+    // aria-label to be populated; the instance-history tree re-renders as
+    // modifications are added, so read the label only once it is set to avoid
+    // passing null into getByText.
+    await expect(this.rootProcessNode).toHaveAttribute('aria-label', /\S/);
     const rootNodeName = await this.rootProcessNode.getAttribute('aria-label');
     await this.rootProcessNode
       .getByText(rootNodeName!, {exact: true})
