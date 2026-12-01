@@ -265,10 +265,7 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
         /^parallel mi subprocess$/i,
       );
-      await operateProcessInstancePage.instanceHistory
-        .getByRole('treeitem', {name: /^task a$/i})
-        .first()
-        .click();
+      await operateProcessInstancePage.clickFirstTreeItemInHistory(/^task a$/i);
       await expect(
         page.getByTestId('popover').getByText('Selected running instances: 1'),
       ).toBeVisible();
@@ -311,9 +308,9 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
             /parallel mi subprocess \(multi instance\)/i,
           );
           const bodyInstances =
-            operateProcessInstancePage.instanceHistory.getByRole('treeitem', {
-              name: /^parallel mi subprocess$/i,
-            });
+            operateProcessInstancePage.findTreeItemInHistory(
+              /^parallel mi subprocess$/i,
+            );
           for (const bodyInstance of await bodyInstances.all()) {
             const isExpanded = await bodyInstance.getAttribute('aria-expanded');
             if (isExpanded === 'false') {
@@ -524,10 +521,9 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
         /^mi subprocess 1$/i,
       );
-      await operateProcessInstancePage.instanceHistory
-        .getByRole('treeitem', {name: /^cross task 1$/i})
-        .first()
-        .click();
+      await operateProcessInstancePage.clickFirstTreeItemInHistory(
+        /^cross task 1$/i,
+      );
       await expect(
         page.getByTestId('popover').getByText('Selected running instances: 1'),
       ).toBeVisible();
@@ -607,10 +603,9 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
         /^mi subprocess$/i,
       );
-      await operateProcessInstancePage.instanceHistory
-        .getByRole('treeitem', {name: /^inner task$/i})
-        .first()
-        .click();
+      await operateProcessInstancePage.clickFirstTreeItemInHistory(
+        /^inner task$/i,
+      );
       await expect(
         page.getByTestId('popover').getByText('Selected running instances: 1'),
       ).toBeVisible();
@@ -685,9 +680,9 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
             operateProcessInstancePage.findTreeItemInHistory(/outer task/i),
           ).toBeVisible();
           await expect(
-            operateProcessInstancePage.instanceHistory.getByRole('treeitem', {
-              name: /^mi subprocess$/i,
-            }),
+            operateProcessInstancePage.findTreeItemInHistory(
+              /^mi subprocess$/i,
+            ),
           ).toHaveCount(2);
         },
         onFailure: async () => {
@@ -773,9 +768,9 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
             /parallel mi subprocess \(multi instance\)/i,
           );
           await expect(
-            operateProcessInstancePage.instanceHistory.getByRole('treeitem', {
-              name: /^parallel mi subprocess$/i,
-            }),
+            operateProcessInstancePage.findTreeItemInHistory(
+              /^parallel mi subprocess$/i,
+            ),
           ).toHaveCount(2);
         },
         onFailure: async () => {
@@ -805,10 +800,7 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
       await operateProcessInstancePage.expandTreeItemInHistory(
         /^parallel mi subprocess$/i,
       );
-      await operateProcessInstancePage.instanceHistory
-        .getByRole('treeitem', {name: /^task a$/i})
-        .first()
-        .click();
+      await operateProcessInstancePage.clickFirstTreeItemInHistory(/^task a$/i);
       await expect(
         page.getByTestId('popover').getByText('Selected running instances: 1'),
       ).toBeVisible();
@@ -841,9 +833,9 @@ test.describe('Multi-Instance Subprocess Modifications', () => {
             /parallel mi subprocess \(multi instance\)/i,
           );
           const bodyInstances =
-            operateProcessInstancePage.instanceHistory.getByRole('treeitem', {
-              name: /^parallel mi subprocess$/i,
-            });
+            operateProcessInstancePage.findTreeItemInHistory(
+              /^parallel mi subprocess$/i,
+            );
           for (const bodyInstance of await bodyInstances.all()) {
             const isExpanded = await bodyInstance.getAttribute('aria-expanded');
             if (isExpanded === 'false') {

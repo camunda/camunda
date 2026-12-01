@@ -428,10 +428,11 @@ test.describe('Process Instance History', () => {
         );
       await expect(nestedParentGroupLocator).toBeVisible({timeout: 30000});
       await expect(
-        nestedParentGroupLocator.getByRole('treeitem', {
-          name: activityCollectMoney,
-          exact: true,
-        }),
+        operateProcessInstancePage.historyNode(
+          activityCollectMoney,
+          true,
+          nestedParentGroupLocator,
+        ),
       ).toHaveCount(2);
     });
 
@@ -477,10 +478,11 @@ test.describe('Process Instance History', () => {
         );
       await expect(nestedParentGroupLocator).toBeVisible({timeout: 30000});
       await expect(
-        nestedParentGroupLocator.getByRole('treeitem', {
-          name: activitySendItems,
-          exact: true,
-        }),
+        operateProcessInstancePage.historyNode(
+          activitySendItems,
+          true,
+          nestedParentGroupLocator,
+        ),
       ).toHaveCount(1);
     });
 

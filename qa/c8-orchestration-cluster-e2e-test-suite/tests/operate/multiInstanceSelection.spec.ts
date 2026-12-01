@@ -75,7 +75,8 @@ test.describe('Multi Instance Flow Node Selection', () => {
       // longer than the default 10s to settle under CI load.
       await expect(
         operateProcessInstancePage.getSelectedTreeItemsInHistory(
-          /multiInstanceProcess/,
+          'multiInstanceProcess',
+          true,
         ),
       ).toBeVisible({
         timeout: 30000,
