@@ -10,6 +10,7 @@ package io.camunda.zeebe.protocol.impl.record.value.distribution;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.camunda.zeebe.msgpack.property.ArrayProperty;
+import io.camunda.zeebe.msgpack.property.BooleanProperty;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
@@ -73,6 +74,8 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
   private static final StringValue AUTH_INFO_KEY = new StringValue("authInfo");
   private static final StringValue START_TIME_KEY = new StringValue("startTime");
   private static final StringValue HOOKS_KEY = new StringValue("hooks");
+  private static final StringValue DISTRIBUTION_KEY_KEY = new StringValue("distributionKey");
+  private static final StringValue COMPLETION_DEFERRED_KEY = new StringValue("completionDeferred");
 
   // You'll need to register any of the records value's that you want to distribute
   static {
@@ -102,6 +105,7 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
     RECORDS_BY_TYPE.put(ValueType.CLUSTER_VARIABLE, ClusterVariableRecord::new);
     RECORDS_BY_TYPE.put(ValueType.GLOBAL_LISTENER_BATCH, GlobalListenerBatchRecord::new);
     RECORDS_BY_TYPE.put(ValueType.GLOBAL_LISTENER, GlobalListenerRecord::new);
+    RECORDS_BY_TYPE.put(ValueType.COMMAND_DISTRIBUTION, CommandDistributionRecord::new);
   }
 
   private final IntegerProperty partitionIdProperty = new IntegerProperty(PARTITION_ID_KEY);
@@ -120,8 +124,16 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
   private final ArrayProperty<CommandDistributionHook> hooksProperty =
       new ArrayProperty<>(HOOKS_KEY, CommandDistributionHook::new);
 
+  // only set on COMPLETE_PARTITION: the key of the completed distribution, as the record key is
+  // the key of the COMPLETE_PARTITION's own distribution
+  private final LongProperty distributionKeyProperty = new LongProperty(DISTRIBUTION_KEY_KEY, -1L);
+
+  // only set on ACKNOWLEDGE: the partition completes the command's work later
+  private final BooleanProperty completionDeferredProperty =
+      new BooleanProperty(COMPLETION_DEFERRED_KEY, false);
+
   public CommandDistributionRecord() {
-    super(8);
+    super(10);
     declareProperty(partitionIdProperty)
         .declareProperty(queueIdProperty)
         .declareProperty(valueTypeProperty)
@@ -129,7 +141,9 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
         .declareProperty(commandValueProperty)
         .declareProperty(authInfoProperty)
         .declareProperty(startTimeProperty)
-        .declareProperty(hooksProperty);
+        .declareProperty(hooksProperty)
+        .declareProperty(distributionKeyProperty)
+        .declareProperty(completionDeferredProperty);
   }
 
   public CommandDistributionRecord wrap(final CommandDistributionRecord other) {
@@ -280,6 +294,26 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
    */
   public CommandDistributionRecord addHook(final CommandDistributionHook hook) {
     hooksProperty.add().copyFrom(hook);
+    return this;
+  }
+
+  @Override
+  public long getDistributionKey() {
+    return distributionKeyProperty.getValue();
+  }
+
+  public CommandDistributionRecord setDistributionKey(final long distributionKey) {
+    distributionKeyProperty.setValue(distributionKey);
+    return this;
+  }
+
+  @Override
+  public boolean isCompletionDeferred() {
+    return completionDeferredProperty.getValue();
+  }
+
+  public CommandDistributionRecord setCompletionDeferred(final boolean completionDeferred) {
+    completionDeferredProperty.setValue(completionDeferred);
     return this;
   }
 

@@ -53,6 +53,7 @@ import io.camunda.zeebe.engine.processing.deployment.distribute.DeploymentDistri
 import io.camunda.zeebe.engine.processing.deployment.distribute.DeploymentRedistributionScheduler;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionAcknowledgeProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
+import io.camunda.zeebe.engine.processing.distribution.CommandDistributionCompletePartitionProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionContinueProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionFinishProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandRedistributionScheduler;
@@ -470,6 +471,8 @@ public final class EngineProcessors {
         typedRecordProcessors,
         writers,
         processingState,
+        keyGenerator,
+        partitionId,
         partitionsCount,
         config);
 
@@ -1106,6 +1109,8 @@ public final class EngineProcessors {
       final TypedRecordProcessors typedRecordProcessors,
       final Writers writers,
       final ProcessingState processingState,
+      final KeyGenerator keyGenerator,
+      final int partitionId,
       final int staticPartitionsCount,
       final EngineConfiguration config) {
 
@@ -1140,6 +1145,11 @@ public final class EngineProcessors {
         ValueType.COMMAND_DISTRIBUTION,
         CommandDistributionIntent.CONTINUE,
         new CommandDistributionContinueProcessor(distributionState, writers));
+    typedRecordProcessors.onCommand(
+        ValueType.COMMAND_DISTRIBUTION,
+        CommandDistributionIntent.COMPLETE_PARTITION,
+        new CommandDistributionCompletePartitionProcessor(
+            commandDistributionBehavior, keyGenerator, writers, partitionId));
 
     typedRecordProcessors.withListener(commandDistributionBehavior);
   }

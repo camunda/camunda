@@ -1613,7 +1613,7 @@ public class CompactRecordLogger {
           case STARTED, FINISH, FINISHED, COMPLETED, CONTINUATION_REQUESTED, CONTINUE, CONTINUED ->
               "on";
           case DISTRIBUTING, ENQUEUED -> "to";
-          case ACKNOWLEDGE, ACKNOWLEDGED -> "for";
+          case ACKNOWLEDGE, ACKNOWLEDGED, COMPLETE_PARTITION, PARTITION_COMPLETED -> "for";
         };
 
     return stringBuilder

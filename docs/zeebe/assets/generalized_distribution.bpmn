@@ -6,6 +6,7 @@
     <bpmn:messageFlow id="Flow_1urigk5" name="Inter-Partition Command" sourceRef="Event_1ce5n8w" targetRef="Event_0bxvlp4" />
     <bpmn:messageFlow id="Flow_0a1iks4" name="Inter-Partition Command" sourceRef="Activity_0s9layb" targetRef="Event_0bxvlp4" />
     <bpmn:messageFlow id="Flow_0i57cw9" name="Inter-Partition Command" sourceRef="Event_15yqpir" targetRef="Event_0fdxe31" />
+    <bpmn:messageFlow id="Flow_Complete" name="Inter-Partition Command (COMPLETE_PARTITION)" sourceRef="Event_CompleteSent" targetRef="Event_CompleteReceived" />
   </bpmn:collaboration>
   <bpmn:process id="Process_0jr8lrh" isExecutable="false">
     <bpmn:task id="Activity_1rt2724" name="Command Distribution Started">
@@ -16,8 +17,41 @@
       <bpmn:incoming>Flow_1e3k887</bpmn:incoming>
       <bpmn:outgoing>Flow_0o11nog</bpmn:outgoing>
     </bpmn:task>
-    <bpmn:endEvent id="Event_0hcze6w">
+    <bpmn:exclusiveGateway id="Gateway_CompletionPending" name="Completion pending?">
       <bpmn:incoming>Flow_0o11nog</bpmn:incoming>
+      <bpmn:outgoing>Flow_NotPending</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Pending</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:subProcess id="Activity_ForEachDeferring" name="For each deferring partition">
+      <bpmn:incoming>Flow_Pending</bpmn:incoming>
+      <bpmn:outgoing>Flow_AllPartitionsCompleted</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics />
+      <bpmn:startEvent id="Event_DeferringStart">
+        <bpmn:outgoing>Flow_DeferringStart</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:intermediateCatchEvent id="Event_CompleteReceived" name="COMPLETE_PARTITION received">
+        <bpmn:incoming>Flow_DeferringStart</bpmn:incoming>
+        <bpmn:outgoing>Flow_CompleteReceived</bpmn:outgoing>
+        <bpmn:messageEventDefinition id="MessageEventDefinition_CompleteReceived" />
+      </bpmn:intermediateCatchEvent>
+      <bpmn:task id="Activity_PartitionCompleted" name="Command Distribution Partition Completed">
+        <bpmn:incoming>Flow_CompleteReceived</bpmn:incoming>
+        <bpmn:outgoing>Flow_PartitionCompleted</bpmn:outgoing>
+      </bpmn:task>
+      <bpmn:endEvent id="Event_DeferringEnd">
+        <bpmn:incoming>Flow_PartitionCompleted</bpmn:incoming>
+      </bpmn:endEvent>
+      <bpmn:sequenceFlow id="Flow_DeferringStart" sourceRef="Event_DeferringStart" targetRef="Event_CompleteReceived" />
+      <bpmn:sequenceFlow id="Flow_CompleteReceived" sourceRef="Event_CompleteReceived" targetRef="Activity_PartitionCompleted" />
+      <bpmn:sequenceFlow id="Flow_PartitionCompleted" sourceRef="Activity_PartitionCompleted" targetRef="Event_DeferringEnd" />
+    </bpmn:subProcess>
+    <bpmn:task id="Activity_Completed" name="Command Distribution Completed">
+      <bpmn:incoming>Flow_NotPending</bpmn:incoming>
+      <bpmn:incoming>Flow_AllPartitionsCompleted</bpmn:incoming>
+      <bpmn:outgoing>Flow_Completed</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:endEvent id="Event_0hcze6w">
+      <bpmn:incoming>Flow_Completed</bpmn:incoming>
     </bpmn:endEvent>
     <bpmn:startEvent id="Event_0cqiga2" name="Command to distribute received">
       <bpmn:outgoing>Flow_0ktgumz</bpmn:outgoing>
@@ -33,6 +67,7 @@
     <bpmn:subProcess id="Activity_0sjlkdw" name="For each partition">
       <bpmn:incoming>Flow_10p7vca</bpmn:incoming>
       <bpmn:outgoing>Flow_1e3k887</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics />
       <bpmn:startEvent id="Event_1tw1x9z">
         <bpmn:outgoing>Flow_0gsr188</bpmn:outgoing>
       </bpmn:startEvent>
@@ -113,17 +148,25 @@ This keeps doubling until we reach a maximum of a 5 minute interval between retr
     <bpmn:sequenceFlow id="Flow_0j7pi62" name="Yes" sourceRef="Gateway_18mcnlr" targetRef="Activity_1rt2724" />
     <bpmn:sequenceFlow id="Flow_10p7vca" sourceRef="Activity_1rt2724" targetRef="Activity_0sjlkdw" />
     <bpmn:sequenceFlow id="Flow_1e3k887" sourceRef="Activity_0sjlkdw" targetRef="Activity_07c9of7" />
-    <bpmn:sequenceFlow id="Flow_0o11nog" sourceRef="Activity_07c9of7" targetRef="Event_0hcze6w" />
+    <bpmn:sequenceFlow id="Flow_0o11nog" sourceRef="Activity_07c9of7" targetRef="Gateway_CompletionPending" />
+    <bpmn:sequenceFlow id="Flow_NotPending" name="No" sourceRef="Gateway_CompletionPending" targetRef="Activity_Completed" />
+    <bpmn:sequenceFlow id="Flow_Pending" name="Yes" sourceRef="Gateway_CompletionPending" targetRef="Activity_ForEachDeferring" />
+    <bpmn:sequenceFlow id="Flow_AllPartitionsCompleted" sourceRef="Activity_ForEachDeferring" targetRef="Activity_Completed" />
+    <bpmn:sequenceFlow id="Flow_Completed" sourceRef="Activity_Completed" targetRef="Event_0hcze6w" />
     <bpmn:sequenceFlow id="Flow_0ktgumz" sourceRef="Event_0cqiga2" targetRef="Gateway_18mcnlr" />
     <bpmn:sequenceFlow id="Flow_10bg635" name="No" sourceRef="Gateway_18mcnlr" targetRef="Event_1rb8g0s" />
     <bpmn:textAnnotation id="TextAnnotation_1jcsow8">
       <bpmn:text>Stores the record metadata and raw record value in the state</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:textAnnotation id="TextAnnotation_0qwn2dd">
-      <bpmn:text>Deletes the record metadata and the record value from the state</bpmn:text>
+      <bpmn:text>Deletes the record metadata and the record value from the state. Triggers the onAllAcknowledged hook</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="Association_0qhjuz0" sourceRef="Activity_1rt2724" targetRef="TextAnnotation_1jcsow8" />
     <bpmn:association id="Association_1p09pcl" sourceRef="Activity_07c9of7" targetRef="TextAnnotation_0qwn2dd" />
+    <bpmn:textAnnotation id="TextAnnotation_Completed">
+      <bpmn:text>Triggers the onAllCompleted hook. Afterwards the distribution key can be reused</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="Association_Completed" sourceRef="Activity_Completed" targetRef="TextAnnotation_Completed" />
   </bpmn:process>
   <bpmn:process id="Process_1o1g9z0" isExecutable="false">
     <bpmn:callActivity id="Activity_1p2bup9" name="Process the Distributed Command">
@@ -138,7 +181,7 @@ This keeps doubling until we reach a maximum of a 5 minute interval between retr
     </bpmn:endEvent>
     <bpmn:intermediateThrowEvent id="Event_15yqpir">
       <bpmn:incoming>Flow_0xtjdq5</bpmn:incoming>
-      <bpmn:outgoing>Flow_06trbg8</bpmn:outgoing>
+      <bpmn:outgoing>Flow_AckSent</bpmn:outgoing>
       <bpmn:messageEventDefinition id="MessageEventDefinition_0lki10v" />
     </bpmn:intermediateThrowEvent>
     <bpmn:startEvent id="Event_0bxvlp4">
@@ -147,7 +190,18 @@ This keeps doubling until we reach a maximum of a 5 minute interval between retr
     </bpmn:startEvent>
     <bpmn:sequenceFlow id="Flow_0e3lzou" sourceRef="Event_0bxvlp4" targetRef="Activity_1p2bup9" />
     <bpmn:sequenceFlow id="Flow_0xtjdq5" sourceRef="Activity_1p2bup9" targetRef="Event_15yqpir" />
-    <bpmn:sequenceFlow id="Flow_06trbg8" sourceRef="Event_15yqpir" targetRef="Event_0q99tb2" />
+    <bpmn:task id="Activity_DeferredWork" name="Finish deferred work (if completion deferred)">
+      <bpmn:incoming>Flow_AckSent</bpmn:incoming>
+      <bpmn:outgoing>Flow_DeferredWorkDone</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:intermediateThrowEvent id="Event_CompleteSent">
+      <bpmn:incoming>Flow_DeferredWorkDone</bpmn:incoming>
+      <bpmn:outgoing>Flow_06trbg8</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="MessageEventDefinition_CompleteSent" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:sequenceFlow id="Flow_AckSent" sourceRef="Event_15yqpir" targetRef="Activity_DeferredWork" />
+    <bpmn:sequenceFlow id="Flow_DeferredWorkDone" sourceRef="Activity_DeferredWork" targetRef="Event_CompleteSent" />
+    <bpmn:sequenceFlow id="Flow_06trbg8" sourceRef="Event_CompleteSent" targetRef="Event_0q99tb2" />
     <bpmn:textAnnotation id="TextAnnotation_0lvo5t2">
       <bpmn:text>The command gets processed the same way as it would if this was the receiving partition.
 Some things can be slightly different.
@@ -161,16 +215,20 @@ We can check if a command is already distributed using the TypedRecord.isCommand
 The key of this command is generated on the distributing partition. As the partition id is encoded into the key, we can use this to determine which partition distributed the command.</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:textAnnotation id="TextAnnotation_1majpbp">
-      <bpmn:text>Using the partition id that's encoded into the key we send an acknowledgement back to the distributing partition.</bpmn:text>
+      <bpmn:text>Using the partition id that's encoded into the key we send an acknowledgement back to the distributing partition, with completionDeferred if work is left.</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="Association_1dl75ty" sourceRef="Activity_1p2bup9" targetRef="TextAnnotation_0lvo5t2" />
     <bpmn:association id="Association_1nnzpni" sourceRef="Event_15yqpir" targetRef="TextAnnotation_1majpbp" />
     <bpmn:association id="Association_1ub0jzy" sourceRef="Event_0bxvlp4" targetRef="TextAnnotation_0ofyx1u" />
+    <bpmn:textAnnotation id="TextAnnotation_CompleteSent">
+      <bpmn:text>Distributes COMPLETE_PARTITION back to the distributing partition, retried until acknowledged</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="Association_CompleteSent" sourceRef="Event_CompleteSent" targetRef="TextAnnotation_CompleteSent" />
   </bpmn:process>
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_172l1x2">
       <bpmndi:BPMNShape id="Participant_1arqwn5_di" bpmnElement="Participant_1arqwn5" isHorizontal="true">
-        <dc:Bounds x="160" y="50" width="1848" height="820" />
+        <dc:Bounds x="160" y="50" width="2100" height="820" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Activity_1rt2724_di" bpmnElement="Activity_1rt2724">
@@ -181,9 +239,81 @@ The key of this command is generated on the distributing partition. As the parti
         <dc:Bounds x="1710" y="240" width="100" height="80" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="Event_0hcze6w_di" bpmnElement="Event_0hcze6w">
-        <dc:Bounds x="1872" y="262" width="36" height="36" />
+      <bpmndi:BPMNShape id="Gateway_CompletionPending_di" bpmnElement="Gateway_CompletionPending" isMarkerVisible="true">
+        <dc:Bounds x="1865" y="255" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1856" y="218" width="68" height="27" />
+        </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_Completed_di" bpmnElement="Activity_Completed">
+        <dc:Bounds x="1990" y="240" width="100" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_0hcze6w_di" bpmnElement="Event_0hcze6w">
+        <dc:Bounds x="2162" y="262" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="TextAnnotation_Completed_di" bpmnElement="TextAnnotation_Completed">
+        <dc:Bounds x="2040" y="130" width="170" height="60" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Association_Completed_di" bpmnElement="Association_Completed">
+        <di:waypoint x="2060" y="240" />
+        <di:waypoint x="2090" y="190" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="Activity_ForEachDeferring_di" bpmnElement="Activity_ForEachDeferring" isExpanded="true">
+        <dc:Bounds x="1840" y="400" width="380" height="160" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_DeferringStart_di" bpmnElement="Event_DeferringStart">
+        <dc:Bounds x="1862" y="472" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_CompleteReceived_di" bpmnElement="Event_CompleteReceived">
+        <dc:Bounds x="1942" y="472" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1924" y="440" width="72" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_PartitionCompleted_di" bpmnElement="Activity_PartitionCompleted">
+        <dc:Bounds x="2020" y="450" width="100" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_DeferringEnd_di" bpmnElement="Event_DeferringEnd">
+        <dc:Bounds x="2162" y="472" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_DeferringStart_di" bpmnElement="Flow_DeferringStart">
+        <di:waypoint x="1898" y="490" />
+        <di:waypoint x="1942" y="490" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CompleteReceived_di" bpmnElement="Flow_CompleteReceived">
+        <di:waypoint x="1978" y="490" />
+        <di:waypoint x="2020" y="490" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PartitionCompleted_di" bpmnElement="Flow_PartitionCompleted">
+        <di:waypoint x="2120" y="490" />
+        <di:waypoint x="2162" y="490" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_NotPending_di" bpmnElement="Flow_NotPending">
+        <di:waypoint x="1915" y="280" />
+        <di:waypoint x="1990" y="280" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1945" y="262" width="15" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Pending_di" bpmnElement="Flow_Pending">
+        <di:waypoint x="1890" y="305" />
+        <di:waypoint x="1890" y="400" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1898" y="345" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AllPartitionsCompleted_di" bpmnElement="Flow_AllPartitionsCompleted">
+        <di:waypoint x="2040" y="400" />
+        <di:waypoint x="2040" y="320" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Completed_di" bpmnElement="Flow_Completed">
+        <di:waypoint x="2090" y="280" />
+        <di:waypoint x="2162" y="280" />
+      </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="Event_0cqiga2_di" bpmnElement="Event_0cqiga2">
         <dc:Bounds x="242" y="262" width="36" height="36" />
         <bpmndi:BPMNLabel>
@@ -321,7 +451,7 @@ The key of this command is generated on the distributing partition. As the parti
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="TextAnnotation_0qwn2dd_di" bpmnElement="TextAnnotation_0qwn2dd">
-        <dc:Bounds x="1760" y="160" width="150" height="60" />
+        <dc:Bounds x="1700" y="120" width="170" height="80" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_0j7pi62_di" bpmnElement="Flow_0j7pi62">
@@ -341,7 +471,7 @@ The key of this command is generated on the distributing partition. As the parti
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_0o11nog_di" bpmnElement="Flow_0o11nog">
         <di:waypoint x="1810" y="280" />
-        <di:waypoint x="1872" y="280" />
+        <di:waypoint x="1865" y="280" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_0ktgumz_di" bpmnElement="Flow_0ktgumz">
         <di:waypoint x="278" y="280" />
@@ -360,11 +490,11 @@ The key of this command is generated on the distributing partition. As the parti
         <di:waypoint x="514" y="180" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Association_1p09pcl_di" bpmnElement="Association_1p09pcl">
-        <di:waypoint x="1798" y="240" />
-        <di:waypoint x="1817" y="220" />
+        <di:waypoint x="1774" y="240" />
+        <di:waypoint x="1780" y="200" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="Participant_1ivhs18_di" bpmnElement="Participant_1ivhs18" isHorizontal="true">
-        <dc:Bounds x="870" y="940" width="750" height="380" />
+        <dc:Bounds x="870" y="940" width="960" height="380" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Activity_14j4ljo_di" bpmnElement="Activity_1p2bup9">
@@ -372,8 +502,40 @@ The key of this command is generated on the distributing partition. As the parti
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_0q99tb2_di" bpmnElement="Event_0q99tb2">
-        <dc:Bounds x="1372" y="1052" width="36" height="36" />
+        <dc:Bounds x="1612" y="1052" width="36" height="36" />
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_DeferredWork_di" bpmnElement="Activity_DeferredWork">
+        <dc:Bounds x="1370" y="1030" width="100" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_CompleteSent_di" bpmnElement="Event_CompleteSent">
+        <dc:Bounds x="1532" y="1052" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="TextAnnotation_CompleteSent_di" bpmnElement="TextAnnotation_CompleteSent">
+        <dc:Bounds x="1600" y="1140" width="180" height="56" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Association_CompleteSent_di" bpmnElement="Association_CompleteSent">
+        <di:waypoint x="1562" y="1082" />
+        <di:waypoint x="1620" y="1140" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AckSent_di" bpmnElement="Flow_AckSent">
+        <di:waypoint x="1318" y="1070" />
+        <di:waypoint x="1370" y="1070" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_DeferredWorkDone_di" bpmnElement="Flow_DeferredWorkDone">
+        <di:waypoint x="1470" y="1070" />
+        <di:waypoint x="1532" y="1070" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Complete_di" bpmnElement="Flow_Complete">
+        <di:waypoint x="1550" y="1052" />
+        <di:waypoint x="1550" y="910" />
+        <di:waypoint x="1960" y="910" />
+        <di:waypoint x="1960" y="508" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1700" y="876" width="120" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="Event_0w20dio_di" bpmnElement="Event_15yqpir">
         <dc:Bounds x="1282" y="1052" width="36" height="36" />
       </bpmndi:BPMNShape>
@@ -389,7 +551,7 @@ The key of this command is generated on the distributing partition. As the parti
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="TextAnnotation_1majpbp_di" bpmnElement="TextAnnotation_1majpbp">
-        <dc:Bounds x="1350" y="960" width="180" height="70" />
+        <dc:Bounds x="1330" y="950" width="190" height="70" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_0e3lzou_di" bpmnElement="Flow_0e3lzou">
@@ -401,8 +563,8 @@ The key of this command is generated on the distributing partition. As the parti
         <di:waypoint x="1282" y="1070" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_06trbg8_di" bpmnElement="Flow_06trbg8">
-        <di:waypoint x="1318" y="1070" />
-        <di:waypoint x="1372" y="1070" />
+        <di:waypoint x="1568" y="1070" />
+        <di:waypoint x="1612" y="1070" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Association_1dl75ty_di" bpmnElement="Association_1dl75ty">
         <di:waypoint x="1213" y="1110" />
@@ -410,7 +572,7 @@ The key of this command is generated on the distributing partition. As the parti
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Association_1nnzpni_di" bpmnElement="Association_1nnzpni">
         <di:waypoint x="1313" y="1058" />
-        <di:waypoint x="1350" y="1023" />
+        <di:waypoint x="1340" y="1020" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Association_1ub0jzy_di" bpmnElement="Association_1ub0jzy">
         <di:waypoint x="1058" y="1088" />

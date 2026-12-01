@@ -33,9 +33,14 @@ public enum CommandDistributionIntent implements Intent {
   /**
    * The command's effect is done: every partition also finished the work the command started there,
    * for example draining running instances before a process definition is deleted. Written after
-   * {@link #FINISHED}; today it always follows it directly.
+   * {@link #FINISHED}, directly unless a partition deferred its completion, then once the last such
+   * partition reported {@link #COMPLETE_PARTITION}.
    */
-  COMPLETED(10);
+  COMPLETED(10),
+  /** A partition reports that it completed the work it deferred on acknowledging the command. */
+  COMPLETE_PARTITION(11),
+  /** A partition completed the work of a distributed command; see {@link #COMPLETE_PARTITION}. */
+  PARTITION_COMPLETED(12);
 
   private final short value;
 
@@ -59,6 +64,7 @@ public enum CommandDistributionIntent implements Intent {
       case CONTINUATION_REQUESTED:
       case CONTINUED:
       case COMPLETED:
+      case PARTITION_COMPLETED:
         return true;
       default:
         return false;
@@ -89,6 +95,10 @@ public enum CommandDistributionIntent implements Intent {
         return CONTINUE;
       case 10:
         return COMPLETED;
+      case 11:
+        return COMPLETE_PARTITION;
+      case 12:
+        return PARTITION_COMPLETED;
       default:
         return Intent.UNKNOWN;
     }

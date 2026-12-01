@@ -56,6 +56,10 @@ public class DbDistributionState implements MutableDistributionState {
   private final DbEnumValue<Trigger> triggerKey;
   private final DbCompositeKey<DbForeignKey<DbLong>, DbEnumValue<Trigger>> distributionHookKey;
 
+  /** [distribution key | partition id] => [DbNil] */
+  private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DbNil>
+      pendingCompletionColumnFamily;
+
   /** [distribution key | partition id] => [DistributionMetadata] */
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DistributionMetadata>
       distributionMetadataColumnFamily;
@@ -113,6 +117,13 @@ public class DbDistributionState implements MutableDistributionState {
             transactionContext,
             distributionHookKey,
             new PersistedDistributionHook());
+
+    pendingCompletionColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_PENDING_COMPLETION,
+            transactionContext,
+            distributionPartitionKey,
+            DbNil.INSTANCE);
 
     distributionMetadataColumnFamily =
         zeebeDb.createColumnFamily(
@@ -302,6 +313,12 @@ public class DbDistributionState implements MutableDistributionState {
   }
 
   @Override
+  public boolean isFinished(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    return !commandDistributionRecordColumnFamily.exists(this.distributionKey);
+  }
+
+  @Override
   public CommandDistributionRecord getCommandDistributionRecord(
       final long distributionKey, final int partition) {
     this.distributionKey.wrapLong(distributionKey);
@@ -414,6 +431,43 @@ public class DbDistributionState implements MutableDistributionState {
           return false;
         });
     return Optional.ofNullable(nextDistributionKey.get());
+  }
+
+  @Override
+  public void addPendingCompletion(final long distributionKey, final int partition) {
+    this.distributionKey.wrapLong(distributionKey);
+    partitionKey.wrapInt(partition);
+    pendingCompletionColumnFamily.insert(distributionPartitionKey, DbNil.INSTANCE);
+  }
+
+  @Override
+  public void removePendingCompletion(final long distributionKey, final int partition) {
+    this.distributionKey.wrapLong(distributionKey);
+    partitionKey.wrapInt(partition);
+    pendingCompletionColumnFamily.deleteExisting(distributionPartitionKey);
+  }
+
+  @Override
+  public boolean hasPendingCompletion(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    final var hasPending = new MutableBoolean();
+    pendingCompletionColumnFamily.whileEqualPrefix(
+        this.distributionKey,
+        ignored -> {
+          hasPending.set(true);
+          return false;
+        });
+    return hasPending.get();
+  }
+
+  @Override
+  public boolean hasPendingPartition(final long distributionKey, final int partition) {
+    if (hasPendingDistribution(distributionKey, partition)) {
+      return true;
+    }
+    this.distributionKey.wrapLong(distributionKey);
+    partitionKey.wrapInt(partition);
+    return pendingCompletionColumnFamily.exists(distributionPartitionKey);
   }
 
   @Override

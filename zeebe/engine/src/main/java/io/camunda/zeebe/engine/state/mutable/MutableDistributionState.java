@@ -33,6 +33,23 @@ public interface MutableDistributionState extends DistributionState {
   void addHook(long distributionKey, CommandDistributionHook hook);
 
   /**
+   * Adds that the given partition has yet to complete the work the distributed command started
+   * there. Added while the distribution exists, but kept beyond it until the partition completed.
+   *
+   * @param distributionKey the key of the distribution
+   * @param partition the partition that deferred its completion
+   */
+  void addPendingCompletion(long distributionKey, int partition);
+
+  /**
+   * Removes the pending completion of the given partition.
+   *
+   * @param distributionKey the key of the distribution
+   * @param partition the partition that completed
+   */
+  void removePendingCompletion(long distributionKey, int partition);
+
+  /**
    * Removes the hook of a distribution for the given trigger, if it has one.
    *
    * @param distributionKey the key of the distribution

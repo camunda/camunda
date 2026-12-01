@@ -76,6 +76,7 @@ import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListenerRecord;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
 import io.camunda.zeebe.protocol.record.Record;
@@ -397,6 +398,17 @@ public class CommandDistributionIdempotencyTest {
             ClockResetProcessor.class
           },
           {
+            "CommandDistribution.COMPLETE_PARTITION is idempotent",
+            new Scenario(
+                ValueType.COMMAND_DISTRIBUTION,
+                CommandDistributionIntent.COMPLETE_PARTITION,
+                CommandDistributionIdempotencyTest::writeComplete,
+                true,
+                2,
+                1),
+            CommandDistributionCompletePartitionProcessor.class
+          },
+          {
             "Deployment.CREATE is idempotent",
             new Scenario(
                 ValueType.DEPLOYMENT,
@@ -612,10 +624,12 @@ public class CommandDistributionIdempotencyTest {
                 ProcessIntent.DELETE_COMPLETE,
                 () -> {
                   // A follower partition (2) reports it has finished draining a definition by
-                  // distributing DELETE_COMPLETE to the deployment partition (1). Write the report
+                  // distributing DELETE_COMPLETE to the deployment partition (1). Write the
+                  // COMPLETE_PARTITION
                   // command directly onto partition 2 so ProcessDeleteCompleteProcessor distributes
                   // it. The drain set is empty (seeding is out of this change's scope), so the
-                  // receiver only acknowledges - a no-op report is still distributed idempotently.
+                  // receiver only acknowledges - a no-op COMPLETE_PARTITION is still distributed
+                  // idempotently.
                   final long reportKey = Protocol.encodePartitionId(2, 1L);
                   final var process =
                       new ProcessRecord()
@@ -1115,6 +1129,24 @@ public class CommandDistributionIdempotencyTest {
     return RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.VERSION_COMMITTED)
         .withPartitionId(1)
         .filter(record -> record.getValue().getUpdateId().equals(update.getUpdateId()))
+        .getFirst();
+  }
+
+  /**
+   * Writes a COMPLETE_PARTITION that partition 2 completed a distribution of partition 1, as a new
+   * command on partition 2, which distributes it to partition 1.
+   */
+  private static Record<CommandDistributionRecordValue> writeComplete() {
+    final var complete =
+        new CommandDistributionRecord()
+            .setPartitionId(2)
+            .setValueType(ValueType.DEPLOYMENT)
+            .setIntent(DeploymentIntent.CREATE)
+            .setDistributionKey(Protocol.encodePartitionId(1, 1L));
+    ENGINE.writeCommandOnPartition(2, -1L, CommandDistributionIntent.COMPLETE_PARTITION, complete);
+    return RecordingExporter.commandDistributionRecords(CommandDistributionIntent.STARTED)
+        .withPartitionId(2)
+        .filter(record -> record.getValue().getValueType() == ValueType.COMMAND_DISTRIBUTION)
         .getFirst();
   }
 
