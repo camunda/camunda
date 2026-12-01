@@ -13,6 +13,19 @@ components:
 
         Wildcard characters can be escaped with backslash, for instance: `\*`.
 
+    LikeIgnoreCaseFilter:
+      type: string
+      description: |
+        Checks if the property matches the provided like value, ignoring upper and lower case.
+        Behaves like `$like`, except that `invoice*` also matches `Invoice-Process`.
+
+        Supported wildcard characters are:
+
+        * `*`: matches zero, one, or multiple characters.
+        * `?`: matches one, single character.
+
+        Wildcard characters can be escaped with backslash, for instance: `\*`.
+
     BasicStringFilter:
       title: Advanced filter
       description: Basic advanced string filter.
@@ -58,9 +71,13 @@ components:
           properties:
             $like:
               $ref: '#/components/schemas/LikeFilter'
+            $likeIgnoreCase:
+              $ref: '#/components/schemas/LikeIgnoreCaseFilter'
           x-properties-added-in-version:
             - propertyName: "$like"
               addedInVersion: "8.8"
+            - propertyName: "$likeIgnoreCase"
+              addedInVersion: "8.11"
 
     BasicStringFilterProperty:
       description: String property with basic advanced search capabilities.

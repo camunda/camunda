@@ -269,6 +269,24 @@ public class GroupSearchTest extends ClientRestTest {
   }
 
   @Test
+  void shouldSearchGroupsByNameLikeIgnoreCase() {
+    // when
+    client
+        .newGroupsSearchRequest()
+        .filter(f -> f.name(b -> b.likeIgnoreCase("group*")))
+        .send()
+        .join();
+
+    // then
+    final GroupSearchQueryRequest request =
+        gatewayService.getLastRequest(GroupSearchQueryRequest.class);
+    final GroupFilter filter = request.getFilter();
+    assertThat(filter).isNotNull();
+    assertThat(filter.getName().get$LikeIgnoreCase()).isEqualTo("group*");
+    assertThat(filter.getName().get$Like()).isNull();
+  }
+
+  @Test
   void shouldHaveMatchingFilterMethodsInBaseAndFullInterfaces() {
     final Set<String> baseMethods = publicMethodSignatures(GroupFilterBase.class);
     final Set<String> fullMethods =

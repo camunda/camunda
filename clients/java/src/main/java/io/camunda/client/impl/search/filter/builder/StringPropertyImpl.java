@@ -64,4 +64,10 @@ public class StringPropertyImpl extends TypedSearchRequestPropertyProvider<Strin
     filterProperty.set$Like(value);
     return this;
   }
+
+  @Override
+  public StringProperty likeIgnoreCase(final String value) {
+    filterProperty.set$LikeIgnoreCase(value);
+    return this;
+  }
 }

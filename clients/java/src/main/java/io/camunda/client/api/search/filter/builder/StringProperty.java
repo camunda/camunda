@@ -15,4 +15,15 @@
  */
 package io.camunda.client.api.search.filter.builder;
 
-public interface StringProperty extends LikeProperty<String, String, StringProperty> {}
+public interface StringProperty extends LikeProperty<String, String, StringProperty> {
+
+  /**
+   * Matches the property against the given pattern like {@link #like(Object)}, ignoring upper and
+   * lower case. The supported wildcards are {@code *} (zero or more characters) and {@code ?} (one
+   * character).
+   *
+   * @param value the pattern to match
+   * @return the updated property
+   */
+  StringProperty likeIgnoreCase(final String value);
+}
