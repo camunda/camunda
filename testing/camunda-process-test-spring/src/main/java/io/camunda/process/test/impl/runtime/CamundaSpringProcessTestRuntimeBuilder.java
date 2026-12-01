@@ -16,12 +16,13 @@
 package io.camunda.process.test.impl.runtime;
 
 import io.camunda.process.test.api.CamundaProcessTestRuntimeMode;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestRuntimeConfiguration;
 
 public class CamundaSpringProcessTestRuntimeBuilder {
 
   public static CamundaProcessTestRuntime buildRuntime(
-      final CamundaProcessTestRuntimeBuilder runtimeBuilder,
+      final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder,
       final CamundaProcessTestRuntimeConfiguration runtimeConfiguration) {
 
     final CamundaProcessTestRuntimeMode runtimeMode = runtimeConfiguration.getRuntimeMode();
@@ -41,7 +42,7 @@ public class CamundaSpringProcessTestRuntimeBuilder {
   }
 
   private static void configureManagedRuntime(
-      final CamundaProcessTestRuntimeBuilder runtimeBuilder,
+      final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder,
       final CamundaProcessTestRuntimeConfiguration runtimeConfiguration) {
 
     runtimeBuilder
@@ -70,7 +71,7 @@ public class CamundaSpringProcessTestRuntimeBuilder {
   }
 
   private static void configureRemoteRuntime(
-      final CamundaProcessTestRuntimeBuilder runtimeBuilder,
+      final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder,
       final CamundaProcessTestRuntimeConfiguration runtimeConfiguration) {
 
     runtimeBuilder
