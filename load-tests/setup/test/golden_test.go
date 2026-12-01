@@ -41,9 +41,7 @@ var update = flag.Bool("update-golden", false,
 //
 // DualRegion renders the platform and load-test-setup charts as one half of a dual region cluster
 // (dual_region=true). The scenario name must end in -ra (region A) or -rb (region B), as the
-// namespace does. A set Workload is passed to both renders. The scenario=max overrides that
-// the dual region application-override.yml merges in have no golden scenario,
-// as dual region is not stress tested. Only supported on versions with camunda-platform-values-dual-region.yaml
+// namespace does. A set Workload is passed to both renders. Only supported on versions with camunda-platform-values-dual-region.yaml
 // (main, stable-810).
 //
 // PlatformOnly, when true, renders only the platform chart. Use it for
@@ -161,6 +159,9 @@ var defaultScenarios = []scenario{
 	// region-b renders the exporter without deploying Optimize.
 	{Name: "optimize-realistic-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
 	{Name: "optimize-realistic-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	// scenario=max adds its broker overrides to the dual region override file and shortens the
+	// archiver wait of the exporters, the one branch of the merge the scenarios above do not take.
+	{Name: "max-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "max"},
 	// Without Optimize the legacy zeebe-record exporter is not generated, only the region exporters.
 	{Name: "elasticsearch-dual-region-ra", Storage: "elasticsearch", Optimize: false, DualRegion: true},
 	// Without secondary storage there is nothing to export to, so no exporters are generated.

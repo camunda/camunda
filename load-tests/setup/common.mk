@@ -446,11 +446,15 @@ _dual_region_archive_wait = $(if $(filter max,$(scenario)),$(scenario_max_archiv
 .PHONY: generate-dual-region-values
 generate-dual-region-values:
 	set -e; \
+	command -v envsubst >/dev/null || { echo 'Error: envsubst (gettext) is required for dual_region=true' >&2; exit 1; }; \
+	for fragment in $(_dual_region_fragments); do \
+	  [ -f "$$fragment" ] || { echo "Error: $$fragment is missing, scaffold the namespace again with newLoadTest.sh" >&2; exit 1; }; \
+	done; \
 	export REGION_A_NAMESPACE='$(_dual_region_namespace_a)' REGION_B_NAMESPACE='$(_dual_region_namespace_b)'; \
 	if [ '$(secondary_storage)' = elasticsearch ]; then \
 	  HISTORY="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.history' camunda-platform-values-defaults.yaml)"; \
 	  if [ -n '$(_dual_region_archive_wait)' ]; then \
-	    HISTORY="$$(yq eval --output-format=json --indent=0 '.waitPeriodBeforeArchiving = "$(_dual_region_archive_wait)"' <<<"$$HISTORY")"; \
+	    HISTORY="$$(printf '%s' "$$HISTORY" | yq eval --output-format=json --indent=0 '.waitPeriodBeforeArchiving = "$(_dual_region_archive_wait)"' -)"; \
 	  fi; \
 	  LEGACY_RETENTION="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.retention | .policyName = "zeebe-record-retention-policy"' camunda-platform-values-defaults.yaml)"; \
 	  export HISTORY LEGACY_RETENTION; \
