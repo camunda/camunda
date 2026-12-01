@@ -23,6 +23,7 @@ import io.camunda.process.test.api.coverage.CoverageCollector;
 import io.camunda.process.test.api.coverage.CoverageCollectorBuilder;
 import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.assertions.CamundaDataSource;
 import io.camunda.process.test.impl.assertions.util.InstantProbeAwaitBehavior;
 import io.camunda.process.test.impl.cleanup.CleanupStrategy;
@@ -40,8 +41,7 @@ import io.camunda.process.test.impl.proxy.CamundaClientProxy;
 import io.camunda.process.test.impl.proxy.CamundaProcessTestContextProxy;
 import io.camunda.process.test.impl.proxy.TestCaseRunnerProxy;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilder;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilderImpl;
 import io.camunda.process.test.impl.runtime.CamundaSpringProcessTestRuntimeBuilder;
 import io.camunda.process.test.impl.similarity.SemanticSimilarityConfigResolver;
 import io.camunda.process.test.impl.testCases.CamundaTestCaseRunner;
@@ -95,7 +95,7 @@ public class CamundaProcessTestExecutionListener implements TestExecutionListene
   // run. Share the collector in a static field to report the coverage of all test classes together.
   private static CoverageCollector sharedCoverageCollector;
 
-  private final CamundaProcessTestRuntimeBuilder containerRuntimeBuilder;
+  private final CamundaProcessTestRuntimeBuilderImpl containerRuntimeBuilder;
   private final CamundaProcessTestResultPrinter processTestResultPrinter;
   private final CoverageCollectorBuilder coverageCollectorBuilder;
   private final TestDeploymentService testDeploymentService;
@@ -121,7 +121,7 @@ public class CamundaProcessTestExecutionListener implements TestExecutionListene
   }
 
   CamundaProcessTestExecutionListener(
-      final CamundaProcessTestRuntimeBuilder containerRuntimeBuilder,
+      final CamundaProcessTestRuntimeBuilderImpl containerRuntimeBuilder,
       final CoverageCollectorBuilder coverageCollectorBuilder,
       final Consumer<String> testResultPrintStream) {
     this.containerRuntimeBuilder = containerRuntimeBuilder;

@@ -23,6 +23,7 @@ import io.camunda.process.test.api.coverage.CoverageCollectorBuilder;
 import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.judge.JudgeConfig;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.api.similarity.SemanticSimilarityConfig;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.impl.assertions.CamundaDataSource;
@@ -37,8 +38,7 @@ import io.camunda.process.test.impl.extension.CamundaProcessTestContextImpl;
 import io.camunda.process.test.impl.extension.ConditionalBehaviorEngine;
 import io.camunda.process.test.impl.judge.ChatModelAdapterResolver;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilder;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilderImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeDefaults;
 import io.camunda.process.test.impl.runtime.properties.SemanticSimilarityProperties;
 import io.camunda.process.test.impl.similarity.EmbeddingModelAdapterResolver;
@@ -118,7 +118,7 @@ public class CamundaProcessTestExtension
   private final List<AutoCloseable> createdClients = new ArrayList<>();
   private final TestDeploymentService testDeploymentService = new TestDeploymentService();
 
-  private final CamundaProcessTestRuntimeBuilder runtimeBuilder;
+  private final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder;
   private final CamundaProcessTestResultPrinter processTestResultPrinter;
   private final CoverageCollectorBuilder coverageCollectorBuilder;
 
@@ -144,7 +144,7 @@ public class CamundaProcessTestExtension
       new ConditionalBehaviorEngine();
 
   CamundaProcessTestExtension(
-      final CamundaProcessTestRuntimeBuilder containerRuntimeBuilder,
+      final CamundaProcessTestRuntimeBuilderImpl containerRuntimeBuilder,
       final CoverageCollectorBuilder coverageCollectorBuilder,
       final Consumer<String> testResultPrintStream) {
     runtimeBuilder = containerRuntimeBuilder;
@@ -263,7 +263,7 @@ public class CamundaProcessTestExtension
         .ifPresent(CamundaAssert::setJudgeConfig);
   }
 
-  private void initializeAssertions(final CamundaProcessTestRuntimeBuilder runtimeBuilder) {
+  private void initializeAssertions(final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder) {
     runtimeBuilder.getAssertionTimeout().ifPresent(CamundaAssert::setAssertionTimeout);
     runtimeBuilder.getAssertionInterval().ifPresent(CamundaAssert::setAssertionInterval);
   }
