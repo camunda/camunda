@@ -54,7 +54,13 @@ public enum VariableOperationType {
    */
   JOB_FAILURE,
 
-  /** A throw error request from a job with variables. */
+  /**
+   * A throw error request from a job with variables. The causing element is the error catch event.
+   *
+   * <p>If catching the error waits for listener jobs that run on termination, such as cancel
+   * execution listeners of a called process or canceling task listeners of a user task, the
+   * variables carry the identity of the worker that completed the last of these jobs.
+   */
   JOB_ERROR,
 
   /** The completion of an execution listener job. */
