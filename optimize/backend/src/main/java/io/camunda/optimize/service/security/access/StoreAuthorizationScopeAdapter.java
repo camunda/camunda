@@ -25,8 +25,8 @@ import java.util.stream.Stream;
  * Looks up the grants of a principal's owners (itself, its groups, roles and mapping rules) in
  * Optimize's access store, for CSL's authorization checks.
  *
- * <p>A grant on {@code *} covers every resource of its type. Optimize holds few grants, so they are
- * read in full and filtered here.
+ * <p>A grant on {@code *} covers every resource of its type. Only the owners' grants are read, as
+ * this runs on every request of the web app.
  */
 public final class StoreAuthorizationScopeAdapter implements AuthorizationScopeRepositoryPort {
 
@@ -73,13 +73,21 @@ public final class StoreAuthorizationScopeAdapter implements AuthorizationScopeR
 
   private Stream<AuthorizationDto> grants(
       final Map<EntityType, Set<String>> owners, final AuthorizationResourceType resourceType) {
-    return authorizationRepository.getAll().stream()
-        .filter(grant -> grant.resourceType() == resourceType)
-        .filter(
-            grant ->
-                owners
-                    .getOrDefault(entityType(grant.ownerType()), Set.of())
-                    .contains(grant.ownerId()));
+    final Map<AuthorizationOwnerType, Set<String>> ownerIds =
+        owners.entrySet().stream()
+            .collect(Collectors.toMap(owner -> ownerType(owner.getKey()), Map.Entry::getValue));
+    return authorizationRepository.getByOwners(resourceType, ownerIds).stream();
+  }
+
+  private static AuthorizationOwnerType ownerType(final EntityType entityType) {
+    return switch (entityType) {
+      case USER -> AuthorizationOwnerType.USER;
+      case CLIENT -> AuthorizationOwnerType.CLIENT;
+      case GROUP -> AuthorizationOwnerType.GROUP;
+      case ROLE -> AuthorizationOwnerType.ROLE;
+      case MAPPING_RULE -> AuthorizationOwnerType.MAPPING_RULE;
+      case UNSPECIFIED -> AuthorizationOwnerType.UNSPECIFIED;
+    };
   }
 
   private static boolean covers(final AuthorizationDto grant, final List<String> resourceIds) {
