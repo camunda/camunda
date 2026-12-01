@@ -477,21 +477,15 @@ make template-load-test scenario=max  # renders load test manifests
 
 Benchmark clusters have authentication enabled. Logging into Operate, Tasklist and Admin webapps requires both Camunda and Keycloak reachable locally so that the SSO redirect works.
 
-1. Port-forward both Camunda and Keycloak:
+[`loadtestctl open`](../loadtestctl/README.md#open) port-forwards the app and Keycloak, copies the `demo` password to the clipboard and opens the browser. It uses the namespace of the current `kubectl` context, or `--namespace`:
 
 ```sh
-kubectl -n <namespace> port-forward svc/camunda 8080:8080 &
-kubectl -n <namespace> port-forward svc/keycloak 18080:18080 &
-wait
+loadtestctl open operate   # or tasklist, optimize
 ```
 
-2. Get the `demo` user password:
+Log in with user `demo` and the password from the clipboard.
 
-```sh
-kubectl -n <namespace> get secret camunda-credentials -o jsonpath="{.data.identity-firstuser-password}" | base64 --decode
-```
-
-3. Open <http://localhost:8080> and log in with user `demo` and the password from the previous step.
+To do it by hand, port-forward `svc/camunda-gateway 8080:8080` and `svc/keycloak 18080:18080`, read the password from the `identity-firstuser-password` key of the `camunda-credentials` secret, and open <http://localhost:8080>.
 
 #### Browser login on physical-tenant runs
 
@@ -506,6 +500,8 @@ browser instance:
 ```sh
 google-chrome --user-data-dir=/tmp/pt-sso --host-resolver-rules="MAP keycloak 127.0.0.1"
 ```
+
+Run `loadtestctl open <app> --no-browser` and open the printed URL in that browser, as the command would otherwise open your default one.
 
 For other browsers, add this line to `/etc/hosts`:
 

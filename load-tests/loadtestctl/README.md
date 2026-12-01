@@ -272,6 +272,20 @@ Variables are substituted in the raw query file before YAML decoding:
 - `$SAMPLE_STEP`: `--sample-step` evaluation resolution used by subqueries, for example
   in `quantile_over_time` or `avg_over_time`.
 
+### open
+
+`loadtestctl open` port-forwards a web app of a load test together with Keycloak, prints the login and opens the browser. It runs in the foreground until Ctrl-C.
+
+```bash
+./loadtestctl open <optimize|identity|operate|tasklist> [-n <namespace>] [--no-browser] [--show-password]
+```
+
+- Keycloak is always forwarded on `localhost:18080`, as the OIDC redirect URIs are fixed to it. Optimize uses `localhost:8083`, Identity `localhost:8084`, Operate and Tasklist `localhost:8080`. Two load tests therefore cannot be open at once.
+- The namespace defaults to the one of the current `kubectl` context, `--namespace` overrides it.
+- The user is `demo`. The password comes from the `camunda-credentials` secret and is copied to the clipboard (`wl-copy`, `xclip` or `pbcopy`). Without a clipboard the command to read it is printed, and `--show-password` prints it.
+- The service names and ports are those of 8.8 and later, 8.7 has separate Operate and Tasklist services.
+- Optimize shows `No static resource for request '/'` when its image was built without the frontend (`build-frontend=false`, the dispatch default).
+
 ## Development
 
 ### Test
