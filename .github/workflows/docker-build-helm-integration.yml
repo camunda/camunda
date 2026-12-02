@@ -971,11 +971,11 @@ jobs:
               continue
             fi
             for _ in $(seq 1 12); do
+              sleep 15
               if run_materialised; then
                 echo "Downstream run created for correlation id ${CORRELATION_ID}."
                 exit 0
               fi
-              sleep 15
             done
             echo "::warning::Dispatch ${attempt}/3 accepted (204) but no run appeared within ~3min; re-dispatching." >&2
           done
