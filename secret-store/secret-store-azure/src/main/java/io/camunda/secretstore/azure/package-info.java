@@ -59,8 +59,10 @@
  * fails every reference as an invalid reference, a missing or {@code null} field is not found and a
  * field that is not a string is an invalid reference; a message names the container secret, never
  * its content. A disabled, expired, not yet active or empty container secret is refused, as in
- * one-by-one mode, for every reference; an empty reference is refused without a read. Listing is
- * not implemented yet (camunda/camunda#71444): no names are listed.
+ * one-by-one mode, for every reference; an empty reference is refused without a read. Listing reads
+ * the container secret once and returns its top-level field names; a disabled or empty container
+ * secret lists none, and a missing one, a value that is not a JSON object, or any other failure to
+ * read it, makes the store unavailable.
  *
  * <p>See {@link io.camunda.secretstore.azure.AzureKeyVaultStoreConfig} for every setting and its
  * default.

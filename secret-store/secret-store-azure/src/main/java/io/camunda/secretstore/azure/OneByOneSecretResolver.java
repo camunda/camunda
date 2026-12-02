@@ -9,8 +9,6 @@ package io.camunda.secretstore.azure;
 
 import static io.camunda.secretstore.SecretErrorCode.INVALID_REF;
 
-import com.azure.core.exception.ClientAuthenticationException;
-import com.azure.core.exception.HttpResponseException;
 import com.azure.security.keyvault.secrets.SecretClient;
 import io.camunda.secretstore.SecretResolutionResult;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
@@ -189,17 +187,11 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
   }
 
   private SecretStoreUnavailableException listingFailed(final RuntimeException e) {
-    final var hint = isListingDenied(e) ? ". To list secrets, " + LIST_PERMISSION_HINT : "";
-    return AzureKeyVaultErrors.listingUnavailable(storeDescription, e, hint);
-  }
-
-  // a 403 from the vault's network rules is not about the identity's permissions
-  private static boolean isListingDenied(final RuntimeException e) {
-    return e instanceof final HttpResponseException http
-        && !(e instanceof ClientAuthenticationException)
-        && http.getResponse() != null
-        && http.getResponse().getStatusCode() == 403
-        && !AzureKeyVaultErrors.isRefusedByNetworkRules(http);
+    final var hint =
+        AzureKeyVaultErrors.isPermissionDenied(e)
+            ? ". To list secrets, " + LIST_PERMISSION_HINT
+            : "";
+    return AzureKeyVaultErrors.listingUnavailable(storeDescription, "list secrets", e, hint);
   }
 
   /** One request per name, so the store fans a request out across names. */
