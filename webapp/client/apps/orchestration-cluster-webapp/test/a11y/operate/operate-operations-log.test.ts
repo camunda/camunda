@@ -77,12 +77,12 @@ test.beforeEach(({network}) => {
 });
 
 test('should have no accessibility violations with the filters and the audit log table', async ({
-	operatePreviewOperationsLogPage,
+	operateOperationsLogPage,
 	makeAxeBuilder,
 }) => {
-	await operatePreviewOperationsLogPage.goto();
-	await expect(operatePreviewOperationsLogPage.table).toBeVisible();
-	await expect(operatePreviewOperationsLogPage.filtersPanel).toBeVisible();
+	await operateOperationsLogPage.goto();
+	await expect(operateOperationsLogPage.table).toBeVisible();
+	await expect(operateOperationsLogPage.filtersPanel).toBeVisible();
 
 	const results = await makeAxeBuilder().analyze();
 	expect(results.violations).toEqual([]);
@@ -90,10 +90,10 @@ test('should have no accessibility violations with the filters and the audit log
 
 test('should have no accessibility violations with the details modal open', async ({
 	page,
-	operatePreviewOperationsLogPage,
+	operateOperationsLogPage,
 	makeAxeBuilder,
 }) => {
-	await operatePreviewOperationsLogPage.goto();
+	await operateOperationsLogPage.goto();
 	await page.getByRole('button', {name: 'Open details'}).first().click();
 	await expect(page.getByRole('dialog')).toBeVisible();
 
@@ -104,11 +104,11 @@ test('should have no accessibility violations with the details modal open', asyn
 test('should have no accessibility violations when the audit log request fails', async ({
 	page,
 	network,
-	operatePreviewOperationsLogPage,
+	operateOperationsLogPage,
 	makeAxeBuilder,
 }) => {
 	network.use(mockQueryAuditLogsEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
-	await operatePreviewOperationsLogPage.goto();
+	await operateOperationsLogPage.goto();
 	await expect(page.getByRole('alert').getByText("Couldn't fetch audit logs")).toBeVisible({
 		timeout: 20_000,
 	});
