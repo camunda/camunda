@@ -147,6 +147,7 @@ public class DbCaseStateTest {
             .setName("Review")
             .setState(CaseStageState.NOT_STARTED)
             .setStart(true)
+            .setAlternative(true)
             .setNextStageIds(List.of("ship"));
 
     // when
@@ -160,6 +161,7 @@ public class DbCaseStateTest {
     assertThat(stored.getName()).isEqualTo("Review");
     assertThat(stored.getState()).isEqualTo(CaseStageState.NOT_STARTED);
     assertThat(stored.isStart()).isTrue();
+    assertThat(stored.isAlternative()).isTrue();
     assertThat(stored.getNextStageIds()).containsExactly("ship");
     assertThat(stored.getProcessInstanceKey()).isEqualTo(11L);
     assertThat(stored.getProcessDefinitionKey()).isEqualTo(456L);

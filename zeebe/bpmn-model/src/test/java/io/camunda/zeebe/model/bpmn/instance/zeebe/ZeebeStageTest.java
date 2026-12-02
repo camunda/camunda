@@ -42,7 +42,134 @@ public class ZeebeStageTest extends BpmnModelElementInstanceTest {
 
   @Override
   public Collection<AttributeAssumption> getAttributesAssumptions() {
-    return Collections.emptyList();
+    return Collections.singletonList(
+        new AttributeAssumption(BpmnModelConstants.ZEEBE_NS, "alternative", false, false, false));
+  }
+
+  @Test
+  public void shouldDefaultAlternativeToFalseAndNotSerializeIt() {
+    // given
+    final BpmnModelInstance modelInstance =
+        Bpmn.createExecutableProcess("process")
+            .startEvent()
+            .subProcess("stage", subProcess -> subProcess.zeebeStage())
+            .endEvent()
+            .done();
+
+    // when
+    final String modelXml = Bpmn.convertToString(modelInstance);
+    final SubProcess subProcess = roundTrip(modelInstance).getModelElementById("stage");
+
+    // then
+    assertThat(subProcess.getSingleExtensionElement(ZeebeStage.class).isAlternative()).isFalse();
+    assertThat(modelXml).doesNotContain("alternative=");
+  }
+
+  @Test
+  public void shouldRoundTripAlternativeStageOnSubProcess() {
+    // given
+    final BpmnModelInstance modelInstance =
+        Bpmn.createExecutableProcess("process")
+            .startEvent()
+            .subProcess("stage", subProcess -> subProcess.zeebeStage(true))
+            .endEvent()
+            .done();
+
+    // when
+    final SubProcess subProcess = roundTrip(modelInstance).getModelElementById("stage");
+
+    // then
+    assertThat(subProcess.getSingleExtensionElement(ZeebeStage.class).isAlternative()).isTrue();
+  }
+
+  @Test
+  public void shouldRoundTripAlternativeStageOnAdHocSubProcess() {
+    // given
+    final BpmnModelInstance modelInstance =
+        Bpmn.createExecutableProcess("process")
+            .startEvent()
+            .adHocSubProcess(
+                "stage",
+                adHocSubProcess -> {
+                  adHocSubProcess.zeebeStage(true);
+                  adHocSubProcess.task("task");
+                })
+            .endEvent()
+            .done();
+
+    // when
+    final SubProcess subProcess = roundTrip(modelInstance).getModelElementById("stage");
+
+    // then
+    assertThat(subProcess.getSingleExtensionElement(ZeebeStage.class).isAlternative()).isTrue();
+  }
+
+  @Test
+  public void shouldRoundTripAlternativeStageOnEventSubProcess() {
+    // given
+    final BpmnModelInstance modelInstance =
+        Bpmn.createExecutableProcess("process")
+            .eventSubProcess(
+                "stage",
+                eventSubProcess ->
+                    eventSubProcess.zeebeStage(true).startEvent().signal("signal").endEvent())
+            .startEvent()
+            .endEvent()
+            .done();
+
+    // when
+    final SubProcess subProcess = roundTrip(modelInstance).getModelElementById("stage");
+
+    // then
+    assertThat(subProcess.getSingleExtensionElement(ZeebeStage.class).isAlternative()).isTrue();
+  }
+
+  @Test
+  public void shouldParseAlternativeStageFromHandWrittenXml() {
+    // when
+    final SubProcess subProcess = readStageXml("<zeebe:stage alternative=\"true\" />");
+
+    // then
+    assertThat(subProcess.getSingleExtensionElement(ZeebeStage.class).isAlternative()).isTrue();
+  }
+
+  @Test
+  public void shouldParseNonAlternativeStageFromHandWrittenXml() {
+    // when
+    final SubProcess subProcess = readStageXml("<zeebe:stage alternative=\"false\" />");
+
+    // then
+    assertThat(subProcess.getSingleExtensionElement(ZeebeStage.class).isAlternative()).isFalse();
+  }
+
+  @Test
+  public void shouldNotTreatInvalidAlternativeValueAsTrue() {
+    // when
+    final SubProcess subProcess = readStageXml("<zeebe:stage alternative=\"yes\" />");
+
+    // then
+    assertThat(subProcess.getSingleExtensionElement(ZeebeStage.class).isAlternative()).isFalse();
+  }
+
+  private static SubProcess readStageXml(final String stageXml) {
+    final String modelXml =
+        String.join(
+            "\n",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+            "<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"",
+            "                  xmlns:zeebe=\"http://camunda.org/schema/zeebe/1.0\"",
+            "                  targetNamespace=\"http://bpmn.io/schema/bpmn\">",
+            "  <bpmn:process id=\"loan-application\" isExecutable=\"true\">",
+            "    <bpmn:subProcess id=\"documents-checked\" name=\"Documents checked\">",
+            "      <bpmn:extensionElements>",
+            "        " + stageXml,
+            "      </bpmn:extensionElements>",
+            "    </bpmn:subProcess>",
+            "  </bpmn:process>",
+            "</bpmn:definitions>");
+    return Bpmn.readModelFromStream(
+            new ByteArrayInputStream(modelXml.getBytes(StandardCharsets.UTF_8)))
+        .getModelElementById("documents-checked");
   }
 
   @Test

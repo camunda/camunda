@@ -15,6 +15,7 @@
  */
 package io.camunda.zeebe.model.bpmn.validation.zeebe;
 
+import io.camunda.zeebe.model.bpmn.impl.ZeebeConstants;
 import io.camunda.zeebe.model.bpmn.instance.ExtensionElements;
 import io.camunda.zeebe.model.bpmn.instance.Process;
 import io.camunda.zeebe.model.bpmn.instance.SubProcess;
@@ -34,6 +35,15 @@ public class ZeebeStageValidator implements ModelElementValidator<ZeebeStage> {
   @Override
   public void validate(
       final ZeebeStage element, final ValidationResultCollector validationResultCollector) {
+    final String alternative = element.getAttributeValue(ZeebeConstants.ATTRIBUTE_ALTERNATIVE);
+    if (alternative != null && !"true".equals(alternative) && !"false".equals(alternative)) {
+      validationResultCollector.addError(
+          0,
+          String.format(
+              "Attribute '%s' must be one of: true, false", ZeebeConstants.ATTRIBUTE_ALTERNATIVE));
+      return;
+    }
+
     final ModelElementInstance owner = getOwner(element);
     if (!isPlacedOnSubProcess(element)) {
       validationResultCollector.addError(

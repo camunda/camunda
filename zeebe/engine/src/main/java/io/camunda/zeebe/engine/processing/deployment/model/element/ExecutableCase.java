@@ -25,6 +25,7 @@ public record ExecutableCase(DirectBuffer titleVariable, List<ExecutableStage> s
    *
    * @param elementId the id of the sub-process element that models the stage
    * @param name the name of the stage, empty if it has none
+   * @param alternative whether the stage is marked as an alternative
    */
-  public record ExecutableStage(String elementId, String name) {}
+  public record ExecutableStage(String elementId, String name, boolean alternative) {}
 }

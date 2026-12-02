@@ -263,6 +263,27 @@ public class ZeebeStageValidationTest {
   }
 
   @Test
+  void shouldRejectStageWhenAlternativeIsNotTrueOrFalse() {
+    // given
+    final BpmnModelInstance process =
+        Bpmn.createExecutableProcess("stage-with-invalid-alternative")
+            .zeebeCase(CASE_TITLE)
+            .startEvent()
+            .subProcess("stage", stage -> stage.zeebeStage().embeddedSubProcess().startEvent())
+            .endEvent()
+            .done();
+    process
+        .<SubProcess>getModelElementById("stage")
+        .getSingleExtensionElement(ZeebeStage.class)
+        .getDomElement()
+        .setAttribute("alternative", "yes");
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessHasViolations(
+        process, expect(ZeebeStage.class, "Attribute 'alternative' must be one of: true, false"));
+  }
+
+  @Test
   void shouldRejectStageMarkerInsideDocumentation() {
     // given
     final String xml =

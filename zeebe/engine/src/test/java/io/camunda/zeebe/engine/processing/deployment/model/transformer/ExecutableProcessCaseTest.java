@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import io.camunda.zeebe.el.ExpressionLanguage;
 import io.camunda.zeebe.el.ExpressionLanguageFactory;
 import io.camunda.zeebe.engine.processing.bpmn.clock.ZeebeFeelEngineClock;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCase.ExecutableStage;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableProcess;
 import io.camunda.zeebe.engine.processing.deployment.model.transformation.BpmnTransformer;
 import io.camunda.zeebe.model.bpmn.Bpmn;
@@ -140,6 +141,37 @@ class ExecutableProcessCaseTest {
     assertThat(process.getCaseDefinition().stages())
         .extracting(stage -> stage.elementId(), stage -> stage.name())
         .containsExactly(tuple("a", "A"), tuple("b", "B"), tuple("c", "C"));
+  }
+
+  @Test
+  void shouldReadAlternativeFlagOfStages() {
+    // given
+    final ProcessBuilder processBuilder =
+        Bpmn.createExecutableProcess(PROCESS_ID).zeebeCase(TITLE_VARIABLE);
+    // the elements are created in this order, which is the document order of the model
+    final var flow =
+        processBuilder
+            .startEvent()
+            .subProcess(
+                "a", stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent());
+    final var adHocFlow =
+        flow.adHocSubProcess(
+            "b",
+            stage -> {
+              stage.zeebeStage(true);
+              stage.task("inner");
+            });
+    processBuilder.eventSubProcess(
+        "c", stage -> stage.zeebeStage(true).startEvent().signal("stage-signal").endEvent());
+    final BpmnModelInstance model = adHocFlow.endEvent().done();
+
+    // when
+    final ExecutableProcess process = transform(model);
+
+    // then
+    assertThat(process.getCaseDefinition().stages())
+        .extracting(ExecutableStage::elementId, ExecutableStage::alternative)
+        .containsExactly(tuple("a", false), tuple("b", true), tuple("c", true));
   }
 
   @Test
