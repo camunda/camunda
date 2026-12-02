@@ -182,6 +182,8 @@ registerProject(":zeebe-protocol-impl", "zeebe/protocol-impl")
 
 registerProject(":zeebe-log-format", "zeebe/log-format")
 
+registerProject(":zeebe-log-records", "zeebe/log-records")
+
 registerProject(":zeebe-exporter-filter", "zeebe/exporter-filter")
 
 registerProject(":camunda-exporter", "zeebe/exporters/camunda-exporter")

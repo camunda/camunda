@@ -20,6 +20,8 @@ dependencies {
   implementation(project(":zeebe-protocol"))
   implementation(project(":zeebe-db"))
   implementation(project(":zeebe-protocol-impl"))
+  implementation(project(":zeebe-log-format"))
+  implementation(project(":zeebe-log-records"))
   implementation(project(":zeebe-logstreams"))
   api(libs.com.fasterxml.jackson.core.jackson.annotations)
   implementation(project(":zeebe-msgpack-value"))

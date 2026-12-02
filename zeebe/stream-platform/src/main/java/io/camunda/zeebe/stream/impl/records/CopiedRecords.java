@@ -7,47 +7,89 @@
  */
 package io.camunda.zeebe.stream.impl.records;
 
+import io.camunda.zeebe.log.format.RawLogRecord;
+import io.camunda.zeebe.log.records.LogRecord;
+import io.camunda.zeebe.log.records.LogRecordReader;
 import io.camunda.zeebe.logstreams.log.LoggedEvent;
 import io.camunda.zeebe.protocol.impl.record.CopiedRecord;
-import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import org.agrona.DirectBuffer;
-import org.agrona.concurrent.UnsafeBuffer;
 
 public final class CopiedRecords {
 
   private CopiedRecords() {}
 
+  @SuppressWarnings("rawtypes")
   public static CopiedRecord createCopiedRecord(final int partitionId, final LoggedEvent rawEvent) {
-    // we have to access the underlying buffer and copy the metadata and value bytes
-    // otherwise next event will overwrite the event before, since UnpackedObject
-    // and RecordMetadata has properties (buffers, StringProperty etc.) which only wraps the given
-    // buffer instead of copying it
+    final var decoded = LogRecordReader.decode(partitionId, new LoggedEventRawRecord(rawEvent));
+    return switch (decoded) {
+      case final LogRecord.Known known -> (CopiedRecord<?>) known.record();
+      case final LogRecord.Unknown unknown ->
+          throw new IllegalArgumentException(
+              "Cannot copy record at position %d with unknown value type %d"
+                  .formatted(unknown.position(), unknown.valueType()));
+    };
+  }
 
-    final DirectBuffer contentBuffer = rawEvent.getValueBuffer();
+  private record LoggedEventRawRecord(LoggedEvent event) implements RawLogRecord {
 
-    final byte[] metadataBytes = new byte[rawEvent.getMetadataLength()];
-    contentBuffer.getBytes(rawEvent.getMetadataOffset(), metadataBytes);
-    final DirectBuffer metadataBuffer = new UnsafeBuffer(metadataBytes);
+    @Override
+    public short version() {
+      return event.getVersion();
+    }
 
-    final RecordMetadata metadata = new RecordMetadata();
-    metadata.wrap(metadataBuffer, 0, metadataBuffer.capacity());
+    @Override
+    public boolean shouldSkipProcessing() {
+      return event.shouldSkipProcessing();
+    }
 
-    final byte[] valueBytes = new byte[rawEvent.getValueLength()];
-    contentBuffer.getBytes(rawEvent.getValueOffset(), valueBytes);
-    final DirectBuffer valueBuffer = new UnsafeBuffer(valueBytes);
+    @Override
+    public long position() {
+      return event.getPosition();
+    }
 
-    final UnifiedRecordValue recordValue =
-        UnifiedRecordValue.fromValueType(metadata.getValueType());
-    recordValue.wrap(valueBuffer);
+    @Override
+    public long sourceRecordPosition() {
+      return event.getSourceEventPosition();
+    }
 
-    return new CopiedRecord<>(
-        recordValue,
-        metadata,
-        rawEvent.getKey(),
-        partitionId,
-        rawEvent.getPosition(),
-        rawEvent.getSourceEventPosition(),
-        rawEvent.getTimestamp());
+    @Override
+    public long key() {
+      return event.getKey();
+    }
+
+    @Override
+    public long timestamp() {
+      return event.getTimestamp();
+    }
+
+    @Override
+    public DirectBuffer metadataBuffer() {
+      return event.getMetadata();
+    }
+
+    @Override
+    public int metadataOffset() {
+      return event.getMetadataOffset();
+    }
+
+    @Override
+    public int metadataLength() {
+      return event.getMetadataLength();
+    }
+
+    @Override
+    public DirectBuffer valueBuffer() {
+      return event.getValueBuffer();
+    }
+
+    @Override
+    public int valueOffset() {
+      return event.getValueOffset();
+    }
+
+    @Override
+    public int valueLength() {
+      return event.getValueLength();
+    }
   }
 }
