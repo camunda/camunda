@@ -20,12 +20,13 @@ const IncidentsTab: React.FC = () => {
 	return (
 		<section className="flex h-full min-h-0 flex-col" aria-label={t('operate.processInstance.incidents.list')}>
 			<PanelSearchBar className="px-4">
-				<PanelTitle>
-					{tab.totalIncidentsCount > 0 &&
-						(tab.hasMoreTotalItems
+				{tab.totalIncidentsCount > 0 && (
+					<PanelTitle>
+						{tab.hasMoreTotalItems
 							? t('operate.shared.panelHeader.resultCountMore', {count: tab.totalIncidentsCount})
-							: t('operate.shared.panelHeader.resultCount', {count: tab.totalIncidentsCount}))}
-				</PanelTitle>
+							: t('operate.shared.panelHeader.resultCount', {count: tab.totalIncidentsCount})}
+					</PanelTitle>
+				)}
 				<IncidentsFilter />
 			</PanelSearchBar>
 			<div className="flex min-h-0 flex-1 flex-col p-4">

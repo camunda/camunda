@@ -16,7 +16,6 @@ type Props = {
 	name: string;
 	titleText: string;
 	items: string[];
-	// Places the label beside the select when the nearest @container is wide enough
 	isInlineWhenWide?: boolean;
 };
 
