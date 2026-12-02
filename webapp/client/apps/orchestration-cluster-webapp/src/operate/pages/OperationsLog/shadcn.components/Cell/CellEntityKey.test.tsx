@@ -14,8 +14,8 @@ import {CellEntityKey} from './CellEntityKey';
 
 function renderEntityKey(item: ReturnType<typeof createAuditLog>, tenantId?: string) {
 	return renderWithRouter(() => <CellEntityKey item={item} tenantId={tenantId} />, {
-		path: '/operate-preview/operations-log',
-		initialEntry: '/operate-preview/operations-log',
+		path: '/operate/operations-log',
+		initialEntry: '/operate/operations-log',
 	});
 }
 
