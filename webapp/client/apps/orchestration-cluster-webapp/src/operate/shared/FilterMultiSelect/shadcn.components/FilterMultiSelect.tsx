@@ -39,7 +39,7 @@ const FilterMultiSelect: React.FC<Props> = ({name, titleText, items, isInlineWhe
 						: [];
 
 				return (
-					<div className={cn(isInlineWhenWide && '@[50rem]:flex @[50rem]:items-center @[50rem]:gap-2')}>
+					<div className={cn(isInlineWhenWide && '@[50rem]:flex @[50rem]:h-8 @[50rem]:items-center @[50rem]:gap-2')}>
 						<Label id={labelId} htmlFor={name} className={cn(isInlineWhenWide && '@[50rem]:whitespace-nowrap')}>
 							{titleText}
 						</Label>
