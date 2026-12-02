@@ -43,7 +43,7 @@ public class DiskSpaceUsageMonitorActor extends Actor implements DiskSpaceUsageM
     healthProbeInterval = diskCfg.getHealthProbe().getInterval();
     healthProbe =
         new DiskHealthProbe(
-            dataCfg.getRuntimeRootDirectory(), diskCfg.getHealthProbe().getSlowThreshold(), meterRegistry);
+            dataCfg.getRuntimeRootDirectory(), diskCfg.getSlowFlushThreshold(), meterRegistry);
   }
 
   @Override
