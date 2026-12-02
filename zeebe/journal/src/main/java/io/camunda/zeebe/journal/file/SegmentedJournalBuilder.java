@@ -33,6 +33,9 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings("UnusedReturnValue")
 public class SegmentedJournalBuilder {
 
+  /** Journal flushes taking longer than this are logged as slow, unless configured otherwise. */
+  public static final Duration DEFAULT_SLOW_FLUSH_THRESHOLD = Duration.ofSeconds(1);
+
   // file deletion blocks, so it must not use the common pool, which segment preparation also uses;
   // idle threads end, so the pool needs no shutdown
   private static final Executor SEGMENT_DELETION_EXECUTOR =
@@ -59,7 +62,7 @@ public class SegmentedJournalBuilder {
   private @Nullable JournalMetaStore journalMetaStore;
   private final MeterRegistry meterRegistry;
   private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
-  private Duration slowFlushThreshold = JournalMetrics.DEFAULT_SLOW_FLUSH_THRESHOLD;
+  private Duration slowFlushThreshold = DEFAULT_SLOW_FLUSH_THRESHOLD;
 
   SegmentedJournalBuilder(final MeterRegistry meterRegistry) {
     this.meterRegistry = meterRegistry;

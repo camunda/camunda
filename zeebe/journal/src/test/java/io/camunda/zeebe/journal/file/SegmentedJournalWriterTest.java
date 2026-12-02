@@ -166,7 +166,10 @@ final class SegmentedJournalWriterTest {
   void shouldInvalidateNextEntryAfterAppend() {
     try (final SegmentedJournalReader reader =
         new SegmentedJournalReader(
-            journalFactory.journal(segments), new JournalMetrics(meterRegistry), false)) {
+            journalFactory.journal(segments),
+            new JournalMetrics(
+                meterRegistry, SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD, "journal"),
+            false)) {
       // when
       writer.append(-1, journalFactory.entry());
 
@@ -192,7 +195,8 @@ final class SegmentedJournalWriterTest {
     try (final SegmentedJournalReader reader =
         new SegmentedJournalReader(
             followerJournalFactory.journal(followerSegments),
-            new JournalMetrics(meterRegistry),
+            new JournalMetrics(
+                meterRegistry, SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD, "journal"),
             false)) {
       // when
       final byte[] serializedRecord = BufferUtil.bufferAsArray(writtenRecord.serializedRecord());

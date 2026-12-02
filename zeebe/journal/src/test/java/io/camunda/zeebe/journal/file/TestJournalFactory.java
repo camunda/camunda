@@ -46,7 +46,9 @@ final class TestJournalFactory {
   private final MockJournalMetastore metaStore = new MockJournalMetastore();
   @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
 
-  private final JournalMetrics metrics = new JournalMetrics(meterRegistry);
+  private final JournalMetrics metrics =
+      new JournalMetrics(
+          meterRegistry, SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD, "journal");
   private final JournalIndex index = new SparseJournalIndex(1);
 
   private final int maxEntryCount;
