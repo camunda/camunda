@@ -97,7 +97,7 @@ export interface GateCheck {
   readonly reasons: readonly string[];
 }
 
-/** The aggregate gate outcome the entrypoint reports and the comment renders. */
+/** The aggregate gate outcome the entrypoint reports and the review body renders. */
 export interface GateOutcome {
   readonly outcome: PolicyOutcome;
   readonly checks: readonly GateCheck[];

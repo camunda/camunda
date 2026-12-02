@@ -7,9 +7,9 @@ description: >
 inputs:
   token:
     description: >
-      Token used to read issue/PR metadata and — when can-write is true — post
-      the sticky comment and sync the no-issue label. Pass GITHUB_TOKEN; the job
-      needs `pull-requests: write` for the comment and label, plus `issues:
+      Token used to read issue/PR metadata and — when can-write is true — file
+      the blocking review and sync the no-issue label. Pass GITHUB_TOKEN; the job
+      needs `pull-requests: write` for the review and label, plus `issues:
       write` so a deleted no-issue label can be recreated.
     required: true
   pr-number:
@@ -20,7 +20,7 @@ inputs:
       Whether the token can write to this PR. Pass false for fork PRs, where
       GitHub issues a read-only token regardless of the requested permissions:
       the gate still evaluates and reports to the job summary, but skips the
-      comment and label instead of failing on a 403. Defaults to false so a
+      review and label instead of failing on a 403. Defaults to false so a
       caller that forgets it degrades to read-only rather than erroring.
     required: false
     default: 'false'
@@ -30,8 +30,9 @@ inputs:
       REQUEST_CHANGES review as github-actions[bot] and dismisses it when the
       gate passes, so the required-reviews rule blocks the merge without a
       second required status check. Never approves. Needs `pull-requests:
-      write`; dismissing needs the bot on the ruleset's dismissal allowlist
-      when "Restrict who can dismiss reviews" is on.
+      write`. Dismissal is unrestricted by design, so a human can clear a
+      wrongly blocking review; if "Restrict who can dismiss reviews" is ever
+      enabled, the bot must be on its allowlist.
     required: false
     default: 'false'
   enforce:
@@ -48,7 +49,7 @@ outputs:
   label-action:
     description: added | removed | noop — what the no-issue label sync did.
   review-action:
-    description: requested | dismissed | noop — what the blocking-review sync did.
+    description: requested | updated | refiled | dismissed | skipped | noop — what the blocking-review sync did (skipped = the PR is authored by github-actions[bot]).
 runs:
   using: node24
   main: dist/index.js
