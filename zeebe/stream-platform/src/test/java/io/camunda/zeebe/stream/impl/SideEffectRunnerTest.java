@@ -8,6 +8,7 @@
 package io.camunda.zeebe.stream.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -139,6 +140,30 @@ final class SideEffectRunnerTest {
     final var stage = endedStage(ProcessingTrace.STAGE_AWAIT_COMMIT);
     assertThat(stage).isNotNull();
     assertThat(stage.getStatus().getStatusCode())
+        .isEqualTo(io.opentelemetry.api.trace.StatusCode.ERROR);
+  }
+
+  @Test
+  void shouldNotFailWhenSubmittedSideEffectsRunAfterClose() {
+    // given - committed, so the execution job is captured but has not run yet
+    final var trace = startTrace(5);
+    runner.addSideEffects(5, List.of(), List.of(), () -> {}, trace);
+    runner.onCommittedPosition(5);
+    actorJobs.poll().run();
+    assertThat(actorJobs).hasSize(1);
+
+    // when
+    runner.close();
+    final var executeJob = actorJobs.poll();
+
+    // then
+    assertThatCode(executeJob::run).doesNotThrowAnyException();
+    final var requestSpans =
+        OTEL.getSpans().stream()
+            .filter(span -> span.getName().startsWith(ProcessingTrace.SPAN_NAME_PREFIX))
+            .toList();
+    assertThat(requestSpans).hasSize(1);
+    assertThat(requestSpans.getFirst().getStatus().getStatusCode())
         .isEqualTo(io.opentelemetry.api.trace.StatusCode.ERROR);
   }
 

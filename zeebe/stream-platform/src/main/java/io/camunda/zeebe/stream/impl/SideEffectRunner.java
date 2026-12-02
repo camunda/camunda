@@ -212,8 +212,9 @@ final class SideEffectRunner implements CommittedPositionListener {
    */
   void close() {
     tracedAwaitingCommit.clear();
-    SideEffects pending;
-    while ((pending = sideEffects.poll()) != null) {
+    // Not draining the queue: an already submitted executeSideEffects job may still run and
+    // removes its entry from the queue when it completes.
+    for (final var pending : sideEffects) {
       final var trace = pending.trace();
       if (trace != null) {
         trace.abort(ProcessingTrace.EVENT_LEADER_CHANGED, "leader changed before response");
