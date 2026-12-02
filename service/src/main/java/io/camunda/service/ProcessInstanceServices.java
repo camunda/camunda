@@ -45,7 +45,7 @@ import io.camunda.zeebe.gateway.impl.broker.request.BrokerCreateProcessInstanceW
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerDeleteHistoryRequest;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerMigrateProcessInstanceRequest;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerModifyProcessInstanceRequest;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationCreationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationProcessInstanceMigrationPlan;
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationProcessInstanceModificationPlan;
@@ -82,7 +82,7 @@ public final class ProcessInstanceServices
   private final IncidentServices incidentServices;
   private final RequestRetryHandler requestRetryHandler;
   private final ExecutorService executor;
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
 
   public ProcessInstanceServices(
       final BrokerClient brokerClient,
@@ -101,7 +101,7 @@ public final class ProcessInstanceServices
         executorProvider,
         brokerRequestAuthorizationConverter,
         new RequestRetryHandler(brokerClient, brokerClient.getTopologyManager()),
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+        VariableNameLimits.DEFAULT);
   }
 
   public ProcessInstanceServices(
@@ -112,7 +112,7 @@ public final class ProcessInstanceServices
       final IncidentServices incidentServices,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final int maxVariableNameLength) {
+      final VariableNameLimits variableNameLimits) {
     this(
         brokerClient,
         securityContextProvider,
@@ -122,7 +122,7 @@ public final class ProcessInstanceServices
         executorProvider,
         brokerRequestAuthorizationConverter,
         new RequestRetryHandler(brokerClient, brokerClient.getTopologyManager()),
-        maxVariableNameLength);
+        variableNameLimits);
   }
 
   public ProcessInstanceServices(
@@ -143,7 +143,7 @@ public final class ProcessInstanceServices
         executorProvider,
         brokerRequestAuthorizationConverter,
         requestRetryHandler,
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+        VariableNameLimits.DEFAULT);
   }
 
   public ProcessInstanceServices(
@@ -155,7 +155,7 @@ public final class ProcessInstanceServices
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
       final RequestRetryHandler requestRetryHandler,
-      final int maxVariableNameLength) {
+      final VariableNameLimits variableNameLimits) {
     super(
         brokerClient,
         securityContextProvider,
@@ -166,7 +166,7 @@ public final class ProcessInstanceServices
     this.incidentServices = incidentServices;
     this.requestRetryHandler = requestRetryHandler;
     executor = executorProvider.getExecutor();
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
   }
 
   @Override
@@ -278,7 +278,7 @@ public final class ProcessInstanceServices
   public CompletableFuture<ProcessInstanceCreationRecord> createProcessInstance(
       final ProcessInstanceCreateRequest request, final CamundaAuthentication authentication) {
     final var brokerRequest =
-        new BrokerCreateProcessInstanceRequest(maxVariableNameLength)
+        new BrokerCreateProcessInstanceRequest(variableNameLimits)
             .setBpmnProcessId(request.bpmnProcessId())
             .setKey(request.processDefinitionKey())
             .setVersion(request.version())
@@ -304,7 +304,7 @@ public final class ProcessInstanceServices
   public CompletableFuture<ProcessInstanceResultRecord> createProcessInstanceWithResult(
       final ProcessInstanceCreateRequest request, final CamundaAuthentication authentication) {
     final var brokerRequest =
-        new BrokerCreateProcessInstanceWithResultRequest(maxVariableNameLength)
+        new BrokerCreateProcessInstanceWithResultRequest(variableNameLimits)
             .setBpmnProcessId(request.bpmnProcessId())
             .setKey(request.processDefinitionKey())
             .setVersion(request.version())

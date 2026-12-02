@@ -14,14 +14,14 @@ import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.client.api.dto.BrokerResponse;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerCorrelateMessageRequest;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerPublishMessageRequest;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageCorrelationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageRecord;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 public final class MessageServices extends ApiServices<MessageServices> {
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
 
   public MessageServices(
       final BrokerClient brokerClient,
@@ -33,7 +33,7 @@ public final class MessageServices extends ApiServices<MessageServices> {
         securityContextProvider,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+        VariableNameLimits.DEFAULT);
   }
 
   public MessageServices(
@@ -41,13 +41,13 @@ public final class MessageServices extends ApiServices<MessageServices> {
       final SecurityContextProvider securityContextProvider,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final int maxVariableNameLength) {
+      final VariableNameLimits variableNameLimits) {
     super(
         brokerClient,
         securityContextProvider,
         executorProvider,
         brokerRequestAuthorizationConverter);
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
   }
 
   public CompletableFuture<MessageCorrelationRecord> correlateMessage(
@@ -55,7 +55,7 @@ public final class MessageServices extends ApiServices<MessageServices> {
       final CamundaAuthentication authentication) {
     final var brokerRequest =
         new BrokerCorrelateMessageRequest(
-                correlationRequest.name, correlationRequest.correlationKey, maxVariableNameLength)
+                correlationRequest.name, correlationRequest.correlationKey, variableNameLimits)
             .setVariables(getDocumentOrEmpty(correlationRequest.variables))
             .setTenantId(correlationRequest.tenantId);
     return sendBrokerRequest(brokerRequest, authentication);

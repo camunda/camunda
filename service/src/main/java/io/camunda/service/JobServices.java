@@ -36,7 +36,7 @@ import io.camunda.zeebe.gateway.impl.broker.request.BrokerThrowErrorRequest;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerUpdateJobRequest;
 import io.camunda.zeebe.gateway.impl.job.ActivateJobsHandler;
 import io.camunda.zeebe.gateway.impl.job.ResponseObserver;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobResult;
 import io.camunda.zeebe.protocol.record.value.TenantFilter;
@@ -49,7 +49,7 @@ public final class JobServices<T> extends SearchQueryService<JobServices<T>, Job
 
   private final ActivateJobsHandler<T> activateJobsHandler;
   private final JobSearchClient jobSearchClient;
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
 
   public JobServices(
       final BrokerClient brokerClient,
@@ -65,7 +65,7 @@ public final class JobServices<T> extends SearchQueryService<JobServices<T>, Job
         jobSearchClient,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+        VariableNameLimits.DEFAULT);
   }
 
   public JobServices(
@@ -75,7 +75,7 @@ public final class JobServices<T> extends SearchQueryService<JobServices<T>, Job
       final JobSearchClient jobSearchClient,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final int maxVariableNameLength) {
+      final VariableNameLimits variableNameLimits) {
     super(
         brokerClient,
         securityContextProvider,
@@ -83,7 +83,7 @@ public final class JobServices<T> extends SearchQueryService<JobServices<T>, Job
         brokerRequestAuthorizationConverter);
     this.activateJobsHandler = activateJobsHandler;
     this.jobSearchClient = jobSearchClient;
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
   }
 
   public void activateJobs(
@@ -140,7 +140,7 @@ public final class JobServices<T> extends SearchQueryService<JobServices<T>, Job
       final CamundaAuthentication authentication) {
     return sendBrokerRequest(
         new BrokerCompleteJobRequest(
-            jobKey, getDocumentOrEmpty(variables), result, maxVariableNameLength),
+            jobKey, getDocumentOrEmpty(variables), result, variableNameLimits),
         authentication);
   }
 

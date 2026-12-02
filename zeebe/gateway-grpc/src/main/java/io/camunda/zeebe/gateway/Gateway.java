@@ -35,7 +35,7 @@ import io.camunda.zeebe.gateway.metrics.LongPollingMetrics;
 import io.camunda.zeebe.gateway.metrics.LongPollingMetricsDoc;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ActivateJobsResponse;
 import io.camunda.zeebe.gateway.query.impl.QueryApiImpl;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -105,7 +105,7 @@ public final class Gateway implements CloseableSilently {
   private final JwtDecoder jwtDecoder;
   private final OidcClaimsProvider oidcClaimsProvider;
   private final MeterRegistry meterRegistry;
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
 
   public Gateway(
       final GatewayCfg gatewayCfg,
@@ -129,7 +129,7 @@ public final class Gateway implements CloseableSilently {
         jwtDecoder,
         new NoopOidcClaimsProvider(),
         meterRegistry,
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+        VariableNameLimits.DEFAULT);
   }
 
   public Gateway(
@@ -155,7 +155,7 @@ public final class Gateway implements CloseableSilently {
         jwtDecoder,
         new NoopOidcClaimsProvider(),
         meterRegistry,
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+        VariableNameLimits.DEFAULT);
   }
 
   public Gateway(
@@ -170,7 +170,7 @@ public final class Gateway implements CloseableSilently {
       final JwtDecoder jwtDecoder,
       final OidcClaimsProvider oidcClaimsProvider,
       final MeterRegistry meterRegistry,
-      final int maxVariableNameLength) {
+      final VariableNameLimits variableNameLimits) {
     shutdownTimeout = shutdownDuration;
     this.gatewayCfg = gatewayCfg;
     this.securityConfiguration = securityConfiguration;
@@ -182,7 +182,7 @@ public final class Gateway implements CloseableSilently {
     this.jwtDecoder = jwtDecoder;
     this.oidcClaimsProvider = Objects.requireNonNull(oidcClaimsProvider);
     this.meterRegistry = meterRegistry;
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
 
     healthManager = new GatewayHealthManagerImpl();
   }
@@ -260,7 +260,7 @@ public final class Gateway implements CloseableSilently {
             activateJobsHandler,
             streamJobsHandler,
             multiTenancy,
-            maxVariableNameLength);
+            variableNameLimits);
     final var gatewayGrpcService = new GatewayGrpcService(endpointManager);
     return buildServer(serverBuilder, gatewayGrpcService);
   }

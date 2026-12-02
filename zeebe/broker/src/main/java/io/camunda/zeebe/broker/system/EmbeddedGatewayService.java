@@ -13,6 +13,7 @@ import io.camunda.service.UserServices;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.gateway.Gateway;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.gateway.Loggers;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClient;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -59,7 +60,8 @@ public final class EmbeddedGatewayService implements AutoCloseable {
             jwtDecoder,
             oidcClaimsProvider,
             meterRegistry,
-            configuration.getExperimental().getEngine().getValidators().getMaxNameFieldLength());
+            VariableNameLimits.ofMaxLength(
+                configuration.getExperimental().getEngine().getValidators().getMaxNameFieldLength()));
   }
 
   @Override

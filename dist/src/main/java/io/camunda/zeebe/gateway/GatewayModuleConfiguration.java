@@ -18,6 +18,7 @@ import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.gateway.impl.SpringGatewayBridge;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClient;
 import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.CloseableSilently;
 import io.camunda.zeebe.util.VersionUtil;
@@ -68,7 +69,7 @@ public class GatewayModuleConfiguration implements CloseableSilently {
   private final JwtDecoder jwtDecoder;
   private final OidcClaimsProvider oidcClaimsProvider;
   private final MeterRegistry meterRegistry;
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
 
   private Gateway gateway;
 
@@ -100,7 +101,8 @@ public class GatewayModuleConfiguration implements CloseableSilently {
     this.oidcClaimsProvider =
         oidcClaimsProvider != null ? oidcClaimsProvider : new NoopOidcClaimsProvider();
     this.meterRegistry = meterRegistry;
-    maxVariableNameLength = gatewayRestConfiguration.getMaxNameFieldLength();
+    variableNameLimits =
+        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength());
   }
 
   @Bean(destroyMethod = "close")
@@ -132,7 +134,7 @@ public class GatewayModuleConfiguration implements CloseableSilently {
             jwtDecoder,
             oidcClaimsProvider,
             meterRegistry,
-            maxVariableNameLength);
+            variableNameLimits);
     springGatewayBridge.registerGatewayStatusSupplier(gateway::getStatus);
     springGatewayBridge.registerClusterStateSupplier(
         () ->

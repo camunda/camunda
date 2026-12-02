@@ -77,6 +77,7 @@ import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.gateway.impl.job.ActivateJobsHandler;
 import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -123,7 +124,7 @@ public class CamundaServicesConfiguration {
         jobSearchClient,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        gatewayRestConfiguration.getMaxNameFieldLength());
+        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength()));
   }
 
   @Bean
@@ -193,7 +194,7 @@ public class CamundaServicesConfiguration {
         incidentServices,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        gatewayRestConfiguration.getMaxNameFieldLength());
+        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength()));
   }
 
   @Bean
@@ -359,7 +360,7 @@ public class CamundaServicesConfiguration {
         processCache,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        gatewayRestConfiguration.getMaxNameFieldLength());
+        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength()));
   }
 
   @Bean
@@ -417,7 +418,7 @@ public class CamundaServicesConfiguration {
         securityContextProvider,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        gatewayRestConfiguration.getMaxNameFieldLength());
+        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength()));
   }
 
   @Bean
