@@ -47,7 +47,7 @@ public final class StreamProcessorContext implements ReadonlyStreamProcessorCont
   private LogStreamWriter logStreamWriter;
   private CommandResponseWriter commandResponseWriter;
   private InterPartitionCommandSender partitionCommandSender;
-  private Runnable stepDownHook = () -> {};
+  private Runnable onRecordFromNewerVersion = () -> {};
 
   // this is accessed outside, which is why we need to make sure that it is thread-safe
   private volatile StreamProcessor.Phase phase = Phase.INITIAL;
@@ -207,12 +207,12 @@ public final class StreamProcessorContext implements ReadonlyStreamProcessorCont
     this.partitionCommandSender = partitionCommandSender;
   }
 
-  public Runnable getStepDownHook() {
-    return stepDownHook;
+  public Runnable getOnRecordFromNewerVersion() {
+    return onRecordFromNewerVersion;
   }
 
-  public void stepDownHook(final Runnable stepDownHook) {
-    this.stepDownHook = stepDownHook;
+  public void onRecordFromNewerVersion(final Runnable onRecordFromNewerVersion) {
+    this.onRecordFromNewerVersion = onRecordFromNewerVersion;
   }
 
   public Phase getStreamProcessorPhase() {
