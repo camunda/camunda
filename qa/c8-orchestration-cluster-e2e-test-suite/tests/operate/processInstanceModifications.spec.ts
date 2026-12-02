@@ -128,36 +128,38 @@ test.describe('Process Instance Modifications', () => {
     );
 
     test('Editing a variable creates a modification entry', async ({
-      operateProcessInstancePage,
+      operateProcessInstanceViewModificationModePage,
     }) => {
-      await operateProcessInstancePage.editVariableValueModificationMode(
+      await operateProcessInstanceViewModificationModePage.editVariableValue(
         'foo',
         '1',
       );
 
       await expect(
-        operateProcessInstancePage.lastAddedModificationText,
+        operateProcessInstanceViewModificationModePage.lastAddedModificationText,
       ).toBeVisible();
       await expect(
-        operateProcessInstancePage.getEditVariableModificationText('foo'),
+        operateProcessInstanceViewModificationModePage.getEditVariableModificationText(
+          'foo',
+        ),
       ).toBeVisible();
     });
 
     test('Editing the same variable twice shows the latest value', async ({
-      operateProcessInstancePage,
+      operateProcessInstanceViewModificationModePage,
     }) => {
-      await operateProcessInstancePage.editVariableValueModificationMode(
+      await operateProcessInstanceViewModificationModePage.editVariableValue(
         'foo',
         '1',
       );
-      await operateProcessInstancePage.editVariableValueModificationMode(
+      await operateProcessInstanceViewModificationModePage.editVariableValue(
         'foo',
         '3',
       );
-      await operateProcessInstancePage.clickReviewModifications();
+      await operateProcessInstanceViewModificationModePage.clickReviewModificationsButton();
 
       await expect(
-        operateProcessInstancePage.getDialogVariableModificationSummaryText(
+        operateProcessInstanceViewModificationModePage.getDialogVariableModificationSummaryText(
           'foo',
           '3',
         ),
@@ -165,21 +167,21 @@ test.describe('Process Instance Modifications', () => {
     });
 
     test('Undoing a variable edit reverts to the previous value', async ({
-      operateProcessInstancePage,
+      operateProcessInstanceViewModificationModePage,
     }) => {
-      await operateProcessInstancePage.editVariableValueModificationMode(
+      await operateProcessInstanceViewModificationModePage.editVariableValue(
         'foo',
         '1',
       );
-      await operateProcessInstancePage.editVariableValueModificationMode(
+      await operateProcessInstanceViewModificationModePage.editVariableValue(
         'foo',
         '3',
       );
-      await operateProcessInstancePage.undoModification();
-      await operateProcessInstancePage.clickReviewModifications();
+      await operateProcessInstanceViewModificationModePage.undoModification();
+      await operateProcessInstanceViewModificationModePage.clickReviewModificationsButton();
 
       await expect(
-        operateProcessInstancePage.getDialogVariableModificationSummaryText(
+        operateProcessInstanceViewModificationModePage.getDialogVariableModificationSummaryText(
           'foo',
           '1',
         ),
@@ -188,20 +190,21 @@ test.describe('Process Instance Modifications', () => {
 
     test('A variable edit can be removed from the Apply Modifications dialog', async ({
       operateProcessInstancePage,
+      operateProcessInstanceViewModificationModePage,
     }) => {
-      await operateProcessInstancePage.editVariableValueModificationMode(
+      await operateProcessInstanceViewModificationModePage.editVariableValue(
         'foo',
         '2',
       );
-      await operateProcessInstancePage.clickReviewModifications();
+      await operateProcessInstanceViewModificationModePage.clickReviewModificationsButton();
       await expect(
-        operateProcessInstancePage.getVariableModificationSummaryText(
+        operateProcessInstanceViewModificationModePage.getVariableModificationSummaryText(
           'foo',
           '2',
         ),
       ).toBeVisible();
-      await operateProcessInstancePage.clickDeleteVariableModification();
-      await operateProcessInstancePage.clickCancel();
+      await operateProcessInstanceViewModificationModePage.clickDeleteVariableModification();
+      await operateProcessInstanceViewModificationModePage.clickCancel();
 
       await expect(
         operateProcessInstancePage
@@ -259,140 +262,144 @@ test.describe('Process Instance Modifications', () => {
     );
 
     test('Adding a new variable creates a modification entry', async ({
-      operateProcessInstancePage,
+      operateProcessInstanceViewModificationModePage,
     }) => {
-      await operateProcessInstancePage.addNewVariableModificationMode(
-        'newVariables[0]',
+      await operateProcessInstanceViewModificationModePage.addNewVariable(
+        '0',
         'test2',
         '1',
       );
 
       await expect(
-        operateProcessInstancePage.lastAddedModificationText,
+        operateProcessInstanceViewModificationModePage.lastAddedModificationText,
       ).toBeVisible();
       await expect(
-        operateProcessInstancePage.getAddVariableModificationText('test2'),
+        operateProcessInstanceViewModificationModePage.getAddVariableModificationText(
+          'test2',
+        ),
       ).toBeVisible();
     });
 
     test('Editing an added variable name updates the modification entry', async ({
       page,
-      operateProcessInstancePage,
+      operateProcessInstanceViewModificationModePage,
     }) => {
-      await operateProcessInstancePage.addNewVariableModificationMode(
-        'newVariables[0]',
+      await operateProcessInstanceViewModificationModePage.addNewVariable(
+        '0',
         'test2',
         '1',
       );
-      await operateProcessInstancePage
-        .getNewVariableNameFieldSelector('newVariables[0]')
+      await operateProcessInstanceViewModificationModePage
+        .getNewVariableNameFieldSelector('0')
         .clear();
-      await operateProcessInstancePage
-        .getNewVariableNameFieldSelector('newVariables[0]')
+      await operateProcessInstanceViewModificationModePage
+        .getNewVariableNameFieldSelector('0')
         .type('test2-edited');
       await page.keyboard.press('Tab');
 
       await expect(
-        operateProcessInstancePage.lastAddedModificationText,
+        operateProcessInstanceViewModificationModePage.lastAddedModificationText,
       ).toBeVisible();
       await expect(
-        operateProcessInstancePage.getAddVariableModificationText(
+        operateProcessInstanceViewModificationModePage.getAddVariableModificationText(
           'test2-edited',
         ),
       ).toBeVisible();
       await expect(
-        operateProcessInstancePage.getNewVariableNameFieldSelector(
-          'newVariables[0]',
+        operateProcessInstanceViewModificationModePage.getNewVariableNameFieldSelector(
+          '0',
         ),
       ).toHaveValue('test2-edited');
     });
 
     test('Undoing a variable name edit reverts to the original name', async ({
       page,
-      operateProcessInstancePage,
+      operateProcessInstanceViewModificationModePage,
     }) => {
-      await operateProcessInstancePage.addNewVariableModificationMode(
-        'newVariables[0]',
+      await operateProcessInstanceViewModificationModePage.addNewVariable(
+        '0',
         'test2',
         '1',
       );
-      await operateProcessInstancePage
-        .getNewVariableNameFieldSelector('newVariables[0]')
+      await operateProcessInstanceViewModificationModePage
+        .getNewVariableNameFieldSelector('0')
         .clear();
-      await operateProcessInstancePage
-        .getNewVariableNameFieldSelector('newVariables[0]')
+      await operateProcessInstanceViewModificationModePage
+        .getNewVariableNameFieldSelector('0')
         .type('test2-edited');
       await page.keyboard.press('Tab');
-      await operateProcessInstancePage.undoModification();
+      await operateProcessInstanceViewModificationModePage.undoModification();
 
       await expect(
-        operateProcessInstancePage.getNewVariableNameFieldSelector(
-          'newVariables[0]',
+        operateProcessInstanceViewModificationModePage.getNewVariableNameFieldSelector(
+          '0',
         ),
       ).toHaveValue('test2');
     });
 
     test('Variables with the same name in different scopes are tracked as separate modifications', async ({
       operateProcessInstancePage,
+      operateProcessInstanceViewModificationModePage,
     }) => {
-      await operateProcessInstancePage.addNewVariableModificationMode(
-        'newVariables[0]',
+      await operateProcessInstanceViewModificationModePage.addNewVariable(
+        '0',
         'test3',
         '1',
       );
       const addedTokenInHistory = plannedTreeItemName(neverFailsHistoryItem);
       await operateProcessInstancePage.clickTreeItem(addedTokenInHistory);
-      await expect(operateProcessInstancePage.noVariablesText).toBeVisible();
+      await expect(
+        operateProcessInstanceViewModificationModePage.noVariablesText,
+      ).toBeVisible();
 
-      await operateProcessInstancePage.addNewVariableModificationMode(
-        'newVariables[0]',
+      await operateProcessInstanceViewModificationModePage.addNewVariable(
+        '0',
         'test3',
         '1',
       );
 
-      await operateProcessInstancePage.clickReviewModifications();
+      await operateProcessInstanceViewModificationModePage.clickReviewModificationsButton();
       await expect(
-        operateProcessInstancePage.getDialogVariableModificationSummaryText(
+        operateProcessInstanceViewModificationModePage.getDialogVariableModificationSummaryText(
           'test3',
           '1',
         ),
       ).toHaveCount(2);
-      await operateProcessInstancePage.clickDialogCancel();
+      await operateProcessInstanceViewModificationModePage.clickDialogCancel();
     });
 
     test('A variable modification from a specific scope can be removed from the Apply Modifications dialog', async ({
-      page,
       operateProcessInstancePage,
       operateProcessInstanceViewModificationModePage,
     }) => {
-      await operateProcessInstancePage.addNewVariableModificationMode(
-        'newVariables[0]',
+      await operateProcessInstanceViewModificationModePage.addNewVariable(
+        '0',
         'test3',
         '1',
       );
       const addedTokenInHistory = plannedTreeItemName(neverFailsHistoryItem);
       await operateProcessInstancePage.clickTreeItem(addedTokenInHistory);
-      await expect(page.getByText(/The element has no Variables/i)).toBeVisible(
-        {timeout: 30000},
-      );
+      await expect(
+        operateProcessInstanceViewModificationModePage.noVariablesText,
+      ).toBeVisible({timeout: 30000});
 
-      await operateProcessInstancePage.addNewVariableModificationMode(
-        'newVariables[0]',
+      await operateProcessInstanceViewModificationModePage.addNewVariable(
+        '0',
         'test3',
         '1',
       );
 
-      await operateProcessInstancePage.clickReviewModifications();
+      await operateProcessInstanceViewModificationModePage.clickReviewModificationsButton();
       await operateProcessInstanceViewModificationModePage.deleteVariableModificationFromDialog(
         {nameText: 'test3: 1', scopeText: 'Never fails'},
       );
-      await operateProcessInstancePage.clickDialogCancel();
+      await operateProcessInstanceViewModificationModePage.clickDialogCancel();
 
       await expect(
         operateProcessInstancePage.getVariableTestId('newVariables[0]'),
       ).toBeHidden({timeout: 30000});
 
-      await operateProcessInstancePage.clickReviewModifications();
+      await operateProcessInstanceViewModificationModePage.clickReviewModificationsButton();
       const row =
         operateProcessInstanceViewModificationModePage.applyModificationDialogVariableModificationRowByIndex(
           0,

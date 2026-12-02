@@ -52,27 +52,27 @@ export class OperateProcessModificationModePage {
     };
 
     this.exitModificationModeModal = {
-      dialog: page.getByRole('dialog', {
+      dialog: page.getByRole('alertdialog', {
         name: /exit batch modification mode/i,
       }),
       cancelButton: page
-        .getByRole('dialog', {name: /exit batch modification mode/i})
+        .getByRole('alertdialog', {name: /exit batch modification mode/i})
         .getByRole('button', {name: /cancel/i}),
       exitButton: page
-        .getByRole('dialog', {name: /exit batch modification mode/i})
+        .getByRole('alertdialog', {name: /exit batch modification mode/i})
         .getByRole('button', {name: /exit/i}),
       subtitle: page
-        .getByRole('dialog', {name: /exit batch modification mode/i})
-        .getByText(/about to discard all added modifications/i),
+        .getByRole('alertdialog', {name: /exit batch modification mode/i})
+        .getByText(/exiting discards your planned move/i),
     };
 
-    this.batchModificationModeText = page.getByText('Batch Modification Mode', {
+    this.batchModificationModeText = page.getByText('Batch modification mode', {
       exact: true,
     });
 
-    this.modificationNotification = page.locator(
-      '.cds--inline-notification__subtitle',
-    );
+    this.modificationNotification = page
+      .getByRole('status')
+      .filter({hasText: /Move \d+ instances? from/});
   }
 
   async clickMoveButton(): Promise<void> {
@@ -108,11 +108,7 @@ export class OperateProcessModificationModePage {
     sourceFlowNode: string,
     targetFlowNode: string,
   ): Promise<void> {
-    await expect(
-      this.modificationNotification.filter({
-        hasText: 'Modification scheduled',
-      }),
-    ).toBeVisible({timeout: 30000});
+    await expect(this.modificationNotification).toBeVisible({timeout: 30000});
 
     await expect(this.modificationNotification).toContainText(
       `Move ${instanceCount} instances`,

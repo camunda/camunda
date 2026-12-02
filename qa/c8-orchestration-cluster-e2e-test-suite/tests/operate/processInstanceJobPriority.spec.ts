@@ -11,6 +11,7 @@ import {expect} from '@playwright/test';
 import {deploy, createSingleInstance} from 'utils/zeebeClient';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {navigateToAppHome} from '@pages/UtilitiesPage';
+import {expectProcessState} from '@requestHelpers';
 
 type ProcessInstance = {
   processInstanceKey: string;
@@ -19,7 +20,7 @@ type ProcessInstance = {
 let instanceWithExplicitPriority: ProcessInstance;
 let instanceWithDefaultPriority: ProcessInstance;
 
-test.beforeAll(async () => {
+test.beforeAll(async ({request}) => {
   await deploy([
     './resources/simpleServiceTaskWithPriorityProcess.bpmn',
     './resources/simpleServiceTaskProcess.bpmn',
@@ -34,6 +35,13 @@ test.beforeAll(async () => {
     'simpleServiceTaskProcess',
     1,
   );
+
+  for (const {processInstanceKey} of [
+    instanceWithExplicitPriority,
+    instanceWithDefaultPriority,
+  ]) {
+    await expectProcessState(request, processInstanceKey, 'ACTIVE');
+  }
 });
 
 test.describe('Process Instance Job Priority', () => {

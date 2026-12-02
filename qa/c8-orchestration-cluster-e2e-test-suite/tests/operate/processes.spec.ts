@@ -268,7 +268,7 @@ test.describe('Processes', () => {
       await sleep(5000);
 
       await page.goto(
-        `${baseUrl}/operate/processes?processDefinitionId=testProcess&processDefinitionVersion=1`,
+        `${baseUrl}/operate/processes?processDefinitionId=testProcess&processDefinitionVersion=1&active=true&incidents=true`,
       );
 
       await expect(operateDiagramPage.diagram).toBeInViewport();

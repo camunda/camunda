@@ -96,9 +96,7 @@ test.describe('Process Instance Batch Modification', () => {
       await operateProcessModificationModePage.clickUndoButton();
 
       await expect(
-        operateProcessModificationModePage.modificationNotification.filter({
-          hasText: 'Modification scheduled',
-        }),
+        operateProcessModificationModePage.modificationNotification,
       ).toBeHidden();
 
       await expect(

@@ -186,10 +186,9 @@ test.describe('Child Process Instance Migration', () => {
     });
 
     await test.step('Configure target process, version and map flow nodes', async () => {
-      await operateProcessMigrationModePage.targetProcessCombobox.click();
-      await operateProcessMigrationModePage
-        .getOptionByName(targetBpmnProcessId)
-        .click();
+      await expect(
+        operateProcessMigrationModePage.targetProcessCombobox,
+      ).toHaveText(targetBpmnProcessId);
 
       await operateProcessMigrationModePage.clickTargetVersionDropdown();
       await operateProcessMigrationModePage
