@@ -21,6 +21,7 @@ import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.gateway.impl.SpringGatewayBridge;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClient;
 import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.util.VersionUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
@@ -98,7 +99,9 @@ public class GatewayModuleConfiguration {
             jobStreamClient.streamer(),
             passwordEncoder,
             meterRegistry,
-            gatewayRestConfiguration.getMaxNameFieldLength(),
+            new VariableNameLimits(
+                gatewayRestConfiguration.getMaxNameFieldLength(),
+                gatewayRestConfiguration.getMaxVariableNameBytes()),
             serviceRegistry,
             scopedJwtDecoderFactory,
             scopedOidcClaimsProviderFactory,

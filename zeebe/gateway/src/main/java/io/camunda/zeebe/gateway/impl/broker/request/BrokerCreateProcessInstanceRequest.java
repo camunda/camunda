@@ -12,6 +12,7 @@ import io.camunda.zeebe.broker.client.api.dto.BrokerExecuteCommand;
 import io.camunda.zeebe.gateway.impl.broker.HashBasedDispatchStrategy;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass;
 import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationStartInstruction;
@@ -27,16 +28,16 @@ public class BrokerCreateProcessInstanceRequest
     extends BrokerExecuteCommand<ProcessInstanceCreationRecord> {
 
   private final ProcessInstanceCreationRecord requestDto = new ProcessInstanceCreationRecord();
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
   private String businessId;
 
   public BrokerCreateProcessInstanceRequest() {
-    this(VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+    this(VariableNameLimits.DEFAULT);
   }
 
-  public BrokerCreateProcessInstanceRequest(final int maxVariableNameLength) {
+  public BrokerCreateProcessInstanceRequest(final VariableNameLimits variableNameLimits) {
     super(ValueType.PROCESS_INSTANCE_CREATION, ProcessInstanceCreationIntent.CREATE);
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
   }
 
   public BrokerCreateProcessInstanceRequest setBpmnProcessId(final String bpmnProcessId) {
@@ -55,7 +56,7 @@ public class BrokerCreateProcessInstanceRequest
   }
 
   public BrokerCreateProcessInstanceRequest setVariables(final DirectBuffer variables) {
-    VariableNameLengthValidator.validateVariableNameLength(variables, maxVariableNameLength);
+    VariableNameLengthValidator.validateVariableNameLength(variables, variableNameLimits);
     requestDto.setVariables(variables);
     return this;
   }
