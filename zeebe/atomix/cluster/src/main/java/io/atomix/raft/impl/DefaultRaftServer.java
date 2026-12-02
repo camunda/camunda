@@ -20,12 +20,14 @@ import static com.google.common.base.MoreObjects.toStringHelper;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.cluster.RaftCluster;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
+import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
 import io.camunda.zeebe.util.health.FailureListener;
 import java.util.Collection;
@@ -177,6 +179,31 @@ public class DefaultRaftServer implements RaftServer {
   public CompletableFuture<Void> stepDown() {
     return CompletableFuture.runAsync(
         () -> context.transition(Role.FOLLOWER), context.getThreadContext());
+  }
+
+  @Override
+  public CompletableFuture<LeadershipTransferResult> handOffLeadershipTo(final MemberId target) {
+    final var result = new CompletableFuture<LeadershipTransferResult>();
+    context
+        .getThreadContext()
+        .execute(
+            () -> {
+              if (context.getRaftRole() instanceof final LeaderRole leader) {
+                leader.handOffTo(target).whenComplete((r, e) -> complete(result, r, e));
+              } else {
+                result.complete(LeadershipTransferResult.LEADER_CHANGED);
+              }
+            });
+    return result;
+  }
+
+  private static <T> void complete(
+      final CompletableFuture<T> future, final T value, final Throwable error) {
+    if (error != null) {
+      future.completeExceptionally(error);
+    } else {
+      future.complete(value);
+    }
   }
 
   @Override
