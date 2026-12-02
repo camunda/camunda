@@ -507,6 +507,12 @@ public final class ReconfigurationHelper {
   }
 
   private void anointInternal(final CompletableFuture<Void> future) {
+    if (raftContext.isCampaigningDisallowed()) {
+      future.completeExceptionally(
+          new ProtocolException("This node may not campaign for leadership"));
+      return;
+    }
+
     // Register a leader election listener to wait for the election of this node.
     final Consumer<RaftMember> electionListener =
         new Consumer<>() {
