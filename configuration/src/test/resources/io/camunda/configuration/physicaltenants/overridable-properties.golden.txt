@@ -139,6 +139,7 @@ data.secondary-storage.elasticsearch.number-of-shards-per-index.audit-log
 data.secondary-storage.elasticsearch.number-of-shards-per-index.audit-log-cleanup
 data.secondary-storage.elasticsearch.number-of-shards-per-index.authorization
 data.secondary-storage.elasticsearch.number-of-shards-per-index.batch-operation
+data.secondary-storage.elasticsearch.number-of-shards-per-index.case-index
 data.secondary-storage.elasticsearch.number-of-shards-per-index.cluster-variable
 data.secondary-storage.elasticsearch.number-of-shards-per-index.correlated-message-subscription
 data.secondary-storage.elasticsearch.number-of-shards-per-index.decision
@@ -252,6 +253,7 @@ data.secondary-storage.opensearch.number-of-shards-per-index.audit-log
 data.secondary-storage.opensearch.number-of-shards-per-index.audit-log-cleanup
 data.secondary-storage.opensearch.number-of-shards-per-index.authorization
 data.secondary-storage.opensearch.number-of-shards-per-index.batch-operation
+data.secondary-storage.opensearch.number-of-shards-per-index.case-index
 data.secondary-storage.opensearch.number-of-shards-per-index.cluster-variable
 data.secondary-storage.opensearch.number-of-shards-per-index.correlated-message-subscription
 data.secondary-storage.opensearch.number-of-shards-per-index.decision
