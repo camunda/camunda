@@ -148,9 +148,9 @@ final class NettyMessagingServiceTest {
     // given
     final var subject = nextSubject();
     final var loopback = InetAddress.getLoopbackAddress();
-    try (final var clientPort = SocketUtil.reserveNextPort();
-        final var client =
-            newMessagingService(Address.from(loopback.getHostAddress(), clientPort.port()));
+    final var clientAddress = SocketUtil.getNextAddress();
+    try (final var client =
+            newMessagingService(Address.from(loopback.getHostAddress(), clientAddress.getPort()));
         final var server = new ServerSocket(0, 1, loopback)) {
       client.disableHeartbeats();
       startMessagingServices(client);
