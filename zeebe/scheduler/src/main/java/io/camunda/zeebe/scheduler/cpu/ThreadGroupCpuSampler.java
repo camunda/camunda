@@ -199,20 +199,6 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     }
   }
 
-  private record RegistrationSnapshot(Map<String, Registration> registrations) {}
-
-  /**
-   * @param group thread group to sample
-   * @param cpus positive, finite CPU quota in CPUs
-   * @param generation incarnation id; unchanged across quota updates, incremented to reset baseline
-   *     and debt for a re-registered group
-   */
-  public record Registration(ThreadGroup group, double cpus, long generation) {
-    public Registration {
-      validateQuota(group, cpus);
-    }
-  }
-
   private static void validateQuota(final ThreadGroup group, final double cpus) {
     if (!Double.isFinite(cpus) || cpus <= 0) {
       throw new IllegalArgumentException(
@@ -417,6 +403,20 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     }
     return bean::getThreadCpuTime;
   }
+
+  /**
+   * @param group thread group to sample
+   * @param cpus positive, finite CPU quota in CPUs
+   * @param generation incarnation id; unchanged across quota updates, incremented to reset baseline
+   *     and debt for a re-registered group
+   */
+  public record Registration(ThreadGroup group, double cpus, long generation) {
+    public Registration {
+      validateQuota(group, cpus);
+    }
+  }
+
+  private record RegistrationSnapshot(Map<String, Registration> registrations) {}
 
   /**
    * Callers already hold {@code ThreadGroupCpuSampler.this}. The methods reenter that same lock so
