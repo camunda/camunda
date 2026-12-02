@@ -7,7 +7,9 @@
  */
 package io.camunda.it.observability;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static io.opentelemetry.sdk.testing.assertj.OpenTelemetryAssertions.assertThat;
+import static io.opentelemetry.sdk.testing.assertj.OpenTelemetryAssertions.equalTo;
+import static io.opentelemetry.sdk.testing.assertj.OpenTelemetryAssertions.satisfies;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -122,28 +124,27 @@ final class DistributedTracingIT {
             tuple("gateway_protocol.Gateway/CreateProcessInstance", SpanKind.SERVER));
     assertChainIsConnected(chain);
 
-    final var brokerClient = chain.get(1);
-    assertThat(brokerClient.getAttributes().get(AttributeKey.stringKey("zeebe.physical_tenant.id")))
-        .isEqualTo(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
-    assertThat(brokerClient.getAttributes().get(AttributeKey.longKey("zeebe.partition.id")))
-        .isEqualTo(1L);
-    assertThat(brokerClient.getAttributes().get(AttributeKey.stringKey("zeebe.broker.id")))
-        .isNotBlank();
+    assertThat(chain.get(1))
+        .hasAttributesSatisfying(
+            equalTo(
+                AttributeKey.stringKey("zeebe.physical_tenant.id"),
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID),
+            equalTo(AttributeKey.longKey("zeebe.partition.id"), 1L),
+            satisfies(AttributeKey.stringKey("zeebe.broker.id"), id -> id.isNotBlank()));
 
     final var brokerRequest = chain.getFirst();
-    assertThat(
-            brokerRequest.getAttributes().get(AttributeKey.stringKey("zeebe.physical_tenant.id")))
-        .isEqualTo(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
-    assertThat(brokerRequest.getAttributes().get(AttributeKey.longKey("zeebe.partition.id")))
-        .isEqualTo(1L);
-    assertThat(brokerRequest.getAttributes().get(AttributeKey.longKey("zeebe.log.position")))
-        .isPositive();
-    assertThat(brokerRequest.getAttributes().get(AttributeKey.stringKey("zeebe.value_type")))
-        .isEqualTo("PROCESS_INSTANCE_CREATION");
-    assertThat(brokerRequest.getAttributes().get(AttributeKey.stringKey("zeebe.intent")))
-        .isEqualTo("CREATE");
-    assertThat(brokerRequest.getAttributes().get(AttributeKey.longKey("zeebe.queue.wait_ms")))
-        .isNotNegative();
+    assertThat(brokerRequest)
+        .hasAttributesSatisfying(
+            equalTo(
+                AttributeKey.stringKey("zeebe.physical_tenant.id"),
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID),
+            equalTo(AttributeKey.longKey("zeebe.partition.id"), 1L),
+            satisfies(
+                AttributeKey.longKey("zeebe.log.position"), position -> position.isPositive()),
+            equalTo(AttributeKey.stringKey("zeebe.value_type"), "PROCESS_INSTANCE_CREATION"),
+            equalTo(AttributeKey.stringKey("zeebe.intent"), "CREATE"),
+            satisfies(
+                AttributeKey.longKey("zeebe.queue.wait_ms"), waitMs -> waitMs.isNotNegative()));
 
     Awaitility.await("all broker stage spans are exported")
         .atMost(Duration.ofSeconds(30))
@@ -157,16 +158,15 @@ final class DistributedTracingIT {
                         "zeebe.update_state",
                         "zeebe.await_commit"));
     final var children = childrenOf(brokerRequest);
-    assertThat(
-            byName(children, "zeebe.process")
-                .getAttributes()
-                .get(AttributeKey.longKey("zeebe.batch.commands")))
-        .isGreaterThan(1L);
-    assertThat(
-            byName(children, "zeebe.write")
-                .getAttributes()
-                .get(AttributeKey.longKey("zeebe.write.records")))
-        .isPositive();
+    assertThat(byName(children, "zeebe.process"))
+        .hasKind(SpanKind.INTERNAL)
+        .hasAttributesSatisfying(
+            satisfies(
+                AttributeKey.longKey("zeebe.batch.commands"), count -> count.isGreaterThan(1L)));
+    assertThat(byName(children, "zeebe.write"))
+        .hasKind(SpanKind.INTERNAL)
+        .hasAttributesSatisfying(
+            satisfies(AttributeKey.longKey("zeebe.write.records"), count -> count.isPositive()));
     assertThat(brokerRequest.getEndEpochNanos())
         .isGreaterThanOrEqualTo(byName(children, "zeebe.await_commit").getEndEpochNanos());
   }
