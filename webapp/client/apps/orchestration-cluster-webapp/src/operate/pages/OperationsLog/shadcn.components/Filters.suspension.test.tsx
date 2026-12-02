@@ -79,8 +79,8 @@ describe('Operations Log (design system) definition suspension', () => {
 		);
 
 		const screen = await renderWithRouter(OperationsLogFromUrl, {
-			path: '/operate-preview/operations-log',
-			initialEntry: '/operate-preview/operations-log?process=invoice&version=3',
+			path: '/operate/operations-log',
+			initialEntry: '/operate/operations-log?process=invoice&version=3',
 		});
 		const versionField = screen.getByRole('combobox', {name: 'Version'});
 		await expect.element(versionField).toBeEnabled();

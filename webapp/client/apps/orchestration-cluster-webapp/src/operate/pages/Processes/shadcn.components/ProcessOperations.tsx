@@ -24,7 +24,6 @@ import {drainingProcessDefinitionsQuery} from '#/operate/pages/Dashboard/Instanc
 import {request, type RequestError} from '#/shared/http/request';
 import {endpoints} from '#/shared/http/endpoints';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
-import {OPERATE_BASE} from '#/shared/operateBase';
 import {ENABLE_PROCESS_DEFINITION_SUSPENSION} from '#/shared/feature-flags';
 import {getProcessDefinitionName} from '../getProcessDefinitionName';
 import {useDefinitionRunningInstancesCount} from '../ProcessOperations/useDefinitionRunningInstancesCount';
@@ -45,7 +44,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 	const {changeSuspension, isPending: isSuspensionPending} = useDefinitionSuspension(
 		definition,
 		(batchOperationKey) =>
-			void navigate({to: `${OPERATE_BASE}/batch-operations/$batchOperationKey` as const, params: {batchOperationKey}}),
+			void navigate({to: '/operate/batch-operations/$batchOperationKey', params: {batchOperationKey}}),
 	);
 
 	const {data: runningInstancesCount} = useDefinitionRunningInstancesCount(definition.processDefinitionKey);
