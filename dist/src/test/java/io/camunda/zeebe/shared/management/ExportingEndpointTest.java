@@ -20,7 +20,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 
 final class ExportingEndpointTest {
   @ParameterizedTest
@@ -36,8 +37,7 @@ final class ExportingEndpointTest {
 
     // then
     assertThat(endpoint.post(operation, false))
-        .returns(
-            WebEndpointResponse.STATUS_INTERNAL_SERVER_ERROR, from(WebEndpointResponse::getStatus));
+        .returns(HttpStatus.INTERNAL_SERVER_ERROR, from(ResponseEntity::getStatusCode));
   }
 
   @ParameterizedTest
@@ -55,8 +55,7 @@ final class ExportingEndpointTest {
 
     // then
     assertThat(endpoint.post(operation, false))
-        .returns(
-            WebEndpointResponse.STATUS_INTERNAL_SERVER_ERROR, from(WebEndpointResponse::getStatus));
+        .returns(HttpStatus.INTERNAL_SERVER_ERROR, from(ResponseEntity::getStatusCode));
   }
 
   @ParameterizedTest
@@ -72,7 +71,7 @@ final class ExportingEndpointTest {
 
     // then
     assertThat(endpoint.post(operation, false))
-        .returns(WebEndpointResponse.STATUS_NO_CONTENT, from(WebEndpointResponse::getStatus));
+        .returns(HttpStatus.NO_CONTENT, from(ResponseEntity::getStatusCode));
   }
 
   @ParameterizedTest
@@ -91,8 +90,7 @@ final class ExportingEndpointTest {
 
     // then
     assertThat(endpoint.post(operation, false))
-        .returns(
-            WebEndpointResponse.STATUS_INTERNAL_SERVER_ERROR, from(WebEndpointResponse::getStatus))
+        .returns(HttpStatus.INTERNAL_SERVER_ERROR, from(ResponseEntity::getStatusCode))
         .satisfies(
             resp -> {
               if (message != null) {
