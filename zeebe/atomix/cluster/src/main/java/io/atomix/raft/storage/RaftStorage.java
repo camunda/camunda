@@ -37,6 +37,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.Objects;
 
 /**
@@ -66,6 +67,7 @@ public final class RaftStorage {
   private final ReceivableSnapshotStore persistedSnapshotStore;
   private final int journalIndexDensity;
   private final SegmentAllocator segmentAllocator;
+  private final Duration slowFlushThreshold;
   private final MeterRegistry meterRegistry;
   private final RaftLogFlusher.Factory flusherFactory;
 
@@ -79,6 +81,7 @@ public final class RaftStorage {
       final ReceivableSnapshotStore persistedSnapshotStore,
       final int journalIndexDensity,
       final SegmentAllocator segmentAllocator,
+      final Duration slowFlushThreshold,
       final MeterRegistry meterRegistry) {
     this.prefix = prefix;
     this.partitionId = partitionId;
@@ -89,6 +92,7 @@ public final class RaftStorage {
     this.persistedSnapshotStore = persistedSnapshotStore;
     this.journalIndexDensity = journalIndexDensity;
     this.segmentAllocator = segmentAllocator;
+    this.slowFlushThreshold = slowFlushThreshold;
     this.meterRegistry = meterRegistry;
 
     try {
@@ -198,6 +202,7 @@ public final class RaftStorage {
         .withFreeDiskSpace(freeDiskSpace)
         .withJournalIndexDensity(journalIndexDensity)
         .withSegmentAllocator(segmentAllocator)
+        .withSlowFlushThreshold(slowFlushThreshold)
         .withMetaStore(metaStore)
         .withFlusher(flusherFactory.createFlusher(threadFactory))
         .build();
@@ -254,6 +259,7 @@ public final class RaftStorage {
         RaftLogFlusher.Factory::direct;
     private static final int DEFAULT_JOURNAL_INDEX_DENSITY = 100;
     private static final boolean DEFAULT_PREALLOCATE_SEGMENT_FILES = true;
+    private static final Duration DEFAULT_SLOW_FLUSH_THRESHOLD = Duration.ofSeconds(1);
 
     // impossible value to make it clear it's unset and there's an error
     private static final int DEFAULT_PARTITION_ID = -1;
@@ -266,6 +272,7 @@ public final class RaftStorage {
     private ReceivableSnapshotStore persistedSnapshotStore;
     private int journalIndexDensity = DEFAULT_JOURNAL_INDEX_DENSITY;
     private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
+    private Duration slowFlushThreshold = DEFAULT_SLOW_FLUSH_THRESHOLD;
     private int partitionId = DEFAULT_PARTITION_ID;
     private final MeterRegistry meterRegistry;
 
@@ -374,6 +381,17 @@ public final class RaftStorage {
     }
 
     /**
+     * Journal flushes taking longer than this threshold are logged as slow.
+     *
+     * @param slowFlushThreshold the duration above which a flush is logged
+     * @return this builder for chaining
+     */
+    public Builder withSlowFlushThreshold(final Duration slowFlushThreshold) {
+      this.slowFlushThreshold = checkNotNull(slowFlushThreshold, "slowFlushThreshold");
+      return this;
+    }
+
+    /**
      * The ID of the partition on which this storage resides.
      *
      * @param partitionId the storage's partition ID
@@ -401,6 +419,7 @@ public final class RaftStorage {
           persistedSnapshotStore,
           journalIndexDensity,
           segmentAllocator,
+          slowFlushThreshold,
           meterRegistry);
     }
   }

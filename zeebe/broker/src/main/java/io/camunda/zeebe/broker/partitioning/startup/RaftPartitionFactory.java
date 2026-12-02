@@ -89,6 +89,8 @@ public final class RaftPartitionFactory {
     storageConfig.setJournalIndexDensity(brokerCfg.getData().getLogIndexDensity());
     storageConfig.setSegmentAllocator(
         brokerCfg.getExperimental().getRaft().getSegmentPreallocationStrategy().segmentAllocator());
+    storageConfig.setSlowFlushThreshold(
+        brokerCfg.getData().getDisk().getHealthProbe().getSlowThreshold());
 
     partitionConfig.setStorageConfig(storageConfig);
     partitionConfig.setEntryValidator(new ZeebeEntryValidator());
