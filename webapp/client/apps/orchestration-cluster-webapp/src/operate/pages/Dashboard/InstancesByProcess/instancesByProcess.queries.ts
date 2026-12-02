@@ -128,10 +128,25 @@ const instancesByProcessInfiniteQuery = () =>
 		maxPages: MAX_PAGES,
 	});
 
-const instancesByProcessVersionsQuery = (processDefinitionId: string, tenantId: string | null) =>
+const instancesByProcessVersionsQuery = (
+	processDefinitionId: string,
+	tenantId: string | null,
+	refreshSessionId: string,
+	expansionStartToken: number,
+	refreshToken: number,
+) =>
 	queryOptions({
-		queryKey: ['instancesByProcessVersions', processDefinitionId, tenantId] as const,
-		queryFn: async (): Promise<GetProcessDefinitionInstanceVersionStatisticsResponseBody> => {
+		queryKey: [
+			'instancesByProcessVersions',
+			processDefinitionId,
+			tenantId,
+			refreshSessionId,
+			expansionStartToken,
+		] as const,
+		meta: {refreshToken},
+		queryFn: async ({
+			meta,
+		}): Promise<GetProcessDefinitionInstanceVersionStatisticsResponseBody & {fetchedAtRefreshToken: number}> => {
 			const {response, error} = await request(
 				endpoints.getProcessDefinitionInstanceVersionStatistics({
 					filter: {processDefinitionId, tenantId: tenantId ?? undefined},
@@ -144,7 +159,10 @@ const instancesByProcessVersionsQuery = (processDefinitionId: string, tenantId: 
 			if (error !== null) {
 				throw mapQueryError(error);
 			}
-			return response.json();
+			return {
+				...(await response.json()),
+				fetchedAtRefreshToken: typeof meta?.refreshToken === 'number' ? meta.refreshToken : 0,
+			};
 		},
 	});
 
