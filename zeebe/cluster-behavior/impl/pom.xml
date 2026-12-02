@@ -19,8 +19,8 @@
   <name>Zeebe Cluster Behavior Implementation</name>
 
   <properties>
-    <!-- PIT mutates this module's own package only, see docs/testing/mutation-testing.md -->
-    <pit.targetClasses>io.camunda.zeebe.clusterbehavior.tracker.stub.*</pit.targetClasses>
+    <!-- PIT mutates the whole module, see docs/testing/mutation-testing.md -->
+    <pit.targetClasses>io.camunda.zeebe.clusterbehavior.*</pit.targetClasses>
   </properties>
 
   <dependencies>

@@ -12,4 +12,4 @@ dependencies {
 
 description = "Zeebe Cluster Behavior Implementation"
 
-mutationTesting { defaultTargetClasses.add("io.camunda.zeebe.clusterbehavior.tracker.stub.*") }
+mutationTesting { defaultTargetClasses.add("io.camunda.zeebe.clusterbehavior.*") }

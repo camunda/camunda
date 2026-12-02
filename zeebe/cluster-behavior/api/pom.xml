@@ -13,8 +13,8 @@
   <name>Zeebe Cluster Behavior API</name>
 
   <properties>
-    <!-- PIT mutates the tracker package only, see docs/testing/mutation-testing.md -->
-    <pit.targetClasses>io.camunda.zeebe.clusterbehavior.tracker.*</pit.targetClasses>
+    <!-- PIT mutates the whole module, see docs/testing/mutation-testing.md -->
+    <pit.targetClasses>io.camunda.zeebe.clusterbehavior.*</pit.targetClasses>
   </properties>
 
   <!--

@@ -13,4 +13,4 @@ dependencies {
 
 description = "Zeebe Cluster Behavior API"
 
-mutationTesting { defaultTargetClasses.add("io.camunda.zeebe.clusterbehavior.tracker.*") }
+mutationTesting { defaultTargetClasses.add("io.camunda.zeebe.clusterbehavior.*") }
