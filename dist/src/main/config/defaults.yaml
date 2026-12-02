@@ -854,6 +854,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           authorization: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_AUTHORIZATION
           # Primary shards for the batch operation index (batch-operation).
           batch-operation: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_BATCHOPERATION
+          # Primary shards for the case index (case).
+          case-index: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_CASEINDEX
           # Primary shards for the cluster variable index (cluster-variable).
           cluster-variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_CLUSTERVARIABLE
           # Primary shards for the correlated message subscription index (correlated-message-subscription).
@@ -1104,6 +1106,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           authorization: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_AUTHORIZATION
           # Primary shards for the batch operation index (batch-operation).
           batch-operation: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_BATCHOPERATION
+          # Primary shards for the case index (case).
+          case-index: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_CASEINDEX
           # Primary shards for the cluster variable index (cluster-variable).
           cluster-variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_CLUSTERVARIABLE
           # Primary shards for the correlated message subscription index (correlated-message-subscription).

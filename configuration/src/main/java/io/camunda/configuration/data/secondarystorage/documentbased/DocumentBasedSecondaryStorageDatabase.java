@@ -526,9 +526,14 @@ public abstract class DocumentBasedSecondaryStorageDatabase
         .toIndexNameMap()
         .forEach(
             (indexName, shards) ->
-                validatePositive(".number-of-shards-per-index." + indexName, shards));
+                validatePositive(".number-of-shards-per-index." + propertyName(indexName), shards));
 
     return shardsPerIndex;
+  }
+
+  // `case` is a Java keyword, so the setting of the case index is named case-index
+  private static String propertyName(final String indexName) {
+    return "case".equals(indexName) ? "case-index" : indexName;
   }
 
   public void setNumberOfShardsPerIndex(final NumberOfShardsPerIndex numberOfShardsPerIndex) {
