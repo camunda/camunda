@@ -10,8 +10,8 @@ package io.camunda.zeebe.shared.management;
 import io.camunda.zeebe.gateway.admin.exporting.ExportingControlApi;
 import java.util.concurrent.CompletionException;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 import org.springframework.boot.actuate.endpoint.web.annotation.RestControllerEndpoint;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,7 +30,7 @@ public final class ExportingEndpoint {
   }
 
   @PostMapping(path = "/{operationKey}")
-  public WebEndpointResponse<?> post(
+  public ResponseEntity<?> post(
       @PathVariable("operationKey") final String operationKey,
       @RequestParam(defaultValue = "false") final boolean soft) {
 
@@ -46,13 +46,12 @@ public final class ExportingEndpoint {
             default -> throw new UnsupportedOperationException();
           };
       result.join();
-      return new WebEndpointResponse<>(WebEndpointResponse.STATUS_NO_CONTENT);
+      return ResponseEntity.noContent().build();
     } catch (final CompletionException e) {
       final var message = e.getCause() != null ? e.getCause().getMessage() : e.getMessage();
-      return new WebEndpointResponse<>(message, WebEndpointResponse.STATUS_INTERNAL_SERVER_ERROR);
+      return ResponseEntity.internalServerError().body(message);
     } catch (final Exception e) {
-      return new WebEndpointResponse<>(
-          e.getMessage(), WebEndpointResponse.STATUS_INTERNAL_SERVER_ERROR);
+      return ResponseEntity.internalServerError().body(e.getMessage());
     }
   }
 }
