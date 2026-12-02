@@ -312,6 +312,7 @@ public class JunitExtensionTest {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   void shouldConfigureRuntime() throws Exception {
     // given
     final String camundaVersion = "camunda-version";

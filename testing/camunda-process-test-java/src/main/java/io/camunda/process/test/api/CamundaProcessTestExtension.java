@@ -840,7 +840,12 @@ public class CamundaProcessTestExtension
    *
    * @param processDefinitionIds the IDs of the process definitions to exclude
    * @return the extension builder
+   * @deprecated The coverage of all test classes of a test run is collected and reported together,
+   *     so a test class can't have its own coverage settings. Configure the coverage globally in
+   *     the {@code camunda-container-runtime.properties} file ({@code coverage.excludedProcesses})
+   *     instead.
    */
+  @Deprecated
   public CamundaProcessTestExtension withCoverageExcludedProcesses(
       final String... processDefinitionIds) {
     runtimeBuilder.withCoverageExcludedProcesses(Arrays.asList(processDefinitionIds));
@@ -852,7 +857,12 @@ public class CamundaProcessTestExtension
    *
    * @param decisionDefinitionIds the IDs of the decision definitions to exclude
    * @return the extension builder
+   * @deprecated The coverage of all test classes of a test run is collected and reported together,
+   *     so a test class can't have its own coverage settings. Configure the coverage globally in
+   *     the {@code camunda-container-runtime.properties} file ({@code coverage.excludedDecisions})
+   *     instead.
    */
+  @Deprecated
   public CamundaProcessTestExtension withCoverageExcludedDecisions(
       final String... decisionDefinitionIds) {
     runtimeBuilder.withCoverageExcludedDecisions(Arrays.asList(decisionDefinitionIds));
@@ -865,7 +875,12 @@ public class CamundaProcessTestExtension
    *
    * @param reportDirectory the directory to save the reports
    * @return the extension builder
+   * @deprecated The coverage of all test classes of a test run is collected and reported together,
+   *     so a test class can't have its own coverage settings. Configure the coverage globally in
+   *     the {@code camunda-container-runtime.properties} file ({@code coverage.reportDirectory})
+   *     instead.
    */
+  @Deprecated
   public CamundaProcessTestExtension withCoverageReportDirectory(final String reportDirectory) {
     runtimeBuilder.withCoverageReportDirectory(reportDirectory);
     return this;
