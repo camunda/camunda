@@ -40,6 +40,11 @@ import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
 import java.util.Arrays;
+<<<<<<< HEAD
+=======
+import java.util.List;
+import java.util.Map;
+>>>>>>> c6bed968 (fix: import Map in draining process definition test)
 import java.util.function.Consumer;
 import org.assertj.core.api.Assertions;
 import org.junit.Rule;
