@@ -46,6 +46,7 @@ import io.camunda.zeebe.util.concurrency.FuturesUtil;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.event.Level;
 
 /** Follower state. */
 public final class FollowerRole extends ActiveRole {
@@ -66,7 +67,7 @@ public final class FollowerRole extends ActiveRole {
   public synchronized CompletableFuture<RaftRole> start() {
     raft.getMembershipService().addListener(clusterListener);
 
-    if (raft.getCluster().isSingleMemberCluster()) {
+    if (raft.getCluster().isSingleMemberCluster() && !raft.isCampaigningDisallowed()) {
       log.info("Single member cluster. Transitioning directly to candidate.");
       raft.transition(RaftServer.Role.CANDIDATE);
       return CompletableFuture.completedFuture(this);
@@ -120,6 +121,11 @@ public final class FollowerRole extends ActiveRole {
    * CANDIDATE state.
    */
   private void sendPollRequests() {
+    if (raft.isCampaigningDisallowed()) {
+      log.debug("Not polling for an election, this node may not campaign");
+      return;
+    }
+
     // Create a quorum that will track the number of nodes that have responded to the poll request.
     final AtomicBoolean complete = new AtomicBoolean();
     final var votingMembers = raft.getCluster().getVotingMembers();
@@ -141,7 +147,7 @@ public final class FollowerRole extends ActiveRole {
                   // to
                   // candidate.
                   complete.set(true);
-                  if (raft.getLeader() == null && elected) {
+                  if (raft.getLeader() == null && elected && !raft.isCampaigningDisallowed()) {
                     raft.transition(RaftServer.Role.CANDIDATE);
                   } else {
                     electionTimer.reset();
@@ -205,6 +211,7 @@ public final class FollowerRole extends ActiveRole {
         .execute(
             () -> {
               if (!isRunning()
+                  || raft.isCampaigningDisallowed()
                   || !isTimeoutNowFromCurrentLeader(request.term(), request.leader())) {
                 future.complete(
                     logResponse(
@@ -310,7 +317,8 @@ public final class FollowerRole extends ActiveRole {
             .map(MemberId::id)
             .orElse("a known leader");
 
-    log.info("No heartbeat from {} since {}ms", leader, timeSinceLastHeartbeatMs);
+    log.atLevel(raft.isCampaigningDisallowed() ? Level.DEBUG : Level.INFO)
+        .log("No heartbeat from {} since {}ms", leader, timeSinceLastHeartbeatMs);
     raft.getRaftRoleMetrics().countHeartbeatMiss();
 
     raft.setLeader(null);
