@@ -52,7 +52,7 @@
     "remark-gfm": "4.0.1",
     "styled-components": "6.7.0",
     "tiny-svg": "4.1.4",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   },
   "scripts": {
     "start": "vite",
