@@ -71,7 +71,11 @@ jobs:
     # TEMPORARY: the shared workflow is called from the feat-reuse-backport-tracker branch of
     # camunda/infra-global-github-actions (PR #930). Replace with the released SHA
     # (`@<sha> # stale-backport-tracker-X.Y.Z`) once that PR is merged and released.
+<<<<<<< HEAD
     uses: camunda/infra-global-github-actions/.github/workflows/stale-backport-tracker.yml@e0a612b475b2267e8affcbbbd4e23f7ec076e2cf # feat-reuse-backport-tracker
+=======
+    uses: camunda/infra-global-github-actions/.github/workflows/stale-backport-tracker.yml@3b7173e14cf598a5b4725f9913087dc880e3f9dd # feat-reuse-backport-tracker
+>>>>>>> e7b345aac (feat: updated sha)
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
       VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
