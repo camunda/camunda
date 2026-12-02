@@ -94,9 +94,10 @@ apply the documented policy for transitive patch-version differences.
 - `-Pskip.fe.build=true` disables frontend npm tasks while keeping the active project graph.
 - `-Pquickly` omits Optimize projects, disables tests and Spotless, and skips frontend builds.
 - `-PuseMavenLocal` adds Maven Local to dependency resolution when explicitly needed.
-- `-Ptest.max.forks=N` sets the number of Gradle test JVM forks; default is `1`. `SocketUtil`
-  coordinates dynamically allocated ports across test JVMs. Tests that bind fixed ports must still
-  avoid collisions when run concurrently.
+- `-Ptest.max.forks=N` overrides the number of Gradle test JVM forks. The default is `1`, except
+  for `:zeebe-workflow-engine:test`, which defaults to `2`. `SocketUtil` coordinates dynamically
+  allocated ports across test JVMs. Tests that bind fixed ports must still avoid collisions when
+  run concurrently.
 - `-Ptest.max.retries=N` sets the maximum retries for failed tests; default is `0`. Do not use
   retries to hide a test failure.
 - `-Pparallel.tests` enables JUnit parallel execution for tests that opt in with their execution

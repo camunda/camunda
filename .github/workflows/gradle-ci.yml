@@ -74,8 +74,8 @@ jobs:
       - name: Run Gradle unit tests
         run: |
           set -euo pipefail
-          ./gradlew --profile --build-cache --console=plain \
-            -Pskip.fe.build -Ptest.max.forks=2 test
+          ./gradlew --continue --profile --build-cache --console=plain \
+            -Pskip.fe.build test
 
       - name: Upload Gradle test reports
         if: always()
