@@ -5,11 +5,11 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.logstreams.impl.log;
+package io.camunda.zeebe.log.format.framing;
 
+import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.zeebe.protocol.Protocol;
 import java.util.Arrays;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
@@ -74,7 +74,7 @@ final class LogEntryDescriptorTest {
 
     // when
     // set version 0
-    buffer.putShort(LogEntryDescriptor.versionOffset(0), (short) 0, Protocol.ENDIANNESS);
+    buffer.putShort(LogEntryDescriptor.versionOffset(0), (short) 0, LITTLE_ENDIAN);
     LogEntryDescriptor.setMetadataLength(buffer, 0, 34);
 
     // then
@@ -90,7 +90,7 @@ final class LogEntryDescriptorTest {
 
     // when
     // set garbage value for version
-    buffer.putShort(LogEntryDescriptor.versionOffset(0), (short) 123, Protocol.ENDIANNESS);
+    buffer.putShort(LogEntryDescriptor.versionOffset(0), (short) 123, LITTLE_ENDIAN);
     LogEntryDescriptor.setMetadataLength(buffer, 0, 34);
 
     // then

@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Wire-format contract: changes to messages embedded in replicated logs and backup segments
+  (especially RaftLogEntry, ApplicationEntry, and ConfigurationEntry) must be strictly additive
+  (new fields/groups with incremented sinceVersion). Never reorder, resize, or change the semantics
+  of existing fields, enum values, template IDs, or schema IDs.
+-->
 <sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
   xmlns:xi="http://www.w3.org/2001/XInclude"
   package="io.atomix.raft.storage.serializer" id="8" version="4"
@@ -6,7 +12,7 @@
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:schemaLocation="http://fixprotocol.io/2016/sbe http://fixprotocol.io/2016/sbe/sbe.xsd">
 
-  <xi:include href="../../../../../protocol/src/main/resources/common-types.xml"/>
+  <xi:include href="../../../../protocol/src/main/resources/common-types.xml"/>
 
   <types>
     <enum name="MemberType" encodingType="uint8">

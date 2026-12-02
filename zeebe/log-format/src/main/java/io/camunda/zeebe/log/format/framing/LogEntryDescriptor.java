@@ -5,16 +5,16 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.logstreams.impl.log;
+package io.camunda.zeebe.log.format.framing;
 
-import static io.camunda.zeebe.logstreams.impl.serializer.DataFrameDescriptor.alignedLength;
-import static io.camunda.zeebe.logstreams.impl.serializer.DataFrameDescriptor.lengthOffset;
-import static io.camunda.zeebe.logstreams.impl.serializer.DataFrameDescriptor.messageOffset;
+import static io.camunda.zeebe.log.format.framing.DataFrameDescriptor.alignedLength;
+import static io.camunda.zeebe.log.format.framing.DataFrameDescriptor.lengthOffset;
+import static io.camunda.zeebe.log.format.framing.DataFrameDescriptor.messageOffset;
+import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static org.agrona.BitUtil.SIZE_OF_INT;
 import static org.agrona.BitUtil.SIZE_OF_LONG;
 import static org.agrona.BitUtil.SIZE_OF_SHORT;
 
-import io.camunda.zeebe.protocol.Protocol;
 import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 
@@ -108,15 +108,15 @@ public final class LogEntryDescriptor {
   }
 
   public static void setVersion(final MutableDirectBuffer buffer, final int offset) {
-    buffer.putShort(versionOffset(offset), VERSION, Protocol.ENDIANNESS);
+    buffer.putShort(versionOffset(offset), VERSION, LITTLE_ENDIAN);
   }
 
   public static short getVersion(final DirectBuffer buffer, final int offset) {
-    return buffer.getShort(versionOffset(offset), Protocol.ENDIANNESS);
+    return buffer.getShort(versionOffset(offset), LITTLE_ENDIAN);
   }
 
   public static int getFragmentLength(final DirectBuffer buffer, final int offset) {
-    return alignedLength(buffer.getInt(lengthOffset(offset), Protocol.ENDIANNESS));
+    return alignedLength(buffer.getInt(lengthOffset(offset), LITTLE_ENDIAN));
   }
 
   public static int headerLength(final int metadataLength) {
@@ -128,12 +128,12 @@ public final class LogEntryDescriptor {
   }
 
   public static long getPosition(final DirectBuffer buffer, final int offset) {
-    return buffer.getLong(positionOffset(messageOffset(offset)), Protocol.ENDIANNESS);
+    return buffer.getLong(positionOffset(messageOffset(offset)), LITTLE_ENDIAN);
   }
 
   public static void setPosition(
       final MutableDirectBuffer buffer, final int offset, final long position) {
-    buffer.putLong(positionOffset(offset), position, Protocol.ENDIANNESS);
+    buffer.putLong(positionOffset(offset), position, LITTLE_ENDIAN);
   }
 
   public static int sourceEventPositionOffset(final int offset) {
@@ -141,12 +141,12 @@ public final class LogEntryDescriptor {
   }
 
   public static long getSourceEventPosition(final DirectBuffer buffer, final int offset) {
-    return buffer.getLong(sourceEventPositionOffset(offset), Protocol.ENDIANNESS);
+    return buffer.getLong(sourceEventPositionOffset(offset), LITTLE_ENDIAN);
   }
 
   public static void setSourceEventPosition(
       final MutableDirectBuffer buffer, final int offset, final long sourceEventPosition) {
-    buffer.putLong(sourceEventPositionOffset(offset), sourceEventPosition, Protocol.ENDIANNESS);
+    buffer.putLong(sourceEventPositionOffset(offset), sourceEventPosition, LITTLE_ENDIAN);
   }
 
   public static int keyOffset(final int offset) {
@@ -154,11 +154,11 @@ public final class LogEntryDescriptor {
   }
 
   public static long getKey(final DirectBuffer buffer, final int offset) {
-    return buffer.getLong(keyOffset(offset), Protocol.ENDIANNESS);
+    return buffer.getLong(keyOffset(offset), LITTLE_ENDIAN);
   }
 
   public static void setKey(final MutableDirectBuffer buffer, final int offset, final long key) {
-    buffer.putLong(keyOffset(offset), key, Protocol.ENDIANNESS);
+    buffer.putLong(keyOffset(offset), key, LITTLE_ENDIAN);
   }
 
   public static int flagsOffset(final int offset) {
@@ -183,12 +183,12 @@ public final class LogEntryDescriptor {
   }
 
   public static long getTimestamp(final DirectBuffer buffer, final int offset) {
-    return buffer.getLong(timestampOffset(offset), Protocol.ENDIANNESS);
+    return buffer.getLong(timestampOffset(offset), LITTLE_ENDIAN);
   }
 
   public static void setTimestamp(
       final MutableDirectBuffer buffer, final int offset, final long timestamp) {
-    buffer.putLong(timestampOffset(offset), timestamp, Protocol.ENDIANNESS);
+    buffer.putLong(timestampOffset(offset), timestamp, LITTLE_ENDIAN);
   }
 
   public static int metadataLengthOffset(final int offset) {
@@ -197,16 +197,16 @@ public final class LogEntryDescriptor {
 
   public static int getMetadataLength(final DirectBuffer buffer, final int offset) {
     if (getVersion(buffer, offset) == 1) {
-      return buffer.getInt(metadataLengthOffset(offset), Protocol.ENDIANNESS);
+      return buffer.getInt(metadataLengthOffset(offset), LITTLE_ENDIAN);
     } else {
       // previous versions never set a version, so the version could be a garbage value or 0.
-      return buffer.getShort(metadataLengthOffset(offset), Protocol.ENDIANNESS);
+      return buffer.getShort(metadataLengthOffset(offset), LITTLE_ENDIAN);
     }
   }
 
   public static void setMetadataLength(
       final MutableDirectBuffer buffer, final int offset, final int metadataLength) {
-    buffer.putInt(metadataLengthOffset(offset), metadataLength, Protocol.ENDIANNESS);
+    buffer.putInt(metadataLengthOffset(offset), metadataLength, LITTLE_ENDIAN);
   }
 
   public static int metadataOffset(final int offset) {

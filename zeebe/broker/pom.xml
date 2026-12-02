@@ -514,6 +514,12 @@
       <groupId>io.camunda</groupId>
       <artifactId>dynamic-node-id-provider</artifactId>
     </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-log-format</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
