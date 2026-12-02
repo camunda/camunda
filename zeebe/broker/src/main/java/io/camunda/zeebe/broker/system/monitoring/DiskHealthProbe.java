@@ -75,13 +75,12 @@ final class DiskHealthProbe implements AutoCloseable {
    */
   void tick() {
     if (inFlight != null && !inFlight.isDone()) {
-      final long runningMillis =
-          TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inFlightStartNanos);
-      if (runningMillis > slowThreshold.toMillis()) {
+      final var running = Duration.ofNanos(System.nanoTime() - inFlightStartNanos);
+      if (running.compareTo(slowThreshold) > 0) {
         LOG.warn(
             "Disk health probe of {} is still running after {}ms, which is above the slow threshold of {}",
             probeFile.getParent(),
-            runningMillis,
+            running.toMillis(),
             slowThreshold);
       }
       return;
@@ -102,7 +101,8 @@ final class DiskHealthProbe implements AutoCloseable {
     }
 
     fsyncLatency.record(fsyncNanos, TimeUnit.NANOSECONDS);
-    if (fsyncNanos > slowThreshold.toNanos()) {
+    // compare as Durations: toNanos() overflows for thresholds above ~292 years
+    if (Duration.ofNanos(fsyncNanos).compareTo(slowThreshold) > 0) {
       LOG.warn(
           "Disk health probe fsync in {} took {}ms, which is above the slow threshold of {}",
           probeFile.getParent(),
