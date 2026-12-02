@@ -48,18 +48,10 @@ function isValidProcessInstanceKey(processInstanceKey?: string | null): processI
 
 type EntityKeyData = {
 	name?: string | null;
-	link?: string;
 	linkLabel?: string;
 	label?: string | null;
 };
 
-/**
- * Maps an audit log entry to entity-key display data. `link` is a plain `href` kept for the
- * Carbon `CellEntityKey` consumer and the Carbon `OperationsLogDetailsModal` (which reads it
- * when rendering batch and decision entity links); neither is yet migrated to TanStack Router
- * links. The shadcn `OperationsLogDetailsModal` uses typed router links instead and ignores
- * this field, but it must stay populated until both Carbon consumers are removed.
- */
 function mapToCellEntityKeyData(
 	t: TFunction,
 	item: AuditLog,
@@ -69,7 +61,6 @@ function mapToCellEntityKeyData(
 	switch (item.entityType) {
 		case 'BATCH':
 			return {
-				link: `/operate/batch-operations/${item.batchOperationKey}`,
 				linkLabel: t('operate.operationsLog.entityLinks.viewBatchOperation', {key: item.batchOperationKey}),
 				label: item.batchOperationKey,
 			};
@@ -83,7 +74,6 @@ function mapToCellEntityKeyData(
 			if (item.operationType === 'EVALUATE') {
 				return {
 					name: decisionDefinitionName,
-					link: `/operate/decisions/${item.entityKey}`,
 					linkLabel: t('operate.operationsLog.entityLinks.viewDecisionInstance', {key: item.entityKey}),
 					label: item.entityKey,
 				};

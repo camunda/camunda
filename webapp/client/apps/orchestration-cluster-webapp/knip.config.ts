@@ -18,7 +18,6 @@ const config: KnipConfig = {
 		'shared-test-modules/api-mocks/incident-statistics.ts',
 		// TODO(#55735): remove when consumer migration is complete
 		'src/operate/shared/utils/**',
-		'src/operate/shared/FiltersPanel/**',
 		// TODO(#63423, #63424): remove when InstancesByProcess/IncidentsByError consume ExpandableListRow
 		'src/operate/pages/Dashboard/shadcn.components/ExpandableList.tsx',
 		// TODO(#64456): remove when InstancesList/ProcessInstanceHeader/DecisionInstance
