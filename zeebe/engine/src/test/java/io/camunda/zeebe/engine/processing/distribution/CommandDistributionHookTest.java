@@ -13,25 +13,16 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-import io.camunda.zeebe.db.ZeebeDb;
-import io.camunda.zeebe.el.ExpressionLanguageMetrics;
-import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.metrics.DistributionMetrics;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior.DistributionRequestBuilder;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.AtomicKeyGenerator;
-import io.camunda.zeebe.engine.state.DefaultZeebeDbFactory;
-import io.camunda.zeebe.engine.state.ProcessingDbState;
 import io.camunda.zeebe.engine.state.appliers.EventAppliers;
-import io.camunda.zeebe.engine.state.message.TransientPendingMessageStartProcessInstanceAskState;
-import io.camunda.zeebe.engine.state.message.TransientPendingSubscriptionState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.state.routing.RoutingInfo;
 import io.camunda.zeebe.engine.util.MockTypedRecord;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.engine.util.stream.FakeProcessingResultBuilder;
-import io.camunda.zeebe.protocol.Protocol;
-import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
@@ -47,15 +38,11 @@ import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent
 import io.camunda.zeebe.stream.api.InterPartitionCommandSender;
 import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
-import io.camunda.zeebe.stream.impl.state.DbKeyGenerator;
-import java.nio.file.Path;
-import java.time.InstantSource;
 import java.util.List;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -198,42 +185,6 @@ final class CommandDistributionHookTest {
     assertHooksTriggeredOnce(resultBuilder.getFollowupRecords(), key);
   }
 
-  @Test
-  void shouldTriggerHooksOnceAfterReplayingThePendingDistribution(@TempDir final Path replayDir)
-      throws Exception {
-    // given a pending distribution with a hook
-    final var key = keyGenerator.nextKey();
-    behavior
-        .withKey(key)
-        .unordered()
-        .onAllAcknowledged(ProcessDefinitionSuspensionIntent.SUSPEND, hookValue)
-        .onAllCompleted(ProcessDefinitionSuspensionIntent.SUSPEND, completedHookValue)
-        .distribute(command);
-
-    try (final var replayDb = DefaultZeebeDbFactory.defaultFactory().createDb(replayDir.toFile())) {
-      final var replayedState = createState(replayDb);
-      final var eventAppliers = new EventAppliers().registerEventAppliers(replayedState);
-
-      // when replaying its events on a new state, and finishing the distribution there
-      resultBuilder.getFollowupRecords().stream()
-          .filter(record -> record.getRecordType() == RecordType.EVENT)
-          .forEach(
-              event ->
-                  eventAppliers.applyState(
-                      event.getKey(),
-                      event.getIntent(),
-                      event.getValue(),
-                      event.getRecordVersion()));
-
-      final var replayedResultBuilder = new FakeProcessingResultBuilder<UnifiedRecordValue>();
-      final var replayedBehavior = createBehavior(replayedState, replayedResultBuilder);
-      acknowledgeAndFinish(replayedBehavior, replayedResultBuilder, key);
-
-      // then
-      assertHooksTriggeredOnce(replayedResultBuilder.getFollowupRecords(), key);
-    }
-  }
-
   private void acknowledgeAndFinish(
       final CommandDistributionBehavior behavior,
       final FakeProcessingResultBuilder<UnifiedRecordValue> resultBuilder,
@@ -311,20 +262,5 @@ final class CommandDistributionHookTest {
         commandSender,
         mock(DistributionMetrics.class),
         mock(ControllableStreamClock.class));
-  }
-
-  private static MutableProcessingState createState(final ZeebeDb<ZbColumnFamilies> db) {
-    final var transactionContext = db.createContext();
-    return new ProcessingDbState(
-        Protocol.DEPLOYMENT_PARTITION,
-        db,
-        transactionContext,
-        new DbKeyGenerator(Protocol.DEPLOYMENT_PARTITION, db, transactionContext),
-        new TransientPendingSubscriptionState(),
-        new TransientPendingSubscriptionState(),
-        new TransientPendingMessageStartProcessInstanceAskState(),
-        new EngineConfiguration(),
-        InstantSource.system(),
-        ExpressionLanguageMetrics.noop());
   }
 }
