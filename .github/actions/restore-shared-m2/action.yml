@@ -9,11 +9,9 @@ description: >-
 runs:
   using: composite
   steps:
-    - name: Attribute setup failures to Engineering Operations
-      id: setup-phase-owner
-      uses: ./.github/actions/setup-phase-owner
-      with:
-        phase: begin
+    - name: Begin setup phase
+      id: setup-phase
+      uses: ./.github/actions/begin-setup-phase
     - name: Prepare installed directory
       shell: bash
       run: mkdir -p "${HOME}/.m2/repository/installed"
@@ -28,8 +26,6 @@ runs:
       shell: bash
       run: tar -xf "${RUNNER_TEMP}/m2-installed.tar" -C "${HOME}/.m2/repository/installed"
 
-    - name: Restore TEST_OWNER after successful setup
-      if: steps.setup-phase-owner.outputs.switched == 'true'
-      uses: ./.github/actions/setup-phase-owner
-      with:
-        phase: end
+    - name: End setup phase
+      if: steps.setup-phase.outputs.switched == 'true'
+      uses: ./.github/actions/end-setup-phase

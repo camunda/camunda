@@ -34,11 +34,9 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Attribute setup failures to Engineering Operations
-      id: setup-phase-owner
-      uses: ./.github/actions/setup-phase-owner
-      with:
-        phase: begin
+    - name: Begin setup phase
+      id: setup-phase
+      uses: ./.github/actions/begin-setup-phase
     - name: Check for fork
       uses: ./.github/actions/is-fork
       id: is-fork
@@ -101,8 +99,6 @@ runs:
     - if: steps.is-fork.outputs.is-fork != 'true'
       uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
 
-    - name: Restore TEST_OWNER after successful setup
-      if: steps.setup-phase-owner.outputs.switched == 'true'
-      uses: ./.github/actions/setup-phase-owner
-      with:
-        phase: end
+    - name: End setup phase
+      if: steps.setup-phase.outputs.switched == 'true'
+      uses: ./.github/actions/end-setup-phase

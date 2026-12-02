@@ -288,7 +288,7 @@ This keeps the job owner as a safe default — an ambiguous or unattributable fa
 
 ##### Setup failures are attributed to Engineering Operations
 
-A job that fails while setting up, before any test runs, says nothing about the tests of the job's owner. The shared setup actions owned by Engineering Operations therefore switch `TEST_OWNER` to `@camunda/engineering-operations` for their duration, using the [`setup-phase-owner`](../../.github/actions/setup-phase-owner/action.yml) action:
+A job that fails while setting up, before any test runs, says nothing about the tests of the job's owner. The shared setup actions owned by Engineering Operations therefore switch `TEST_OWNER` to `@camunda/engineering-operations` for their duration, using the [`begin-setup-phase`](../../.github/actions/begin-setup-phase/action.yml) and [`end-setup-phase`](../../.github/actions/end-setup-phase/action.yml) actions:
 
 - `setup-build`
 - `gcs-build-cache-auth`
@@ -296,7 +296,7 @@ A job that fails while setting up, before any test runs, says nothing about the 
 - `restore-shared-m2`
 - `build-platform-docker`
 
-Each of them calls `setup-phase-owner` with `phase: begin` as its first step and with `phase: end` as its last step. The end step restores the previous `TEST_OWNER` and only runs when every step before it succeeded. If a step in between fails, `TEST_OWNER` stays switched and `observe-build-status` submits Engineering Operations as the owner. This works because values written to `$GITHUB_ENV` override workflow- and job-level `env:`. Nested calls (e.g. `restore-shared-m2` calling `download-shared-build-artifact`) are no-ops, so only the outermost action restores.
+Each of them calls `begin-setup-phase` as its first step and `end-setup-phase` as its last step. `end-setup-phase` restores the previous `TEST_OWNER` and only runs when every step before it succeeded. If a step in between fails, `TEST_OWNER` stays switched and `observe-build-status` submits Engineering Operations as the owner. This works because values written to `$GITHUB_ENV` override workflow- and job-level `env:`. Nested calls (e.g. `restore-shared-m2` calling `download-shared-build-artifact`) are no-ops, so only the outermost action restores.
 
 Known gaps and caveats:
 
