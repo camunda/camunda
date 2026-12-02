@@ -125,6 +125,9 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   private final AtomicBoolean acquiringJobs = new AtomicBoolean(true);
   private final AtomicReference<JobPoller> claimableJobPoller;
   private final AtomicBoolean isPollScheduled = new AtomicBoolean(false);
+  // Ends the poll in flight in the metrics. Kept here and not in the metrics, which several workers
+  // may share, so that a worker can only ever end its own poll.
+  private final AtomicReference<Runnable> pollCompletion = new AtomicReference<>();
 
   private volatile long pollInterval;
   private final ScheduledExecutorService scheduledExecutorService;
@@ -192,6 +195,9 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   public void close() {
     acquiringJobs.set(false);
     jobStreamer.close();
+    // A poll without a response never reports back once the worker is closed, and would otherwise
+    // be counted as in flight, and growing older, for as long as the application runs.
+    reportPollCompleted();
   }
 
   /**
@@ -260,6 +266,13 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
     final int maxJobsToActivate = Math.min(maxJobsActive, freeCapacity);
     refusedJobsInPoll.set(0);
     failedJobsInPoll.set(0);
+    reportPollStarted();
+    if (!acquiringJobs.get()) {
+      // The worker was closed after the check above and may have reported its close before this
+      // poll was reported as started. Either way the poll is not wanted, so it must not stay
+      // counted as in flight; reporting twice is harmless.
+      reportPollCompleted();
+    }
     jobPoller.poll(
         maxJobsToActivate,
         this::handleJob,
@@ -269,6 +282,7 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   }
 
   private void onPollSuccess(final JobPoller jobPoller, final int activatedJobs) {
+    reportPollCompleted();
     if (!isOpen()) {
       releaseJobPoller(jobPoller);
       return;
@@ -312,6 +326,7 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
   }
 
   private void onPollError(final JobPoller jobPoller, final Throwable error) {
+    reportPollCompleted();
     if (!isOpen()) {
       // no backoff or next poll: on client close, the scheduler is already shut down
       releaseJobPoller(jobPoller);
@@ -323,6 +338,34 @@ public final class JobWorkerImpl implements JobWorker, Closeable {
         "Failed to activate jobs due to {}, delay retry for {} ms",
         error.getMessage(),
         pollInterval);
+  }
+
+  // The two reports below never throw: they run on the path that releases the job poller, so a
+  // metrics implementation that throws must not be able to keep the worker from polling again.
+  private void reportPollStarted() {
+    try {
+      final Runnable completion = metrics.pollStarted();
+      // At most one poll is in flight, so anything still held here was never ended. Ending it keeps
+      // it from being counted as in flight forever.
+      endPoll(pollCompletion.getAndSet(completion));
+    } catch (final Throwable e) {
+      LOG.debug("Failed to report the start of a poll to the job worker metrics", e);
+    }
+  }
+
+  private void reportPollCompleted() {
+    endPoll(pollCompletion.getAndSet(null));
+  }
+
+  private static void endPoll(final Runnable completion) {
+    if (completion == null) {
+      return;
+    }
+    try {
+      completion.run();
+    } catch (final Throwable e) {
+      LOG.debug("Failed to report the end of a poll to the job worker metrics", e);
+    }
   }
 
   /**
