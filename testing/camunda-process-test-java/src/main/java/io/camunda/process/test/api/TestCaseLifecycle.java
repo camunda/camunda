@@ -16,6 +16,7 @@
 package io.camunda.process.test.api;
 
 import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
+import io.camunda.process.test.api.testresult.ProcessTestResult;
 import java.lang.reflect.Method;
 
 /**
@@ -75,6 +76,16 @@ public interface TestCaseLifecycle {
    * @param testRun the identifier of the test run
    */
   void collectCoverage(CoverageTestIdentifier testRun);
+
+  /**
+   * Collects the process test result of the test case: the process instances with their state, for
+   * example, the active incidents. Use it to analyze a failed test case, or to share the result
+   * differently than {@link #printTestResult()}. Call it before {@link #cleanup()}.
+   *
+   * @return the process test result
+   * @throws IllegalStateException if the test case didn't begin
+   */
+  ProcessTestResult collectTestResult();
 
   /**
    * Prints the process test result, if the test case began. Use it when the test failed. A failure

@@ -20,10 +20,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.search.response.ElementInstance;
 import io.camunda.process.test.api.assertions.ProcessInstanceSelectors;
 import io.camunda.process.test.api.coverage.CoverageCollector;
 import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
+import io.camunda.process.test.api.testresult.ProcessTestResult;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import java.time.Duration;
 import java.util.UUID;
@@ -38,11 +40,11 @@ import org.junit.jupiter.api.Test;
  */
 class CamundaProcessTestLifecycleIT {
 
-  private static final String SUITE_ID = "suite-" + UUID.randomUUID();
-
   private static CamundaProcessTestLifecycle lifecycle;
   private static CoverageCollector coverageCollector;
 
+  // unique per test, because the coverage collector is shared by the tests
+  private final String suiteId = "suite-" + UUID.randomUUID();
   private final String processId = "lifecycle-" + UUID.randomUUID();
 
   @BeforeAll
@@ -76,11 +78,11 @@ class CamundaProcessTestLifecycleIT {
 
     assertThatProcessInstance(ProcessInstanceSelectors.byKey(processInstanceKey)).isCompleted();
 
-    testCase.end(CoverageTestIdentifier.of(SUITE_ID, "Suite", "standard-steps", null), false);
+    testCase.end(CoverageTestIdentifier.of(suiteId, "Suite", "standard-steps", null), false);
 
     // then: the coverage is collected
     assertThat(coverageCollector.getAggregatedReport().getSuites())
-        .filteredOn(suite -> suite.getId().equals(SUITE_ID))
+        .filteredOn(suite -> suite.getId().equals(suiteId))
         .singleElement()
         .satisfies(
             suite ->
@@ -129,6 +131,59 @@ class CamundaProcessTestLifecycleIT {
     } finally {
       testCase.deleteData();
     }
+  }
+
+  @Test
+  void shouldCollectTestResult() {
+    // given
+    final TestCaseLifecycle testCase = lifecycle.newTestCase();
+    testCase.begin();
+
+    final CamundaClient client = lifecycle.getContext().createClient();
+    client
+        .newDeployResourceCommand()
+        .addProcessModel(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .userTask("review")
+                .zeebeUserTask()
+                .endEvent()
+                .done(),
+            processId + ".bpmn")
+        .send()
+        .join();
+    final long processInstanceKey =
+        client
+            .newCreateInstanceCommand()
+            .bpmnProcessId(processId)
+            .latestVersion()
+            .variable("orderId", "order-1")
+            .send()
+            .join()
+            .getProcessInstanceKey();
+
+    // when / then: the data is exported asynchronously
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> {
+              final ProcessTestResult result = testCase.collectTestResult();
+
+              assertThat(result.getProcessInstanceTestResults())
+                  .singleElement()
+                  .satisfies(
+                      instance -> {
+                        assertThat(instance.getProcessInstance().getProcessInstanceKey())
+                            .isEqualTo(processInstanceKey);
+                        assertThat(instance.getVariables()).containsEntry("orderId", "\"order-1\"");
+                        assertThat(instance.getActiveElementInstances())
+                            .extracting(ElementInstance::getElementId)
+                            .contains("review");
+                        assertThat(instance.getActiveIncidents()).isEmpty();
+                      });
+            });
+
+    testCase.end(CoverageTestIdentifier.of(suiteId, "Suite", "collect-test-result", null), false);
   }
 
   private long deployAndStartProcess() {

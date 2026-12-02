@@ -15,19 +15,24 @@
  */
 package io.camunda.process.test.impl.testresult;
 
+import io.camunda.process.test.api.testresult.ProcessInstanceTestResult;
+import io.camunda.process.test.api.testresult.ProcessTestResult;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
-public class ProcessTestResult {
+public class ProcessTestResultImpl implements ProcessTestResult {
 
-  private List<ProcessInstanceResult> processInstanceResults = new ArrayList<>();
+  private List<ProcessInstanceTestResult> processInstanceResults = Collections.emptyList();
 
-  public List<ProcessInstanceResult> getProcessInstanceTestResults() {
+  @Override
+  public List<ProcessInstanceTestResult> getProcessInstanceTestResults() {
     return processInstanceResults;
   }
 
   public void setProcessInstanceTestResults(
-      final List<ProcessInstanceResult> processInstanceResults) {
-    this.processInstanceResults = processInstanceResults;
+      final List<ProcessInstanceTestResult> processInstanceResults) {
+    this.processInstanceResults =
+        Collections.unmodifiableList(new ArrayList<>(processInstanceResults));
   }
 }

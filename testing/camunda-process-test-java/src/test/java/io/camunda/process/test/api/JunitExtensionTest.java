@@ -41,7 +41,7 @@ import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.lifecycle.TestCaseLifecycleImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
-import io.camunda.process.test.impl.testresult.ProcessTestResult;
+import io.camunda.process.test.impl.testresult.ProcessTestResultImpl;
 import io.camunda.process.test.utils.FakeChatModelAdapterProvider;
 import java.lang.reflect.Method;
 import java.net.URI;
@@ -534,7 +534,7 @@ public class JunitExtensionTest {
                   camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append)
               .withDataDeletionMode(DataDeletionMode.NONE);
 
-      when(camundaProcessTestResultCollector.collect()).thenReturn(new ProcessTestResult());
+      when(camundaProcessTestResultCollector.collect()).thenReturn(new ProcessTestResultImpl());
 
       // when
       extension.beforeAll(extensionContext);

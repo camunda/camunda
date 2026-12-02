@@ -35,7 +35,7 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintEmptyResult() {
     // given
-    final ProcessTestResult emptyTestResult = new ProcessTestResult();
+    final ProcessTestResultImpl emptyTestResult = new ProcessTestResultImpl();
 
     // when
     final StringBuilder outputBuilder = new StringBuilder();
@@ -56,15 +56,15 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintProcessInstances() {
     // given
-    final ProcessTestResult processTestResult = new ProcessTestResult();
+    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
 
-    final ProcessInstanceResult processInstance1 = new ProcessInstanceResult();
+    final ProcessInstanceTestResultImpl processInstance1 = new ProcessInstanceTestResultImpl();
     processInstance1.setProcessInstance(
         ProcessInstanceBuilder.newActiveProcessInstance(1L)
             .setProcessDefinitionId("process-a")
             .build());
 
-    final ProcessInstanceResult processInstance2 = new ProcessInstanceResult();
+    final ProcessInstanceTestResultImpl processInstance2 = new ProcessInstanceTestResultImpl();
     processInstance2.setProcessInstance(
         ProcessInstanceBuilder.newCompletedProcessInstance(2L)
             .setProcessDefinitionId("process-b")
@@ -120,14 +120,14 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintProcessInstanceVariables() {
     // given
-    final ProcessTestResult processTestResult = new ProcessTestResult();
+    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
 
-    final ProcessInstanceResult processInstance1 = newProcessInstance(1L, "process-a");
+    final ProcessInstanceTestResultImpl processInstance1 = newProcessInstance(1L, "process-a");
     final Map<String, String> variables1 = new HashMap<>();
     variables1.put("var-1", "1");
     processInstance1.setVariables(variables1);
 
-    final ProcessInstanceResult processInstance2 = newProcessInstance(2L, "process-b");
+    final ProcessInstanceTestResultImpl processInstance2 = newProcessInstance(2L, "process-b");
     final Map<String, String> variables2 = new HashMap<>();
     variables2.put("var-2", "2");
     processInstance2.setVariables(variables2);
@@ -156,9 +156,9 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintActiveIncidents() {
     // given
-    final ProcessTestResult processTestResult = new ProcessTestResult();
+    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
 
-    final ProcessInstanceResult processInstance1 = newProcessInstance(1L, "process-a");
+    final ProcessInstanceTestResultImpl processInstance1 = newProcessInstance(1L, "process-a");
     processInstance1.setActiveIncidents(
         Arrays.asList(
             IncidentBuilder.newActiveIncident(IncidentErrorType.JOB_NO_RETRIES, "No retries left.")
@@ -169,7 +169,7 @@ public class CamundaProcessResultPrinterTest {
                 .setElementId("task-b")
                 .build()));
 
-    final ProcessInstanceResult processInstance2 = newProcessInstance(2L, "process-b");
+    final ProcessInstanceTestResultImpl processInstance2 = newProcessInstance(2L, "process-b");
     processInstance2.setActiveIncidents(
         Collections.singletonList(
             IncidentBuilder.newActiveIncident(
@@ -202,15 +202,15 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintActiveElementInstances() {
     // given
-    final ProcessTestResult processTestResult = new ProcessTestResult();
+    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
 
-    final ProcessInstanceResult processInstance1 = newProcessInstance(1L, "process-a");
+    final ProcessInstanceTestResultImpl processInstance1 = newProcessInstance(1L, "process-a");
     processInstance1.setActiveElementInstances(
         Arrays.asList(
             ElementInstanceBuilder.newActiveElementInstance("A", 1L).build(),
             ElementInstanceBuilder.newActiveElementInstance("B", 1L).build()));
 
-    final ProcessInstanceResult processInstance2 = newProcessInstance(2L, "process-b");
+    final ProcessInstanceTestResultImpl processInstance2 = newProcessInstance(2L, "process-b");
     processInstance2.setActiveElementInstances(
         Arrays.asList(
             ElementInstanceBuilder.newActiveElementInstance("C", 2L).build(),
@@ -242,9 +242,9 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintActiveMessageSubscriptions() {
     // given
-    final ProcessTestResult processTestResult = new ProcessTestResult();
+    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
 
-    final ProcessInstanceResult processInstance1 = newProcessInstance(1L, "process-a");
+    final ProcessInstanceTestResultImpl processInstance1 = newProcessInstance(1L, "process-a");
     processInstance1.setActiveMessageSubscriptions(
         Arrays.asList(
             MessageSubscriptionBuilder.newActiveMessageSubscription("message-a", "key-a")
@@ -254,7 +254,7 @@ public class CamundaProcessResultPrinterTest {
                 .setElementId("task-b")
                 .build()));
 
-    final ProcessInstanceResult processInstance2 = newProcessInstance(2L, "process-b");
+    final ProcessInstanceTestResultImpl processInstance2 = newProcessInstance(2L, "process-b");
     processInstance2.setActiveMessageSubscriptions(
         Collections.singletonList(
             MessageSubscriptionBuilder.newActiveMessageSubscription("message-c", "key-c")
@@ -286,8 +286,8 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldAbbreviateBigVariableValue() {
     // given
-    final ProcessTestResult processTestResult = new ProcessTestResult();
-    final ProcessInstanceResult processInstance = newProcessInstance(1L, "process-a");
+    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
+    final ProcessInstanceTestResultImpl processInstance = newProcessInstance(1L, "process-a");
     final Map<String, String> variables = new HashMap<>();
 
     final String bigVariableValue = StringUtils.repeat("x", 1000);
@@ -312,8 +312,8 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldAbbreviateBigIncidentMessage() {
     // given
-    final ProcessTestResult processTestResult = new ProcessTestResult();
-    final ProcessInstanceResult processInstance = newProcessInstance(1L, "process-a");
+    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
+    final ProcessInstanceTestResultImpl processInstance = newProcessInstance(1L, "process-a");
 
     final String bigIncidentMessage = StringUtils.repeat("x", 1000);
 
@@ -338,9 +338,9 @@ public class CamundaProcessResultPrinterTest {
             "- 'task-a' [type: JOB_NO_RETRIES] \"" + expectedIncidentMessage);
   }
 
-  private static ProcessInstanceResult newProcessInstance(
+  private static ProcessInstanceTestResultImpl newProcessInstance(
       final long processInstanceKey, final String processId) {
-    final ProcessInstanceResult processInstanceResult = new ProcessInstanceResult();
+    final ProcessInstanceTestResultImpl processInstanceResult = new ProcessInstanceTestResultImpl();
     final ProcessInstance processInstance =
         ProcessInstanceBuilder.newActiveProcessInstance(processInstanceKey)
             .setProcessDefinitionId(processId)
