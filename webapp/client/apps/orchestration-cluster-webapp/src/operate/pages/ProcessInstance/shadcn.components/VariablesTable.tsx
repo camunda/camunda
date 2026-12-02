@@ -104,7 +104,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 			{!isModificationModeEnabled && (
 				<PanelSearchBar className="px-4">
 					<SearchInput
-						className="min-w-48 flex-1"
+						className="min-w-0 flex-[1_1_12rem]"
 						size="sm"
 						aria-label={t('operate.processInstance.variables.search')}
 						placeholder={t('operate.processInstance.variables.search')}
