@@ -79,6 +79,7 @@ import io.camunda.zeebe.gateway.impl.configuration.KeyStoreCfg;
 import io.camunda.zeebe.gateway.impl.configuration.NetworkCfg;
 import io.camunda.zeebe.gateway.impl.configuration.SecurityCfg;
 import io.camunda.zeebe.util.Preconditions;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -865,8 +866,8 @@ public class BrokerBasedPropertiesOverride {
         "camunda.data.primary-storage.disk.slow-flush-threshold must be positive");
     brokerDiskConfig.setSlowFlushThreshold(unifiedDiskConfig.getSlowFlushThreshold());
     Preconditions.test(
-        !unifiedDiskConfig.getHealthProbe().getInterval().isPositive(),
-        "camunda.data.primary-storage.disk.health-probe.interval must be positive");
+        unifiedDiskConfig.getHealthProbe().getInterval().compareTo(Duration.ofMillis(1)) < 0,
+        "camunda.data.primary-storage.disk.health-probe.interval must be at least 1ms");
     brokerDiskConfig.getHealthProbe().setInterval(unifiedDiskConfig.getHealthProbe().getInterval());
 
     // Migrate RocksDB configuration from new unified config to old broker config structure
