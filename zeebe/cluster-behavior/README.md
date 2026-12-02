@@ -22,5 +22,4 @@ and calls a listener when the enabled set grows. Tracking issue:
 
 ## Ownership
 
-Core Features owns the folder, and Distributed Systems owns `impl/` and the `tracker` package of
-`api/`, see `.codeowners`.
+Distributed Systems owns the whole folder, see `.codeowners`.

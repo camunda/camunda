@@ -979,14 +979,14 @@ jobs:
           # ============================================================================
 
           # Zeebe modules owned by @camunda/core-features
-          CORE_FEATURES="':zeebe-auth',':camunda-load-tester',':zeebe-bpmn-model',':zeebe-dmn',':zeebe-expression-language',':zeebe-feel-integration',':zeebe-msgpack-core',':zeebe-msgpack-value',':zeebe-test-util',':zeebe-util',':zeebe-cluster-behavior-api',':zeebe-micrometer',':zeebe-db',':zeebe-workflow-engine',':zeebe-workflow-engine-api',':camunda-secret-store-api',':camunda-secret-store-file',':camunda-secret-store-aws',':camunda-secret-store-gcp',':camunda-secret-store-env',':camunda-secret-store-azure'"
+          CORE_FEATURES="':zeebe-auth',':camunda-load-tester',':zeebe-bpmn-model',':zeebe-dmn',':zeebe-expression-language',':zeebe-feel-integration',':zeebe-msgpack-core',':zeebe-msgpack-value',':zeebe-test-util',':zeebe-util',':zeebe-micrometer',':zeebe-db',':zeebe-workflow-engine',':zeebe-workflow-engine-api',':camunda-secret-store-api',':camunda-secret-store-file',':camunda-secret-store-aws',':camunda-secret-store-gcp',':camunda-secret-store-env',':camunda-secret-store-azure'"
           PROTOCOL="':zeebe-protocol',':zeebe-protocol-asserts',':zeebe-protocol-impl',':zeebe-protocol-jackson',':zeebe-protocol-test-util'"
           GATEWAY="':zeebe-gateway',':zeebe-gateway-grpc',':zeebe-gateway-protocol',':zeebe-gateway-protocol-impl',':zeebe-gateway-rest'"
           EXPORTER="':zeebe-elasticsearch-exporter',':zeebe-opensearch-exporter',':camunda-exporter',':rdbms-exporter',':zeebe-exporter-api',':zeebe-exporter-common',':zeebe-exporter-test'"
           BACKUP="':zeebe-backup',':zeebe-backup-store-azure',':zeebe-backup-store-common',':zeebe-backup-store-filesystem',':zeebe-backup-store-gcs',':zeebe-backup-store-s3',':zeebe-backup-testkit'"
 
           # Zeebe modules owned by @camunda/zeebe-distributed-platform
-          DISTRIBUTED="':zeebe-atomix-cluster',':zeebe-atomix-messaging-api',':zeebe-atomix-utils',':zeebe-broker',':zeebe-broker-client',':zeebe-cluster-behavior-impl',':zeebe-cluster-config-api',':zeebe-cluster-config-impl',':zeebe-cluster-config-openapi',':zeebe-cluster-config-rest',':dynamic-node-id-provider',':zeebe-journal',':zeebe-logstreams',':zeebe-metadata-store-api',':zeebe-metadata-store-impl',':zeebe-metadata-store-in-memory',':zeebe-metadata-store-testkit',':zeebe-restore',':zeebe-restore-standalone',':zeebe-scheduler',':zeebe-snapshots',':zeebe-stream-platform',':zeebe-transport'"
+          DISTRIBUTED="':zeebe-atomix-cluster',':zeebe-atomix-messaging-api',':zeebe-atomix-utils',':zeebe-broker',':zeebe-broker-client',':zeebe-cluster-behavior-api',':zeebe-cluster-behavior-impl',':zeebe-cluster-config-api',':zeebe-cluster-config-impl',':zeebe-cluster-config-openapi',':zeebe-cluster-config-rest',':dynamic-node-id-provider',':zeebe-journal',':zeebe-logstreams',':zeebe-metadata-store-api',':zeebe-metadata-store-impl',':zeebe-metadata-store-in-memory',':zeebe-metadata-store-testkit',':zeebe-restore',':zeebe-restore-standalone',':zeebe-scheduler',':zeebe-snapshots',':zeebe-stream-platform',':zeebe-transport'"
 
           # Zeebe modules owned by @camunda/core-features
           CLIENT="':camunda-client-java'"

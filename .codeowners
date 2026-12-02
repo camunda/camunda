@@ -237,9 +237,7 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/feel-tagged-parameters/ @camunda/core-features
 /zeebe/exporter-api/        @camunda/core-features
 /zeebe/exporter-config-support/ @camunda/core-features
-/zeebe/cluster-behavior/ @camunda/core-features
-/zeebe/cluster-behavior/impl/ @camunda/zeebe-distributed-platform
-/zeebe/cluster-behavior/api/src/main/java/io/camunda/zeebe/clusterbehavior/tracker/ @camunda/zeebe-distributed-platform
+/zeebe/cluster-behavior/ @camunda/zeebe-distributed-platform
 
 # Engine-expert skill
 /.agents/skills/engine-expert/ @korthout @camunda/core-features
