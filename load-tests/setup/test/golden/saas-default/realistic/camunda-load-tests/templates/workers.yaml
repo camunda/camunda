@@ -32,7 +32,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 2d3891268c2d87029535d648a6f9b3794d8c13260c2039d4947646d3a24a6c90
+        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -128,6 +128,21 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
@@ -169,7 +184,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 2d3891268c2d87029535d648a6f9b3794d8c13260c2039d4947646d3a24a6c90
+        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -259,6 +274,21 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
@@ -300,7 +330,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 2d3891268c2d87029535d648a6f9b3794d8c13260c2039d4947646d3a24a6c90
+        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -398,6 +428,21 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
@@ -439,7 +484,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 2d3891268c2d87029535d648a6f9b3794d8c13260c2039d4947646d3a24a6c90
+        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -529,6 +574,21 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
@@ -570,7 +630,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 2d3891268c2d87029535d648a6f9b3794d8c13260c2039d4947646d3a24a6c90
+        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -660,6 +720,21 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
@@ -701,7 +776,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 2d3891268c2d87029535d648a6f9b3794d8c13260c2039d4947646d3a24a6c90
+        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -793,6 +868,21 @@ spec:
           ports:
             - containerPort: 9600
               name: "http"
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - name: heap-dumps
               mountPath: /heap-dumps
