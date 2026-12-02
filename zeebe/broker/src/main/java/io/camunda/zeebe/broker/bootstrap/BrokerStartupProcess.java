@@ -50,6 +50,9 @@ public final class BrokerStartupProcess {
     result.add(new ClusterServicesStep());
     result.add(new ClusterBehaviorTrackerStep());
     result.add(new ClusterConfigurationManagerStep());
+    if (startupContext.getCpuAllocationConfiguration().isAccountingEnabled()) {
+      result.add(new TenantCpuAccountingStep());
+    }
 
     // must be executed before any disk space usage listeners are registered
     result.add(new DiskSpaceUsageMonitorStep());
@@ -118,6 +121,7 @@ public final class BrokerStartupProcess {
         bsc.getPartitionManagers(),
         bsc.getBrokerAdminService(PartitionManagerImpl.DEFAULT_GROUP_NAME),
         bsc.getApiMessagingService(),
-        bsc.getSystemPartition());
+        bsc.getSystemPartition(),
+        bsc.getPhysicalTenantCpuAccounting());
   }
 }

@@ -270,7 +270,8 @@ class PartitionManagerStepTest {
               testBrokerStartupContext.getBrokerConfiguration(),
               new ExporterRepository(),
               new SecretStoreRegistry(Map.of()),
-              TestEngineFactory.create()));
+              TestEngineFactory.create(),
+              null));
       testBrokerStartupContext.setPhysicalTenantContext(
           secondTenantId,
           new PhysicalTenantContext(
@@ -280,7 +281,8 @@ class PartitionManagerStepTest {
               testBrokerStartupContext.getBrokerConfiguration(),
               new ExporterRepository(),
               new SecretStoreRegistry(Map.of()),
-              TestEngineFactory.create()));
+              TestEngineFactory.create(),
+              null));
 
       final var secondFuture = CONCURRENCY_CONTROL.<BrokerStartupContext>createFuture();
       final var secondStep = new PartitionManagerStep(secondTenantId);
@@ -345,7 +347,8 @@ class PartitionManagerStepTest {
               testBrokerStartupContext.getBrokerConfiguration(),
               new ExporterRepository(),
               new SecretStoreRegistry(Map.of()),
-              TestEngineFactory.create()));
+              TestEngineFactory.create(),
+              null));
       testBrokerStartupContext.addJobStreamService(PHYSICAL_TENANT_ID, jobStreamService);
 
       // when

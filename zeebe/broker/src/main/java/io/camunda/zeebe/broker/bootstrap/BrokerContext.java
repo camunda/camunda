@@ -13,7 +13,9 @@ import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.system.management.BrokerAdminService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
+import io.camunda.zeebe.scheduler.cpu.CpuUsage;
 import java.util.Map;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /** Context for components/actors managed directly by the Broker */
@@ -44,4 +46,7 @@ public interface BrokerContext {
 
   /** Returns the system partition, or {@code null} if it is disabled. */
   @Nullable SystemPartition getSystemPartition();
+
+  /** The tenant's latest CPU sample, if accounting is enabled and a sample is available. */
+  Optional<CpuUsage> getPhysicalTenantCpuUsage(String physicalTenantId);
 }
