@@ -9,6 +9,10 @@
 import {Page, Locator, expect} from '@playwright/test';
 import {waitForItemInList} from 'utils/waitForItemInList';
 import {sleep} from 'utils/sleep';
+import {adminDialog} from 'utils/adminUi';
+
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export class IdentityRolesDetailsPage {
   private page: Page;
@@ -35,20 +39,24 @@ export class IdentityRolesDetailsPage {
     this.assignUserButton = page.getByRole('button', {
       name: 'assign user',
     });
-    this.unassignUserButton = (rowName) =>
+    this.unassignUserButton = (userName) =>
       this.assignedUsersList
-        .getByRole('row', {name: rowName})
-        .getByRole('button', {name: 'Remove'});
+        .getByRole('row', {name: userName})
+        .getByRole('button', {name: 'Remove'})
+        .or(
+          this.assignedUsersList.getByRole('button', {
+            name: `Remove user ${userName}`,
+            exact: true,
+          }),
+        );
     this.assignUserModal = page.getByRole('dialog', {
       name: 'Assign user',
     });
     this.closeAssignUserModal = this.assignUserModal.getByRole('button', {
       name: 'Close',
     });
-    this.assignUserModalSearchField = this.assignUserModal.getByRole(
-      'combobox',
-      {name: 'Search by name, email, or username'},
-    );
+    this.assignUserModalSearchField =
+      this.assignUserModal.getByRole('combobox');
     // Results portal outside the dialog (DS #496), so scope them to the page.
     this.assignUserModalSearchResult = page.getByRole('listbox');
     this.assignUserModalCancelButton = this.assignUserModal.getByRole(
@@ -60,10 +68,10 @@ export class IdentityRolesDetailsPage {
     this.assignUserModalAssignButton = this.assignUserModal.getByRole(
       'button',
       {
-        name: 'assign user',
+        name: /^assign user$/i,
       },
     );
-    this.unassignUserModal = page.getByRole('dialog', {name: 'remove user'});
+    this.unassignUserModal = adminDialog(page, 'remove user');
     this.closeUnassignUserModal = this.unassignUserModal.getByRole('button', {
       name: 'Close',
     });
@@ -76,7 +84,7 @@ export class IdentityRolesDetailsPage {
     this.unassignUserModalRemoveButton = this.unassignUserModal.getByRole(
       'button',
       {
-        name: 'remove user',
+        name: /^remove user$/i,
       },
     );
     this.emptyState = page.getByText('No users assigned to this role yet');
@@ -92,9 +100,15 @@ export class IdentityRolesDetailsPage {
     email: string;
     password: string;
   }) {
-    const assignedCell = this.assignedUsersList.getByRole('cell', {
-      name: user.email,
-    });
+    const assignedCell = this.assignedUsersList
+      .getByRole('cell', {name: user.email})
+      .or(
+        this.assignedUsersList.getByRole('cell', {
+          name: user.username,
+          exact: true,
+        }),
+      )
+      .first();
 
     const maxRetries = 3;
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -128,11 +142,13 @@ export class IdentityRolesDetailsPage {
     // The MultiSelect trigger is a div: open it, then type in the search box.
     await this.assignUserModalSearchField.click();
     await this.page.locator('[data-slot="command-input"]').fill(username);
-    // The option label is "<name> — <email>" and does not echo the username,
-    // so match on the email instead -- it is the unique half of the label.
+    // The legacy option label is "<name> — <email>" and does not echo the
+    // username, while the unified one shows the username: match on either.
     const option = this.assignUserModalSearchResult
       .getByRole('option')
-      .filter({hasText: email})
+      .filter({
+        hasText: new RegExp(`${escapeRegExp(email)}|${escapeRegExp(username)}`),
+      })
       .first();
     await expect(option).toBeVisible({timeout: 30000});
     await option.click({timeout: 20000});

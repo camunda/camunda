@@ -10,13 +10,17 @@ import {Page, Locator, expect} from '@playwright/test';
 import {relativizePath, Paths} from 'utils/relativizePath';
 import {waitForItemInList} from 'utils/waitForItemInList';
 import {defaultAssertionOptions} from '../utils/constants';
+import {adminDialog, clickRowAction} from '../utils/adminUi';
 
 export class IdentityUsersPage {
   private page: Page;
   readonly usersList: Locator;
   readonly createUserButton: Locator;
-  readonly editUserButton: (rowName?: string) => Locator;
-  readonly deleteUserButton: (rowName?: string) => Locator;
+  readonly editUserButton: (rowName: string) => Locator;
+  readonly deleteUserButton: (rowName: string) => Locator;
+  readonly userRow: (rowName: string) => Locator;
+  readonly editUserMenuItem: Locator;
+  readonly deleteUserMenuItem: Locator;
   readonly createUserModal: Locator;
   readonly closeCreateUserModal: Locator;
   readonly createUsernameField: Locator;
@@ -49,14 +53,14 @@ export class IdentityUsersPage {
       name: 'Create user',
       exact: true,
     });
+    this.userRow = (rowName) =>
+      this.usersList.getByRole('row').filter({hasText: rowName});
     this.editUserButton = (rowName) =>
-      this.usersList
-        .getByRole('row', {name: rowName})
-        .getByLabel('Edit user', {exact: true});
+      this.userRow(rowName).getByLabel('Edit user', {exact: true});
     this.deleteUserButton = (rowName) =>
-      this.usersList
-        .getByRole('row', {name: rowName})
-        .getByRole('button', {name: 'Delete', exact: true});
+      this.userRow(rowName).getByRole('button', {name: 'Delete', exact: true});
+    this.editUserMenuItem = page.getByRole('menuitem', {name: 'Edit user'});
+    this.deleteUserMenuItem = page.getByRole('menuitem', {name: 'Delete user'});
 
     this.createUserModal = page.getByRole('dialog', {
       name: 'Create user',
@@ -132,10 +136,7 @@ export class IdentityUsersPage {
       exact: true,
     });
 
-    this.deleteUserModal = page.getByRole('dialog', {
-      name: 'Delete user',
-      exact: true,
-    });
+    this.deleteUserModal = adminDialog(page, 'Delete user', {exact: true});
     this.closeDeleteUserModal = this.deleteUserModal.getByRole('button', {
       name: 'Close',
       exact: true,
@@ -158,7 +159,9 @@ export class IdentityUsersPage {
   }
 
   async navigateToUsers() {
-    await this.page.goto(relativizePath(Paths.users()));
+    await expect(async () => {
+      await this.page.goto(relativizePath(Paths.users()));
+    }).toPass({timeout: 15000});
   }
 
   async createUser(user: {
@@ -201,7 +204,11 @@ export class IdentityUsersPage {
       clickNext: true,
       timeout: 30000,
     });
-    await this.editUserButton(currentUser.username).click();
+    await clickRowAction(
+      this.userRow(currentUser.username),
+      this.editUserButton(currentUser.username),
+      this.editUserMenuItem,
+    );
     await expect(this.editUserModal).toBeVisible();
     await this.editNameField.fill(updatedUser.name);
     await this.editEmailField.fill(updatedUser.email);
@@ -215,11 +222,12 @@ export class IdentityUsersPage {
       timeout: 30000,
     });
     await expect(async () => {
-      await expect(this.deleteUserButton(user.username)).toBeVisible({
-        timeout: 20000,
-      });
       await this.usersHeading.click();
-      await this.deleteUserButton(user.username).click({timeout: 20000});
+      await clickRowAction(
+        this.userRow(user.username),
+        this.deleteUserButton(user.username),
+        this.deleteUserMenuItem,
+      );
     }).toPass(defaultAssertionOptions);
     await expect(this.deleteUserModal).toBeVisible();
     await this.deleteUserModalDeleteButton.click();
