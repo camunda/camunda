@@ -36,6 +36,7 @@ import java.net.SocketTimeoutException;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LoggerContext;
@@ -43,6 +44,8 @@ import org.apache.logging.log4j.core.test.appender.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -55,6 +58,7 @@ import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch.indices.GetIndexRequest;
 import org.opensearch.client.opensearch.indices.GetIndexResponse;
 import org.opensearch.client.opensearch.snapshot.*;
+import org.opensearch.client.util.MissingRequiredPropertyException;
 
 @ExtendWith(MockitoExtension.class)
 class OpensearchBackupRepositoryTest {
@@ -404,6 +408,33 @@ class OpensearchBackupRepositoryTest {
     assertThat(exception.getMessage()).isEqualTo("No repository with name [repo] could be found.");
   }
 
+  // AwsSdk2Transport throws the deserialization error as is, ApacheHttpClient5Transport wraps it
+  @ParameterizedTest
+  @MethodSource("missingLocationErrors")
+  void shouldAcceptRepositoryWhenClientFailsOnMissingLocation(final Exception error)
+      throws IOException {
+    // given
+    when(openSearchClient.snapshot().getRepository((GetRepositoryRequest) any())).thenThrow(error);
+
+    // when - then
+    assertThatNoException().isThrownBy(() -> repository.validateRepositoryExists("repo"));
+  }
+
+  @Test
+  void shouldRejectRepositoryWhenClientFailsOnOtherMissingProperty() throws IOException {
+    // given
+    final var error =
+        assertThatExceptionOfType(MissingRequiredPropertyException.class)
+            .isThrownBy(() -> SnapshotInfo.of(b -> b))
+            .actual();
+    when(openSearchClient.snapshot().getRepository((GetRepositoryRequest) any())).thenThrow(error);
+
+    // when - then
+    assertThatExceptionOfType(BackupException.class)
+        .isThrownBy(() -> repository.validateRepositoryExists("repo"))
+        .withCause(error);
+  }
+
   @Test
   void validateNoDuplicateBackupIdSuccess() throws IOException {
     when(openSearchClient.snapshot().get((GetSnapshotRequest) any())).thenReturn(emptyResponse());
@@ -606,6 +637,15 @@ class OpensearchBackupRepositoryTest {
     // then
     verify(openSearchClient.snapshot())
         .get(argThat((GetSnapshotRequest req) -> req.snapshot().contains("camunda_webapps_2023*")));
+  }
+
+  static Stream<Exception> missingLocationErrors() {
+    // an S3 repository on Amazon OpenSearch Service is returned without 'location'
+    final var missingLocation =
+        assertThatExceptionOfType(MissingRequiredPropertyException.class)
+            .isThrownBy(() -> RepositorySettings.of(b -> b))
+            .actual();
+    return Stream.of(missingLocation, new RuntimeException(missingLocation));
   }
 
   private SnapshotInfo.Builder defaultFields(final SnapshotInfo.Builder b) {
