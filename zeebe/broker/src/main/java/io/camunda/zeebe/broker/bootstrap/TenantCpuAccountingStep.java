@@ -28,6 +28,11 @@ final class TenantCpuAccountingStep extends AbstractBrokerStartupStep {
       final BrokerStartupContext context,
       final ConcurrencyControl concurrencyControl,
       final ActorFuture<BrokerStartupContext> startupFuture) {
+    if (!context.getCpuAllocationConfiguration().accountingEnabled()) {
+      startupFuture.complete(context);
+      return;
+    }
+
     final Map<String, Double> shares = new HashMap<>();
     for (final var tenantId : context.getPhysicalTenantIds().known()) {
       shares.put(tenantId, requireNonNull(context.getPhysicalTenantContext(tenantId).cpuShare()));

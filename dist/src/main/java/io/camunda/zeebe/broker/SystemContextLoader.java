@@ -260,9 +260,15 @@ public final class SystemContextLoader {
         exportedPositionSuppliers,
         nodeIdProvider,
         physicalTenantResolver,
-        cpuAllocation.getMode() != CpuAllocationMode.NONE
-            ? CpuAllocationConfiguration.enabled()
-            : CpuAllocationConfiguration.disabled());
+        toBrokerCpuAllocationConfiguration(cpuAllocation.getMode()));
+  }
+
+  private static CpuAllocationConfiguration toBrokerCpuAllocationConfiguration(
+      final CpuAllocationMode mode) {
+    return switch (mode) {
+      case NONE -> CpuAllocationConfiguration.disabled();
+      case FIXED -> CpuAllocationConfiguration.enabled();
+    };
   }
 
   private PhysicalTenantContext buildPhysicalTenantContext(

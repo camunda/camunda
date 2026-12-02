@@ -12,13 +12,10 @@ import static java.util.Objects.requireNonNull;
 import io.atomix.cluster.messaging.ManagedMessagingService;
 import io.camunda.zeebe.broker.clustering.ClusterServicesImpl;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
-import io.camunda.zeebe.broker.partitioning.PhysicalTenantCpuAccounting;
 import io.camunda.zeebe.broker.system.management.BrokerAdminService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
-import io.camunda.zeebe.scheduler.cpu.CpuUsage;
 import java.util.Map;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 final class BrokerContextImpl implements BrokerContext {
@@ -30,7 +27,6 @@ final class BrokerContextImpl implements BrokerContext {
   private final BrokerAdminService brokerAdminService;
   private final ManagedMessagingService apiMessagingService;
   private final @Nullable SystemPartition systemPartition;
-  private final @Nullable PhysicalTenantCpuAccounting physicalTenantCpuAccounting;
 
   BrokerContextImpl(
       final DiskSpaceUsageMonitor diskSpaceUsageMonitor,
@@ -39,8 +35,7 @@ final class BrokerContextImpl implements BrokerContext {
       final Map<String, PartitionManager> partitionManagers,
       final BrokerAdminService brokerAdminService,
       final ManagedMessagingService apiMessagingService,
-      final @Nullable SystemPartition systemPartition,
-      final @Nullable PhysicalTenantCpuAccounting physicalTenantCpuAccounting) {
+      final @Nullable SystemPartition systemPartition) {
     this.diskSpaceUsageMonitor = diskSpaceUsageMonitor;
     this.clusterServices = requireNonNull(clusterServices);
     this.partitionManager = requireNonNull(partitionManager);
@@ -48,7 +43,6 @@ final class BrokerContextImpl implements BrokerContext {
     this.brokerAdminService = requireNonNull(brokerAdminService);
     this.apiMessagingService = requireNonNull(apiMessagingService);
     this.systemPartition = systemPartition;
-    this.physicalTenantCpuAccounting = physicalTenantCpuAccounting;
   }
 
   @Override
@@ -74,13 +68,6 @@ final class BrokerContextImpl implements BrokerContext {
   @Override
   public BrokerAdminService getBrokerAdminService() {
     return brokerAdminService;
-  }
-
-  @Override
-  public Optional<CpuUsage> getPhysicalTenantCpuUsage(final String physicalTenantId) {
-    return physicalTenantCpuAccounting == null
-        ? Optional.empty()
-        : physicalTenantCpuAccounting.usage(physicalTenantId);
   }
 
   @Override

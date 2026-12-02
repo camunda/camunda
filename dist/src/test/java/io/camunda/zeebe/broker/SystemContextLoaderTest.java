@@ -234,6 +234,21 @@ final class SystemContextLoaderTest {
   }
 
   @Test
+  void shouldLeaveCpuShareUnsetWhenAccountingIsDisabledAndNoShareIsConfigured() {
+    // given
+    final var rootCamunda = new Camunda();
+    final var defaultTenant = PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
+    final var loader = newLoader(rootCamunda, new BrokerCfg(), Map.of(defaultTenant, rootCamunda));
+
+    // when
+    final var context = loader.createSystemContext();
+
+    // then
+    assertThat(context.getCpuAllocationConfiguration().accountingEnabled()).isFalse();
+    assertThat(context.getPhysicalTenantContext(defaultTenant).cpuShare()).isNull();
+  }
+
+  @Test
   void shouldRejectCpuAllocationFixedModeWhenTenantActorPoolsAreDisabled() {
     // given - mode=fixed without tenant actor pools enabled
     final var rootCamunda = new Camunda();
@@ -300,7 +315,7 @@ final class SystemContextLoaderTest {
     final var context = loader.createSystemContext();
 
     // then
-    assertThat(context.getCpuAllocationConfiguration().isAccountingEnabled()).isTrue();
+    assertThat(context.getCpuAllocationConfiguration().accountingEnabled()).isTrue();
     assertThat(
             context
                 .getPhysicalTenantContext(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
