@@ -102,7 +102,7 @@ const VariablesPanelPending: React.FC = () => {
 							aria-label={t('operate.decisionInstance.variablesPanel.inputVariables')}
 							className="grid h-full grid-rows-[auto_1fr] overflow-hidden"
 						>
-							<Heading as="h2" variant="heading-sm" className="m-0 mt-4 ml-4 text-muted-foreground">
+							<Heading as="h2" variant="heading-sm" className="m-0 ml-4 flex h-12 items-center text-muted-foreground">
 								{t('operate.decisionInstance.variablesPanel.inputs')}
 							</Heading>
 							<InputOutputSkeleton columnWidths={inputColumnWidths} data-testid="inputs-skeleton" />
@@ -111,7 +111,7 @@ const VariablesPanelPending: React.FC = () => {
 							aria-label={t('operate.decisionInstance.variablesPanel.outputVariables')}
 							className="grid h-full grid-rows-[auto_1fr] overflow-hidden"
 						>
-							<Heading as="h2" variant="heading-sm" className="m-0 mt-4 ml-4 text-muted-foreground">
+							<Heading as="h2" variant="heading-sm" className="m-0 ml-4 flex h-12 items-center text-muted-foreground">
 								{t('operate.decisionInstance.variablesPanel.outputs')}
 							</Heading>
 							<InputOutputSkeleton columnWidths={outputColumnWidths} data-testid="outputs-skeleton" />
