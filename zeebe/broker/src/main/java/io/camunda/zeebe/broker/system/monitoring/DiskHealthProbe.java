@@ -24,8 +24,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
@@ -40,7 +38,6 @@ import org.slf4j.Logger;
  * instead each {@link #tick()} logs how long the probe has been running, so a stuck disk does not
  * go silent.
  */
-@NullMarked
 final class DiskHealthProbe implements AutoCloseable {
 
   static final String PROBE_FILE_NAME = ".disk-health-probe";
@@ -54,7 +51,7 @@ final class DiskHealthProbe implements AutoCloseable {
   private final byte[] payload = UUID.randomUUID().toString().getBytes(StandardCharsets.US_ASCII);
 
   // only accessed from the thread calling tick()
-  private @Nullable Future<?> inFlight;
+  private Future<?> inFlight;
   private long inFlightStartNanos;
 
   DiskHealthProbe(
