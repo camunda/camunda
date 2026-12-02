@@ -359,6 +359,7 @@ public class RaftPartitionServer implements HealthMonitorable {
         .withSnapshotStore(persistedSnapshotStore)
         .withJournalIndexDensity(storageConfig.getJournalIndexDensity())
         .withSegmentAllocator(storageConfig.getSegmentAllocator())
+        .withSlowFlushThreshold(storageConfig.getSlowFlushThreshold())
         .build();
   }
 

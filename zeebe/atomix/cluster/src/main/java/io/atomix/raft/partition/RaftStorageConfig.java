@@ -20,6 +20,8 @@ import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogFlusher;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.zeebe.journal.file.SegmentAllocator;
+import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
+import java.time.Duration;
 
 /** Raft storage configuration. */
 public class RaftStorageConfig {
@@ -37,6 +39,7 @@ public class RaftStorageConfig {
   private long freeDiskSpace = DEFAULT_FREE_DISK_SPACE;
   private int journalIndexDensity = DEFAULT_JOURNAL_INDEX_DENSITY;
   private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
+  private Duration slowFlushThreshold = SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD;
 
   /**
    * Returns the Raft log segment size.
@@ -122,6 +125,8 @@ public class RaftStorageConfig {
         + journalIndexDensity
         + ", segmentAllocator="
         + segmentAllocator
+        + ", slowFlushThreshold="
+        + slowFlushThreshold
         + '}';
   }
 
@@ -137,5 +142,18 @@ public class RaftStorageConfig {
    */
   public void setSegmentAllocator(final SegmentAllocator segmentAllocator) {
     this.segmentAllocator = segmentAllocator;
+  }
+
+  public Duration getSlowFlushThreshold() {
+    return slowFlushThreshold;
+  }
+
+  /**
+   * Sets the threshold above which journal flushes are logged as slow.
+   *
+   * @param slowFlushThreshold the duration above which a flush is logged
+   */
+  public void setSlowFlushThreshold(final Duration slowFlushThreshold) {
+    this.slowFlushThreshold = slowFlushThreshold;
   }
 }
