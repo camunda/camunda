@@ -55,6 +55,7 @@ When a skill exists for a recurring operation, use it rather than improvising st
 | `mutation-testing`             | Run and scope PIT mutation tests on Distributed Systems code, read `mutations.xml`, judge survivors            |
 | `new-k6-load-test`             | Add or extend a k6 load test in the `load-test-setup` chart (`load-tests/setup/charts/load-test-setup/k6/`)     |
 | `noisy-neighbour-report`       | Per physical tenant report of a load test for the noisy neighbour work: load sharing, tenants served, latency, storage latency, export queue |
+| `physical-tenants-load-test`   | Size and measure a physical tenants run: broker memory per partition, PG connections, offered load, broker counters |
 | `github-permalink`             | Build a stable GitHub permalink to repo code lines for issues, PR descriptions, and review comments            |
 | `gradle-build-parity`          | Edit, fix, or debug the Gradle build to match Maven behavior (deps, test-jars, optional deps)                  |
 | `gradle-run-build`             | Compile, test, and package with `./gradlew`: single-test filters, `-Pquickly`, IT vs unit, gotchas            |

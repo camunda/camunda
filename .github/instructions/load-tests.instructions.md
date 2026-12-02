@@ -85,7 +85,8 @@ observability flags) still carry the `CUSTOMIZATION:` comment.
      The stable legs call each stable branch's own copy of the workflow, so stable coverage needs the
      mode backported first. If it cannot be integrated yet, link a follow-up issue that says why.
    - **Fit**: it follows the setup's conventions, reuses existing mechanisms instead of a parallel one, and
-     updates `load-tests/setup/README.md` and the `load-test-ops` skill.
+     updates `load-tests/setup/README.md` and the matching skill: `load-test-ops`, or
+     `physical-tenants-load-test` for anything specific to the physical tenants mode.
 
 ## Scripts and k6
 
