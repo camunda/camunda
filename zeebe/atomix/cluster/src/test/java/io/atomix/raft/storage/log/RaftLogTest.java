@@ -17,6 +17,7 @@ package io.atomix.raft.storage.log;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -27,6 +28,7 @@ import static org.mockito.Mockito.when;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.metrics.RaftLogMetrics;
 import io.atomix.raft.storage.log.RaftLogFlusher.DirectFlusher;
 import io.atomix.raft.storage.log.RaftLogFlusher.NoopFlusher;
 import io.atomix.raft.storage.log.entry.ApplicationEntry;
@@ -36,8 +38,10 @@ import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
 import io.camunda.zeebe.journal.CheckedJournalException;
 import io.camunda.zeebe.journal.Journal;
+import io.camunda.zeebe.journal.JournalException;
 import io.camunda.zeebe.journal.JournalMetaStore;
 import io.camunda.zeebe.journal.JournalMetaStore.InMemory;
+import io.camunda.zeebe.journal.file.SegmentedJournal;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.File;
@@ -233,6 +237,40 @@ class RaftLogTest {
   }
 
   @Test
+  void shouldReadLastEntryFromJournalAfterFailedReset(@TempDir final File directory) {
+    // given - a reset that deletes the newest segments, then fails, leaving a prefix of the log
+    final var journal =
+        spy(
+            SegmentedJournal.builder(meterRegistry)
+                .withDirectory(directory)
+                .withName("reset")
+                .withMetaStore(new InMemory())
+                .build());
+    final var log = new RaftLog(journal, new DirectFlusher(), new RaftLogMetrics(meterRegistry));
+    final var first = log.append(new RaftLogEntry(1, firstApplicationEntry));
+    final var second =
+        log.append(new RaftLogEntry(1, createApplicationEntryAfter(first.getApplicationEntry())));
+    log.append(new RaftLogEntry(1, createApplicationEntryAfter(second.getApplicationEntry())));
+    doAnswer(
+            call -> {
+              journal.deleteAfter(first.index());
+              throw new JournalException("Injected: failed to delete a segment");
+            })
+        .when(journal)
+        .reset(10);
+
+    try {
+      // when
+      assertThatThrownBy(() -> log.reset(10)).isInstanceOf(JournalException.class);
+
+      // then - the last entry is the one the journal still holds, which a new leader continues
+      assertThat(log.getLastEntry().index()).isEqualTo(first.index());
+    } finally {
+      log.close();
+    }
+  }
+
+  @Test
   void shouldSetCommitIndex() {
     // when
     raftlog.setCommitIndex(10);
@@ -258,7 +296,7 @@ class RaftLogTest {
       // given
       final var journal = mock(Journal.class);
       final var flusher = mock(RaftLogFlusher.class);
-      final var log = new RaftLog(journal, flusher);
+      final var log = new RaftLog(journal, flusher, new RaftLogMetrics(meterRegistry));
 
       // when
       log.flush();
@@ -271,7 +309,7 @@ class RaftLogTest {
     void shouldForceFlush() throws CheckedJournalException {
       final var journal = mock(Journal.class);
       final var flusher = mock(RaftLogFlusher.class);
-      final var log = new RaftLog(journal, flusher);
+      final var log = new RaftLog(journal, flusher, new RaftLogMetrics(meterRegistry));
       when(journal.getLastIndex()).thenReturn(3L);
 
       // when
@@ -285,7 +323,7 @@ class RaftLogTest {
     void shouldFlushDirectly() throws CheckedJournalException {
       // given
       final var journal = mock(Journal.class);
-      final var log = new RaftLog(journal, new DirectFlusher());
+      final var log = new RaftLog(journal, new DirectFlusher(), new RaftLogMetrics(meterRegistry));
       when(journal.getLastIndex()).thenReturn(3L);
 
       // when
@@ -300,7 +338,7 @@ class RaftLogTest {
       // given
       final var journal = mock(Journal.class);
       final var flusher = spy(new NoopFlusher());
-      final var log = new RaftLog(journal, flusher);
+      final var log = new RaftLog(journal, flusher, new RaftLogMetrics(meterRegistry));
 
       // when
       log.flush();

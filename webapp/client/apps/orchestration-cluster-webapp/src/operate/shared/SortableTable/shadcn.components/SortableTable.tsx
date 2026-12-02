@@ -68,8 +68,8 @@ type BaseProps<TRow> = {
 	hideHeaderWhenEmpty?: boolean;
 	/**
 	 * Extra classes for the outer wrapper. Use descendant selectors (e.g.
-	 * `[&_[data-slot=table-container]]:rounded-none`) to restyle the design system's own table
-	 * container, which `DataTable` does not expose.
+	 * `[&_[data-slot=icon-button]]:size-6`) to restyle the design system's own table parts, which
+	 * `DataTable` does not expose. Use `borderless` instead of overriding the container border.
 	 */
 	className?: string;
 	borderless?: boolean;
@@ -230,7 +230,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 	// (dropping focus and closing tooltips) on each refetch. Keep it stable and read the latest render from the ref.
 	const dataColumns: DataTableColumn<TRow>[] = useMemo(
 		() =>
-			columnsRef.current.map((column, columnIndex) => ({
+			columns.map((column, columnIndex) => ({
 				id: column.sortKey ?? `col-${column.key}`,
 				header: isCompactLoad ? '' : column.label,
 				enableSorting: column.sortKey !== undefined && !isCompactLoad,

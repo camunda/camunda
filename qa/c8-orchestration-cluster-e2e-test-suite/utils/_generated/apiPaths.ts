@@ -131,6 +131,9 @@ export type ApiPath =
   | '/messages/correlation'
   | '/messages/publication'
   | '/mode'
+  | '/probes'
+  | '/probes/activation'
+  | '/probes/{probeKey}/answer'
   | '/process-definitions/resumption'
   | '/process-definitions/search'
   | '/process-definitions/statistics/message-subscriptions'
@@ -216,5 +219,7 @@ export type ApiPath =
   | '/users'
   | '/users/search'
   | '/users/{username}'
+  | '/variables/history/search'
+  | '/variables/history/{variableHistoryItemKey}'
   | '/variables/search'
   | '/variables/{variableKey}';

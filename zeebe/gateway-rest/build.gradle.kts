@@ -105,4 +105,4 @@ dependencies {
 
 description = "Zeebe Gateway REST API server"
 
-tasks.withType<Test>().configureEach { maxHeapSize = "3g" }
+testJvmHeap.set("3g")

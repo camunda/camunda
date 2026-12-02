@@ -23,6 +23,8 @@ import {
 	mockQueryVariablesEndpoint,
 	mockGetVariableEndpoint,
 	mockGetElementInstanceEndpoint,
+	mockQueryAgentInstancesEndpoint,
+	mockQueryAgentInstanceHistoryEndpoint,
 	mockQueryUserTasksEndpoint,
 	mockSystemConfigurationEndpoint,
 } from '#/shared-test-modules/mock-handlers';
@@ -41,10 +43,19 @@ import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 import {createQueryUserTasksResponse, createUserTask} from '#/shared-test-modules/api-mocks/user-tasks';
 import {createQueryVariablesByUserTaskResponse, createVariable} from '#/shared-test-modules/api-mocks/variables';
 import {createCallHierarchy} from '#/shared-test-modules/api-mocks/call-hierarchy';
+import {
+	createAgentInstance,
+	createAgentInstanceHistoryItem,
+	createQueryAgentInstanceHistoryResponse,
+	createQueryAgentInstancesResponse,
+} from '#/shared-test-modules/api-mocks/agent-instances';
+import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
 import {processInstanceHeaderHandlers} from '#/shared-test-modules/process-instance-header-handlers';
 import {processInstanceDiagramHandlers} from '#/shared-test-modules/process-instance-diagram-handlers';
 
 const PROCESS_INSTANCE_ID = '2251799813685280';
+// TODO: drop the exclusion once https://github.com/camunda/design-system/issues/1115 is fixed
+const INFO_ALERT_LINK = '[data-slot="alert"] [data-slot="link"]';
 
 test('should have no accessibility violations in the process instance diagram shell', async ({
 	network,
@@ -294,6 +305,66 @@ test.describe('Details tab', () => {
 		const results = await makeAxeBuilder().analyze();
 		expect(results.violations).toEqual([]);
 	});
+
+	test('should have no accessibility violations with AI agent details', async ({
+		network,
+		page,
+		operatePreviewProcessInstancePage,
+		makeAxeBuilder,
+	}) => {
+		const elementInstanceKey = '2251799813685281';
+		network.use(
+			...processInstanceDiagramHandlers(),
+			...processInstanceHeaderHandlers(createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID})),
+		);
+		network.use(
+			mockGetElementInstanceEndpoint({
+				successResponse: HttpResponse.json(
+					createElementInstance({elementInstanceKey, elementId: 'task-1', type: 'USER_TASK'}),
+				),
+			}),
+			mockQueryAgentInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryAgentInstancesResponse([
+						createAgentInstance({
+							elementId: 'task-1',
+							processInstanceKey: PROCESS_INSTANCE_ID,
+							elementInstanceKeys: [elementInstanceKey],
+						}),
+					]),
+				),
+			}),
+			mockQueryAgentInstanceHistoryEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryAgentInstanceHistoryResponse([
+						createAgentInstanceHistoryItem({
+							role: 'ASSISTANT',
+							content: [
+								{contentType: 'TEXT', text: 'Latest AI assistant update'},
+								{
+									contentType: 'DOCUMENT',
+									documentReference: createDocumentReference({metadata: {fileName: 'invoice.pdf'}}),
+								},
+							],
+							toolCalls: [{toolCallId: 'call-1', toolName: 'searchFlights', elementId: null, arguments: {}}],
+						}),
+					]),
+				),
+			}),
+		);
+
+		await page.goto(
+			`/operate-preview/processes/${PROCESS_INSTANCE_ID}/details?elementId=task-1&elementInstanceKey=${elementInstanceKey}`,
+		);
+		await expect(operatePreviewProcessInstancePage.tabPanel).toBeVisible();
+		await expect(page.getByRole('heading', {name: 'Agent Instance'})).toBeVisible();
+		await expect(page.getByText('Latest AI assistant update')).toBeVisible();
+		await expect(page.getByRole('heading', {name: 'Documents'})).toBeVisible();
+		await expect(page.getByRole('heading', {name: 'Tool calls'})).toBeVisible();
+
+		const results = await makeAxeBuilder().analyze();
+		expect(results.violations).toEqual([]);
+	});
 });
 
 test.describe('Operations log tab', () => {
@@ -344,7 +415,7 @@ test.describe('Input mappings tab', () => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/input-mappings?elementId=task-1');
 		await expect(page.getByRole('cell', {name: 'localOrderId'})).toBeVisible();
 
-		const results = await makeAxeBuilder().analyze();
+		const results = await makeAxeBuilder().exclude(INFO_ALERT_LINK).analyze();
 		expect(results.violations).toEqual([]);
 	});
 });
@@ -373,7 +444,7 @@ test.describe('Output mappings tab', () => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/output-mappings?elementId=task-1');
 		await expect(page.getByRole('cell', {name: 'processResult'})).toBeVisible();
 
-		const results = await makeAxeBuilder().analyze();
+		const results = await makeAxeBuilder().exclude(INFO_ALERT_LINK).analyze();
 		expect(results.violations).toEqual([]);
 	});
 });
@@ -399,4 +470,23 @@ test('should have no accessibility violations in the instance history', async ({
 
 	const results = await makeAxeBuilder().analyze();
 	expect(results.violations).toEqual([]);
+});
+
+test.describe('Helper modal', () => {
+	test.use({isProcessInstanceHelperHidden: false});
+
+	test('should have no accessibility violations in the what moved helper modal', async ({
+		network,
+		page,
+		operatePreviewProcessInstancePage,
+		makeAxeBuilder,
+	}) => {
+		network.use(...processInstanceHeaderHandlers(createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID})));
+
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+		await expect(page.getByRole('dialog', {name: "Here's what moved in Operate"})).toBeVisible();
+
+		const results = await makeAxeBuilder().include('[role="dialog"]').analyze();
+		expect(results.violations).toEqual([]);
+	});
 });

@@ -10,11 +10,14 @@ package io.camunda.application.commons.configuration;
 import io.atomix.cluster.ClusterConfig;
 import io.atomix.cluster.MemberId;
 import io.camunda.application.commons.actor.ActorSchedulerConfiguration.SchedulerConfiguration;
+import io.camunda.application.commons.actor.ActorSchedulerConfiguration.SchedulerIdentity;
 import io.camunda.application.commons.broker.client.BrokerClientConfiguration.BrokerClientCfg;
 import io.camunda.application.commons.condition.ConditionalOnAnyHttpGatewayEnabled;
 import io.camunda.application.commons.configuration.WorkingDirectoryConfiguration.WorkingDirectory;
 import io.camunda.application.commons.job.HttpJobHandlerConfiguration.ActivateJobHandlerConfiguration;
 import io.camunda.configuration.beans.BrokerBasedProperties;
+import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.clustering.ClusterConfigFactory;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.gateway.RestApiCompositeFilter;
@@ -24,6 +27,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.Filter;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,16 +48,19 @@ public class BrokerBasedConfiguration {
   private final WorkingDirectory workingDirectory;
   private final BrokerBasedProperties properties;
   private final LifecycleProperties lifecycle;
+  private final PhysicalTenantResolver physicalTenantResolver;
 
   @Autowired
   public BrokerBasedConfiguration(
       final WorkingDirectory workingDirectory,
       final NodeIdProvider nodeIdProvider,
       final BrokerBasedProperties properties,
-      final LifecycleProperties lifecycle) {
+      final LifecycleProperties lifecycle,
+      final PhysicalTenantResolver physicalTenantResolver) {
     this.workingDirectory = workingDirectory;
     this.properties = properties;
     this.lifecycle = lifecycle;
+    this.physicalTenantResolver = physicalTenantResolver;
 
     final var cluster = properties.getCluster();
     final var currentInstance = nodeIdProvider.currentNodeInstance();
@@ -80,21 +88,49 @@ public class BrokerBasedConfiguration {
     return workingDirectory;
   }
 
+  /** The configured partition count of each physical tenant, as the cluster would bootstrap. */
+  private Map<String, Integer> partitionCountPerTenant() {
+    return physicalTenantResolver.getAll().entrySet().stream()
+        .collect(
+            Collectors.toMap(
+                Map.Entry::getKey, tenant -> tenant.getValue().getCluster().getPartitionCount()));
+  }
+
   @Bean
   public BrokerClientCfg brokerClientConfig() {
     return new BrokerClientCfg(properties.getGateway().getCluster().getRequestTimeout());
   }
 
   @Bean
-  public SchedulerConfiguration schedulerConfiguration() {
+  public ActorPoolSizing actorPoolSizing(final ResolvedDataDirectory resolvedDataDirectory) {
+    return new ActorPoolSizing(properties, resolvedDataDirectory, partitionCountPerTenant());
+  }
+
+  @Bean
+  public SchedulerIdentity schedulerIdentity() {
+    return new SchedulerIdentity("Broker", properties.getCluster().getMemberId().id());
+  }
+
+  @Bean
+  public SchedulerConfiguration schedulerConfiguration(final ActorPoolSizing actorPoolSizing) {
     final var threadCfg = properties.getThreads();
-    final var cpuThreads = threadCfg.getCpuThreadCount();
-    final var ioThreads = threadCfg.getIoThreadCount();
+    final var threadCounts = actorPoolSizing.sharedCounts();
     final var metricsEnabled = properties.getExperimental().getFeatures().isEnableActorMetrics();
-    final var nodeId =
-        MemberId.memberIdString(
-            properties.getCluster().getZone(), properties.getCluster().getNodeId());
-    return new SchedulerConfiguration(cpuThreads, ioThreads, metricsEnabled, "Broker", nodeId);
+    final var identity = schedulerIdentity();
+    // with the gateway next to the broker, the gateway side gets its own actor threads, so that
+    // it does not compete with the partitions for the broker threads
+    final var gatewayCpuThreads =
+        properties.getGateway().isEnable()
+            ? properties.getGateway().getThreads().getManagementThreads()
+            : 0;
+    return new SchedulerConfiguration(
+        threadCounts.cpu(),
+        threadCounts.io(),
+        gatewayCpuThreads,
+        metricsEnabled,
+        identity.prefix(),
+        identity.nodeId(),
+        threadCfg.isPhysicalTenantActorPoolEnabled());
   }
 
   /**

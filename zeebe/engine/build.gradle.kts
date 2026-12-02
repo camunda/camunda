@@ -6,6 +6,7 @@ plugins {
 }
 
 dependencies {
+  api(project(":zeebe-workflow-engine-api"))
   implementation(libs.org.jspecify.jspecify)
   implementation(project(":zeebe-util"))
   implementation(project(":zeebe-micrometer"))
@@ -68,6 +69,6 @@ dependencies {
   compileOnly(libs.net.jcip.jcip.annotations)
 }
 
-tasks.withType<Test>().configureEach { jvmArgs("-Xmx4g") }
+testJvmHeap.set("4g")
 
 description = "Zeebe Workflow Engine"

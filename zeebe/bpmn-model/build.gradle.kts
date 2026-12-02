@@ -20,6 +20,8 @@ dependencies {
   testImplementation(libs.junit.junit)
   testRuntimeOnly(libs.org.junit.vintage.junit.vintage.engine)
   testImplementation(libs.org.mockito.mockito.core)
+  testImplementation(libs.org.apache.logging.log4j.log4j.api)
+  testImplementation(libs.org.apache.logging.log4j.log4j.core)
 }
 
 description = "Zeebe BPMN model API"

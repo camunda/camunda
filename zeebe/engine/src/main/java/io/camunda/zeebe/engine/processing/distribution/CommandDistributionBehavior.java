@@ -416,6 +416,8 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
     stateWriter.appendFollowUpEvent(
         distributionKey, CommandDistributionIntent.FINISHED, distributionRecord);
+    stateWriter.appendFollowUpEvent(
+        distributionKey, CommandDistributionIntent.COMPLETED, distributionRecord);
 
     getMetrics().removeActiveDistribution();
   }

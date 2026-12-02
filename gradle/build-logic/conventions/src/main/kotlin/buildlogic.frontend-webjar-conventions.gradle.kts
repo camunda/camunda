@@ -43,7 +43,6 @@ val skipFrontendBuild =
     .gradleProperty("skip.fe.build")
     .orElse(providers.gradleProperty("quickly"))
     .asEnabledFlag()
-    .orElse(false)
 
 val npmVersionPackage =
   tasks.register<NpmTask>("npmVersionPackage") {

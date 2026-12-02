@@ -7,13 +7,14 @@
  */
 
 import {OPERATE_BASE} from '#/shared/operateBase';
-import {useEffect, useMemo} from 'react';
+import {useEffect, useMemo, useState, type Dispatch, type SetStateAction} from 'react';
+import {createPortal} from 'react-dom';
 import {createLink, useNavigate} from '@tanstack/react-router';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {useMachine} from '@xstate/react';
 import {useTranslation} from 'react-i18next';
-import {Link, Skeleton} from '@camunda/design-system';
-import {Compass, ShieldAlert} from '@camunda/design-system/icons';
+import {Alert, Button, EmptyState as DSEmptyState, Link, Skeleton} from '@camunda/design-system';
+import {FunnelX, ShieldAlert, Workflow} from '@camunda/design-system/icons';
 import type {
 	BatchOperationItem,
 	BatchOperationItemState,
@@ -36,22 +37,35 @@ import {useProcessInstancesSelection} from '../useProcessInstancesSelection';
 import {batchOperationItemsForInstancesQueryOptions} from '../batchOperationItems.queries';
 import type {ProcessesSearch} from '../processesFilter';
 import {processBulkOperationMachine} from '../processBulkOperationMachine';
+import {useDiagramXml} from '../useDiagramXml';
+import {getElementName} from '../getElementName';
+import type {BatchModificationScope} from '../useBatchModificationStatistics';
+import {BatchModificationFooter} from './BatchModificationFooter';
 import {InstanceOperations} from './InstanceOperations';
+import {MoveHelperDialog} from './MoveHelperDialog';
+import type {ProcessDefinitionSelection} from './processDefinitionSelection';
+import type {ProcessesMode, ProcessesNavigationBlocker} from './processesMode';
 import {ProcessBulkActionDialog} from './ProcessBulkActionDialog';
 import {useProcessBulkActions} from './useProcessBulkActions';
-import type {ProcessDefinitionSelection} from './processDefinitionSelection';
 import type {MigrationScope} from '../getMigrationFilter';
+import {useMoveBatchAction} from './useMoveBatchAction';
 
 type Props = {
 	search: ProcessesSearch;
+	mode?: ProcessesMode;
+	navigationBlocker?: ProcessesNavigationBlocker;
 	processDefinitionSelection: ProcessDefinitionSelection;
 	isDefinitionSelectionPlaceholder?: boolean;
+	selectedTargetElementId?: string;
+	footerContainer?: HTMLElement | null;
 	onMigrationEnter: (source: ProcessDefinition, scope: MigrationScope) => void;
+	onClearFilters?: () => void;
+	onEnterMode?: () => void;
+	onExitMode?: () => void;
+	onSelectionScopeChange?: Dispatch<SetStateAction<BatchModificationScope | null>>;
 };
 
 const TABLE_CONTAINER_CLASSES = [
-	'[&_[data-slot=table-container]]:rounded-none! [&_[data-slot=table-container]]:border-0! [&_[data-slot=table-container]]:shadow-none!',
-	'[&_[data-slot=data-table]>div.rounded-xl]:rounded-none! [&_[data-slot=data-table]>div.rounded-xl]:border-0!',
 	// Row hover and the ghost icon button hover share a background, so the button needs a stronger one.
 	'[&_[data-slot=icon-button]:hover:not(:disabled)]:bg-[var(--neutral-background-strong)]!',
 ].join(' ');
@@ -111,9 +125,17 @@ const NO_INSTANCES: ProcessInstance[] = [];
 
 const InstancesTable: React.FC<Props> = ({
 	search,
+	mode = 'list',
+	navigationBlocker,
 	processDefinitionSelection,
 	isDefinitionSelectionPlaceholder = false,
+	selectedTargetElementId,
+	footerContainer,
 	onMigrationEnter,
+	onClearFilters,
+	onEnterMode,
+	onExitMode,
+	onSelectionScopeChange,
 }) => {
 	const {t} = useTranslation();
 	const {
@@ -131,7 +153,7 @@ const InstancesTable: React.FC<Props> = ({
 		isFetchingNextPage,
 		hasNextPage: loadedHasNextPage,
 		fetchNextPage,
-	} = useProcessInstancesSearch(search);
+	} = useProcessInstancesSearch(search, mode !== 'batch-modification');
 	const isError = status === 'error';
 	const processInstances = isError ? NO_INSTANCES : loadedInstances;
 	const totalCount = isError ? 0 : loadedTotalCount;
@@ -148,20 +170,63 @@ const InstancesTable: React.FC<Props> = ({
 	const [operation, send] = useMachine(processBulkOperationMachine, {
 		input: {queryClient, navigate, batchOperationRoute: `${OPERATE_BASE}/batch-operations/$batchOperationKey`},
 	});
-	const isSubmitting = operation.matches('submitting');
+	const [modification, sendModification] = useMachine(processBulkOperationMachine, {
+		input: {queryClient, navigate, batchOperationRoute: `${OPERATE_BASE}/batch-operations/$batchOperationKey`},
+	});
+	const isSubmitting = operation.matches('submitting') || modification.matches('submitting');
 	const {acceptedKey, acceptedIdentity} = operation.context;
 	const {reset, filterIdentity} = selection;
+	const modificationFilter = selection.getModificationFilter();
+	const selectionFilterKey = JSON.stringify(selection.getModificationStatisticsFilter());
+	const selectionFilter = useMemo(
+		() => JSON.parse(selectionFilterKey) as ReturnType<typeof selection.getModificationStatisticsFilter>,
+		[selectionFilterKey],
+	);
+	const scopeIdentity = JSON.stringify({filter: selectionFilter, selectedCount: selection.selectedCount});
+	useEffect(() => {
+		onSelectionScopeChange?.((previous) =>
+			previous !== null && JSON.stringify(previous) === scopeIdentity
+				? previous
+				: {filter: selectionFilter, selectedCount: selection.selectedCount},
+		);
+	}, [selectionFilter, selection.selectedCount, scopeIdentity, onSelectionScopeChange]);
+	const definitionKey =
+		processDefinitionSelection?.kind === 'single-version'
+			? processDefinitionSelection.definition.processDefinitionKey
+			: undefined;
+	const {data: diagramData} = useDiagramXml(definitionKey);
+	const [modeDefinition, setModeDefinition] = useState<ProcessDefinition | null>(null);
+	const isDefinitionChanged = modeDefinition === null || modeDefinition.processDefinitionKey !== definitionKey;
+	const exitMode = () => {
+		setModeDefinition(null);
+		onExitMode?.();
+	};
 	useEffect(() => {
 		if (acceptedKey !== null && acceptedIdentity === filterIdentity) {
 			reset();
 		}
 	}, [acceptedKey, acceptedIdentity, filterIdentity, reset]);
+	const moveAction = useMoveBatchAction({
+		mode,
+		isSubmitting,
+		selection,
+		processDefinitionSelection,
+		sourceElementId: search.elementId,
+		onEnter: () => {
+			setModeDefinition(
+				processDefinitionSelection?.kind === 'single-version' ? processDefinitionSelection.definition : null,
+			);
+			onEnterMode?.();
+		},
+	});
 	const bulkActions = useProcessBulkActions({
 		selection,
 		isSubmitting,
 		onSubmit: (action) =>
 			send({type: 'submit', action, body: selection.getRequest(action), filterIdentity: selection.filterIdentity}),
 		migration: {search, processDefinitionSelection, isDefinitionSelectionPlaceholder, onEnter: onMigrationEnter},
+		mode,
+		moveAction: onEnterMode ? moveAction : undefined,
 	});
 	const canSelect = status === 'success' && !isPlaceholderData && !isSubmitting;
 
@@ -350,6 +415,12 @@ const InstancesTable: React.FC<Props> = ({
 	);
 
 	const hasStateFilter = search.active || search.incidents || search.completed || search.canceled || search.suspended;
+	const clearFiltersButton =
+		onClearFilters === undefined ? undefined : (
+			<Button size="sm" onClick={onClearFilters}>
+				{t('operate.shared.ds.clearFilters')}
+			</Button>
+		);
 	const emptyState = isError ? (
 		error instanceof ForbiddenError ? (
 			<EmptyState
@@ -359,18 +430,43 @@ const InstancesTable: React.FC<Props> = ({
 				button={{label: t('errorGenericErrorPageButtonLabel'), onClick: () => void refetch()}}
 			/>
 		) : (
-			<EmptyState
-				icon={<Compass aria-hidden />}
-				heading={t('operate.processes.instancesTable.errorTitle')}
+			<Alert
+				variant="destructive"
+				title={t('operate.processes.instancesTable.errorTitle')}
 				description={t('operate.processes.instancesTable.errorDescription')}
-				button={{label: t('errorGenericErrorPageButtonLabel'), onClick: () => void refetch()}}
-			/>
+				className="text-left"
+			>
+				<Button variant="secondary" size="sm" onClick={() => void refetch()}>
+					{t('errorGenericErrorPageButtonLabel')}
+				</Button>
+			</Alert>
 		)
+	) : !hasStateFilter ? (
+		<DSEmptyState
+			size="sm"
+			headingLevel={3}
+			icon={<FunnelX aria-hidden />}
+			heading={t('operate.processes.ds.instancesTable.emptyNoStateHeading')}
+			description={t('operate.processes.ds.instancesTable.emptyAdditionalInfo')}
+			action={clearFiltersButton}
+		/>
+	) : onClearFilters === undefined && mode === 'list' ? (
+		<DSEmptyState
+			size="sm"
+			headingLevel={3}
+			icon={<Workflow aria-hidden />}
+			heading={t('operate.processes.ds.instancesTable.emptyDefaultHeading')}
+			description={t('operate.processes.ds.instancesTable.emptyDefaultDescription')}
+		/>
 	) : (
-		<>
-			<p>{t('operate.processes.ds.instancesTable.emptyMessage')}</p>
-			{!hasStateFilter && <p>{t('operate.processes.ds.instancesTable.emptyAdditionalInfo')}</p>}
-		</>
+		<DSEmptyState
+			size="sm"
+			headingLevel={3}
+			icon={<FunnelX aria-hidden />}
+			heading={t('operate.processes.ds.instancesTable.emptyMessage')}
+			description={t('operate.processes.ds.instancesTable.emptyFilteredDescription')}
+			action={clearFiltersButton}
+		/>
 	);
 
 	return (
@@ -422,11 +518,56 @@ const InstancesTable: React.FC<Props> = ({
 					fetchPreviousPage,
 					fetchNextPage,
 				}}
+				borderless
 				className={TABLE_CONTAINER_CLASSES}
 				data-testid="process-instances-table"
 			/>
 			<ProcessBulkActionDialog {...bulkActions.dialogProps} />
 			{bulkActions.migrationHelper}
+			{onEnterMode && <MoveHelperDialog {...moveAction.helperProps} />}
+			{mode === 'batch-modification' &&
+				processDefinitionSelection &&
+				onExitMode &&
+				navigationBlocker &&
+				footerContainer &&
+				createPortal(
+					<BatchModificationFooter
+						blocker={navigationBlocker}
+						scope={{filter: selectionFilter, selectedCount: selection.selectedCount}}
+						hasActiveScope={modificationFilter !== null}
+						processDefinitionSelection={processDefinitionSelection}
+						isDefinitionChanged={isDefinitionChanged}
+						sourceElementId={search.elementId}
+						targetElementId={selectedTargetElementId}
+						sourceLabel={getElementName({businessObjects: diagramData?.businessObjects, elementId: search.elementId})}
+						targetLabel={getElementName({
+							businessObjects: diagramData?.businessObjects,
+							elementId: selectedTargetElementId,
+						})}
+						onExit={exitMode}
+						onSubmit={(moveInstruction) => {
+							if (
+								selection.selectedCount < 1 ||
+								modificationFilter === null ||
+								modeDefinition === null ||
+								isDefinitionChanged
+							) {
+								return;
+							}
+							exitMode();
+							sendModification({
+								type: 'submit',
+								action: 'modify',
+								body: {
+									filter: {...modificationFilter, tenantId: {$eq: modeDefinition.tenantId}},
+									moveInstructions: [moveInstruction],
+								},
+								filterIdentity,
+							});
+						}}
+					/>,
+					footerContainer,
+				)}
 		</section>
 	);
 };

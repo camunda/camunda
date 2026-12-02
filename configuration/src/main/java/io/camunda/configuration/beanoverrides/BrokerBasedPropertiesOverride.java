@@ -358,6 +358,7 @@ public class BrokerBasedPropertiesOverride {
     cachesCfg.setResourceCacheCapacity(caches.getResourceCacheCapacity());
     cachesCfg.setAuthorizationsCacheCapacity(caches.getAuthorizationsCacheCapacity());
     cachesCfg.setAuthorizationsCacheTtl(caches.getAuthorizationsCacheTtl());
+    cachesCfg.setDeploymentCacheTtl(caches.getDeploymentCacheTtl());
     cachesCfg.setGroupNameCacheCapacity(caches.getGroupNameCacheCapacity());
     cachesCfg.setCandidateGroupNameResolution(caches.isCandidateGroupNameResolution());
   }
@@ -809,6 +810,9 @@ public class BrokerBasedPropertiesOverride {
     final var threadsCfg = new ThreadsCfg();
     threadsCfg.setCpuThreadCount(system.getCpuThreadCount());
     threadsCfg.setIoThreadCount(system.getIoThreadCount());
+    final var tenantPool = system.getActorPool();
+    tenantPool.validate();
+    threadsCfg.setPhysicalTenantActorPoolEnabled(tenantPool.isEnabled());
     override.setThreads(threadsCfg);
 
     final var enableVersionCheck = system.getUpgrade().getEnableVersionCheck();
@@ -833,7 +837,8 @@ public class BrokerBasedPropertiesOverride {
         new ExportingCfg(
             export.getSkipRecords(),
             export.getDistributionInterval(),
-            export.getMigrationStatusScanMaxRecords());
+            export.getMigrationStatusScanMaxRecords(),
+            export.isExportOnlyBackedUpRecords());
     override.setExporting(exportingCfg);
   }
 
@@ -854,6 +859,13 @@ public class BrokerBasedPropertiesOverride {
             && !primaryStorageBackup.getWriteTimeout().isPositive(),
         "BackupStore writeTimeout must be positive");
     backupCfg.setWriteTimeout(primaryStorageBackup.getWriteTimeout());
+
+    Preconditions.test(
+        primaryStorageBackup.getMaxReadRate() != null
+            && primaryStorageBackup.getMaxReadRate().toBytes() < BackupCfg.MIN_MAX_READ_RATE_BYTES,
+        "BackupStore maxReadRate must be at least %d bytes per second; leave it unset to not limit the read rate"
+            .formatted(BackupCfg.MIN_MAX_READ_RATE_BYTES));
+    backupCfg.setMaxReadRate(primaryStorageBackup.getMaxReadRate());
 
     populateFromS3(override, camunda);
     populateFromGcs(override, camunda);
@@ -936,6 +948,9 @@ public class BrokerBasedPropertiesOverride {
     s3BackupStoreConfig.setSupportLegacyMd5(s3.isSupportLegacyMd5());
     s3BackupStoreConfig.setSsecKey(s3.getSsecKey());
     s3BackupStoreConfig.setDefaultsMode(s3.getDefaultsMode());
+    s3BackupStoreConfig.setWaitForReplication(s3.isWaitForReplication());
+    s3BackupStoreConfig.setReplicationPollInterval(s3.getReplicationPollInterval());
+    s3BackupStoreConfig.setReplicationTimeout(s3.getReplicationTimeout());
 
     override.getData().getBackup().setS3(s3BackupStoreConfig);
   }

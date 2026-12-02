@@ -181,6 +181,10 @@ public class DatabaseIntegrationTestExtension implements BeforeEachCallback, Aft
     return databaseTestService.indexExistsCheckWithoutApplyingOptimizePrefix(expectedIndex);
   }
 
+  public long getDocumentVersion(final String indexName, final String entryId) {
+    return databaseTestService.getDocumentVersion(indexName, entryId);
+  }
+
   public <T> Optional<T> getDatabaseEntryById(
       final String indexName, final String entryId, final Class<T> type) {
     return databaseTestService.getDatabaseEntryById(indexName, entryId, type);
@@ -236,6 +240,10 @@ public class DatabaseIntegrationTestExtension implements BeforeEachCallback, Aft
 
   public Map<String, ?> getMappingFields(final String indexName) throws IOException {
     return databaseTestService.getMappingFields(indexName);
+  }
+
+  public int getNumberOfShards(final String indexAliasName) throws IOException {
+    return databaseTestService.getNumberOfShards(indexAliasName);
   }
 
   public boolean indexExists(final String versionedIndexName, final Boolean addMappingFeatures) {

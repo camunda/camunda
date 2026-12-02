@@ -21,17 +21,26 @@ package io.camunda.zeebe.protocol.record.intent;
  */
 public enum CaseIntent implements Intent {
 
-  /** The case was created for a root process instance, with all stages NOT_STARTED. */
+  /**
+   * The case was created for a root process instance. Its stages are created in separate {@link
+   * CaseStageIntent#CREATED} events that follow.
+   */
   CREATED(0),
 
-  /** One stage of the case changed its status. */
-  STAGE_UPDATED(1),
+  /** The business id of the root process instance of the case was assigned after the creation. */
+  BUSINESS_ID_ASSIGNED(1),
+
+  /** The root process instance of the case was suspended. The record carries the full case. */
+  SUSPENDED(2),
+
+  /** The root process instance of the case was resumed. The record carries the full case. */
+  RESUMED(3),
 
   /** The process instance of the case completed. */
-  COMPLETED(2),
+  COMPLETED(4),
 
   /** The process instance of the case terminated. */
-  TERMINATED(3);
+  TERMINATED(5);
 
   private final short value;
 
@@ -44,10 +53,14 @@ public enum CaseIntent implements Intent {
       case 0:
         return CREATED;
       case 1:
-        return STAGE_UPDATED;
+        return BUSINESS_ID_ASSIGNED;
       case 2:
-        return COMPLETED;
+        return SUSPENDED;
       case 3:
+        return RESUMED;
+      case 4:
+        return COMPLETED;
+      case 5:
         return TERMINATED;
       default:
         return UNKNOWN;

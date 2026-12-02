@@ -29,7 +29,9 @@ import io.camunda.security.spring.converter.OidcTokenAuthenticationConverter;
 import io.camunda.security.spring.converter.TokenClaimsConvertersByIssuer;
 import io.camunda.security.spring.handler.OAuth2AuthenticationExceptionHandler;
 import io.camunda.security.spring.oidc.AssertionJwkProvider;
+import io.camunda.security.spring.oidc.FailSoftOidcUserService;
 import io.camunda.security.spring.oidc.OidcAccessTokenDecoderFactory;
+import io.camunda.security.spring.oidc.ScopedClientRegistrationFactory;
 import io.camunda.security.spring.oidc.ScopedOidcClaimsProviderFactory;
 import io.camunda.security.spring.oidc.TokenValidatorFactory;
 import io.camunda.spring.utils.ConditionalOnSecondaryStorageEnabled;
@@ -464,8 +466,16 @@ public class OidcOverrideBeansConfiguration {
     final var decoderFactory = new OidcIdTokenDecoderFactory();
     decoderFactory.setJwtValidatorFactory(tokenValidatorFactory::createTokenValidator);
 
+    // Only the providers that CSL uses. CSL drops a provider block whose client type contradicts
+    // its other properties: it warns once and then behaves as if nobody configured that provider
+    // (camunda-security-library ADR-0042). Such a block never gets a ClientRegistration, so it
+    // never asks for an algorithm, but an invalid id-token-algorithm on it would stop the start
+    // of the application here. See https://github.com/camunda/camunda/issues/70767.
     final Map<String, JwsAlgorithm> algorithmByRegistrationId =
-        oidcAuthenticationConfigurations.entrySet().stream()
+        ScopedClientRegistrationFactory.withoutUnusableRegistrations(
+                oidcAuthenticationConfigurations)
+            .entrySet()
+            .stream()
             .collect(
                 toMap(Map.Entry::getKey, e -> parseAlgorithm(e.getValue().getIdTokenAlgorithm())));
     decoderFactory.setJwsAlgorithmResolver(
@@ -533,8 +543,6 @@ public class OidcOverrideBeansConfiguration {
   public OidcUserService oidcUserService(
       final ObjectProvider<ObservationRegistry> observationRegistry) {
     final var oauthUserService = new DefaultOAuth2UserService();
-    final var oidcUserService = new OidcUserService();
-    oidcUserService.setOauth2UserService(oauthUserService);
 
     // see DefaultOAuth2UserService#setRestOperations for the minimum handlers/converters required
     final var restTemplate = new RestTemplate();
@@ -549,7 +557,10 @@ public class OidcOverrideBeansConfiguration {
         observationRegistry.getIfAvailable(() -> ObservationRegistry.NOOP));
 
     oauthUserService.setRestOperations(restTemplate);
-    return oidcUserService;
+
+    // keep the library's fail-soft behavior (continue login on ID-token claims when /userinfo
+    // rejects the access token), which overriding its default bean would otherwise drop
+    return new FailSoftOidcUserService(oauthUserService);
   }
 
   /**

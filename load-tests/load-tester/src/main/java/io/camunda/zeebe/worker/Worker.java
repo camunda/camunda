@@ -9,16 +9,25 @@ package io.camunda.zeebe.worker;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.annotation.JobWorker;
+import io.camunda.client.annotation.customizer.JobWorkerValueCustomizer;
+import io.camunda.client.annotation.value.JobWorkerValue;
+import io.camunda.client.annotation.value.SourceAware.GeneratedFromMethodInfo;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
 import io.camunda.zeebe.config.LoadTesterProperties;
 import io.camunda.zeebe.config.WorkerProperties;
 import io.camunda.zeebe.metrics.ConnectionMonitor;
+import io.camunda.zeebe.metrics.StarterMetricsDoc.StarterMetricKeyNames;
+import io.camunda.zeebe.metrics.WorkerMetricsDoc;
+import io.camunda.zeebe.metrics.WorkerMetricsDoc.WorkerMetricKeyNames;
 import io.camunda.zeebe.util.PayloadReader;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Future;
@@ -43,17 +52,44 @@ public class Worker {
       new ArrayBlockingQueue<>(REQUEST_FUTURES_CAPACITY);
   private final ResponseChecker responseChecker;
   private final ConnectionMonitor connectionMonitor;
+  private final WorkerResultMetrics resultMetrics;
 
   public Worker(
       final CamundaClient client,
       final LoadTesterProperties properties,
       final PayloadReader payloadReader,
-      final ConnectionMonitor connectionMonitor) {
+      final ConnectionMonitor connectionMonitor,
+      final MeterRegistry registry,
+      final List<JobWorkerValueCustomizer> jobWorkerValueCustomizers) {
     this.client = client;
+    final var jobType = resolveJobType(jobWorkerValueCustomizers);
     workerCfg = properties.getWorker();
     variables = payloadReader.readPayload(workerCfg.getPayloadPath());
-    responseChecker = new ResponseChecker(requestFutures);
+    resultMetrics = new WorkerResultMetrics(registry, jobType, requestFutures);
+
+    // Static values, registered early so they are available even if the client never connects.
+    Gauge.builder(WorkerMetricsDoc.CLIENT_INFO.getName(), () -> 1)
+        .description(WorkerMetricsDoc.CLIENT_INFO.getDescription())
+        .tag(StarterMetricKeyNames.NAME.asString(), "worker")
+        .tag(WorkerMetricKeyNames.JOB_TYPE.asString(), jobType)
+        .tag(
+            WorkerMetricKeyNames.COMPLETION_DELAY.asString(),
+            workerCfg.getCompletionDelay().toString())
+        .tag(
+            WorkerMetricKeyNames.SEND_MESSAGE.asString(), String.valueOf(workerCfg.isSendMessage()))
+        .register(registry);
+    responseChecker = new ResponseChecker(requestFutures, resultMetrics);
     this.connectionMonitor = connectionMonitor;
+  }
+
+  // The subscription is created after this bean, so the type is resolved by running the same
+  // customizers on a value shaped like the one the annotation processor builds for handleJob.
+  static String resolveJobType(final List<JobWorkerValueCustomizer> customizers) {
+    final var value = new JobWorkerValue();
+    value.setType(new GeneratedFromMethodInfo<>("handleJob"));
+    value.setName(new GeneratedFromMethodInfo<>("worker#handleJob"));
+    customizers.forEach(customizer -> customizer.customize(value));
+    return value.getType().value();
   }
 
   @PostConstruct
@@ -122,6 +158,7 @@ public class Worker {
       // completion rather than stalling the job handler thread (which would cascade into
       // broker timeouts). We lose visibility into its eventual result — log throttled so
       // the operator can notice sustained backpressure without flooding the log.
+      resultMetrics.recordTrackingDropped();
       THROTTLED_LOGGER.warn(
           "Completion-response queue full (capacity: {}); dropping future tracking",
           REQUEST_FUTURES_CAPACITY);
@@ -141,8 +178,10 @@ public class Worker {
 
     try {
       messageSendFuture.get(10, TimeUnit.SECONDS);
+      resultMetrics.recordMessagePublication();
       return true;
     } catch (final Exception ex) {
+      resultMetrics.recordMessagePublication(ex);
       THROTTLED_LOGGER.error(
           "Exception on publishing a message with name {} and correlationKey {}",
           messageName,

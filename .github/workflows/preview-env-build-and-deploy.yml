@@ -92,6 +92,9 @@ jobs:
       )
     name: Build Camunda
     needs: [resolve-image-tag]
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     runs-on: gcp-perf-core-8-default
     timeout-minutes: 20
     steps:
@@ -106,6 +109,9 @@ jobs:
         dockerhub-readonly: true
         harbor: true
         vault-address: ${{ secrets.VAULT_ADDR }}
+        vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+        vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+        vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
         vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
         vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
         minimus: true
@@ -133,6 +139,9 @@ jobs:
         build_status: ${{ job.status }}
         job_name: preview-env-build-camunda
         secret_vault_address: ${{ secrets.VAULT_ADDR }}
+        secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+        secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+        secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
         secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
         secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
@@ -148,6 +157,9 @@ jobs:
       )
     name: Build Optimize
     needs: [resolve-image-tag]
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     uses: ./.github/workflows/optimize-ci-build-reusable.yml
     secrets: inherit
     with:
@@ -233,9 +245,10 @@ jobs:
       uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
       with:
         url: ${{ secrets.VAULT_ADDR }}
-        method: approle
-        roleId: ${{ secrets.VAULT_ROLE_ID }}
-        secretId: ${{ secrets.VAULT_SECRET_ID }}
+        method: jwt
+        role: ${{ secrets.VAULT_JWT_ROLE }}
+        path: ${{ secrets.VAULT_JWT_PATH }}
+        jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
         secrets: |
           secret/data/products/camunda/ci/camunda ARGOCD_TOKEN;
 
@@ -268,7 +281,7 @@ jobs:
     #########################################################################
     # Create a preview environment
     - name: Deploy Preview Environment for c8sm
-      uses: camunda/infra-global-github-actions/preview-env/create@742815e8e42387c77e70b69f8747141dbf216607 # preview-env-1.1.2
+      uses: camunda/infra-global-github-actions/preview-env/create@20cb58c9ce170db539d649284bae2c35440ababd # preview-env-1.1.3
       with:
         revision: ${{ inputs.ref || github.head_ref || github.ref_name }}
         argocd_token: ${{ steps.secrets.outputs.ARGOCD_TOKEN }}
@@ -287,6 +300,9 @@ jobs:
         build_status: ${{ job.status }}
         job_name: preview-env-deploy-preview
         secret_vault_address: ${{ secrets.VAULT_ADDR }}
+        secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+        secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+        secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
         secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
         secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
@@ -298,12 +314,17 @@ jobs:
           contains(github.event.pull_request.labels.*.name, 'deploy-preview')
         )
       )
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      id-token: write # Vault JWT login
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
     - name: Check PR for merge conflicts
       if: github.event_name == 'pull_request'
-      uses: camunda/infra-global-github-actions/preview-env/conflicts@742815e8e42387c77e70b69f8747141dbf216607 # preview-env-1.1.2
+      uses: camunda/infra-global-github-actions/preview-env/conflicts@20cb58c9ce170db539d649284bae2c35440ababd # preview-env-1.1.3
       with:
         pull-request-id: ${{ github.event.pull_request.number }}
 
@@ -320,8 +341,9 @@ jobs:
         build_status: ${{ job.status }}
         job_name: preview-env-conflicts
         secret_vault_address: ${{ secrets.VAULT_ADDR }}
-        secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-        secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+        secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+        secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+        secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   clean:
     if: >
@@ -343,11 +365,16 @@ jobs:
       needs.deploy-preview.result != 'cancelled' &&
       github.event_name == 'pull_request'
     name: Create Deployment Result Summary
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      id-token: write # Vault JWT login
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [deploy-preview]
     steps:
-    - uses: camunda/infra-global-github-actions/preview-env/comment@742815e8e42387c77e70b69f8747141dbf216607 # preview-env-1.1.2
+    - uses: camunda/infra-global-github-actions/preview-env/comment@20cb58c9ce170db539d649284bae2c35440ababd # preview-env-1.1.3
 
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -362,5 +389,6 @@ jobs:
         build_status: ${{ job.status }}
         job_name: preview-env-comment
         secret_vault_address: ${{ secrets.VAULT_ADDR }}
-        secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-        secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+        secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+        secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+        secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

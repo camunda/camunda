@@ -11,6 +11,7 @@ import static io.camunda.spring.utils.PhysicalTenantConfigUtil.MAX_TENANT_ID_LEN
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -282,6 +283,33 @@ class PhysicalTenantConfigUtilTest {
         .isThrownBy(
             () -> PhysicalTenantConfigUtil.forEachTenantProperty(environment, (id, relative) -> {}))
         .withMessageContaining("Invalid physical tenant id");
+  }
+
+  @Test
+  void shouldBindProviderNamesInOrderSoThatALaterNameWins() {
+    // given a cluster-level provider and a tenant overlay that changes one of its values
+    final MockEnvironment environment =
+        new MockEnvironment()
+            .withProperty("camunda.security.authentication.oidc.issuer-uri", "https://root")
+            .withProperty("camunda.security.authentication.oidc.client-id", "root-client")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.authentication.oidc.issuer-uri",
+                "https://tenant");
+    final Binder binder = Binder.get(environment);
+
+    // when the cluster-level name binds first and the overlay name second
+    final OidcConfiguration merged =
+        PhysicalTenantConfigUtil.bindProvider(
+            binder,
+            List.of(
+                ConfigurationPropertyName.of("camunda.security.authentication.oidc"),
+                ConfigurationPropertyName.of(
+                    "camunda.physical-tenants.tenanta.security.authentication.oidc")),
+            new OidcConfiguration());
+
+    // then the overlay value wins, and a value the overlay does not set is kept
+    assertThat(merged.getIssuerUri()).isEqualTo("https://tenant");
+    assertThat(merged.getClientId()).isEqualTo("root-client");
   }
 
   @Test

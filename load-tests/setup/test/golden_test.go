@@ -259,6 +259,30 @@ func TestGoldenFiles(t *testing.T) {
 	}
 }
 
+// saasScenarios are the Makefile targets of the saas-default setup that render the
+// camunda-load-tests chart. Goldens live under golden/saas-default/<name>/.
+var saasScenarios = []struct{ Name, Target string }{
+	{"default", "template"},
+	{"realistic", "realistic-template"},
+	{"typical", "typical-template"},
+}
+
+func TestSaasGoldenFiles(t *testing.T) {
+	for _, s := range saasScenarios {
+		namespace := "c8-golden-saas-" + s.Name
+		testName := "c8-golden-saas-default-" + s.Name
+
+		t.Run(testName, func(t *testing.T) {
+			t.Parallel()
+
+			ns := ScaffoldSaas(t, namespace)
+			defer ns.Cleanup()
+
+			renderAndAssert(t, "saas-default", s.Name, "camunda-load-tests", ns, s.Target, "", nil)
+		})
+	}
+}
+
 // TestInstallLoadTestSetupKeepsMakefileFlagsWhenAdditionalConfigurationIsProvided
 // simulates the real CI invocation (camunda-load-test.yml), which always sets
 // additional_load_test_setup_configuration on the make command line. In GNU
@@ -342,6 +366,7 @@ func TestNormalize(t *testing.T) {
 		"    deadline-date: \"2025-12-31\"\n" +
 		"  annotations:\n" +
 		"    checksum/config: abc123def456\n" +
+		"    configchecksum: 71293a5155b0c5399ca56ba09dc8c7cd\n" +
 		"spec:\n" +
 		"  containers:\n" +
 		"  - image: registry.example.com/camunda/zeebe:8.6.0\n"
@@ -350,6 +375,7 @@ func TestNormalize(t *testing.T) {
 
 	require.NotContains(t, got, "helm.sh/chart")
 	require.NotContains(t, got, "checksum/config")
+	require.NotContains(t, got, "configchecksum")
 	require.NotContains(t, got, "app.kubernetes.io/version")
 	require.NotContains(t, got, "2025-12-31")            // date value normalized away
 	require.Contains(t, got, "deadline-date: TEST_DATE") // label kept, value normalized
@@ -388,12 +414,22 @@ func TestShouldCollectOnlyPathFilterMatches(t *testing.T) {
 func TestShouldExcludeK6ManifestsUnlessPathFilterSelectsThem(t *testing.T) {
 	// given
 	root := t.TempDir()
-	writeTestManifest(t, root, "templates/k6/testrun.yaml", "kind: TestRun\n")
+	writeTestManifest(t, root, "templates/k6/statefulset.yaml", "kind: StatefulSet\n")
 	writeTestManifest(t, root, "templates/namespace.yaml", "kind: Namespace\n")
 
 	// when / then
 	require.Equal(t, []string{"templates/namespace.yaml"}, sortedKeys(collectManifests(t, root, nil)))
-	require.Equal(t, []string{"templates/k6/testrun.yaml"}, sortedKeys(collectManifests(t, root, []string{"templates/k6"})))
+	require.Equal(t, []string{"templates/k6/statefulset.yaml"}, sortedKeys(collectManifests(t, root, []string{"templates/k6"})))
+}
+
+func TestShouldExcludeReleaseConfigMap(t *testing.T) {
+	// given
+	root := t.TempDir()
+	writeTestManifest(t, root, "templates/common/configmap-release.yaml", "kind: ConfigMap\n")
+	writeTestManifest(t, root, "templates/common/configmap.yaml", "kind: ConfigMap\n")
+
+	// when / then
+	require.Equal(t, []string{"templates/common/configmap.yaml"}, sortedKeys(collectManifests(t, root, nil)))
 }
 
 func TestShouldReturnNoManifestsWhenPathFilterMatchesNothing(t *testing.T) {

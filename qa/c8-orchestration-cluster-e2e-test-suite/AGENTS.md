@@ -296,8 +296,13 @@ fix: retry flaky identity role assignment check
 
 Every agent below follows these rules for any comment it adds or keeps in a diff.
 
-- Comment only what a reader can't get from the code: a timing or race constraint, a product bug
-  or workaround with its issue link, or a non-obvious reason. Keep it to 1–2 lines.
+- Default to no comments. Put implementation rationale, test results, and change history in the PR
+  body, not in source comments.
+- Add a code comment only when it explains non-obvious behavior, a constraint, invariant, or
+  workaround that a future maintainer needs to preserve and cannot infer from the code. Keep it to
+  one concise sentence; prefer a code change that makes the intent clear instead. The suite's
+  standard patterns are not non-obvious and get no comment: unique IDs per run, and retrying with
+  `await expect(async () => {...}).toPass(extendedAssertionOptions)`.
 - No comments that restate the next line or the function name. No `Step N:` narration. No emphasis
   banners (⚠️, CAPS).
 - No history in code: earlier attempts, run IDs and the old UI or markup go in the PR body.

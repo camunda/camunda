@@ -18,6 +18,8 @@ import io.camunda.zeebe.broker.client.api.RequestRetriesExhaustedException;
 import io.camunda.zeebe.broker.client.api.dto.BrokerRequest;
 import io.camunda.zeebe.broker.client.api.dto.BrokerResponse;
 import io.camunda.zeebe.protocol.record.ErrorCode;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.context.Context;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -27,6 +29,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -84,6 +87,24 @@ public final class RequestRetryHandler {
         throwableConsumer);
   }
 
+  /**
+   * Like {@link #sendRequest(BrokerRequest, BrokerResponseConsumer, Consumer, Duration)}, but asks
+   * for the timeout before each attempt, so a request with an absolute deadline does not wait
+   * longer on a retry than on its first attempt.
+   */
+  public <BrokerResponseT> void sendRequest(
+      final BrokerRequest<BrokerResponseT> request,
+      final BrokerResponseConsumer<BrokerResponseT> responseConsumer,
+      final Consumer<Throwable> throwableConsumer,
+      final Supplier<Duration> requestTimeout) {
+    sendRequestInternal(
+        request,
+        r -> brokerClient.sendRequest(r, requestTimeout.get()),
+        r -> brokerClient.sendRequestWithRetry(r, requestTimeout.get()),
+        responseConsumer,
+        throwableConsumer);
+  }
+
   private <BrokerResponseT> void sendRequestInternal(
       final BrokerRequest<BrokerResponseT> request,
       final Function<
@@ -115,9 +136,24 @@ public final class RequestRetryHandler {
       return;
     }
 
+    // Retries run on the broker client's actor thread, which has no OTel context. Capture the
+    // caller's context once so retry attempts stay under the same gateway span.
+    final var traceContext = Span.current().getSpanContext().isSampled() ? Context.current() : null;
+    final var tracedSender =
+        traceContext == null
+            ? requestSender
+            : (Function<
+                    BrokerRequest<BrokerResponseT>,
+                    CompletableFuture<BrokerResponse<BrokerResponseT>>>)
+                r -> {
+                  try (final var ignored = traceContext.makeCurrent()) {
+                    return requestSender.apply(r);
+                  }
+                };
+
     sendRequestWithRetry(
         request,
-        requestSender,
+        tracedSender,
         topology.getPartitionsCount(),
         new HashSet<>(),
         responseConsumer,

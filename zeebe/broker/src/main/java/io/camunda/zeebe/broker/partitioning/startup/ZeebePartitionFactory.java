@@ -14,6 +14,7 @@ import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -31,7 +32,6 @@ import io.camunda.zeebe.broker.system.partitions.PartitionStartupContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransition;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.StateController;
-import io.camunda.zeebe.broker.system.partitions.TypedRecordProcessorsFactory;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
 import io.camunda.zeebe.broker.system.partitions.impl.AtomixPartitionMessagingService;
 import io.camunda.zeebe.broker.system.partitions.impl.AtomixRecordEntrySupplierImpl;
@@ -62,8 +62,8 @@ import io.camunda.zeebe.db.impl.rocksdb.RocksDBSnapshotCopy;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
-import io.camunda.zeebe.engine.processing.EngineProcessors;
-import io.camunda.zeebe.engine.processing.message.command.SubscriptionCommandSender;
+import io.camunda.zeebe.engine.api.EngineDependencies;
+import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
 import io.camunda.zeebe.engine.processing.streamprocessor.ProbeNotifier;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
@@ -73,7 +73,6 @@ import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.startup.StartupStep;
 import io.camunda.zeebe.snapshots.ConstructableSnapshotStore;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotStore;
-import io.camunda.zeebe.stream.api.InterPartitionCommandSender;
 import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.camunda.zeebe.util.FileUtil;
@@ -113,6 +112,8 @@ public final class ZeebePartitionFactory {
   private final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter;
   private final ClusterConfigurationService clusterConfigurationService;
   private final RocksDbResources rocksDbResources;
+  private final BackupReadRateLimiter backupReadRateLimiter;
+  private final EngineFactory engineFactory;
 
   // The tenant's secret store registry, shared across its partitions: the caches are read on job
   // activation to inject resolved secrets and populated by the background secret-resolution flow.
@@ -137,7 +138,9 @@ public final class ZeebePartitionFactory {
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
       final ClusterConfigurationService clusterConfigurationService,
       final RocksDbResources rocksDbResources,
-      final SecretStoreRegistry secretStoreRegistry) {
+      final BackupReadRateLimiter backupReadRateLimiter,
+      final SecretStoreRegistry secretStoreRegistry,
+      final EngineFactory engineFactory) {
     this.actorSchedulingService = actorSchedulingService;
     this.brokerCfg = brokerCfg;
     this.localBroker = localBroker;
@@ -156,7 +159,9 @@ public final class ZeebePartitionFactory {
     this.brokerRequestAuthorizationConverter = brokerRequestAuthorizationConverter;
     this.clusterConfigurationService = clusterConfigurationService;
     this.rocksDbResources = rocksDbResources;
+    this.backupReadRateLimiter = backupReadRateLimiter;
     this.secretStoreRegistry = secretStoreRegistry;
+    this.engineFactory = engineFactory;
   }
 
   public ZeebePartition constructPartition(
@@ -171,8 +176,7 @@ public final class ZeebePartitionFactory {
     final var membershipService = clusterServices.getMembershipService();
     final var probeNotifier =
         new RemoteProbeNotifier(clusterServices.getEventService(), raftPartition.id().group());
-    final var typedRecordProcessorsFactory =
-        createFactory(localBroker, featureFlags, probeNotifier);
+    final var engineDependencies = createEngineDependencies(featureFlags, probeNotifier);
 
     final var databaseCfg = brokerCfg.getExperimental().getRocksdb();
     final var consistencyChecks = brokerCfg.getExperimental().getConsistencyChecks();
@@ -207,7 +211,8 @@ public final class ZeebePartitionFactory {
             snapshotCopy,
             brokerClient,
             stateController,
-            typedRecordProcessorsFactory,
+            engineDependencies,
+            engineFactory,
             exporterRepository,
             new PartitionProcessingState(raftPartition),
             diskSpaceUsageMonitor,
@@ -233,7 +238,7 @@ public final class ZeebePartitionFactory {
         new ZeebeDbPartitionTransitionStep(),
         new MigrationTransitionStep(),
         new QueryServicePartitionTransitionStep(),
-        new BackupStoreTransitionStep(),
+        new BackupStoreTransitionStep(backupReadRateLimiter),
         new BackupServiceTransitionStep(),
         new InterPartitionCommandServiceStep(),
         new StreamProcessorTransitionStep(),
@@ -289,28 +294,15 @@ public final class ZeebePartitionFactory {
     return rootRuntimeDirectory.resolve(String.valueOf(partitionId.number()));
   }
 
-  private TypedRecordProcessorsFactory createFactory(
-      final BrokerInfo localBroker,
-      final FeatureFlags featureFlags,
-      final ProbeNotifier probeNotifier) {
-    return recordProcessorContext -> {
-      final InterPartitionCommandSender partitionCommandSender =
-          recordProcessorContext.getPartitionCommandSender();
-      final SubscriptionCommandSender subscriptionCommandSender =
-          new SubscriptionCommandSender(
-              recordProcessorContext.getPartitionId(), partitionCommandSender);
-
-      return EngineProcessors.createEngineProcessors(
-          recordProcessorContext,
-          brokerCfg.getCluster().getPartitionsCount(),
-          subscriptionCommandSender,
-          partitionCommandSender,
-          featureFlags,
-          jobStreamer,
-          probeNotifier,
-          searchClientsProxy,
-          brokerRequestAuthorizationConverter,
-          secretStoreRegistry);
-    };
+  private EngineDependencies createEngineDependencies(
+      final FeatureFlags featureFlags, final ProbeNotifier probeNotifier) {
+    return new EngineDependencies(
+        brokerCfg.getCluster().getPartitionsCount(),
+        featureFlags,
+        jobStreamer,
+        probeNotifier,
+        searchClientsProxy,
+        brokerRequestAuthorizationConverter,
+        secretStoreRegistry);
   }
 }

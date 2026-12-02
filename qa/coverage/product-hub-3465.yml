@@ -5,14 +5,15 @@
 # The scoring contradicts the QA issue's own framing, which is the reason this
 # file is worth having. That issue plans T1 to T6 as "Functional — Manual",
 # analytics as "Manual testing with browser dev tools", and negative and edge
-# cases as manual too. In fact 64 tests already cover them: the variables-tab
+# cases as manual too. In fact 63 tests already cover them: the variables-tab
 # rendering, the list modal with its lower-bound count, both buttons, the
-# expired state, the analytics events, and every preview type through visual
-# regression. Only the manual-only framing was written down.
+# expired state, the analytics events, and the JSON and image previews through
+# visual regression. Only the manual-only framing was written down.
 #
-# One structural note. This feature lives in the LEGACY Operate client
-# (operate/client/), not the target orchestration-cluster webapp. A reader who
-# greps webapp/client for it finds nothing and concludes it is untested.
+# One structural note. The component and unit cases live in the LEGACY Operate
+# client (operate/client/), not the target orchestration-cluster webapp. The
+# visual cases point at the orchestration-cluster webapp, where they were
+# ported from the legacy client.
 
 epic: camunda/product-hub#3465
 qa_issue: camunda/product-hub#3647
@@ -50,11 +51,12 @@ specs:
   # ---------------------------------------------------------------------------
   # UI — visual regression (T7)
   # ---------------------------------------------------------------------------
-  - path: operate/client/e2e-playwright/visual/documentVariables.spec.ts
+  - path: webapp/client/apps/orchestration-cluster-webapp/test/visual/operate/operate-document-variables.test.ts
     framework: playwright
     covers: >
-      Screenshots of every key state: the variables panel, the list modal, and
-      each preview type including its error state.
+      Screenshots of the variables panel, the list modal, the JSON and image
+      previews with their error states, and the download. The PDF preview is
+      asserted without a screenshot.
     cases:
       - id: DOC-VIS-01
         traces_to: >
@@ -66,20 +68,29 @@ specs:
 
       - id: DOC-VIS-02
         traces_to: >
-          The JSON, image and PDF previews match their approved screenshots,
-          and the JSON and image previews do so in their error states too
+          The JSON and image previews match their approved screenshots, in their
+          loaded and error states
         surface: ui
-        count: 5
+        count: 4
         status: automated
         notes: >
-          This is T3, T4 and T5 — the three preview types the QA issue planned
-          as manual. There is no PDF error-state screenshot, which is the one
-          asymmetry in the set; the browser's built-in viewer owns that state.
+          This is T3 and T4 — two of the three preview types the QA issue
+          planned as manual. T5, the PDF preview, is DOC-VIS-04.
 
       - id: DOC-VIS-03
         traces_to: The download affordance matches its approved screenshot
         surface: ui
         status: automated
+
+      - id: DOC-VIS-04
+        traces_to: The PDF preview matches its approved screenshot
+        surface: ui
+        status: planned
+        notes: >
+          This is T5. The spec opens the PDF preview and asserts its frame, but
+          takes no screenshot, and neither did the legacy spec it was ported
+          from. There is no PDF error-state screenshot either; the browser's
+          built-in viewer owns that state.
 
   # ---------------------------------------------------------------------------
   # Component — the variables tab and the documents view
@@ -236,10 +247,9 @@ prerequisites:
       Decide what happens to this coverage when Operate's process instance page
       moves from operate/client to the orchestration-cluster webapp.
     why: >
-      Every component, unit and visual case here lives in the legacy client.
-      The migration will either carry them across or silently drop them, and
-      nothing currently watches which.
-    status: not started
+      The component and unit cases still live in the legacy client. The visual
+      cases were ported to the orchestration-cluster webapp (#71809).
+    status: open
 
 lifecycle:
   isolation: >

@@ -86,6 +86,28 @@
 		"admin": {
 			"configuredIdPatternInvalidError": "Darf höchstens 256 Zeichen lang sein und muss dem für diesen Cluster konfigurierten ID-Muster entsprechen: {{pattern}}",
 			"adminPanelNavAria": "Admin-Navigation",
+			"setup": {
+				"title": "Admin-Benutzer erstellen",
+				"username": "Benutzername",
+				"usernamePlaceholder": "Benutzername eingeben",
+				"usernameRequired": "Benutzername ist erforderlich",
+				"password": "Passwort",
+				"passwordPlaceholder": "Passwort eingeben",
+				"passwordRequirements": "Das Passwort muss mindestens 6 Zeichen lang sein und mindestens eine Zahl enthalten.",
+				"passwordRequired": "Passwort ist erforderlich",
+				"confirmPassword": "Passwort bestätigen",
+				"confirmPasswordPlaceholder": "Passwort bestätigen",
+				"confirmPasswordRequired": "Passwortbestätigung ist erforderlich",
+				"passwordsDoNotMatch": "Die Passwörter stimmen nicht überein",
+				"name": "Vollständiger Name",
+				"namePlaceholder": "Vollständigen Namen eingeben",
+				"email": "E-Mail",
+				"emailPlaceholder": "E-Mail eingeben",
+				"emailInvalid": "Bitte geben Sie eine gültige E-Mail-Adresse ein",
+				"submit": "Benutzer erstellen",
+				"submitting": "Benutzer wird erstellt",
+				"genericError": "Beim Erstellen des Admin-Benutzers ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut."
+			},
 			"headerNavItemUsers": "Benutzer",
 			"headerNavItemGroups": "Gruppen",
 			"headerNavItemRoles": "Rollen",
@@ -146,21 +168,21 @@
 				"claimValueColumn": "Claim-Wert",
 				"searchByMappingRuleId": "Nach Zuordnungsregel-ID suchen",
 				"noMappingRules": "Keine Zuordnungsregeln gefunden.",
-				"addMappingRule": "Zuordnungsregel hinzufügen",
+				"addMappingRule": "Zuordnungsregel erstellen",
 				"editMappingRule": "Bearbeiten",
 				"deleteMappingRule": "Löschen",
-				"addMappingRuleModalTitle": "Zuordnungsregel hinzufügen",
+				"addMappingRuleModalTitle": "Neue Zuordnungsregel erstellen",
 				"editMappingRuleModalTitle": "Zuordnungsregel bearbeiten",
 				"deleteMappingRuleModalTitle": "Zuordnungsregel löschen",
 				"deleteMappingRuleConfirmation": "Möchten Sie <strong>{{name}}</strong> wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
 				"mappingRuleIdFieldLabel": "Zuordnungsregel-ID",
 				"mappingRuleIdFieldPlaceholder": "Eindeutige ID eingeben",
 				"mappingRuleIdRequiredError": "Zuordnungsregel-ID ist erforderlich",
-				"mappingRuleIdInvalidError": "Die ID darf höchstens 256 Zeichen lang sein und nur Buchstaben, Zahlen sowie _ ~ @ . + - enthalten",
+				"mappingRuleIdInvalidError": "Bitte geben Sie eine gültige Zuordnungsregel-ID ein: höchstens 256 Zeichen, nur Buchstaben, Zahlen sowie _ ~ @ . + -",
 				"mappingRuleIdAlreadyExistsError": "Eine Zuordnungsregel mit dieser ID existiert bereits",
-				"mappingRuleNameFieldLabel": "Name",
+				"mappingRuleNameFieldLabel": "Name der Zuordnungsregel",
 				"mappingRuleNameFieldPlaceholder": "Namen eingeben",
-				"mappingRuleNameRequiredError": "Name ist erforderlich",
+				"mappingRuleNameRequiredError": "Zuordnungsregelname ist erforderlich",
 				"claimNameFieldLabel": "Claim-Name",
 				"claimNameFieldPlaceholder": "Claim-Namen eingeben",
 				"claimNameRequiredError": "Claim-Name ist erforderlich",
@@ -168,8 +190,9 @@
 				"claimValueFieldPlaceholder": "Claim-Wert eingeben",
 				"claimValueRequiredError": "Claim-Wert ist erforderlich",
 				"cancelButton": "Abbrechen",
-				"saveButton": "Speichern",
-				"deleteButton": "Löschen",
+				"createButton": "Zuordnungsregel erstellen",
+				"updateButton": "Zuordnungsregel aktualisieren",
+				"deleteButton": "Zuordnungsregel löschen",
 				"createMappingRuleSuccess": "Zuordnungsregel erstellt",
 				"updateMappingRuleSuccess": "Zuordnungsregel aktualisiert",
 				"deleteMappingRuleSuccess": "Zuordnungsregel gelöscht",
@@ -203,7 +226,7 @@
 				"emailInvalid": "Bitte geben Sie eine gültige E-Mail-Adresse ein",
 				"password": "Passwort",
 				"passwordRequired": "Passwort ist erforderlich",
-				"confirmPassword": "Passwort bestätigen",
+				"confirmPassword": "Passwort wiederholen",
 				"confirmPasswordRequired": "Bitte bestätigen Sie das Passwort",
 				"passwordsDoNotMatch": "Die Passwörter stimmen nicht überein",
 				"resetPassword": "Passwort zurücksetzen",
@@ -234,7 +257,6 @@
 				"description": "Beschreibung",
 				"createGroup": "Gruppe erstellen",
 				"editGroup": "Gruppe bearbeiten",
-				"updateGroup": "Gruppe aktualisieren",
 				"deleteGroup": "Gruppe löschen",
 				"cancel": "Abbrechen",
 				"enterGroupId": "Gruppen-ID eingeben",
@@ -391,23 +413,24 @@
 				"executionOrderAfter": "Nach modellbasierten Listenern",
 				"searchByListenerId": "Nach Listener-ID suchen",
 				"noGlobalTaskListeners": "Keine globalen Aufgaben-Listener gefunden.",
-				"addGlobalTaskListener": "Globalen Aufgaben-Listener hinzufügen",
+				"addGlobalTaskListener": "Listener erstellen",
 				"editGlobalTaskListener": "Bearbeiten",
 				"deleteGlobalTaskListener": "Löschen",
-				"addGlobalTaskListenerModalTitle": "Globalen Aufgaben-Listener hinzufügen",
-				"editGlobalTaskListenerModalTitle": "Globalen Aufgaben-Listener bearbeiten",
-				"deleteGlobalTaskListenerModalTitle": "Globalen Aufgaben-Listener löschen",
+				"addGlobalTaskListenerModalTitle": "Benutzeraufgaben-Listener erstellen",
+				"editGlobalTaskListenerModalTitle": "Benutzeraufgaben-Listener aktualisieren",
+				"deleteGlobalTaskListenerModalTitle": "Benutzeraufgaben-Listener löschen",
 				"deleteGlobalTaskListenerConfirmation": "Möchten Sie <strong>{{id}}</strong> wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
-				"globalTaskListenerIdFieldLabel": "Listener-ID",
+				"globalTaskListenerIdFieldLabel": "Aufgaben-Listener-ID",
 				"globalTaskListenerIdFieldPlaceholder": "Eindeutige ID eingeben",
 				"globalTaskListenerIdFieldHelperText": "Eine eindeutige Kennung für diesen Listener",
-				"globalTaskListenerIdRequiredError": "Listener-ID ist erforderlich",
-				"globalTaskListenerIdInvalidError": "Die Listener-ID darf höchstens 256 Zeichen lang sein und nur Buchstaben, Zahlen sowie _ ~ @ . + - enthalten",
+				"globalTaskListenerIdRequiredError": "ID ist erforderlich",
+				"globalTaskListenerIdInvalidError": "Bitte geben Sie eine gültige Listener-ID ein: höchstens 256 Zeichen, nur Buchstaben, Zahlen sowie _ ~ @ . + -",
+				"globalTaskListenerIdAlreadyExistsError": "Ein globaler Task-Listener mit dieser ID existiert bereits",
 				"listenerTypeFieldLabel": "Listener-Typ",
 				"listenerTypeFieldPlaceholder": "Listener-Typ eingeben",
 				"listenerTypeFieldHelperText": "Zu erstellender Job-Typ",
 				"listenerTypeRequiredError": "Listener-Typ ist erforderlich",
-				"listenerTypeInvalidError": "Der Listener-Typ darf höchstens 256 Zeichen lang sein und nur Buchstaben, Zahlen sowie _ ~ @ . + - enthalten",
+				"listenerTypeInvalidError": "Bitte geben Sie einen gültigen Listener-Typ ein: höchstens 256 Zeichen, nur Buchstaben, Zahlen sowie _ ~ @ . + -",
 				"eventTypeFieldLabel": "Ereignistypen",
 				"selectEventTypesPlaceholder": "Ereignisse auswählen",
 				"eventTypeRequiredError": "Mindestens ein Ereignistyp ist erforderlich",
@@ -425,7 +448,8 @@
 				"priorityFieldHelperText": "Ausführungspriorität (höhere Werte werden zuerst ausgeführt)",
 				"priorityMinError": "Priorität muss eine ganze Zahl und 0 oder höher sein",
 				"cancelButton": "Abbrechen",
-				"saveButton": "Speichern",
+				"createButton": "Erstellen",
+				"updateButton": "Aktualisieren",
 				"deleteButton": "Löschen",
 				"createGlobalTaskListenerSuccess": "Globaler Aufgaben-Listener erstellt",
 				"updateGlobalTaskListenerSuccess": "Globaler Aufgaben-Listener aktualisiert",
@@ -442,7 +466,7 @@
 				"guideBody": "Weitere Informationen finden Sie im ",
 				"guideLinkLabel": "Leitfaden zu Autorisierungen",
 				"resourceTypeFilterLabel": "Ressourcentyp",
-				"filterByOwnerId": "Nach Eigentümer-ID filtern",
+				"filterByOwnerId": "Nach Eigentümer-ID suchen",
 				"createAuthorization": "Autorisierung erstellen",
 				"noAuthorizationsFound": "Keine Autorisierungen gefunden.",
 				"ownerTypeColumn": "Eigentümertyp",
@@ -452,8 +476,7 @@
 				"permissionsColumn": "Berechtigungen",
 				"deleteAuthorization": "Autorisierung löschen",
 				"cancelButton": "Abbrechen",
-				"createButton": "Erstellen",
-				"deleteButton": "Löschen",
+				"createButton": "Autorisierung erstellen",
 				"addAuthorizationModalTitle": "Autorisierung erstellen",
 				"addAuthorizationIntro": "Gewähren Sie einem Eigentümer Zugriff auf eine Ressource mit bestimmten Berechtigungen. Weitere Informationen finden Sie im ",
 				"learnMoreLinkLabel": "Leitfaden zu Autorisierungen",
@@ -470,7 +493,7 @@
 				"clientIdFieldLabel": "Client-ID",
 				"clientIdFieldPlaceholder": "Client-ID eingeben",
 				"ownerRequiredError": "Eigentümer ist erforderlich",
-				"ownerInvalidError": "Geben Sie eine gültige ID mit höchstens 256 Zeichen ein, die dem Muster {{pattern}} entspricht",
+				"ownerInvalidError": "Bitte geben Sie eine gültige Eigentümer-ID ein, höchstens 256 Zeichen und dem Muster {{pattern}} entsprechend",
 				"resourceTypeFieldLabel": "Ressourcentyp",
 				"resourceTypes": {
 					"AUDIT_LOG": "Audit-Protokoll",
@@ -502,10 +525,11 @@
 				"resourceIdFieldLabel": "Ressourcen-ID",
 				"resourceIdFieldPlaceholder": "Ressourcen-ID eingeben, oder * für alle Ressourcen",
 				"resourceIdRequiredError": "Ressourcen-ID ist erforderlich",
-				"resourceIdInvalidError": "Geben Sie eine gültige Ressourcen-ID mit höchstens 256 Zeichen ein, die dem Muster {{pattern}} entspricht, oder *",
+				"resourceIdInvalidError": "Bitte geben Sie eine gültige Ressourcen-ID ein: höchstens 256 Zeichen, dem Muster {{pattern}} entsprechend, oder *",
 				"secretNameFieldPlaceholder": "Secret-Namen eingeben, oder * für alle Secrets",
 				"secretResourceIdHelperText": "Secrets wird automatisch das Präfix \"camunda.secrets.\" vorangestellt. Geben Sie * ein, um Zugriff auf alle Secrets zu gewähren.",
-				"secretResourceIdInvalidError": "Geben Sie einen gültigen Secret-Namen ein, der dem Muster {{pattern}} entspricht, oder *",
+				"secretResourceIdInvalidError": "Bitte geben Sie einen gültigen Secret-Namen ein, der dem Muster {{pattern}} entspricht, oder *",
+				"probeResourceIdInvalidError": "Bitte geben Sie eine gültige Probe-ID mit höchstens 256 Zeichen ohne Leerzeichen ein, oder *",
 				"permissionsFieldLabel": "Wählen Sie mindestens eine Berechtigung aus",
 				"permissionsRequiredError": "Wählen Sie mindestens eine Berechtigung aus",
 				"permissionsUnavailable": "Für den ausgewählten Ressourcentyp sind keine Berechtigungen verfügbar.",
@@ -632,24 +656,30 @@
 				"createTenant": "Mandant erstellen",
 				"editTenant": "Bearbeiten",
 				"deleteTenant": "Löschen",
-				"addTenantModalTitle": "Mandant erstellen",
+				"tenantCreatedTitle": "Mandant erstellt",
+				"tenantCreatedDescription": "„{{name}}“ wurde erfolgreich erstellt.",
+				"nextStepHeading": "Nächster Schritt: Weisen Sie Ihrem neuen Mandanten Entitäten zu",
+				"gotItButton": "Verstanden",
+				"connectorRoleInfo": "Weisen Sie diesem Mandanten die Rolle „Connector“ zu, um automatisch alle Clients mit derselben Rolle zuzuweisen.",
+				"connectorRoleInfoLink": "Mehr zu Mandanten",
+				"addTenantModalTitle": "Neuen Mandanten erstellen",
 				"editTenantModalTitle": "Mandant bearbeiten",
 				"deleteTenantModalTitle": "Mandant löschen",
 				"deleteTenantConfirmation": "Möchten Sie <strong>{{name}}</strong> wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
 				"cancel": "Abbrechen",
-				"createButton": "Erstellen",
-				"saveButton": "Speichern",
-				"deleteButton": "Löschen",
+				"createButton": "Mandant erstellen",
+				"updateButton": "Mandant bearbeiten",
+				"deleteButton": "Mandant löschen",
 				"tenantIdFieldLabel": "Mandanten-ID",
 				"tenantIdFieldPlaceholder": "Eindeutige ID eingeben",
 				"tenantIdHelperText": "Bis zu 31 Zeichen: Buchstaben, Zahlen, _ . -",
-				"tenantNameFieldLabel": "Name",
+				"tenantNameFieldLabel": "Mandantenname",
 				"tenantNameFieldPlaceholder": "Namen eingeben",
 				"descriptionFieldLabel": "Beschreibung",
 				"descriptionFieldPlaceholder": "Beschreibung eingeben (bis zu {{max}} Zeichen)",
 				"tenantIdRequiredError": "Mandanten-ID ist erforderlich",
-				"tenantIdInvalidError": "Die ID muss 1 bis 31 Zeichen lang sein und darf nur Buchstaben, Zahlen und _ . - enthalten",
-				"tenantNameRequiredError": "Name ist erforderlich",
+				"tenantIdInvalidError": "Bitte geben Sie eine gültige Mandanten-ID ein: 1 bis 31 Zeichen, nur Buchstaben, Zahlen und _ . -",
+				"tenantNameRequiredError": "Mandantenname ist erforderlich",
 				"descriptionTooLongError": "Die Beschreibung darf höchstens {{max}} Zeichen lang sein",
 				"createTenantSuccess": "Mandant erstellt",
 				"createTenantError": "Mandant konnte nicht erstellt werden",
@@ -663,6 +693,8 @@
 				"roleNameColumn": "Name",
 				"mappingRuleIdColumn": "Zuordnungsregel-ID",
 				"mappingRuleNameColumn": "Name",
+				"mappingRuleClaimNameColumn": "Claim-Name",
+				"mappingRuleClaimValueColumn": "Claim-Wert",
 				"clientIdColumn": "Client-ID",
 				"members": {
 					"candidatesLoadError": "Optionen konnten nicht geladen werden",
@@ -751,6 +783,31 @@
 			"tasksPanelLabel": "Aufgaben-Seitenleiste",
 			"headerNavItemTasks": "Aufgaben",
 			"headerNavItemProcesses": "Prozesse",
+			"headerNavItemCases": "Fälle",
+			"casesTitle": "Fälle",
+			"casesOpenCount_one": "{{count}} offener Fall",
+			"casesOpenCount_other": "{{count}} offene Fälle",
+			"casesSearchLabel": "Nach Business-ID suchen",
+			"casesClearSearch": "Suche löschen",
+			"casesColumnCase": "Fall",
+			"casesColumnBusinessId": "Business-ID",
+			"casesColumnStarted": "Gestartet",
+			"casesColumnStatus": "Status",
+			"casesStartedRelativeLabel": "Gestartet",
+			"casesStartedAbsoluteLabel": "Gestartet am",
+			"casesStatusActive": "Aktiv",
+			"casesStatusIncident": "Vorfall",
+			"casesStatusSuspended": "Angehalten",
+			"casesStatusCompleted": "Abgeschlossen",
+			"casesStatusTerminated": "Beendet",
+			"casesCaseLinkLabel": "{{title}}, {{businessId}}",
+			"casesNoOpenCasesHeading": "Keine offenen Fälle",
+			"casesNoOpenCasesDescription": "Fälle, an denen Sie arbeiten können, werden hier angezeigt.",
+			"casesNoMatchingCasesHeading": "Keine passenden Fälle",
+			"casesNoMatchingCasesDescription": "Kein offener Fall hat eine Business-ID, die „{{search}}“ enthält.",
+			"casesPageOutOfRangeHeading": "Keine Fälle auf dieser Seite",
+			"casesPageOutOfRangeDescription": "Die Liste enthält möglicherweise weniger Fälle als beim Speichern dieses Links.",
+			"casesGoToFirstPage": "Zur ersten Seite",
 			"taskPanelNavAria": "Tasklist-Navigation",
 			"headerThemeLabel": "Design",
 			"headerThemeSystem": "System",
@@ -919,10 +976,6 @@
 			"availableTasksDueAbsoluteLabel": "Fällig am",
 			"availableTasksCompletedRelativeLabel": "Abgeschlossen",
 			"availableTasksCompletedAbsoluteLabel": "Abgeschlossen am",
-			"availableTasksNavLinkAssignedToMe": "Aufgabe mir zugewiesen: {{name}}",
-			"availableTasksNavLinkAssignedTask": "Zugewiesene Aufgabe: {{name}}",
-			"availableTasksNavLinkUnassignedTask": "Nicht zugewiesene Aufgabe: {{name}}",
-			"availableTasksNavLinkSuspendedTask": "{{label}} (ausgesetzt)",
 			"customFiltersModalDeleteModalHeading": "Filter löschen",
 			"customFiltersModalDeleteModalBody": "Der benutzerdefinierte Filter <strong>{{name}}</strong> wird gelöscht.",
 			"customFiltersModalConfirmDeletionButton": "Löschen bestätigen",
@@ -1015,7 +1068,7 @@
 			"taskEmptyTaskAvailablePrompt": "Wählen Sie eine Aufgabe aus, um deren Details anzuzeigen.",
 			"taskEmptyTutorial": "Folgen Sie unserem Tutorial, um <2>zu lernen, wie man Aufgaben erstellt.</2>",
 			"taskEmptyTutorialCta": "Tutorial ansehen",
-			"taskFiltersHeaderAria": "Filter",
+			"taskFiltersHeaderAria": "Filter: {{filter}}",
 			"taskFiltersUnassigned": "Nicht zugewiesen",
 			"taskFiltersCompleted": "Abgeschlossen",
 			"taskFiltersAssignedToMe": "Mir zugewiesen",
@@ -1181,7 +1234,11 @@
 						"operationState": "Vorgangsstatus",
 						"operationStateLoading": "Vorgangsstatus werden geladen",
 						"emptyMessage": "Keine Instanzen entsprechen diesen Filtern",
-						"emptyAdditionalInfo": "Wählen Sie mindestens einen Instanzstatus aus, um Ergebnisse zu sehen"
+						"emptyAdditionalInfo": "Wählen Sie mindestens einen Instanzstatus aus, um Ergebnisse zu sehen",
+						"emptyFilteredDescription": "Ändern Sie die Filter oder setzen Sie sie zurück, um mehr Instanzen zu sehen.",
+						"emptyNoStateHeading": "Instanzstatus auswählen",
+						"emptyDefaultHeading": "Noch keine laufenden Instanzen",
+						"emptyDefaultDescription": "Instanzen erscheinen hier, sobald ein Prozess startet. Um abgeschlossene Instanzen zu sehen, wählen Sie sie in den Filtern aus."
 					},
 					"toolbar": {
 						"selectAll": "Alle Instanzen auswählen",
@@ -1193,7 +1250,7 @@
 						"ariaLabel": "Diagrammbereich",
 						"multipleTenantsSelected": "Prozess \"{{name}}\" ist in mehreren Mandanten vorhanden",
 						"multipleVersionsSelected": "Für den Prozess \"{{name}}\" ist mehr als eine Version ausgewählt",
-						"noProcessSelected": "Es ist kein Prozess ausgewählt",
+						"noProcessSelected": "Prozess auswählen",
 						"selectProcessInFilters": "Um ein Diagramm zu sehen, wählen Sie einen Prozess im Filterbereich aus",
 						"selectSingleTenant": "Um ein Diagramm zu sehen, wählen Sie einen einzelnen Mandanten aus",
 						"selectSingleVersion": "Um ein Diagramm zu sehen, wählen Sie eine einzelne Version aus"
@@ -1201,6 +1258,11 @@
 					"diagramHeader": {
 						"copyButtonDescription": "Prozess-ID / Klicken zum Kopieren",
 						"copyButtonTitle": "Prozess-ID kopieren: {{id}}"
+					},
+					"migration": {
+						"noElementsHeading": "Keine Elemente zum Mappen",
+						"noElementsDescription": "Der Quellprozess enthält keine mappbaren Elemente oder Sequenzflüsse. Beenden Sie die Migration und wählen Sie einen anderen Prozess aus.",
+						"selectTargetDescription": "Wählen Sie ein Ziel aus, um dessen Diagramm anzuzeigen und die Quellelemente zu mappen."
 					}
 				},
 				"migration": {
@@ -1292,7 +1354,19 @@
 					"summaryDescription": "Geplante Änderungen für „{{processName}}“. Klicken Sie auf „Anwenden“, um fortzufahren.",
 					"summaryHeading": "Elementänderungen",
 					"affectedInstances": "Betroffene Instanzen",
-					"batchMove": "Batch-Verschiebung"
+					"batchMove": "Batch-Verschiebung",
+					"targetScheduledDs_one": "{{count}} Instanz von „{{source}}“ nach „{{target}}“ verschieben. Prüfen Sie die Änderung, um sie zu bestätigen.",
+					"targetScheduledDs_other": "{{count}} Instanzen von „{{source}}“ nach „{{target}}“ verschieben. Prüfen Sie die Änderung, um sie zu bestätigen.",
+					"targetPendingDs": "Instanzen von „{{source}}“ nach „{{target}}“ verschieben. Prüfen Sie die Änderung, um sie zu bestätigen.",
+					"reviewDs": "Änderung prüfen",
+					"helperReviewDs": "2. Klicken Sie auf „Änderung prüfen“.",
+					"exitDescriptionDs": "Beim Beenden wird Ihre geplante Verschiebung verworfen.",
+					"exitDescriptionEmptyDs": "Batch-Änderungsmodus beenden.",
+					"undoAriaDs": "Verschiebung nach „{{target}}“ rückgängig machen",
+					"frameTitleDs": "Batch-Änderungsmodus",
+					"helperTitleDs": "Batch-Änderungsmodus",
+					"summaryTitleDs": "Änderungen anwenden",
+					"summaryHeadingDs": "Elementänderungen"
 				},
 				"toolbar": {
 					"delete": "Löschen",
@@ -1324,6 +1398,7 @@
 					"noIncidents": "Keine Prozessinstanzen mit Incident ausgewählt. Wählen Sie mindestens eine Prozessinstanz mit Incident für einen erneuten Versuch aus.",
 					"noSuspended": "Keine ausgesetzten Prozessinstanzen ausgewählt. Wählen Sie mindestens eine ausgesetzte Prozessinstanz zum Fortsetzen aus.",
 					"actionMode": "Im Batch-Modifikationsmodus nicht verfügbar",
+					"actionModeDs": "Im Batch-Änderungsmodus nicht verfügbar",
 					"started": "Die Batch-Operation „{{operationType}}“ wurde gestartet",
 					"progressSubtitle": "Sie können den Fortschritt auf der Seite der Batch-Operation verfolgen",
 					"details": "Zu den Operationsdetails",
@@ -1591,7 +1666,7 @@
 					"diagramPanel": {
 						"multipleTenantsSelected": "Die Entscheidung \"{{name}}\" ist in mehr als einem Mandanten vorhanden",
 						"multipleVersionsSelected": "Für die Entscheidung \"{{name}}\" ist mehr als eine Version ausgewählt",
-						"noDecisionSelected": "Es ist keine Entscheidung ausgewählt",
+						"noDecisionSelected": "Entscheidung auswählen",
 						"selectDecisionInFilters": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie eine Entscheidung im Filterbereich aus",
 						"selectSingleTenant": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie einen einzelnen Mandanten aus",
 						"selectSingleVersion": "Um eine Entscheidungstabelle oder einen literalen Ausdruck zu sehen, wählen Sie eine einzelne Version aus"
@@ -1692,7 +1767,11 @@
 					"variablesPanel": {
 						"tabsLabel": "Registerkarten des Variablenbereichs",
 						"inputsAndOutputs": "Eingaben und Ausgaben",
-						"loadingResult": "Ergebnis wird geladen"
+						"loadingResult": "Ergebnis wird geladen",
+						"noResultHeading": "Kein Ergebnis verfügbar",
+						"noInputHeading": "Keine Eingabe verfügbar",
+						"noOutputHeading": "Keine Ausgabe verfügbar",
+						"evaluationFailedDescription": "Die Auswertung ist fehlgeschlagen. Prüfen Sie die Fehlermeldung oben und die Entscheidungsdefinition."
 					},
 					"forbidden": {
 						"heading": "Sie haben keine Berechtigung, diese Informationen anzuzeigen"
@@ -1708,6 +1787,52 @@
 				"ds": {
 					"forbidden": {
 						"heading": "Sie haben keine Berechtigung, diese Informationen anzuzeigen"
+					},
+					"incidents": {
+						"noMatchesHeading": "Keine Incidents entsprechen diesen Fehlertypen",
+						"noMatchesDescription": "Setzen Sie den Fehlertyp-Filter zurück, um alle Incidents zu sehen.",
+						"emptyHeading": "Keine offenen Incidents",
+						"emptyDescription": "Incidents erscheinen hier, wenn ein Element dieser Instanz fehlschlägt.",
+						"noElementIncidentsHeading": "Keine Incidents für dieses Element",
+						"noElementIncidentsDescription": "Wählen Sie ein anderes Element aus oder heben Sie die Auswahl auf, um alle Incidents zu sehen."
+					},
+					"operationsLog": {
+						"multiInstanceHeading": "Eine einzelne Elementinstanz auswählen",
+						"noInstancesHeading": "Dieses Element wurde noch nicht ausgeführt",
+						"noInstancesDescription": "Operationen erscheinen hier, sobald das Element ausgeführt wird. Wählen Sie ein anderes Element im Instanzverlauf aus.",
+						"emptyHeading": "Noch keine Operationen",
+						"emptyDescription": "Operationen an dieser Instanz, etwa Wiederholungen oder Variablenänderungen, erscheinen hier.",
+						"noMatchesHeading": "Keine Operationen entsprechen diesen Filtern",
+						"noMatchesDescription": "Ändern Sie den Filter für Operationstyp oder Entitätstyp, um mehr Operationen zu sehen."
+					},
+					"listeners": {
+						"emptyAllHeading": "Keine Listener an diesem Element",
+						"emptyTaskHeading": "Keine User-Task-Listener an diesem Element",
+						"emptyExecutionHeading": "Keine Ausführungs-Listener an diesem Element",
+						"emptyDescription": "Wählen Sie ein anderes Element im Diagramm aus, um dessen Listener anzuzeigen."
+					},
+					"variables": {
+						"emptyHeading": "Dieses Element hat keine Variablen",
+						"emptyDescription": "Variablen erscheinen hier, sobald das Element sie setzt. Wählen Sie ein anderes Element aus, um dessen Variablen anzuzeigen.",
+						"multiInstanceDescription": "Wählen Sie im Instanzverlauf eine einzelne Elementinstanz aus, um die Variablen anzuzeigen.",
+						"noSearchResultsHeading": "Keine Variablen entsprechen Ihrer Suche",
+						"noSearchResultsDescription": "Ändern oder löschen Sie den Suchbegriff, um weitere Variablen anzuzeigen.",
+						"noDocumentsHeading": "Noch keine Dokumentvariablen",
+						"noDocumentsDescription": "Dokumentvariablen erscheinen hier, sobald die Instanz Dokumente erhält."
+					},
+					"mappings": {
+						"noInputHeading": "Keine Input-Mappings definiert",
+						"noInputDescription": "Definieren Sie Input-Mappings für dieses Element im Prozessmodell, um Variablen in dessen Scope zu übernehmen.",
+						"noOutputHeading": "Keine Output-Mappings definiert",
+						"noOutputDescription": "Definieren Sie Output-Mappings für dieses Element im Prozessmodell, um Variablen aus dessen Scope zu übertragen."
+					},
+					"details": {
+						"noElementHeading": "Kein Element ausgewählt",
+						"noElementDescription": "Wählen Sie ein Element im Diagramm aus, um dessen Details anzuzeigen.",
+						"multiInstanceDescription": "Wählen Sie im Instanzverlauf eine einzelne Elementinstanz aus, um die Details anzuzeigen."
+					},
+					"diagram": {
+						"noDiagramDescription": "Die Prozessdefinition enthält kein Diagramm. Prüfen Sie das Modell im Modeler."
 					}
 				},
 				"history": {
@@ -2264,6 +2389,12 @@
 				},
 				"notifications": {
 					"fetchFailed": "Audit-Protokolle konnten nicht abgerufen werden"
+				},
+				"ds": {
+					"emptyState": {
+						"noResultsTitle": "Keine Operationen entsprechen diesen Filtern",
+						"noResultsDescription": "Ändern Sie die Filter oder setzen Sie sie zurück, um mehr Operationen zu sehen."
+					}
 				}
 			},
 			"batchOperations": {
@@ -2294,7 +2425,11 @@
 				"pageSelectLabel_one": "Seite von {{count}} Seite",
 				"pageSelectLabel_other": "Seite von {{count}} Seiten",
 				"pageText": "Seite {{page}}",
-				"pageOf": "Seite {{page}} von {{count}}"
+				"pageOf": "Seite {{page}} von {{count}}",
+				"ds": {
+					"emptyHeading": "Noch keine Stapeloperationen",
+					"emptyDescription": "Wählen Sie auf der Seite „Prozesse“ oder „Entscheidungen“ Instanzen aus und wenden Sie eine Aktion an, um eine Stapeloperation zu starten."
+				}
 			},
 			"batchOperation": {
 				"title": "Stapeloperationen",
@@ -2338,7 +2473,9 @@
 						"tableLabel": "Elemente der Batch-Operation",
 						"expandFailure": "Fehlerdetails anzeigen",
 						"collapseFailure": "Fehlerdetails ausblenden",
-						"itemStatusPrefix": "Status des Elements"
+						"itemStatusPrefix": "Status des Elements",
+						"emptyHeading": "Noch keine Elemente",
+						"emptyDescription": "Elemente erscheinen hier, sobald die Batch-Operation sie verarbeitet."
 					}
 				},
 				"actions": {
@@ -2455,28 +2592,19 @@
 					"cancel": "Abbrechen",
 					"apply": "Anwenden"
 				},
-				"dateTimeRangeField": {
-					"requiredDateTime": "Datum und Uhrzeit eingeben",
+				"dateTimeRangePicker": {
 					"endBeforeStart": "Das Ende darf nicht vor dem Beginn liegen",
 					"timeZone": "Zeitzone: {{timeZone}}",
-					"invalidDateTime": "Datum und Uhrzeit im Format YYYY-MM-DD HH:mm:ss eingeben",
-					"from": "Von",
-					"to": "Bis",
-					"time": "Uhrzeit",
+					"clearRange": "Datums- und Zeitbereich löschen",
+					"selectEndDate": "Enddatum wählen",
+					"pickDayFirst": "Zuerst ein Datum wählen",
 					"quickRanges": "Schnellauswahl",
-					"selectQuickRange": "Schnellauswahl wählen",
 					"lastMinutes_one": "Letzte {{count}} Minute",
 					"lastMinutes_other": "Letzte {{count}} Minuten",
 					"lastHours_one": "Letzte {{count}} Stunde",
 					"lastHours_other": "Letzte {{count}} Stunden",
 					"lastDays_one": "Letzter {{count}} Tag",
 					"lastDays_other": "Letzte {{count}} Tage"
-				},
-				"dateTimeRangePicker": {
-					"clearRange": "Datums- und Zeitbereich löschen",
-					"selectEndDate": "Enddatum wählen",
-					"pickDayFirst": "Zuerst ein Datum wählen",
-					"pickEndDay": "Enddatum wählen"
 				},
 				"advancedStringFilter": {
 					"operatorEquals": "ist gleich",
@@ -2499,7 +2627,7 @@
 					"value": "Wert",
 					"valueLabel": "Wert",
 					"loading": "Editor wird geladen",
-					"copyValue": "{{label}} kopieren",
+					"copyValue": "{{label}} kopieren: {{value}}",
 					"copying": "Wert wird kopiert",
 					"copied": "{{label}} in die Zwischenablage kopiert",
 					"copyFailed": "{{label}} konnte nicht in die Zwischenablage kopiert werden",
@@ -2648,7 +2776,8 @@
 						"deleteTitle": "Instanz {{processInstanceKey}} löschen",
 						"suspendTitle": "Instanz {{processInstanceKey}} anhalten",
 						"resumeTitle": "Instanz {{processInstanceKey}} fortsetzen"
-					}
+					},
+					"clearFilters": "Filter zurücksetzen"
 				}
 			}
 		}

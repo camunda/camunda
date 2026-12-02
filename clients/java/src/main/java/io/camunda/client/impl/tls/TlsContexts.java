@@ -25,6 +25,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
@@ -40,7 +41,7 @@ import java.util.List;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
-import org.apache.hc.core5.ssl.SSLContexts;
+import org.apache.hc.core5.ssl.SSLInitializationException;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openssl.PEMEncryptedKeyPair;
@@ -83,6 +84,8 @@ public final class TlsContexts {
    * without mTLS) and mutates process-wide JVM security state from a library.
    */
   private static final BouncyCastleProvider BC_PROVIDER = new BouncyCastleProvider();
+
+  private static final String TLS_PROTOCOL = "TLS";
 
   private TlsContexts() {}
 
@@ -127,7 +130,7 @@ public final class TlsContexts {
     }
 
     try {
-      final SSLContext context = SSLContext.getInstance("TLS");
+      final SSLContext context = SSLContext.getInstance(TLS_PROTOCOL);
       final TrustMaterial trust = loadTrustMaterial(material);
       final KeyMaterial identity = loadKeyMaterial(material);
       context.init(
@@ -140,11 +143,23 @@ public final class TlsContexts {
     }
   }
 
-  private static SSLContext defaultContext() {
+  /**
+   * Builds a fresh JDK {@link SSLContext} with the default trust and no client identity, for
+   * connections that carry no TLS customization.
+   */
+  public static SSLContext defaultContext() {
     // A fresh context (not SSLContext.getDefault()): the JVM default honors the process-wide
     // javax.net.ssl.keyStore identity and SSLContext.setDefault(), which would silently send an
-    // unrelated client certificate to the cluster even with no CAMUNDA_MTLS_* settings.
-    return SSLContexts.createDefault();
+    // unrelated client certificate to the cluster even with no CAMUNDA_MTLS_* settings. Built with
+    // the JDK directly: httpcore5's SSLContexts.createDefault() honors system properties from 5.5
+    // on, so it no longer guarantees a fresh, identity-less context.
+    try {
+      final SSLContext context = SSLContext.getInstance(TLS_PROTOCOL);
+      context.init(null, null, null);
+      return context;
+    } catch (final NoSuchAlgorithmException | KeyManagementException e) {
+      throw new SSLInitializationException(e.getMessage(), e);
+    }
   }
 
   /**

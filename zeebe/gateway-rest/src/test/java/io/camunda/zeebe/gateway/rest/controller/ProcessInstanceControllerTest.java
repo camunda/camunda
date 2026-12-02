@@ -3750,6 +3750,44 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
         .json(expectedBody, JsonCompareMode.STRICT);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"[{}]", "[null]", "[{}, null]", "[{}, {}]"})
+  void shouldRejectCancelProcessInstanceBatchOperationWhenOrHasNoBranchWithCriteria(
+      final String orBranches) {
+    // given - an OR without any criterion matches every instance, like an empty filter does
+    final var request =
+        """
+        {
+          "filter": { "$or": %s }
+        }"""
+            .formatted(orBranches);
+
+    final var expectedBody =
+        """
+            {
+                "type":"about:blank",
+                "title":"INVALID_ARGUMENT",
+                "status":400,
+                "detail":"At least one of filter criteria is required.",
+                "instance":"/v2/process-instances/cancellation"
+             }""";
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .json(expectedBody, JsonCompareMode.STRICT);
+  }
+
   @Test
   void shouldRejectCancelProcessInstanceBatchOperationWithEmptyFilter() {
     // given
@@ -3827,7 +3865,7 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"{\"$in\": []}", "{\"$in\": [], \"$notIn\": []}"})
+  @MethodSource("keyFiltersWithoutUsableOperator")
   void shouldRejectProcessInstanceBatchOperationWhenAKeyFilterHasNoUsableValue(
       final String keyFilter) {
     // given - the mapping drops an empty list, which would widen the batch
@@ -3995,6 +4033,127 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
         .json(expectedBody, JsonCompareMode.STRICT);
   }
 
+  @ParameterizedTest
+  @MethodSource("keyFiltersHoldingNull")
+  void shouldRejectProcessInstanceBatchOperationWhenAKeyListHoldsNull(final String keyFilter) {
+    // given - a null drops the whole list on mapping, so the sibling operator alone would select
+    // every instance (an $exists: true matches all, a $neq all but one)
+    final var request =
+        """
+        {
+          "filter": {
+            "processInstanceKey": %s
+          }
+        }"""
+            .formatted(keyFilter);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .json(
+            """
+            {
+                "type":"about:blank",
+                "title":"INVALID_ARGUMENT",
+                "status":400,
+                "detail":"The filter property 'processInstanceKey' must not contain null values.",
+                "instance":"/v2/process-instances/cancellation"
+             }""",
+            JsonCompareMode.STRICT);
+  }
+
+  @ParameterizedTest
+  @MethodSource("keyFiltersWithoutUsableOperator")
+  void shouldRejectProcessInstanceBatchOperationWhenAnOrBranchKeyFilterHasNoUsableValue(
+      final String keyFilter) {
+    // given - the empty list is dropped in a branch too, which would widen the batch
+    final var request =
+        """
+        {
+          "filter": {
+            "$or": [
+              { "processInstanceKey": %s }
+            ]
+          }
+        }"""
+            .formatted(keyFilter);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("The filter property 'processInstanceKey' must contain at least one value.");
+  }
+
+  @ParameterizedTest
+  @MethodSource("keyFiltersHoldingNull")
+  void shouldRejectProcessInstanceBatchOperationWhenAnOrBranchKeyListHoldsNull(
+      final String keyFilter) {
+    // given - the null drops the list in a branch too, which would widen the batch
+    final var request =
+        """
+        {
+          "filter": {
+            "$or": [
+              { "processInstanceKey": %s }
+            ]
+          }
+        }"""
+            .formatted(keyFilter);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("The filter property 'processInstanceKey' must not contain null values.");
+  }
+
+  private static Stream<String> keyFiltersWithoutUsableOperator() {
+    return Stream.of("{\"$in\": []}", "{\"$notIn\": []}", "{\"$in\": [], \"$notIn\": []}");
+  }
+
+  private static Stream<String> keyFiltersHoldingNull() {
+    return Stream.of(
+        "{\"$in\": [null]}",
+        "{\"$notIn\": [null]}",
+        "{\"$in\": [null], \"$notIn\": [null]}",
+        "{\"$in\": [null], \"$notIn\": []}",
+        "{\"$in\": [null, \"123\"], \"$notIn\": []}",
+        "{\"$in\": [], \"$notIn\": [null]}",
+        "{\"$in\": [], \"$notIn\": [null, \"123\"]}",
+        "{\"$in\": [null, \"1\"], \"$eq\": \"2\"}",
+        "{\"$in\": [null, \"1\"], \"$neq\": \"2\"}",
+        "{\"$in\": [null, \"1\"], \"$exists\": true}",
+        "{\"$notIn\": [\"1\", null], \"$eq\": \"2\"}",
+        "{\"$notIn\": [\"1\", null], \"$exists\": true}");
+  }
+
   @Test
   void shouldRejectCancelProcessInstanceBatchOperationWithNonCancellableState() {
     // given
@@ -4137,6 +4296,41 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
             ]
           }
         }""";
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    verify(processInstanceServices)
+        .cancelProcessInstanceBatchOperationWithResult(any(ProcessInstanceFilter.class), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"$or\": [{\"state\": \"ACTIVE\"}, {}]}",
+        "{\"$or\": [null, {\"state\": \"ACTIVE\"}]}",
+        "{\"state\": \"ACTIVE\", \"$or\": [{}]}",
+        "{\"state\": \"ACTIVE\", \"$or\": [null]}"
+      })
+  void shouldAcceptCancelProcessInstanceBatchOperationWhenACriterionSitsNextToAnEmptyOrBranch(
+      final String filter) {
+    // given - only an $or without any criterion at all is rejected
+    final var record = new BatchOperationCreationRecord();
+    record.setBatchOperationKey(123L);
+    record.setBatchOperationType(BatchOperationType.CANCEL_PROCESS_INSTANCE);
+    when(processInstanceServices.cancelProcessInstanceBatchOperationWithResult(
+            any(ProcessInstanceFilter.class), any()))
+        .thenReturn(CompletableFuture.completedFuture(record));
+
+    final var request = "{\"filter\": %s}".formatted(filter);
 
     // when / then
     webClient

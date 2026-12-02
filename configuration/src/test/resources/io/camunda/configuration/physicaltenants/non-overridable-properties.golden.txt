@@ -92,6 +92,7 @@ cluster.receive-on-legacy-subject
 cluster.replication-factor
 cluster.size
 cluster.zone
+data.primary-storage.backup.max-read-rate
 data.primary-storage.directory
 data.primary-storage.disk.free-space.processing
 data.primary-storage.disk.free-space.replication
@@ -105,12 +106,14 @@ data.primary-storage.rocks-db.memory-minimum
 data.primary-storage.versioned-directory-retention-count
 data.secondary-storage.rdbms.max-varchar-field-length
 license.key
+processing.engine.caches.deployment-cache-ttl
 processing.engine.caches.process-cache-soft-values
 security.authentication.catch-all-unhandled-paths-enabled
 security.authentication.method
 security.authentication.unprotected-api
 security.authentication.webapp-enabled
 security.bpmn.follow-schema-location-hints
+security.client
 security.cluster-admin.basic.users
 security.cluster-admin.oidc.claims
 security.cluster-admin.oidc.clients
@@ -152,10 +155,13 @@ security.transport-layer-security.cluster.certificate-private-key-path
 security.transport-layer-security.cluster.enabled
 security.transport-layer-security.cluster.key-store.file-path
 security.transport-layer-security.cluster.key-store.password
+system.actor-pool.enabled
 system.actor.idle.max-park-period
 system.actor.idle.max-spins
 system.actor.idle.max-yields
 system.actor.idle.min-park-period
+system.cpu-allocation.minimum-share
+system.cpu-allocation.mode
 system.cpu-thread-count
 system.io-thread-count
 system.restore.ignore-files-in-target
