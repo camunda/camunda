@@ -10,6 +10,7 @@ package io.camunda.configuration.data.primarystorage;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.UnifiedConfigurationHelper.BackwardsCompatibilityMode;
 import io.camunda.configuration.data.primarystorage.disk.FreeSpace;
+import io.camunda.configuration.data.primarystorage.disk.HealthProbe;
 import java.time.Duration;
 import java.util.Set;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
@@ -35,12 +36,37 @@ public class Disk {
 
   @NestedConfigurationProperty private FreeSpace freeSpace = new FreeSpace();
 
+  /**
+   * Disk health probe fsyncs and journal flushes that take longer than this are logged as slow. A
+   * probe still running after this time is reported on every probe interval until it completes.
+   * Must be at least 1ms.
+   */
+  private Duration slowFlushThreshold = Duration.ofSeconds(1);
+
+  @NestedConfigurationProperty private HealthProbe healthProbe = new HealthProbe();
+
   public FreeSpace getFreeSpace() {
     return freeSpace;
   }
 
   public void setFreeSpace(final FreeSpace freeSpace) {
     this.freeSpace = freeSpace;
+  }
+
+  public Duration getSlowFlushThreshold() {
+    return slowFlushThreshold;
+  }
+
+  public void setSlowFlushThreshold(final Duration slowFlushThreshold) {
+    this.slowFlushThreshold = slowFlushThreshold;
+  }
+
+  public HealthProbe getHealthProbe() {
+    return healthProbe;
+  }
+
+  public void setHealthProbe(final HealthProbe healthProbe) {
+    this.healthProbe = healthProbe;
   }
 
   public boolean isMonitoringEnabled() {
