@@ -97,13 +97,17 @@ class CaseTemplateTest {
   }
 
   @Test
-  void shouldNameTheStageFieldsAfterTheMapping() throws IOException {
+  void shouldNameEveryFieldConstantAfterTheMapping() throws IOException {
     // given
     final var properties = readProperties();
 
     // when / then
     for (final var field :
         Set.of(
+            CaseTemplate.CASE_KEY,
+            CaseTemplate.PROCESS_DEFINITION_ID,
+            CaseTemplate.BUSINESS_ID,
+            CaseTemplate.TITLE,
             CaseTemplate.JOIN,
             CaseTemplate.ELEMENT_ID,
             CaseTemplate.NAME,
