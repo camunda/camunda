@@ -76,6 +76,7 @@ import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.AgentInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
+import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
@@ -175,7 +176,7 @@ public final class SearchClientReadersFactory {
         new ClusterVariableDocumentReader(executor, descriptors.get(ClusterVariableIndex.class));
     final var variableHistoryReader =
         new VariableHistoryDocumentReader(executor, descriptors.get(VariableHistoryTemplate.class));
-    final var caseReader = new CaseDocumentReader();
+    final var caseReader = new CaseDocumentReader(executor, descriptors.get(CaseTemplate.class));
     final var auditLogReader =
         new AuditLogDocumentReader(executor, descriptors.get(AuditLogTemplate.class));
     final var globalListenerReader =

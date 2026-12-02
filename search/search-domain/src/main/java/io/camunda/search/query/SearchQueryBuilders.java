@@ -153,6 +153,15 @@ public final class SearchQueryBuilders {
     return fn.apply(caseSearchQuery()).build();
   }
 
+  public static CaseStageQuery.Builder caseStageSearchQuery() {
+    return new CaseStageQuery.Builder();
+  }
+
+  public static CaseStageQuery caseStageSearchQuery(
+      final Function<CaseStageQuery.Builder, ObjectBuilder<CaseStageQuery>> fn) {
+    return fn.apply(caseStageSearchQuery()).build();
+  }
+
   public static DecisionDefinitionQuery.Builder decisionDefinitionSearchQuery() {
     return new DecisionDefinitionQuery.Builder();
   }

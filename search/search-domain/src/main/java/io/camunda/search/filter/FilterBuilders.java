@@ -262,6 +262,10 @@ public final class FilterBuilders {
     return new CaseStageFilter.Builder();
   }
 
+  public static CaseStageQueryFilter.Builder caseStageQuery() {
+    return new CaseStageQueryFilter.Builder();
+  }
+
   public static VariableFilter variable(
       final Function<VariableFilter.Builder, ObjectBuilder<VariableFilter>> fn) {
     return fn.apply(variable()).build();
@@ -280,6 +284,11 @@ public final class FilterBuilders {
   public static CaseStageFilter caseStage(
       final Function<CaseStageFilter.Builder, ObjectBuilder<CaseStageFilter>> fn) {
     return fn.apply(caseStage()).build();
+  }
+
+  public static CaseStageQueryFilter caseStageQuery(
+      final Function<CaseStageQueryFilter.Builder, ObjectBuilder<CaseStageQueryFilter>> fn) {
+    return fn.apply(caseStageQuery()).build();
   }
 
   public static VariableValueFilter.Builder variableValue() {
