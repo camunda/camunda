@@ -47,6 +47,9 @@ final class SideEffectRunner implements CommittedPositionListener {
   private final int maxPendingSideEffects;
   private final Runnable onCapacityAvailable;
   private final Queue<SideEffects> sideEffects;
+  // Subset of sideEffects whose trace still waits for its position to commit; empty when no traced
+  // command is in flight, so untraced commits only pay an isEmpty() check.
+  private final Queue<SideEffects> tracedAwaitingCommit;
   private long highestCommittedPosition = StreamProcessor.UNSET_POSITION;
   private boolean executingSideEffects;
   private volatile boolean capacityExhausted;
@@ -66,6 +69,7 @@ final class SideEffectRunner implements CommittedPositionListener {
     this.maxPendingSideEffects = maxPendingSideEffects;
     this.onCapacityAvailable = onCapacityAvailable;
     sideEffects = new ArrayDeque<>();
+    tracedAwaitingCommit = new ArrayDeque<>();
   }
 
   /**
@@ -103,6 +107,9 @@ final class SideEffectRunner implements CommittedPositionListener {
     actor.run(
         () -> {
           highestCommittedPosition = Math.max(highestCommittedPosition, highestPosition);
+          if (!tracedAwaitingCommit.isEmpty()) {
+            endCommitWaitOfCommittedTraces();
+          }
           executeNextSideEffects();
         });
   }
@@ -121,13 +128,21 @@ final class SideEffectRunner implements CommittedPositionListener {
       final List<PostCommitTask> postCommitTasks,
       final Runnable completionCallback,
       final @Nullable ProcessingTrace trace) {
-    sideEffects.add(
+    final var entry =
         new SideEffects(
             position,
             responses,
             new AggregatePostCommitTask(partitionId, position, postCommitTasks),
             completionCallback,
-            trace));
+            trace);
+    sideEffects.add(entry);
+    if (trace != null) {
+      if (position <= highestCommittedPosition) {
+        trace.committed();
+      } else {
+        tracedAwaitingCommit.add(entry);
+      }
+    }
     processingMetrics.setPendingSideEffects(sideEffects.size());
     if (!capacityExhausted && !hasCapacity()) {
       // Ordered before the flag write below: a reader that observes capacityExhausted == true is
@@ -136,6 +151,21 @@ final class SideEffectRunner implements CommittedPositionListener {
       capacityExhausted = true;
     }
     executeNextSideEffects();
+  }
+
+  /**
+   * Ends the await-commit stage as soon as the commit is observed, independent of when the side
+   * effects get to run behind earlier queued work.
+   */
+  private void endCommitWaitOfCommittedTraces() {
+    SideEffects head;
+    while ((head = tracedAwaitingCommit.peek()) != null
+        && head.position() <= highestCommittedPosition) {
+      final var trace = tracedAwaitingCommit.remove().trace();
+      if (trace != null) {
+        trace.committed();
+      }
+    }
   }
 
   private void executeNextSideEffects() {
@@ -152,9 +182,6 @@ final class SideEffectRunner implements CommittedPositionListener {
 
   private void executeSideEffects(final SideEffects sideEffects) {
     final var trace = sideEffects.trace();
-    if (trace != null) {
-      trace.committed();
-    }
     try {
       try {
         sendResponses(sideEffects.responses());
@@ -184,6 +211,7 @@ final class SideEffectRunner implements CommittedPositionListener {
    * Ends traces of queued side effects that will never commit/run because the leader stepped down.
    */
   void close() {
+    tracedAwaitingCommit.clear();
     SideEffects pending;
     while ((pending = sideEffects.poll()) != null) {
       final var trace = pending.trace();

@@ -55,9 +55,10 @@ stream processor begins the command (recording `zeebe.queue.wait_ms` from the lo
 `zeebe.log.position`, `zeebe.physical_tenant.id`, `zeebe.partition.id`, `zeebe.value_type`, and
 `zeebe.intent`) and ends right after responses are handed to the transport (or aborts on step-down). Its coarse stage children are
 `zeebe.process` (per batch, not per follow-up command), `zeebe.write`, `zeebe.update_state`, and
-`zeebe.await_commit`. Follow-up records do not copy `traceContext` in this first cut, keeping log
-overhead and span volume bounded; forwarding can be enabled later for cross-batch or inter-partition
-tracing.
+`zeebe.await_commit` (until the Raft commit is observed on the stream processor actor; the wait
+for side effects queued ahead stays inside the `SERVER` span). Follow-up records do not copy
+`traceContext` in this first cut, keeping log overhead and span volume bounded; forwarding can be
+enabled later for cross-batch or inter-partition tracing.
 
 ## Alternatives considered
 

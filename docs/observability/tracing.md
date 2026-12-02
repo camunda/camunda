@@ -34,10 +34,14 @@ properties. OTLP log export is disabled by default (`management.logging.export.o
 | `zeebe.process`                                      | INTERNAL | Stream processor; engine batch execution (`zeebe.batch.commands`, `zeebe.batch.attempt` on retry)                                                                                                                                                                           |
 | `zeebe.write`                                        | INTERNAL | Stream processor; writing follow-up records with backpressure retries (`zeebe.write.records`, `zeebe.write.attempts`, `zeebe.write.failure`)                                                                                                                                |
 | `zeebe.update_state`                                 | INTERNAL | Stream processor; committing the RocksDB state transaction                                                                                                                                                                                                                  |
-| `zeebe.await_commit`                                 | INTERNAL | Stream processor; waiting for Raft quorum commit before sending the response                                                                                                                                                                                                |
+| `zeebe.await_commit`                                 | INTERNAL | Stream processor; waiting until the Raft commit of the written records is observed on the stream processor actor                                                                                                                                                            |
 
 Reading a trace:
 
+- **Commit to response**: `zeebe.await_commit` ends when the commit is observed, not when the
+  response is sent. The time between that and the response being handed to the transport (waiting
+  behind earlier side effects on the same actor) stays inside the `zeebe.stream_processor` `SERVER`
+  span without a child span.
 - **Gateway overhead**: time inside the gateway `SERVER` span outside the broker client `CLIENT`
   span (authentication, request/response mapping).
 - **Backpressure & command API rejections**: `RequestRetryHandler` keeps partition retries under the
