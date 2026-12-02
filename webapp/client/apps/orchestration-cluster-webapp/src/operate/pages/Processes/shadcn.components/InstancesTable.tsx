@@ -68,6 +68,9 @@ type Props = {
 const TABLE_CONTAINER_CLASSES = [
 	// Row hover and the ghost icon button hover share a background, so the button needs a stronger one.
 	'[&_[data-slot=icon-button]:hover:not(:disabled)]:bg-[var(--neutral-background-strong)]!',
+	'[&_td:last-child:not(:first-child)]:sticky [&_td:last-child:not(:first-child)]:right-0 [&_td:last-child:not(:first-child)]:z-[1] [&_td:last-child:not(:first-child)]:bg-[var(--neutral-background-subtle)] [&_td:last-child:not(:first-child)]:shadow-[inset_1px_0_0_var(--border)]',
+	'[&_tr:hover:not(:has([role=checkbox][aria-checked=true]))_td:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)] [&_tr:has([role=checkbox][aria-checked=true])_td:last-child:not(:first-child)]:bg-[linear-gradient(var(--accent-background-subtle),var(--accent-background-subtle))]',
+	'[&_th:last-child:not(:first-child)]:sticky [&_th:last-child:not(:first-child)]:right-0 [&_th:last-child:not(:first-child)]:z-10 [&_th:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)] [&_th:last-child:not(:first-child)]:shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]!',
 ].join(' ');
 
 const OPERATION_STATE_ORDER: BatchOperationItemState[] = ['FAILED', 'ACTIVE', 'CANCELED', 'SKIPPED', 'COMPLETED'];
