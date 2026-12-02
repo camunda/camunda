@@ -56,14 +56,16 @@ reads it directly. `ReplayStateMachine` never traces, while unprocessed committe
 seamlessly continue their trace on the new leader after failover.
 
 **Keep broker span cardinality fixed (O(1) per request).** The broker `SERVER` span starts when the
-stream processor begins the command (recording `zeebe.queue.wait_ms` from the log entry timestamp,
-`zeebe.log.position`, `zeebe.physical_tenant.id`, `zeebe.partition.id`, `zeebe.value_type`, and
-`zeebe.intent`) and ends right after responses are handed to the transport (or aborts on step-down). Its coarse stage children are
-`zeebe.process` (per batch, not per follow-up command), `zeebe.write`, `zeebe.update_state`, and
-`zeebe.await_commit` (until the Raft commit is observed on the stream processor actor; the wait
-for side effects queued ahead stays inside the `SERVER` span). Follow-up records do not copy
-`traceContext` in this first cut, keeping log overhead and span volume bounded; forwarding can be
-enabled later for cross-batch or inter-partition tracing.
+stream processor begins the command (recording `camunda.queue.wait_ms` from the log entry timestamp,
+`camunda.log.position`, `camunda.physical_tenant.id`, `camunda.partition.id`,
+`camunda.value_type`, and `camunda.intent`) and ends right after responses are handed to the
+transport (or aborts on step-down). Its coarse stage children are
+`camunda.stream_processor.process` (per batch, not per follow-up command),
+`camunda.stream_processor.write`, `camunda.stream_processor.update_state`, and
+`camunda.stream_processor.await_commit` (until the Raft commit is observed on the stream processor
+actor; the wait for side effects queued ahead stays inside the `SERVER` span). Follow-up records do
+not copy `traceContext` in this first cut, keeping log overhead and span volume bounded; forwarding
+can be enabled later for cross-batch or inter-partition tracing.
 
 ## Alternatives considered
 

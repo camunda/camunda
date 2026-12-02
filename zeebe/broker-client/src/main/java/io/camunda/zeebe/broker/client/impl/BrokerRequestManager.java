@@ -58,16 +58,19 @@ final class BrokerRequestManager extends Actor {
           transport.sendRequestWithRetry(
               nodeAddressSupplier, BrokerRequestManager::responseValidation, request, timeout);
   private static final TransportRequestSender SENDER_WITHOUT_RETRY = ClientTransport::sendRequest;
-  private static final String SPAN_NAME_PREFIX = "zeebe.broker_client ";
+  private static final String SPAN_NAME_PREFIX = "camunda.broker_client ";
   private static final AttributeKey<String> PHYSICAL_TENANT_ID =
-      AttributeKey.stringKey("zeebe.physical_tenant.id");
-  private static final AttributeKey<Long> PARTITION_ID = AttributeKey.longKey("zeebe.partition.id");
-  private static final AttributeKey<String> BROKER_ID = AttributeKey.stringKey("zeebe.broker.id");
-  private static final AttributeKey<String> VALUE_TYPE = AttributeKey.stringKey("zeebe.value_type");
-  private static final AttributeKey<String> INTENT = AttributeKey.stringKey("zeebe.intent");
-  private static final AttributeKey<String> ERROR_CODE = AttributeKey.stringKey("zeebe.error.code");
+      AttributeKey.stringKey("camunda.physical_tenant.id");
+  private static final AttributeKey<Long> PARTITION_ID =
+      AttributeKey.longKey("camunda.partition.id");
+  private static final AttributeKey<String> BROKER_ID = AttributeKey.stringKey("camunda.broker.id");
+  private static final AttributeKey<String> VALUE_TYPE =
+      AttributeKey.stringKey("camunda.value_type");
+  private static final AttributeKey<String> INTENT = AttributeKey.stringKey("camunda.intent");
+  private static final AttributeKey<String> ERROR_CODE =
+      AttributeKey.stringKey("camunda.error.code");
   private static final AttributeKey<String> REJECTION_TYPE =
-      AttributeKey.stringKey("zeebe.rejection.type");
+      AttributeKey.stringKey("camunda.rejection.type");
   // Only the traceparent crosses the internal hop; the tracestate carries vendor data that the
   // broker does not need, and a field for it would cost every untraced request.
   private static final TextMapSetter<BrokerRequest<?>> TRACEPARENT_SETTER =

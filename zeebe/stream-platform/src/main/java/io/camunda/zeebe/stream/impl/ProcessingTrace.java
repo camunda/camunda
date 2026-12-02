@@ -28,9 +28,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * Broker-side trace of one command whose {@link RecordMetadata} carries a sampled W3C {@code
  * traceparent}. Starts the broker {@code SERVER} span and its sequential stage children ({@code
- * zeebe.process}, {@code zeebe.write}, {@code zeebe.update_state}, {@code zeebe.await_commit}),
- * ending the request span right after responses are handed to the transport or aborting it on
- * leader step-down.
+ * camunda.stream_processor.process}, {@code camunda.stream_processor.write}, {@code
+ * camunda.stream_processor.update_state}, {@code camunda.stream_processor.await_commit}), ending
+ * the request span right after responses are handed to the transport or aborting it on leader
+ * step-down.
  *
  * <p>Created only for traced commands; used exclusively on the stream processor actor thread.
  *
@@ -57,33 +58,34 @@ import org.jspecify.annotations.Nullable;
  */
 @NullMarked
 final class ProcessingTrace {
-  static final String SPAN_NAME_PREFIX = "zeebe.stream_processor ";
-  static final String STAGE_PROCESS = "zeebe.process";
-  static final String STAGE_WRITE = "zeebe.write";
-  static final String STAGE_UPDATE_STATE = "zeebe.update_state";
-  static final String STAGE_AWAIT_COMMIT = "zeebe.await_commit";
+  static final String SPAN_NAME_PREFIX = "camunda.stream_processor ";
+  static final String STAGE_PROCESS = "camunda.stream_processor.process";
+  static final String STAGE_WRITE = "camunda.stream_processor.write";
+  static final String STAGE_UPDATE_STATE = "camunda.stream_processor.update_state";
+  static final String STAGE_AWAIT_COMMIT = "camunda.stream_processor.await_commit";
 
   static final AttributeKey<String> PHYSICAL_TENANT_ID =
-      AttributeKey.stringKey("zeebe.physical_tenant.id");
-  static final AttributeKey<Long> PARTITION_ID = AttributeKey.longKey("zeebe.partition.id");
-  static final AttributeKey<String> VALUE_TYPE = AttributeKey.stringKey("zeebe.value_type");
-  static final AttributeKey<String> INTENT = AttributeKey.stringKey("zeebe.intent");
-  static final AttributeKey<Long> LOG_POSITION = AttributeKey.longKey("zeebe.log.position");
-  static final AttributeKey<Long> RECORD_KEY = AttributeKey.longKey("zeebe.record.key");
-  static final AttributeKey<Long> QUEUE_WAIT_MS = AttributeKey.longKey("zeebe.queue.wait_ms");
-  static final AttributeKey<Long> BATCH_COMMANDS = AttributeKey.longKey("zeebe.batch.commands");
-  static final AttributeKey<Long> BATCH_ATTEMPT = AttributeKey.longKey("zeebe.batch.attempt");
-  static final AttributeKey<Long> WRITE_RECORDS = AttributeKey.longKey("zeebe.write.records");
-  static final AttributeKey<Long> WRITE_ATTEMPTS = AttributeKey.longKey("zeebe.write.attempts");
-  static final AttributeKey<String> WRITE_FAILURE = AttributeKey.stringKey("zeebe.write.failure");
-  static final AttributeKey<String> REJECTION_TYPE = AttributeKey.stringKey("zeebe.rejection.type");
-  static final AttributeKey<String> RETRY_REASON = AttributeKey.stringKey("zeebe.retry.reason");
+      AttributeKey.stringKey("camunda.physical_tenant.id");
+  static final AttributeKey<Long> PARTITION_ID = AttributeKey.longKey("camunda.partition.id");
+  static final AttributeKey<String> VALUE_TYPE = AttributeKey.stringKey("camunda.value_type");
+  static final AttributeKey<String> INTENT = AttributeKey.stringKey("camunda.intent");
+  static final AttributeKey<Long> LOG_POSITION = AttributeKey.longKey("camunda.log.position");
+  static final AttributeKey<Long> RECORD_KEY = AttributeKey.longKey("camunda.record.key");
+  static final AttributeKey<Long> QUEUE_WAIT_MS = AttributeKey.longKey("camunda.queue.wait_ms");
+  static final AttributeKey<Long> BATCH_COMMANDS = AttributeKey.longKey("camunda.batch.commands");
+  static final AttributeKey<Long> BATCH_ATTEMPT = AttributeKey.longKey("camunda.batch.attempt");
+  static final AttributeKey<Long> WRITE_RECORDS = AttributeKey.longKey("camunda.write.records");
+  static final AttributeKey<Long> WRITE_ATTEMPTS = AttributeKey.longKey("camunda.write.attempts");
+  static final AttributeKey<String> WRITE_FAILURE = AttributeKey.stringKey("camunda.write.failure");
+  static final AttributeKey<String> REJECTION_TYPE =
+      AttributeKey.stringKey("camunda.rejection.type");
+  static final AttributeKey<String> RETRY_REASON = AttributeKey.stringKey("camunda.retry.reason");
 
-  static final String EVENT_RETRY = "zeebe.retry";
-  static final String EVENT_RESPONSE_DEFERRED = "zeebe.response_deferred";
-  static final String EVENT_LEADER_CHANGED = "zeebe.leader_changed";
-  static final String EVENT_COMMAND_SKIPPED = "zeebe.command_skipped";
-  static final String EVENT_PROCESSING_ABORTED = "zeebe.processing_aborted";
+  static final String EVENT_RETRY = "camunda.retry";
+  static final String EVENT_RESPONSE_DEFERRED = "camunda.response_deferred";
+  static final String EVENT_LEADER_CHANGED = "camunda.leader_changed";
+  static final String EVENT_COMMAND_SKIPPED = "camunda.command_skipped";
+  static final String EVENT_PROCESSING_ABORTED = "camunda.processing_aborted";
 
   private static final TextMapGetter<String> TRACEPARENT_GETTER =
       (traceparent, key) -> "traceparent".equals(key) ? traceparent : null;

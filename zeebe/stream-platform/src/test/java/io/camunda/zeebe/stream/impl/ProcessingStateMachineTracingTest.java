@@ -51,7 +51,7 @@ final class ProcessingStateMachineTracingTest {
   private static final String PARENT_SPAN_ID = "b7ad6b7169203331";
   private static final String TRACEPARENT = "00-" + TRACE_ID + "-" + PARENT_SPAN_ID + "-01";
   private static final String COMMAND_SPAN_NAME =
-      "zeebe.stream_processor PROCESS_INSTANCE ACTIVATE_ELEMENT";
+      "camunda.stream_processor PROCESS_INSTANCE ACTIVATE_ELEMENT";
 
   @SuppressWarnings("unused") // injected by the extension
   private StreamPlatform streamPlatform;

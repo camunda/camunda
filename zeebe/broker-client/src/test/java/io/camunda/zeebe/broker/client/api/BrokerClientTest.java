@@ -174,18 +174,18 @@ public final class BrokerClientTest {
     // then
     final SpanData clientSpan = singleClientSpan();
     assertThat(clientSpan.getName())
-        .isEqualTo("zeebe.broker_client " + request.getType().replace('#', ' '));
+        .isEqualTo("camunda.broker_client " + request.getType().replace('#', ' '));
     assertThat(clientSpan.getTraceId()).isEqualTo(parent.getSpanContext().getTraceId());
     assertThat(clientSpan.getParentSpanId()).isEqualTo(parent.getSpanContext().getSpanId());
-    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("zeebe.physical_tenant.id")))
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.physical_tenant.id")))
         .isEqualTo("default");
-    assertThat(clientSpan.getAttributes().get(AttributeKey.longKey("zeebe.partition.id")))
+    assertThat(clientSpan.getAttributes().get(AttributeKey.longKey("camunda.partition.id")))
         .isEqualTo(1L);
-    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("zeebe.broker.id")))
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.broker.id")))
         .isNotBlank();
-    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("zeebe.value_type")))
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.value_type")))
         .isEqualTo(TestCommand.VALUE_TYPE.name());
-    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("zeebe.intent")))
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.intent")))
         .isEqualTo(TestCommand.INTENT.name());
     assertThat(broker.getReceivedCommandRequests())
         .singleElement()
@@ -244,7 +244,7 @@ public final class BrokerClientTest {
     // then
     final var clientSpan = singleClientSpan();
     assertThat(clientSpan.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
-    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("zeebe.physical_tenant.id")))
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.physical_tenant.id")))
         .isEqualTo("tenant-a");
   }
 
@@ -259,7 +259,7 @@ public final class BrokerClientTest {
     // then
     final var clientSpan = singleClientSpan();
     assertThat(clientSpan.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
-    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("zeebe.error.code")))
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.error.code")))
         .isEqualTo(ErrorCode.INTERNAL_ERROR.name());
   }
 

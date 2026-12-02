@@ -63,9 +63,9 @@ final class DistributedTracingIT {
   private static final String CLIENT_SPAN_ID = "b7ad6b7169203331";
   private static final String TRACEPARENT = "00-" + TRACE_ID + "-" + CLIENT_SPAN_ID + "-01";
   private static final String BROKER_CLIENT_SPAN_NAME =
-      "zeebe.broker_client PROCESS_INSTANCE_CREATION CREATE";
+      "camunda.broker_client PROCESS_INSTANCE_CREATION CREATE";
   private static final String STREAM_PROCESSOR_SPAN_NAME =
-      "zeebe.stream_processor PROCESS_INSTANCE_CREATION CREATE";
+      "camunda.stream_processor PROCESS_INSTANCE_CREATION CREATE";
 
   private static final InMemorySpanExporter SPANS = InMemorySpanExporter.create();
 
@@ -127,24 +127,24 @@ final class DistributedTracingIT {
     assertThat(chain.get(1))
         .hasAttributesSatisfying(
             equalTo(
-                AttributeKey.stringKey("zeebe.physical_tenant.id"),
+                AttributeKey.stringKey("camunda.physical_tenant.id"),
                 PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID),
-            equalTo(AttributeKey.longKey("zeebe.partition.id"), 1L),
-            satisfies(AttributeKey.stringKey("zeebe.broker.id"), id -> id.isNotBlank()));
+            equalTo(AttributeKey.longKey("camunda.partition.id"), 1L),
+            satisfies(AttributeKey.stringKey("camunda.broker.id"), id -> id.isNotBlank()));
 
     final var brokerRequest = chain.getFirst();
     assertThat(brokerRequest)
         .hasAttributesSatisfying(
             equalTo(
-                AttributeKey.stringKey("zeebe.physical_tenant.id"),
+                AttributeKey.stringKey("camunda.physical_tenant.id"),
                 PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID),
-            equalTo(AttributeKey.longKey("zeebe.partition.id"), 1L),
+            equalTo(AttributeKey.longKey("camunda.partition.id"), 1L),
             satisfies(
-                AttributeKey.longKey("zeebe.log.position"), position -> position.isPositive()),
-            equalTo(AttributeKey.stringKey("zeebe.value_type"), "PROCESS_INSTANCE_CREATION"),
-            equalTo(AttributeKey.stringKey("zeebe.intent"), "CREATE"),
+                AttributeKey.longKey("camunda.log.position"), position -> position.isPositive()),
+            equalTo(AttributeKey.stringKey("camunda.value_type"), "PROCESS_INSTANCE_CREATION"),
+            equalTo(AttributeKey.stringKey("camunda.intent"), "CREATE"),
             satisfies(
-                AttributeKey.longKey("zeebe.queue.wait_ms"), waitMs -> waitMs.isNotNegative()));
+                AttributeKey.longKey("camunda.queue.wait_ms"), waitMs -> waitMs.isNotNegative()));
 
     Awaitility.await("all broker stage spans are exported")
         .atMost(Duration.ofSeconds(30))
@@ -153,22 +153,23 @@ final class DistributedTracingIT {
                 assertThat(childrenOf(brokerRequest))
                     .extracting(SpanData::getName)
                     .containsExactlyInAnyOrder(
-                        "zeebe.process",
-                        "zeebe.write",
-                        "zeebe.update_state",
-                        "zeebe.await_commit"));
+                        "camunda.stream_processor.process",
+                        "camunda.stream_processor.write",
+                        "camunda.stream_processor.update_state",
+                        "camunda.stream_processor.await_commit"));
     final var children = childrenOf(brokerRequest);
-    assertThat(byName(children, "zeebe.process"))
+    assertThat(byName(children, "camunda.stream_processor.process"))
         .hasKind(SpanKind.INTERNAL)
         .hasAttributesSatisfying(
             satisfies(
-                AttributeKey.longKey("zeebe.batch.commands"), count -> count.isGreaterThan(1L)));
-    assertThat(byName(children, "zeebe.write"))
+                AttributeKey.longKey("camunda.batch.commands"), count -> count.isGreaterThan(1L)));
+    assertThat(byName(children, "camunda.stream_processor.write"))
         .hasKind(SpanKind.INTERNAL)
         .hasAttributesSatisfying(
-            satisfies(AttributeKey.longKey("zeebe.write.records"), count -> count.isPositive()));
+            satisfies(AttributeKey.longKey("camunda.write.records"), count -> count.isPositive()));
     assertThat(brokerRequest.getEndEpochNanos())
-        .isGreaterThanOrEqualTo(byName(children, "zeebe.await_commit").getEndEpochNanos());
+        .isGreaterThanOrEqualTo(
+            byName(children, "camunda.stream_processor.await_commit").getEndEpochNanos());
   }
 
   @Test
