@@ -8,10 +8,19 @@
 package io.camunda.zeebe.broker.system.monitoring;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import io.camunda.zeebe.broker.system.monitoring.DiskHealthProbe.ChannelOpener;
 import io.camunda.zeebe.test.util.logging.RecordingAppender;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import org.apache.logging.log4j.Level;
@@ -55,6 +64,36 @@ final class DiskHealthProbeTest {
       assertThat(directory).isEmptyDirectory();
       assertThat(recorder.getAppendedEvents())
           .noneMatch(event -> event.getLevel().isMoreSpecificThan(Level.WARN));
+    }
+  }
+
+  @Test
+  void shouldFsyncProbeFile() throws IOException {
+    // given
+    final var channel = mock(FileChannel.class);
+    when(channel.write(any(ByteBuffer.class)))
+        .thenAnswer(
+            invocation -> {
+              final ByteBuffer buffer = invocation.getArgument(0);
+              final int written = buffer.remaining();
+              buffer.position(buffer.limit());
+              return written;
+            });
+    final ChannelOpener opener =
+        file -> {
+          Files.createFile(file);
+          return channel;
+        };
+
+    try (final var probe =
+        new DiskHealthProbe(directory, Duration.ofHours(1), meterRegistry, opener)) {
+
+      // when
+      probe.probe();
+
+      // then
+      verify(channel).force(true);
+      assertThat(fsyncLatency().count()).isOne();
     }
   }
 

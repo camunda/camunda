@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.monitoring;
 
 import io.camunda.zeebe.broker.Loggers;
+import io.camunda.zeebe.util.VisibleForTesting;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.io.IOException;
@@ -48,6 +49,7 @@ final class DiskHealthProbe implements AutoCloseable {
   private final Path probeFile;
   private final Duration slowThreshold;
   private final Timer fsyncLatency;
+  private final ChannelOpener channelOpener;
   private final ExecutorService worker;
   private final byte[] payload = UUID.randomUUID().toString().getBytes(StandardCharsets.US_ASCII);
 
@@ -57,8 +59,23 @@ final class DiskHealthProbe implements AutoCloseable {
 
   DiskHealthProbe(
       final Path directory, final Duration slowThreshold, final MeterRegistry meterRegistry) {
+    this(
+        directory,
+        slowThreshold,
+        meterRegistry,
+        file -> FileChannel.open(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE));
+  }
+
+  /** Lets tests observe the probe file's channel, e.g. that it is actually fsynced. */
+  @VisibleForTesting
+  DiskHealthProbe(
+      final Path directory,
+      final Duration slowThreshold,
+      final MeterRegistry meterRegistry,
+      final ChannelOpener channelOpener) {
     probeFile = directory.resolve(PROBE_FILE_NAME);
     this.slowThreshold = slowThreshold;
+    this.channelOpener = channelOpener;
     final var latencyDoc = DiskHealthProbeMetricsDoc.FSYNC_LATENCY;
     fsyncLatency =
         Timer.builder(latencyDoc.getName())
@@ -121,8 +138,7 @@ final class DiskHealthProbe implements AutoCloseable {
   private long writeAndSync() throws IOException {
     final long fsyncNanos;
     Files.deleteIfExists(probeFile);
-    try (final var channel =
-        FileChannel.open(probeFile, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+    try (final var channel = channelOpener.open(probeFile)) {
       final var buffer = ByteBuffer.wrap(payload);
       while (buffer.hasRemaining()) {
         channel.write(buffer);
@@ -138,5 +154,11 @@ final class DiskHealthProbe implements AutoCloseable {
   @Override
   public void close() {
     worker.shutdownNow();
+  }
+
+  /** Creates the probe file and opens it for writing. */
+  @FunctionalInterface
+  interface ChannelOpener {
+    FileChannel open(Path file) throws IOException;
   }
 }
