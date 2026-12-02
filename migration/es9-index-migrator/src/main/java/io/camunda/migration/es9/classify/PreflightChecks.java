@@ -35,10 +35,14 @@ public final class PreflightChecks {
   /**
    * @param currentShards active, initializing and unassigned shards of open indices
    * @param shardLimit {@code max_shards_per_node} times the non-frozen data nodes
+   * @param recoveryCloneShards the most shards that finishing an interrupted swap clones, 0 if none
    * @return one reason per blocker; empty when the migration may go ahead
    */
   public static List<String> blockers(
-      final List<Classification> classified, final int currentShards, final int shardLimit) {
+      final List<Classification> classified,
+      final int currentShards,
+      final int shardLimit,
+      final int recoveryCloneShards) {
     final var blockers = new ArrayList<String>();
     for (final var c : classified) {
       final var name = c.index().name();
@@ -53,7 +57,8 @@ public final class PreflightChecks {
       }
       temporaryNameBlocker(c).ifPresent(blockers::add);
     }
-    shardBudgetBlocker(classified, currentShards, shardLimit).ifPresent(blockers::add);
+    shardBudgetBlocker(classified, currentShards, shardLimit, recoveryCloneShards)
+        .ifPresent(blockers::add);
     return blockers;
   }
 
@@ -98,23 +103,31 @@ public final class PreflightChecks {
 
   /**
    * The copy is sequential, so the peak is the largest single index on top of what is left after
-   * {@code migrate} has deleted its share.
+   * {@code migrate} has deleted its share. Finishing an interrupted swap comes first and clones the
+   * temporary copy while the deletes have not run yet. When nothing to copy or clone there is no
+   * shard budget blocker.
    */
   private static Optional<String> shardBudgetBlocker(
-      final List<Classification> classified, final int currentShards, final int shardLimit) {
+      final List<Classification> classified,
+      final int currentShards,
+      final int shardLimit,
+      final int recoveryCloneShards) {
     final int freed =
         classified.stream()
             .filter(c -> c.action() == Action.DELETE)
             .mapToInt(c -> c.index().totalShards())
             .sum();
-    final int peakCopy =
+    final int largestCopyShards =
         classified.stream()
             .filter(c -> c.action() == Action.COPY)
             .mapToInt(c -> c.index().totalShards())
             .max()
             .orElse(0);
-    final int peak = currentShards - freed + peakCopy;
-    return peak > shardLimit - SHARD_MARGIN
+    final int peakWhileCopying =
+        largestCopyShards == 0 ? 0 : currentShards - freed + largestCopyShards;
+    final int peakWhileCloning = recoveryCloneShards == 0 ? 0 : currentShards + recoveryCloneShards;
+    final int peak = Math.max(peakWhileCopying, peakWhileCloning);
+    return peak > 0 && peak > shardLimit - SHARD_MARGIN
         ? Optional.of(
             ReasonCode.SHARD_BUDGET_EXCEEDED.with(
                 "the copy would need %d shards, above the limit %d minus the margin %d"

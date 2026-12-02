@@ -339,6 +339,21 @@ public final class ClusterInspector {
                                         .equals(baselines.get(shard.getKey()))));
   }
 
+  /** Primary and replica shards of an index, which a clone of it needs while it exists. */
+  public int totalShards(final String index) throws IOException {
+    final var state =
+        retrier
+            .call("read " + index, () -> client.indices().get(g -> g.index(index)))
+            .indices()
+            .get(index);
+    if (state == null) {
+      throw new IllegalStateException("Elasticsearch returned no settings for index " + index);
+    }
+    final var settings = indexSettings(index, state);
+    return intSetting(index, "index.number_of_shards", settings.numberOfShards())
+        * (1 + intSetting(index, "index.number_of_replicas", settings.numberOfReplicas()));
+  }
+
   /** Whether {@code _migration/system_features} has anything left to migrate. */
   public boolean systemFeaturesNeedMigration() throws IOException {
     return retrier.call("read the system features", this::readSystemFeaturesNeedMigration);

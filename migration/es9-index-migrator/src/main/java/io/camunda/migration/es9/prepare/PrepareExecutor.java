@@ -130,8 +130,23 @@ public final class PrepareExecutor {
     blockers.addAll(PreflightChecks.tmpBlockers(copies));
     final var budget = inspector.shardBudget();
     LOG.info("shards in use {} of a limit of {}", budget.currentShards(), budget.limit());
-    blockers.addAll(PreflightChecks.blockers(classified, budget.currentShards(), budget.limit()));
+    blockers.addAll(
+        PreflightChecks.blockers(
+            classified, budget.currentShards(), budget.limit(), recoveryCloneShards(copies)));
     return blockers;
+  }
+
+  /**
+   * The most shards that finishing an interrupted swap clones: its source is gone, its copy is not.
+   */
+  private int recoveryCloneShards(final List<TmpCopy> copies) throws IOException {
+    int most = 0;
+    for (final var copy : copies) {
+      if (copy.marker().swapStarted() && !copy.source().exists()) {
+        most = Math.max(most, inspector.totalShards(copy.tmpName()));
+      }
+    }
+    return most;
   }
 
   private Set<Group> groupsWithWork(final List<Classification> classified, final MarkerScan markers)
