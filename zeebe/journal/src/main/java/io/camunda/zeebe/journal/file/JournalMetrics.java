@@ -30,7 +30,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 final class JournalMetrics {
-  static final Duration DEFAULT_SLOW_FLUSH_THRESHOLD = Duration.ofSeconds(1);
   private static final Logger LOG = LoggerFactory.getLogger(JournalMetrics.class);
 
   private final Timer segmentCreationTime;
@@ -49,10 +48,6 @@ final class JournalMetrics {
   private final MeterRegistry registry;
   private final Duration slowFlushThreshold;
   private final String journalName;
-
-  JournalMetrics(final MeterRegistry registry) {
-    this(registry, DEFAULT_SLOW_FLUSH_THRESHOLD, "journal");
-  }
 
   JournalMetrics(
       final MeterRegistry registry, final Duration slowFlushThreshold, final String journalName) {
