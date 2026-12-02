@@ -113,7 +113,7 @@
     "playwright": "1.65.1",
     "prettier": "3.10.1",
     "resize-observer-polyfill": "1.5.1",
-    "rollup-plugin-sbom": "5.0.1",
+    "rollup-plugin-sbom": "5.0.3",
     "sass": "1.108.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0",
