@@ -348,6 +348,25 @@ final class ProcessingStateMachineTracingTest {
   }
 
   @Test
+  void shouldNotTraceSkippedRecordsThatAreNotCommands() {
+    // given - a filter that would reject everything it is asked about
+    streamPlatform.buildStreamProcessor(
+        streamPlatform.getLogStream(),
+        true,
+        cfg -> cfg.processingFilter(record -> false).openTelemetry(OTEL.getOpenTelemetry()));
+
+    // when - an event that carries a trace context, which is skipped before the filter is asked
+    streamPlatform.writeBatch(
+        RecordToWrite.event()
+            .processInstance(ACTIVATE_ELEMENT, Records.processInstance(1))
+            .traceContext(TRACEPARENT));
+
+    // then
+    verify(streamPlatform.getMockStreamProcessorListener(), timeout(10_000)).onSkipped(any());
+    assertThat(OTEL.getSpans()).isEmpty();
+  }
+
+  @Test
   void shouldAbortInFlightTraceWhenStreamProcessorClosesBeforeCommit() {
     // given - defer commits so the processed command stays queued in SideEffectRunner
     final var logStorage = new ListLogStorage();

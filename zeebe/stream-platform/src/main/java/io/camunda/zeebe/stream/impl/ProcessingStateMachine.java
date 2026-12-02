@@ -190,7 +190,6 @@ public final class ProcessingStateMachine implements CloseableSilently {
   private final EventDescription currentStateDescription = new EventDescription("idle");
   private final int partitionId;
   private final PartitionId partition;
-  private final EventFilter commandFilter;
   private final @Nullable Tracer tracer;
   // Only set while a command is processed whose metadata carries a sampled trace context
   private @Nullable ProcessingTrace trace;
@@ -244,19 +243,32 @@ public final class ProcessingStateMachine implements CloseableSilently {
             maxPendingSideEffects,
             readNextRecordTask);
     context.getLogStream().registerCommittedPositionListener(sideEffectRunner);
-    commandFilter =
-        event -> {
-          recordTypeDecoder.wrap(event.getMetadata(), event.getMetadataOffset());
-          return recordTypeDecoder.recordType() == RecordType.COMMAND;
-        };
-    processingFilter =
-        commandFilter.and(record -> !record.shouldSkipProcessing()).and(context.processingFilter());
     clock = context.getClock();
     final var openTelemetry = context.getOpenTelemetry();
     tracer =
         openTelemetry == null || openTelemetry == OpenTelemetry.noop()
             ? null
             : openTelemetry.getTracer("io.camunda.zeebe.broker");
+    final EventFilter commandFilter =
+        event -> {
+          recordTypeDecoder.wrap(event.getMetadata(), event.getMetadataOffset());
+          return recordTypeDecoder.recordType() == RecordType.COMMAND;
+        };
+    final var contextFilter = context.processingFilter();
+    // Evaluated only for commands that are not marked to skip, so a rejection by the context
+    // filter is the only way a traced command gets here without being processed.
+    final EventFilter tracedContextFilter =
+        tracer == null
+            ? contextFilter
+            : record -> {
+              if (contextFilter.applies(record)) {
+                return true;
+              }
+              traceSkippedCommand(record);
+              return false;
+            };
+    processingFilter =
+        commandFilter.and(record -> !record.shouldSkipProcessing()).and(tracedContextFilter);
   }
 
   String describeCurrentState() {
@@ -267,21 +279,22 @@ public final class ProcessingStateMachine implements CloseableSilently {
     return readNextRecordTask;
   }
 
+  private void traceSkippedCommand(final LoggedEvent skipped) {
+    metadata.reset();
+    skipped.readMetadata(metadata);
+    if (metadata.hasTraceContext()) {
+      ProcessingTrace.recordSkipped(
+          requireNonNull(tracer),
+          partition,
+          metadata,
+          skipped.getPosition(),
+          skipped.getKey(),
+          clock.millis() - skipped.getTimestamp());
+    }
+  }
+
   private void skipRecord() {
     final var skipped = requireNonNull(currentRecord);
-    if (tracer != null && commandFilter.applies(skipped) && !skipped.shouldSkipProcessing()) {
-      metadata.reset();
-      skipped.readMetadata(metadata);
-      if (metadata.hasTraceContext()) {
-        ProcessingTrace.recordSkipped(
-            tracer,
-            partition,
-            metadata,
-            skipped.getPosition(),
-            skipped.getKey(),
-            clock.millis() - skipped.getTimestamp());
-      }
-    }
     notifySkippedListener(skipped);
     markProcessingCompleted();
     actor.submit(readNextRecordTask);
