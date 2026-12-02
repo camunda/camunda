@@ -88,7 +88,7 @@ test.describe('Operations', () => {
       await operateFiltersPanelPage.processInstanceKeysFilter.fill(
         instance.processInstanceKey,
       );
-      await expect(page.getByText('1 result')).toBeVisible();
+      await expect(page.getByText(/\b1 result\b/)).toBeVisible();
     });
 
     await test.step('Retry single instance using operation button', async () => {

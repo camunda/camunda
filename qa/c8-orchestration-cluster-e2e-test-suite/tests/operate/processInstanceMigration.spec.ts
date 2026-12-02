@@ -307,7 +307,7 @@ test.describe.serial('Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('6 results')).toBeVisible({
+          await expect(page.getByText(/\b6 results\b/)).toBeVisible({
             timeout: 3000,
           });
         },
@@ -346,7 +346,9 @@ test.describe.serial('Process Instance Migration', () => {
         `operate/processes?active=true&incidents=true&processDefinitionId=${targetBpmnProcessId}&processDefinitionVersion=${targetVersion}&elementId=TaskF`,
       );
 
-      await expect(page.getByText('6 results')).toBeVisible({timeout: 90000});
+      await expect(page.getByText(/\b6 results\b/)).toBeVisible({
+        timeout: 90000,
+      });
     });
   });
 
@@ -374,7 +376,9 @@ test.describe.serial('Process Instance Migration', () => {
           `operate/processes?active=true&incidents=true&processDefinitionId=${targetBpmnProcessId}&processDefinitionVersion=${targetVersion}&elementId=${taskId}`,
         );
 
-        await expect(page.getByText('6 results')).toBeVisible({timeout: 90000});
+        await expect(page.getByText(/\b6 results\b/)).toBeVisible({
+          timeout: 90000,
+        });
       });
     }
   });
@@ -403,7 +407,7 @@ test.describe.serial('Process Instance Migration', () => {
           `operate/processes?active=true&incidents=true&processDefinitionId=${targetBpmnProcessId}&processDefinitionVersion=${targetVersion}&elementId=${taskId}`,
         );
 
-        await expect(page.getByText('6 results')).toBeVisible({
+        await expect(page.getByText(/\b6 results\b/)).toBeVisible({
           timeout: 90000,
         });
       });
@@ -636,7 +640,7 @@ test.describe.serial('Process Instance Migration', () => {
       await operateFiltersPanelPage.selectVersion(sourceVersion);
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('3 results')).toBeVisible({
+          await expect(page.getByText(/\b3 results\b/)).toBeVisible({
             timeout: 30000,
           });
         },
