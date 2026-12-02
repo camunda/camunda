@@ -31,6 +31,8 @@ public record GroupFilter(
     List<GroupFilter> orFilters)
     implements FilterBase {
 
+  public static final GroupFilter EMPTY = new GroupFilter.Builder().build();
+
   public static GroupFilter of(
       final Function<GroupFilter.Builder, GroupFilter.Builder> builderFunction) {
     return builderFunction.apply(new GroupFilter.Builder()).build();

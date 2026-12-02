@@ -48,6 +48,8 @@ public record ProcessInstanceFilter(
     List<ProcessInstanceFilter> orFilters)
     implements FilterBase {
 
+  public static final ProcessInstanceFilter EMPTY = new ProcessInstanceFilter.Builder().build();
+
   public Builder toBuilder() {
     return new Builder()
         .processInstanceKeyOperations(processInstanceKeyOperations)

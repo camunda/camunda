@@ -47,6 +47,8 @@ public record UserTaskFilter(
     List<UserTaskFilter> orFilters)
     implements FilterBase {
 
+  public static final UserTaskFilter EMPTY = new UserTaskFilter.Builder().build();
+
   public static final class Builder implements ObjectBuilder<UserTaskFilter> {
 
     private List<Long> userTaskKeys;

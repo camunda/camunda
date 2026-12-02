@@ -820,12 +820,11 @@ public class SearchQueryFilterMapper {
     if (mapped.isLeft()) {
       return false;
     }
-    final var emptyFilter = FilterBuilders.processInstance().build();
     final var filter = mapped.get();
     final var orFilters =
         filter.orFilters() == null ? List.<ProcessInstanceFilter>of() : filter.orFilters();
-    return filter.toBuilder().orFilters(null).build().equals(emptyFilter)
-        && orFilters.stream().allMatch(emptyFilter::equals);
+    return filter.toBuilder().orFilters(null).build().equals(ProcessInstanceFilter.EMPTY)
+        && orFilters.stream().allMatch(ProcessInstanceFilter.EMPTY::equals);
   }
 
   public static Either<List<String>, ProcessInstanceFilter> toProcessInstanceFilter(
@@ -841,7 +840,7 @@ public class SearchQueryFilterMapper {
         toOrFilters(
             filter == null ? null : filter.get$Or(),
             or -> toProcessInstanceFilterFields(or).map(Builder::build),
-            FilterBuilders.processInstance().build(),
+            ProcessInstanceFilter.EMPTY,
             validationErrors);
 
     if (!validationErrors.isEmpty()) {
@@ -968,7 +967,7 @@ public class SearchQueryFilterMapper {
     toOrFilters(
             filter == null ? null : filter.get$Or(),
             or -> toGroupFilterFields(or).build(),
-            FilterBuilders.group().build())
+            GroupFilter.EMPTY)
         .forEach(builder::addOrOperation);
     return builder.build();
   }
@@ -989,7 +988,7 @@ public class SearchQueryFilterMapper {
     toOrFilters(
             filter == null ? null : filter.get$Or(),
             or -> toRoleFilterFields(or).build(),
-            FilterBuilders.role().build())
+            RoleFilter.EMPTY)
         .forEach(builder::addOrOperation);
     return builder.build();
   }
@@ -1020,7 +1019,7 @@ public class SearchQueryFilterMapper {
     toOrFilters(
             filter == null ? null : filter.get$Or(),
             or -> toMappingRuleFilterFields(or).build(),
-            FilterBuilders.mappingRule().build())
+            MappingRuleFilter.EMPTY)
         .forEach(builder::addOrOperation);
     return builder.build();
   }
@@ -1102,7 +1101,7 @@ public class SearchQueryFilterMapper {
         toOrFilters(
             filter == null ? null : filter.get$Or(),
             or -> toElementInstanceFilterFields(or).map(FlowNodeInstanceFilter.Builder::build),
-            FilterBuilders.flowNodeInstance().build(),
+            FlowNodeInstanceFilter.EMPTY,
             validationErrors);
 
     if (!validationErrors.isEmpty()) {
@@ -1198,7 +1197,7 @@ public class SearchQueryFilterMapper {
         toOrFilters(
             filter == null ? null : filter.get$Or(),
             or -> toUserTaskFilterFields(or).map(UserTaskFilter.Builder::build),
-            FilterBuilders.userTask().build(),
+            UserTaskFilter.EMPTY,
             validationErrors);
 
     if (!validationErrors.isEmpty()) {
@@ -1304,7 +1303,7 @@ public class SearchQueryFilterMapper {
     toOrFilters(
             filter == null ? null : filter.get$Or(),
             or -> toUserFilterFields(or).build(),
-            FilterBuilders.user().build())
+            UserFilter.EMPTY)
         .forEach(builder::addOrOperation);
     return builder.build();
   }
