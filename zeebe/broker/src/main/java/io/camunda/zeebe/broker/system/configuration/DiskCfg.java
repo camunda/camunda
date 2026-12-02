@@ -29,8 +29,10 @@ public class DiskCfg implements ConfigurationEntry {
   @Override
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
     freeSpace.init(globalConfig, brokerBase);
-    requirePositive("data.disk.slowFlushThreshold", slowFlushThreshold);
-    requirePositive("data.disk.healthProbe.interval", healthProbe.getInterval());
+    requireAtLeast("data.disk.slowFlushThreshold", slowFlushThreshold, Duration.ofNanos(1));
+    // the actor scheduler works in milliseconds, so anything shorter would fire continuously
+    requireAtLeast(
+        "data.disk.healthProbe.interval", healthProbe.getInterval(), Duration.ofMillis(1));
 
     if (!enableMonitoring) {
       LOG.info(
@@ -96,10 +98,11 @@ public class DiskCfg implements ConfigurationEntry {
         + '}';
   }
 
-  private static void requirePositive(final String property, final Duration value) {
-    if (value == null || !value.isPositive()) {
+  private static void requireAtLeast(
+      final String property, final Duration value, final Duration minimum) {
+    if (value == null || value.compareTo(minimum) < 0) {
       throw new IllegalArgumentException(
-          "Expected %s to be a positive duration, but was %s".formatted(property, value));
+          "Expected %s to be at least %s, but was %s".formatted(property, minimum, value));
     }
   }
 
