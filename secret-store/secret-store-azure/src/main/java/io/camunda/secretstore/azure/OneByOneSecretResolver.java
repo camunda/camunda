@@ -39,10 +39,11 @@ import org.slf4j.LoggerFactory;
  * <p>A reference is refused, without a call to the vault, as {@link
  * io.camunda.secretstore.SecretErrorCode#INVALID_REF INVALID_REF} when it is empty or {@code
  * pathPrefix + name} is not a name Key Vault can hold ({@link
- * AzureKeyVaultSecretStore#NAME_PATTERN}). Key Vault keeps returning a secret that is at or past
- * its expiry date or before its activation date, as these dates are only informational there; this
- * resolver refuses both. It also refuses a disabled secret, which Key Vault answers with 403 like a
- * missing permission. All three are reported as {@link
+ * AzureKeyVaultSecretStore#NAME_PATTERN}); the message then suggests switching the store to
+ * container mode, whose field names have no such limit. Key Vault keeps returning a secret that is
+ * at or past its expiry date or before its activation date, as these dates are only informational
+ * there; this resolver refuses both. It also refuses a disabled secret, which Key Vault answers
+ * with 403 like a missing permission. All three are reported as {@link
  * io.camunda.secretstore.SecretErrorCode#NOT_FOUND NOT_FOUND}, so a cached value is dropped and the
  * incident resolves once the secret is fixed; the message names the reason.
  *
@@ -125,7 +126,9 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
             + AzureKeyVaultStoreConfig.MAX_SECRET_NAME_LENGTH
             + " letters, digits and hyphens ("
             + AzureKeyVaultSecretStore.NAME_PATTERN.pattern()
-            + "), and names are never rewritten",
+            + "), and names are never rewritten. To keep it as written, switch the store to"
+            + " container mode (camunda.secrets.stores.azure.<id>.container-secret-id), where every"
+            + " reference is a field of one JSON secret",
         null);
   }
 

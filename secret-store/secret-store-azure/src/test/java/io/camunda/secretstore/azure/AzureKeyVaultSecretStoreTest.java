@@ -483,8 +483,12 @@ class AzureKeyVaultSecretStoreTest {
           (name, result) -> {
             assertThat(failure(result).code()).isEqualTo(INVALID_REF);
             assertThat(failure(result).message())
-                .contains(name, AzureKeyVaultSecretStore.NAME_PATTERN.pattern())
-                .doesNotContain("container");
+                .startsWith("Invalid secret reference: " + name + ". Its Key Vault secret name")
+                .contains(AzureKeyVaultSecretStore.NAME_PATTERN.pattern())
+                .endsWith(
+                    "To keep it as written, switch the store to container mode"
+                        + " (camunda.secrets.stores.azure.<id>.container-secret-id), where every"
+                        + " reference is a field of one JSON secret");
           });
       assertThat(secretPathsRead(http)).isEmpty();
     }
