@@ -38,7 +38,7 @@ public class PrimaryStoragePropertiesTest {
         "camunda.data.primary-storage.disk.monitoring-enabled=false",
         "camunda.data.primary-storage.disk.monitoring-interval=30s",
         "camunda.data.primary-storage.disk.health-probe.interval=45s",
-        "camunda.data.primary-storage.disk.health-probe.slow-threshold=250ms",
+        "camunda.data.primary-storage.disk.slow-flush-threshold=250ms",
         "camunda.data.primary-storage.disk.free-space.processing=5GB",
         "camunda.data.primary-storage.disk.free-space.replication=3GB",
         "camunda.data.primary-storage.log-stream.log-index-density=200",
@@ -67,10 +67,15 @@ public class PrimaryStoragePropertiesTest {
     }
 
     @Test
-    void shouldSetDiskHealthProbe() {
-      final var healthProbe = brokerCfg.getData().getDisk().getHealthProbe();
-      assertThat(healthProbe.getInterval()).isEqualTo(Duration.ofSeconds(45));
-      assertThat(healthProbe.getSlowThreshold()).isEqualTo(Duration.ofMillis(250));
+    void shouldSetDiskHealthProbeInterval() {
+      assertThat(brokerCfg.getData().getDisk().getHealthProbe().getInterval())
+          .isEqualTo(Duration.ofSeconds(45));
+    }
+
+    @Test
+    void shouldSetDiskSlowFlushThreshold() {
+      assertThat(brokerCfg.getData().getDisk().getSlowFlushThreshold())
+          .isEqualTo(Duration.ofMillis(250));
     }
 
     @Test

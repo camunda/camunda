@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -66,5 +67,31 @@ final class DataCfgTest {
 
     // then
     assertThat(runtimeRoot).isEqualTo(Path.of("/base/data"));
+  }
+
+  @Test
+  void shouldRejectNonPositiveSlowFlushThreshold() {
+    // given
+    final DataCfg dataCfg = new DataCfg();
+    dataCfg.getDisk().setSlowFlushThreshold(Duration.ZERO);
+
+    // when + then
+    assertThatThrownBy(() -> dataCfg.init(new BrokerCfg(), "/base"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(
+            "Expected data.disk.slowFlushThreshold to be a positive duration, but was PT0S");
+  }
+
+  @Test
+  void shouldRejectNonPositiveHealthProbeInterval() {
+    // given
+    final DataCfg dataCfg = new DataCfg();
+    dataCfg.getDisk().getHealthProbe().setInterval(Duration.ofSeconds(-1));
+
+    // when + then
+    assertThatThrownBy(() -> dataCfg.init(new BrokerCfg(), "/base"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(
+            "Expected data.disk.healthProbe.interval to be a positive duration, but was PT-1S");
   }
 }
