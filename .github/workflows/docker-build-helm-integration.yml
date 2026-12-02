@@ -923,9 +923,15 @@ jobs:
               echo "Dispatched SaaS E2E run (correlation id: $CORRELATION_ID)"
               exit 0
             fi
-            # A 4xx other than 429 is a real rejection (bad payload, or a token
-            # without dispatch permission) that retrying cannot fix.
-            if [[ "$code" =~ ^4 && "$code" != "429" ]]; then
+            # A 4xx other than 429 is normally a real rejection (bad payload, or
+            # a token without dispatch permission) that retrying cannot fix. The
+            # exception is a 403 carrying rate-limit/abuse-detection wording:
+            # GitHub serves its primary and secondary limits as 403 too, and
+            # those clear on their own. The downstream waiter
+            # (wait-for-downstream-saas-e2e.sh) draws the same line by message
+            # rather than status, so a throttled dispatch retries here as well.
+            if [[ "$code" =~ ^4 && "$code" != "429" ]] \
+               && ! { [[ "$code" == "403" ]] && grep -Eqi 'rate limit|abuse detection' response.txt; }; then
               echo "::error::repository_dispatch rejected (HTTP $code): $(cat response.txt)"
               exit 1
             fi
