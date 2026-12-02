@@ -16,9 +16,9 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Begin setup phase
-      id: setup-phase
-      uses: ./.github/actions/begin-setup-phase
+    - name: Begin Engineering Operations ownership
+      id: engops-ownership
+      uses: ./.github/actions/begin-engops-ownership
     - name: Prepare download
       id: artifact
       shell: bash
@@ -82,6 +82,6 @@ runs:
         name: ${{ inputs.artifact }}-${{ github.run_id }}
         path: ${{ inputs.path }}
 
-    - name: End setup phase
-      if: steps.setup-phase.outputs.switched == 'true'
-      uses: ./.github/actions/end-setup-phase
+    - name: End Engineering Operations ownership
+      if: steps.engops-ownership.outputs.switched == 'true'
+      uses: ./.github/actions/end-engops-ownership
