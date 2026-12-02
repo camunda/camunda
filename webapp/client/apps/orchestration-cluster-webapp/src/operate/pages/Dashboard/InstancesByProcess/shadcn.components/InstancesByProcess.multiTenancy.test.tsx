@@ -95,7 +95,7 @@ describe('<InstancesByProcess /> multi tenancy', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 
 		await expect
 			.element(screen.getByRole('link', {name: /Tenant A/}))
@@ -172,7 +172,7 @@ describe('<InstancesByProcess /> multi tenancy', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 
 		await expect
 			.element(screen.getByTitle('Invoices – 1 instance in 1 version – Tenant A'))
@@ -203,7 +203,7 @@ describe('<InstancesByProcess /> multi tenancy', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 
 		await expect
 			.element(

@@ -44,7 +44,7 @@ const PROCESS_DEFINITIONS = HttpResponse.json(
 );
 
 const NO_DECISION_DEFINITIONS = HttpResponse.json(createQueryDecisionDefinitionsResponse());
-const OPERATIONS_LOG_PATH = '/operate-preview/operations-log';
+const OPERATIONS_LOG_PATH = '/operate/operations-log';
 const AUDIT_LOG_ERROR = new HttpResponse(null, {status: 500});
 const DECISION_LOOKUP_ERROR = new HttpResponse(null, {status: 503});
 // The table loads the next page as soon as its last row is in view, so later pages must come back empty with a terminal total

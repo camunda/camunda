@@ -85,7 +85,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 
 		await expect.element(screen.getByRole('link', {name: ALPHA_PROCESS_LINK_NAME})).toBeVisible();
 		await expect.element(screen.getByRole('link', {name: BETA_PROCESS_LINK_NAME})).toBeVisible();
@@ -99,7 +99,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 
 		await expect.element(screen.getByRole('table', {name: 'Process instances by name'})).toBeVisible();
 		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
@@ -121,7 +121,7 @@ describe('<InstancesByProcess />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 
 		const betaProcessLink = screen.getByRole('link', {name: BETA_PROCESS_LINK_NAME});
 		const alphaProcessLink = screen.getByRole('link', {name: ALPHA_PROCESS_LINK_NAME});
@@ -184,7 +184,7 @@ describe('<InstancesByProcess />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 
 		await expect.element(screen.getByText(/Alpha Process/)).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
@@ -244,7 +244,7 @@ describe('<InstancesByProcess /> pagination', () => {
 			}),
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 
 		await expect.element(screen.getByRole('link', {name: /Beta Process/})).toBeVisible();
 		await expect.element(screen.getByRole('link', {name: /Alpha Process/})).toBeVisible();

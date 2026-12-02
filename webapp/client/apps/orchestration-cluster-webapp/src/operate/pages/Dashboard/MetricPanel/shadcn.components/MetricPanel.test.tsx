@@ -15,7 +15,7 @@ describe('<MetricPanel />', () => {
 	it('should render the InstancesBar with the running instance counts', async () => {
 		const screen = await renderWithRouter(
 			() => <MetricPanel count={{total: 10, withIncidents: 4, withoutIncidents: 6}} />,
-			{path: '/operate-preview'},
+			{path: '/operate'},
 		);
 
 		await expect.element(screen.getByTestId('active-instances-badge')).toHaveTextContent('6');
