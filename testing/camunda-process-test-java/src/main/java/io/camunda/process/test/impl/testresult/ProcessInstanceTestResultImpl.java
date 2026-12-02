@@ -19,23 +19,26 @@ import io.camunda.client.api.search.response.ElementInstance;
 import io.camunda.client.api.search.response.Incident;
 import io.camunda.client.api.search.response.MessageSubscription;
 import io.camunda.client.api.search.response.ProcessInstance;
+import io.camunda.process.test.api.testresult.ProcessInstanceTestResult;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public class ProcessInstanceResult {
+public class ProcessInstanceTestResultImpl implements ProcessInstanceTestResult {
 
   private ProcessInstance processInstance;
 
-  private Map<String, String> variables = new HashMap<>();
+  private Map<String, String> variables = Collections.emptyMap();
 
-  private List<Incident> activeIncidents = new ArrayList<>();
+  private List<Incident> activeIncidents = Collections.emptyList();
 
-  private List<ElementInstance> activeElementInstances = new ArrayList<>();
+  private List<ElementInstance> activeElementInstances = Collections.emptyList();
 
-  private List<MessageSubscription> activeMessageSubscriptions = new ArrayList<>();
+  private List<MessageSubscription> activeMessageSubscriptions = Collections.emptyList();
 
+  @Override
   public ProcessInstance getProcessInstance() {
     return processInstance;
   }
@@ -44,36 +47,43 @@ public class ProcessInstanceResult {
     this.processInstance = processInstance;
   }
 
+  @Override
   public Map<String, String> getVariables() {
     return variables;
   }
 
   public void setVariables(final Map<String, String> variables) {
-    this.variables = variables;
+    // a copy, because the variables may contain null values
+    this.variables = Collections.unmodifiableMap(new HashMap<>(variables));
   }
 
+  @Override
   public List<Incident> getActiveIncidents() {
     return activeIncidents;
   }
 
   public void setActiveIncidents(final List<Incident> activeIncidents) {
-    this.activeIncidents = activeIncidents;
+    this.activeIncidents = Collections.unmodifiableList(new ArrayList<>(activeIncidents));
   }
 
+  @Override
   public List<ElementInstance> getActiveElementInstances() {
     return activeElementInstances;
   }
 
   public void setActiveElementInstances(final List<ElementInstance> activeElementInstances) {
-    this.activeElementInstances = activeElementInstances;
+    this.activeElementInstances =
+        Collections.unmodifiableList(new ArrayList<>(activeElementInstances));
   }
 
+  @Override
   public List<MessageSubscription> getActiveMessageSubscriptions() {
     return activeMessageSubscriptions;
   }
 
   public void setActiveMessageSubscriptions(
       final List<MessageSubscription> activeMessageSubscriptions) {
-    this.activeMessageSubscriptions = activeMessageSubscriptions;
+    this.activeMessageSubscriptions =
+        Collections.unmodifiableList(new ArrayList<>(activeMessageSubscriptions));
   }
 }
