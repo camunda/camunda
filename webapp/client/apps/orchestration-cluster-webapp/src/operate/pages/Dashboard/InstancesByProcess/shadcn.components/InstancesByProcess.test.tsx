@@ -8,7 +8,7 @@
 
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
-import {afterEach, beforeEach, describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {HttpResponse} from 'msw';
 import {z} from 'zod';
 import {userEvent} from 'vitest/browser';
@@ -73,6 +73,7 @@ describe('<InstancesByProcess />', () => {
 
 	afterEach(() => {
 		sessionStorage.clear();
+		vi.useRealTimers();
 	});
 
 	it('should render the list of instances by process', async ({worker}) => {
@@ -196,6 +197,133 @@ describe('<InstancesByProcess />', () => {
 
 		await expect.element(version2Link.getByTestId('draining-indicator')).toBeVisible();
 		await expect.element(version1Link.getByTestId('draining-indicator')).not.toBeInTheDocument();
+	});
+
+	const ALPHA_PARENT_RESPONSE = HttpResponse.json(
+		createPaginatedResponse({
+			items: [
+				createProcessDefinitionInstanceStatistics({
+					processDefinitionId: 'p1',
+					latestProcessDefinitionName: 'Alpha Process',
+					hasMultipleVersions: true,
+					activeInstancesWithoutIncidentCount: 4,
+				}),
+			],
+			page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+		}),
+	);
+	const VERSION_2_RESPONSE = HttpResponse.json(
+		createPaginatedResponse({
+			items: [
+				createProcessDefinitionInstanceVersionStatistics({
+					processDefinitionId: 'p1',
+					processDefinitionKey: 'v2',
+					processDefinitionVersion: 2,
+					activeInstancesWithoutIncidentCount: 3,
+				}),
+			],
+			page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+		}),
+	);
+	const VERSION_3_RESPONSE = HttpResponse.json(
+		createPaginatedResponse({
+			items: [
+				createProcessDefinitionInstanceVersionStatistics({
+					processDefinitionId: 'p1',
+					processDefinitionKey: 'v3',
+					processDefinitionVersion: 3,
+					activeInstancesWithoutIncidentCount: 3,
+				}),
+			],
+			page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+		}),
+	);
+
+	it('should show refreshed version details when the parent refreshes while expanded', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+		worker.use(
+			mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: ALPHA_PARENT_RESPONSE}),
+			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
+			mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_2_RESPONSE}),
+		);
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+		await expect.element(screen.getByRole('link').filter({hasText: /version 2/})).toBeVisible();
+
+		worker.use(mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_3_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+
+		await expect.element(screen.getByRole('link').filter({hasText: /version 3/})).toBeVisible();
+		await expect.element(screen.getByRole('link').filter({hasText: /version 2/})).not.toBeInTheDocument();
+	});
+
+	it('should show version details once a parent refresh recovers from an initial detail failure', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+		worker.use(
+			mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: ALPHA_PARENT_RESPONSE}),
+			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
+			mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: ERROR_RESPONSE}),
+		);
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+		await expect.element(screen.getByRole('alert')).toHaveTextContent('Failed to load version details');
+
+		worker.use(mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_3_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+
+		await expect.element(screen.getByRole('link').filter({hasText: /version 3/})).toBeVisible();
+		await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('should show fresh version details when reopening a row after the parent refreshed while collapsed', async ({
+		worker,
+	}) => {
+		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+		worker.use(
+			mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: ALPHA_PARENT_RESPONSE}),
+			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
+			mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_2_RESPONSE}),
+		);
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+		await expect.element(screen.getByRole('link').filter({hasText: /version 2/})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Collapse row'}));
+
+		worker.use(mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_3_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+
+		await expect.element(screen.getByRole('link').filter({hasText: /version 3/})).toBeVisible();
+		await expect.element(screen.getByRole('link').filter({hasText: /version 2/})).not.toBeInTheDocument();
+	});
+
+	it('should show an error and keep focus in the row when a refresh fails', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+		worker.use(
+			mockGetProcessDefinitionInstanceStatisticsEndpoint({successResponse: ALPHA_PARENT_RESPONSE}),
+			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
+			mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_2_RESPONSE}),
+		);
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+		await expect.element(screen.getByRole('link').filter({hasText: /version 2/})).toBeVisible();
+		await userEvent.tab();
+		await userEvent.tab();
+		await expect.element(screen.getByRole('link').filter({hasText: /version 2/})).toHaveFocus();
+
+		worker.use(mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: ERROR_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+		await expect.element(screen.getByRole('alert')).toHaveTextContent('Failed to load version details');
+		await expect.element(screen.getByRole('button', {name: 'Collapse row'})).toHaveFocus();
+
+		worker.use(mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_3_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+		await expect.element(screen.getByRole('link').filter({hasText: /version 3/})).toBeVisible();
+		await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
 	});
 });
 

@@ -23,8 +23,8 @@ function buildRow({id, name}: {id: string; name: string}): ExpandableListRow {
 
 type RenderOverrides = Partial<React.ComponentProps<typeof ExpandableList>>;
 
-function renderList(overrides: RenderOverrides = {}) {
-	return render(
+function listElement(overrides: RenderOverrides = {}) {
+	return (
 		<ExpandableList
 			isPending={false}
 			isError={false}
@@ -42,8 +42,12 @@ function renderList(overrides: RenderOverrides = {}) {
 			onLoadNextPage={noop}
 			onLoadPreviousPage={noop}
 			{...overrides}
-		/>,
+		/>
 	);
+}
+
+function renderList(overrides: RenderOverrides = {}) {
+	return render(listElement(overrides));
 }
 
 const PAGE_NAMES = [
@@ -514,5 +518,163 @@ describe('<ExpandableList /> nativeExpansion variant', () => {
 		await expect.element(processRow.getByRole('row')).not.toBeInTheDocument();
 		await expect.element(detailRow).toMatchTextContent('Version details for order process');
 		await expect.element(bodyRows.nth(2)).not.toBeInTheDocument();
+	});
+
+	it('should keep keyboard focus on the row toggle while expanding and collapsing', async () => {
+		const screen = await renderList({
+			variant: 'nativeExpansion',
+			rows: [buildRow({id: 'process-1', name: 'Order process'})],
+			expandedContents: {'process-1': <span>Version details for order process</span>},
+		});
+
+		await userEvent.tab();
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toHaveFocus();
+
+		await userEvent.keyboard('{Enter}');
+		await expect.element(screen.getByRole('button', {name: 'Collapse row'})).toHaveFocus();
+
+		await userEvent.keyboard('{Enter}');
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toHaveFocus();
+	});
+
+	it('should keep keyboard focus on a row link when rows refresh with updated values', async () => {
+		const screen = await renderList({
+			variant: 'nativeExpansion',
+			refreshToken: 0,
+			rows: [
+				{
+					id: 'process-1',
+					content: (
+						<div className="flex items-center gap-2">
+							<a href="/processes/process-1">Order process</a>
+							<span>3 running instances</span>
+						</div>
+					),
+				},
+			],
+		});
+
+		await userEvent.tab();
+		await expect.element(screen.getByRole('link', {name: 'Order process'})).toHaveFocus();
+
+		await screen.rerender(
+			listElement({
+				variant: 'nativeExpansion',
+				refreshToken: 1,
+				rows: [
+					{
+						id: 'process-1',
+						content: (
+							<div className="flex items-center gap-2">
+								<a href="/processes/process-1">Order process</a>
+								<span>4 running instances</span>
+							</div>
+						),
+					},
+				],
+			}),
+		);
+
+		await expect.element(screen.getByRole('link', {name: 'Order process'})).toHaveFocus();
+		await expect.element(screen.getByText('4 running instances')).toBeVisible();
+	});
+
+	it('should refresh expanded row content after rerender while keeping focus on the collapse toggle', async () => {
+		const screen = await renderList({
+			variant: 'nativeExpansion',
+			rows: [buildRow({id: 'process-1', name: 'Order process'})],
+			expandedContents: {'process-1': <span>Version 1 details</span>},
+		});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+		await expect.element(screen.getByRole('button', {name: 'Collapse row'})).toHaveFocus();
+		await expect.element(screen.getByText('Version 1 details')).toBeVisible();
+
+		await screen.rerender(
+			listElement({
+				variant: 'nativeExpansion',
+				rows: [buildRow({id: 'process-1', name: 'Order process'})],
+				expandedContents: {'process-1': <span>Version 2 details</span>},
+			}),
+		);
+
+		await expect.element(screen.getByRole('button', {name: 'Collapse row'})).toHaveFocus();
+		await expect.element(screen.getByText('Version 2 details')).toBeVisible();
+		await expect.element(screen.getByText('Version 1 details')).not.toBeInTheDocument();
+	});
+
+	it('should keep focus on a detail link when parent rows reorder', async () => {
+		const process1 = buildRow({id: 'process-1', name: 'Process process-1'});
+		const process2 = buildRow({id: 'process-2', name: 'Process process-2'});
+		const process3 = buildRow({id: 'process-3', name: 'Process process-3'});
+		const expandedContents = {
+			'process-1': <a href="/processes/process-1/version">Process 1 version</a>,
+			'process-2': <a href="/processes/process-2/version">Process 2 version</a>,
+		};
+		const screen = await renderList({
+			variant: 'nativeExpansion',
+			rows: [process1, process2, process3],
+			expandedContents,
+		});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}).first());
+		await userEvent.tab();
+		await expect.element(screen.getByRole('link', {name: 'Process 1 version'})).toHaveFocus();
+
+		await screen.rerender(
+			listElement({variant: 'nativeExpansion', rows: [process2, process3, process1], expandedContents}),
+		);
+
+		await expect.element(screen.getByRole('link', {name: 'Process 1 version'})).toHaveFocus();
+	});
+
+	it('should restore the focused detail link by its key after the detail list and parent rows reorder', async () => {
+		const process1 = buildRow({id: 'process-1', name: 'Process process-1'});
+		const process2 = buildRow({id: 'process-2', name: 'Process process-2'});
+		const process3 = buildRow({id: 'process-3', name: 'Process process-3'});
+		const version1 = (
+			<a key="version-1" href="/processes/version-1" data-focus-key="version-1">
+				version-1
+			</a>
+		);
+		const version2 = (
+			<a key="version-2" href="/processes/version-2" data-focus-key="version-2">
+				version-2
+			</a>
+		);
+		const screen = await renderList({
+			variant: 'nativeExpansion',
+			rows: [process1, process2, process3],
+			expandedContents: {
+				'process-1': (
+					<>
+						{version1}
+						{version2}
+					</>
+				),
+			},
+		});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}).first());
+		await userEvent.tab();
+		await userEvent.tab();
+		await expect.element(screen.getByRole('link', {name: 'version-2'})).toHaveFocus();
+
+		await screen.rerender(
+			listElement({
+				variant: 'nativeExpansion',
+				rows: [process2, process3, process1],
+				expandedContents: {
+					'process-1': (
+						<>
+							{version2}
+							{version1}
+						</>
+					),
+				},
+			}),
+		);
+
+		await expect.element(screen.getByRole('link', {name: 'version-2'})).toHaveFocus();
 	});
 });
