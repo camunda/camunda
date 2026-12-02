@@ -85,14 +85,18 @@ public final class ClusterRestore {
     this.configuration = configuration;
     this.targets = Map.copyOf(targets);
     this.meterRegistry = meterRegistry;
+    coordinatorId = coordinatorOf(configuration, physicalTenantConfigurations());
+  }
+
+  static MemberId coordinatorOf(
+      final BrokerCfg configuration, final Map<String, BrokerCfg> physicalTenantConfigurations) {
     final var cluster = configuration.getCluster();
     final var localMember = MemberId.from(cluster.getZone(), cluster.getNodeId());
     final var staticConfig =
         StaticConfigurationGenerator.getStaticConfiguration(
-            configuration, physicalTenantConfigurations(), localMember);
-    this.coordinatorId =
-        ClusterConfigurationCoordinatorSupplier.ofMembers(staticConfig.clusterMembers())
-            .getDefaultCoordinator();
+            configuration, physicalTenantConfigurations, localMember);
+    return ClusterConfigurationCoordinatorSupplier.ofMembers(staticConfig.clusterMembers())
+        .getDefaultCoordinator();
   }
 
   /**
