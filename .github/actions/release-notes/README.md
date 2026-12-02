@@ -122,6 +122,16 @@ in `src/title` are the source of truth for `type-enum`/`header-max-length`;
 and its surrounding checks instead. The action CI's drift-guard step compares
 all four against `commitlint.config.cjs` and fails if any of them drift.
 
+### Blocking review
+
+With `blocking-review: 'true'` (and `can-write`), a failing gate also files one
+`REQUEST_CHANGES` review as `github-actions[bot]`, identified by a hidden marker
+and the bot login, and dismisses it when the gate passes. It never approves.
+It makes the required-reviews rule block the merge without adding a required
+status check. Dismissing needs the bot on the ruleset's dismissal allowlist when
+"Restrict who can dismiss reviews" is on. Fork PRs have no write token, so no
+review is filed there.
+
 ### Sticky comment
 
 The gate keeps **one** sticky comment per PR, identified by a hidden marker so

@@ -583,6 +583,7 @@ const gate_1 = __nccwpck_require__(155);
 const core = __importStar(__nccwpck_require__(93));
 const labels_1 = __nccwpck_require__(855);
 const resolver_1 = __nccwpck_require__(306);
+const review_1 = __nccwpck_require__(732);
 /**
  * PR-gate lint entrypoint. Enforcing in the workflow (`enforce: 'true'`);
  * `enforce=false` remains available as a warn-only mode.
@@ -600,6 +601,7 @@ const resolver_1 = __nccwpck_require__(306);
 async function run() {
     const token = core.getInput('token', { required: true });
     const enforce = core.getBooleanInput('enforce');
+    const blockingReview = core.getBooleanInput('blocking-review');
     const canWrite = core.getBooleanInput('can-write'); // false on fork PRs — reads still work, only the two writes below are skipped
     const prNumberInput = core.getInput('pr-number').trim();
     const prNumber = Number(prNumberInput);
@@ -665,6 +667,18 @@ async function run() {
                 }
                 catch (err) {
                     core.warning(`Label sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
+                }
+            })(),
+            (async () => {
+                if (!blockingReview)
+                    return;
+                try {
+                    const action = await (0, review_1.syncBlockingReview)(new review_1.GithubReviewApi(token, owner ?? '', repo ?? '', prNumber), gate);
+                    core.setOutput('review-action', action);
+                    core.info(`Blocking review: ${action}.`);
+                }
+                catch (err) {
+                    core.warning(`Blocking review sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
                 }
             })(),
         ]);
@@ -1010,6 +1024,105 @@ class GithubResolver {
     }
 }
 exports.GithubResolver = GithubResolver;
+
+
+/***/ }),
+
+/***/ 732:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.GithubReviewApi = exports.REVIEW_BOT_LOGIN = exports.REVIEW_MARKER = void 0;
+exports.renderBlockingReview = renderBlockingReview;
+exports.syncBlockingReview = syncBlockingReview;
+const github_1 = __nccwpck_require__(631);
+const comment_1 = __nccwpck_require__(573);
+/**
+ * The blocking review the gate files while a PR cannot be attributed, so the
+ * required-reviews rule keeps the merge button disabled without adding a
+ * second required status check next to Unified CI's `check-results`.
+ *
+ * Same shape as the sticky comment: pure decide/sync logic on an injected
+ * API, plus a plain-fetch adapter. The bot only ever sends REQUEST_CHANGES
+ * and dismisses its own review — never APPROVE, because an approval could
+ * count towards the human approval the rulesets require.
+ */
+/** Never change — how every future run finds the review it already filed. */
+exports.REVIEW_MARKER = '<!-- release-notes-pr-gate-review -->';
+/** The identity GITHUB_TOKEN reviews are filed under. */
+exports.REVIEW_BOT_LOGIN = 'github-actions[bot]';
+const DISMISS_MESSAGE = 'Release-notes checks pass now.';
+/** The reasons live in the sticky comment and the job summary; the review
+ *  only has to say "blocked" and point at them. */
+function renderBlockingReview() {
+    return `${exports.REVIEW_MARKER}\nThis PR cannot be attributed in the release notes yet. The sticky comment names the reason and the fix; this review clears itself once the check passes.\n\n[Causes and fixes](${comment_1.GATE_DOCS_URL})\n`;
+}
+function isOwnActiveReview(review) {
+    return review.state === 'CHANGES_REQUESTED' && review.authorLogin === exports.REVIEW_BOT_LOGIN && review.body.includes(exports.REVIEW_MARKER);
+}
+/** fail: file one blocking review unless one is already active. pass:
+ *  dismiss the bot's own active review(s); a PR that never failed gets nothing. */
+async function syncBlockingReview(api, gate) {
+    const active = (await api.list()).filter(isOwnActiveReview);
+    if (gate.outcome === 'fail') {
+        if (active.length > 0)
+            return 'noop';
+        await api.requestChanges(renderBlockingReview());
+        return 'requested';
+    }
+    if (active.length === 0)
+        return 'noop';
+    for (const review of active)
+        await api.dismiss(review.id, DISMISS_MESSAGE);
+    return 'dismissed';
+}
+/** pull-request reviews API over plain fetch. Uses GITHUB_TOKEN with
+ *  `pull-requests: write`; dismissing needs the actor on the ruleset's
+ *  dismissal allowlist when "Restrict who can dismiss reviews" is on. */
+class GithubReviewApi {
+    prNumber;
+    pullUrl;
+    headers;
+    constructor(token, owner, repo, prNumber) {
+        this.prNumber = prNumber;
+        this.pullUrl = `${(0, github_1.repoApiUrl)(owner, repo)}/pulls/${prNumber}`;
+        this.headers = (0, github_1.githubHeaders)(token, { json: true });
+    }
+    async list() {
+        const perPage = 100;
+        const all = [];
+        for (let page = 1;; page++) {
+            const res = await fetch(`${this.pullUrl}/reviews?per_page=${perPage}&page=${page}`, { headers: this.headers });
+            if (!res.ok)
+                throw new Error(`GitHub API ${res.status} listing reviews on #${this.prNumber}`);
+            const batch = (await res.json());
+            all.push(...batch.map((review) => ({ id: review.id, state: review.state, body: review.body ?? '', authorLogin: review.user?.login ?? null })));
+            if (batch.length < perPage)
+                break;
+        }
+        return all;
+    }
+    async requestChanges(body) {
+        const res = await fetch(`${this.pullUrl}/reviews`, {
+            method: 'POST',
+            headers: this.headers,
+            body: JSON.stringify({ event: 'REQUEST_CHANGES', body }),
+        });
+        if (!res.ok)
+            throw new Error(`GitHub API ${res.status} requesting changes on #${this.prNumber}`);
+    }
+    async dismiss(id, message) {
+        const res = await fetch(`${this.pullUrl}/reviews/${id}/dismissals`, {
+            method: 'PUT',
+            headers: this.headers,
+            body: JSON.stringify({ message }),
+        });
+        if (!res.ok)
+            throw new Error(`GitHub API ${res.status} dismissing review ${id} on #${this.prNumber}`);
+    }
+}
+exports.GithubReviewApi = GithubReviewApi;
 
 
 /***/ }),

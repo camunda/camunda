@@ -24,6 +24,16 @@ inputs:
       caller that forgets it degrades to read-only rather than erroring.
     required: false
     default: 'false'
+  blocking-review:
+    description: >
+      When 'true' and can-write is true, a failing gate files one
+      REQUEST_CHANGES review as github-actions[bot] and dismisses it when the
+      gate passes, so the required-reviews rule blocks the merge without a
+      second required status check. Never approves. Needs `pull-requests:
+      write`; dismissing needs the bot on the ruleset's dismissal allowlist
+      when "Restrict who can dismiss reviews" is on.
+    required: false
+    default: 'false'
   enforce:
     description: When 'true', a failing check exits non-zero. Warn-only otherwise.
     required: false
@@ -37,6 +47,8 @@ outputs:
     description: Comma-separated labels of the checks that failed (empty on pass).
   label-action:
     description: added | removed | noop — what the no-issue label sync did.
+  review-action:
+    description: requested | dismissed | noop — what the blocking-review sync did.
 runs:
   using: node24
   main: dist/index.js

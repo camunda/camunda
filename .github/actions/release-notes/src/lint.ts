@@ -3,6 +3,7 @@ import { evaluateGate } from './gate';
 import * as core from './gha';
 import { GithubLabelApi, syncNoIssueLabel } from './labels';
 import { GithubResolver } from './resolver';
+import { GithubReviewApi, syncBlockingReview } from './review';
 
 /**
  * PR-gate lint entrypoint. Enforcing in the workflow (`enforce: 'true'`);
@@ -21,6 +22,7 @@ import { GithubResolver } from './resolver';
 async function run(): Promise<void> {
   const token = core.getInput('token', { required: true });
   const enforce = core.getBooleanInput('enforce');
+  const blockingReview = core.getBooleanInput('blocking-review');
   const canWrite = core.getBooleanInput('can-write'); // false on fork PRs — reads still work, only the two writes below are skipped
 
   const prNumberInput = core.getInput('pr-number').trim();
@@ -89,6 +91,16 @@ async function run(): Promise<void> {
           core.info(`no-issue label: ${action}.`);
         } catch (err) {
           core.warning(`Label sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
+        }
+      })(),
+      (async () => {
+        if (!blockingReview) return;
+        try {
+          const action = await syncBlockingReview(new GithubReviewApi(token, owner ?? '', repo ?? '', prNumber), gate);
+          core.setOutput('review-action', action);
+          core.info(`Blocking review: ${action}.`);
+        } catch (err) {
+          core.warning(`Blocking review sync failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
         }
       })(),
     ]);
