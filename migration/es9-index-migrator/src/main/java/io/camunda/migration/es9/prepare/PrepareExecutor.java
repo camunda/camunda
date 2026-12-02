@@ -128,6 +128,7 @@ public final class PrepareExecutor {
       final List<Classification> classified, final List<TmpCopy> copies) throws IOException {
     final var blockers = new ArrayList<>(streamBlockers(classified));
     blockers.addAll(PreflightChecks.tmpBlockers(copies));
+    blockers.addAll(unusableCopyBlockers(copies));
     final var budget = inspector.shardBudget();
     LOG.info("shards in use {} of a limit of {}", budget.currentShards(), budget.limit());
     blockers.addAll(
@@ -136,14 +137,40 @@ public final class PrepareExecutor {
     return blockers;
   }
 
+  /** Finishing an interrupted swap clones the copy, which a closed or red copy cannot be. */
+  private List<String> unusableCopyBlockers(final List<TmpCopy> copies) throws IOException {
+    final var blockers = new ArrayList<String>();
+    for (final var copy : copies) {
+      if (needsClone(copy) && inspector.isClosedOrUnreadable(copy.tmpName())) {
+        blockers.add(
+            ReasonCode.UNRECOVERABLE_SWAP.with(
+                copy.tmpName() + " is closed or unreadable, so it cannot be cloned"));
+      }
+    }
+    return blockers;
+  }
+
   /**
-   * The most shards that finishing an interrupted swap clones: its source is gone, its copy is not.
+   * Finishing an interrupted swap clones the copy when the source is gone or was recreated empty,
+   * and {@code migrate} deletes the recreated source first.
+   */
+  private static boolean needsClone(final TmpCopy copy) {
+    final var source = copy.source();
+    return copy.marker().swapStarted()
+        && (!source.exists() || (!source.pre8() && !source.carriesMarker() && !source.nonEmpty()));
+  }
+
+  /**
+   * The most shards that finishing an interrupted swap adds: the clone of the copy, less the empty
+   * source that it replaces.
    */
   private int recoveryCloneShards(final List<TmpCopy> copies) throws IOException {
     int most = 0;
     for (final var copy : copies) {
-      if (copy.marker().swapStarted() && !copy.source().exists()) {
-        most = Math.max(most, inspector.totalShards(copy.tmpName()));
+      if (needsClone(copy)) {
+        final int replaced =
+            copy.source().exists() ? inspector.totalShards(copy.marker().sourceName()) : 0;
+        most = Math.max(most, inspector.totalShards(copy.tmpName()) - replaced);
       }
     }
     return most;
