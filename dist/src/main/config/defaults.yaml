@@ -588,12 +588,23 @@ camunda: # Type: io.camunda.configuration.Camunda
           # again.
           replication: "1GB" # Type: org.springframework.util.unit.DataSize, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_FREESPACE_REPLICATION
         
+        health-probe: # Type: io.camunda.configuration.HealthProbe  
+          # Sets the interval at which the disk health probe writes a small file in the runtime directory (or
+          # the data directory if no runtime directory is configured) and measures how long it takes to fsync
+          # it. The probe runs only when disk monitoring is enabled; fsyncs slower than
+          # `...disk.slow-flush-threshold` are logged. Must be at least 1s.
+          interval: "30s" # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_HEALTHPROBE_INTERVAL
+        
         # Configure disk monitoring to prevent getting into a non-recoverable state due to out of disk space.
         # When monitoring is enabled, the broker rejects commands and pause replication when the required
         # freeSpace is not available.
         monitoring-enabled: true # Type: Boolean, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_MONITORINGENABLED
         # Sets the interval at which the disk usage is monitored
         monitoring-interval: "1s" # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_MONITORINGINTERVAL
+        # Disk health probe fsyncs and journal flushes that take longer than this are logged as slow. A probe
+        # still running after this time is reported on every probe interval until it completes. Must be at
+        # least 1ms.
+        slow-flush-threshold: "1s" # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_SLOWFLUSHTHRESHOLD
       
       log-stream: # Type: io.camunda.configuration.LogStream  
         # The density of the log index, which determines how frequently index entries are created in the log.

@@ -23,9 +23,15 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 final class JournalMetrics {
+  private static final Logger LOG = LoggerFactory.getLogger(JournalMetrics.class);
+
   private final Timer segmentCreationTime;
   private final Timer segmentTruncateTime;
   private final Timer segmentFlushTime;
@@ -40,9 +46,14 @@ final class JournalMetrics {
   private final Counter appendDataRate;
   private final Timer seekLatency;
   private final MeterRegistry registry;
+  private final Duration slowFlushThreshold;
+  private final String journalName;
 
-  JournalMetrics(final MeterRegistry registry) {
+  JournalMetrics(
+      final MeterRegistry registry, final Duration slowFlushThreshold, final String journalName) {
     this.registry = registry;
+    this.slowFlushThreshold = slowFlushThreshold;
+    this.journalName = journalName;
     segmentCreationTime = makeTimer(SEGMENT_CREATION_TIME);
     segmentTruncateTime = makeTimer(SEGMENT_TRUNCATE_TIME);
     segmentFlushTime = makeTimer(SEGMENT_FLUSH_TIME);
@@ -86,7 +97,18 @@ final class JournalMetrics {
   }
 
   CloseableSilently observeJournalFlush() {
-    return MicrometerUtil.timer(journalFlushTime, Timer.start(registry));
+    final var sample = Timer.start(registry);
+    return () -> {
+      final long elapsedNanos = sample.stop(journalFlushTime);
+      // compare as Durations: toNanos() overflows for thresholds above ~292 years
+      if (Duration.ofNanos(elapsedNanos).compareTo(slowFlushThreshold) > 0) {
+        LOG.warn(
+            "Flushing journal {} took {}ms, which is above the slow threshold of {}",
+            journalName,
+            TimeUnit.NANOSECONDS.toMillis(elapsedNanos),
+            slowFlushThreshold);
+      }
+    };
   }
 
   void observeSegmentTruncation(final Runnable segmentTruncation) {
