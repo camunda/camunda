@@ -169,12 +169,14 @@ public class CamundaServicesConfiguration {
       final ObjectProvider<HistoryBackupApi> historyBackupApi,
       final ApiServicesExecutorProvider executor,
       final SecretStoreRegistries secretStoreRegistries,
-      final MigrationStatusAggregator migrationStatusAggregator) {
+      final MigrationStatusAggregator migrationStatusAggregator,
+      final Camunda camunda) {
 
+    final var storageType = camunda.getData().getSecondaryStorage().getType();
     final var variableNameLimits =
-        new VariableNameLimits(
+        VariableNameLimits.of(
             gatewayRestConfiguration.getMaxNameFieldLength(),
-            gatewayRestConfiguration.getMaxVariableNameBytes());
+            storageType.isElasticSearch() || storageType.isOpenSearch());
     final boolean secondaryStorageEnabled =
         DatabaseTypeUtils.isSecondaryStorageEnabled(environment);
 

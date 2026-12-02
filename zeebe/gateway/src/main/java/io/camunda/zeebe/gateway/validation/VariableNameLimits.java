@@ -15,11 +15,22 @@ package io.camunda.zeebe.gateway.validation;
  */
 public record VariableNameLimits(int maxLength, int maxBytes) {
 
+  // ES/OS reject document ids over 512 bytes. The exporter builds variable ids as
+  // "<key>-<name>-local", so 19 digits, a dash and the suffix leave 486 bytes for the name.
+  public static final int SEARCH_ENGINE_MAX_BYTES = 486;
+
   public static final VariableNameLimits DEFAULT =
       ofMaxLength(VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
 
   /** Limits the number of characters only. */
   public static VariableNameLimits ofMaxLength(final int maxLength) {
     return new VariableNameLimits(maxLength, Integer.MAX_VALUE);
+  }
+
+  /** Also limits the bytes when the secondary storage is Elasticsearch or OpenSearch. */
+  public static VariableNameLimits of(final int maxLength, final boolean searchEngineStorage) {
+    return searchEngineStorage
+        ? new VariableNameLimits(maxLength, SEARCH_ENGINE_MAX_BYTES)
+        : ofMaxLength(maxLength);
   }
 }
