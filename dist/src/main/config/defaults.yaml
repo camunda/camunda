@@ -1894,7 +1894,6 @@ camunda: # Type: io.camunda.configuration.Camunda
     
     max-cluster-variable-metadata-size: null # Type: Integer, Env: CAMUNDA_REST_MAXCLUSTERVARIABLEMETADATASIZE
     max-name-field-length: null # Type: Integer, Env: CAMUNDA_REST_MAXNAMEFIELDLENGTH
-    max-variable-name-bytes: null # Type: Integer, Env: CAMUNDA_REST_MAXVARIABLENAMEBYTES
     wait-states-enabled: null # Type: Boolean, Env: CAMUNDA_REST_WAITSTATESENABLED
   
   secrets: # Type: io.camunda.configuration.Secrets  
