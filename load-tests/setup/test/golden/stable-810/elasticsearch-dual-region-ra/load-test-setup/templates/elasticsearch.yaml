@@ -53,7 +53,7 @@ spec:
               memory: 8Gi
 
         nodeSelector:
-          topology.kubernetes.io/zone: "europe-west1-d"
+          topology.kubernetes.io/zone: "europe-west1-b"
           component: benchmark-n2-standard-8
         tolerations:
         - effect: NoSchedule

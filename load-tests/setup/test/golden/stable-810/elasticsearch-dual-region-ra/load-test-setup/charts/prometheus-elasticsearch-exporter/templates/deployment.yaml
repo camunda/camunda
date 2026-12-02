@@ -90,4 +90,4 @@ spec:
               exec:
                 command: ["/bin/sleep", "20"]
       nodeSelector:
-        topology.kubernetes.io/zone: europe-west1-d
+        topology.kubernetes.io/zone: europe-west1-b
