@@ -34,6 +34,13 @@ inputs:
 runs:
   using: composite
   steps:
+    # Attributes a failure in any step up to the end step below to Engineering Operations,
+    # who own this action, instead of the job's TEST_OWNER (see docs/monorepo-docs/ci.md).
+    - name: Attribute setup failures to Engineering Operations
+      id: setup-phase-owner
+      uses: ./.github/actions/setup-phase-owner
+      with:
+        phase: begin
     - name: Check for fork
       uses: ./.github/actions/is-fork
       id: is-fork
@@ -95,3 +102,9 @@ runs:
         service_account: ${{ fromJSON(steps.gcs-secrets.outputs.secrets).GCS_SA }}
     - if: steps.is-fork.outputs.is-fork != 'true'
       uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+
+    - name: Restore TEST_OWNER after successful setup
+      if: steps.setup-phase-owner.outputs.switched == 'true'
+      uses: ./.github/actions/setup-phase-owner
+      with:
+        phase: end
