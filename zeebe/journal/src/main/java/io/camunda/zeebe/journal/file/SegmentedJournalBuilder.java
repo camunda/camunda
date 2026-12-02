@@ -24,6 +24,7 @@ import io.camunda.zeebe.journal.JournalMetaStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import org.jspecify.annotations.Nullable;
@@ -58,6 +59,7 @@ public class SegmentedJournalBuilder {
   private @Nullable JournalMetaStore journalMetaStore;
   private final MeterRegistry meterRegistry;
   private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
+  private Duration slowFlushThreshold = JournalMetrics.DEFAULT_SLOW_FLUSH_THRESHOLD;
 
   SegmentedJournalBuilder(final MeterRegistry meterRegistry) {
     this.meterRegistry = meterRegistry;
@@ -167,6 +169,19 @@ public class SegmentedJournalBuilder {
   }
 
   /**
+   * Journal flushes taking longer than this threshold are logged as slow.
+   *
+   * @param slowFlushThreshold the duration above which a flush is logged
+   * @return this builder for chaining
+   */
+  public SegmentedJournalBuilder withSlowFlushThreshold(final Duration slowFlushThreshold) {
+    checkNotNull(slowFlushThreshold, "slowFlushThreshold cannot be null");
+    checkArgument(slowFlushThreshold.isPositive(), "slowFlushThreshold must be positive");
+    this.slowFlushThreshold = slowFlushThreshold;
+    return this;
+  }
+
+  /**
    * The ID of the partition on which this journal resides. This is used primarily for
    * observability, e.g. in {@link JournalMetrics}.
    *
@@ -189,7 +204,7 @@ public class SegmentedJournalBuilder {
 
   public SegmentedJournal build() {
     final var journalIndex = new SparseJournalIndex(journalIndexDensity);
-    final var journalMetrics = new JournalMetrics(meterRegistry);
+    final var journalMetrics = new JournalMetrics(meterRegistry, slowFlushThreshold, name);
     final var segmentLoader = new SegmentLoader(freeDiskSpace, journalMetrics, segmentAllocator);
     final var metaStore = requireNonNull(journalMetaStore, "must specify a journal meta store");
     final var journalName = name;
