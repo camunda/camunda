@@ -79,7 +79,7 @@ final class DataCfgTest {
     assertThatThrownBy(() -> dataCfg.init(new BrokerCfg(), "/base"))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage(
-            "Expected data.disk.slowFlushThreshold to be at least PT0.001S, but was PT0.000999999S");
+            "data.disk.slowFlushThreshold must be at least PT0.001S, but was PT0.000999999S");
   }
 
   @Test
@@ -91,7 +91,6 @@ final class DataCfgTest {
     // when + then
     assertThatThrownBy(() -> dataCfg.init(new BrokerCfg(), "/base"))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage(
-            "Expected data.disk.healthProbe.interval to be at least PT1S, but was PT0.999S");
+        .hasMessage("data.disk.healthProbe.interval must be at least PT1S, but was PT0.999S");
   }
 }

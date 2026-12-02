@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.broker.system.configuration;
 
+import static io.camunda.zeebe.util.EnsureUtil.ensureAtLeast;
+
 import io.camunda.zeebe.broker.Loggers;
 import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
 import java.time.Duration;
@@ -30,9 +32,9 @@ public class DiskCfg implements ConfigurationEntry {
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
     freeSpace.init(globalConfig, brokerBase);
     // anything shorter would log almost every journal flush
-    requireAtLeast("data.disk.slowFlushThreshold", slowFlushThreshold, Duration.ofMillis(1));
+    ensureAtLeast("data.disk.slowFlushThreshold", slowFlushThreshold, Duration.ofMillis(1));
     // a misconfigured interval would otherwise run thousands of fsyncs per second
-    requireAtLeast(
+    ensureAtLeast(
         "data.disk.healthProbe.interval", healthProbe.getInterval(), Duration.ofSeconds(1));
 
     if (!enableMonitoring) {
@@ -97,14 +99,6 @@ public class DiskCfg implements ConfigurationEntry {
         + ", healthProbe="
         + healthProbe
         + '}';
-  }
-
-  private static void requireAtLeast(
-      final String property, final Duration value, final Duration minimum) {
-    if (value == null || value.compareTo(minimum) < 0) {
-      throw new IllegalArgumentException(
-          "Expected %s to be at least %s, but was %s".formatted(property, minimum, value));
-    }
   }
 
   /**
