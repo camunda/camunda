@@ -860,6 +860,10 @@ public class BrokerBasedPropertiesOverride {
         .setReplication(unifiedDiskConfig.getFreeSpace().getReplication());
     brokerDiskConfig.setEnableMonitoring(unifiedDiskConfig.isMonitoringEnabled());
     brokerDiskConfig.setMonitoringInterval(unifiedDiskConfig.getMonitoringInterval());
+    final var brokerHealthProbe = brokerDiskConfig.getHealthProbe();
+    final var unifiedHealthProbe = unifiedDiskConfig.getHealthProbe();
+    brokerHealthProbe.setInterval(unifiedHealthProbe.getInterval());
+    brokerHealthProbe.setSlowThreshold(unifiedHealthProbe.getSlowThreshold());
 
     // Migrate RocksDB configuration from new unified config to old broker config structure
     populateFromRocksDb(override, primaryStorage);
