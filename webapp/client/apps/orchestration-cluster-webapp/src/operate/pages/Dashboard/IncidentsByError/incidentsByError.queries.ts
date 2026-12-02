@@ -82,10 +82,18 @@ const incidentsByErrorInfiniteQuery = () =>
 		maxPages: MAX_PAGES,
 	});
 
-const incidentsByErrorDefinitionsQuery = (errorHashCode: number) =>
+const incidentsByErrorDefinitionsQuery = (
+	errorHashCode: number,
+	refreshSessionId: string,
+	expansionStartToken: number,
+	refreshToken: number,
+) =>
 	queryOptions({
-		queryKey: ['incidentsByErrorDefinitions', errorHashCode] as const,
-		queryFn: async (): Promise<GetIncidentProcessInstanceStatisticsByDefinitionResponseBody> => {
+		queryKey: ['incidentsByErrorDefinitions', errorHashCode, refreshSessionId, expansionStartToken] as const,
+		meta: {refreshToken},
+		queryFn: async ({
+			meta,
+		}): Promise<GetIncidentProcessInstanceStatisticsByDefinitionResponseBody & {fetchedAtRefreshToken: number}> => {
 			const {response, error} = await request(
 				endpoints.getIncidentProcessInstanceStatisticsByDefinition({
 					filter: {errorHashCode},
@@ -99,7 +107,10 @@ const incidentsByErrorDefinitionsQuery = (errorHashCode: number) =>
 			if (error !== null) {
 				throw mapQueryError(error);
 			}
-			return response.json();
+			return {
+				...(await response.json()),
+				fetchedAtRefreshToken: typeof meta?.refreshToken === 'number' ? meta.refreshToken : 0,
+			};
 		},
 	});
 

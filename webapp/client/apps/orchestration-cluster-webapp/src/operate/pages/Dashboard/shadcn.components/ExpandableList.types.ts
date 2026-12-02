@@ -22,6 +22,8 @@ type ExpandableListVariantProps = {
 	header: string;
 	rows: ExpandableListRow[];
 	renderExpansion: (row: ExpandableListRow) => React.ReactNode;
+	refreshToken: number;
+	refreshSessionId: string;
 	isPending: boolean;
 	isFetchingNextPage: boolean;
 	isFetchingPreviousPage: boolean;
