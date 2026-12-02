@@ -27,26 +27,40 @@ import net.jqwik.api.Tuple.Tuple2;
 import net.jqwik.api.statistics.Statistics;
 
 /**
- * Checks the operations of {@link ClusterBehavior} against a naive set of ordinals. The generated
- * sets look like real ones: every ordinal up to a prefix, a few ordinals in the words after it, and
- * rarely one far above.
+ * Checks the operations of {@link ClusterBehavior} against a naive set of ordinals ({@code
+ * Set<Integer>}), whose {@code containsAll} and {@code equals} are obviously right.
+ *
+ * <p>jqwik runs each {@link Property} method about 1000 times with new generated values.
+ * {@code @ForAll("pairs")} takes them from the {@link Provide} method {@code pairs}, which returns
+ * an {@link Arbitrary}: a description of how to generate a value, not a value.
+ *
+ * <p>The data:
+ *
+ * <ul>
+ *   <li>{@link #ordinalSets()}: one set shaped like a real cluster behavior, e.g. {@code {0..41,
+ *       45, 130}}. The other generators start from it.
+ *   <li>{@link #pairs()}: two sets, for the superset check and the comparison.
+ *   <li>{@link #setsInAnyOrder()}: a set and its ordinals as a shuffled list, for equality.
+ *   <li>{@link #setsWithAnOrdinal()}: a set and an ordinal to add or remove, for inequality.
+ * </ul>
  */
 final class ClusterBehaviorPropertyTest {
 
+  // patch versions of one release, which may enable different capabilities in either direction
   private static final SemanticVersion V1 = new SemanticVersion(8, 11, 0, null, null);
-  private static final SemanticVersion V2 = new SemanticVersion(8, 12, 0, null, null);
+  private static final SemanticVersion V2 = new SemanticVersion(8, 11, 1, null, null);
 
   @Property
   void shouldAgreeWithTheNaiveSupersetCheck(
       @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
     // given the two sets with different versions
-    final var supported = behavior(V1, pair.get1());
-    final var enabled = behavior(V2, pair.get2());
+    final var supported = ofOrdinalSet(V1, pair.get1());
+    final var enabled = ofOrdinalSet(V2, pair.get2());
 
     // when
     final boolean superset = ClusterBehavior.isSuperset(supported, enabled);
 
-    // then
+    // then: both results occur in at least 20% of the tries, or the generators test one side only
     Statistics.label("superset").collect(superset);
     Statistics.label("superset")
         .coverage(
@@ -63,13 +77,13 @@ final class ClusterBehaviorPropertyTest {
   void shouldAgreeWithTheNaiveComparison(
       @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
     // given the two sets with different versions
-    final var a = behavior(V1, pair.get1());
-    final var b = behavior(V2, pair.get2());
+    final var a = ofOrdinalSet(V1, pair.get1());
+    final var b = ofOrdinalSet(V2, pair.get2());
 
     // when
     final var comparison = ClusterBehavior.compare(a, b);
 
-    // then
+    // then: each of the four results occurs in at least 5% of the tries, or one goes untested
     Statistics.label("comparison").collect(comparison);
     Statistics.label("comparison")
         .coverage(
@@ -87,8 +101,8 @@ final class ClusterBehaviorPropertyTest {
   void shouldMirrorTheComparisonWhenTheSetsAreSwapped(
       @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
     // given
-    final var a = behavior(V1, pair.get1());
-    final var b = behavior(V2, pair.get2());
+    final var a = ofOrdinalSet(V1, pair.get1());
+    final var b = ofOrdinalSet(V2, pair.get2());
 
     // when
     final var forward = ClusterBehavior.compare(a, b);
@@ -107,26 +121,10 @@ final class ClusterBehaviorPropertyTest {
   }
 
   @Property
-  void shouldCompareEqualExactlyWhenTheSetsAreEqual(
-      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
-    // given
-    final var a = behavior(V1, pair.get1());
-    final var b = behavior(V2, pair.get2());
-
-    // when
-    final var comparison = ClusterBehavior.compare(a, b);
-
-    // then
-    assertThat(comparison == Comparison.EQUAL)
-        .as("comparison is EQUAL for %s and %s", pair.get1(), pair.get2())
-        .isEqualTo(a.equals(b));
-  }
-
-  @Property
   void shouldBeEqualWhateverTheOrderOfTheOrdinalsAndTheVersion(
       @ForAll("setsInAnyOrder") final Tuple2<Set<Integer>, List<Integer>> setAndOrdinals) {
     // given the same ordinals in another order, with duplicates and another version
-    final var set = behavior(V1, setAndOrdinals.get1());
+    final var set = ofOrdinalSet(V1, setAndOrdinals.get1());
 
     // when
     final var shuffled =
@@ -146,12 +144,12 @@ final class ClusterBehaviorPropertyTest {
     // given the set with the ordinal added or removed
     final Set<Integer> ordinals = setAndOrdinal.get1();
     final int ordinal = setAndOrdinal.get2();
-    final var set = behavior(V1, ordinals);
+    final var set = ofOrdinalSet(V1, ordinals);
     final Set<Integer> toggled =
         ordinals.contains(ordinal) ? without(ordinals, ordinal) : with(ordinals, ordinal);
 
     // when
-    final var other = behavior(V1, toggled);
+    final var other = ofOrdinalSet(V1, toggled);
 
     // then
     assertThat(other).as("%s and %s", toggled, ordinals).isNotEqualTo(set);
@@ -171,14 +169,28 @@ final class ClusterBehaviorPropertyTest {
     return Comparison.INCOMPARABLE;
   }
 
-  private static ClusterBehavior behavior(final SemanticVersion version, final Set<Integer> set) {
-    return ClusterBehavior.ofOrdinals(version, set.stream().mapToInt(Integer::intValue).toArray());
+  private static ClusterBehavior ofOrdinalSet(
+      final SemanticVersion version, final Set<Integer> ordinals) {
+    return ClusterBehavior.ofOrdinals(
+        version, ordinals.stream().mapToInt(Integer::intValue).toArray());
   }
 
+  /**
+   * Sets of ordinals shaped like real cluster behaviors, which are mostly a long prefix of the
+   * catalog with a few exceptions. Each set is the union of three random parts:
+   *
+   * <ul>
+   *   <li>a prefix: every ordinal below a random length from 0 to 200, and in one of five sets
+   *       exactly 64, 128 or 192, so that the first unsupported capability is on a word boundary;
+   *   <li>up to 8 ordinals from 0 to 320 (those inside the prefix change nothing): the gaps and
+   *       exceptions in the first words after the prefix;
+   *   <li>in one of ten sets, one far ordinal from 321 to 5000, many words away.
+   * </ul>
+   *
+   * <p>Examples: {@code {}}, {@code {0..63}}, {@code {0..41, 45, 130}}, {@code {0..127, 4200}}.
+   */
   @Provide
   Arbitrary<Set<Integer>> ordinalSets() {
-    // a prefix that ends on a word boundary leaves the first stored word without padding bits, or
-    // no stored word at all
     final Arbitrary<Integer> prefix =
         Arbitraries.frequencyOf(
             Tuple.of(4, Arbitraries.integers().between(0, 200)),
@@ -201,9 +213,17 @@ final class ClusterBehaviorPropertyTest {
   }
 
   /**
-   * Pairs of sets: either drawn independently (mostly neither contains the other), or the second
-   * derived from the first by adding or removing ordinals, so that one contains the other or both
-   * are equal.
+   * Pairs of sets, half of them in each of two ways:
+   *
+   * <ul>
+   *   <li>two independent sets, e.g. {@code ({0..41, 45}, {0..99, 130})}: mostly neither contains
+   *       the other, sometimes one prefix contains the other;
+   *   <li>a set and a copy of it with one change (see {@link #derive}), e.g. {@code ({0..41, 45},
+   *       {0..41, 45, 300})}: one contains the other, or both are equal.
+   * </ul>
+   *
+   * <p>Independent sets alone would almost never be equal or contain each other, so {@code
+   * GREATER}, {@code LOWER} and {@code EQUAL} would hardly be tested.
    */
   @Provide
   Arbitrary<Tuple2<Set<Integer>, Set<Integer>>> pairs() {
@@ -214,7 +234,10 @@ final class ClusterBehaviorPropertyTest {
     return Arbitraries.oneOf(independent, derived);
   }
 
-  /** A set and its ordinals in a random order, with some of them twice. */
+  /**
+   * A set and the same ordinals as a list in a random order, with up to three of them twice, e.g.
+   * {@code ({0, 1, 2, 70}, [70, 1, 0, 2, 0, 1])}.
+   */
   @Provide
   Arbitrary<Tuple2<Set<Integer>, List<Integer>>> setsInAnyOrder() {
     return ordinalSets()
@@ -227,8 +250,9 @@ final class ClusterBehaviorPropertyTest {
   }
 
   /**
-   * A set and an ordinal to add or remove: one of its own, so that removing a far ordinal drops a
-   * stored word, or any up to the far ordinals.
+   * A set and an ordinal to add or remove: either one of its own, so that removing a far ordinal
+   * drops a stored word, or any from 0 to 5000. E.g. {@code ({0..41, 45, 4200}, 4200)} or {@code
+   * ({0..41, 45}, 77)}.
    */
   @Provide
   Arbitrary<Tuple2<Set<Integer>, Integer>> setsWithAnOrdinal() {
@@ -242,6 +266,11 @@ final class ClusterBehaviorPropertyTest {
             });
   }
 
+  /**
+   * A copy of the set with one random change, each equally likely: none ({@code EQUAL}), one
+   * ordinal from 0 to 330 added (a superset, or the same set if it was already in), one of its
+   * ordinals removed (a subset), or both (mostly incomparable).
+   */
   private static Arbitrary<Set<Integer>> derive(final Set<Integer> set) {
     final Arbitrary<Integer> ordinal = Arbitraries.integers().between(0, 330);
     final Arbitrary<Set<Integer>> same = Arbitraries.just(new HashSet<>(set));
