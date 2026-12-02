@@ -270,6 +270,41 @@ final class ActorSchedulerConfigurationTest {
   }
 
   @Test
+  void shouldCreateAFreshThreadGroupWhenATenantPoolIsRecreated() throws Exception {
+    // given
+    final var tenantId = "default";
+    final var environment =
+        new MockEnvironment().withProperty("camunda.system.actor-pool.enabled", "true");
+    UnifiedConfigurationHelper.setCustomEnvironment(environment);
+    final var rootConfig = new Camunda();
+    Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(rootConfig));
+    final var configuration =
+        new ActorSchedulerConfiguration(
+            new ActorSchedulerConfiguration.SchedulerConfiguration(
+                1, 1, 0, false, "Broker", "node", true),
+            IdleStrategySupplier.ofDefault(),
+            new ActorClockConfiguration(false),
+            new SimpleMeterRegistry());
+    sharedScheduler = configuration.scheduler();
+    tenantSchedulers =
+        configuration.physicalTenantActorSchedulers(
+            sharedScheduler,
+            PhysicalTenantResolver.of(environment, rootConfig),
+            providerOf(sizingOf(tenantId, 1)));
+    final var service = tenantSchedulers.schedulingService(tenantId);
+    final var original = actorThreadGroupOf(service, "original-pool-creator");
+
+    // when
+    tenantSchedulers.release(tenantId).get(10, TimeUnit.SECONDS);
+    final var replacement = actorThreadGroupOf(service, "replacement-pool-creator");
+
+    // then
+    assertThat(replacement).isNotSameAs(original);
+    assertThat(replacement.getName()).isEqualTo(original.getName());
+    assertThat(tenantSchedulers.threadGroupOf(tenantId)).containsSame(replacement);
+  }
+
+  @Test
   void shouldNotRequireASizingBeanWhenTheTenantPoolsAreDisabled() throws Exception {
     // given a gateway-like context: it has no broker properties, so no ActorPoolSizing bean, and
     // it cannot enable the tenant pools
@@ -347,19 +382,21 @@ final class ActorSchedulerConfigurationTest {
   private static ThreadGroup actorThreadGroupOf(
       final ActorSchedulingService scheduler, final String creatorGroupName) throws Exception {
     final var actorGroup = new CompletableFuture<ThreadGroup>();
+    final var actor =
+        new Actor() {
+          @Override
+          protected void onActorStarted() {
+            actorGroup.complete(Thread.currentThread().getThreadGroup());
+          }
+        };
     final var creator =
-        new Thread(
-            new ThreadGroup(creatorGroupName),
-            () ->
-                scheduler.submitActor(
-                    new Actor() {
-                      @Override
-                      protected void onActorStarted() {
-                        actorGroup.complete(Thread.currentThread().getThreadGroup());
-                      }
-                    }));
+        new Thread(new ThreadGroup(creatorGroupName), () -> scheduler.submitActor(actor));
     creator.start();
     assertThat(creator.join(Duration.ofSeconds(10))).isTrue();
-    return actorGroup.get(10, TimeUnit.SECONDS);
+    try {
+      return actorGroup.get(10, TimeUnit.SECONDS);
+    } finally {
+      actor.closeAsync().get(10, TimeUnit.SECONDS);
+    }
   }
 }
