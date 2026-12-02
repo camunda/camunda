@@ -211,7 +211,7 @@ public final class StreamProcessorTransitionStep implements PartitionTransitionS
         .setScheduledTaskCheckInterval(
             context.getBrokerCfg().getProcessing().getScheduledTaskCheckInterval())
         .processingFilter(processingFilter)
-        .stepDownHook(
+        .onRecordFromNewerVersion(
             () -> context.getConcurrencyControl().run(() -> stepDownIfLeaderInTerm(context, term)))
         .listener(
             processedPosition ->

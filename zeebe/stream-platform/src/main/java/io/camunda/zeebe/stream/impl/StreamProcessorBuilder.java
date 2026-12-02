@@ -96,8 +96,8 @@ public final class StreamProcessorBuilder {
    * leadership. Defaults to doing nothing. Runs on the stream processor's actor, so it must not
    * block.
    */
-  public StreamProcessorBuilder stepDownHook(final Runnable stepDownHook) {
-    streamProcessorContext.stepDownHook(stepDownHook);
+  public StreamProcessorBuilder onRecordFromNewerVersion(final Runnable onRecordFromNewerVersion) {
+    streamProcessorContext.onRecordFromNewerVersion(onRecordFromNewerVersion);
     return this;
   }
 
