@@ -46,8 +46,9 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
   private final @Nullable ActorScheduler sharedScheduler;
   private final @Nullable Function<String, TenantScheduler> schedulerFactory;
 
-  // Mutations and listener snapshots use the lifecycle monitor; group lookups do not.
+  // Mutations and listener snapshots use the lifecycle monitor; existing pool lookups do not.
   private final Map<String, TenantScheduler> dedicatedSchedulers = new ConcurrentHashMap<>();
+  private volatile boolean closed;
 
   @GuardedBy("this")
   private @Nullable PoolListener poolListener;
@@ -158,22 +159,31 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
             });
   }
 
+  /** Stops the dedicated pools and rejects new dedicated submissions once shutdown starts. */
   @Override
   public void close() {
     final List<String> tenantIds;
     synchronized (this) {
+      closed = true;
       tenantIds = List.copyOf(dedicatedSchedulers.keySet());
     }
     tenantIds.forEach(id -> release(id).join());
   }
 
   private ActorScheduler schedulerOf(final String physicalTenantId) {
+    ensureOpen();
+    final var existing = dedicatedSchedulers.get(physicalTenantId);
+    if (existing != null) {
+      return existing.scheduler();
+    }
+
     final TenantScheduler pool;
     final @Nullable PoolListener listener;
     synchronized (this) {
-      final var existing = dedicatedSchedulers.get(physicalTenantId);
-      if (existing != null) {
-        return existing.scheduler();
+      ensureOpen();
+      final var started = dedicatedSchedulers.get(physicalTenantId);
+      if (started != null) {
+        return started.scheduler();
       }
       pool = Objects.requireNonNull(schedulerFactory).apply(physicalTenantId);
       pool.scheduler().start();
@@ -182,6 +192,12 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
     }
     notifyPoolChanged(listener, physicalTenantId);
     return pool.scheduler();
+  }
+
+  private void ensureOpen() {
+    if (closed) {
+      throw new IllegalStateException("The dedicated tenant schedulers are closing or closed");
+    }
   }
 
   private static void notifyPoolChanged(
