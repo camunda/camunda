@@ -26,7 +26,9 @@ allowedDependencies { allowed = setOf("org.agrona:agrona", "org.jspecify:jspecif
 
 dependencies {
   api(libs.org.agrona.agrona)
-  implementation(libs.org.jspecify.jspecify)
+  api(libs.org.jspecify.jspecify)
+  testImplementation(libs.net.jqwik.jqwik)
+  testImplementation(libs.net.jqwik.jqwik.api)
 }
 
 description = "Zeebe Log Format"

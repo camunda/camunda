@@ -1,0 +1,283 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.log.format;
+
+import io.atomix.raft.storage.serializer.ApplicationEntryDecoder;
+import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder;
+import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.NewMembersDecoder;
+import io.atomix.raft.storage.serializer.ConfigurationEntryDecoder.OldMembersDecoder;
+import io.atomix.raft.storage.serializer.EntryType;
+import io.atomix.raft.storage.serializer.MemberType;
+import io.atomix.raft.storage.serializer.RaftLogEntryDecoder;
+import io.camunda.zeebe.journal.file.MessageHeaderDecoder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
+
+/**
+ * Reusable reader for Raft entries ({@code RaftLogEntry} in {@code raft-entry-schema.xml}) that
+ * reuses its SBE decoders across calls.
+ *
+ * <p>{@link #read(DirectBuffer)} returns an immutable {@link RaftEntry} that callers may retain.
+ * {@link #readRecords(DirectBuffer)} is the allocation-free path for application entries: it
+ * validates the entry and returns a reused cursor over its log records. Use {@link
+ * RaftEntry#readFrom(DirectBuffer)} for one-shot decoding.
+ *
+ * <p>Instances are not thread-safe.
+ */
+public final class RaftEntryReader {
+
+  private static final int RAFT_LOG_ENTRY_V0_BLOCK_LENGTH =
+      RaftLogEntryDecoder.typeEncodingOffset() + RaftLogEntryDecoder.typeEncodingLength();
+  private static final int APPLICATION_ENTRY_V0_BLOCK_LENGTH =
+      ApplicationEntryDecoder.highestAsqnEncodingOffset()
+          + ApplicationEntryDecoder.highestAsqnEncodingLength();
+  private static final int CONFIGURATION_ENTRY_V0_BLOCK_LENGTH =
+      ConfigurationEntryDecoder.timestampEncodingOffset()
+          + ConfigurationEntryDecoder.timestampEncodingLength();
+  // newMembers and oldMembers share the same v0 member layout: type followed by updated
+  private static final int MEMBER_V0_BLOCK_LENGTH =
+      NewMembersDecoder.updatedEncodingOffset() + NewMembersDecoder.updatedEncodingLength();
+
+  private final MessageHeaderDecoder header = new MessageHeaderDecoder();
+  private final RaftLogEntryDecoder raftLogEntry = new RaftLogEntryDecoder();
+  private final ApplicationEntryDecoder applicationEntry = new ApplicationEntryDecoder();
+  private final ConfigurationEntryDecoder configurationEntry = new ConfigurationEntryDecoder();
+  private final UnsafeBuffer applicationData = new UnsafeBuffer();
+  private final RawLogRecordScanner.BufferCursor records = new RawLogRecordScanner.BufferCursor();
+
+  /**
+   * Decodes one Raft entry ({@code RaftLogEntry} followed by its entry body, if any).
+   *
+   * <p>The buffer must hold exactly one entry; trailing bytes are only accepted for schema versions
+   * newer than this reader's. The returned entry does not depend on this reader's state, but its
+   * application data is a zero-copy view over {@code buffer}.
+   *
+   * @throws MalformedLogEntryException if the bytes are truncated, have trailing bytes, or do not
+   *     encode a valid Raft entry
+   */
+  public RaftEntry read(final DirectBuffer buffer) {
+    try {
+      return switch (readEntryKind(buffer)) {
+        case APPLICATION -> {
+          wrapApplicationEntry(buffer);
+          yield new RaftEntry.Application(
+              raftLogEntry.term(),
+              applicationEntry.lowestAsqn(),
+              applicationEntry.highestAsqn(),
+              new UnsafeBuffer(applicationData));
+        }
+        case CONFIGURATION -> readConfigurationEntry(buffer);
+        case INITIAL -> {
+          requireInitialEntryEnd(buffer);
+          yield new RaftEntry.Initial(raftLogEntry.term());
+        }
+      };
+    } catch (final IndexOutOfBoundsException e) {
+      throw new MalformedLogEntryException("Truncated Raft entry", e);
+    }
+  }
+
+  /**
+   * Validates one Raft entry like {@link #read(DirectBuffer)} and returns a cursor over its log
+   * records, without allocating for application entries. Configuration and initial entries return
+   * an empty cursor.
+   *
+   * <p>The returned cursor and its records are reused: they are valid only until the next call to
+   * this method.
+   *
+   * @throws MalformedLogEntryException if the bytes are truncated, have trailing bytes, or do not
+   *     encode a valid Raft entry
+   */
+  public RawLogRecordCursor<RuntimeException> readRecords(final DirectBuffer buffer) {
+    try {
+      return switch (readEntryKind(buffer)) {
+        case APPLICATION -> {
+          wrapApplicationEntry(buffer);
+          yield records.wrap(applicationData);
+        }
+        case CONFIGURATION -> {
+          readConfigurationEntry(buffer);
+          yield RawLogRecordScanner.EMPTY_CURSOR;
+        }
+        case INITIAL -> {
+          requireInitialEntryEnd(buffer);
+          yield RawLogRecordScanner.EMPTY_CURSOR;
+        }
+      };
+    } catch (final IndexOutOfBoundsException e) {
+      throw new MalformedLogEntryException("Truncated Raft entry", e);
+    }
+  }
+
+  private EntryKind readEntryKind(final DirectBuffer buffer) {
+    Objects.requireNonNull(buffer, "buffer");
+    SbeUtil.wrapSafely(
+        buffer, 0, header, raftLogEntry, RAFT_LOG_ENTRY_V0_BLOCK_LENGTH, "Raft entry");
+    return switch (raftLogEntry.type()) {
+      case ApplicationEntry -> EntryKind.APPLICATION;
+      case ConfigurationEntry -> EntryKind.CONFIGURATION;
+      case InitialEntry -> EntryKind.INITIAL;
+      case NULL_VAL, SBE_UNKNOWN ->
+          throw new MalformedLogEntryException(
+              "Expected a Raft entry of type %d, %d or %d, but got type %d"
+                  .formatted(
+                      EntryType.ApplicationEntry.value(),
+                      EntryType.ConfigurationEntry.value(),
+                      EntryType.InitialEntry.value(),
+                      raftLogEntry.typeRaw()));
+    };
+  }
+
+  private void requireInitialEntryEnd(final DirectBuffer buffer) {
+    SbeUtil.requireDecodedEnd(
+        buffer,
+        raftLogEntry.limit(),
+        raftLogEntry.actingVersion(),
+        RaftLogEntryDecoder.SCHEMA_VERSION,
+        "initial entry");
+  }
+
+  private void wrapApplicationEntry(final DirectBuffer buffer) {
+    SbeUtil.wrapSafely(
+        buffer,
+        raftLogEntry.limit(),
+        header,
+        applicationEntry,
+        APPLICATION_ENTRY_V0_BLOCK_LENGTH,
+        "application entry");
+    SbeUtil.requireVarData(
+        buffer,
+        applicationEntry.limit(),
+        ApplicationEntryDecoder.applicationDataHeaderLength(),
+        "application entry's data");
+    applicationEntry.wrapApplicationData(applicationData);
+    SbeUtil.requireDecodedEnd(
+        buffer,
+        applicationEntry.limit(),
+        applicationEntry.actingVersion(),
+        ApplicationEntryDecoder.SCHEMA_VERSION,
+        "application entry");
+  }
+
+  private RaftEntry.Configuration readConfigurationEntry(final DirectBuffer buffer) {
+    final long term = raftLogEntry.term();
+    final var configEntry =
+        SbeUtil.wrapSafely(
+            buffer,
+            raftLogEntry.limit(),
+            header,
+            configurationEntry,
+            CONFIGURATION_ENTRY_V0_BLOCK_LENGTH,
+            "configuration entry");
+    final int actingVersion = configEntry.actingVersion();
+    final long timestamp = configEntry.timestamp();
+
+    SbeUtil.requireBounds(
+        buffer,
+        configEntry.limit(),
+        NewMembersDecoder.sbeHeaderSize(),
+        "configuration entry's newMembers header");
+    final var newMembersDecoder = configEntry.newMembers();
+    final var newMembers = new ArrayList<RaftEntry.Member>(newMembersDecoder.count());
+    for (final var member : newMembersDecoder) {
+      SbeUtil.requireBounds(
+          buffer,
+          configEntry.limit() - member.actingBlockLength(),
+          member.actingBlockLength(),
+          "configuration entry's newMembers entry");
+      requireMemberBlock(member.actingBlockLength(), "newMembers");
+      final var type = decodeMemberType(member.type(), member.typeRaw(), actingVersion);
+      final long updated = member.updated();
+      SbeUtil.requireVarData(
+          buffer,
+          configEntry.limit(),
+          NewMembersDecoder.memberIdHeaderLength(),
+          "configuration entry's newMembers memberId");
+      newMembers.add(new RaftEntry.Member(type, updated, member.memberId()));
+    }
+
+    final List<RaftEntry.Member> oldMembers;
+    if (actingVersion >= ConfigurationEntryDecoder.oldMembersDecoderSinceVersion()) {
+      SbeUtil.requireBounds(
+          buffer,
+          configEntry.limit(),
+          OldMembersDecoder.sbeHeaderSize(),
+          "configuration entry's oldMembers header");
+      final var oldMembersDecoder = configEntry.oldMembers();
+      final var list = new ArrayList<RaftEntry.Member>(oldMembersDecoder.count());
+      for (final var member : oldMembersDecoder) {
+        SbeUtil.requireBounds(
+            buffer,
+            configEntry.limit() - member.actingBlockLength(),
+            member.actingBlockLength(),
+            "configuration entry's oldMembers entry");
+        requireMemberBlock(member.actingBlockLength(), "oldMembers");
+        final var type = decodeMemberType(member.type(), member.typeRaw(), actingVersion);
+        final long updated = member.updated();
+        SbeUtil.requireVarData(
+            buffer,
+            configEntry.limit(),
+            OldMembersDecoder.memberIdHeaderLength(),
+            "configuration entry's oldMembers memberId");
+        list.add(new RaftEntry.Member(type, updated, member.memberId()));
+      }
+      oldMembers = list;
+    } else {
+      oldMembers = List.of();
+    }
+    SbeUtil.requireDecodedEnd(
+        buffer,
+        configEntry.limit(),
+        actingVersion,
+        ConfigurationEntryDecoder.SCHEMA_VERSION,
+        "configuration entry");
+    return new RaftEntry.Configuration(term, timestamp, newMembers, oldMembers);
+  }
+
+  private static void requireMemberBlock(final int blockLength, final String group) {
+    if (blockLength < MEMBER_V0_BLOCK_LENGTH) {
+      throw new MalformedLogEntryException(
+          "Expected configuration entry's %s entries of at least %d bytes, but got %d bytes"
+              .formatted(group, MEMBER_V0_BLOCK_LENGTH, blockLength));
+    }
+  }
+
+  private static RaftEntry.MemberType decodeMemberType(
+      final MemberType type, final short rawType, final int actingVersion) {
+    return switch (type) {
+      case INACTIVE -> RaftEntry.MemberType.INACTIVE;
+      case PASSIVE -> RaftEntry.MemberType.PASSIVE;
+      case PROMOTABLE -> RaftEntry.MemberType.PROMOTABLE;
+      case ACTIVE -> RaftEntry.MemberType.ACTIVE;
+      // only a newer schema version may introduce member types this reader does not know
+      case SBE_UNKNOWN -> {
+        if (actingVersion > ConfigurationEntryDecoder.SCHEMA_VERSION) {
+          yield RaftEntry.MemberType.UNKNOWN;
+        }
+        throw invalidMemberType(rawType, actingVersion);
+      }
+      case NULL_VAL -> throw invalidMemberType(rawType, actingVersion);
+    };
+  }
+
+  private static MalformedLogEntryException invalidMemberType(
+      final short rawType, final int actingVersion) {
+    return new MalformedLogEntryException(
+        "Expected a valid configuration member type for version %d, but got %d"
+            .formatted(actingVersion, rawType));
+  }
+
+  private enum EntryKind {
+    APPLICATION,
+    CONFIGURATION,
+    INITIAL
+  }
+}
