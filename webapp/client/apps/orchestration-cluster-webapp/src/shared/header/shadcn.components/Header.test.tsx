@@ -242,7 +242,7 @@ describe('<Header /> (V2)', () => {
 					Page content
 				</Header>
 			),
-			{path: '/operate-preview/operations-log'},
+			{path: '/operate/operations-log'},
 		);
 
 		await userEvent.click(screen.getByRole('button', {name: 'Operations'}));

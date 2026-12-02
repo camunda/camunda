@@ -7,12 +7,7 @@
  */
 
 import {useMatchRoute, type RegisteredRouter} from '@tanstack/react-router';
-import {
-	OPERATE_BASE,
-	OPERATE_DASHBOARD_BASE,
-	OPERATE_DECISIONS_BASE,
-	OPERATE_PROCESSES_BASE,
-} from '#/shared/operateBase';
+import {OPERATE_DASHBOARD_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 
 type FileRouteTypes = RegisteredRouter['routeTree']['types']['fileRouteTypes'];
 
@@ -21,7 +16,7 @@ const COMPONENT_HOME_ROUTES = [
 	{home: '/tasklist', matches: ['/tasklist']},
 	{
 		home: OPERATE_DASHBOARD_BASE,
-		matches: [OPERATE_DASHBOARD_BASE, OPERATE_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE],
+		matches: [OPERATE_DASHBOARD_BASE, OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE],
 	},
 ] as const satisfies ReadonlyArray<{home: FileRouteTypes['to']; matches: ReadonlyArray<FileRouteTypes['to']>}>;
 

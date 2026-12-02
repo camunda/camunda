@@ -100,7 +100,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect.element(screen.getByText('Alpha Connection Timeout')).toBeVisible();
 		await expect.element(screen.getByText('Beta Null Pointer')).toBeVisible();
@@ -122,7 +122,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect.element(screen.getByText('Page Two Only Error')).toBeVisible();
 		await expect.element(screen.getByText('Alpha Connection Timeout')).toBeVisible();
@@ -143,7 +143,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect
 			.element(screen.getByTestId('incident-byError').getByRole('link').nth(0))
@@ -211,7 +211,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 
@@ -240,7 +240,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect.element(screen.getByRole('table', {name: 'Process incidents by error message'})).toBeVisible();
 		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
@@ -255,7 +255,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect.element(screen.getByRole('heading', {name: 'Process incidents by error message'})).toBeVisible();
 		await expect.element(screen.getByText('Your processes are healthy')).toBeVisible();

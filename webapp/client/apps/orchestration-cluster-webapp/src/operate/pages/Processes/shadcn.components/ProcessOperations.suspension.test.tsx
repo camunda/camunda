@@ -102,8 +102,8 @@ const OperationsPage: React.FC<{definition: ProcessDefinition}> = ({definition})
 
 function renderOperations(definition: ProcessDefinition = DEFINITION) {
 	return renderWithRouter(() => <OperationsPage definition={definition} />, {
-		path: '/operate-preview/processes',
-		initialEntry: '/operate-preview/processes?process=order-process&version=2',
+		path: '/operate/processes',
+		initialEntry: '/operate/processes?process=order-process&version=2',
 	});
 }
 
@@ -307,7 +307,7 @@ describe('<ProcessOperations /> (design system) definition suspension', () => {
 		await expect.element(suspend).toBeEnabled();
 		await expect.element(screen.getByRole('button', {name: DELETE_ACTION_NAME})).toBeEnabled();
 		await userEvent.click(warning.getByRole('button', {name: 'Go to operation details'}));
-		expect(screen.router.state.location.pathname).toBe(`/operate-preview/batch-operations/${BATCH_OPERATION_KEY}`);
+		expect(screen.router.state.location.pathname).toBe(`/operate/batch-operations/${BATCH_OPERATION_KEY}`);
 	});
 
 	it('should allow Delete once the instance suspension batch leaves no running instances', async ({worker}) => {

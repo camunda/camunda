@@ -35,7 +35,7 @@ storeSessionState('enabledFeatureFlags', ['processDefinitionSuspension']);
 const {Processes} = await import('./Processes');
 clearSessionState('enabledFeatureFlags');
 
-const PATH = '/operate-preview/processes';
+const PATH = '/operate/processes';
 
 function orderVersion(definition: Pick<ProcessDefinition, 'version'> & Partial<ProcessDefinition>) {
 	return createProcessDefinition({

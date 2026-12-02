@@ -90,8 +90,8 @@ function OperationsLogFromUrl() {
 
 function renderPage(query = '') {
 	return renderWithRouter(OperationsLogFromUrl, {
-		path: '/operate-preview/operations-log',
-		initialEntry: `/operate-preview/operations-log${query}`,
+		path: '/operate/operations-log',
+		initialEntry: `/operate/operations-log${query}`,
 	});
 }
 
