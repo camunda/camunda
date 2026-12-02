@@ -17,12 +17,14 @@ import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
 	mockGetElementInstanceEndpoint,
 	mockGetProcessDefinitionXmlEndpoint,
+	mockQueryAgentInstancesEndpoint,
 	mockQueryAuditLogsEndpoint,
 	mockQueryBatchOperationItemsEndpoint,
 	mockQueryElementInstanceInspectionEndpoint,
 	mockQueryElementInstancesEndpoint,
 	mockQueryJobsEndpoint,
 } from '#/shared-test-modules/mock-handlers';
+import {createQueryAgentInstancesResponse} from '#/shared-test-modules/api-mocks/agent-instances';
 import {createQueryJobsResponse} from '#/shared-test-modules/api-mocks/jobs';
 import {createQueryElementInstanceInspectionResponse} from '#/shared-test-modules/api-mocks/element-instance-inspection';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
@@ -194,6 +196,7 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 			}),
 			mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(selectedElementInstance)}),
 			mockQueryJobsEndpoint({successResponse: HttpResponse.json(createQueryJobsResponse())}),
+			mockQueryAgentInstancesEndpoint({successResponse: HttpResponse.json(createQueryAgentInstancesResponse())}),
 			mockQueryElementInstanceInspectionEndpoint({
 				successResponse: HttpResponse.json(createQueryElementInstanceInspectionResponse()),
 			}),
