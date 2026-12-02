@@ -15,8 +15,18 @@
  */
 package io.camunda.zeebe.protocol.record;
 
-import org.immutables.value.Value;
-
-@Value.Immutable
-@ImmutableProtocol(builder = ImmutableRecordValue.Builder.class)
+/**
+ * Marker interface for the typed value of a record. Concrete value types (for example {@link
+ * io.camunda.zeebe.protocol.record.value.JobRecordValue}) are {@code @Value.Immutable} and extend
+ * this interface.
+ *
+ * <p>This interface deliberately carries neither {@code @Value.Immutable} nor {@link
+ * ImmutableProtocol}: it declares no attributes, so its immutable mirror would be an empty class,
+ * and {@link ImmutableProtocol} enables {@code deepImmutablesDetection}. Every generated builder
+ * with a {@code RecordValue} attribute would then copy that attribute through {@code
+ * ImmutableRecordValue.builder().from(value).build()}; copying an attribute-less type copies
+ * nothing, so the builder would silently replace the supplied value with an empty one. Do not add
+ * either annotation back: {@code NestedRecordValueTest} guards this behaviour. Leaving them off
+ * also silences one {@code immutables:subtype} warning per {@code *RecordValue} interface.
+ */
 public interface RecordValue extends JsonSerializable {}

@@ -74,6 +74,74 @@
           "code": "java.class.removed",
           "old": "enum io.camunda.zeebe.protocol.record.value.ExecutionListenerEventType",
           "elementKind": "enum"
+        },
+        {
+          "justification": "RecordValue is a marker interface with no attributes, so its generated mirror ImmutableRecordValue could only ever hold an empty value: Builder.from(RecordValue) copies no attributes, so builder().from(value).build() silently discarded the value it was given. Since @ImmutableProtocol enables deepImmutablesDetection, every generated builder with a RecordValue attribute routed through that lossy conversion, meaning building e.g. ImmutableNestedRecordValue with a real value stored an empty ImmutableRecordValue instead of it. Removing @Value.Immutable from the marker deletes the class; the generated builders now keep the value they are given. A code search across public GitHub found no reference to the fully-qualified name.",
+          "code": "java.class.removed",
+          "old": "class io.camunda.zeebe.protocol.record.ImmutableRecordValue"
+        },
+        {
+          "justification": "Generated builder method that only existed to deep-copy a RecordValue attribute into ImmutableRecordValue, which copied no attributes and therefore discarded the value. Without the empty mirror the attribute keeps its declared RecordValue type and the generated getters return the instance that was supplied.",
+          "code": "java.method.removed",
+          "old": "method io.camunda.zeebe.protocol.record.ImmutableRecordValue.Builder io.camunda.zeebe.protocol.record.value.ImmutableBufferedCommandRecordValue.Builder::commandValueBuilder()"
+        },
+        {
+          "justification": "Generated builder method that only existed to deep-copy a RecordValue attribute into ImmutableRecordValue, which copied no attributes and therefore discarded the value. Without the empty mirror the attribute keeps its declared RecordValue type and the generated getters return the instance that was supplied.",
+          "code": "java.method.removed",
+          "old": "method io.camunda.zeebe.protocol.record.value.ImmutableBufferedCommandRecordValue.Builder io.camunda.zeebe.protocol.record.value.ImmutableBufferedCommandRecordValue.Builder::commandValueBuilder(io.camunda.zeebe.protocol.record.ImmutableRecordValue.Builder)"
+        },
+        {
+          "justification": "Generated builder method that only existed to deep-copy a RecordValue attribute into ImmutableRecordValue, which copied no attributes and therefore discarded the value. Without the empty mirror the attribute keeps its declared RecordValue type and the generated getters return the instance that was supplied.",
+          "code": "java.method.removed",
+          "old": "method io.camunda.zeebe.protocol.record.value.ImmutableBufferedCommandRecordValue.Builder io.camunda.zeebe.protocol.record.value.ImmutableBufferedCommandRecordValue.Builder::withCommandValue(java.util.function.Consumer<io.camunda.zeebe.protocol.record.ImmutableRecordValue.Builder>)"
+        },
+        {
+          "justification": "The generated getter returned the empty ImmutableRecordValue mirror, so reading back the command value yielded an empty copy instead of the value that was supplied. Without the mirror the attribute keeps its declared RecordValue type and the getter returns the supplied instance.",
+          "code": "java.method.returnTypeChanged",
+          "old": "method io.camunda.zeebe.protocol.record.ImmutableRecordValue io.camunda.zeebe.protocol.record.value.ImmutableBufferedCommandRecordValue::getCommandValue()",
+          "new": "method io.camunda.zeebe.protocol.record.RecordValue io.camunda.zeebe.protocol.record.value.ImmutableBufferedCommandRecordValue::getCommandValue()"
+        },
+        {
+          "justification": "Generated builder method that only existed to deep-copy a RecordValue attribute into ImmutableRecordValue, which copied no attributes and therefore discarded the value. Without the empty mirror the attribute keeps its declared RecordValue type and the generated getters return the instance that was supplied.",
+          "code": "java.method.removed",
+          "old": "method io.camunda.zeebe.protocol.record.ImmutableRecordValue.Builder io.camunda.zeebe.protocol.record.value.ImmutableCommandDistributionRecordValue.Builder::commandValueBuilder()"
+        },
+        {
+          "justification": "Generated builder method that only existed to deep-copy a RecordValue attribute into ImmutableRecordValue, which copied no attributes and therefore discarded the value. Without the empty mirror the attribute keeps its declared RecordValue type and the generated getters return the instance that was supplied.",
+          "code": "java.method.removed",
+          "old": "method io.camunda.zeebe.protocol.record.value.ImmutableCommandDistributionRecordValue.Builder io.camunda.zeebe.protocol.record.value.ImmutableCommandDistributionRecordValue.Builder::commandValueBuilder(io.camunda.zeebe.protocol.record.ImmutableRecordValue.Builder)"
+        },
+        {
+          "justification": "Generated builder method that only existed to deep-copy a RecordValue attribute into ImmutableRecordValue, which copied no attributes and therefore discarded the value. Without the empty mirror the attribute keeps its declared RecordValue type and the generated getters return the instance that was supplied.",
+          "code": "java.method.removed",
+          "old": "method io.camunda.zeebe.protocol.record.value.ImmutableCommandDistributionRecordValue.Builder io.camunda.zeebe.protocol.record.value.ImmutableCommandDistributionRecordValue.Builder::withCommandValue(java.util.function.Consumer<io.camunda.zeebe.protocol.record.ImmutableRecordValue.Builder>)"
+        },
+        {
+          "justification": "The generated getter returned the empty ImmutableRecordValue mirror, so reading back the command value yielded an empty copy instead of the value that was supplied. Without the mirror the attribute keeps its declared RecordValue type and the getter returns the supplied instance.",
+          "code": "java.method.returnTypeChanged",
+          "old": "method io.camunda.zeebe.protocol.record.ImmutableRecordValue io.camunda.zeebe.protocol.record.value.ImmutableCommandDistributionRecordValue::getCommandValue()",
+          "new": "method io.camunda.zeebe.protocol.record.RecordValue io.camunda.zeebe.protocol.record.value.ImmutableCommandDistributionRecordValue::getCommandValue()"
+        },
+        {
+          "justification": "Generated builder method that only existed to deep-copy a RecordValue attribute into ImmutableRecordValue, which copied no attributes and therefore discarded the value. Without the empty mirror the attribute keeps its declared RecordValue type and the generated getters return the instance that was supplied.",
+          "code": "java.method.removed",
+          "old": "method io.camunda.zeebe.protocol.record.ImmutableRecordValue.Builder io.camunda.zeebe.protocol.record.value.ImmutableNestedRecordValue.Builder::recordValueBuilder()"
+        },
+        {
+          "justification": "Generated builder method that only existed to deep-copy a RecordValue attribute into ImmutableRecordValue, which copied no attributes and therefore discarded the value. Without the empty mirror the attribute keeps its declared RecordValue type and the generated getters return the instance that was supplied.",
+          "code": "java.method.removed",
+          "old": "method io.camunda.zeebe.protocol.record.value.ImmutableNestedRecordValue.Builder io.camunda.zeebe.protocol.record.value.ImmutableNestedRecordValue.Builder::recordValueBuilder(io.camunda.zeebe.protocol.record.ImmutableRecordValue.Builder)"
+        },
+        {
+          "justification": "Generated builder method that only existed to deep-copy a RecordValue attribute into ImmutableRecordValue, which copied no attributes and therefore discarded the value. Without the empty mirror the attribute keeps its declared RecordValue type and the generated getters return the instance that was supplied.",
+          "code": "java.method.removed",
+          "old": "method io.camunda.zeebe.protocol.record.value.ImmutableNestedRecordValue.Builder io.camunda.zeebe.protocol.record.value.ImmutableNestedRecordValue.Builder::withRecordValue(java.util.function.Consumer<io.camunda.zeebe.protocol.record.ImmutableRecordValue.Builder>)"
+        },
+        {
+          "justification": "The generated getter returned the empty ImmutableRecordValue mirror, so reading back the record value yielded an empty copy instead of the value that was supplied. Without the mirror the attribute keeps its declared RecordValue type and the getter returns the supplied instance.",
+          "code": "java.method.returnTypeChanged",
+          "old": "method io.camunda.zeebe.protocol.record.ImmutableRecordValue io.camunda.zeebe.protocol.record.value.ImmutableNestedRecordValue::getRecordValue()",
+          "new": "method io.camunda.zeebe.protocol.record.RecordValue io.camunda.zeebe.protocol.record.value.ImmutableNestedRecordValue::getRecordValue()"
         }
       ]
     }
