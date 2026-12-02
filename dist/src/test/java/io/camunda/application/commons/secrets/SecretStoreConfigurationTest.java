@@ -1093,6 +1093,47 @@ class SecretStoreConfigurationTest {
   }
 
   @Test
+  void shouldNameTheTenantPropertyWhenATenantsAwsStoreIsInvalid() {
+    // given pt1 overriding its aws store's batch-size with a value above AWS's cap
+    final var resolver = resolverFor(tenantWithStore("pt1", "aws", "batch-size", "50"));
+
+    // when / then — the operator is pointed at pt1's override, not the root property
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "camunda.physical-tenants.pt1.secrets.stores.aws.default.batch-size must be between"
+                + " 1 and 20, but was 50");
+  }
+
+  @Test
+  void shouldNameTheTenantPropertyWhenATenantsGcpStoreIsInvalid() {
+    // given pt1 overriding its gcp store's path-prefix with a slash, invalid in a GCP secret id
+    final var resolver = resolverFor(tenantWithStore("pt1", "gcp", "path-prefix", "bad/prefix"));
+
+    // when / then — the operator is pointed at pt1's override, not the root property
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "camunda.physical-tenants.pt1.secrets.stores.gcp.default.path-prefix must contain"
+                + " only [a-zA-Z0-9_-] to form valid GCP secret ids, but was 'bad/prefix'");
+  }
+
+  @Test
+  void shouldNameTheRootPropertyWhenAnInheritedRootAwsSettingIsInvalid() {
+    // given an invalid root aws batch-size, inherited by a declared physical tenant
+    final var properties = new HashMap<String, Object>();
+    properties.put("camunda.secrets.stores.aws.default.batch-size", "50");
+    properties.putAll(physicalTenant("tenanta"));
+    final var resolver = resolverFor(properties);
+
+    // when / then — the default tenant is built first, so the root property is named
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "camunda.secrets.stores.aws.default.batch-size must be between 1 and 20, but was 50");
+  }
+
+  @Test
   void shouldNameTheRootPropertyWhenAnInheritedRootAzureStoreHasNoVaultUrl() {
     // given a root azure store without a vault url, inherited by a declared physical tenant
     final var properties = new HashMap<String, Object>();

@@ -169,6 +169,55 @@ class ConfigurationSecretStoresTest {
   }
 
   @Test
+  void shouldNameTheTenantPropertyWhenATenantsConfigurationAwsStoreIsInvalid() {
+    // given tenanta configuring an aws configuration secrets store whose batch-size is above
+    // AWS's cap
+    final var resolver =
+        resolverFor(
+            Map.of(
+                "camunda.physical-tenants.tenanta.secrets.internal-config.aws.batch-size", "50"));
+
+    // when / then — the operator is pointed at tenanta's property, not the root one
+    assertThatThrownBy(() -> ConfigurationSecretStores.of(resolver))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(
+            "camunda.physical-tenants.tenanta.secrets.internal-config.aws.batch-size must be"
+                + " between 1 and 20, but was 50");
+  }
+
+  @Test
+  void shouldNameTheTenantPropertyWhenATenantsConfigurationGcpStoreIsInvalid() {
+    // given tenanta configuring a gcp configuration secrets store whose path-prefix holds a
+    // slash, invalid in a GCP secret id
+    final var resolver =
+        resolverFor(
+            Map.of(
+                "camunda.physical-tenants.tenanta.secrets.internal-config.gcp.path-prefix",
+                "bad/prefix"));
+
+    // when / then — the operator is pointed at tenanta's property, not the root one
+    assertThatThrownBy(() -> ConfigurationSecretStores.of(resolver))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(
+            "camunda.physical-tenants.tenanta.secrets.internal-config.gcp.path-prefix must"
+                + " contain only [a-zA-Z0-9_-] to form valid GCP secret ids, but was 'bad/prefix'");
+  }
+
+  @Test
+  void shouldNameTheRootPropertyWhenTheRootConfigurationAwsStoreIsInvalid() {
+    // given a root aws configuration secrets store whose batch-size is above AWS's cap
+    final var resolver =
+        resolverFor(Map.of("camunda.secrets.internal-config.aws.batch-size", "50"));
+
+    // when / then — the default tenant is processed first, so the root property is named
+    assertThatThrownBy(() -> ConfigurationSecretStores.of(resolver))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(
+            "camunda.secrets.internal-config.aws.batch-size must be between 1 and 20, but was"
+                + " 50");
+  }
+
+  @Test
   void shouldRejectAJobStoreOfAnotherTenantThatReachesAConfigurationSecretsStore() {
     // given
     final var resolver =

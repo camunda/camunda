@@ -214,14 +214,8 @@ public class Secrets {
       this.file = file;
     }
 
-    /**
-     * @throws IllegalArgumentException if any store's batch-size is outside the 1..20 range AWS
-     *     accepts, or if a store sets both batch-enabled and container-secret-id (the two are
-     *     contradictory: batching fetches multiple distinct secrets in one call, while a container
-     *     secret id means only one secret is ever fetched)
-     */
+    /** Not validated here, see {@link AwsSecretsManagerStore#validate(String)}. */
     public Map<String, AwsSecretsManagerStore> getAws() {
-      aws.forEach((id, store) -> store.validate("camunda.secrets.stores.aws." + id));
       return aws;
     }
 
@@ -229,13 +223,8 @@ public class Secrets {
       this.aws = aws;
     }
 
-    /**
-     * @throws IllegalArgumentException if any store sets a blank project-id/container-secret-id, a
-     *     path-prefix or container-secret-id with characters outside {@code [a-zA-Z0-9_-]}, or an
-     *     effective container secret id longer than 255 characters (GCP secret-id rules)
-     */
+    /** Not validated here, see {@link GcpSecretManagerStore#validate(String)}. */
     public Map<String, GcpSecretManagerStore> getGcp() {
-      gcp.forEach((id, store) -> store.validate("camunda.secrets.stores.gcp." + id));
       return gcp;
     }
 
@@ -268,8 +257,6 @@ public class Secrets {
    */
   public static class InternalConfig {
 
-    private static final String PREFIX = "camunda.secrets.internal-config";
-
     private @Nullable FileStore file;
     private @Nullable AwsSecretsManagerStore aws;
     private @Nullable GcpSecretManagerStore gcp;
@@ -284,13 +271,8 @@ public class Secrets {
       this.file = file;
     }
 
-    /**
-     * @throws IllegalArgumentException under the same conditions as {@link Stores#getAws()}
-     */
+    /** Not validated here, see {@link AwsSecretsManagerStore#validate(String)}. */
     public @Nullable AwsSecretsManagerStore getAws() {
-      if (aws != null) {
-        aws.validate(PREFIX + ".aws");
-      }
       return aws;
     }
 
@@ -298,13 +280,8 @@ public class Secrets {
       this.aws = aws;
     }
 
-    /**
-     * @throws IllegalArgumentException under the same conditions as {@link Stores#getGcp()}
-     */
+    /** Not validated here, see {@link GcpSecretManagerStore#validate(String)}. */
     public @Nullable GcpSecretManagerStore getGcp() {
-      if (gcp != null) {
-        gcp.validate(PREFIX + ".gcp");
-      }
       return gcp;
     }
 
@@ -628,12 +605,20 @@ public class Secrets {
      * gap for whichever path skips this one (Spring config binding here vs. any other caller of
      * that record's constructor directly).
      *
+     * <p>Called where the store is built rather than from {@link Stores#getAws()} or {@link
+     * InternalConfig#getAws()}: this config object carries no tenant identity, so only the builder
+     * knows whether the operator wrote the store under the root property or a {@code
+     * camunda.physical-tenants.<id>.*} override, and an error must name the property to fix.
+     *
+     * @param property the property prefix of this store as the operator configured it, e.g. {@code
+     *     camunda.physical-tenants.pt1.secrets.stores.aws.default}, so an error names the property
+     *     to fix
      * @throws IllegalArgumentException if batch-size is outside the 1..20 range AWS accepts, if
      *     container-secret-id is blank, or if both batch-enabled and container-secret-id are set
      *     (the two are contradictory: batching fetches multiple distinct secrets in one call, while
      *     a container secret id means only one secret is ever fetched)
      */
-    void validate(final String property) {
+    public void validate(final String property) {
       if (batchSize < 1 || batchSize > 20) {
         throw new IllegalArgumentException(
             property + ".batch-size must be between 1 and 20, but was " + batchSize);
@@ -776,12 +761,17 @@ public class Secrets {
     }
 
     /**
-     * Only present-value checks live here (blank, GCP-secret-id charset, and length), so the
-     * validating {@link Stores#getGcp()} stays safe to call from the physical-tenant overlay: a
+     * Only present-value checks live here (blank, GCP-secret-id charset, and length), so it stays
+     * safe to call on a store read through the physical-tenant overlay: a
      * transiently-inherited-then-missing field is {@code null}, which is skipped. Required-field
      * presence and connectivity are enforced by the GCP store implementation instead (mirroring how
      * AWS defers those to {@code AwsSecretsManagerStoreConfig} plus its startup connectivity
      * probe), not by this config layer.
+     *
+     * <p>Called where the store is built rather than from {@link Stores#getGcp()} or {@link
+     * InternalConfig#getGcp()}: this config object carries no tenant identity, so only the builder
+     * knows whether the operator wrote the store under the root property or a {@code
+     * camunda.physical-tenants.<id>.*} override, and an error must name the property to fix.
      *
      * <p>{@code path-prefix} and {@code container-secret-id} are validated against the GCP
      * secret-id rules ({@code [a-zA-Z0-9_-]}, max 255 chars) because both feed into secret ids: a
@@ -789,12 +779,15 @@ public class Secrets {
      * length is checked together with the container id (the only id fully known at config time);
      * per-reference ids in flat mode are formed at runtime and validated there.
      *
+     * @param property the property prefix of this store as the operator configured it, e.g. {@code
+     *     camunda.physical-tenants.pt1.secrets.stores.gcp.default}, so an error names the property
+     *     to fix
      * @throws IllegalArgumentException if project-id, container-secret-id, or endpoint is set but
      *     blank, if path-prefix or container-secret-id contains characters outside {@code
      *     [a-zA-Z0-9_-]}, or if the effective container secret id (path-prefix +
      *     container-secret-id) exceeds 255 characters
      */
-    void validate(final String property) {
+    public void validate(final String property) {
       if (projectId != null && projectId.isBlank()) {
         throw new IllegalArgumentException(property + ".project-id must not be blank");
       }
@@ -1019,10 +1012,10 @@ public class Secrets {
 
     /**
      * Rejects settings that are set but can never work. Called where the store is built rather than
-     * from {@link Stores#getAzure()}, unlike the AWS and GCP stores: the physical-tenant overlay
-     * reads that map while a tenant's overrides sit on a fresh instance whose other fields still
-     * hold their defaults, so a cross-field check there would compare against values nobody set.
-     * Required-field presence ({@code vault-url}) is checked by the caller.
+     * from {@link Stores#getAzure()}: the physical-tenant overlay reads that map while a tenant's
+     * overrides sit on a fresh instance whose other fields still hold their defaults, so a
+     * cross-field check there would compare against values nobody set. Required-field presence
+     * ({@code vault-url}) is checked by the caller.
      *
      * @param property the property prefix of this store as the operator configured it, e.g. {@code
      *     camunda.physical-tenants.pt1.secrets.stores.azure.default}, so an error names the
