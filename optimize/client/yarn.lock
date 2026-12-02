@@ -1213,10 +1213,10 @@
     react-markdown "10.1.0"
     semver "7.8.5"
 
-"@camunda/design-system@1.5.1":
-  version "1.5.1"
-  resolved "https://registry.yarnpkg.com/@camunda/design-system/-/design-system-1.5.1.tgz#ab0a5c508a42a9b0b812cc8a04983d4bbff0cfc6"
-  integrity sha512-r7LvbGn3gFkn9ulcMZUUhSEd+r2UhuMY9ORcUcc53uXGHeDl/HV670etYiMyjHunUhYKvzhPAzxe+8+VTFp9eQ==
+"@camunda/design-system@1.6.0":
+  version "1.6.0"
+  resolved "https://registry.yarnpkg.com/@camunda/design-system/-/design-system-1.6.0.tgz#a10f8f98b4946cffb2827ef753cb2e7b27550b3e"
+  integrity sha512-bmVMwQMvTGdllFfSkMe7V6rOIwYNXs8UMSvwkxHQtRq92rgTxi40Rzbp1/+1yhYO+XUUnIKHEcn+o17n+ScgVg==
   dependencies:
     "@tanstack/react-table" "^8.20.5"
     "@tanstack/react-virtual" "^3.14.2"
