@@ -1,5 +1,9 @@
 namespace ?= __NAMESPACE__
 curl_image ?= curlimages/curl:7.87.0
+
+# renovate: datasource=helm depName=camunda-load-tests registryUrl=https://camunda.github.io/camunda-load-tests-helm/
+version ?= 0.1.17
+
 # Optional: additional Helm configuration for the load test release.
 # Use this to pass extra `--set`/`-f` flags when installing/upgrading the load tests.
 # See the load test README for example values and guidance.
@@ -52,6 +56,7 @@ saas_helm_flags = \
 install-load-test:
 	. 'credentials.txt' && \
 	helm upgrade $(namespace)-test camunda-load-tests/camunda-load-tests \
+		--version $(version) \
 		--install \
 		--namespace $(namespace) \
 		--reset-then-reuse-values \
@@ -64,6 +69,7 @@ template_output_dir ?= .
 template:
 	. 'credentials.txt' && \
 	helm template $(namespace)-test camunda-load-tests/camunda-load-tests \
+		--version $(version) \
 		--namespace $(namespace) \
 		$(saas_helm_flags) \
 		--output-dir $(template_output_dir)

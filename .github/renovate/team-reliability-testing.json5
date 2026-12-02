@@ -24,6 +24,29 @@
       depNameTemplate: "camunda/camunda-platform-helm",
       versioningTemplate: "regex:(?<major>\\d+)(\\.(?<minor>\\d+))?(\\.(?<patch>\\d+))(-alpha(?<prerelease>.*))?$",
     },
+
+    {
+      description: "Track the camunda-load-tests chart version pinned in the SaaS load test Makefile.",
+      customType: "regex",
+      managerFilePatterns: [
+        "load-tests/setup/saas-default/Makefile",
+      ],
+      matchStrings: [
+        "renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) registryUrl=(?<registryUrl>\\S+)\\s+version \\?= (?<currentValue>\\S+)",
+      ],
+    },
+
+    {
+      description: "Track the curl image pinned in the SaaS load test Makefile.",
+      customType: "regex",
+      managerFilePatterns: [
+        "load-tests/setup/saas-default/Makefile",
+      ],
+      matchStrings: [
+        "curl_image \\?= (?<depName>\\S+):(?<currentValue>\\S+)",
+      ],
+      datasourceTemplate: "docker",
+    },
   ],
 
   packageRules: [
