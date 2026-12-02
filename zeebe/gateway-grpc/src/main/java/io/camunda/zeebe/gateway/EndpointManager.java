@@ -76,6 +76,7 @@ import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobRetriesReque
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobRetriesResponse;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobTimeoutRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobTimeoutResponse;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
 import io.camunda.zeebe.util.VersionUtil;
 import io.grpc.Context;
@@ -108,7 +109,7 @@ public final class EndpointManager {
       final ActivateJobsHandler<ActivateJobsResponse> activateJobsHandler,
       final StreamJobsHandler streamJobsHandler,
       final Map<String, EngineSecurityConfig> securityConfigurationsByPhysicalTenant,
-      final int maxVariableNameLength) {
+      final VariableNameLimits variableNameLimits) {
     final EngineSecurityConfig securityConfiguration =
         securityConfigurationsByPhysicalTenant.get(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
     this.brokerClient = brokerClient;
@@ -117,7 +118,7 @@ public final class EndpointManager {
     topologyManager = brokerClient.getTopologyManager();
     requestRetryHandler = new RequestRetryHandler(brokerClient, topologyManager);
     RequestMapper.setMultiTenancyEnabled(securityConfiguration.isMultiTenancyChecksEnabled());
-    RequestMapper.setMaxVariableNameLength(maxVariableNameLength);
+    RequestMapper.setVariableNameLimits(variableNameLimits);
     authorizationConvertersByPhysicalTenant = new HashMap<>();
     securityConfigurationsByPhysicalTenant.forEach(
         (physicalTenantId, config) ->

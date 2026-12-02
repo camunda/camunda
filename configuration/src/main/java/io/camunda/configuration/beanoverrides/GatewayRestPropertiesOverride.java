@@ -49,6 +49,10 @@ public class GatewayRestPropertiesOverride {
   /** Maps a {@link Camunda} configuration into a {@link GatewayRestConfiguration}. */
   public static final class Converter {
 
+    // ES/OS reject document ids over 512 bytes. The exporter builds variable ids as
+    // "<key>-<name>-local", so 19 digits, a dash and the suffix leave 486 bytes for the name.
+    private static final int SEARCH_ENGINE_MAX_VARIABLE_NAME_BYTES = 486;
+
     private final Camunda camunda;
 
     public Converter(final Camunda camunda) {
@@ -84,7 +88,13 @@ public class GatewayRestPropertiesOverride {
         override.setMaxClusterVariableMetadataSize(maxClusterVariableMetadataSize);
       }
 
-      if (camunda.getData().getSecondaryStorage().getType() != SecondaryStorageType.rdbms) {
+      final var secondaryStorageType = camunda.getData().getSecondaryStorage().getType();
+      if (secondaryStorageType == SecondaryStorageType.elasticsearch
+          || secondaryStorageType == SecondaryStorageType.opensearch) {
+        override.setMaxVariableNameBytes(SEARCH_ENGINE_MAX_VARIABLE_NAME_BYTES);
+      }
+
+      if (secondaryStorageType != SecondaryStorageType.rdbms) {
         return;
       }
       final var maxNameFieldLength =

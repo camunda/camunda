@@ -15,7 +15,7 @@ import io.camunda.service.UserServices;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.gateway.Gateway;
 import io.camunda.zeebe.gateway.impl.configuration.GatewayCfg;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.transport.stream.api.ClientStreamer;
@@ -59,7 +59,7 @@ public final class GatewayTestFactory {
         tenantId -> userServices,
         passwordEncoder,
         meterRegistry,
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH,
+        VariableNameLimits.DEFAULT,
         PhysicalTenantIds.DEFAULT);
   }
 }

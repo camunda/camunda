@@ -26,6 +26,7 @@ import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.gateway.impl.SpringGatewayBridge;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClient;
 import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.CloseableSilently;
 import io.camunda.zeebe.util.VersionUtil;
@@ -76,7 +77,7 @@ public class GatewayModuleConfiguration implements CloseableSilently {
   private final CamundaSecurityLibraryProperties securityProperties;
   private final ScopedOidcClaimsProviderFactory scopedOidcClaimsProviderFactory;
   private final MeterRegistry meterRegistry;
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
   private final PhysicalTenantIds physicalTenantIds;
 
   private Gateway gateway;
@@ -114,7 +115,10 @@ public class GatewayModuleConfiguration implements CloseableSilently {
     this.securityProperties = securityProperties;
     this.scopedOidcClaimsProviderFactory = scopedOidcClaimsProviderFactory;
     this.meterRegistry = meterRegistry;
-    maxVariableNameLength = gatewayRestConfiguration.getMaxNameFieldLength();
+    variableNameLimits =
+        new VariableNameLimits(
+            gatewayRestConfiguration.getMaxNameFieldLength(),
+            gatewayRestConfiguration.getMaxVariableNameBytes());
     this.physicalTenantIds = physicalTenantIds;
   }
 
@@ -154,7 +158,7 @@ public class GatewayModuleConfiguration implements CloseableSilently {
             userServicesForTenant,
             passwordEncoder,
             meterRegistry,
-            maxVariableNameLength,
+            variableNameLimits,
             physicalTenantIds);
     springGatewayBridge.registerGatewayStatusSupplier(gateway::getStatus);
     springGatewayBridge.registerClusterStatesSupplier(this::clusterStatesByPhysicalTenant);

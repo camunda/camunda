@@ -27,6 +27,7 @@ public class GatewayRestConfiguration {
 
   private final JobMetricsConfiguration jobMetrics = new JobMetricsConfiguration();
   private int maxNameFieldLength = DEFAULT_MAX_NAME_FIELD_LENGTH;
+  private int maxVariableNameBytes = Integer.MAX_VALUE;
   private int maxClusterVariableMetadataSize = DEFAULT_MAX_CLUSTER_VARIABLE_METADATA_SIZE;
 
   public JobMetricsConfiguration getJobMetrics() {
@@ -45,6 +46,20 @@ public class GatewayRestConfiguration {
 
   public void setMaxNameFieldLength(final int maxNameFieldLength) {
     this.maxNameFieldLength = maxNameFieldLength;
+  }
+
+  /**
+   * Maximum allowed size (in UTF-8 bytes) of a variable name validated across REST and gRPC gateway
+   * requests.
+   *
+   * <p>Not limited by default.
+   */
+  public int getMaxVariableNameBytes() {
+    return maxVariableNameBytes;
+  }
+
+  public void setMaxVariableNameBytes(final int maxVariableNameBytes) {
+    this.maxVariableNameBytes = maxVariableNameBytes;
   }
 
   /**
