@@ -346,12 +346,12 @@ public class BrokerBasedPropertiesOverride {
     brokerDiskConfig.setEnableMonitoring(unifiedDiskConfig.isMonitoringEnabled());
     brokerDiskConfig.setMonitoringInterval(unifiedDiskConfig.getMonitoringInterval());
     Preconditions.test(
-        !unifiedDiskConfig.getSlowFlushThreshold().isPositive(),
-        "camunda.data.primary-storage.disk.slow-flush-threshold must be positive");
+        unifiedDiskConfig.getSlowFlushThreshold().compareTo(Duration.ofMillis(1)) < 0,
+        "camunda.data.primary-storage.disk.slow-flush-threshold must be at least 1ms");
     brokerDiskConfig.setSlowFlushThreshold(unifiedDiskConfig.getSlowFlushThreshold());
     Preconditions.test(
-        unifiedDiskConfig.getHealthProbe().getInterval().compareTo(Duration.ofMillis(1)) < 0,
-        "camunda.data.primary-storage.disk.health-probe.interval must be at least 1ms");
+        unifiedDiskConfig.getHealthProbe().getInterval().compareTo(Duration.ofSeconds(1)) < 0,
+        "camunda.data.primary-storage.disk.health-probe.interval must be at least 1s");
     brokerDiskConfig.getHealthProbe().setInterval(unifiedDiskConfig.getHealthProbe().getInterval());
 
     // Migrate RocksDB configuration from new unified config to old broker config structure
