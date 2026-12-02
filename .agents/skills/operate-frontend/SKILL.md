@@ -101,7 +101,7 @@ pending state may use a local reducer or MobX when simpler state is insufficient
 Operate is moving from Carbon and `styled-components` to the Camunda design system through
 [design-system-migrator](../design-system-migrator/SKILL.md). The design-system variant of a
 component lives in a `shadcn.components/` folder next to the Carbon one, and is served from
-`src/routes/_shadcn/_auth/operate-preview/`.
+`src/routes/_shadcn/_auth/operate/`.
 
 - In design-system components use design-system tokens and `Text`. In Carbon components keep Carbon
   primitives and tokens. Never use raw colors.
