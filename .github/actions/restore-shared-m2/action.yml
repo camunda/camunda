@@ -10,7 +10,6 @@ runs:
   using: composite
   steps:
     - name: Begin Engineering Operations ownership
-      id: engops-ownership
       uses: ./.github/actions/begin-engops-ownership
     - name: Prepare installed directory
       shell: bash
@@ -27,5 +26,4 @@ runs:
       run: tar -xf "${RUNNER_TEMP}/m2-installed.tar" -C "${HOME}/.m2/repository/installed"
 
     - name: End Engineering Operations ownership
-      if: steps.engops-ownership.outputs.switched == 'true'
       uses: ./.github/actions/end-engops-ownership

@@ -35,7 +35,6 @@ runs:
   using: composite
   steps:
     - name: Begin Engineering Operations ownership
-      id: engops-ownership
       uses: ./.github/actions/begin-engops-ownership
     - name: Check for fork
       uses: ./.github/actions/is-fork
@@ -100,5 +99,4 @@ runs:
       uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
 
     - name: End Engineering Operations ownership
-      if: steps.engops-ownership.outputs.switched == 'true'
       uses: ./.github/actions/end-engops-ownership
