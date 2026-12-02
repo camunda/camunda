@@ -42,7 +42,12 @@ public class GroupCreateProcessor implements DistributedTypedRecordProcessor<Gro
   private final CommandDistributionBehavior commandDistributionBehavior;
   private final EntityMembershipsRemover membershipsRemover;
   private final SideEffectWriter sideEffectWriter;
+<<<<<<< HEAD
   private final boolean camundaGroupsEnabled;
+=======
+  private final MembershipStateAdapter membershipStateAdapter;
+  private final boolean externalGroupsEnabled;
+>>>>>>> 0d1bd6cd (fix: keep the memberships of IdP groups when a Camunda group with the same ID is created)
 
   public GroupCreateProcessor(
       final ProcessingState processingState,
@@ -60,10 +65,18 @@ public class GroupCreateProcessor implements DistributedTypedRecordProcessor<Gro
     responseWriter = writers.response();
     membershipsRemover = new EntityMembershipsRemover(processingState, stateWriter);
     sideEffectWriter = writers.sideEffect();
+<<<<<<< HEAD
     // In groups-claim mode, a group ID can be assigned to roles and tenants without a Camunda
     // group, so those memberships are valid and must be kept.
     final var authentication = securityConfig.getAuthentication();
     camundaGroupsEnabled = authentication.isCamundaGroupsEnabled();
+=======
+    this.membershipStateAdapter = membershipStateAdapter;
+    // As soon as one provider has a groups claim, a group ID can be assigned to roles and tenants
+    // without a Camunda group, so those memberships are valid and must be kept. This holds even
+    // when another provider has none: isCamundaGroupsEnabled() is true then too.
+    externalGroupsEnabled = securityConfig.getAuthentication().isExternalGroupsEnabled();
+>>>>>>> 0d1bd6cd (fix: keep the memberships of IdP groups when a Camunda group with the same ID is created)
   }
 
   @Override
@@ -127,13 +140,14 @@ public class GroupCreateProcessor implements DistributedTypedRecordProcessor<Gro
   }
 
   /**
-   * Removes the memberships that are still recorded for the ID of the new group. In Camunda-groups
-   * mode, only an existing group can be assigned to a role or tenant, so such memberships can only
-   * be left behind by a deleted group with the same ID, and the new group must not inherit them. In
-   * groups-claim mode, they are assignments of a group from the token and are kept.
+   * Removes the memberships that are still recorded for the ID of the new group. When no provider
+   * has a groups claim, only an existing group can be assigned to a role or tenant, so such
+   * memberships can only be left behind by a deleted group with the same ID, and the new group must
+   * not inherit them. As soon as one provider has a groups claim, they may be assignments of a
+   * group from the token and are kept, because they can't be told apart from leftovers.
    */
   private void removeLeftoverMemberships(final String groupId) {
-    if (camundaGroupsEnabled
+    if (!externalGroupsEnabled
         && membershipsRemover.removeRoleAndTenantMemberships(EntityType.GROUP, groupId)) {
       sideEffectWriter.appendSideEffect(
           () -> {
