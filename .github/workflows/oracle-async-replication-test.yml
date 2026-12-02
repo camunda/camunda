@@ -291,6 +291,7 @@ jobs:
           threads: '1'
           parameters: >-
             verify -pl qa/acceptance-tests
+            -o
             -Prdbms-oracle
             -Dit.test=OracleAsyncReplicationIT
             -DskipUTs -DskipChecks -DskipTests=false
