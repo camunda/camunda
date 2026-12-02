@@ -238,7 +238,7 @@ public final class OutputMappingVariableSourceTest {
   }
 
   @Test
-  public void shouldSourceMappedVariableOfMessageCatchEventFromCatchEvent() {
+  public void shouldSourcePayloadAndMappedVariableOfMessageCatchEvent() {
     // given
     ENGINE
         .deployment()
@@ -274,7 +274,7 @@ public final class OutputMappingVariableSourceTest {
         .extracting(
             record -> record.getValue().getName(), OutputMappingVariableSourceTest::sourceOf)
         .containsExactlyInAnyOrder(
-            tuple("x", tuple(VariableOperationType.UNKNOWN, catchKey, "catch")),
+            tuple("x", tuple(VariableOperationType.MESSAGE_CORRELATION, catchKey, "catch")),
             tuple("total", tuple(VariableOperationType.OUTPUT_MAPPING, catchKey, "catch")));
   }
 

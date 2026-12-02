@@ -21,6 +21,7 @@ import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.assertj.core.groups.Tuple;
@@ -45,7 +46,7 @@ public final class MessageCorrelationVariableSourceTest {
   private final String messageName = Strings.newRandomValidBpmnId();
 
   @Test
-  public void shouldSourceVariableOfMessageCatchEventFromCatchEvent() {
+  public void shouldSourceVariableOfMessageCatchEventFromMessageCorrelation() {
     // given
     ENGINE
         .deployment()
@@ -75,11 +76,11 @@ public final class MessageCorrelationVariableSourceTest {
     // then
     assertThat(variableRecords(processInstanceKey, "x"))
         .extracting(MessageCorrelationVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, catchKey, "catch"));
+        .containsExactly(tuple(VariableOperationType.MESSAGE_CORRELATION, catchKey, "catch"));
   }
 
   @Test
-  public void shouldSourceVariableOfNonInterruptingBoundaryEventFromBoundaryEvent() {
+  public void shouldSourceVariableOfNonInterruptingBoundaryEventFromMessageCorrelation() {
     // given
     ENGINE
         .deployment()
@@ -116,7 +117,7 @@ public final class MessageCorrelationVariableSourceTest {
     ENGINE.job().ofInstance(processInstanceKey).withType(jobType).complete();
 
     // then
-    final var source = tuple(VariableOperationType.UNKNOWN, boundaryKey, "boundary");
+    final var source = tuple(VariableOperationType.MESSAGE_CORRELATION, boundaryKey, "boundary");
     assertThat(variableRecords(processInstanceKey, "y"))
         .extracting(
             record -> record.getValue().getScopeKey(),
@@ -125,7 +126,7 @@ public final class MessageCorrelationVariableSourceTest {
   }
 
   @Test
-  public void shouldSourceVariableOfEventSubProcessStartEventFromStartEvent() {
+  public void shouldSourceVariableOfEventSubProcessStartEventFromMessageCorrelation() {
     // given
     ENGINE
         .deployment()
@@ -158,13 +159,16 @@ public final class MessageCorrelationVariableSourceTest {
     final long startKey = elementInstanceKey(processInstanceKey, "start");
 
     // then
+    final var source = tuple(VariableOperationType.MESSAGE_CORRELATION, startKey, "start");
     assertThat(variableRecords(processInstanceKey, "m"))
-        .extracting(MessageCorrelationVariableSourceTest::sourceOf)
-        .containsOnly(tuple(VariableOperationType.UNKNOWN, startKey, "start"));
+        .extracting(
+            record -> record.getValue().getScopeKey(),
+            MessageCorrelationVariableSourceTest::sourceOf)
+        .containsExactly(tuple(processInstanceKey, source));
   }
 
   @Test
-  public void shouldSourceVariableOfMessageStartEventFromStartEvent() {
+  public void shouldSourceVariableOfMessageStartEventFromMessageCorrelation() {
     // given
     ENGINE
         .deployment()
@@ -193,13 +197,16 @@ public final class MessageCorrelationVariableSourceTest {
             .getValue()
             .getProcessInstanceKey();
     final long startKey = elementInstanceKey(processInstanceKey, "start");
+    final var source = tuple(VariableOperationType.MESSAGE_CORRELATION, startKey, "start");
     assertThat(variableRecords(processInstanceKey, "m"))
-        .extracting(MessageCorrelationVariableSourceTest::sourceOf)
-        .containsOnly(tuple(VariableOperationType.UNKNOWN, startKey, "start"));
+        .extracting(
+            record -> record.getValue().getScopeKey(),
+            MessageCorrelationVariableSourceTest::sourceOf)
+        .containsExactlyInAnyOrder(tuple(startKey, source), tuple(processInstanceKey, source));
   }
 
   @Test
-  public void shouldSourceVariableOfEventBasedGatewayCatchEventFromCatchEvent() {
+  public void shouldSourceVariableOfEventBasedGatewayCatchEventFromMessageCorrelation() {
     // given
     ENGINE
         .deployment()
@@ -231,12 +238,201 @@ public final class MessageCorrelationVariableSourceTest {
 
     // then
     final long catchKey = elementInstanceKey(processInstanceKey, "catch");
-    final var source = tuple(VariableOperationType.UNKNOWN, catchKey, "catch");
+    final var source = tuple(VariableOperationType.MESSAGE_CORRELATION, catchKey, "catch");
     assertThat(variableRecords(processInstanceKey, "y"))
         .extracting(
             record -> record.getValue().getScopeKey(),
             MessageCorrelationVariableSourceTest::sourceOf)
         .containsExactlyInAnyOrder(tuple(catchKey, source), tuple(processInstanceKey, source));
+  }
+
+  @Test
+  public void shouldSourceVariableOfReceiveTaskFromMessageCorrelation() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .receiveTask(
+                    "task", t -> t.message(m -> m.name(messageName).zeebeCorrelationKey("=key")))
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("key", "k1").create();
+    RecordingExporter.processMessageSubscriptionRecords(ProcessMessageSubscriptionIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+    final long taskKey = elementInstanceKey(processInstanceKey, "task");
+
+    // when
+    ENGINE
+        .message()
+        .withName(messageName)
+        .withCorrelationKey("k1")
+        .withVariables(Map.of("x", 1))
+        .publish();
+
+    // then
+    assertThat(variableRecords(processInstanceKey, "x"))
+        .extracting(
+            record -> record.getValue().getScopeKey(),
+            MessageCorrelationVariableSourceTest::sourceOf)
+        .containsExactly(
+            tuple(
+                processInstanceKey,
+                tuple(VariableOperationType.MESSAGE_CORRELATION, taskKey, "task")));
+  }
+
+  @Test
+  public void shouldSourceVariableOfInterruptingBoundaryEventFromMessageCorrelation() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask("task", t -> t.zeebeJobType(jobType))
+                .boundaryEvent("boundary")
+                .message(m -> m.name(messageName).zeebeCorrelationKey("=key"))
+                .endEvent("boundary-end")
+                .moveToActivity("task")
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("key", "k1").create();
+    RecordingExporter.processMessageSubscriptionRecords(ProcessMessageSubscriptionIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+
+    // when
+    ENGINE
+        .message()
+        .withName(messageName)
+        .withCorrelationKey("k1")
+        .withVariables(Map.of("y", 1))
+        .publish();
+
+    // then
+    final long boundaryKey = elementInstanceKey(processInstanceKey, "boundary");
+    final var source = tuple(VariableOperationType.MESSAGE_CORRELATION, boundaryKey, "boundary");
+    assertThat(variableRecords(processInstanceKey, "y"))
+        .extracting(
+            record -> record.getValue().getScopeKey(),
+            MessageCorrelationVariableSourceTest::sourceOf)
+        .containsExactlyInAnyOrder(tuple(boundaryKey, source), tuple(processInstanceKey, source));
+  }
+
+  @Test
+  public void shouldSourceVariableOfNonInterruptingEventSubProcessFromMessageCorrelation() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .eventSubProcess(
+                    "event-sub-process",
+                    sub ->
+                        sub.startEvent("start")
+                            .interrupting(false)
+                            .message(m -> m.name(messageName).zeebeCorrelationKey("=key"))
+                            .endEvent())
+                .startEvent()
+                .serviceTask("task", t -> t.zeebeJobType(jobType))
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("key", "k1").create();
+    RecordingExporter.processMessageSubscriptionRecords(ProcessMessageSubscriptionIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+
+    // when
+    ENGINE
+        .message()
+        .withName(messageName)
+        .withCorrelationKey("k1")
+        .withVariables(Map.of("m", 1))
+        .publish();
+    final long startKey = elementInstanceKey(processInstanceKey, "start");
+    ENGINE.job().ofInstance(processInstanceKey).withType(jobType).complete();
+
+    // then
+    final var source = tuple(VariableOperationType.MESSAGE_CORRELATION, startKey, "start");
+    assertThat(variableRecords(processInstanceKey, "m"))
+        .extracting(
+            record -> record.getValue().getScopeKey(),
+            MessageCorrelationVariableSourceTest::sourceOf)
+        .containsExactly(tuple(processInstanceKey, source));
+  }
+
+  @Test
+  public void shouldSourceVariableOfBufferedMessageFromMessageCorrelation() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .intermediateCatchEvent(
+                    "catch", e -> e.message(m -> m.name(messageName).zeebeCorrelationKey("=key")))
+                .endEvent()
+                .done())
+        .deploy();
+    ENGINE
+        .message()
+        .withName(messageName)
+        .withCorrelationKey("k1")
+        .withTimeToLive(Duration.ofMinutes(1))
+        .withVariables(Map.of("x", 1))
+        .publish();
+
+    // when
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("key", "k1").create();
+
+    // then
+    final long catchKey = elementInstanceKey(processInstanceKey, "catch");
+    assertThat(variableRecords(processInstanceKey, "x"))
+        .extracting(MessageCorrelationVariableSourceTest::sourceOf)
+        .containsExactly(tuple(VariableOperationType.MESSAGE_CORRELATION, catchKey, "catch"));
+  }
+
+  @Test
+  public void shouldSourceVariableOfMessageCorrelateRequestFromMessageCorrelation() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .intermediateCatchEvent(
+                    "catch", e -> e.message(m -> m.name(messageName).zeebeCorrelationKey("=key")))
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("key", "k1").create();
+    RecordingExporter.processMessageSubscriptionRecords(ProcessMessageSubscriptionIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+    final long catchKey = elementInstanceKey(processInstanceKey, "catch");
+
+    // when
+    ENGINE
+        .messageCorrelation()
+        .withName(messageName)
+        .withCorrelationKey("k1")
+        .withVariables(Map.of("x", 1))
+        .correlate();
+
+    // then
+    assertThat(variableRecords(processInstanceKey, "x"))
+        .extracting(MessageCorrelationVariableSourceTest::sourceOf)
+        .containsExactly(tuple(VariableOperationType.MESSAGE_CORRELATION, catchKey, "catch"));
   }
 
   private static long elementInstanceKey(final long processInstanceKey, final String elementId) {
