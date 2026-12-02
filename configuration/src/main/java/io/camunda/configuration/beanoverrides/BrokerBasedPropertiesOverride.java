@@ -46,6 +46,7 @@ import io.camunda.zeebe.gateway.impl.configuration.InterceptorCfg;
 import io.camunda.zeebe.gateway.impl.configuration.KeyStoreCfg;
 import io.camunda.zeebe.gateway.impl.configuration.NetworkCfg;
 import io.camunda.zeebe.gateway.impl.configuration.SecurityCfg;
+import io.camunda.zeebe.util.EnsureUtil;
 import io.camunda.zeebe.util.Preconditions;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -345,14 +346,18 @@ public class BrokerBasedPropertiesOverride {
         .setReplication(unifiedDiskConfig.getFreeSpace().getReplication());
     brokerDiskConfig.setEnableMonitoring(unifiedDiskConfig.isMonitoringEnabled());
     brokerDiskConfig.setMonitoringInterval(unifiedDiskConfig.getMonitoringInterval());
-    Preconditions.test(
-        unifiedDiskConfig.getSlowFlushThreshold().compareTo(Duration.ofMillis(1)) < 0,
-        "camunda.data.primary-storage.disk.slow-flush-threshold must be at least 1ms");
-    brokerDiskConfig.setSlowFlushThreshold(unifiedDiskConfig.getSlowFlushThreshold());
-    Preconditions.test(
-        unifiedDiskConfig.getHealthProbe().getInterval().compareTo(Duration.ofSeconds(1)) < 0,
-        "camunda.data.primary-storage.disk.health-probe.interval must be at least 1s");
-    brokerDiskConfig.getHealthProbe().setInterval(unifiedDiskConfig.getHealthProbe().getInterval());
+    brokerDiskConfig.setSlowFlushThreshold(
+        EnsureUtil.ensureAtLeast(
+            "camunda.data.primary-storage.disk.slow-flush-threshold",
+            unifiedDiskConfig.getSlowFlushThreshold(),
+            Duration.ofMillis(1)));
+    brokerDiskConfig
+        .getHealthProbe()
+        .setInterval(
+            EnsureUtil.ensureAtLeast(
+                "camunda.data.primary-storage.disk.health-probe.interval",
+                unifiedDiskConfig.getHealthProbe().getInterval(),
+                Duration.ofSeconds(1)));
 
     // Migrate RocksDB configuration from new unified config to old broker config structure
     populateFromRocksDb(override, primaryStorage);
