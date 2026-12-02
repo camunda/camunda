@@ -1,0 +1,16 @@
+# owner: @camunda/engineering-operations
+name: End setup phase
+description: >-
+  Restores the TEST_OWNER that begin-setup-phase switched. Call it as the last step of a
+  composite action, guarded by `if: steps.<begin-setup-phase id>.outputs.switched == 'true'`.
+runs:
+  using: composite
+  steps:
+    - name: Restore TEST_OWNER
+      shell: bash
+      run: |
+        set -euo pipefail
+        {
+          echo "TEST_OWNER=${SETUP_PHASE_PREVIOUS_TEST_OWNER:-}"
+          echo "SETUP_PHASE_OWNER_ACTIVE=false"
+        } >> "$GITHUB_ENV"

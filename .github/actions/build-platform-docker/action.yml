@@ -56,11 +56,9 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Attribute setup failures to Engineering Operations
-      id: setup-phase-owner
-      uses: ./.github/actions/setup-phase-owner
-      with:
-        phase: begin
+    - name: Begin setup phase
+      id: setup-phase
+      uses: ./.github/actions/begin-setup-phase
     - name: Detect branch type
       id: branch-detect
       shell: bash
@@ -169,8 +167,6 @@ runs:
           VERSION=${{ steps.get-version-build-arg.outputs.version }}
           ${{ steps.get-additional-build-args.outputs.result }}
 
-    - name: Restore TEST_OWNER after successful setup
-      if: steps.setup-phase-owner.outputs.switched == 'true'
-      uses: ./.github/actions/setup-phase-owner
-      with:
-        phase: end
+    - name: End setup phase
+      if: steps.setup-phase.outputs.switched == 'true'
+      uses: ./.github/actions/end-setup-phase
