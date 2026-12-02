@@ -23,6 +23,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.atomix.cluster.ClusterMembershipEvent;
+import io.atomix.cluster.ClusterMembershipEventListener;
+import io.atomix.cluster.ClusterMembershipService;
+import io.atomix.cluster.Member;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.ElectionTimer;
 import io.atomix.raft.ElectionTimerFactory;
@@ -31,7 +35,9 @@ import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.cluster.impl.RaftClusterContext;
 import io.atomix.raft.impl.RaftContext;
+import io.atomix.raft.metrics.RaftRoleMetrics;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.TimeoutNowRequest;
 import io.atomix.raft.protocol.TimeoutNowResponse;
@@ -57,6 +63,8 @@ final class FollowerRoleTest {
   private RaftContext raft;
   private FollowerRole role;
   private ArgumentCaptor<Runnable> raftThreadTasks;
+  private Runnable triggerElectionTimer;
+  private ClusterMembershipService membershipService;
 
   @BeforeEach
   void setUp() {
@@ -65,6 +73,9 @@ final class FollowerRoleTest {
     when(raft.getMeterRegistry()).thenReturn(meterRegistry);
     when(raft.getTerm()).thenReturn(TERM);
     when(raft.getLeader()).thenReturn(member(LEADER));
+    membershipService = mock(ClusterMembershipService.class);
+    when(raft.getMembershipService()).thenReturn(membershipService);
+    when(raft.getCluster()).thenReturn(mock(RaftClusterContext.class));
 
     final var threadContext = mock(ThreadContext.class);
     raftThreadTasks = ArgumentCaptor.forClass(Runnable.class);
@@ -72,8 +83,69 @@ final class FollowerRoleTest {
     when(raft.getThreadContext()).thenReturn(threadContext);
 
     final ElectionTimerFactory electionTimerFactory =
-        (triggerElection, logger) -> mock(ElectionTimer.class);
+        (triggerElection, logger) -> {
+          triggerElectionTimer = triggerElection;
+          return mock(ElectionTimer.class);
+        };
     role = new FollowerRole(raft, electionTimerFactory);
+  }
+
+  @Test
+  void shouldRejectTimeoutNowWhenCampaigningIsDisallowed() {
+    // given
+    when(raft.isCampaigningDisallowed()).thenReturn(true);
+
+    // when
+    final var response = role.onTimeoutNow(timeoutNow());
+    runRaftThreadTask();
+
+    // then
+    assertThat(response)
+        .succeedsWithin(Duration.ofSeconds(5))
+        .satisfies(
+            rejection -> {
+              assertThat(rejection.status()).isEqualTo(Status.ERROR);
+              assertThat(rejection.error().type()).isEqualTo(Type.ILLEGAL_MEMBER_STATE);
+            });
+    verify(raft, never()).transition(any(RaftServer.Role.class));
+  }
+
+  @Test
+  void shouldNotPollWhenElectionTimerFiresAndCampaigningIsDisallowed() {
+    // given
+    when(raft.isCampaigningDisallowed()).thenReturn(true);
+    when(raft.getRaftRoleMetrics()).thenReturn(mock(RaftRoleMetrics.class));
+    role.start().join();
+
+    // when
+    triggerElectionTimer.run();
+
+    // then
+    verify(raft, never()).getProtocol();
+    verify(raft, never()).transition(any(RaftServer.Role.class));
+  }
+
+  @Test
+  void shouldNotPollWhenKnownLeaderIsRemovedAndCampaigningIsDisallowed() {
+    // given
+    when(raft.isCampaigningDisallowed()).thenReturn(true);
+    final var listener = ArgumentCaptor.forClass(ClusterMembershipEventListener.class);
+    role.start().join();
+    verify(membershipService).addListener(listener.capture());
+    final var leaderMember = mock(Member.class);
+    when(leaderMember.id()).thenReturn(LEADER);
+    final var event = mock(ClusterMembershipEvent.class);
+    when(event.type()).thenReturn(ClusterMembershipEvent.Type.MEMBER_REMOVED);
+    when(event.subject()).thenReturn(leaderMember);
+
+    // when
+    listener.getValue().event(event);
+    runRaftThreadTask();
+
+    // then
+    verify(raft).setLeader(null);
+    verify(raft, never()).getProtocol();
+    verify(raft, never()).transition(any(RaftServer.Role.class));
   }
 
   @Test
