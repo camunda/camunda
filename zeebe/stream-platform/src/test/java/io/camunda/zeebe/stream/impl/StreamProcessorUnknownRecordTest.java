@@ -254,7 +254,7 @@ final class StreamProcessorUnknownRecordTest {
     final var stepDown = mock(Runnable.class);
     final var streamProcessor =
         streamPlatform.buildStreamProcessor(
-            streamPlatform.getLogStream(), true, cfg -> cfg.stepDownHook(stepDown));
+            streamPlatform.getLogStream(), true, cfg -> cfg.onRecordFromNewerVersion(stepDown));
     final var reports = captureReports(streamProcessor);
 
     // when
@@ -276,7 +276,7 @@ final class StreamProcessorUnknownRecordTest {
 
     // when
     streamPlatform.buildStreamProcessor(
-        streamPlatform.getLogStream(), false, cfg -> cfg.stepDownHook(stepDown));
+        streamPlatform.getLogStream(), false, cfg -> cfg.onRecordFromNewerVersion(stepDown));
 
     // then
     verify(stepDown, timeout(5_000).times(1)).run();
@@ -288,7 +288,7 @@ final class StreamProcessorUnknownRecordTest {
     final var stepDown = mock(Runnable.class);
     final var streamProcessor =
         streamPlatform.buildStreamProcessor(
-            streamPlatform.getLogStream(), true, cfg -> cfg.stepDownHook(stepDown));
+            streamPlatform.getLogStream(), true, cfg -> cfg.onRecordFromNewerVersion(stepDown));
     final var reports = captureReports(streamProcessor);
 
     // when
@@ -308,7 +308,9 @@ final class StreamProcessorUnknownRecordTest {
         streamPlatform.buildStreamProcessor(
             streamPlatform.getLogStream(),
             false,
-            cfg -> cfg.streamProcessorMode(StreamProcessorMode.REPLAY).stepDownHook(stepDown));
+            cfg ->
+                cfg.streamProcessorMode(StreamProcessorMode.REPLAY)
+                    .onRecordFromNewerVersion(stepDown));
     final var reports = captureReports(streamProcessor);
 
     // when
