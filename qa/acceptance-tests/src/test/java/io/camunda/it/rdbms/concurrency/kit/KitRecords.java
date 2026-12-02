@@ -8,14 +8,18 @@
 package io.camunda.it.rdbms.concurrency.kit;
 
 import io.camunda.it.rdbms.exporter.RecordFixtures;
+import io.camunda.zeebe.auth.Authorization;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.ImmutableRecord;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
 import io.camunda.zeebe.protocol.record.value.BatchOperationChunkRecordValue.BatchOperationItemValue;
+import io.camunda.zeebe.protocol.record.value.BatchOperationCreationRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationChunkRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationCreationRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationItemValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationLifecycleManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceRecordValue;
@@ -24,6 +28,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -99,12 +104,25 @@ public final class KitRecords {
         FIXTURES.getElementCompletedRecord(elementKey), p, elementKey, processInstanceKey);
   }
 
+  /**
+   * A batch operation created by a user through the API, as in production: partition 1 writes an
+   * audit log entry for it (the fixture's random authorizations would make the actor unknown, which
+   * is not audited by default).
+   */
   public static Record<RecordValue> batchOperationCreated(
       final int p, final long batchOperationKey) {
+    final Record<RecordValue> record = FIXTURES.getBatchOperationCreatedRecord();
     return ImmutableRecord.builder()
-        .from(FIXTURES.getBatchOperationCreatedRecord())
+        .from(record)
         .withKey(batchOperationKey)
+        .withValue(
+            ImmutableBatchOperationCreationRecordValue.builder()
+                .from((BatchOperationCreationRecordValue) record.getValue())
+                .withBatchOperationKey(batchOperationKey)
+                .build())
         .withPartitionId(p)
+        .withRecordType(RecordType.EVENT)
+        .withAuthorizations(Map.of(Authorization.AUTHORIZED_USERNAME, "kit-user"))
         .build();
   }
 
@@ -192,12 +210,23 @@ public final class KitRecords {
   /** A batch operation canceled on a partition (the cancel is distributed to all partitions). */
   public static Record<RecordValue> batchOperationCanceled(
       final int p, final long batchOperationKey) {
+    return batchOperationLifecycle(p, batchOperationKey, BatchOperationIntent.CANCELED);
+  }
+
+  /** A batch operation suspended on a partition (the suspend is distributed to all partitions). */
+  public static Record<RecordValue> batchOperationSuspended(
+      final int p, final long batchOperationKey) {
+    return batchOperationLifecycle(p, batchOperationKey, BatchOperationIntent.SUSPENDED);
+  }
+
+  private static Record<RecordValue> batchOperationLifecycle(
+      final int p, final long batchOperationKey, final BatchOperationIntent intent) {
     return ImmutableRecord.builder()
         .from(FIXTURES.getBatchOperationCreatedRecord())
         .withKey(nextKey(p))
         .withPartitionId(p)
         .withValueType(ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT)
-        .withIntent(BatchOperationIntent.CANCELED)
+        .withIntent(intent)
         .withValue(
             ImmutableBatchOperationLifecycleManagementRecordValue.builder()
                 .withBatchOperationKey(batchOperationKey)

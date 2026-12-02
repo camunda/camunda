@@ -205,6 +205,8 @@ still fails the test. The table below summarises the markers.
 | `VariableNameLookupConcurrencyIT`: existing names, and existing + new names, in opposite order (e.g. after an exporter restart) | ❌ | ✅ | ✅ | ✅ | ✅ / ❌ ORA-00001⁸ | ✅ |
 | `VariableNameOrderFromEngineConcurrencyIT`: like the first row, with the VARIABLE records of a real broker with two partitions, which emitted the names in opposite order | ❌ lock timeout² | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock |
 | `TableOrderAcrossBrokersConcurrencyIT`: a batch operation counter and a new variable name, the second broker with the other table order³ | ❌ lock timeout² | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock |
+| `BatchOperationLifecycleConcurrencyIT`: two partitions suspend b1, b2 in opposite order (#58634) | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock |
+| `BatchOperationAuditLogTableOrderConcurrencyIT`: two brokers write the cancel of b (BATCH_OPERATION, AUDIT_LOG) in the other table order³ (#67730) | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock | ❌ deadlock |
 | `HistoryCleanupPageScanConcurrencyIT`: FLOW_NODE_INSTANCE cleanup vs another partition's flush | – | – | – | – | – | ❌ deadlock⁴ |
 | `HistoryCleanupPageScanConcurrencyIT`: PROCESS_INSTANCE child cleanup vs another partition's flush | – | – | – | – | – | ❌ deadlock⁴ |
 | `BatchOperationKeyLookupConcurrencyIT`: completing items of b2, and canceling b2, while another partition holds b1 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹³ |
