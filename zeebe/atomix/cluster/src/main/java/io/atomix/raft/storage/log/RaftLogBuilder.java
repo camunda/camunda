@@ -25,6 +25,7 @@ import io.camunda.zeebe.journal.file.SegmentedJournal;
 import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
+import java.time.Duration;
 
 public class RaftLogBuilder implements io.atomix.utils.Builder<RaftLog> {
 
@@ -130,6 +131,17 @@ public class RaftLogBuilder implements io.atomix.utils.Builder<RaftLog> {
    */
   public RaftLogBuilder withSegmentAllocator(final SegmentAllocator segmentAllocator) {
     journalBuilder.withSegmentAllocator(segmentAllocator);
+    return this;
+  }
+
+  /**
+   * Journal flushes taking longer than this threshold are logged as slow.
+   *
+   * @param slowFlushThreshold the duration above which a flush is logged
+   * @return this builder for chaining
+   */
+  public RaftLogBuilder withSlowFlushThreshold(final Duration slowFlushThreshold) {
+    journalBuilder.withSlowFlushThreshold(slowFlushThreshold);
     return this;
   }
 

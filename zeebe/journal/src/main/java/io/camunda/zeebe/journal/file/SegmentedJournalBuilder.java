@@ -22,6 +22,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import io.camunda.zeebe.journal.JournalMetaStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
+import java.time.Duration;
 
 /** Raft log builder. */
 @SuppressWarnings("UnusedReturnValue")
@@ -48,6 +49,7 @@ public class SegmentedJournalBuilder {
   private JournalMetaStore journalMetaStore;
   private final MeterRegistry meterRegistry;
   private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
+  private Duration slowFlushThreshold = JournalMetrics.DEFAULT_SLOW_FLUSH_THRESHOLD;
 
   SegmentedJournalBuilder(final MeterRegistry meterRegistry) {
     this.meterRegistry = meterRegistry;
@@ -145,6 +147,19 @@ public class SegmentedJournalBuilder {
   }
 
   /**
+   * Journal flushes taking longer than this threshold are logged as slow.
+   *
+   * @param slowFlushThreshold the duration above which a flush is logged
+   * @return this builder for chaining
+   */
+  public SegmentedJournalBuilder withSlowFlushThreshold(final Duration slowFlushThreshold) {
+    checkNotNull(slowFlushThreshold, "slowFlushThreshold cannot be null");
+    checkArgument(slowFlushThreshold.isPositive(), "slowFlushThreshold must be positive");
+    this.slowFlushThreshold = slowFlushThreshold;
+    return this;
+  }
+
+  /**
    * The ID of the partition on which this journal resides. This is used primarily for
    * observability, e.g. in {@link JournalMetrics}.
    *
@@ -167,7 +182,7 @@ public class SegmentedJournalBuilder {
 
   public SegmentedJournal build() {
     final var journalIndex = new SparseJournalIndex(journalIndexDensity);
-    final var journalMetrics = new JournalMetrics(meterRegistry);
+    final var journalMetrics = new JournalMetrics(meterRegistry, slowFlushThreshold, name);
     final var segmentLoader = new SegmentLoader(freeDiskSpace, journalMetrics, segmentAllocator);
     final var segmentsManager =
         new SegmentsManager(
