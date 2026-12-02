@@ -26,7 +26,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Verifies that an {@code $or} group without any filter criterion is ignored identically on every
  * secondary storage backend. RDBMS used to render invalid SQL for such a group (HTTP 500), while
- * Elasticsearch and OpenSearch already ignored it.
+ * Elasticsearch and OpenSearch already ignored it, except next to an unresolvable incident error
+ * hash code, where they matched every instance.
  *
  * <p>Intentionally a plain {@code @MultiDbTest} (not {@code @CompatibilityTest}): older versions
  * still fail on RDBMS for an empty {@code $or} group.
@@ -106,5 +107,29 @@ public class ProcessInstanceEmptyOrGroupSearchIT {
     assertThat(result.items())
         .extracting(ProcessInstance::getProcessInstanceKey)
         .containsExactlyInAnyOrderElementsOf(activeInstanceKeys);
+  }
+
+  @Test
+  void shouldMatchNothingWhenEmptyOrGroupIsNextToUnresolvableIncidentErrorHashCode() {
+    // given
+    final int unknownIncidentErrorHashCode = 123_456_789;
+
+    // when
+    final var result =
+        camundaClient
+            .newProcessInstanceSearchRequest()
+            .filter(
+                f ->
+                    f.processDefinitionId(p -> p.in(ACTIVE_PROCESS_ID, COMPLETED_PROCESS_ID))
+                        .orFilters(
+                            List.of(
+                                group -> {},
+                                group ->
+                                    group.incidentErrorHashCode(unknownIncidentErrorHashCode))))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items()).isEmpty();
   }
 }
