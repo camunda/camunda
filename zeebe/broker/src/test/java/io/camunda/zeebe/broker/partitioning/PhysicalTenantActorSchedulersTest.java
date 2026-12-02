@@ -118,6 +118,44 @@ final class PhysicalTenantActorSchedulersTest {
   }
 
   @Test
+  void shouldSubmitToAnExistingPoolWhileAnotherPoolIsBeingCreated() throws Exception {
+    // given
+    final var factoryStarted = new CompletableFuture<Void>();
+    final var resumeFactory = new CompletableFuture<Void>();
+    final var sut =
+        PhysicalTenantActorSchedulers.dedicated(
+            id -> {
+              if ("starting-pool".equals(id)) {
+                factoryStarted.complete(null);
+                resumeFactory.join();
+              }
+              final var group = new ThreadGroup(id);
+              return new TenantScheduler(newScheduler(id, id + "-", group), group);
+            });
+    final var runningPool = sut.schedulingService("running-pool");
+    threadNameOf(runningPool, SchedulingHints.cpuBound());
+
+    try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      // when
+      final var creating =
+          executor.submit(
+              () ->
+                  threadNameOf(sut.schedulingService("starting-pool"), SchedulingHints.cpuBound()));
+      try {
+        factoryStarted.get(10, TimeUnit.SECONDS);
+
+        // then
+        final var submission =
+            executor.submit(() -> threadNameOf(runningPool, SchedulingHints.cpuBound()));
+        assertThat(submission.get(10, TimeUnit.SECONDS)).isEqualTo("running-pool-zb-actors-0");
+      } finally {
+        resumeFactory.complete(null);
+      }
+      assertThat(creating.get(10, TimeUnit.SECONDS)).isEqualTo("starting-pool-zb-actors-0");
+    }
+  }
+
+  @Test
   void shouldStopSchedulerOfTenantOnRelease() throws Exception {
     // given
     final var sut = dedicatedSchedulers();
@@ -207,6 +245,46 @@ final class PhysicalTenantActorSchedulersTest {
       assertThatThrownBy(() -> scheduler.submitActor(new Actor() {}))
           .isInstanceOf(IllegalStateException.class);
     }
+  }
+
+  @Test
+  void shouldRejectDedicatedSubmissionsWhileClosing() throws Exception {
+    // given
+    final var sut = dedicatedSchedulers();
+    final var firstId = "closing-first";
+    final var secondId = "closing-second";
+    threadNameOf(sut.schedulingService(firstId), SchedulingHints.cpuBound());
+    threadNameOf(sut.schedulingService(secondId), SchedulingHints.cpuBound());
+    final var releaseStarted = new CompletableFuture<String>();
+    final var resumeRelease = new CompletableFuture<Void>();
+    sut.setPoolListener(
+        id -> {
+          if (sut.threadGroupOf(id).isEmpty()) {
+            releaseStarted.complete(id);
+            resumeRelease.join();
+          }
+        });
+
+    try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      // when
+      final var shutdown = executor.submit(sut::close);
+      try {
+        final var removedId = releaseStarted.get(10, TimeUnit.SECONDS);
+        final var stillRegisteredId = removedId.equals(firstId) ? secondId : firstId;
+
+        // then
+        assertThat(sut.threadGroupOf(stillRegisteredId)).isPresent();
+        assertThatThrownBy(
+                () -> sut.schedulingService(stillRegisteredId).submitActor(new Actor() {}))
+            .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> sut.schedulingService(removedId).submitActor(new Actor() {}))
+            .isInstanceOf(IllegalStateException.class);
+      } finally {
+        resumeRelease.complete(null);
+      }
+      shutdown.get(10, TimeUnit.SECONDS);
+    }
+    assertThat(factoryCalls).containsExactly(firstId, secondId);
   }
 
   @Test
