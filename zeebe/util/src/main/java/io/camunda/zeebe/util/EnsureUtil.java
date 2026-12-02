@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.util;
 
+import java.time.Duration;
 import java.util.Objects;
 import org.agrona.DirectBuffer;
 
@@ -50,6 +51,22 @@ public final class EnsureUtil {
       throw new IllegalArgumentException(
           property + " must be greater than or equal to " + comparisonValue);
     }
+  }
+
+  /**
+   * Ensures that the duration is set and no shorter than the given minimum.
+   *
+   * @return the validated duration
+   * @throws IllegalArgumentException if the duration is null or shorter than the minimum
+   */
+  public static Duration ensureAtLeast(
+      final String property, final Duration testValue, final Duration minimum) {
+    if (testValue == null || testValue.compareTo(minimum) < 0) {
+      throw new IllegalArgumentException(
+          "%s must be at least %s, but was %s".formatted(property, minimum, testValue));
+    }
+
+    return testValue;
   }
 
   public static void ensureNotNullOrEmpty(final String property, final String testValue) {

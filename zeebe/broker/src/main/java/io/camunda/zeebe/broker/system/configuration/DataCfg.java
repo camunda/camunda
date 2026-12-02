@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.system.configuration;
 import io.camunda.zeebe.broker.Loggers;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupStoreCfg;
 import java.io.File;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -98,6 +99,14 @@ public final class DataCfg implements ConfigurationEntry {
 
   public void setRuntimeDirectory(final String runtimeDirectory) {
     this.runtimeDirectory = runtimeDirectory;
+  }
+
+  /**
+   * The root directory holding the partitions' runtime state: the separate runtime directory when
+   * one is configured, otherwise the data directory.
+   */
+  public Path getRuntimeRootDirectory() {
+    return Path.of(useSeparateRuntimeDirectory() ? runtimeDirectory : directory);
   }
 
   public boolean useSeparateRuntimeDirectory() {

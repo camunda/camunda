@@ -46,6 +46,7 @@ import io.camunda.zeebe.gateway.impl.configuration.InterceptorCfg;
 import io.camunda.zeebe.gateway.impl.configuration.KeyStoreCfg;
 import io.camunda.zeebe.gateway.impl.configuration.NetworkCfg;
 import io.camunda.zeebe.gateway.impl.configuration.SecurityCfg;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -343,9 +344,30 @@ public class BrokerBasedPropertiesOverride {
         .setReplication(unifiedDiskConfig.getFreeSpace().getReplication());
     brokerDiskConfig.setEnableMonitoring(unifiedDiskConfig.isMonitoringEnabled());
     brokerDiskConfig.setMonitoringInterval(unifiedDiskConfig.getMonitoringInterval());
+    brokerDiskConfig.setSlowFlushThreshold(
+        ensureAtLeast(
+            "camunda.data.primary-storage.disk.slow-flush-threshold",
+            unifiedDiskConfig.getSlowFlushThreshold(),
+            Duration.ofMillis(1)));
+    brokerDiskConfig
+        .getHealthProbe()
+        .setInterval(
+            ensureAtLeast(
+                "camunda.data.primary-storage.disk.health-probe.interval",
+                unifiedDiskConfig.getHealthProbe().getInterval(),
+                Duration.ofSeconds(1)));
 
     // Migrate RocksDB configuration from new unified config to old broker config structure
     populateFromRocksDb(override, primaryStorage);
+  }
+
+  private static Duration ensureAtLeast(
+      final String property, final Duration value, final Duration minimum) {
+    if (value == null || value.compareTo(minimum) < 0) {
+      throw new IllegalArgumentException(
+          "%s must be at least %s, but was %s".formatted(property, minimum, value));
+    }
+    return value;
   }
 
   private void populateFromRocksDb(
