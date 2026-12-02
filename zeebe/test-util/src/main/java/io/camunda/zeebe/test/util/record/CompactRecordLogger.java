@@ -91,6 +91,7 @@ import io.camunda.zeebe.protocol.record.value.BatchOperationLifecycleManagementR
 import io.camunda.zeebe.protocol.record.value.BatchOperationPartitionLifecycleRecordValue;
 import io.camunda.zeebe.protocol.record.value.BufferedCommandRecordValue;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
+import io.camunda.zeebe.protocol.record.value.CaseStageRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClockRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
@@ -320,6 +321,7 @@ public class CompactRecordLogger {
     valueLoggers.put(ValueType.USER_TASK, this::summarizeUserTask);
     valueLoggers.put(USER_TASK_LOOKUP, this::summarizeUserTaskLookup);
     valueLoggers.put(ValueType.CASE, this::summarizeCase);
+    valueLoggers.put(ValueType.CASE_STAGE, this::summarizeCaseStage);
     valueLoggers.put(ValueType.COMMAND_DISTRIBUTION, this::summarizeCommandDistribution);
     valueLoggers.put(ValueType.MESSAGE_CORRELATION, this::summarizeMessageCorrelation);
     valueLoggers.put(ValueType.CLOCK, this::summarizeClock);
@@ -1146,32 +1148,27 @@ public class CompactRecordLogger {
 
   String summarizeCase(final Record<?> record) {
     final var value = (CaseRecordValue) record.getValue();
-    final var result =
-        new StringBuilder("title:")
-            .append(value.getTitle())
-            .append(" state:")
-            .append(value.getState());
-    if (!value.getStages().isEmpty()) {
-      result
-          .append(" stages:")
-          .append(
-              value.getStages().entrySet().stream()
-                  .map(
-                      entry ->
-                          entry.getKey()
-                              + (entry.getValue().getName().isEmpty()
-                                  ? ""
-                                  : "(" + entry.getValue().getName() + ")")
-                              + "="
-                              + entry.getValue().getState())
-                  .collect(Collectors.joining(", ", "[", "]")));
-    }
-    return result
+    return new StringBuilder("title:")
+        .append(value.getTitle())
+        .append(" state:")
+        .append(value.getState())
         .append(
             summarizeProcessInformation(
                 value.getBpmnProcessId(), value.getProcessInstanceKey(), value.getBusinessId()))
         .append(formatTenant(value))
         .toString();
+  }
+
+  String summarizeCaseStage(final Record<?> record) {
+    final var value = (CaseStageRecordValue) record.getValue();
+    return "element:"
+        + formatId(value.getElementId())
+        + (value.getName().isEmpty() ? "" : " name:" + value.getName())
+        + " state:"
+        + value.getState()
+        + " of case:"
+        + shortenKey(value.getCaseKey())
+        + formatTenant(value);
   }
 
   private String summarizeTreePath(final ProcessInstanceRecordValue value) {

@@ -14,7 +14,6 @@ import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
-import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,7 +50,6 @@ public class CaseBusinessIdAssignedApplierTest {
     assertThat(stored).isNotNull();
     assertThat(stored.getBusinessId()).isEqualTo("B-1");
     assertThat(stored.getTitle()).isEqualTo("Loan for ACME");
-    assertThat(stored.getStages()).containsOnlyKeys("review");
   }
 
   private static CaseRecord newCase(final long caseKey, final long processInstanceKey) {
@@ -61,7 +59,6 @@ public class CaseBusinessIdAssignedApplierTest {
         .setProcessInstanceKey(processInstanceKey)
         .setProcessDefinitionKey(456L)
         .setBpmnProcessId("loan-process")
-        .setTitle("Loan for ACME")
-        .addStage("review", "Review", CaseStageState.NOT_STARTED);
+        .setTitle("Loan for ACME");
   }
 }

@@ -44,6 +44,7 @@ import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperation
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationProcessInstanceMigrationPlan;
 import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationProcessInstanceModificationPlan;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
+import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clock.ClockRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clustervariable.ClusterVariableRecord;
 import io.camunda.zeebe.protocol.impl.record.value.compensation.CompensationSubscriptionRecord;
@@ -5901,9 +5902,6 @@ final class JsonSerializableToJsonTest {
                     .setTenantId("tenant-1")
                     .setBusinessId("order-42")
                     .setTitle("Order #42 for ACME")
-                    .addStage(
-                        "review", "Review", CaseStageState.ACTIVE, true, false, List.of("ship"))
-                    .addStage("ship", "Ship", CaseStageState.NOT_STARTED, false, true, List.of())
                     .setStorageOrdinal(1001),
         """
         {
@@ -5915,22 +5913,43 @@ final class JsonSerializableToJsonTest {
           "tenantId": "tenant-1",
           "businessId": "order-42",
           "title": "Order #42 for ACME",
-          "stages": {
-            "review": {
-              "name": "Review",
-              "state": "ACTIVE",
-              "start": true,
-              "alternative": false,
-              "nextStageIds": ["ship"]
-            },
-            "ship": {
-              "name": "Ship",
-              "state": "NOT_STARTED",
-              "start": false,
-              "alternative": true,
-              "nextStageIds": []
-            }
-          },
+          "storageOrdinal": 1001
+        }
+        """
+      },
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      //////////////////////////////////////// CaseStageRecord ////////////////////////////////////
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      {
+        "CaseStageRecord",
+        (Supplier<CaseStageRecord>)
+            () ->
+                new CaseStageRecord()
+                    .setCaseKey(124L)
+                    .setElementId("review")
+                    .setName("Review")
+                    .setState(CaseStageState.ACTIVE)
+                    .setStart(true)
+                    .setAlternative(false)
+                    .setNextStageIds(List.of("ship", "archive"))
+                    .setProcessInstanceKey(123L)
+                    .setProcessDefinitionKey(456L)
+                    .setBpmnProcessId("order-process")
+                    .setTenantId("tenant-1")
+                    .setStorageOrdinal(1001),
+        """
+        {
+          "caseKey": 124,
+          "elementId": "review",
+          "name": "Review",
+          "state": "ACTIVE",
+          "start": true,
+          "alternative": false,
+          "nextStageIds": ["ship", "archive"],
+          "processInstanceKey": 123,
+          "processDefinitionKey": 456,
+          "bpmnProcessId": "order-process",
+          "tenantId": "tenant-1",
           "storageOrdinal": 1001
         }
         """

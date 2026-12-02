@@ -11,8 +11,10 @@ import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutablePro
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.state.immutable.CaseState;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
+import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
@@ -23,13 +25,14 @@ import org.jspecify.annotations.NullMarked;
 
 /**
  * Writes the {@link CaseIntent#CREATED} event for a newly created root process instance if its
- * process is marked as a case ({@code zeebe:case}). The case gets a key of its own, which is also
- * the key of the event.
+ * process is marked as a case ({@code zeebe:case}), followed by a {@link CaseStageIntent#CREATED}
+ * event for every stage of the process. The case gets a key of its own, which is also the key of
+ * all these events.
  *
- * <p>The event is written in the same processing step that creates the process instance, before the
- * instance is activated, so the case exists for every event that follows. It carries the full case:
- * state {@link CaseLifecycleState#ACTIVE} and every stage of the process as {@link
- * CaseStageState#NOT_STARTED}.
+ * <p>The events are written in the same processing step that creates the process instance, before
+ * the instance is activated, so the case exists for every event that follows. The case event
+ * carries the case in state {@link CaseLifecycleState#ACTIVE}; each stage event carries one stage
+ * in state {@link CaseStageState#NOT_STARTED}, in the order the process declares them.
  *
  * <p>The title is the value of the variable named by the {@code zeebe:case} title, taken from the
  * top-level variables the instance is created with. Only a non-blank string counts; in every other
@@ -42,6 +45,7 @@ public final class CaseBehavior {
   private final KeyGenerator keyGenerator;
   private final CaseState caseState;
   private final CaseRecord caseRecord = new CaseRecord();
+  private final CaseStageRecord caseStageRecord = new CaseStageRecord();
 
   public CaseBehavior(
       final StateWriter stateWriter, final KeyGenerator keyGenerator, final CaseState caseState) {
@@ -51,7 +55,8 @@ public final class CaseBehavior {
   }
 
   /**
-   * Writes the {@link CaseIntent#CREATED} event if the process is a case.
+   * Writes the {@link CaseIntent#CREATED} event and the {@link CaseStageIntent#CREATED} events of
+   * its stages if the process is a case.
    *
    * @param process the process the instance is created for
    * @param processInstance the record of the new root process instance, in the state it is
@@ -84,12 +89,25 @@ public final class CaseBehavior {
         .setTenantId(processInstance.getTenantId())
         .setBusinessId(processInstance.getBusinessId())
         .setStorageOrdinal(processInstance.getStorageOrdinal());
+    stateWriter.appendFollowUpEvent(caseKey, CaseIntent.CREATED, caseRecord);
+
     caseDefinition
         .stages()
         .forEach(
-            stage ->
-                caseRecord.addStage(stage.elementId(), stage.name(), CaseStageState.NOT_STARTED));
-    stateWriter.appendFollowUpEvent(caseKey, CaseIntent.CREATED, caseRecord);
+            stage -> {
+              caseStageRecord.reset();
+              caseStageRecord
+                  .setCaseKey(caseKey)
+                  .setElementId(stage.elementId())
+                  .setName(stage.name())
+                  .setState(CaseStageState.NOT_STARTED)
+                  .setProcessInstanceKey(processInstance.getProcessInstanceKey())
+                  .setProcessDefinitionKey(processInstance.getProcessDefinitionKey())
+                  .setBpmnProcessId(processInstance.getBpmnProcessId())
+                  .setTenantId(processInstance.getTenantId())
+                  .setStorageOrdinal(processInstance.getStorageOrdinal());
+              stateWriter.appendFollowUpEvent(caseKey, CaseStageIntent.CREATED, caseStageRecord);
+            });
   }
 
   /**

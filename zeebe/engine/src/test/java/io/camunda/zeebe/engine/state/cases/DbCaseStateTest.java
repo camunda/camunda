@@ -8,15 +8,15 @@
 package io.camunda.zeebe.engine.state.cases;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.state.mutable.MutableCaseState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
+import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
-import java.util.Map.Entry;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,14 +54,6 @@ public class DbCaseStateTest {
     assertThat(stored.getBusinessId()).isEmpty();
     assertThat(stored.getTitle()).isEqualTo("Loan for ACME");
     assertThat(stored.getStorageOrdinal()).isEqualTo(7);
-    assertThat(stored.getStages().entrySet())
-        .extracting(
-            Entry::getKey,
-            entry -> entry.getValue().getName(),
-            entry -> entry.getValue().getState())
-        .containsExactly(
-            tuple("review", "Review", CaseStageState.NOT_STARTED),
-            tuple("ship", "Ship", CaseStageState.NOT_STARTED));
   }
 
   @Test
@@ -145,14 +137,93 @@ public class DbCaseStateTest {
     assertThat(stored).isNotNull();
     assertThat(stored.getBusinessId()).isEqualTo("B-1");
     assertThat(stored.getTitle()).isEqualTo("Loan for ACME");
-    assertThat(stored.getStages().entrySet())
-        .extracting(
-            Entry::getKey,
-            entry -> entry.getValue().getName(),
-            entry -> entry.getValue().getState())
-        .containsExactly(
-            tuple("review", "Review", CaseStageState.NOT_STARTED),
-            tuple("ship", "Ship", CaseStageState.NOT_STARTED));
+  }
+
+  @Test
+  void shouldCreateStage() {
+    // given
+    final var stage =
+        newStage(10L, "review")
+            .setName("Review")
+            .setState(CaseStageState.NOT_STARTED)
+            .setStart(true)
+            .setNextStageIds(List.of("ship"));
+
+    // when
+    caseState.createStage(stage);
+
+    // then
+    final var stored = caseState.getStage(10L, "review");
+    assertThat(stored).isNotNull();
+    assertThat(stored.getCaseKey()).isEqualTo(10L);
+    assertThat(stored.getElementId()).isEqualTo("review");
+    assertThat(stored.getName()).isEqualTo("Review");
+    assertThat(stored.getState()).isEqualTo(CaseStageState.NOT_STARTED);
+    assertThat(stored.isStart()).isTrue();
+    assertThat(stored.getNextStageIds()).containsExactly("ship");
+    assertThat(stored.getProcessInstanceKey()).isEqualTo(11L);
+    assertThat(stored.getProcessDefinitionKey()).isEqualTo(456L);
+    assertThat(stored.getBpmnProcessId()).isEqualTo("loan-process");
+    assertThat(stored.getTenantId()).isEqualTo("tenant-1");
+    assertThat(stored.getStorageOrdinal()).isEqualTo(7);
+  }
+
+  @Test
+  void shouldKeepStagesOfDifferentCasesApart() {
+    // given
+    caseState.createStage(newStage(10L, "review").setName("Review of 10"));
+    caseState.createStage(newStage(20L, "review").setName("Review of 20"));
+    caseState.createStage(newStage(10L, "ship").setName("Ship of 10"));
+
+    // when
+    final var first = caseState.getStage(10L, "review");
+    final var second = caseState.getStage(20L, "review");
+    final var third = caseState.getStage(10L, "ship");
+
+    // then
+    assertThat(first).isNotNull();
+    assertThat(first.getName()).isEqualTo("Review of 10");
+    assertThat(second).isNotNull();
+    assertThat(second.getName()).isEqualTo("Review of 20");
+    assertThat(third).isNotNull();
+    assertThat(third.getName()).isEqualTo("Ship of 10");
+  }
+
+  @Test
+  void shouldReturnNullForUnknownStage() {
+    // given
+    caseState.createStage(newStage(10L, "review"));
+
+    // when / then
+    assertThat(caseState.getStage(10L, "ship")).isNull();
+    assertThat(caseState.getStage(11L, "review")).isNull();
+  }
+
+  @Test
+  void shouldReturnIndependentStageInstances() {
+    // given
+    caseState.createStage(newStage(10L, "review").setName("Review"));
+    final var first = caseState.getStage(10L, "review");
+    final var second = caseState.getStage(10L, "review");
+
+    // when
+    first.setName("changed");
+
+    // then
+    assertThat(second).isNotSameAs(first);
+    assertThat(second.getName()).isEqualTo("Review");
+    assertThat(caseState.getStage(10L, "review").getName()).isEqualTo("Review");
+  }
+
+  private static CaseStageRecord newStage(final long caseKey, final String elementId) {
+    return new CaseStageRecord()
+        .setCaseKey(caseKey)
+        .setElementId(elementId)
+        .setProcessInstanceKey(11L)
+        .setProcessDefinitionKey(456L)
+        .setBpmnProcessId("loan-process")
+        .setTenantId("tenant-1")
+        .setStorageOrdinal(7);
   }
 
   private static CaseRecord newCase(final long caseKey, final long processInstanceKey) {
@@ -164,8 +235,6 @@ public class DbCaseStateTest {
         .setBpmnProcessId("loan-process")
         .setTenantId("tenant-1")
         .setTitle("Loan for ACME")
-        .addStage("review", "Review", CaseStageState.NOT_STARTED)
-        .addStage("ship", "Ship", CaseStageState.NOT_STARTED)
         .setStorageOrdinal(7);
   }
 }

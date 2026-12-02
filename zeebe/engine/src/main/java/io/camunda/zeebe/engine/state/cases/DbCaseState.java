@@ -10,11 +10,14 @@ package io.camunda.zeebe.engine.state.cases;
 import io.camunda.zeebe.db.ColumnFamily;
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.db.impl.DbCompositeKey;
 import io.camunda.zeebe.db.impl.DbForeignKey;
 import io.camunda.zeebe.db.impl.DbLong;
+import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.engine.state.mutable.MutableCaseState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
+import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -29,6 +32,13 @@ public final class DbCaseState implements MutableCaseState {
   private final DbForeignKey<DbLong> fkCaseKey = new DbForeignKey<>(caseKey, ZbColumnFamilies.CASE);
   private final ColumnFamily<DbLong, DbForeignKey<DbLong>> caseKeyByRootProcessInstanceKey;
 
+  private final DbString stageElementId = new DbString();
+  private final DbCompositeKey<DbLong, DbString> caseKeyAndStageElementId =
+      new DbCompositeKey<>(caseKey, stageElementId);
+  private final CaseStageRecordDbValue stageValue = new CaseStageRecordDbValue();
+  private final ColumnFamily<DbCompositeKey<DbLong, DbString>, CaseStageRecordDbValue>
+      stageColumnFamily;
+
   public DbCaseState(
       final ZeebeDb<ZbColumnFamilies> zeebeDb, final TransactionContext transactionContext) {
     caseColumnFamily =
@@ -39,6 +49,9 @@ public final class DbCaseState implements MutableCaseState {
             transactionContext,
             rootProcessInstanceKey,
             fkCaseKey);
+    stageColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.CASE_STAGE, transactionContext, caseKeyAndStageElementId, stageValue);
   }
 
   @Override
@@ -74,5 +87,21 @@ public final class DbCaseState implements MutableCaseState {
     }
 
     return getCase(foreignKey.inner().getValue());
+  }
+
+  @Override
+  public void createStage(final CaseStageRecord caseStageRecord) {
+    caseKey.wrapLong(caseStageRecord.getCaseKey());
+    stageElementId.wrapString(caseStageRecord.getElementId());
+    stageValue.setRecord(caseStageRecord);
+    stageColumnFamily.insert(caseKeyAndStageElementId, stageValue);
+  }
+
+  @Override
+  public @Nullable CaseStageRecord getStage(final long caseKey, final String elementId) {
+    this.caseKey.wrapLong(caseKey);
+    stageElementId.wrapString(elementId);
+    final var stored = stageColumnFamily.get(caseKeyAndStageElementId, CaseStageRecordDbValue::new);
+    return stored == null ? null : stored.getRecord();
   }
 }

@@ -14,31 +14,20 @@ import static io.camunda.zeebe.protocol.impl.record.value.processinstance.Proces
 import static io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord.STORAGE_ORDINAL_KEY;
 import static io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord.TENANT_ID_KEY;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import io.camunda.zeebe.msgpack.property.DocumentProperty;
 import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
-import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
-import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
 public final class CaseRecord extends UnifiedRecordValue implements CaseRecordValue {
-  private static final TypeReference<LinkedHashMap<String, CaseStageRecord>> STAGES_TYPE =
-      new TypeReference<>() {};
-
   private final LongProperty caseKeyProp = new LongProperty("caseKey", -1L);
   private final EnumProperty<CaseLifecycleState> stateProp =
       new EnumProperty<>("state", CaseLifecycleState.class, CaseLifecycleState.ACTIVE);
@@ -50,11 +39,10 @@ public final class CaseRecord extends UnifiedRecordValue implements CaseRecordVa
       new StringProperty(TENANT_ID_KEY, TenantOwned.DEFAULT_TENANT_IDENTIFIER);
   private final StringProperty businessIdProp = new StringProperty(BUSINESS_ID_KEY, "");
   private final StringProperty titleProp = new StringProperty("title", "");
-  private final DocumentProperty stagesProp = new DocumentProperty("stages");
   private final IntegerProperty storageOrdinalProp = new IntegerProperty(STORAGE_ORDINAL_KEY, 0);
 
   public CaseRecord() {
-    super(10);
+    super(9);
     declareProperty(caseKeyProp)
         .declareProperty(stateProp)
         .declareProperty(processInstanceKeyProp)
@@ -63,7 +51,6 @@ public final class CaseRecord extends UnifiedRecordValue implements CaseRecordVa
         .declareProperty(tenantIdProp)
         .declareProperty(businessIdProp)
         .declareProperty(titleProp)
-        .declareProperty(stagesProp)
         .declareProperty(storageOrdinalProp);
   }
 
@@ -144,30 +131,6 @@ public final class CaseRecord extends UnifiedRecordValue implements CaseRecordVa
 
   public CaseRecord setTitle(final String title) {
     titleProp.setValue(title);
-    return this;
-  }
-
-  @Override
-  public Map<String, CaseStageValue> getStages() {
-    return Collections.unmodifiableMap(
-        MsgPackConverter.convertToObject(stagesProp.getValue(), STAGES_TYPE));
-  }
-
-  public CaseRecord addStage(
-      final String elementId, final String name, final CaseStageState state) {
-    return addStage(elementId, name, state, false, false, List.of());
-  }
-
-  public CaseRecord addStage(
-      final String elementId,
-      final String name,
-      final CaseStageState state,
-      final boolean start,
-      final boolean alternative,
-      final List<String> nextStageIds) {
-    final var stages = MsgPackConverter.convertToObject(stagesProp.getValue(), STAGES_TYPE);
-    stages.put(elementId, new CaseStageRecord(name, state, start, alternative, nextStageIds));
-    stagesProp.setValue(BufferUtil.wrapArray(MsgPackConverter.convertToMsgPack(stages)));
     return this;
   }
 
