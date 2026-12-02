@@ -153,6 +153,7 @@ export default function EntityList({
 
   const dataTableHeaders = headers.map(mapHeaderToDataTableHeader);
   const dataTableRows = rows.map(mapRowToDataTableRow);
+  const rowsById = new Map(rows.map((row) => [row.id, row]));
   const hasLessThanThreeActions = rows.every(({actions}) => !actions || actions.length <= 2);
   const objectHeaders = headers.filter(isObjectHeader);
   const isSortable = !!sorting && objectHeaders.filter((header) => header.key).length > 0;
@@ -173,13 +174,13 @@ export default function EntityList({
         isSortable={isSortable}
         filterRows={({cellsById, getCellId, headers, inputValue, rowIds}) => {
           const searchWord = inputValue.trim().toLowerCase();
-          return rowIds.filter((rowId, idx) =>
+          return rowIds.filter((rowId) =>
             headers.some((header) => {
               const cell = cellsById[getCellId(rowId, header.key)];
               // We allow passing a header without a key
               // so we should also check the index (0 is the first header)
               if (cell?.info?.header === 'name' || cell?.info?.header === '0') {
-                const row = rows[idx];
+                const row = rowsById.get(rowId);
                 return (
                   containsSearchWord(row?.name, searchWord) ||
                   containsSearchWord(row?.type, searchWord)
@@ -307,7 +308,7 @@ export default function EntityList({
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {formattedRows.map((row, idx) => (
+                  {formattedRows.map((row) => (
                     <TableRow {...getRowProps({row})}>
                       {bulkActions && (
                         // @ts-ignore
@@ -318,7 +319,7 @@ export default function EntityList({
                       ))}
                       <TableCell className="cds--table-column-menu">
                         <ListItemAction
-                          actions={rows[idx]?.actions}
+                          actions={rowsById.get(row.id)?.actions}
                           // carbon recommend using inline buttons if actions are less than three
                           // see https://carbondesignsystem.com/components/data-table/usage/#inline-actions
                           showInlineIconButtons={hasLessThanThreeActions}
