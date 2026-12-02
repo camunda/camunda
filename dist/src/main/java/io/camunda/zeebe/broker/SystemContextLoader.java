@@ -14,6 +14,7 @@ import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.physicaltenants.CpuAllocationValidation;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.configuration.system.CpuAllocation.CpuAllocationMode;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
@@ -24,6 +25,7 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterLoadException;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
@@ -226,8 +228,9 @@ public final class SystemContextLoader {
   }
 
   public SystemContext createSystemContext() {
+    final var cpuAllocation = rootCamunda.getSystem().getCpuAllocation();
     CpuAllocationValidation.validate(
-        rootCamunda.getSystem().getCpuAllocation(),
+        cpuAllocation,
         rootCamunda.getSystem().getActorPool().isEnabled(),
         physicalTenantResolver.getAll());
 
@@ -256,7 +259,10 @@ public final class SystemContextLoader {
         searchClientsProxy,
         exportedPositionSuppliers,
         nodeIdProvider,
-        physicalTenantResolver);
+        physicalTenantResolver,
+        cpuAllocation.getMode() != CpuAllocationMode.NONE
+            ? CpuAllocationConfiguration.enabled()
+            : CpuAllocationConfiguration.disabled());
   }
 
   private PhysicalTenantContext buildPhysicalTenantContext(
@@ -300,7 +306,8 @@ public final class SystemContextLoader {
         brokerConfig,
         exporterRepository,
         secretStoreRegistries.forPhysicalTenant(physicalTenantId),
-        new DefaultEngineFactory());
+        new DefaultEngineFactory(),
+        camunda.getSystem().getCpuAllocation().getShare());
   }
 
   private ExporterRepository predefinedExporterRepository() {

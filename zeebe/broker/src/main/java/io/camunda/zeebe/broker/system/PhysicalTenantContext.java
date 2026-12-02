@@ -14,6 +14,7 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.util.FeatureFlags;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Bundles all per-physical-tenant objects required to bootstrap the services for a given physical
@@ -30,6 +31,9 @@ import io.camunda.zeebe.util.FeatureFlags;
  *
  * <p>engineFactory is the engine implementation the tenant's partitions run, provided by the
  * application so that the broker never depends on the engine itself.
+ *
+ * <p>cpuShare is the configured CPU quota per partition replica; it may be unset when CPU
+ * accounting is disabled.
  */
 public record PhysicalTenantContext(
     EngineSecurityConfig securityConfig,
@@ -38,4 +42,5 @@ public record PhysicalTenantContext(
     BrokerCfg config,
     ExporterRepository exporterRepository,
     SecretStoreRegistry secretStoreRegistry,
-    EngineFactory engineFactory) {}
+    EngineFactory engineFactory,
+    @Nullable Double cpuShare) {}

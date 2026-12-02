@@ -296,8 +296,17 @@ final class SystemContextLoaderTest {
                 "tenanta",
                 tenantCamunda));
 
-    // when - then
-    assertThatCode(loader::createSystemContext).doesNotThrowAnyException();
+    // when
+    final var context = loader.createSystemContext();
+
+    // then
+    assertThat(context.getCpuAllocationConfiguration().isAccountingEnabled()).isTrue();
+    assertThat(
+            context
+                .getPhysicalTenantContext(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+                .cpuShare())
+        .isEqualTo(1.0);
+    assertThat(context.getPhysicalTenantContext("tenanta").cpuShare()).isEqualTo(0.5);
   }
 
   private SystemContextLoader newLoader(
