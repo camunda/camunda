@@ -73,7 +73,7 @@
 
     <dependency>
       <groupId>io.camunda</groupId>
-      <artifactId>zeebe-cluster-behavior-tracker-api</artifactId>
+      <artifactId>zeebe-cluster-behavior-api</artifactId>
     </dependency>
   </dependencies>
 </project>

@@ -368,10 +368,9 @@ registerProject(":zeebe-exporter-common", "zeebe/exporter-common")
 
 registerProject(":zeebe-exporter-config-support", "zeebe/exporter-config-support")
 
-registerProject(":zeebe-cluster-behavior", "zeebe/cluster-behavior")
+registerProject(":zeebe-cluster-behavior-api", "zeebe/cluster-behavior/api")
 
-registerProject(":zeebe-cluster-behavior-tracker-api", "zeebe/cluster-behavior-tracker/api")
-registerProject(":zeebe-cluster-behavior-tracker-impl", "zeebe/cluster-behavior-tracker/impl")
+registerProject(":zeebe-cluster-behavior-impl", "zeebe/cluster-behavior/impl")
 
 registerProject(":zeebe-backup-store-gcs", "zeebe/backup-stores/gcs")
 

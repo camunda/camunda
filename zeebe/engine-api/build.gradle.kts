@@ -11,7 +11,7 @@ dependencies {
   api(project(":zeebe-protocol-impl"))
   implementation(project(":zeebe-bpmn-model"))
   api(project(":zeebe-stream-platform"))
-  api(project(":zeebe-cluster-behavior-tracker-api"))
+  api(project(":zeebe-cluster-behavior-api"))
   api(libs.org.agrona.agrona)
 }
 

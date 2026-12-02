@@ -17,7 +17,7 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.clusterbehavior.CapabilityCatalog;
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
-import io.camunda.zeebe.clusterbehavior.tracker.api.ClusterBehaviorTracker;
+import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.camunda.zeebe.util.SemanticVersion;

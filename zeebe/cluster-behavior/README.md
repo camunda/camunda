@@ -1,0 +1,25 @@
+# zeebe/cluster-behavior
+
+The cluster behavior: the capabilities that a binary supports, the capabilities that a cluster has
+enabled, and how a broker tracks them. A capability is one behavior change of the engine, identified
+by its ordinal in the `CapabilityCatalog`. The cluster behavior is the set of enabled capabilities
+together with the behavior version.
+
+## Modules
+
+| Module  |                                                                                                             Purpose                                                                                                             |
+|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `api/`  | What every consumer uses: `CapabilityCatalog`, `ClusterBehavior` (package `io.camunda.zeebe.clusterbehavior`), and the tracker interface `ClusterBehaviorTracker` and `EnabledBehaviorListener` (`...clusterbehavior.tracker`). |
+| `impl/` | `StubClusterBehaviorTracker` (`...clusterbehavior.tracker.stub`): a temporary tracker that returns the supported set it is given and an empty enabled set, and never calls its listeners.                                       |
+
+Consumers, such as the engine, depend on `api/`. Only the broker, which creates the tracker,
+depends on `impl/`. The broker creates it in `ClusterBehaviorTrackerStep` and hands it to the
+engine of each partition through `EngineDependencies`.
+
+A broker's tracker gives a reader the supported set and the broker's local view of the enabled set,
+and calls a listener when the enabled set grows. Tracking issue:
+[#68566](https://github.com/camunda/camunda/issues/68566).
+
+## Ownership
+
+Distributed Systems owns the whole folder, see `.codeowners`.
