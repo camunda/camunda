@@ -36,6 +36,7 @@ public class Disk {
   /**
    * Disk health probe fsyncs and journal flushes that take longer than this are logged as slow. A
    * probe still running after this time is reported on every probe interval until it completes.
+   * Must be at least 1ms.
    */
   private Duration slowFlushThreshold = Duration.ofSeconds(1);
 

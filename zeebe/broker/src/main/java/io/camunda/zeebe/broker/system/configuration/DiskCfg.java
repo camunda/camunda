@@ -29,10 +29,11 @@ public class DiskCfg implements ConfigurationEntry {
   @Override
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
     freeSpace.init(globalConfig, brokerBase);
-    requireAtLeast("data.disk.slowFlushThreshold", slowFlushThreshold, Duration.ofNanos(1));
-    // the actor scheduler works in milliseconds, so anything shorter would fire continuously
+    // anything shorter would log almost every journal flush
+    requireAtLeast("data.disk.slowFlushThreshold", slowFlushThreshold, Duration.ofMillis(1));
+    // a misconfigured interval would otherwise run thousands of fsyncs per second
     requireAtLeast(
-        "data.disk.healthProbe.interval", healthProbe.getInterval(), Duration.ofMillis(1));
+        "data.disk.healthProbe.interval", healthProbe.getInterval(), Duration.ofSeconds(1));
 
     if (!enableMonitoring) {
       LOG.info(
