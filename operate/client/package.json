@@ -18,7 +18,7 @@
     "@codemirror/state": "6.7.1",
     "@codemirror/view": "6.44.0",
     "@devbookhq/splitter": "1.4.2",
-    "@floating-ui/react-dom": "2.1.8",
+    "@floating-ui/react-dom": "2.1.9",
     "@lezer/highlight": "1.2.3",
     "@monaco-editor/react": "4.7.0",
     "@tanstack/react-query": "5.108.4",
