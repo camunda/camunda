@@ -80,7 +80,7 @@ spec:
                 - key: topology.kubernetes.io/zone
                   operator: In
                   values:
-                    - "europe-west1-d"
+                    - "europe-west1-b"
     tolerations:
       - effect: NoSchedule
         key: nodepool
