@@ -34,9 +34,10 @@ import org.slf4j.Logger;
  * and deleting the file are directory metadata operations and are deliberately excluded from the
  * measurement.
  *
- * <p>The probe runs on its own thread so that a blocking fsync never stalls an actor thread. If a
- * probe hangs, no new probe is started; instead each {@link #tick()} logs how long the probe has
- * been running, so a stuck disk does not go silent.
+ * <p>Each probe runs on its own virtual thread, so a blocking fsync never stalls an actor thread
+ * and no platform thread sits idle between probes. If a probe hangs, no new probe is started;
+ * instead each {@link #tick()} logs how long the probe has been running, so a stuck disk does not
+ * go silent.
  */
 @NullMarked
 final class DiskHealthProbe implements AutoCloseable {
@@ -65,8 +66,8 @@ final class DiskHealthProbe implements AutoCloseable {
             .serviceLevelObjectives(latencyDoc.getTimerSLOs())
             .register(meterRegistry);
     worker =
-        Executors.newSingleThreadExecutor(
-            Thread.ofPlatform().name("zeebe-disk-health-probe").daemon().factory());
+        Executors.newThreadPerTaskExecutor(
+            Thread.ofVirtual().name("zeebe-disk-health-probe-", 0).factory());
   }
 
   /**
