@@ -486,7 +486,7 @@ class AzureKeyVaultSecretStoreTest {
   void shouldReportAccessDeniedWithKeyVaultsAnswerAndWarnOnlyOnce() {
     // given an identity whose role on the vault was revoked after startup
     final var http = signedIn().putSecret("a", "value-a").answerNextSecretReadsWith(403, 403);
-    try (final var log = LogCapturer.capturing(OneByOneSecretResolver.class, Level.WARN);
+    try (final var log = LogCapturer.capturing(LatestSecretReader.class, Level.WARN);
         final var store = store(AzureKeyVaultStoreConfig.of(VAULT_URL), http)) {
 
       // when

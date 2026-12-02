@@ -7,18 +7,13 @@
  */
 package io.camunda.secretstore.azure;
 
-import static io.camunda.secretstore.SecretErrorCode.ACCESS_DENIED;
 import static io.camunda.secretstore.SecretErrorCode.INVALID_REF;
-import static io.camunda.secretstore.SecretErrorCode.NOT_FOUND;
 
 import com.azure.core.exception.ClientAuthenticationException;
 import com.azure.core.exception.HttpResponseException;
 import com.azure.security.keyvault.secrets.SecretClient;
-import com.azure.security.keyvault.secrets.models.KeyVaultSecret;
-import com.azure.security.keyvault.secrets.models.SecretProperties;
 import io.camunda.secretstore.SecretResolutionResult;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
-import io.camunda.secretstore.SecretResolutionResult.Resolved;
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -26,7 +21,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,7 +48,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Every other failure is mapped by {@link AzureKeyVaultErrors#classify}. The first 403 also logs
  * one WARN for the store, as it may mean the identity lacks its role on the whole vault, which
- * would otherwise show only as one incident per reference.
+ * would otherwise show only as one incident per reference. The read itself is {@link
+ * LatestSecretReader}'s.
  *
  * <p>Listing pages through every secret's properties, never a value, and returns each name that
  * starts with the path prefix, compared case-insensitively as Key Vault compares names, without
@@ -73,10 +68,9 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
 
   private final SecretClient client;
   private final String pathPrefix;
-  private final InstantSource clock;
   private final String storeDescription;
   private final CallTimeout callTimeout;
-  private final AtomicBoolean accessDeniedLogged = new AtomicBoolean();
+  private final LatestSecretReader reader;
 
   /**
    * @param clock what the expiry and activation dates are compared with
@@ -91,9 +85,9 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
       final CallTimeout callTimeout) {
     this.client = client;
     this.pathPrefix = pathPrefix;
-    this.clock = clock;
     this.storeDescription = storeDescription;
     this.callTimeout = callTimeout;
+    reader = new LatestSecretReader(client, clock, storeDescription, callTimeout);
   }
 
   @Override
@@ -108,72 +102,13 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
 
   private SecretResolutionResult resolveSingle(final String name) {
     if (name.isEmpty()) {
-      return new Failed(
-          INVALID_REF, "Invalid secret reference: the secret name must not be empty", null);
+      return AzureSecretResolver.emptyNameRefusal();
     }
     final var secretName = pathPrefix + name;
     if (!AzureKeyVaultSecretStore.NAME_PATTERN.matcher(secretName).matches()) {
       return invalidName(name, secretName);
     }
-    final KeyVaultSecret secret;
-    try {
-      secret = callTimeout.call("read secret " + secretName, () -> client.getSecret(secretName));
-    } catch (final SecretStoreUnavailableException e) {
-      throw e;
-    } catch (final RuntimeException e) {
-      return failedRead(secretName, e);
-    }
-    if (secret == null) {
-      throw new SecretStoreUnavailableException(
-          "Azure Key Vault is unavailable: empty response for secret " + secretName);
-    }
-    final var refusal = refusalFor(secretName, secret.getProperties());
-    if (refusal != null) {
-      return refusal;
-    }
-    final var value = secret.getValue();
-    if (value == null || value.isEmpty()) {
-      return new Failed(
-          NOT_FOUND, "Secret not found: " + secretName + " (its value is empty)", null);
-    }
-    return new Resolved(value);
-  }
-
-  private Failed failedRead(final String secretName, final RuntimeException e) {
-    if (AzureKeyVaultErrors.isSecretDisabled(e)) {
-      return refused(secretName, "is disabled in Azure Key Vault");
-    }
-    final var code = AzureKeyVaultErrors.classify(secretName, e);
-    if (code == ACCESS_DENIED) {
-      warnOnceAboutAccess(secretName, e);
-    }
-    return new Failed(
-        code,
-        AzureKeyVaultErrors.messageFor(code, secretName, e),
-        AzureKeyVaultErrors.causeToKeep(e));
-  }
-
-  /**
-   * Key Vault treats the expiry and activation dates as informational and still returns the value,
-   * and a proxy or emulator may likewise return a disabled bundle; the returned refusal must
-   * therefore never carry the secret.
-   */
-  private @Nullable Failed refusalFor(
-      final String secretName, final @Nullable SecretProperties properties) {
-    if (properties == null) {
-      return null;
-    }
-    return switch (SecretStatus.of(properties, clock.instant())) {
-      case ACTIVE -> null;
-      case DISABLED -> refused(secretName, "is disabled in Azure Key Vault");
-      case EXPIRED -> refused(secretName, "expired on " + properties.getExpiresOn().toInstant());
-      case NOT_YET_ACTIVE ->
-          refused(secretName, "is not active until " + properties.getNotBefore().toInstant());
-    };
-  }
-
-  private static Failed refused(final String secretName, final String reason) {
-    return new Failed(NOT_FOUND, "Secret " + secretName + " " + reason + " and is refused", null);
+    return reader.read(secretName, "Secret");
   }
 
   private Failed invalidName(final String name, final String secretName) {
@@ -192,19 +127,6 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
             + AzureKeyVaultSecretStore.NAME_PATTERN.pattern()
             + "), and names are never rewritten",
         null);
-  }
-
-  // with RBAC scoped per secret, a 403 can be genuine for this one secret: hence "may"
-  private void warnOnceAboutAccess(final String secretName, final Exception e) {
-    if (accessDeniedLogged.compareAndSet(false, true)) {
-      LOG.warn(
-          "{} was denied access to secret '{}' ({}). The identity may lack the 'Key Vault Secrets"
-              + " User' role on the vault or, if the vault uses access policies, the 'get' secret"
-              + " permission. Further denials of this store are not logged again",
-          storeDescription,
-          secretName,
-          AzureKeyVaultErrors.describe(e));
-    }
   }
 
   @Override
