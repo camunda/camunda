@@ -346,7 +346,7 @@ public class DefaultMembershipServiceTest {
     resolver.groups();
 
     // then
-    verify(groupServices).getGroupsByMemberTypeAndMemberIds(any(), any());
+    verify(groupServices).getGroupsByMemberTypeAndMemberIds(any());
   }
 
   private DefaultMembershipService serviceWithAProviderThatHasAGroupsClaim() {
