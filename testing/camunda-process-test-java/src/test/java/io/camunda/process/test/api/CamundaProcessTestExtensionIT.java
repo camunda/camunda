@@ -57,9 +57,14 @@ import io.camunda.process.test.api.judge.MultimodalChatModelAdapter;
 import io.camunda.process.test.api.judge.ResolvedDocument;
 import io.camunda.process.test.api.mock.JobWorkerMockBuilder.JobWorkerMock;
 import io.camunda.process.test.api.mock.VariablesTable;
+import io.camunda.process.test.api.testCases.ImmutableProcessDefinitionSelector;
+import io.camunda.process.test.api.testCases.ImmutableTestCase;
 import io.camunda.process.test.api.testCases.TestCase;
+import io.camunda.process.test.api.testCases.TestCaseInstruction;
+import io.camunda.process.test.api.testCases.TestCaseRunResult;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.api.testCases.TestCaseSource;
+import io.camunda.process.test.api.testCases.instructions.ImmutableCreateProcessInstanceInstruction;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
@@ -691,6 +696,63 @@ public class CamundaProcessTestExtensionIT {
       // then
       CamundaAssert.assertThatProcessInstance(ProcessInstanceSelectors.byProcessId("process"))
           .isCreated();
+    }
+
+    @Test
+    void shouldReturnResultOfPassedTestCase() {
+      // given
+      final BpmnModelInstance process =
+          Bpmn.createExecutableProcess("process").startEvent().endEvent().done();
+      client.newDeployResourceCommand().addProcessModel(process, "process.bpmn").send().join();
+
+      final TestCase testCase =
+          ImmutableTestCase.builder()
+              .name("passing test case")
+              .addInstructions(createProcessInstanceInstruction("process"))
+              .build();
+
+      // when
+      final TestCaseRunResult result = testCaseRunner.execute(testCase);
+
+      // then
+      assertThat(result.getTestCase()).isEqualTo(testCase);
+      assertThat(result.isPassed()).isTrue();
+      assertThat(result.getDuration()).isPositive();
+      assertThat(result.getFailure()).isEmpty();
+    }
+
+    @Test
+    void shouldReturnResultOfFailedTestCase() {
+      // given
+      final TestCaseInstruction failingInstruction =
+          createProcessInstanceInstruction("not-deployed-process");
+      final TestCase testCase =
+          ImmutableTestCase.builder()
+              .name("failing test case")
+              .addInstructions(failingInstruction)
+              .build();
+
+      // when
+      final TestCaseRunResult result = testCaseRunner.execute(testCase);
+
+      // then
+      assertThat(result.isPassed()).isFalse();
+      assertThat(result.getTestCase()).isEqualTo(testCase);
+      assertThat(result.getDuration()).isPositive();
+      assertThat(result.getFailure())
+          .hasValueSatisfying(
+              failure -> {
+                assertThat(failure.getInstruction()).isEqualTo(failingInstruction);
+                assertThat(failure.getInstructionIndex()).isZero();
+                assertThat(failure.getMessage()).contains("not-deployed-process");
+              });
+    }
+
+    private TestCaseInstruction createProcessInstanceInstruction(final String processId) {
+      return ImmutableCreateProcessInstanceInstruction.builder()
+          .processDefinitionSelector(
+              ImmutableProcessDefinitionSelector.builder().processDefinitionId(processId).build())
+          .build();
     }
   }
 
