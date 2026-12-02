@@ -77,9 +77,7 @@ class DiskSpaceUsageMonitorStep extends AbstractBrokerStartupStep {
       final DataCfg data) {
     try {
       FileUtil.ensureDirectoryExists(Paths.get(data.getDirectory()));
-      if (data.useSeparateRuntimeDirectory()) {
-        FileUtil.ensureDirectoryExists(Paths.get(data.getRuntimeDirectory()));
-      }
+      FileUtil.ensureDirectoryExists(data.getRuntimeRootDirectory());
     } catch (final IOException e) {
       startupFuture.completeExceptionally(e);
       return;

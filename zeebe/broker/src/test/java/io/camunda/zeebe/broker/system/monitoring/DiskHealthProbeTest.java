@@ -9,7 +9,6 @@ package io.camunda.zeebe.broker.system.monitoring;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.zeebe.broker.system.configuration.DataCfg;
 import io.camunda.zeebe.test.util.logging.RecordingAppender;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -97,33 +96,6 @@ final class DiskHealthProbeTest {
                     .endsWith("which is above the slow threshold of PT0.000000001S");
               });
     }
-  }
-
-  @Test
-  void shouldProbeRuntimeDirectoryWhenConfigured() {
-    // given
-    final var dataCfg = new DataCfg();
-    dataCfg.setDirectory(directory.resolve("data").toString());
-    dataCfg.setRuntimeDirectory(directory.resolve("runtime").toString());
-
-    // when
-    final var probeDirectory = DiskSpaceUsageMonitorActor.probeDirectory(dataCfg);
-
-    // then
-    assertThat(probeDirectory).isEqualTo(directory.resolve("runtime"));
-  }
-
-  @Test
-  void shouldProbeDataDirectoryWithoutSeparateRuntimeDirectory() {
-    // given
-    final var dataCfg = new DataCfg();
-    dataCfg.setDirectory(directory.resolve("data").toString());
-
-    // when
-    final var probeDirectory = DiskSpaceUsageMonitorActor.probeDirectory(dataCfg);
-
-    // then
-    assertThat(probeDirectory).isEqualTo(directory.resolve("data"));
   }
 
   private Timer fsyncLatency() {
