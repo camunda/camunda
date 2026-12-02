@@ -133,13 +133,26 @@ final class AzureKeyVaultErrors {
   /**
    * A failed listing of the store's secrets, naming the store and Key Vault's answer.
    *
+   * @param what what the listing does, for the message, e.g. {@code "list secrets"}
    * @param hint appended to the message, e.g. the permission to grant, or empty
    */
   static SecretStoreUnavailableException listingUnavailable(
-      final String storeDescription, final Exception e, final String hint) {
+      final String storeDescription, final String what, final Exception e, final String hint) {
     return new SecretStoreUnavailableException(
-        storeDescription + " is unavailable to list secrets: " + describe(e) + hint,
+        storeDescription + " is unavailable to " + what + ": " + describe(e) + hint,
         causeToKeep(e));
+  }
+
+  /**
+   * Whether the vault refused the identity with 403, rather than its network rules refusing the
+   * caller or a sign-in failing.
+   */
+  static boolean isPermissionDenied(final RuntimeException e) {
+    return e instanceof final HttpResponseException http
+        && !(e instanceof ClientAuthenticationException)
+        && http.getResponse() != null
+        && http.getResponse().getStatusCode() == 403
+        && !isRefusedByNetworkRules(http);
   }
 
   /**
