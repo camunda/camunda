@@ -301,8 +301,8 @@ public class DefaultExporterResourceProviderTest {
   }
 
   @Test
-  void shouldNotRegisterTheVariableHistoryHandlerByDefault() {
-    // given the default configuration, where the audit log is on and the history switch is off
+  void shouldRegisterTheVariableHistoryHandlerByDefault() {
+    // given the default configuration, where the audit log and the history switch are on
     final var config = new ExporterConfiguration();
 
     // when
@@ -315,6 +315,27 @@ public class DefaultExporterResourceProviderTest {
         TestObjectMapper.objectMapper());
 
     // then
+    final var handlers = provider.getExportHandlers();
+    assertThat(handlers).filteredOn(VariableHistoryHandler.class::isInstance).hasSize(1);
+    assertThat(handlers).anyMatch(AuditLogHandler.class::isInstance);
+  }
+
+  @Test
+  void shouldNotRegisterTheVariableHistoryHandlerWhenItsSwitchIsOff() {
+    // given the audit log is on, and the history switch is off
+    final var config = new ExporterConfiguration();
+    config.getAuditLog().setVariableHistoryEnabled(false);
+
+    // when
+    final var provider = new DefaultExporterResourceProvider();
+    provider.init(
+        config,
+        mock(ExporterEntityCacheProvider.class),
+        new ExporterTestContext().setPartitionId(PROCESS_DEFINITION_PARTITION),
+        new ExporterMetadata(TestObjectMapper.objectMapper()),
+        TestObjectMapper.objectMapper());
+
+    // then the audit log keeps its handlers, and the history has none
     final var handlers = provider.getExportHandlers();
     assertThat(handlers).noneMatch(VariableHistoryHandler.class::isInstance);
     assertThat(handlers).anyMatch(AuditLogHandler.class::isInstance);

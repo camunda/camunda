@@ -89,15 +89,15 @@ class AuditLogTest {
   }
 
   @Test
-  void shouldDisableVariableHistoryByDefault() {
+  void shouldEnableVariableHistoryByDefault() {
     // when
     final AuditLog auditLog = new AuditLog();
 
     // then
     assertThat(auditLog.isVariableHistoryEnabled())
-        .as("The variable history is off until it is switched on")
-        .isFalse();
-    assertThat(auditLog.toConfiguration().isVariableHistoryEnabled()).isFalse();
+        .as("The variable history is on unless it is switched off")
+        .isTrue();
+    assertThat(auditLog.toConfiguration().isVariableHistoryEnabled()).isTrue();
   }
 
   @Test
@@ -131,16 +131,16 @@ class AuditLogTest {
 
   @Test
   void shouldConvertVariableHistorySwitch() {
-    // given the switch is on and no actor has categories
+    // given the switch is off, against its default, and no actor has categories
     final AuditLog auditLog = new AuditLog();
     auditLog.getUser().setCategories(Set.of());
-    auditLog.setVariableHistoryEnabled(true);
+    auditLog.setVariableHistoryEnabled(false);
 
     // when
     final AuditLogConfiguration config = auditLog.toConfiguration();
 
     // then the switch is converted and does not enable the audit log by itself
-    assertThat(config.isVariableHistoryEnabled()).isTrue();
+    assertThat(config.isVariableHistoryEnabled()).isFalse();
     assertThat(config.isEnabled()).isFalse();
   }
 
