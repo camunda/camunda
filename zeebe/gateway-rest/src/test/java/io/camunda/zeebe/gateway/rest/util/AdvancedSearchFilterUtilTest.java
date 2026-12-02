@@ -19,7 +19,7 @@ import io.camunda.zeebe.gateway.protocol.rest.AdvancedStringFilter;
 import io.camunda.zeebe.gateway.protocol.rest.BasicStringFilter;
 import io.camunda.zeebe.gateway.protocol.rest.DecisionDefinitionTypeEnum;
 import io.camunda.zeebe.gateway.rest.RestControllerTest;
-import io.camunda.zeebe.gateway.rest.util.AdvancedSearchFilterUtil.ValueIssue;
+import io.camunda.zeebe.gateway.rest.util.AdvancedSearchFilterUtil.InvalidFilterValue;
 import java.io.UncheckedIOException;
 import java.time.OffsetDateTime;
 import java.util.Collections;
@@ -170,8 +170,8 @@ class AdvancedSearchFilterUtilTest {
       strings = {"{}", "{\"$in\": []}", "{\"$notIn\": []}", "{\"$in\": [], \"$notIn\": []}"})
   void shouldReportEmptyWhenNoOperatorYieldsAValue(final String json) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.findValueIssue(basicStringFilter(json)))
-        .contains(ValueIssue.EMPTY);
+    assertThat(AdvancedSearchFilterUtil.findInvalidFilterValue(basicStringFilter(json)))
+        .contains(InvalidFilterValue.EMPTY);
   }
 
   @ParameterizedTest
@@ -193,8 +193,8 @@ class AdvancedSearchFilterUtilTest {
       })
   void shouldReportNullListValue(final String json) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.findValueIssue(basicStringFilter(json)))
-        .contains(ValueIssue.NULL_LIST_VALUE);
+    assertThat(AdvancedSearchFilterUtil.findInvalidFilterValue(basicStringFilter(json)))
+        .contains(InvalidFilterValue.NULL_LIST_VALUE);
   }
 
   @ParameterizedTest
@@ -215,14 +215,14 @@ class AdvancedSearchFilterUtilTest {
       })
   void shouldReportNoIssueForUsableFilter(final String json) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.findValueIssue(basicStringFilter(json))).isEmpty();
+    assertThat(AdvancedSearchFilterUtil.findInvalidFilterValue(basicStringFilter(json))).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("providePlainValues")
   void shouldReportNoIssueForPlainValue(final String name, final Object value) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.findValueIssue(value)).isEmpty();
+    assertThat(AdvancedSearchFilterUtil.findInvalidFilterValue(value)).isEmpty();
   }
 
   private static Stream<Arguments> providePlainValues() {
