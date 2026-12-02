@@ -9,7 +9,9 @@ package io.camunda.zeebe.broker.bootstrap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +20,7 @@ import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.clusterbehavior.tracker.api.ClusterBehaviorTracker;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +96,39 @@ class ClusterBehaviorTrackerStepTest {
       // then
       final var tracker = testBrokerStartupContext.getClusterBehaviorTracker();
       assertThat(tracker.supported().behaviorVersion()).isEqualTo(binaryVersion);
+    }
+
+    @Test
+    void shouldUseOverriddenVersionAsBehaviorVersion() {
+      // given
+      try (final var versionUtil = mockStatic(VersionUtil.class, CALLS_REAL_METHODS)) {
+        versionUtil.when(VersionUtil::getVersion).thenReturn("9.1.2-alpha1");
+
+        // when
+        sut.startup(testBrokerStartupContext);
+        await().until(startupFuture::isDone);
+      }
+
+      // then
+      final var tracker = testBrokerStartupContext.getClusterBehaviorTracker();
+      assertThat(tracker.supported().behaviorVersion())
+          .isEqualTo(new SemanticVersion(9, 1, 2, null, null));
+    }
+
+    @Test
+    void shouldFallBackToUnknownVersionWhenVersionCannotBeParsed() {
+      // given
+      try (final var versionUtil = mockStatic(VersionUtil.class, CALLS_REAL_METHODS)) {
+        versionUtil.when(VersionUtil::getVersion).thenReturn("development");
+
+        // when
+        sut.startup(testBrokerStartupContext);
+        await().until(startupFuture::isDone);
+      }
+
+      // then
+      final var tracker = testBrokerStartupContext.getClusterBehaviorTracker();
+      assertThat(tracker.supported().behaviorVersion()).isEqualTo(ClusterBehavior.UNKNOWN_VERSION);
     }
 
     @Test
