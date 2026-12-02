@@ -15,8 +15,8 @@
 elasticsearch:
   es8:
     - "8.16.4"
-    - &saas "8.17.4"
-    - "8.18.8"
+    - "8.17.4"
+    - &saas "8.18.8"
   saas: *saas
 
 opensearch:
