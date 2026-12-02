@@ -20,6 +20,7 @@ import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogFlusher;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.zeebe.journal.file.SegmentAllocator;
+import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
 import java.time.Duration;
 
 /** Raft storage configuration. */
@@ -32,14 +33,13 @@ public class RaftStorageConfig {
   private static final int DEFAULT_JOURNAL_INDEX_DENSITY = 100;
 
   private static final boolean DEFAULT_PREALLOCATE_SEGMENT_FILES = true;
-  private static final Duration DEFAULT_SLOW_FLUSH_THRESHOLD = Duration.ofSeconds(1);
 
   private long segmentSize = DEFAULT_MAX_SEGMENT_SIZE;
   private RaftLogFlusher.Factory flusherFactory = DEFAULT_FLUSHER_FACTORY;
   private long freeDiskSpace = DEFAULT_FREE_DISK_SPACE;
   private int journalIndexDensity = DEFAULT_JOURNAL_INDEX_DENSITY;
   private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
-  private Duration slowFlushThreshold = DEFAULT_SLOW_FLUSH_THRESHOLD;
+  private Duration slowFlushThreshold = SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD;
 
   /**
    * Returns the Raft log segment size.

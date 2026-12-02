@@ -28,6 +28,9 @@ import java.time.Duration;
 @SuppressWarnings("UnusedReturnValue")
 public class SegmentedJournalBuilder {
 
+  /** Journal flushes taking longer than this are logged as slow, unless configured otherwise. */
+  public static final Duration DEFAULT_SLOW_FLUSH_THRESHOLD = Duration.ofSeconds(1);
+
   private static final String DEFAULT_NAME = "journal";
   private static final String DEFAULT_DIRECTORY = System.getProperty("user.dir");
   private static final int DEFAULT_MAX_SEGMENT_SIZE = 1024 * 1024 * 32;
@@ -49,7 +52,7 @@ public class SegmentedJournalBuilder {
   private JournalMetaStore journalMetaStore;
   private final MeterRegistry meterRegistry;
   private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
-  private Duration slowFlushThreshold = JournalMetrics.DEFAULT_SLOW_FLUSH_THRESHOLD;
+  private Duration slowFlushThreshold = DEFAULT_SLOW_FLUSH_THRESHOLD;
 
   SegmentedJournalBuilder(final MeterRegistry meterRegistry) {
     this.meterRegistry = meterRegistry;
