@@ -163,6 +163,89 @@ public class UserTaskIT {
   }
 
   @TestTemplate
+  public void shouldFindUserTasksByRootProcessInstanceKey(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final long rootProcessInstanceKey = nextKey();
+    final var inRoot =
+        UserTaskFixtures.createRandomized(
+            b ->
+                b.processInstanceKey(rootProcessInstanceKey)
+                    .rootProcessInstanceKey(rootProcessInstanceKey));
+    final var inCalledProcess =
+        UserTaskFixtures.createRandomized(
+            b -> b.processInstanceKey(nextKey()).rootProcessInstanceKey(rootProcessInstanceKey));
+    final var inOtherRoot =
+        UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(nextKey()));
+    createAndSaveUserTask(rdbmsService, inRoot);
+    createAndSaveUserTask(rdbmsService, inCalledProcess);
+    createAndSaveUserTask(rdbmsService, inOtherRoot);
+
+    // when
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                new UserTaskQuery(
+                    new UserTaskFilter.Builder()
+                        .rootProcessInstanceKeys(rootProcessInstanceKey)
+                        .build(),
+                    UserTaskSort.of(b -> b),
+                    SearchQueryPage.of(b -> b.from(0).size(10))));
+
+    // then
+    assertThat(searchResult.items())
+        .extracting(UserTaskEntity::userTaskKey)
+        .containsExactlyInAnyOrder(inRoot.userTaskKey(), inCalledProcess.userTaskKey());
+  }
+
+  @TestTemplate
+  public void shouldNotMatchUserTasksWithoutRootProcessInstanceKeyByNegatedOperators(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given - a task exported before 8.9 has no root process instance key
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final long rootA = nextKey();
+    final long rootB = nextKey();
+    final var inRootA = UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(rootA));
+    final var inRootB = UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(rootB));
+    final var withoutRoot = UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(null));
+    createAndSaveUserTask(rdbmsService, inRootA);
+    createAndSaveUserTask(rdbmsService, inRootB);
+    createAndSaveUserTask(rdbmsService, withoutRoot);
+    final var keys =
+        new Long[] {inRootA.userTaskKey(), inRootB.userTaskKey(), withoutRoot.userTaskKey()};
+
+    // when
+    final var notEquals = searchRootKeyOperations(rdbmsService, keys, Operation.neq(rootA));
+    final var notIn = searchRootKeyOperations(rdbmsService, keys, Operation.notIn(rootB));
+    final var notExists = searchRootKeyOperations(rdbmsService, keys, Operation.exists(false));
+
+    // then - NULL never matches != or NOT IN; $exists: false finds it
+    assertThat(notEquals).containsExactly(inRootB.userTaskKey());
+    assertThat(notIn).containsExactly(inRootA.userTaskKey());
+    assertThat(notExists).containsExactly(withoutRoot.userTaskKey());
+  }
+
+  private static java.util.List<Long> searchRootKeyOperations(
+      final RdbmsService rdbmsService, final Long[] userTaskKeys, final Operation<Long> operation) {
+    return rdbmsService
+        .getUserTaskReader()
+        .search(
+            new UserTaskQuery(
+                new UserTaskFilter.Builder()
+                    .userTaskKeys(userTaskKeys)
+                    .rootProcessInstanceKeyOperations(operation)
+                    .build(),
+                UserTaskSort.of(b -> b),
+                SearchQueryPage.of(b -> b.from(0).size(10))))
+        .items()
+        .stream()
+        .map(UserTaskEntity::userTaskKey)
+        .toList();
+  }
+
+  @TestTemplate
   public void shouldMarkAndClearUserTaskSuspension(
       final CamundaRdbmsTestApplication testApplication) {
     // given
