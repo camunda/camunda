@@ -81,7 +81,6 @@ export class OperateProcessInstanceViewModificationModePage {
     operation: Locator;
     scope: Locator;
     nameValue: Locator;
-    childRow: Locator;
     deleteVariableModificationButton: Locator;
   };
 
@@ -129,7 +128,7 @@ export class OperateProcessInstanceViewModificationModePage {
       page
         .getByRole('table', {name: 'Variable List', exact: true})
         .getByRole('row')
-        .filter({has: page.getByTitle(name, {exact: true})});
+        .filter({has: page.getByRole('cell', {name, exact: true})});
     this.newVariableRow = (index: number | string) =>
       page
         .getByRole('table', {name: 'Variable List', exact: true})
@@ -157,11 +156,14 @@ export class OperateProcessInstanceViewModificationModePage {
       name: /add variable/i,
     });
     this.modalDialog = page.getByRole('dialog');
-    this.noVariablesText = page.getByText(/The element has no variables/i);
+    this.noVariablesText = page.getByRole('heading', {
+      name: 'This element has no variables',
+    });
     this.newVariableByIndex = (index: number) => ({
-      name: this.newVariableRow(index).locator(
-        `[id="newVariables[${index}].name"]`,
-      ),
+      name: this.newVariableRow(index).getByRole('textbox', {
+        name: 'Name',
+        exact: true,
+      }),
       readModeValue: this.newVariableRow(index)
         .getByRole('group', {name: 'Value', exact: true})
         .getByRole('textbox'),
@@ -188,9 +190,8 @@ export class OperateProcessInstanceViewModificationModePage {
           .getByRole('textbox'),
       },
       valueErrorMessage: this.newVariableRow(index)
-        .getByRole('cell')
-        .nth(1)
-        .locator(`.cds--form-requirement`),
+        .getByRole('group', {name: 'Value', exact: true})
+        .getByRole('alert'),
       nameErrorMessage: this.newVariableRow(index)
         .getByRole('cell')
         .nth(0)
@@ -198,7 +199,7 @@ export class OperateProcessInstanceViewModificationModePage {
     });
 
     this.editableExistingVariableByName = (name: string) => ({
-      name: this.variableRow(name).getByTitle(name),
+      name: this.variableRow(name).getByRole('cell').nth(0),
       readModeValue: this.variableRow(name).getByRole('group', {
         name,
         exact: true,
@@ -225,102 +226,56 @@ export class OperateProcessInstanceViewModificationModePage {
           .getByRole('code')
           .getByRole('textbox'),
       },
-      valueErrorMessage: this.variableRow(name).locator(
-        `[id="${name}-error-msg"]`,
-      ),
+      valueErrorMessage: this.variableRow(name)
+        .getByRole('group', {name, exact: true})
+        .getByRole('alert'),
     });
     this.applyModificationDialog = this.page.getByRole('dialog', {
       name: 'Apply Modifications',
     });
+    const elementModificationRow = (index: number) =>
+      this.applyModificationDialog
+        .getByRole('row')
+        .filter({
+          has: this.page.getByRole('button', {
+            name: 'Delete element modification',
+          }),
+        })
+        .nth(index);
     this.applyModificationDialogFlowNodeModificationRowByIndex = (
       index: number,
     ) => ({
-      operation: this.applyModificationDialog
-        .getByRole('table')
-        .nth(0)
-        .locator('tbody')
-        .getByRole('row')
-        .nth(index)
-        .getByRole('cell')
-        .nth(1),
-      flowNode: this.applyModificationDialog
-        .getByRole('table')
-        .nth(0)
-        .locator('tbody')
-        .getByRole('row')
-        .nth(index)
-        .getByRole('cell')
-        .nth(2),
-      instanceKey: this.applyModificationDialog
-        .getByRole('table')
-        .nth(0)
-        .locator('tbody')
-        .getByRole('row')
-        .nth(index)
-        .getByRole('cell')
-        .nth(3),
-      affectedTokens: this.applyModificationDialog
-        .getByRole('table')
-        .nth(0)
-        .locator('tbody')
-        .getByRole('row')
-        .nth(index)
-        .getByTestId('affected-token-count'),
-      deleteFlowNodeModificationButton: this.applyModificationDialog
-        .getByRole('table')
-        .nth(0)
-        .locator('tbody')
-        .getByRole('row')
-        .nth(index)
-        .getByRole('cell')
-        .nth(5)
-        .getByRole('button', {name: 'Delete element modification'}),
+      operation: elementModificationRow(index).getByRole('cell').nth(0),
+      flowNode: elementModificationRow(index).getByRole('cell').nth(1),
+      instanceKey: elementModificationRow(index).getByRole('cell').nth(2),
+      affectedTokens: elementModificationRow(index).getByRole('cell').nth(3),
+      deleteFlowNodeModificationButton: elementModificationRow(index).getByRole(
+        'button',
+        {name: 'Delete element modification'},
+      ),
     });
+    const variableModificationRow = (index: number) =>
+      this.applyModificationDialog
+        .getByRole('row')
+        .filter({
+          has: this.page.getByRole('button', {
+            name: 'Delete variable modification',
+          }),
+        })
+        .nth(index);
     this.applyModificationDialogVariableModificationRowByIndex = (
       index: number,
     ) => ({
-      expandChangesButton: this.applyModificationDialog
-        .getByRole('table')
-        .nth(1)
-        .locator('tr[data-parent-row="true"]')
-        .nth(index)
+      expandChangesButton: variableModificationRow(index)
         .getByRole('cell')
         .nth(0)
         .getByRole('button'),
-      operation: this.applyModificationDialog
-        .getByRole('table')
-        .nth(1)
-        .locator('tr[data-parent-row="true"]')
-        .nth(index)
-        .getByRole('cell')
-        .nth(1),
-      scope: this.applyModificationDialog
-        .getByRole('table')
-        .nth(1)
-        .locator('tr[data-parent-row="true"]')
-        .nth(index)
-        .getByRole('cell')
-        .nth(2),
-      nameValue: this.applyModificationDialog
-        .getByRole('table')
-        .nth(1)
-        .locator('tr[data-parent-row="true"]')
-        .nth(index)
-        .getByRole('cell')
-        .nth(3),
-      childRow: this.applyModificationDialog
-        .getByRole('table')
-        .nth(1)
-        .locator('tr[data-child-row="true"]')
-        .nth(index),
-      deleteVariableModificationButton: this.applyModificationDialog
-        .getByRole('table')
-        .nth(1)
-        .locator('tr[data-parent-row="true"]')
-        .nth(index)
-        .getByRole('cell')
-        .nth(5)
-        .getByRole('button', {name: 'Delete variable modification'}),
+      operation: variableModificationRow(index).getByRole('cell').nth(1),
+      scope: variableModificationRow(index).getByRole('cell').nth(2),
+      nameValue: variableModificationRow(index).getByRole('cell').nth(3),
+      deleteVariableModificationButton: variableModificationRow(
+        index,
+      ).getByRole('button', {name: 'Delete variable modification'}),
     });
   }
 
@@ -475,9 +430,10 @@ export class OperateProcessInstanceViewModificationModePage {
   }
 
   getNewVariableNameFieldSelector = (variableIndex: string) => {
-    return this.newVariableRow(variableIndex).locator(
-      `[id="newVariables[${variableIndex}].name"]`,
-    );
+    return this.newVariableRow(variableIndex).getByRole('textbox', {
+      name: 'Name',
+      exact: true,
+    });
   };
 
   getNewVariableValueFieldSelector = (variableIndex: string) => {
@@ -557,9 +513,9 @@ export class OperateProcessInstanceViewModificationModePage {
   }
 
   async editVariableValue(variableName: string, value: string) {
-    await this.getEditVariableFieldSelector(variableName).focus();
-
-    await this.expectEditorToBeLoaded();
+    const field = this.getEditVariableFieldSelector(variableName);
+    await field.focus();
+    await expect(field).toBeFocused();
 
     await this.clearMonacoEditor();
 
