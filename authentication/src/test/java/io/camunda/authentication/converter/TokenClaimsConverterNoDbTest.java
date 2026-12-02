@@ -15,6 +15,7 @@ import io.camunda.authentication.service.NoDBMembershipService;
 import io.camunda.security.configuration.AuthenticationConfiguration;
 import io.camunda.security.configuration.OidcAuthenticationConfiguration;
 import io.camunda.security.configuration.SecurityConfiguration;
+import io.camunda.security.entity.AuthenticationMethod;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,7 @@ public class TokenClaimsConverterNoDbTest {
     oidcConfig.setUsernameClaim("preferred_username");
     oidcConfig.setClientIdClaim("azp");
     oidcConfig.setGroupsClaim("groups");
+    authConfig.setMethod(AuthenticationMethod.OIDC);
     authConfig.setOidc(oidcConfig);
     securityConfiguration.setAuthentication(authConfig);
 
@@ -203,6 +205,7 @@ public class TokenClaimsConverterNoDbTest {
     oidcConfig.setClientIdClaim("azp");
     // No groupsClaim set
     final var authConfig = new AuthenticationConfiguration();
+    authConfig.setMethod(AuthenticationMethod.OIDC);
     authConfig.setOidc(oidcConfig);
     final var config = new SecurityConfiguration();
     config.setAuthentication(authConfig);
