@@ -256,6 +256,7 @@ public final class ZeebePartitionFactory {
     context.setClusterConfigurationService(clusterConfigurationService);
     context.setBackupCompressor(backupCompressor);
     context.setBackupFormatGate(BackupServiceTransitionStep.streamingBackupFormatGate(context));
+    context.setMembershipService(membershipService);
 
     final PartitionTransition newTransitionBehavior =
         new PartitionTransitionImpl(generateTransitionSteps());
