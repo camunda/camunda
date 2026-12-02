@@ -353,7 +353,6 @@ const NativeExpansionCell: React.FC<ExpandableListVariantProps> = ({
 				'contents',
 				'[&_[data-slot=table]]:table-fixed',
 				'[&_[data-slot=table-container]]:overflow-visible!',
-				'[&_[data-slot=table-container]]:rounded-none! [&_[data-slot=table-container]]:border-0! [&_[data-slot=table-container]]:shadow-none!',
 				'[&_[data-slot=table-header]]:sticky [&_[data-slot=table-header]]:top-0 [&_[data-slot=table-header]]:z-10',
 				// See `ComposedCell`'s equivalent comment: the DS `<TableRow>`'s
 				// `border-b` row divider gets its color from the same `.c4-ui *`
@@ -368,6 +367,7 @@ const NativeExpansionCell: React.FC<ExpandableListVariantProps> = ({
 				data={displayRows}
 				aria-label={header}
 				getRowId={getDisplayRowId}
+				borderless
 				loading={isPending}
 			/>
 		</div>

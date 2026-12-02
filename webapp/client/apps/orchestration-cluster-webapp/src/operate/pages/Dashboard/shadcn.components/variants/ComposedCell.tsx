@@ -78,7 +78,6 @@ const ComposedCell: React.FC<ExpandableListVariantProps> = ({
 				'[&_[data-slot=table-row]>[data-slot=table-head]:first-child]:w-10',
 				'[&_tr:has([data-expandable=false])_[data-slot=data-table-expand-toggle]]:hidden!',
 				'[&_[data-slot=table-container]]:overflow-visible!',
-				'[&_[data-slot=table-container]]:rounded-none! [&_[data-slot=table-container]]:border-0! [&_[data-slot=table-container]]:shadow-none!',
 				'[&_[data-slot=table-header]]:sticky [&_[data-slot=table-header]]:top-0 [&_[data-slot=table-header]]:z-10',
 				// The DS `<TableRow>`'s row-divider (`border-b`) only sets
 				// width/style; its color comes from the same `.c4-ui *` reset
@@ -96,6 +95,7 @@ const ComposedCell: React.FC<ExpandableListVariantProps> = ({
 				expansion={(displayRow) => (displayRow.kind === 'row' ? renderExpansion(displayRow.row) : null)}
 				aria-label={header}
 				getRowId={(displayRow) => (displayRow.kind === 'row' ? displayRow.row.id : displayRow.id)}
+				borderless
 				loading={isPending}
 			/>
 		</div>
