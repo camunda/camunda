@@ -119,7 +119,7 @@ jobs:
       - name: Build dependencies
         uses: ./.github/actions/run-maven
         with:
-          parameters: install -pl qa/acceptance-tests -am -Dquickly
+          parameters: install -pl qa/acceptance-tests -am -Dquickly -Pprepare-offline
 
       - name: Import secrets from Vault
         id: secrets
