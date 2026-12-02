@@ -28,6 +28,7 @@ import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.AgentInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
+import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.DraftTaskVariableTemplate;
@@ -102,7 +103,8 @@ public class IndexDescriptors {
                 new AgentInstanceTemplate(indexPrefix, isElasticsearch),
                 new AgentHistoryTemplate(indexPrefix, isElasticsearch),
                 new AgentDefinitionIndex(indexPrefix, isElasticsearch),
-                new VariableHistoryTemplate(indexPrefix, isElasticsearch))
+                new VariableHistoryTemplate(indexPrefix, isElasticsearch),
+                new CaseTemplate(indexPrefix, isElasticsearch))
             .collect(Collectors.toMap(Object::getClass, Function.identity()));
   }
 

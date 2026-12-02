@@ -905,11 +905,11 @@ final class ElasticsearchArchiverRepositoryIT {
         .untilAsserted(
             () ->
                 // number of index templates
-                verify(indicesClientSpy, times(25)).putSettings(captor.capture()));
+                verify(indicesClientSpy, times(26)).putSettings(captor.capture()));
 
     final var putIndicesSettingsRequests = captor.getAllValues();
     assertThat(putIndicesSettingsRequests)
-        .hasSize(25)
+        .hasSize(26)
         .allSatisfy(
             request -> {
               assertThat(request.index()).hasSize(1);

@@ -17,6 +17,7 @@ import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
 import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.AgentInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
+import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
@@ -40,6 +41,9 @@ import io.camunda.webapps.schema.entities.VariableEntity;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity;
 import io.camunda.webapps.schema.entities.agentinstance.AgentInstanceEntity;
 import io.camunda.webapps.schema.entities.auditlog.AuditLogEntity;
+import io.camunda.webapps.schema.entities.cases.CaseEntity;
+import io.camunda.webapps.schema.entities.cases.CaseJoinRelation;
+import io.camunda.webapps.schema.entities.cases.CaseStageEntity;
 import io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity;
 import io.camunda.webapps.schema.entities.flownode.FlowNodeInstanceEntity;
 import io.camunda.webapps.schema.entities.incident.IncidentEntity;
@@ -233,6 +237,46 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
           verifyMoved(listViewTemplate, client, processInstance, "2020-01-01");
           for (final var child : childEntities) {
             verifyMoved(listViewTemplate, client, processInstance, child, "2020-01-01");
+          }
+        });
+  }
+
+  @TestTemplate
+  void shouldArchiveCaseAndItsStageChildren(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+          final var caseTemplate = resourceProvider.getIndexTemplateDescriptor(CaseTemplate.class);
+
+          final ProcessInstanceForListViewEntity processInstance =
+              processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+          final CaseEntity caseEntity = caseEntity(processInstance);
+          final List<CaseStageEntity> stages =
+              List.of(caseStageEntity(caseEntity), caseStageEntity(caseEntity));
+
+          store(listViewTemplate, client, processInstance);
+          store(caseTemplate, client, caseEntity);
+          for (final var stage : stages) {
+            store(caseTemplate, client, caseEntity, stage);
+          }
+
+          client.refresh(testPrefix);
+
+          // when
+          final var archived = job.execute();
+
+          // then
+          assertThat(archived).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+
+          // the stages are archived with their case, from the shard of their case
+          verifyMoved(listViewTemplate, client, processInstance, "2020-01-01");
+          verifyMoved(caseTemplate, client, caseEntity, "2020-01-01");
+          for (final var stage : stages) {
+            verifyMoved(caseTemplate, client, caseEntity, stage, "2020-01-01");
           }
         });
   }
@@ -575,7 +619,10 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
             List.of(agentHistoryEntity(processInstance))),
         new DependentEntities(
             resourceProvider.getIndexTemplateDescriptor(VariableHistoryTemplate.class),
-            List.of(variableHistoryEntity(processInstance))));
+            List.of(variableHistoryEntity(processInstance))),
+        new DependentEntities(
+            resourceProvider.getIndexTemplateDescriptor(CaseTemplate.class),
+            List.of(caseEntity(processInstance))));
   }
 
   private ProcessInstanceForListViewEntity processInstanceForListViewEntity(final String endDate) {
@@ -746,6 +793,24 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
     final VariableHistoryEntity entity = create(VariableHistoryEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
     entity.setRootProcessInstanceKey(processInstance.getKey());
+    return entity;
+  }
+
+  private CaseEntity caseEntity(final ProcessInstanceForListViewEntity processInstance) {
+    final CaseEntity entity = create(CaseEntity::new);
+    entity.setProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(processInstance.getKey());
+    entity.setCaseKey(Long.parseLong(entity.getId()));
+    entity.setJoin(new CaseJoinRelation(CaseTemplate.CASE_JOIN_RELATION));
+    return entity;
+  }
+
+  private CaseStageEntity caseStageEntity(final CaseEntity caseEntity) {
+    final CaseStageEntity entity = create(CaseStageEntity::new);
+    entity.setProcessInstanceKey(caseEntity.getProcessInstanceKey());
+    entity.setRootProcessInstanceKey(caseEntity.getRootProcessInstanceKey());
+    entity.setCaseKey(caseEntity.getCaseKey());
+    entity.setJoin(new CaseJoinRelation(CaseTemplate.STAGE_JOIN_RELATION, caseEntity.getCaseKey()));
     return entity;
   }
 
