@@ -63,7 +63,14 @@ public enum VariableOperationType {
    */
   JOB_ERROR,
 
-  /** The completion of an execution listener job. */
+  /**
+   * The completion of an execution listener job, for a {@code beforeAll}, start, end or cancel
+   * listener. The causing element is the element that owns the listener. For a {@code beforeAll}
+   * listener, that is the multi-instance body.
+   *
+   * <p>If a suspension of the process instance delays the completion, the variables carry the
+   * identity of the request that resumes the instance.
+   */
   EXECUTION_LISTENER_COMPLETION,
 
   /**
