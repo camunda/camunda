@@ -231,7 +231,7 @@ const ProcessInstanceDetails: React.FC = () => {
 	if (isFetchingElementError) {
 		return (
 			<div role="region" aria-label={t('operate.processInstance.details.title')} className="flex h-full min-h-0">
-				<DataLoadErrorAlert className="pt-0" onRetry={() => void refetchElement()} />
+				<DataLoadErrorAlert onRetry={() => void refetchElement()} />
 			</div>
 		);
 	}
