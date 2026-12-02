@@ -67,7 +67,7 @@ jobs:
     permissions:
       id-token: write # Vault JWT login
       contents: read # checkout, for the local action
-      pull-requests: write # sticky comment, no-issue label, blocking review (internal PRs only)
+      pull-requests: write # blocking review + no-issue label (internal PRs only)
       issues: write # recreate the no-issue label if it was deleted
     env:
       TEST_PRODUCT: Orchestration Cluster
