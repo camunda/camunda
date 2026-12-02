@@ -299,6 +299,51 @@ final class Es9PrepareIT {
   }
 
   @Test
+  void shouldBlockWhenFinishingAnInterruptedSwapNeedsAClosedCopy() throws Exception {
+    // given: the source is gone and the copy that migrate would clone is closed
+    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    createCopy(true, 0);
+    http("POST", url + "/" + COPY_OF_COPIED_OC + "/_close", "");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result))
+        .contains(
+            ReasonCode.UNRECOVERABLE_SWAP.with(COPY_OF_COPIED_OC) + " is closed or unreadable");
+  }
+
+  @Test
+  void shouldCreditAnEmptySourceThatTheCloneReplaces() throws Exception {
+    // given: an empty source of one shard is recreated and replaced by a copy of one shard
+    createEmptySourceWithOneShard();
+    createCopy(true, 0, 1);
+    limitShardsPerNode(51);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+  }
+
+  @Test
+  void shouldBlockWhenTheCloneOfAnInterruptedSwapIsLargerThanTheEmptySourceItReplaces()
+      throws Exception {
+    // given: an empty source of one shard is recreated and replaced by a copy of two shards
+    createEmptySourceWithOneShard();
+    createCopy(true, 0, 2);
+    limitShardsPerNode(51);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).contains("shards, above the limit");
+  }
+
+  @Test
   void shouldBlockWhenSourceIsMissingNextToItsCopy() throws Exception {
     // given
     createCopy(false, 0);
@@ -474,16 +519,35 @@ final class Es9PrepareIT {
         .contains(ReasonCode.UNKNOWN_INDEX.with("data stream " + UNKNOWN_STREAM));
   }
 
+  private static void createEmptySourceWithOneShard() throws Exception {
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPIED_OC,
+        "{\"settings\":{\"number_of_shards\":1,\"number_of_replicas\":0}}");
+  }
+
+  private static void limitShardsPerNode(final int limit) throws Exception {
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
+        "{\"persistent\":{\"cluster.max_shards_per_node\":" + limit + "}}");
+  }
+
   private static void createCopy(final boolean swapStarted, final long baseline) throws Exception {
+    createCopy(swapStarted, baseline, 1);
+  }
+
+  private static void createCopy(final boolean swapStarted, final long baseline, final int shards)
+      throws Exception {
     http(
         "PUT",
         "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC,
         String.format(
             """
-            {"settings":{"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
+            {"settings":{"number_of_shards":%d,"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
             {"source_name":"%s","baselines":{"0":%d},"swap_started":%b}}}}\
             """,
-            COPIED_OC, baseline, swapStarted));
+            shards, COPIED_OC, baseline, swapStarted));
   }
 
   private ModeResult prepare() throws IOException {
