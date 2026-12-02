@@ -127,7 +127,7 @@ test.describe('Process Instances Table', () => {
       );
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('3 results')).toBeVisible();
+          await expect(page.getByText(/\b3 results\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();

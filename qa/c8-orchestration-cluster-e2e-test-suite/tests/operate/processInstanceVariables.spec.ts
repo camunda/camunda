@@ -200,7 +200,7 @@ test.describe('Process Instance Variables', () => {
         processInstanceKey,
       );
 
-      await expect(page.getByText('1 result')).toBeVisible();
+      await expect(page.getByText(/\b1 result\b/)).toBeVisible();
       await operateProcessesPage.assertProcessInstanceLink(processInstanceKey);
     });
   });

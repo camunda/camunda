@@ -304,7 +304,9 @@ test.describe('Processes', () => {
       );
       await operateFiltersPanelPage.selectVersion('1');
 
-      await expect(page.getByText('1 result')).toBeVisible({timeout: 60000});
+      await expect(page.getByText(/\b1 result\b/)).toBeVisible({
+        timeout: 60000,
+      });
     });
 
     await test.step('Cancel the running instance', async () => {
