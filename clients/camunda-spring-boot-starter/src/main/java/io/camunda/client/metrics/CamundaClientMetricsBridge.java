@@ -23,6 +23,9 @@ import io.camunda.client.api.worker.JobWorkerMetrics;
  */
 public class CamundaClientMetricsBridge implements JobWorkerMetrics {
 
+  // A literal rather than MicrometerJobWorkerMetricsBuilder.Names: Micrometer is optional here.
+  private static final String POLL_IN_FLIGHT = "camunda.client.worker.poll.in.flight";
+
   private final MetricsRecorder metricsRecorder;
   private final String jobType;
 
@@ -39,5 +42,12 @@ public class CamundaClientMetricsBridge implements JobWorkerMetrics {
   @Override
   public void jobHandled(final int count) {
     metricsRecorder.increase("camunda.client.worker.job", "handled", jobType, count);
+  }
+
+  @Override
+  public Runnable pollStarted() {
+    // Same name as the Micrometer job worker metrics of the client use, so a hung poll shows up
+    // under one metric whichever way the worker was created.
+    return metricsRecorder.startLongTask(POLL_IN_FLIGHT, jobType);
   }
 }

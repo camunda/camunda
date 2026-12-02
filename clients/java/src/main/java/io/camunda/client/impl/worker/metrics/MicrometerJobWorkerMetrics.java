@@ -17,6 +17,8 @@ package io.camunda.client.impl.worker.metrics;
 
 import io.camunda.client.api.worker.JobWorkerMetrics;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.LongTaskTimer;
+import io.micrometer.core.instrument.LongTaskTimer.Sample;
 import java.util.Objects;
 
 public final class MicrometerJobWorkerMetrics implements JobWorkerMetrics {
@@ -27,7 +29,9 @@ public final class MicrometerJobWorkerMetrics implements JobWorkerMetrics {
   private final Counter zeebeJobHandledCounter;
   private final Counter jobRefusedCounter;
   private final Counter jobExpiredCounter;
+  private final LongTaskTimer pollInFlightTimer;
 
+  /** Creates metrics that do not track the polls in flight. */
   public MicrometerJobWorkerMetrics(
       final Counter jobActivatedCounter,
       final Counter jobHandledCounter,
@@ -35,6 +39,25 @@ public final class MicrometerJobWorkerMetrics implements JobWorkerMetrics {
       final Counter zeebeJobHandledCounter,
       final Counter jobRefusedCounter,
       final Counter jobExpiredCounter) {
+    this(
+        jobActivatedCounter,
+        jobHandledCounter,
+        zeebeJobActivatedCounter,
+        zeebeJobHandledCounter,
+        jobRefusedCounter,
+        jobExpiredCounter,
+        null);
+  }
+
+  public MicrometerJobWorkerMetrics(
+      final Counter jobActivatedCounter,
+      final Counter jobHandledCounter,
+      final Counter zeebeJobActivatedCounter,
+      final Counter zeebeJobHandledCounter,
+      final Counter jobRefusedCounter,
+      final Counter jobExpiredCounter,
+      final LongTaskTimer pollInFlightTimer) {
+    this.pollInFlightTimer = pollInFlightTimer;
     this.jobActivatedCounter =
         Objects.requireNonNull(jobActivatedCounter, "must specify a job activated counter");
     this.jobHandledCounter =
@@ -69,5 +92,16 @@ public final class MicrometerJobWorkerMetrics implements JobWorkerMetrics {
   @Override
   public void jobExpired(final int count) {
     jobExpiredCounter.increment(count);
+  }
+
+  @Override
+  public Runnable pollStarted() {
+    if (pollInFlightTimer == null) {
+      return JobWorkerMetrics.super.pollStarted();
+    }
+    // The sample belongs to the worker through the callback it gets back, not to this instance,
+    // which several workers may share.
+    final Sample sample = pollInFlightTimer.start();
+    return sample::stop;
   }
 }

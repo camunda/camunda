@@ -16,8 +16,10 @@
 package io.camunda.client.metrics;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.LongTaskTimer;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
 import java.util.ArrayList;
 import java.util.List;
@@ -63,5 +65,13 @@ public class MicrometerMetricsRecorder implements MetricsRecorder {
       final String metricName, final String jobType, final Runnable methodToExecute) {
     final Timer timer = meterRegistry.timer(metricName, "type", jobType);
     timer.record(methodToExecute);
+  }
+
+  @Override
+  public Runnable startLongTask(final String metricName, final String jobType) {
+    final LongTaskTimer timer =
+        meterRegistry.more().longTaskTimer(metricName, Tags.of("type", jobType));
+    final LongTaskTimer.Sample sample = timer.start();
+    return sample::stop;
   }
 }
