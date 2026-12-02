@@ -8,8 +8,8 @@
 package io.camunda.zeebe.broker.partitioning;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -25,9 +25,6 @@ import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -49,16 +46,16 @@ final class PhysicalTenantCpuAccountingTest {
     try (final var accounting = accountingWithReplicas(2)) {
       when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(group));
       accounting.onPoolChanged(TENANT);
-      verify(sampler).reconcileRegistrations(1, registration(group, 0.5, 1));
+      verify(sampler).publishRegistrations(registration(group, 0.5, 1));
 
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(3));
-      verify(sampler).reconcileRegistrations(2, registration(group, 0.75, 1));
+      verify(sampler).publishRegistrations(registration(group, 0.75, 1));
 
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(0));
-      verify(sampler).reconcileRegistrations(3, Map.of());
+      verify(sampler).publishRegistrations(Map.of());
 
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(1));
-      verify(sampler).reconcileRegistrations(4, registration(group, SHARE, 4));
+      verify(sampler).publishRegistrations(registration(group, SHARE, 2));
     }
   }
 
@@ -67,111 +64,36 @@ final class PhysicalTenantCpuAccountingTest {
     try (final var accounting = accountingWithReplicas(1)) {
       verifyNoInteractions(sampler);
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(2));
-      verify(sampler).reconcileRegistrations(1, Map.of());
+      verify(sampler).publishRegistrations(Map.of());
 
       when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(group));
       accounting.onPoolChanged(TENANT);
-      verify(sampler).reconcileRegistrations(2, registration(group, 0.5, 2));
+      verify(sampler).publishRegistrations(registration(group, 0.5, 1));
       when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.empty());
       accounting.onPoolChanged(TENANT);
-      verify(sampler).reconcileRegistrations(3, Map.of());
+      verify(sampler, times(2)).publishRegistrations(Map.of());
 
       accounting.onClusterConfigurationUpdated(topologyWithReplicas(3));
-      verify(sampler).reconcileRegistrations(4, Map.of());
+      verify(sampler, times(3)).publishRegistrations(Map.of());
     }
   }
 
   @Test
-  void shouldDiscardDelayedPoolLookupAfterReplacement() throws Exception {
-    final var lookupStarted = new CompletableFuture<Void>();
-    final var resumeLookup = new CompletableFuture<Void>();
-    final var replacement = new ThreadGroup(TENANT);
-    when(schedulers.threadGroupOf(TENANT))
-        .thenAnswer(
-            ignored -> {
-              lookupStarted.complete(null);
-              resumeLookup.join();
-              return Optional.of(group);
-            })
-        .thenReturn(Optional.of(replacement));
-
-    try (final var accounting = accountingWithReplicas(1);
-        final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      final var delayed = executor.submit(() -> accounting.onPoolChanged(TENANT));
-      try {
-        lookupStarted.get(10, TimeUnit.SECONDS);
-        executor.submit(() -> accounting.onPoolChanged(TENANT)).get(10, TimeUnit.SECONDS);
-        verify(sampler).reconcileRegistrations(1, registration(replacement, SHARE, 1));
-      } finally {
-        resumeLookup.complete(null);
-      }
-      delayed.get(10, TimeUnit.SECONDS);
-      verifyNoMoreInteractions(sampler);
-    }
-  }
-
-  @Test
-  void shouldDiscardDelayedTopologyComputationAfterNewerTopology() throws Exception {
-    final var computationStarted = new CompletableFuture<Void>();
-    final var resumeComputation = new CompletableFuture<Void>();
-    final var older = mock(CurrentClusterConfiguration.class);
-    when(older.partitionCountsByTenant(LOCAL))
-        .thenAnswer(
-            ignored -> {
-              computationStarted.complete(null);
-              resumeComputation.join();
-              return Map.of(TENANT, 2);
-            });
-    when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(group));
-
-    try (final var accounting = accountingWithReplicas(1);
-        final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      accounting.onPoolChanged(TENANT);
-      verify(sampler).reconcileRegistrations(1, registration(group, SHARE, 1));
-      final var delayed = executor.submit(() -> accounting.onClusterConfigurationUpdated(older));
-      try {
-        computationStarted.get(10, TimeUnit.SECONDS);
-        executor
-            .submit(() -> accounting.onClusterConfigurationUpdated(topologyWithReplicas(3)))
-            .get(10, TimeUnit.SECONDS);
-        verify(sampler).reconcileRegistrations(2, registration(group, 0.75, 1));
-      } finally {
-        resumeComputation.complete(null);
-      }
-      delayed.get(10, TimeUnit.SECONDS);
-      verifyNoMoreInteractions(sampler);
-    }
-  }
-
-  @Test
-  void shouldHandleUnchangedPoolWhileSamplerReconciliationIsBlocked() throws Exception {
+  void shouldOnlyPublishWhenTheCurrentPoolChanges() {
     // given
-    final var reconciliationStarted = new CompletableFuture<Void>();
-    final var resumeReconciliation = new CompletableFuture<Void>();
+    final var replacement = new ThreadGroup(TENANT);
     when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(group));
-    doAnswer(
-            ignored -> {
-              reconciliationStarted.complete(null);
-              resumeReconciliation.join();
-              return null;
-            })
-        .when(sampler)
-        .reconcileRegistrations(1, registration(group, SHARE, 1));
+    try (final var accounting = accountingWithReplicas(1)) {
+      accounting.onPoolChanged(TENANT);
 
-    try (final var accounting = accountingWithReplicas(1);
-        final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       // when
-      final var delayed = executor.submit(() -> accounting.onPoolChanged(TENANT));
-      try {
-        reconciliationStarted.get(10, TimeUnit.SECONDS);
-        executor.submit(() -> accounting.onPoolChanged(TENANT)).get(10, TimeUnit.SECONDS);
-      } finally {
-        resumeReconciliation.complete(null);
-      }
-      delayed.get(10, TimeUnit.SECONDS);
+      when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(replacement));
+      accounting.onPoolChanged(TENANT);
+      accounting.onPoolChanged(TENANT);
 
       // then
-      verify(sampler).reconcileRegistrations(1, registration(group, SHARE, 1));
+      verify(sampler).publishRegistrations(registration(group, SHARE, 1));
+      verify(sampler).publishRegistrations(registration(replacement, SHARE, 2));
       verifyNoMoreInteractions(sampler);
     }
   }
