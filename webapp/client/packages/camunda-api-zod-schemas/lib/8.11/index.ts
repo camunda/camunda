@@ -116,6 +116,8 @@ import {
 	queryProcessDefinitions,
 	getProcessDefinitionInstanceStatistics,
 	getProcessDefinitionInstanceVersionStatistics,
+	suspendProcessDefinitions,
+	resumeProcessDefinitions,
 } from './process-definition';
 import {createDeployment, deleteResource, getResource, getResourceContent} from './resource';
 import {
@@ -287,6 +289,8 @@ const endpoints = {
 	queryProcessDefinitions,
 	getProcessDefinitionInstanceStatistics,
 	getProcessDefinitionInstanceVersionStatistics,
+	suspendProcessDefinitions,
+	resumeProcessDefinitions,
 	getProcessInstance,
 	queryProcessInstances,
 	cancelProcessInstance,
@@ -889,6 +893,10 @@ export {
 	getProcessDefinitionInstanceVersionStatisticsRequestBodySchema,
 	getProcessDefinitionInstanceVersionStatisticsResponseBodySchema,
 	processDefinitionInstanceVersionStatisticsSchema,
+	suspendProcessDefinitionsRequestBodySchema,
+	suspendProcessDefinitionsResponseBodySchema,
+	resumeProcessDefinitionsRequestBodySchema,
+	resumeProcessDefinitionsResponseBodySchema,
 	type ProcessDefinition,
 	type ProcessDefinitionState,
 	type ProcessDefinitionStatistic,
@@ -905,6 +913,10 @@ export {
 	type GetProcessDefinitionInstanceVersionStatisticsRequestBody,
 	type GetProcessDefinitionInstanceVersionStatisticsResponseBody,
 	type ProcessDefinitionInstanceVersionStatistics,
+	type SuspendProcessDefinitionsRequestBody,
+	type SuspendProcessDefinitionsResponseBody,
+	type ResumeProcessDefinitionsRequestBody,
+	type ResumeProcessDefinitionsResponseBody,
 } from './process-definition';
 export {
 	problemDetailsSchema,
