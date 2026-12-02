@@ -63,6 +63,8 @@ class AzureKeyVaultSecretStoreTest {
   private static final String VAULT_URL = "https://my-vault.vault.azure.net";
   private static final Instant NOW = Instant.parse("2026-06-01T12:00:00Z");
   private static final InstantSource CLOCK = InstantSource.fixed(NOW);
+  private static final String EMPTY_CONTAINER =
+      "Container secret not found: camunda-container (its value is empty)";
 
   @Test
   void shouldFanOutOneNamePerCallByDefault() {
@@ -85,9 +87,131 @@ class AzureKeyVaultSecretStoreTest {
   }
 
   @Test
-  void shouldReportEveryNameAsNotFoundInContainerModeUntilItIsImplemented() {
+  void shouldResolveEveryFieldOfTheContainerSecretWithOneRead() {
     // given
-    try (final var store = store(containerConfig(), signedIn())) {
+    final var http =
+        signedIn()
+            .putSecret(
+                "camunda-container", "{\"user\": \"u\", \"password\": \"p\", \"API_KEY\": \"k\"}");
+    try (final var store = store(containerConfig(), http)) {
+      final var readsAtStartup = secretPathsRead(http).size();
+
+      // when
+      final var results = store.resolve(Set.of("user", "password", "API_KEY"));
+
+      // then
+      assertThat(results)
+          .containsOnly(
+              entry("user", new Resolved("u")),
+              entry("password", new Resolved("p")),
+              entry("API_KEY", new Resolved("k")));
+      final var reads = secretPathsRead(http);
+      assertThat(reads.subList(readsAtStartup, reads.size()))
+          .containsExactly("/secrets/camunda-container/");
+    }
+  }
+
+  @Test
+  void shouldReportAMissingOrNullFieldAsNotFoundAndANonStringFieldAsInvalid() {
+    // given
+    final var http =
+        signedIn()
+            .putSecret(
+                "camunda-container",
+                "{\"nulled\": null, \"number\": 1, \"object\": {}, \"array\": []}");
+    try (final var store = store(containerConfig(), http)) {
+
+      // when
+      final var results = store.resolve(Set.of("missing", "nulled", "number", "object", "array"));
+
+      // then
+      for (final var name : List.of("missing", "nulled")) {
+        assertThat(failure(results.get(name)))
+            .isEqualTo(
+                new Failed(
+                    NOT_FOUND,
+                    "Key '" + name + "' not found in container secret 'camunda-container'",
+                    null));
+      }
+      for (final var name : List.of("number", "object", "array")) {
+        assertThat(failure(results.get(name)))
+            .isEqualTo(
+                new Failed(
+                    INVALID_REF,
+                    "Key '"
+                        + name
+                        + "' in container secret 'camunda-container' is not a string value",
+                    null));
+      }
+    }
+  }
+
+  @Test
+  void shouldFailEveryNameNamingTheContainerWhenItIsNotAJsonObject() {
+    for (final var value : List.of("{\"a\": \"top-secret", "[\"top-secret\"]")) {
+      // given
+      final var http = signedIn().putSecret("camunda-container", value);
+      try (final var log = LogCapturer.capturing(ContainerSecretResolver.class, Level.TRACE);
+          final var store = store(containerConfig(), http)) {
+
+        // when
+        final var results = store.resolve(Set.of("a", "b"));
+
+        // then
+        assertThat(results).as(value).containsOnlyKeys("a", "b");
+        assertThat(results.values())
+            .as(value)
+            .allSatisfy(
+                result -> {
+                  assertThat(failure(result).code()).isEqualTo(INVALID_REF);
+                  assertThat(describe(result) + log.messages())
+                      .contains("camunda-container")
+                      .doesNotContain("top-secret");
+                });
+      }
+    }
+  }
+
+  @Test
+  void shouldRefuseEveryNameWhenTheContainerSecretIsDisabledExpiredOrNotActiveYet() {
+    // given
+    final var container = "{\"a\": \"top-secret\"}";
+    final var stubs =
+        Map.of(
+            "is disabled in Azure Key Vault",
+            signedIn().putDisabledSecret("camunda-container"),
+            "expired on 2026-06-01T11:59:00Z",
+            signedIn().putSecret("camunda-container", container, null, NOW.minusSeconds(60)),
+            "is not active until 2026-06-01T13:00:00Z",
+            signedIn().putSecret("camunda-container", container, NOW.plusSeconds(3600), null));
+
+    stubs.forEach(
+        (reason, http) -> {
+          try (final var store = store(containerConfig(), http, CLOCK)) {
+
+            // when
+            final var results = store.resolve(Set.of("a", "b"));
+
+            // then
+            assertThat(results).containsOnlyKeys("a", "b");
+            assertThat(results.values())
+                .allSatisfy(
+                    result -> {
+                      assertThat(failure(result).code()).isEqualTo(NOT_FOUND);
+                      assertThat(describe(result))
+                          .isEqualTo(
+                              "Container secret camunda-container " + reason + " and is refused");
+                    });
+          }
+        });
+  }
+
+  @Test
+  void shouldFailEveryNameNamingTheContainerWhenItIsMissing() {
+    // given
+    final var http = signedIn().putSecret("another-secret", "value");
+    try (final var store = store(containerConfig(), http)) {
+      final var readsAtStartup = secretPathsRead(http).size();
 
       // when
       final var results = store.resolve(Set.of("a", "b"));
@@ -95,8 +219,126 @@ class AzureKeyVaultSecretStoreTest {
       // then
       assertThat(results).containsOnlyKeys("a", "b");
       assertThat(results.values())
-          .allSatisfy(result -> assertThat(failure(result).code()).isEqualTo(NOT_FOUND));
+          .allSatisfy(
+              result -> {
+                assertThat(failure(result).code()).isEqualTo(NOT_FOUND);
+                assertThat(failure(result).message())
+                    .isEqualTo(
+                        "Container secret not found: camunda-container (Key Vault answered HTTP 404"
+                            + " SecretNotFound: A secret with (name/id) camunda-container was not"
+                            + " found in this key vault.)");
+              });
+      final var reads = secretPathsRead(http);
+      assertThat(reads.subList(readsAtStartup, reads.size()))
+          .containsExactly("/secrets/camunda-container/");
       assertThat(store.list()).isEmpty();
+    }
+  }
+
+  @Test
+  void shouldReportAnEmptyContainerSecretAsNotFoundForEveryName() {
+    // given
+    final var http = signedIn().putSecret("camunda-container", "");
+    try (final var store = store(containerConfig(), http)) {
+
+      // when
+      final var results = store.resolve(Set.of("a", "b"));
+
+      // then — as one-by-one mode reports an empty secret, not as invalid JSON
+      assertThat(results)
+          .containsOnly(
+              entry("a", new Failed(NOT_FOUND, EMPTY_CONTAINER, null)),
+              entry("b", new Failed(NOT_FOUND, EMPTY_CONTAINER, null)));
+    }
+  }
+
+  @Test
+  void shouldRefuseAnEmptyReferenceInContainerModeWithoutReadingForIt() {
+    // given — JSON can hold an empty field name, but no reference may be empty
+    final var http =
+        signedIn().putSecret("camunda-container", "{\"\": \"hidden\", \"a\": \"value-a\"}");
+    try (final var store = store(containerConfig(), http)) {
+      final var readsAtStartup = secretPathsRead(http).size();
+
+      // when
+      final var mixed = store.resolve(Set.of("", "a"));
+      final var onlyEmpty = store.resolve(Set.of(""));
+
+      // then
+      final var refusal =
+          new Failed(
+              INVALID_REF, "Invalid secret reference: the secret name must not be empty", null);
+      assertThat(mixed).containsOnly(entry("", refusal), entry("a", new Resolved("value-a")));
+      assertThat(onlyEmpty).containsOnly(entry("", refusal));
+      final var reads = secretPathsRead(http);
+      assertThat(reads.subList(readsAtStartup, reads.size()))
+          .containsExactly("/secrets/camunda-container/");
+    }
+  }
+
+  @Test
+  void shouldReportAccessDeniedForEveryNameAndWarnOnlyOnceInContainerMode() {
+    // given an identity whose role on the vault was revoked after startup
+    final var http = signedIn().putSecret("camunda-container", "{\"a\": \"top-secret\"}");
+    try (final var log = LogCapturer.capturing(LatestSecretReader.class, Level.WARN);
+        final var store = store(containerConfig(), http)) {
+      http.answerNextSecretReadsWith(403, 403);
+
+      // when
+      final var first = store.resolve(Set.of("a", "b"));
+      final var second = store.resolve(Set.of("a"));
+
+      // then
+      assertThat(first).containsOnlyKeys("a", "b");
+      assertThat(first.values())
+          .allSatisfy(
+              result -> {
+                assertThat(failure(result).code()).isEqualTo(ACCESS_DENIED);
+                assertThat(failure(result).message())
+                    .isEqualTo(
+                        "Access denied for container secret: camunda-container (Key Vault answered HTTP 403"
+                            + " Forbidden: Key Vault answered 403)");
+              });
+      assertThat(failure(second.get("a")).code()).isEqualTo(ACCESS_DENIED);
+      assertThat(log.messages())
+          .singleElement()
+          .asString()
+          .contains(STORE_ID, PHYSICAL_TENANT, VAULT_URL, "'camunda-container'")
+          .doesNotContain("top-secret");
+    }
+  }
+
+  @Test
+  void shouldReportTheStoreUnavailableWhenTheContainerSecretCannotBeRead() {
+    // given
+    final var http = signedIn().putSecret("camunda-container", "{\"a\": \"value-a\"}");
+    try (final var store =
+        store(config("camunda-", "container", 0, Duration.ofSeconds(30)), http)) {
+      http.answerNextSecretReadsWith(503);
+
+      // when / then
+      assertThatThrownBy(() -> store.resolve(Set.of("a", "b")))
+          .isInstanceOf(SecretStoreUnavailableException.class)
+          .hasMessage(
+              "Azure Key Vault is unavailable to read container secret camunda-container: Key Vault answered"
+                  + " HTTP 503 Error: Key Vault answered 503");
+    }
+  }
+
+  @Test
+  @Timeout(10)
+  void shouldGiveUpAtTheCallTimeoutWhenTheVaultHangsInContainerMode() {
+    // given
+    final var http = signedIn().putSecret("camunda-container", "{\"a\": \"value-a\"}");
+    try (final var store = store(config("camunda-", "container", 0, Duration.ofSeconds(1)), http)) {
+      http.hangSecretReads();
+
+      // when / then
+      assertThatThrownBy(() -> store.resolve(Set.of("a", "b")))
+          .isInstanceOf(SecretStoreUnavailableException.class)
+          .hasMessage(
+              "Azure Key Vault is unavailable: it did not read container secret camunda-container"
+                  + " within the call timeout of PT1S");
     }
   }
 
@@ -241,8 +483,12 @@ class AzureKeyVaultSecretStoreTest {
           (name, result) -> {
             assertThat(failure(result).code()).isEqualTo(INVALID_REF);
             assertThat(failure(result).message())
-                .contains(name, AzureKeyVaultSecretStore.NAME_PATTERN.pattern())
-                .doesNotContain("container");
+                .startsWith("Invalid secret reference: " + name + ". Its Key Vault secret name")
+                .contains(AzureKeyVaultSecretStore.NAME_PATTERN.pattern())
+                .endsWith(
+                    "To keep it as written, switch the store to container mode"
+                        + " (camunda.secrets.stores.azure.<id>.container-secret-id), where every"
+                        + " reference is a field of one JSON secret");
           });
       assertThat(secretPathsRead(http)).isEmpty();
     }
@@ -486,7 +732,7 @@ class AzureKeyVaultSecretStoreTest {
   void shouldReportAccessDeniedWithKeyVaultsAnswerAndWarnOnlyOnce() {
     // given an identity whose role on the vault was revoked after startup
     final var http = signedIn().putSecret("a", "value-a").answerNextSecretReadsWith(403, 403);
-    try (final var log = LogCapturer.capturing(OneByOneSecretResolver.class, Level.WARN);
+    try (final var log = LogCapturer.capturing(LatestSecretReader.class, Level.WARN);
         final var store = store(AzureKeyVaultStoreConfig.of(VAULT_URL), http)) {
 
       // when

@@ -8,37 +8,94 @@
 package io.camunda.secretstore.azure;
 
 import com.azure.security.keyvault.secrets.SecretClient;
+import io.camunda.secretstore.JsonContainerSecret;
 import io.camunda.secretstore.SecretResolutionResult;
+import io.camunda.secretstore.SecretResolutionResult.Failed;
+import io.camunda.secretstore.SecretResolutionResult.Resolved;
+import java.time.InstantSource;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
- * Resolves every reference as a key of one JSON Key Vault secret, named {@code pathPrefix +
- * containerSecretId}.
+ * Resolves every reference as a field of one JSON Key Vault secret, named {@code pathPrefix +
+ * containerSecretId}, reading its latest version with one {@code getSecret} call per {@link
+ * #resolve}, whatever the number of names. The read is bounded by the store's call timeout, retries
+ * included ({@link CallTimeout}).
  *
- * <p>Reading the vault is not implemented yet (camunda/camunda#67226): until then every name is
- * reported as not found and no names are listed.
+ * <p>Field names follow Camunda's reference rules, not Key Vault's: a name such as {@code API_KEY}
+ * resolves; only an empty name is refused, as in one-by-one mode, without a read. The value must be
+ * a flat JSON object of string values, read by {@link JsonContainerSecret}: invalid JSON or a
+ * non-object fails every name as {@link io.camunda.secretstore.SecretErrorCode#INVALID_REF
+ * INVALID_REF}, a missing or {@code null} field is {@link
+ * io.camunda.secretstore.SecretErrorCode#NOT_FOUND NOT_FOUND} and a field that is not a string is
+ * {@code INVALID_REF}. A message names the container secret, never its content.
+ *
+ * <p>The container secret is read as {@code OneByOneSecretResolver} reads a secret ({@link
+ * LatestSecretReader}): one that is disabled, at or past its expiry date, not active yet or empty
+ * fails every requested name as {@code NOT_FOUND}, naming the reason; any other failure to read it
+ * is mapped by {@link AzureKeyVaultErrors#classify} and fails every requested name alike, the first
+ * 403 also logging one WARN for the store. Listing is not implemented yet (camunda/camunda#71444):
+ * no names are listed.
  */
 final class ContainerSecretResolver implements AzureSecretResolver {
 
+  private static final Logger LOG = LoggerFactory.getLogger(ContainerSecretResolver.class);
+
   private final SecretClient client;
   private final String containerSecretName;
+  private final LatestSecretReader reader;
 
-  ContainerSecretResolver(final SecretClient client, final String containerSecretName) {
+  /**
+   * @param clock what the expiry and activation dates are compared with
+   * @param storeDescription names the store in its log lines
+   * @param callTimeout bounds each read
+   */
+  ContainerSecretResolver(
+      final SecretClient client,
+      final String containerSecretName,
+      final InstantSource clock,
+      final String storeDescription,
+      final CallTimeout callTimeout) {
     this.client = client;
     this.containerSecretName = containerSecretName;
+    reader = new LatestSecretReader(client, clock, storeDescription, callTimeout);
   }
 
   @Override
   public Map<String, SecretResolutionResult> resolve(final Set<String> names) {
-    return AzureSecretResolver.notFound(names);
+    final var fields = new LinkedHashSet<String>(names);
+    final var refused = fields.remove("");
+    final Map<String, SecretResolutionResult> results = new LinkedHashMap<>(names.size());
+    if (refused) {
+      results.put("", AzureSecretResolver.emptyNameRefusal());
+    }
+    if (fields.isEmpty()) {
+      return results;
+    }
+    LOG.debug(
+        "Resolving {} secret references from Azure Key Vault container secret '{}'",
+        fields.size(),
+        containerSecretName);
+    results.putAll(
+        switch (reader.read(containerSecretName, "container secret")) {
+          case final Resolved container ->
+              JsonContainerSecret.resolve(containerSecretName, container.value(), fields);
+          case final Failed failure ->
+              JsonContainerSecret.failAll(
+                  fields, failure.code(), failure.message(), failure.cause());
+        });
+    return results;
   }
 
   @Override
   public List<String> list() {
-    // TODO(#71444): return the container secret's field names once container resolution
-    // (#68637, PR #71286) lands, reading it within the call timeout like resolve does
+    // TODO(#71444): return the container secret's field names, reading it within the call timeout
+    // like resolve does
     return List.of();
   }
 

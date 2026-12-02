@@ -35,18 +35,18 @@ class AzureKeyVaultErrorsTest {
 
   @Test
   void shouldMapPerSecretAnswersToTheirErrorCodes() {
-    assertThat(AzureKeyVaultErrors.classify("a", answer(404, "SecretNotFound")))
+    assertThat(AzureKeyVaultErrors.classify("secret", "a", answer(404, "SecretNotFound")))
         .isEqualTo(NOT_FOUND);
-    assertThat(AzureKeyVaultErrors.classify("a", answer(403, "Forbidden")))
+    assertThat(AzureKeyVaultErrors.classify("secret", "a", answer(403, "Forbidden")))
         .isEqualTo(ACCESS_DENIED);
-    assertThat(AzureKeyVaultErrors.classify("a", answer(400, "BadParameter")))
+    assertThat(AzureKeyVaultErrors.classify("secret", "a", answer(400, "BadParameter")))
         .isEqualTo(INVALID_REF);
   }
 
   @Test
   void shouldReportTheStoreUnavailableForEveryOtherStatus() {
     for (final int status : new int[] {401, 408, 429, 500, 501, 502, 503, 504, 409}) {
-      assertThatThrownBy(() -> AzureKeyVaultErrors.classify("a", answer(status, "Error")))
+      assertThatThrownBy(() -> AzureKeyVaultErrors.classify("secret", "a", answer(status, "Error")))
           .as("HTTP %d", status)
           .isInstanceOf(SecretStoreUnavailableException.class)
           .hasMessage(
@@ -62,12 +62,12 @@ class AzureKeyVaultErrorsTest {
         new ClientAuthenticationException("AADSTS7000215: Invalid client secret", response(400));
     final var withoutAnswer = new ClientAuthenticationException("no token", null);
 
-    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("a", withAnswer))
+    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("secret", "a", withAnswer))
         .isInstanceOf(SecretStoreUnavailableException.class)
         .hasMessage(
             "Azure Key Vault is unavailable to read secret a: ClientAuthenticationException: AADSTS7000215:"
                 + " Invalid client secret");
-    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("a", withoutAnswer))
+    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("secret", "a", withoutAnswer))
         .isInstanceOf(SecretStoreUnavailableException.class);
   }
 
@@ -76,11 +76,11 @@ class AzureKeyVaultErrorsTest {
     final var noResponse = new HttpResponseException("connection reset", null);
     final var network = new UncheckedIOException(new ConnectException("Connection refused"));
 
-    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("a", noResponse))
+    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("secret", "a", noResponse))
         .isInstanceOf(SecretStoreUnavailableException.class)
         .hasMessage(
             "Azure Key Vault is unavailable to read secret a: HttpResponseException: connection reset");
-    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("a", network))
+    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("secret", "a", network))
         .isInstanceOf(SecretStoreUnavailableException.class)
         .hasMessageContaining("Connection refused")
         .hasCause(network);
@@ -105,7 +105,7 @@ class AzureKeyVaultErrorsTest {
                       Map.of("code", innerCode))));
 
       // then — every secret fails alike, so it is not one secret's denial
-      assertThatThrownBy(() -> AzureKeyVaultErrors.classify("a", refused))
+      assertThatThrownBy(() -> AzureKeyVaultErrors.classify("secret", "a", refused))
           .as(innerCode)
           .isInstanceOf(SecretStoreUnavailableException.class)
           .hasMessage(
@@ -125,7 +125,7 @@ class AzureKeyVaultErrorsTest {
             Map.of("error", Map.of("code", "Unauthorized", "message", "AKV10032: Invalid issuer")));
 
     // then
-    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("a", rejected))
+    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("secret", "a", rejected))
         .isInstanceOf(SecretStoreUnavailableException.class)
         .hasMessage(
             "Azure Key Vault is unavailable to read secret a: Key Vault answered HTTP 401 Unauthorized:"
@@ -144,7 +144,7 @@ class AzureKeyVaultErrorsTest {
         new ClientAuthenticationException(execution.getMessage(), null, execution);
 
     // then
-    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("a", signInFailure))
+    assertThatThrownBy(() -> AzureKeyVaultErrors.classify("secret", "a", signInFailure))
         .isInstanceOf(SecretStoreUnavailableException.class)
         .hasMessageContaining("could not be parsed")
         .hasMessageNotContaining(token)
@@ -195,7 +195,7 @@ class AzureKeyVaultErrorsTest {
   void shouldEndAMessageWithKeyVaultsStatusCodeAndMessage() {
     final var message =
         AzureKeyVaultErrors.messageFor(
-            ACCESS_DENIED, "camunda-db-password", answer(403, "Forbidden"));
+            ACCESS_DENIED, "secret", "camunda-db-password", answer(403, "Forbidden"));
 
     assertThat(message)
         .isEqualTo(

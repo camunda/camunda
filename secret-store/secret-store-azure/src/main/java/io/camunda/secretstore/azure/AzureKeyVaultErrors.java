@@ -22,6 +22,7 @@ import java.net.SocketTimeoutException;
 import java.nio.channels.ClosedByInterruptException;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
@@ -61,9 +62,12 @@ final class AzureKeyVaultErrors {
   /**
    * Maps a failed read of {@code secretName} to a {@link SecretErrorCode}.
    *
+   * @param kind what the secret is to the resolver, in lower case, e.g. {@code "container secret"},
+   *     for the messages
    * @throws SecretStoreUnavailableException if {@code e} is a store-wide or transient failure
    */
-  static SecretErrorCode classify(final String secretName, final RuntimeException e) {
+  static SecretErrorCode classify(
+      final String kind, final String secretName, final RuntimeException e) {
     // a failed sign-in may carry Entra ID's 400 or no response at all: it is never per secret
     if (e instanceof final HttpResponseException http
         && !(e instanceof ClientAuthenticationException)
@@ -72,15 +76,15 @@ final class AzureKeyVaultErrors {
         case 404 -> NOT_FOUND;
         case 403 -> {
           if (isRefusedByNetworkRules(http)) {
-            throw storeUnavailable(secretName, e);
+            throw storeUnavailable(kind, secretName, e);
           }
           yield ACCESS_DENIED;
         }
         case 400 -> INVALID_REF;
-        default -> throw storeUnavailable(secretName, e);
+        default -> throw storeUnavailable(kind, secretName, e);
       };
     }
-    throw storeUnavailable(secretName, e);
+    throw storeUnavailable(kind, secretName, e);
   }
 
   static boolean isSecretDisabled(final RuntimeException e) {
@@ -97,24 +101,33 @@ final class AzureKeyVaultErrors {
         && hasInnerErrorCode(http, NETWORK_REFUSALS);
   }
 
-  /** A per-secret failure message for {@code secretName}, ending with Key Vault's own answer. */
-  static String messageFor(final SecretErrorCode code, final String secretName, final Exception e) {
+  /**
+   * A per-secret failure message for {@code secretName}, ending with Key Vault's own answer.
+   *
+   * @param kind what the secret is to the resolver, in lower case, e.g. {@code "container secret"}
+   */
+  static String messageFor(
+      final SecretErrorCode code, final String kind, final String secretName, final Exception e) {
     final var message =
         switch (code) {
-          case NOT_FOUND -> "Secret not found: " + secretName;
-          case INVALID_REF -> "Invalid secret reference: " + secretName;
-          case ACCESS_DENIED -> "Access denied for secret: " + secretName;
+          case NOT_FOUND -> capitalized(kind) + " not found: " + secretName;
+          case INVALID_REF -> "Invalid " + kind + " reference: " + secretName;
+          case ACCESS_DENIED -> "Access denied for " + kind + ": " + secretName;
           // never returned by classify; kept so the switch covers every code
-          case UNREADABLE -> "Secret is unreadable: " + secretName;
+          case UNREADABLE -> capitalized(kind) + " is unreadable: " + secretName;
         };
     return message + " (" + describe(e) + ")";
   }
 
   static SecretStoreUnavailableException storeUnavailable(
-      final String secretName, final Exception e) {
+      final String kind, final String secretName, final Exception e) {
     return new SecretStoreUnavailableException(
-        "Azure Key Vault is unavailable to read secret " + secretName + ": " + describe(e),
+        "Azure Key Vault is unavailable to read " + kind + " " + secretName + ": " + describe(e),
         causeToKeep(e));
+  }
+
+  static String capitalized(final String kind) {
+    return kind.substring(0, 1).toUpperCase(Locale.ROOT) + kind.substring(1);
   }
 
   /**
