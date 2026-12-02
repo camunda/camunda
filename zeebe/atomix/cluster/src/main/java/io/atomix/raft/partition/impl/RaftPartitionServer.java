@@ -24,6 +24,7 @@ import io.atomix.cluster.messaging.ClusterCommunicationService;
 import io.atomix.primitive.partition.Partition;
 import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.LeadershipTransferCoordinatorCheck;
+import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.LeadershipTransferWriteBarrier;
 import io.atomix.raft.RaftApplicationEntryCommittedPositionListener;
 import io.atomix.raft.RaftCommitListener;
@@ -417,6 +418,10 @@ public class RaftPartitionServer implements HealthMonitorable {
 
   public CompletableFuture<Void> stepDown() {
     return server.stepDown();
+  }
+
+  public CompletableFuture<LeadershipTransferResult> handOffLeadershipTo(final MemberId target) {
+    return server.handOffLeadershipTo(target);
   }
 
   public CompletableFuture<Void> disallowCampaigning() {
