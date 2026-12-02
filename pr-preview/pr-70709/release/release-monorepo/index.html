@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">Monorepo Release | Camunda Platform</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://camunda.github.io/camunda/pr-preview/pr-70709/release/release-monorepo/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-default-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-default-current"><meta data-rh="true" property="og:title" content="Monorepo Release | Camunda Platform"><meta data-rh="true" name="description" content="This document will become a knowledge base around the C8 monorepo release process and help Camundi to maintain the process. It primarily focuses on the release process of Zeebe and the C8 webapps after they included with the monorepo merger (Camunda 8.6+)."><meta data-rh="true" property="og:description" content="This document will become a knowledge base around the C8 monorepo release process and help Camundi to maintain the process. It primarily focuses on the release process of Zeebe and the C8 webapps after they included with the monorepo merger (Camunda 8.6+)."><link data-rh="true" rel="icon" href="/camunda/pr-preview/pr-70709/img/black-C.png"><link data-rh="true" rel="canonical" href="https://camunda.github.io/camunda/pr-preview/pr-70709/release/release-monorepo/"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-70709/release/release-monorepo/" hreflang="en"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-70709/release/release-monorepo/" hreflang="x-default"><script data-rh="true" type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Release Process","item":"https://camunda.github.io/camunda/pr-preview/pr-70709/release/"},{"@type":"ListItem","position":2,"name":"Monorepo Release","item":"https://camunda.github.io/camunda/pr-preview/pr-70709/release/release-monorepo"}]}</script><link rel="stylesheet" href="/camunda/pr-preview/pr-70709/assets/css/styles.44533d03.css">
-<script src="/camunda/pr-preview/pr-70709/assets/js/runtime~main.c7e1880e.js" defer="defer"></script>
-<script src="/camunda/pr-preview/pr-70709/assets/js/main.28c0aa21.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-70709/assets/js/runtime~main.8d36f02b.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-70709/assets/js/main.a70ca58f.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -303,8 +303,7 @@
 <p>QA Release Manager: can help with questions around steps the QA team performs.</p>
 <p><em>Caveat: Not all steps with &quot;QA&quot; in the name mean that the QA team is actually involved, so check twice</em></p>
 <p>Zeebe Medic: can help with Zeebe-specific questions and tasks.</p>
-<p>Core Features Medic: can help with questions and tasks related to Operate, Tasklist, and other core features.</p>
-<p>CPT Medic: can help with Camunda Process Test (CPT, formerly Zeebe Process Test / ZPT) questions and tasks. Call the CPT Medic when any of these or similar issues arise:</p>
+<p>Core Features Medic: can help with questions and tasks related to Operate, Tasklist, and other core features. It also owns Camunda Process Test (CPT, formerly Zeebe Process Test / ZPT) incidents and release issues. Call the Core Features Medic when any of these or similar issues arise:</p>
 <ul>
 <li class="">CPT/ZPT CI workflows fail after a Zeebe version bump (patch or minor).</li>
 <li class="">The CPT/ZPT release or <code>deploy-artifact</code> job fails with a compilation error.</li>
@@ -456,7 +455,7 @@
 <li class=""><strong>Assign the team(s) owning the conflicting files</strong> (the alert includes CODEOWNERS-derived owners where available).</li>
 <li class="">Confirmed <strong>A</strong> gap: forward-port the missing commit (cherry-pick / focused backport), then re-run the merge-back.</li>
 <li class="">Confirmed <strong>B</strong> gap: take the target&#x27;s side and <strong>do not</strong> re-apply the release-only change — record why in the merge-back PR.</li>
-<li class=""><strong>Semantic / CI-red</strong> breakage: escalate to the owning medic (e.g. CPT Medic) rather than treating it as a textual conflict.</li>
+<li class=""><strong>Semantic / CI-red</strong> breakage: escalate to the owning medic (e.g. Core Features Medic for CPT/ZPT) rather than treating it as a textual conflict.</li>
 </ol>
 <h4 class="anchor anchorTargetStickyNavbar_Vzrq" id="running-it-manually">Running it manually<a href="#running-it-manually" class="hash-link" aria-label="Direct link to Running it manually" title="Direct link to Running it manually" translate="no">​</a></h4>
 <p>Dispatch the workflow with <code>workflow_dispatch</code>:</p>
