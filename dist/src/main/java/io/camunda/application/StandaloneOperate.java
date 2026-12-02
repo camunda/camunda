@@ -42,6 +42,7 @@ public class StandaloneOperate {
             .sources(
                 CommonsModuleConfiguration.class,
                 OperateModuleConfiguration.class,
+                DataGeneratorConfiguration.class,
                 WebappModuleConfiguration.class,
                 WebappsModuleConfiguration.class)
             .profiles(Profile.OPERATE.getId(), Profile.STANDALONE.getId())

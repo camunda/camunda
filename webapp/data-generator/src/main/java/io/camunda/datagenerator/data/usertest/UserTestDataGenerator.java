@@ -5,9 +5,8 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.operate.data.usertest;
+package io.camunda.datagenerator.data.usertest;
 
-import static io.camunda.operate.util.ThreadUtil.sleepFor;
 import static io.camunda.webapps.schema.entities.AbstractExporterEntity.DEFAULT_TENANT_ID;
 
 import io.camunda.client.api.command.ClientException;
@@ -17,9 +16,9 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
 import io.camunda.client.api.worker.JobHandler;
 import io.camunda.client.api.worker.JobWorker;
-import io.camunda.operate.data.AbstractDataGenerator;
-import io.camunda.operate.data.util.NameGenerator;
-import io.camunda.operate.util.PayloadUtil;
+import io.camunda.datagenerator.data.AbstractDataGenerator;
+import io.camunda.datagenerator.data.util.ClasspathUtil;
+import io.camunda.datagenerator.data.util.NameGenerator;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.time.Duration;
@@ -28,7 +27,6 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
@@ -44,8 +42,6 @@ public class UserTestDataGenerator extends AbstractDataGenerator {
   protected List<Long> doNotTouchProcessInstanceKeys = new ArrayList<>();
 
   protected List<JobWorker> jobWorkers = new ArrayList<>();
-
-  @Autowired protected PayloadUtil payloadUtil;
 
   @Override
   public boolean createZeebeData(final boolean manuallyCalled) {
@@ -102,7 +98,7 @@ public class UserTestDataGenerator extends AbstractDataGenerator {
   private void createAndStartProcessWithLargeVariableValue() {
     LOGGER.debug("Deploy and start process with large variable value >32kb");
     deployProcess(true, getTenant(TENANT_B), "usertest/single-task.bpmn");
-    final String jsonString = payloadUtil.readStringFromClasspath("/usertest/large-payload.json");
+    final String jsonString = ClasspathUtil.readStringFromClasspath("/usertest/large-payload.json");
     startProcessInstance(true, getTenant(TENANT_B), "bigVarProcess", jsonString);
   }
 

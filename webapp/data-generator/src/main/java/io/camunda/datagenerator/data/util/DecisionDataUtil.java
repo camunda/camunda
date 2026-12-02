@@ -5,9 +5,8 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.operate.data.util;
+package io.camunda.datagenerator.data.util;
 
-import io.camunda.operate.util.PayloadUtil;
 import io.camunda.spring.utils.ConditionalOnRdbmsDisabled;
 import io.camunda.webapps.schema.entities.ExporterEntity;
 import io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity;
@@ -22,7 +21,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -45,8 +43,6 @@ public class DecisionDataUtil {
   public static final String TENANT2 = "tenant2";
   private final Random random = new Random();
 
-  @Autowired private PayloadUtil payloadUtil;
-
   public List<ExporterEntity> createDecisionDefinitions() {
     final List<ExporterEntity> decisionEntities = new ArrayList<>();
 
@@ -59,7 +55,7 @@ public class DecisionDataUtil {
             .setName("Invoice Business Decisions")
             .setVersion(1)
             .setXml(
-                payloadUtil.readStringFromClasspath("/usertest/invoiceBusinessDecisions_v_1.dmn"))
+                ClasspathUtil.readStringFromClasspath("/usertest/invoiceBusinessDecisions_v_1.dmn"))
             .setResourceName("invoiceBusinessDecisions_v_1.dmn"));
     // create Decisions
     decisionEntities.add(
@@ -90,7 +86,7 @@ public class DecisionDataUtil {
             .setName("Invoice Business Decisions")
             .setVersion(2)
             .setXml(
-                payloadUtil.readStringFromClasspath("/usertest/invoiceBusinessDecisions_v_2.dmn"))
+                ClasspathUtil.readStringFromClasspath("/usertest/invoiceBusinessDecisions_v_2.dmn"))
             .setResourceName("invoiceBusinessDecisions_v_2.dmn"));
     // create Decisions
     decisionEntities.add(

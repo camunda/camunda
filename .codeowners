@@ -494,6 +494,7 @@ optimize.Dockerfile         @camunda/core-features
 # Unified webapp frontend: overrides the broad /webapp/ rule above, which covers
 # the Java BFF. Pod areas override the frontend default.
 /webapp/client/                                                       @camunda/orchestration-cluster-webapps
+/webapp/data-generator/                                               @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/routes/          @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/shared/          @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/admin/                    @camunda/operate-admin-pod

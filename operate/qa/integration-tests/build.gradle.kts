@@ -3,7 +3,7 @@ plugins { id("buildlogic.server-conventions") }
 dependencies {
   implementation(libs.com.unboundid.unboundid.ldapsdk)
   testImplementation(project(":operate-webapp"))
-  testImplementation(project(":operate-data-generator"))
+  testImplementation(project(":webapp-data-generator"))
   testImplementation(project(":camunda-zeebe"))
   testImplementation(project(":camunda-security-core"))
   testImplementation(project(":camunda-security-protocol"))

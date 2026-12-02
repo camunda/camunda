@@ -957,7 +957,7 @@
 
       <dependency>
         <groupId>io.camunda</groupId>
-        <artifactId>operate-data-generator</artifactId>
+        <artifactId>webapp-data-generator</artifactId>
         <version>${project.version}</version>
       </dependency>
 

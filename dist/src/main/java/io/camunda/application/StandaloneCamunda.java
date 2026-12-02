@@ -49,6 +49,7 @@ public class StandaloneCamunda {
             .sources(
                 CommonsModuleConfiguration.class,
                 OperateModuleConfiguration.class,
+                DataGeneratorConfiguration.class,
                 IdentityModuleConfiguration.class,
                 WebappModuleConfiguration.class,
                 WebappsModuleConfiguration.class,
