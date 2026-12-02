@@ -172,10 +172,9 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<ProcessInstanceOperationsLogFilters search={search} />
-			<div className="min-h-0 flex-1">
+			<div className="min-h-0 flex-1 p-4">
 				<PaginatedSortableTable
 					ariaLabel={t('operate.processInstance.operationsLog.list')}
-					borderless
 					className="[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap"
 					columns={columns}
 					rows={error === null && isScopeResolved ? auditLogs : []}

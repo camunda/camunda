@@ -21,31 +21,33 @@ const IncidentsTab: React.FC = () => {
 			<PanelHeader size="sm" count={tab.totalIncidentsCount} hasMoreTotalItems={tab.hasMoreTotalItems}>
 				<IncidentsFilter />
 			</PanelHeader>
-			<IncidentsTable
-				state={tab.state}
-				processInstanceKey={tab.processInstanceId}
-				tenantId={tab.tenantId}
-				incidents={tab.incidents}
-				decisionInstancesByElementKey={tab.decisionInstancesByElementKey}
-				childInstanceWithIncident={tab.childInstanceWithIncident}
-				isProcessInstanceSuspended={tab.isProcessInstanceSuspended}
-				hasPreviousPage={tab.hasPreviousPage}
-				hasNextPage={tab.hasNextPage}
-				isFetchingPreviousPage={tab.isFetchingPreviousPage}
-				isFetchingNextPage={tab.isFetchingNextPage}
-				onSelect={tab.selectIncident}
-				onRetry={() => void tab.refetch()}
-				onVerticalScrollStartReach={() => {
-					if (!tab.isFetchingNextPage) {
-						void tab.fetchPreviousPage();
-					}
-				}}
-				onVerticalScrollEndReach={() => {
-					if (!tab.isFetchingPreviousPage) {
-						tab.fetchNextPage();
-					}
-				}}
-			/>
+			<div className="flex min-h-0 flex-1 flex-col p-4">
+				<IncidentsTable
+					state={tab.state}
+					processInstanceKey={tab.processInstanceId}
+					tenantId={tab.tenantId}
+					incidents={tab.incidents}
+					decisionInstancesByElementKey={tab.decisionInstancesByElementKey}
+					childInstanceWithIncident={tab.childInstanceWithIncident}
+					isProcessInstanceSuspended={tab.isProcessInstanceSuspended}
+					hasPreviousPage={tab.hasPreviousPage}
+					hasNextPage={tab.hasNextPage}
+					isFetchingPreviousPage={tab.isFetchingPreviousPage}
+					isFetchingNextPage={tab.isFetchingNextPage}
+					onSelect={tab.selectIncident}
+					onRetry={() => void tab.refetch()}
+					onVerticalScrollStartReach={() => {
+						if (!tab.isFetchingNextPage) {
+							void tab.fetchPreviousPage();
+						}
+					}}
+					onVerticalScrollEndReach={() => {
+						if (!tab.isFetchingPreviousPage) {
+							tab.fetchNextPage();
+						}
+					}}
+				/>
+			</div>
 		</section>
 	);
 };
