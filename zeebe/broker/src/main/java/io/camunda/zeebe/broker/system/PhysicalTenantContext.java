@@ -32,8 +32,9 @@ import org.jspecify.annotations.Nullable;
  * <p>engineFactory is the engine implementation the tenant's partitions run, provided by the
  * application so that the broker never depends on the engine itself.
  *
- * <p>cpuShare is the configured CPU quota per partition replica; it may be unset when CPU
- * accounting is disabled.
+ * <p>{@code cpuShare} is the resolved CPU quota per partition replica: the tenant override, or the
+ * root share if configured. There is no implicit default. The loader requires a resolved share when
+ * CPU accounting is enabled.
  */
 public record PhysicalTenantContext(
     EngineSecurityConfig securityConfig,

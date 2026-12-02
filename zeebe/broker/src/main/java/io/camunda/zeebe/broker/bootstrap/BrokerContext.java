@@ -12,9 +12,7 @@ import io.camunda.zeebe.broker.clustering.ClusterServices;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.system.management.BrokerAdminService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
-import io.camunda.zeebe.scheduler.cpu.CpuUsage;
 import java.util.Map;
-import java.util.Optional;
 
 /** Context for components/actors managed directly by the Broker */
 public interface BrokerContext {
@@ -41,7 +39,4 @@ public interface BrokerContext {
   BrokerAdminService getBrokerAdminService();
 
   ManagedMessagingService getApiMessagingService();
-
-  /** The tenant's latest CPU sample, if accounting is enabled and a sample is available. */
-  Optional<CpuUsage> getPhysicalTenantCpuUsage(String physicalTenantId);
 }

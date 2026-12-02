@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.MemberId;
@@ -18,6 +19,7 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantCpuAccounting;
 import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
@@ -32,7 +34,23 @@ final class TenantCpuAccountingStepTest {
   private final ConcurrencyControl concurrencyControl = mock(ConcurrencyControl.class);
 
   @Test
+  void shouldSkipStartupWhenAccountingIsDisabled() {
+    // given
+    when(context.getCpuAllocationConfiguration()).thenReturn(CpuAllocationConfiguration.disabled());
+    final var started = new CompletableActorFuture<BrokerStartupContext>();
+
+    // when
+    step.startupInternal(context, concurrencyControl, started);
+
+    // then
+    assertThat(started.join()).isSameAs(context);
+    verify(context).getCpuAllocationConfiguration();
+    verifyNoMoreInteractions(context);
+  }
+
+  @Test
   void shouldAttachAccountingOnStartupAndDetachItOnShutdown() {
+    when(context.getCpuAllocationConfiguration()).thenReturn(CpuAllocationConfiguration.enabled());
     final var configurationService = mock(ClusterConfigurationService.class);
     final var schedulers = mock(PhysicalTenantActorSchedulers.class);
     when(context.getPhysicalTenantIds()).thenReturn(PhysicalTenantIds.DEFAULT);

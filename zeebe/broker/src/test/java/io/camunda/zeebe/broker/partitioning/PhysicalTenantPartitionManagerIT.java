@@ -12,6 +12,8 @@ import static io.camunda.zeebe.broker.test.EmbeddedBrokerRule.assignSocketAddres
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import io.atomix.cluster.AtomixCluster;
 import io.camunda.cluster.PhysicalTenantIds;
@@ -51,6 +53,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 
 final class PhysicalTenantPartitionManagerIT {
 
@@ -104,18 +107,19 @@ final class PhysicalTenantPartitionManagerIT {
     try (final var scheduler = TestActorSchedulerFactory.ofBrokerConfig(cfg);
         final var client = TestBrokerClientFactory.createBrokerClient(cluster, scheduler);
         final var pools =
-            PhysicalTenantActorSchedulers.dedicated(
-                id -> {
-                  final var group = new ThreadGroup(groupParent, id);
-                  final var pool =
-                      ActorScheduler.newActorScheduler()
-                          .setSchedulerName(id)
-                          .setActorThreadFactory(new DefaultActorThreadFactory(id + "-", group))
-                          .setCpuBoundActorThreadCount(1)
-                          .setIoBoundActorThreadCount(1)
-                          .build();
-                  return new TenantScheduler(pool, group);
-                })) {
+            spy(
+                PhysicalTenantActorSchedulers.dedicated(
+                    id -> {
+                      final var group = new ThreadGroup(groupParent, id);
+                      final var pool =
+                          ActorScheduler.newActorScheduler()
+                              .setSchedulerName(id)
+                              .setActorThreadFactory(new DefaultActorThreadFactory(id + "-", group))
+                              .setCpuBoundActorThreadCount(1)
+                              .setIoBoundActorThreadCount(1)
+                              .build();
+                      return new TenantScheduler(pool, group);
+                    }))) {
       final var tenantContext =
           new PhysicalTenantContext(
               EngineSecurityConfigurations.unauthenticatedAndUnauthorized(),
@@ -147,12 +151,15 @@ final class PhysicalTenantPartitionManagerIT {
               CpuAllocationConfiguration.enabled());
 
       try (final var broker = new Broker(context, new SpringBrokerBridge(), List.of())) {
-        final var running = broker.start().get(30, TimeUnit.SECONDS).getBrokerContext();
+        broker.start().get(30, TimeUnit.SECONDS);
+        final var listener = ArgumentCaptor.forClass(PhysicalTenantCpuAccounting.class);
+        verify(pools).setPoolListener(listener.capture());
+        final var accounting = listener.getValue();
         await()
             .untilAsserted(
                 () -> {
                   for (final var tenant : tenants) {
-                    assertThat(running.getPhysicalTenantCpuUsage(tenant)).isPresent();
+                    assertThat(accounting.usage(tenant)).isPresent();
                   }
                 });
 
@@ -177,11 +184,11 @@ final class PhysicalTenantPartitionManagerIT {
               .pollInterval(Duration.ofMillis(10))
               .untilAsserted(
                   () ->
-                      assertThat(running.getPhysicalTenantCpuUsage("tenant2"))
+                      assertThat(accounting.usage("tenant2"))
                           .hasValueSatisfying(usage -> assertThat(usage.debtNanos()).isPositive()));
           assertThat(childGroup.get(10, TimeUnit.SECONDS))
               .isSameAs(pools.threadGroupOf("tenant2").orElseThrow());
-          assertThat(running.getPhysicalTenantCpuUsage("not-a-tenant")).isEmpty();
+          assertThat(accounting.usage("not-a-tenant")).isEmpty();
         } finally {
           actor.closeAsync().get(10, TimeUnit.SECONDS);
         }
