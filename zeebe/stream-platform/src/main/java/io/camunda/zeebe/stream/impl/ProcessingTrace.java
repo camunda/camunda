@@ -33,6 +33,27 @@ import org.jspecify.annotations.Nullable;
  * leader step-down.
  *
  * <p>Created only for traced commands; used exclusively on the stream processor actor thread.
+ *
+ * <h2>Lifecycle</h2>
+ *
+ * Every trace must end in exactly one terminal call, otherwise its request span is never exported.
+ * Terminal calls are idempotent: the first one wins and later ones are no-ops, so a path that races
+ * another cannot end the spans twice.
+ *
+ * <ul>
+ *   <li>{@link #finishAfterResponses}: the side effects of the processing result ran, which is
+ *       guaranteed once its position is committed and {@code SideEffectRunner} executes it.
+ *   <li>{@link #finishSkipped}: processing produced an empty result, so there is nothing to commit
+ *       or respond to; called when the side effects are registered.
+ *   <li>{@link #abort}: the trace can no longer reach one of the above. This happens when the state
+ *       machine is closed (leader step-down or stream processor failure) while the command is in
+ *       flight or queued for commit, on an unrecoverable processing error, and when the write or
+ *       the state commit is aborted before completion.
+ * </ul>
+ *
+ * <p>The class is intentionally not {@code AutoCloseable}: a trace lives across several actor jobs
+ * (processing, write, state commit, commit notification, side effect execution), so no lexical
+ * scope encloses it and try-with-resources cannot express its lifetime.
  */
 @NullMarked
 final class ProcessingTrace {

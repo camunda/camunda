@@ -111,6 +111,7 @@ public final class ProcessingStateMachine implements CloseableSilently {
   public static final String WARN_MESSAGE_BATCH_PROCESSING_RETRY =
       "Expected to process commands in a batch, but exceeded the resulting batch size after processing {} commands (maxCommandsInBatch: {}).";
 
+  private static final String INSTRUMENTATION_SCOPE_NAME = "io.camunda.zeebe.broker";
   private static final Logger LOG = Loggers.PROCESSOR_LOGGER;
   private static final String ERROR_MESSAGE_WRITE_RECORD_ABORTED =
       "Expected to write one or more follow-up records for record '{} {}' without errors, but exception was thrown.";
@@ -248,7 +249,7 @@ public final class ProcessingStateMachine implements CloseableSilently {
     tracer =
         openTelemetry == null || openTelemetry == OpenTelemetry.noop()
             ? null
-            : openTelemetry.getTracer("io.camunda.zeebe.broker");
+            : openTelemetry.getTracer(INSTRUMENTATION_SCOPE_NAME);
     final EventFilter commandFilter =
         event -> {
           recordTypeDecoder.wrap(event.getMetadata(), event.getMetadataOffset());
