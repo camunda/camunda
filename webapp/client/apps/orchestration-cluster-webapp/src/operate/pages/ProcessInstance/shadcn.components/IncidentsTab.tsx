@@ -7,7 +7,8 @@
  */
 
 import {useTranslation} from 'react-i18next';
-import {PanelHeader} from '#/operate/shared/PanelHeader/shadcn.components/PanelHeader';
+import {PanelSearchBar} from '#/operate/shared/PanelSearchBar/shadcn.components/PanelSearchBar';
+import {PanelTitle} from '#/operate/shared/PanelTitle/shadcn.components/PanelTitle';
 import {useIncidentsTab} from '../useIncidentsTab';
 import {IncidentsFilter} from './IncidentsFilter';
 import {IncidentsTable} from './IncidentsTable';
@@ -18,9 +19,15 @@ const IncidentsTab: React.FC = () => {
 
 	return (
 		<section className="flex h-full min-h-0 flex-col" aria-label={t('operate.processInstance.incidents.list')}>
-			<PanelHeader size="sm" count={tab.totalIncidentsCount} hasMoreTotalItems={tab.hasMoreTotalItems}>
+			<PanelSearchBar className="px-4">
+				<PanelTitle>
+					{tab.totalIncidentsCount > 0 &&
+						(tab.hasMoreTotalItems
+							? t('operate.shared.panelHeader.resultCountMore', {count: tab.totalIncidentsCount})
+							: t('operate.shared.panelHeader.resultCount', {count: tab.totalIncidentsCount}))}
+				</PanelTitle>
 				<IncidentsFilter />
-			</PanelHeader>
+			</PanelSearchBar>
 			<div className="flex min-h-0 flex-1 flex-col p-4">
 				<IncidentsTable
 					state={tab.state}
