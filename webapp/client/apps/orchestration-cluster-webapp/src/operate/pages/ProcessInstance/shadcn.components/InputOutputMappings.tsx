@@ -101,31 +101,32 @@ const InputOutputMappings: React.FC<{type: MappingType; elementId: string}> = ({
 					/>
 				</div>
 			) : (
-				<StructuredList
-					label={t(
-						isInput
-							? 'operate.processInstance.history.inputMappings'
-							: 'operate.processInstance.history.outputMappings',
-					)}
-					minWidth="32rem"
-					isFlush={false}
-					cellClassName="align-middle"
-					containerClassName="rounded-none border-0 shadow-none"
-					headerColumns={[
-						{
-							cellContent: t(
-								isInput
-									? 'operate.processInstance.mappings.localVariableName'
-									: 'operate.processInstance.mappings.processVariableName',
-							),
-						},
-						{cellContent: t('operate.processInstance.mappings.assignmentValue')},
-					]}
-					rows={mappings.map(({source, target}, index) => ({
-						key: `${index}:${target}`,
-						columns: [{cellContent: <TruncatedText text={target} />}, {cellContent: <TruncatedText text={source} />}],
-					}))}
-				/>
+				<div className="min-h-0 overflow-y-auto px-4">
+					<StructuredList
+						label={t(
+							isInput
+								? 'operate.processInstance.history.inputMappings'
+								: 'operate.processInstance.history.outputMappings',
+						)}
+						minWidth="32rem"
+						headerSize="sm"
+						cellClassName="align-middle"
+						headerColumns={[
+							{
+								cellContent: t(
+									isInput
+										? 'operate.processInstance.mappings.localVariableName'
+										: 'operate.processInstance.mappings.processVariableName',
+								),
+							},
+							{cellContent: t('operate.processInstance.mappings.assignmentValue')},
+						]}
+						rows={mappings.map(({source, target}, index) => ({
+							key: `${index}:${target}`,
+							columns: [{cellContent: <TruncatedText text={target} />}, {cellContent: <TruncatedText text={source} />}],
+						}))}
+					/>
+				</div>
 			)}
 		</div>
 	);

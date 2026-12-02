@@ -14,6 +14,7 @@ import {FieldArray} from 'react-final-form-arrays';
 import {useTranslation} from 'react-i18next';
 import {EmptyState, IconButton, SearchInput, ToggleGroup, ToggleGroupItem} from '@camunda/design-system';
 import {Pencil, Search} from '@camunda/design-system/icons';
+import {PanelSearchBar} from '#/operate/shared/PanelSearchBar/shadcn.components/PanelSearchBar';
 import {PreviewDocumentButton} from '#/operate/shared/Documents/shadcn.components/PreviewDocumentButton';
 import {DownloadDocumentButton} from '#/operate/shared/Documents/shadcn.components/DownloadDocumentButton';
 import {StructuredList, StructuredRows} from '#/operate/shared/StructuredList/shadcn.components/StructuredList';
@@ -101,9 +102,9 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	return (
 		<>
 			{!isModificationModeEnabled && (
-				<div className="flex flex-col items-start gap-2 border-b border-border px-4 pt-1 pb-4 md:flex-row md:items-center">
+				<PanelSearchBar className="px-4">
 					<SearchInput
-						className="w-full md:w-auto md:min-w-0 md:flex-1"
+						className="min-w-0 flex-[1_1_12rem]"
 						size="sm"
 						aria-label={t('operate.processInstance.variables.search')}
 						placeholder={t('operate.processInstance.variables.search')}
@@ -119,7 +120,6 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 					<ToggleGroup
 						type="single"
 						variant="outline"
-						size="sm"
 						aria-label={t('operate.processInstance.variables.filter')}
 						value={showDocumentsOnly ? 'documents' : 'all'}
 						onValueChange={(value) => {
@@ -133,11 +133,12 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 							{t('operate.processInstance.variables.filterDocuments')}
 						</ToggleGroupItem>
 					</ToggleGroup>
-				</div>
+				</PanelSearchBar>
 			)}
 			<div
 				className={cn(
 					'flex min-h-0 flex-1 flex-col transition-opacity duration-150',
+					error === null && !isEmptyResult && 'p-4',
 					isPlaceholderData && 'pointer-events-none opacity-50',
 				)}
 			>
@@ -164,9 +165,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 				{error === null && !isEmptyResult && (
 					<StructuredList
 						className="[&_table]:table-fixed"
-						isFlush={false}
 						cellClassName="align-middle"
-						containerClassName="rounded-none border-0 shadow-none"
 						label={t('operate.processInstance.variables.list')}
 						headerSize="sm"
 						headerColumns={[

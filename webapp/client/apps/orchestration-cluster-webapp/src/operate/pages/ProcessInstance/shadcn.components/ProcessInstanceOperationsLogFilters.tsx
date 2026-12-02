@@ -17,6 +17,7 @@ import {
 	type AuditLogOperationType,
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {AutoSubmit} from '#/operate/shared/AutoSubmit/AutoSubmit';
+import {PanelSearchBar} from '#/operate/shared/PanelSearchBar/shadcn.components/PanelSearchBar';
 import {FilterMultiSelect} from '#/operate/shared/FilterMultiSelect/shadcn.components/FilterMultiSelect';
 import type {ProcessInstanceOperationsLogSearch} from '../processInstanceOperationsLog.schema';
 
@@ -45,23 +46,27 @@ const ProcessInstanceOperationsLogFilters: React.FC<{search: ProcessInstanceOper
 			initialValuesEqual={isEqual}
 		>
 			{({handleSubmit}) => (
-				<form onSubmit={handleSubmit} className="flex gap-4 py-3">
-					<AutoSubmit fieldsToSkipTimeout={['operationType', 'entityType']} />
-					<div className="w-64">
-						<FilterMultiSelect
-							name="operationType"
-							titleText={t('operate.operationsLog.filters.operationType')}
-							items={auditLogOperationTypeSchema.options}
-						/>
-					</div>
-					<div className="w-64">
-						<FilterMultiSelect
-							name="entityType"
-							titleText={t('operate.operationsLog.filters.entityType')}
-							items={auditLogEntityTypeSchema.options}
-						/>
-					</div>
-				</form>
+				<PanelSearchBar className="px-4">
+					<form onSubmit={handleSubmit} className="@container flex w-full gap-4">
+						<AutoSubmit fieldsToSkipTimeout={['operationType', 'entityType']} />
+						<div className="w-64 @xl:max-w-[22rem] @xl:flex-1">
+							<FilterMultiSelect
+								name="operationType"
+								titleText={t('operate.operationsLog.filters.operationType')}
+								items={auditLogOperationTypeSchema.options}
+								isInlineWhenWide
+							/>
+						</div>
+						<div className="w-64 @xl:max-w-[22rem] @xl:flex-1">
+							<FilterMultiSelect
+								name="entityType"
+								titleText={t('operate.operationsLog.filters.entityType')}
+								items={auditLogEntityTypeSchema.options}
+								isInlineWhenWide
+							/>
+						</div>
+					</form>
+				</PanelSearchBar>
 			)}
 		</Form>
 	);

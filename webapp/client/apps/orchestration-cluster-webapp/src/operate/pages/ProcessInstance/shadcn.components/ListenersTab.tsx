@@ -29,6 +29,7 @@ import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {listenersQuery, type ListenerKind} from '../listeners.queries';
 import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSelection';
 import {useProcessInstancePage} from '../useProcessInstancePage';
+import {PanelSearchBar} from '#/operate/shared/PanelSearchBar/shadcn.components/PanelSearchBar';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 
 type FilterOption = 'all' | 'execution' | 'task';
@@ -103,27 +104,29 @@ const ListenersTab: React.FC = () => {
 	return (
 		<div className="relative flex h-full min-h-0 flex-col">
 			{hasUserTaskSelected && (
-				<div className="flex w-52 flex-col gap-1.5 px-4 py-2">
-					<Label htmlFor="listenerTypeFilter" className="sr-only">
-						{t('operate.processInstance.listeners.listenerType')}
-					</Label>
-					<Select
-						value={activeOption}
-						onValueChange={(option) => setSelectedOption(option as FilterOption)}
-						disabled={activeOption === 'all' && listeners.length === 0}
-					>
-						<SelectTrigger id="listenerTypeFilter" size="sm" className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{FILTER_OPTIONS.map((option) => (
-								<SelectItem key={option} value={option}>
-									{t(`operate.processInstance.listeners.filter.${option}`)}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</div>
+				<PanelSearchBar className="px-4">
+					<div className="w-52">
+						<Label htmlFor="listenerTypeFilter" className="sr-only">
+							{t('operate.processInstance.listeners.listenerType')}
+						</Label>
+						<Select
+							value={activeOption}
+							onValueChange={(option) => setSelectedOption(option as FilterOption)}
+							disabled={activeOption === 'all' && listeners.length === 0}
+						>
+							<SelectTrigger id="listenerTypeFilter" size="sm" className="w-full">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{FILTER_OPTIONS.map((option) => (
+									<SelectItem key={option} value={option}>
+										{t(`operate.processInstance.listeners.filter.${option}`)}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+				</PanelSearchBar>
 			)}
 			<div className="flex min-h-0 flex-1 flex-col" aria-busy={isPending || undefined}>
 				{isPending ? (
@@ -134,44 +137,45 @@ const ListenersTab: React.FC = () => {
 						))}
 					</div>
 				) : listeners.length > 0 ? (
-					<StructuredList
-						label={t('operate.processInstance.listeners.list')}
-						minWidth="48rem"
-						isFlush={false}
-						cellClassName="align-middle"
-						containerClassName="rounded-none border-0 shadow-none"
-						headerColumns={[
-							{cellContent: t('operate.processInstance.listeners.listenerType'), width: '20%'},
-							{cellContent: t('operate.processInstance.listeners.listenerKey'), width: '20%'},
-							{cellContent: t('operate.processInstance.listeners.state'), width: '10%'},
-							{cellContent: t('operate.processInstance.listeners.jobType'), width: '15%'},
-							{cellContent: t('operate.processInstance.listeners.event'), width: '15%'},
-							{cellContent: t('operate.processInstance.listeners.time'), width: '20%'},
-						]}
-						onVerticalScrollEndReach={() => {
-							if (hasNextPage && !isFetchingNextPage) {
-								void fetchNextPage();
-							}
-						}}
-						rows={listeners.map(({kind, jobKey, state, type, listenerEventType, endTime}) => ({
-							key: jobKey,
-							columns: [
-								{
-									cellContent: (
-										<div className="flex min-w-0 items-center gap-3">
-											<TruncatedText text={spaceAndCapitalize(kind)} />
-											{state === 'FAILED' && <StatusIcon variant="danger" />}
-										</div>
-									),
-								},
-								{cellContent: jobKey, className: 'break-all'},
-								{cellContent: spaceAndCapitalize(state)},
-								{cellContent: <TruncatedText text={type} />},
-								{cellContent: spaceAndCapitalize(listenerEventType)},
-								{cellContent: formatTimestamp(endTime)},
-							],
-						}))}
-					/>
+					<div className="flex min-h-0 flex-1 flex-col p-4">
+						<StructuredList
+							label={t('operate.processInstance.listeners.list')}
+							minWidth="52rem"
+							headerSize="sm"
+							cellClassName="align-middle"
+							headerColumns={[
+								{cellContent: t('operate.processInstance.listeners.listenerType'), width: '19%'},
+								{cellContent: t('operate.processInstance.listeners.listenerKey'), width: '19%'},
+								{cellContent: t('operate.processInstance.listeners.state'), width: '12%'},
+								{cellContent: t('operate.processInstance.listeners.jobType'), width: '14%'},
+								{cellContent: t('operate.processInstance.listeners.event'), width: '14%'},
+								{cellContent: t('operate.processInstance.listeners.time'), width: '22%'},
+							]}
+							onVerticalScrollEndReach={() => {
+								if (hasNextPage && !isFetchingNextPage) {
+									void fetchNextPage();
+								}
+							}}
+							rows={listeners.map(({kind, jobKey, state, type, listenerEventType, endTime}) => ({
+								key: jobKey,
+								columns: [
+									{
+										cellContent: (
+											<div className="flex min-w-0 items-center gap-3">
+												<TruncatedText text={spaceAndCapitalize(kind)} />
+												{state === 'FAILED' && <StatusIcon variant="danger" />}
+											</div>
+										),
+									},
+									{cellContent: jobKey, className: 'break-all'},
+									{cellContent: spaceAndCapitalize(state)},
+									{cellContent: <TruncatedText text={type} />},
+									{cellContent: spaceAndCapitalize(listenerEventType)},
+									{cellContent: formatTimestamp(endTime)},
+								],
+							}))}
+						/>
+					</div>
 				) : hasError ? (
 					<DataLoadErrorAlert onRetry={() => void (isFetchingElementError ? refetchElement() : refetchListeners())} />
 				) : (
