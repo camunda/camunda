@@ -89,3 +89,8 @@ scripts/codeowners-utils/output/
 
 # playwright test output
 **/test-results
+
+# Gradle
+build/
+build-cache/
+gradle/build-logic/.kotlin/
