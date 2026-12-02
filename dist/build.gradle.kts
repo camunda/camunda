@@ -138,7 +138,6 @@ val startupPrograms =
     "broker" to "io.camunda.application.StandaloneBroker",
     "gateway" to "io.camunda.application.StandaloneGateway",
     "restore" to "io.camunda.zeebe.restore.RestoreApp",
-    "operate" to "io.camunda.application.StandaloneOperate",
     "schema" to "io.camunda.application.StandaloneSchemaManager",
     "backup-webapps" to "io.camunda.application.StandaloneBackupManager",
     "camunda" to "io.camunda.application.StandaloneCamunda",
@@ -300,7 +299,6 @@ tasks
   .configureEach {
     dependsOn(
       ":identity-webjar:npmBuild",
-      ":operate-webjar:npmBuild",
       ":webapp-webjar:npmBuild",
     )
   }
@@ -423,7 +421,6 @@ dependencies {
   implementation(project(":zeebe-cluster-config-impl"))
   implementation(project(":camunda-client-java"))
   implementation(project(":webapp-server"))
-  implementation(project(":operate-webapp"))
   implementation(project(":identity-webjar"))
   implementation(project(":webapp-data-generator"))
   implementation(project(":webapps-common"))

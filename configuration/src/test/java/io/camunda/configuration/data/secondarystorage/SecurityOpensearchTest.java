@@ -16,8 +16,6 @@ import io.camunda.configuration.beanoverrides.SearchEngineConnectPropertiesOverr
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.beans.SearchEngineConnectProperties;
 import io.camunda.exporter.config.ExporterConfiguration;
-import io.camunda.operate.OperatePropertiesOverride;
-import io.camunda.operate.property.OperateProperties;
 import io.camunda.search.connect.configuration.SecurityConfiguration;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import java.util.Map;
@@ -34,7 +32,6 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
   UnifiedConfigurationHelper.class,
   SearchEngineConnectPropertiesOverride.class,
   BrokerBasedPropertiesOverride.class,
-  OperatePropertiesOverride.class,
 })
 public class SecurityOpensearchTest {
 
@@ -62,15 +59,12 @@ public class SecurityOpensearchTest {
   class WithOnlyUnifiedConfigSet {
     final SearchEngineConnectProperties searchEngineConnectProperties;
     final BrokerBasedProperties brokerBasedProperties;
-    final OperateProperties operateProperties;
 
     WithOnlyUnifiedConfigSet(
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties,
-        @Autowired final BrokerBasedProperties brokerBasedProperties,
-        @Autowired final OperateProperties operateProperties) {
+        @Autowired final BrokerBasedProperties brokerBasedProperties) {
       this.searchEngineConnectProperties = searchEngineConnectProperties;
       this.brokerBasedProperties = brokerBasedProperties;
-      this.operateProperties = operateProperties;
     }
 
     @Test
@@ -92,14 +86,6 @@ public class SecurityOpensearchTest {
           .returns("certificatePath", SecurityConfiguration::getCertificatePath)
           .returns(false, SecurityConfiguration::isVerifyHostname)
           .returns(true, SecurityConfiguration::isSelfSigned);
-    }
-
-    @Test
-    void testCamundaOperateProperties() {
-      assertThat(operateProperties.getOpensearch().getSsl())
-          .returns("certificatePath", io.camunda.operate.property.SslProperties::getCertificatePath)
-          .returns(false, io.camunda.operate.property.SslProperties::isVerifyHostname)
-          .returns(true, io.camunda.operate.property.SslProperties::isSelfSigned);
     }
   }
 
@@ -129,15 +115,12 @@ public class SecurityOpensearchTest {
   class WithNewAndLegacySet {
     final SearchEngineConnectProperties searchEngineConnectProperties;
     final BrokerBasedProperties brokerBasedProperties;
-    final OperateProperties operateProperties;
 
     WithNewAndLegacySet(
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties,
-        @Autowired final BrokerBasedProperties brokerBasedProperties,
-        @Autowired final OperateProperties operateProperties) {
+        @Autowired final BrokerBasedProperties brokerBasedProperties) {
       this.searchEngineConnectProperties = searchEngineConnectProperties;
       this.brokerBasedProperties = brokerBasedProperties;
-      this.operateProperties = operateProperties;
     }
 
     @Test
@@ -159,14 +142,6 @@ public class SecurityOpensearchTest {
           .returns("certificatePath", SecurityConfiguration::getCertificatePath)
           .returns(false, SecurityConfiguration::isVerifyHostname)
           .returns(true, SecurityConfiguration::isSelfSigned);
-    }
-
-    @Test
-    void testCamundaOperateProperties() {
-      assertThat(operateProperties.getOpensearch().getSsl())
-          .returns("certificatePath", io.camunda.operate.property.SslProperties::getCertificatePath)
-          .returns(false, io.camunda.operate.property.SslProperties::isVerifyHostname)
-          .returns(true, io.camunda.operate.property.SslProperties::isSelfSigned);
     }
   }
 }

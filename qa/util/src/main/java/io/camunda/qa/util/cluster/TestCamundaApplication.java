@@ -20,7 +20,6 @@ import io.camunda.application.initializers.WebappsConfigurationInitializer;
 import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.processing.engine.EngineJob;
 import io.camunda.identity.IdentityModuleConfiguration;
-import io.camunda.operate.OperateModuleConfiguration;
 import io.camunda.security.api.model.config.AuthenticationMethod;
 import io.camunda.security.api.model.config.initialization.ConfiguredMappingRule;
 import io.camunda.security.api.model.config.initialization.ConfiguredUser;
@@ -63,7 +62,6 @@ public final class TestCamundaApplication extends TestSpringApplication<TestCamu
   public TestCamundaApplication() {
     super(
         CommonsModuleConfiguration.class,
-        OperateModuleConfiguration.class,
         DataGeneratorConfiguration.class,
         WebappModuleConfiguration.class,
         IdentityModuleConfiguration.class,

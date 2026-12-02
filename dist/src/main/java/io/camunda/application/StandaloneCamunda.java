@@ -16,7 +16,6 @@ import io.camunda.application.initializers.McpGatewayInitializer;
 import io.camunda.application.initializers.WebappsConfigurationInitializer;
 import io.camunda.application.listeners.ApplicationErrorListener;
 import io.camunda.identity.IdentityModuleConfiguration;
-import io.camunda.operate.OperateModuleConfiguration;
 import io.camunda.webapp.WebappModuleConfiguration;
 import io.camunda.webapps.WebappsModuleConfiguration;
 import io.camunda.zeebe.broker.BrokerModuleConfiguration;
@@ -48,7 +47,6 @@ public class StandaloneCamunda {
         MainSupport.createDefaultApplicationBuilder()
             .sources(
                 CommonsModuleConfiguration.class,
-                OperateModuleConfiguration.class,
                 DataGeneratorConfiguration.class,
                 IdentityModuleConfiguration.class,
                 WebappModuleConfiguration.class,

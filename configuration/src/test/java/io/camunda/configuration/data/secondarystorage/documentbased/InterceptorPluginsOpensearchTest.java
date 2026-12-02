@@ -16,8 +16,6 @@ import io.camunda.configuration.beanoverrides.SearchEngineConnectPropertiesOverr
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.beans.SearchEngineConnectProperties;
 import io.camunda.exporter.config.ExporterConfiguration;
-import io.camunda.operate.OperatePropertiesOverride;
-import io.camunda.operate.property.OperateProperties;
 import io.camunda.search.connect.plugin.PluginConfiguration;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import java.nio.file.Path;
@@ -33,7 +31,6 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 @SpringJUnitConfig({
   UnifiedConfiguration.class,
   UnifiedConfigurationHelper.class,
-  OperatePropertiesOverride.class,
   SearchEngineConnectPropertiesOverride.class,
   BrokerBasedPropertiesOverride.class
 })
@@ -56,25 +53,14 @@ public class InterceptorPluginsOpensearchTest {
         "camunda.data.secondary-storage.opensearch.interceptor-plugins.1.jar-path=1JarPath"
       })
   class WithOnlyUnifiedConfigSet {
-    final OperateProperties operateProperties;
     final SearchEngineConnectProperties searchEngineConnectProperties;
     final BrokerBasedProperties brokerBasedProperties;
 
     WithOnlyUnifiedConfigSet(
-        @Autowired final OperateProperties operateProperties,
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties,
         @Autowired final BrokerBasedProperties brokerBasedProperties) {
-      this.operateProperties = operateProperties;
       this.searchEngineConnectProperties = searchEngineConnectProperties;
       this.brokerBasedProperties = brokerBasedProperties;
-    }
-
-    @Test
-    void testCamundaDataSecondaryStorageOperateProperties() {
-      assertThat(operateProperties.getOpensearch().getInterceptorPlugins())
-          .hasSize(2)
-          .usingRecursiveFieldByFieldElementComparator()
-          .containsExactly(EXPECTED_PLUGIN_CONFIGURATION_0, EXPECTED_PLUGIN_CONFIGURATION_1);
     }
 
     @Test
@@ -130,25 +116,14 @@ public class InterceptorPluginsOpensearchTest {
         "zeebe.broker.exporters.camundaexporter.args.connect.interceptorPlugins.1.jarPath=1JarPath",
       })
   class WithOnlyLegacySet {
-    final OperateProperties operateProperties;
     final SearchEngineConnectProperties searchEngineConnectProperties;
     final BrokerBasedProperties brokerBasedProperties;
 
     WithOnlyLegacySet(
-        @Autowired final OperateProperties operateProperties,
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties,
         @Autowired final BrokerBasedProperties brokerBasedProperties) {
-      this.operateProperties = operateProperties;
       this.searchEngineConnectProperties = searchEngineConnectProperties;
       this.brokerBasedProperties = brokerBasedProperties;
-    }
-
-    @Test
-    void testCamundaDataSecondaryStorageOperateProperties() {
-      assertThat(operateProperties.getOpensearch().getInterceptorPlugins())
-          .hasSize(2)
-          .usingRecursiveFieldByFieldElementComparator()
-          .containsExactly(EXPECTED_PLUGIN_CONFIGURATION_0, EXPECTED_PLUGIN_CONFIGURATION_1);
     }
 
     @Test
@@ -211,25 +186,14 @@ public class InterceptorPluginsOpensearchTest {
         "zeebe.broker.exporters.camundaexporter.args.connect.interceptorPlugins.1.jarPath=1JarPathExporter",
       })
   class WithNewAndLegacySet {
-    final OperateProperties operateProperties;
     final SearchEngineConnectProperties searchEngineConnectProperties;
     final BrokerBasedProperties brokerBasedProperties;
 
     WithNewAndLegacySet(
-        @Autowired final OperateProperties operateProperties,
         @Autowired final SearchEngineConnectProperties searchEngineConnectProperties,
         @Autowired final BrokerBasedProperties brokerBasedProperties) {
-      this.operateProperties = operateProperties;
       this.searchEngineConnectProperties = searchEngineConnectProperties;
       this.brokerBasedProperties = brokerBasedProperties;
-    }
-
-    @Test
-    void testCamundaDataSecondaryStorageOperateProperties() {
-      assertThat(operateProperties.getOpensearch().getInterceptorPlugins())
-          .hasSize(2)
-          .usingRecursiveFieldByFieldElementComparator()
-          .containsExactly(EXPECTED_PLUGIN_CONFIGURATION_0, EXPECTED_PLUGIN_CONFIGURATION_1);
     }
 
     @Test
