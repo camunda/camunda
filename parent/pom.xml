@@ -307,7 +307,6 @@
 
     <!-- when updating this version, also change it in .idea/externalDependencies.xml -->
     <plugin.version.google-java-format>1.35.0</plugin.version.google-java-format>
-    <!-- also read by the Gradle spotless config (buildlogic.root-conventions) -->
     <plugin.version.ktfmt>0.65</plugin.version.ktfmt>
 
     <!-- maven extensions -->
@@ -3272,6 +3271,13 @@
         <artifactId>spotless-maven-plugin</artifactId>
         <configuration>
           <java>
+            <!--
+              Not the plugin's main/test default: Java sources also live in src/tool, src/build and
+              src/test/test-source-generator.
+            -->
+            <includes>
+              <include>src/**/*.java</include>
+            </includes>
             <googleJavaFormat>
               <version>${plugin.version.google-java-format}</version>
               <style>GOOGLE</style>
