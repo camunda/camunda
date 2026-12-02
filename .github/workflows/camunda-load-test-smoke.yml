@@ -127,11 +127,11 @@ jobs:
     permissions:
       contents: read
       id-token: write # Teleport auth in called workflow
-    uses: ./.github/workflows/camunda-load-test.yml
+    uses: camunda/camunda/.github/workflows/camunda-load-test.yml@main
     secrets: inherit
     with:
       name: ${{ needs.sanitize-branch-name.outputs.sanitized-name }}-install
-      ref: ${{ github.event.pull_request.head.ref || inputs.ref || github.event.inputs.ref }}
+      ref: main
       scenario: realistic
       secondary-storage-type: elasticsearch
       # Short TTL acts as a safety net; verify-and-cleanup deletes the namespace explicitly.
