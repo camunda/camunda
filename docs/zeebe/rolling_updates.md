@@ -70,7 +70,7 @@ A new record that was written and fully completed using only supported events do
 
 When a broker meets a record written by a newer broker version, in either role, it reports its stream processor as unhealthy and tells Raft that it must not start elections for that partition anymore.
 It still votes for other members, so a broker that can process the record can be elected.
-A leader additionally steps down.
+A leader additionally hands leadership to a reachable replica that runs at least the version that wrote the record, or steps down if there is none.
 Without that, priority election would elect the old broker again after every step-down, because it often has the highest priority for the partition.
 The setting is not persisted: it lasts until the broker restarts, which is when it is upgraded.
 If all remaining members of the partition are on the old version, it has no leader until one of them is upgraded.
