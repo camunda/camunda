@@ -17,6 +17,7 @@ import io.camunda.exporter.config.ExporterConfiguration;
 import io.camunda.exporter.utils.CamundaExporterITTemplateExtension;
 import io.camunda.search.test.utils.SearchClientAdapter;
 import io.camunda.search.test.utils.SearchDBExtension;
+import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
 import io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.VariableTemplate;
 import io.camunda.webapps.schema.entities.VariableEntity;
@@ -30,6 +31,7 @@ import io.camunda.zeebe.exporter.test.ExporterTestController;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.ImmutableVariableRecordValue;
@@ -147,13 +149,13 @@ final class VariableHistoryExportIT {
   }
 
   @TestTemplate
-  void shouldWriteTheChangeOfAUserAndNoneOfAClientOrTheEngineWithTheDefaultSections(
+  void shouldWriteTheChangeOfAUserAndNoneOfAClientOrTheEngineWithTheDefaultConfiguration(
       final ExporterConfiguration config, final SearchClientAdapter clientAdapter)
       throws IOException {
-    // given
+    // given the audit log on, and the switch and the sections as they come by default
     createSchemas(config);
     config.getAuditLog().setEnabled(true);
-    config.getAuditLog().setVariableHistoryEnabled(true);
+    assertThat(config.getAuditLog().isVariableHistoryEnabled()).isTrue();
     exporter = createAndOpenExporter(config);
 
     // when a user, a client and an output mapping under the command of a user change a variable
@@ -208,13 +210,13 @@ final class VariableHistoryExportIT {
   }
 
   @TestTemplate
-  void shouldWriteNothingWhenTheSwitchIsOff(
+  void shouldWriteNothingButTheAuditLogWhenTheSwitchIsOff(
       final ExporterConfiguration config, final SearchClientAdapter clientAdapter)
       throws IOException {
-    // given the audit log on and the switch off, which is its default
+    // given the audit log on and the switch off
     createSchemas(config);
     config.getAuditLog().setEnabled(true);
-    assertThat(config.getAuditLog().isVariableHistoryEnabled()).isFalse();
+    config.getAuditLog().setVariableHistoryEnabled(false);
     exporter = createAndOpenExporter(config);
 
     // when
@@ -224,13 +226,16 @@ final class VariableHistoryExportIT {
     controller.runScheduledTasks(Duration.ofSeconds(1));
     clientAdapter.refresh();
 
-    // then the current value is written, the history is not
+    // then the current value and the audit log entry are written, the history is not
     assertThat(
             clientAdapter.get(
                 PROCESS_INSTANCE_KEY + "-approved",
                 variableIndexName(config),
                 VariableEntity.class))
         .isNotNull();
+    assertThat(clientAdapter.searchAll(auditLogIndexName(config), Map.class))
+        .extracting(entry -> entry.get("entityDescription"))
+        .containsExactly("approved");
     assertThat(clientAdapter.searchAll(historyIndexPattern(config), VariableHistoryEntity.class))
         .isEmpty();
   }
@@ -246,6 +251,8 @@ final class VariableHistoryExportIT {
         ValueType.VARIABLE,
         r ->
             r.withIntent(intent)
+                // the audit log handles events only, and the factory picks the type at random
+                .withRecordType(RecordType.EVENT)
                 .withBrokerVersion("8.11.0")
                 .withPartitionId(PARTITION_ID)
                 // a log position that Protocol.encodePartitionId accepts
@@ -287,6 +294,12 @@ final class VariableHistoryExportIT {
     final var isElasticsearch = ConnectionTypes.isElasticSearch(config.getConnect().getType());
     return new VariableHistoryTemplate(config.getConnect().getIndexPrefix(), isElasticsearch)
         .getIndexPattern();
+  }
+
+  private static String auditLogIndexName(final ExporterConfiguration config) {
+    final var isElasticsearch = ConnectionTypes.isElasticSearch(config.getConnect().getType());
+    return new AuditLogTemplate(config.getConnect().getIndexPrefix(), isElasticsearch)
+        .getFullQualifiedName();
   }
 
   private static String variableIndexName(final ExporterConfiguration config) {

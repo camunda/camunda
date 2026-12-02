@@ -48,11 +48,12 @@ class AuditLogPhysicalTenantTest {
 
   @Test
   void shouldReachTheCamundaExporterOfTheTenantOnly() {
-    // given a tenant that sets only the engine section and the switch, with its own index prefix
+    // given a tenant that sets only the engine section and turns the history off, with its own
+    // index prefix, on a root where the history is on by default
     environment.setProperty("camunda.data.secondary-storage.type", "elasticsearch");
     environment.setProperty("camunda.data.audit-log.user.categories[0]", "USER_TASKS");
     environment.setProperty(TENANT_PREFIX + "data.audit-log.engine.categories[0]", "ADMIN");
-    environment.setProperty(TENANT_PREFIX + "data.audit-log.variable-history-enabled", "true");
+    environment.setProperty(TENANT_PREFIX + "data.audit-log.variable-history-enabled", "false");
     environment.setProperty(
         TENANT_PREFIX + "data.secondary-storage.elasticsearch.index-prefix", TENANT_A);
     addSecurityInitialization();
@@ -67,9 +68,9 @@ class AuditLogPhysicalTenantTest {
     assertThat(tenant.getEngine().getCategories()).containsExactly(AuditLogOperationCategory.ADMIN);
     assertThat(tenant.getUser().getCategories())
         .containsExactly(AuditLogOperationCategory.USER_TASKS);
-    assertThat(tenant.isVariableHistoryEnabled()).isTrue();
+    assertThat(tenant.isVariableHistoryEnabled()).isFalse();
     assertThat(defaultTenant.getEngine().getCategories()).isEmpty();
-    assertThat(defaultTenant.isVariableHistoryEnabled()).isFalse();
+    assertThat(defaultTenant.isVariableHistoryEnabled()).isTrue();
   }
 
   @Test

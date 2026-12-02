@@ -301,9 +301,10 @@ public class DefaultExporterResourceProviderTest {
   }
 
   @Test
-  void shouldNotRegisterTheVariableHistoryHandlerByDefault() {
-    // given the default configuration, where the audit log is on and the history switch is off
+  void shouldNotRegisterTheVariableHistoryHandlerWhenItsSwitchIsOff() {
+    // given the audit log is on, and the history switch is off
     final var config = new ExporterConfiguration();
+    config.getAuditLog().setVariableHistoryEnabled(false);
 
     // when
     final var provider = new DefaultExporterResourceProvider();
@@ -314,7 +315,7 @@ public class DefaultExporterResourceProviderTest {
         new ExporterMetadata(TestObjectMapper.objectMapper()),
         TestObjectMapper.objectMapper());
 
-    // then
+    // then the audit log keeps its handlers, and the history has none
     final var handlers = provider.getExportHandlers();
     assertThat(handlers).noneMatch(VariableHistoryHandler.class::isInstance);
     assertThat(handlers).anyMatch(AuditLogHandler.class::isInstance);
