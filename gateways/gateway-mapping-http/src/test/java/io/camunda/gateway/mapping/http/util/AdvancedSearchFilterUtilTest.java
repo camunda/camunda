@@ -15,7 +15,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.gateway.mapping.http.converters.CustomConverter;
 import io.camunda.gateway.mapping.http.converters.ProcessInstanceStateConverter;
-import io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.ValueIssue;
+import io.camunda.gateway.mapping.http.util.AdvancedSearchFilterUtil.InvalidFilterValue;
 import io.camunda.gateway.protocol.model.AdvancedDateTimeFilter;
 import io.camunda.gateway.protocol.model.AdvancedIntegerFilter;
 import io.camunda.gateway.protocol.model.AdvancedStringFilter;
@@ -453,8 +453,8 @@ class AdvancedSearchFilterUtilTest {
       strings = {"{}", "{\"$in\": []}", "{\"$notIn\": []}", "{\"$in\": [], \"$notIn\": []}"})
   void shouldReportEmptyWhenNoOperatorYieldsAValue(final String json) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.findValueIssue(basicStringFilter(json)))
-        .contains(ValueIssue.EMPTY);
+    assertThat(AdvancedSearchFilterUtil.findInvalidFilterValue(basicStringFilter(json)))
+        .contains(InvalidFilterValue.EMPTY);
   }
 
   @ParameterizedTest
@@ -476,8 +476,8 @@ class AdvancedSearchFilterUtilTest {
       })
   void shouldReportNullListValue(final String json) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.findValueIssue(basicStringFilter(json)))
-        .contains(ValueIssue.NULL_LIST_VALUE);
+    assertThat(AdvancedSearchFilterUtil.findInvalidFilterValue(basicStringFilter(json)))
+        .contains(InvalidFilterValue.NULL_LIST_VALUE);
   }
 
   @ParameterizedTest
@@ -498,14 +498,14 @@ class AdvancedSearchFilterUtilTest {
       })
   void shouldReportNoIssueForUsableFilter(final String json) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.findValueIssue(basicStringFilter(json))).isEmpty();
+    assertThat(AdvancedSearchFilterUtil.findInvalidFilterValue(basicStringFilter(json))).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("providePlainValues")
   void shouldReportNoIssueForPlainValue(final String name, final Object value) {
     // when / then
-    assertThat(AdvancedSearchFilterUtil.findValueIssue(value)).isEmpty();
+    assertThat(AdvancedSearchFilterUtil.findInvalidFilterValue(value)).isEmpty();
   }
 
   private static Stream<Arguments> providePlainValues() {
