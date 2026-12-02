@@ -67,6 +67,8 @@ type Props = {
 	header: string;
 	rows: ExpandableListRow[];
 	expandedContents: Record<string, React.ReactElement<{tabIndex: number}>>;
+	refreshToken?: number;
+	refreshSessionId?: string;
 	variant?: ExpandableListVariant;
 	hasNextPage: boolean;
 	hasPreviousPage: boolean;
@@ -87,6 +89,8 @@ const ExpandableList: React.FC<Props> = ({
 	header,
 	rows,
 	expandedContents,
+	refreshToken = 0,
+	refreshSessionId = 'default',
 	hasNextPage,
 	hasPreviousPage,
 	isFetchingNextPage,
@@ -335,6 +339,8 @@ const ExpandableList: React.FC<Props> = ({
 					header={header}
 					rows={rows}
 					renderExpansion={renderExpansion}
+					refreshToken={refreshToken}
+					refreshSessionId={refreshSessionId}
 					isPending={isPending}
 					isFetchingNextPage={isFetchingNextPage}
 					isFetchingPreviousPage={isFetchingPreviousPage}

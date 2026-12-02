@@ -7,8 +7,9 @@
  */
 
 import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
-import {Suspense, useMemo} from 'react';
-import {useInfiniteQuery} from '@tanstack/react-query';
+import {Suspense, useId, useMemo} from 'react';
+import {QueryErrorResetBoundary, useInfiniteQuery} from '@tanstack/react-query';
+import {useQueryCompletionCount} from '#/operate/pages/Dashboard/useQueryCompletionCount';
 import {Skeleton} from '@camunda/design-system';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@tanstack/react-router';
@@ -27,6 +28,7 @@ import {IncidentsByErrorDefinitions} from './IncidentsByErrorDefinitions';
 
 const IncidentsByError: React.FC = () => {
 	const {t} = useTranslation();
+	const refreshSessionId = useId();
 	const {
 		data,
 		isPending,
@@ -47,6 +49,7 @@ const IncidentsByError: React.FC = () => {
 	const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data]);
 	const hasItems = items.length > 0;
 	const totalItems = data?.pages[0]?.page.totalItems ?? 0;
+	const refreshToken = useQueryCompletionCount(incidentsByErrorInfiniteQuery().queryKey);
 
 	const rows = useMemo(
 		() =>
@@ -82,17 +85,23 @@ const IncidentsByError: React.FC = () => {
 		() =>
 			items.reduce<Record<string, React.ReactElement<{tabIndex: number}>>>((accumulator, item) => {
 				accumulator[String(item.errorHashCode)] = (
-					<ErrorBoundary
-						fallback={<ExpandedRowErrorFallback message={t('operate.dashboard.incidentDetailsFetchError')} />}
-					>
-						<Suspense fallback={<Skeleton className="my-1 h-6 w-full" />}>
-							<IncidentsByErrorDefinitions errorHashCode={item.errorHashCode} errorMessage={item.errorMessage} />
-						</Suspense>
-					</ErrorBoundary>
+					<QueryErrorResetBoundary>
+						{({reset}) => (
+							<ErrorBoundary
+								resetKeys={[refreshToken]}
+								onReset={reset}
+								fallback={<ExpandedRowErrorFallback message={t('operate.dashboard.incidentDetailsFetchError')} />}
+							>
+								<Suspense fallback={<Skeleton className="my-1 h-6 w-full" />}>
+									<IncidentsByErrorDefinitions errorHashCode={item.errorHashCode} errorMessage={item.errorMessage} />
+								</Suspense>
+							</ErrorBoundary>
+						)}
+					</QueryErrorResetBoundary>
 				);
 				return accumulator;
 			}, {}),
-		[items, t],
+		[items, t, refreshToken],
 	);
 
 	const healthyEmptyState =
@@ -114,6 +123,8 @@ const IncidentsByError: React.FC = () => {
 			header={t('operate.dashboard.incidentsByErrorTitle')}
 			rows={rows}
 			expandedContents={expandedContents}
+			refreshToken={refreshToken}
+			refreshSessionId={refreshSessionId}
 			variant="nativeExpansion"
 			hasNextPage={hasNextPage}
 			hasPreviousPage={hasPreviousPage}
