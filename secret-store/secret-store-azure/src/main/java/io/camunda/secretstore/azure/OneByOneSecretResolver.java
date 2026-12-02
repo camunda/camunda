@@ -48,8 +48,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Every other failure is mapped by {@link AzureKeyVaultErrors#classify}. The first 403 also logs
  * one WARN for the store, as it may mean the identity lacks its role on the whole vault, which
- * would otherwise show only as one incident per reference. The read itself is {@link
- * LatestSecretReader}'s.
+ * would otherwise show only as one incident per reference. Container mode reads its secret alike
+ * ({@link LatestSecretReader}).
  *
  * <p>Listing pages through every secret's properties, never a value, and returns each name that
  * starts with the path prefix, compared case-insensitively as Key Vault compares names, without
@@ -108,7 +108,7 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
     if (!AzureKeyVaultSecretStore.NAME_PATTERN.matcher(secretName).matches()) {
       return invalidName(name, secretName);
     }
-    return reader.read(secretName, "Secret");
+    return reader.read(secretName, "secret");
   }
 
   private Failed invalidName(final String name, final String secretName) {
