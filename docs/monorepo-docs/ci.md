@@ -293,7 +293,7 @@ A job that fails while setting up, before any test runs, says nothing about the 
 - `restore-shared-m2`
 - `build-platform-docker`
 
-Each of them calls `begin-engops-ownership` as its first step and `end-engops-ownership` as its last step. `end-engops-ownership` restores the previous `TEST_OWNER` and only runs when every step before it succeeded. If a step in between fails, `TEST_OWNER` stays switched and `observe-build-status` submits Engineering Operations as the owner. This works because values written to `$GITHUB_ENV` override workflow- and job-level `env:`. Nested calls (e.g. `restore-shared-m2` calling `download-shared-build-artifact`) are no-ops, so only the outermost action restores.
+Each of them calls `begin-engops-ownership` as its first step and `end-engops-ownership` as its last step. `end-engops-ownership` restores the previous `TEST_OWNER` and only runs when every step before it succeeded. If a step in between fails, `TEST_OWNER` stays switched and `observe-build-status` submits Engineering Operations as the owner. This works because values written to `$GITHUB_ENV` override workflow- and job-level `env:`. Nested calls (e.g. `restore-shared-m2` calling `download-shared-build-artifact`) are counted, so only the outermost action switches and restores.
 
 Known gaps and caveats:
 
