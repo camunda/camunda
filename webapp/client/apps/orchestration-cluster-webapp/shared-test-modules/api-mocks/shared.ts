@@ -34,10 +34,4 @@ function createProblemDetails(overrides?: Partial<ProblemDetails>): ProblemDetai
 	};
 }
 
-type PageWith<T, K extends string> = T extends unknown ? (K extends keyof T ? T : never) : never;
-
-function isCursorForwardPagination<T extends object>(page: T | undefined): page is PageWith<T, 'after'> {
-	return page !== undefined && 'after' in page;
-}
-
-export {createPaginatedResponse, createProblemDetails, isCursorForwardPagination};
+export {createPaginatedResponse, createProblemDetails};
