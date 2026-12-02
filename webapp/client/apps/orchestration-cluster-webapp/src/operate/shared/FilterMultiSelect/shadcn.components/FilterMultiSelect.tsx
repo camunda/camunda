@@ -38,13 +38,13 @@ const FilterMultiSelect: React.FC<Props> = ({name, titleText, items, isInlineWhe
 						: [];
 
 				return (
-					<div className={cn(isInlineWhenWide && '@[50rem]:flex @[50rem]:h-8 @[50rem]:items-center @[50rem]:gap-2')}>
-						<Label id={labelId} htmlFor={name} className={cn(isInlineWhenWide && '@[50rem]:whitespace-nowrap')}>
+					<div className={cn(isInlineWhenWide && '@[36rem]:flex @[36rem]:h-8 @[36rem]:items-center @[36rem]:gap-2')}>
+						<Label id={labelId} htmlFor={name} className={cn(isInlineWhenWide && '@[36rem]:whitespace-nowrap')}>
 							{titleText}
 						</Label>
 						<MultiSelect
 							id={name}
-							className={cn('mt-1.5', isInlineWhenWide && '@[50rem]:mt-0')}
+							className={cn('mt-1.5', isInlineWhenWide && '@[36rem]:mt-0')}
 							options={options}
 							value={selectedItems}
 							placeholder={t('operate.shared.filterMultiSelect.chooseOption')}
