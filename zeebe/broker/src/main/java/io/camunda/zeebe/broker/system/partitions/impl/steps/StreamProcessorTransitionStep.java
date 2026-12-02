@@ -14,6 +14,7 @@ import io.camunda.zeebe.broker.engine.impl.ScheduledCommandCacheMetrics.BoundedC
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
 import io.camunda.zeebe.engine.Engine;
+import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.MessageBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
@@ -143,7 +144,8 @@ public final class StreamProcessorTransitionStep implements PartitionTransitionS
    *
    * <p>Without the flag, priority election can elect this broker again right after it stepped down.
    */
-  static void onRecordFromNewerVersion(final PartitionTransitionContext context, final long term) {
+  static void onRecordFromNewerVersion(
+      final PartitionTransitionContext context, final long term, final VersionInfo recordVersion) {
     final var raftPartition = context.getRaftPartition();
     LOG.info(
         "Partition {} met a record from a newer broker version. This broker cannot lead the "
@@ -152,11 +154,28 @@ public final class StreamProcessorTransitionStep implements PartitionTransitionS
     // Raft runs both on its own thread in submission order, so the flag is set before stepping down
     raftPartition.disallowCampaigning();
     if (raftPartition.getRole() == Role.LEADER && raftPartition.term() == term) {
-      LOG.info(
-          "Stepping down from leadership of partition {} in term {}",
-          context.getPartitionId(),
-          term);
-      raftPartition.stepDown();
+      final var target =
+          HandOffTargetSelector.select(
+              raftPartition.members(),
+              context.getMembershipService(),
+              raftPartition.id().group(),
+              recordVersion);
+      if (target.isPresent()) {
+        LOG.info(
+            "Handing leadership of partition {} in term {} over to {}",
+            context.getPartitionId(),
+            term,
+            target.get());
+        raftPartition.handOffLeadershipTo(target.get());
+      } else {
+        LOG.info(
+            "Stepping down from leadership of partition {} in term {}, no replica runs version "
+                + "{} or newer",
+            context.getPartitionId(),
+            term,
+            recordVersion);
+        raftPartition.stepDown();
+      }
     }
   }
 
@@ -210,8 +229,10 @@ public final class StreamProcessorTransitionStep implements PartitionTransitionS
             context.getBrokerCfg().getProcessing().getScheduledTaskCheckInterval())
         .processingFilter(processingFilter)
         .onRecordFromNewerVersion(
-            () ->
-                context.getConcurrencyControl().run(() -> onRecordFromNewerVersion(context, term)))
+            recordVersion ->
+                context
+                    .getConcurrencyControl()
+                    .run(() -> onRecordFromNewerVersion(context, term, recordVersion)))
         .listener(
             processedPosition ->
                 context.getLogStream().getFlowControl().onProcessed(processedPosition))
