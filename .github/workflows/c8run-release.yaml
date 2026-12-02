@@ -113,6 +113,12 @@ jobs:
           echo "Action Inputs:"
           echo "${WORKFLOW_INPUTS}"
 
+      - name: Enable long paths for git
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        # Same as c8run-build.yaml: webapp snapshot paths exceed Windows MAX_PATH.
+        run: git config --system core.longpaths true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.branch }}
