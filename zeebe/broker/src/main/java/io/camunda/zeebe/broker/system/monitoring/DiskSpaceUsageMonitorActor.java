@@ -10,13 +10,11 @@ package io.camunda.zeebe.broker.system.monitoring;
 import static io.camunda.zeebe.broker.Broker.LOG;
 
 import io.camunda.zeebe.broker.system.configuration.DataCfg;
-import io.camunda.zeebe.broker.system.configuration.DiskCfg.HealthProbeCfg;
 import io.camunda.zeebe.scheduler.Actor;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.Set;
@@ -29,10 +27,8 @@ public class DiskSpaceUsageMonitorActor extends Actor implements DiskSpaceUsageM
   private LongSupplier freeDiskSpaceSupplier;
   private final Duration monitoringDelay;
   private final long minFreeDiskSpaceRequired;
-  private final HealthProbeCfg healthProbeCfg;
-  private final Path healthProbeDirectory;
-  private final MeterRegistry meterRegistry;
-  private DiskHealthProbe healthProbe;
+  private final Duration healthProbeInterval;
+  private final DiskHealthProbe healthProbe;
 
   public DiskSpaceUsageMonitorActor(final DataCfg dataCfg, final MeterRegistry meterRegistry) {
     final var diskCfg = dataCfg.getDisk();
@@ -44,17 +40,10 @@ public class DiskSpaceUsageMonitorActor extends Actor implements DiskSpaceUsageM
     minFreeDiskSpaceRequired = diskCfg.getFreeSpace().getProcessing().toBytes();
     freeDiskSpaceSupplier = directory::getUsableSpace;
 
-    healthProbeCfg = diskCfg.getHealthProbe();
-    healthProbeDirectory = probeDirectory(dataCfg);
-    this.meterRegistry = meterRegistry;
-  }
-
-  /** The runtime directory holds the partitions' state; without one, it lives in the data dir. */
-  static Path probeDirectory(final DataCfg dataCfg) {
-    return Path.of(
-        dataCfg.useSeparateRuntimeDirectory()
-            ? dataCfg.getRuntimeDirectory()
-            : dataCfg.getDirectory());
+    healthProbeInterval = diskCfg.getHealthProbe().getInterval();
+    healthProbe =
+        new DiskHealthProbe(
+            dataCfg.getRuntimeRootDirectory(), diskCfg.getHealthProbe().getSlowThreshold(), meterRegistry);
   }
 
   @Override
@@ -62,17 +51,13 @@ public class DiskSpaceUsageMonitorActor extends Actor implements DiskSpaceUsageM
     checkDiskUsageAndNotifyListeners();
     actor.runAtFixedRate(monitoringDelay, this::checkDiskUsageAndNotifyListeners);
 
-    healthProbe =
-        new DiskHealthProbe(healthProbeDirectory, healthProbeCfg.getSlowThreshold(), meterRegistry);
     healthProbe.tick();
-    actor.runAtFixedRate(healthProbeCfg.getInterval(), healthProbe::tick);
+    actor.runAtFixedRate(healthProbeInterval, healthProbe::tick);
   }
 
   @Override
   protected void onActorClosing() {
-    if (healthProbe != null) {
-      healthProbe.close();
-    }
+    healthProbe.close();
   }
 
   private void checkDiskUsageAndNotifyListeners() {
