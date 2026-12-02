@@ -61,7 +61,9 @@ test.describe('Identity User Flows', () => {
     await identityUsersPage.deleteUser(testUser);
     await identityHeader.logout();
     await expect(page).toHaveURL(
-      `${relativizePath(Paths.login('admin'))}?next=/admin/`,
+      new RegExp(
+        `${Paths.login('admin')}\\?(next=/admin/|redirect=${encodeURIComponent(Paths.users())})$`,
+      ),
     );
 
     await test.step(`Deleted user cannot access Admin`, async () => {
@@ -376,6 +378,7 @@ test.describe('Identity User Flows', () => {
         timeout: 30000,
       });
       await tasklistHeader.logout();
+      await expect(page).toHaveURL(/login/);
     });
 
     await test.step('Login with demo user and create authorization for the group', async () => {

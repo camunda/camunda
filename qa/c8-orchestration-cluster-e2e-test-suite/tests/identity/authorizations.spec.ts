@@ -20,6 +20,7 @@ import {relativizePath, Paths} from 'utils/relativizePath';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {verifyAccess} from 'utils/accessVerification';
 import {cleanupRoles} from 'utils/rolesCleanup';
+import {isLegacyAdmin} from 'utils/adminUi';
 import {cleanupUsers} from 'utils/usersCleanup';
 
 const createdRoleIds: string[] = [];
@@ -48,7 +49,9 @@ test.describe.serial('component authorizations CRUD', () => {
     });
     NEW_USER = testData.user!;
     NEW_AUTH_ROLE = testData.authRole!;
-    NEW_USER_AUTHORIZATION = createUserAuthorization(NEW_AUTH_ROLE);
+    NEW_USER_AUTHORIZATION = createUserAuthorization({
+      name: NEW_AUTH_ROLE.id,
+    });
     NEW_COMPONENT_AUTHORIZATION = testData.componentAuth!;
 
     createdRoleIds.push(NEW_AUTH_ROLE.id);
@@ -88,6 +91,7 @@ test.describe.serial('component authorizations CRUD', () => {
     // No owner selected: the owner search only lists existing owners, and this
     // role is never created. Resource ID validation does not depend on the owner.
     await identityAuthorizationsPage.fillResourceId('invalid!!%');
+    await identityAuthorizationsPage.createAuthorizationResourceIdField.blur();
     await expect(
       identityAuthorizationsPage.createAuthorizationModal,
     ).toContainText('Please enter a valid Resource ID');
@@ -123,6 +127,9 @@ test.describe.serial('component authorizations CRUD', () => {
         LOGIN_CREDENTIALS.username,
         LOGIN_CREDENTIALS.password,
       );
+      // Logging out from the forbidden page keeps it as the login redirect in
+      // the unified Admin (#71192), so go to the users page explicitly.
+      await page.goto(relativizePath(Paths.users()));
       await expect(page).toHaveURL(relativizePath(Paths.users()));
       await identityHeader.navigateToRoles();
       await expect(page).toHaveURL(relativizePath(Paths.roles()));
@@ -157,10 +164,11 @@ test.describe.serial('component authorizations CRUD', () => {
     await identityHeader.navigateToAuthorizations();
     await identityAuthorizationsPage.createAuthorization({
       ...NEW_COMPONENT_AUTHORIZATION,
-      ownerId: role.name,
+      ownerId: role.id,
     });
     await identityHeader.logout();
     await loginPage.login(NEW_USER.username, NEW_USER.password);
+    await identityUsersPage.navigateToUsers();
     await expect(identityUsersPage.userCell('demo@example.com')).toBeVisible();
     await waitForItemInList(page, identityUsersPage.userCell(NEW_USER.email), {
       clickNext: true,
@@ -173,6 +181,10 @@ test.describe.serial('component authorizations CRUD', () => {
     identityHeader,
     identityAuthorizationsPage,
   }) => {
+    test.skip(
+      await isLegacyAdmin(page),
+      'The legacy Admin does not filter the authorizations list by owner ID.',
+    );
     await identityHeader.navigateToAuthorizations();
     await identityAuthorizationsPage.selectResourceType(
       NEW_COMPONENT_AUTHORIZATION.resourceType,
@@ -185,7 +197,7 @@ test.describe.serial('component authorizations CRUD', () => {
       `${NEW_AUTH_ROLE.id}-no-match`,
     );
     await expect(
-      page.getByText('No results found', {exact: true}),
+      page.getByText(/^(No results found|No authorizations found\.)$/),
     ).toBeVisible();
     await expect(
       identityAuthorizationsPage.getAuthorizationCell(NEW_AUTH_ROLE.id),
@@ -241,6 +253,8 @@ test.describe.serial('component authorizations CRUD', () => {
         LOGIN_CREDENTIALS.username,
         LOGIN_CREDENTIALS.password,
       );
+      // See #71192: the redirect after logging out of the forbidden page.
+      await identityUsersPage.navigateToUsers();
       await expect(identityUsersPage.usersHeading).toBeVisible();
       await identityUsersPage.deleteUser(NEW_USER);
       const userItem = identityUsersPage.userCell(NEW_USER.username);
@@ -320,7 +334,8 @@ test.describe('authorization scenarios', () => {
     await test.step(`Verify user can access Identity after authorization`, async () => {
       await identityHeader.logout();
       await loginPage.login(testUser.username, testUser.password);
-      await expect(identityUsersPage.userCell(testUser.email)).toBeVisible();
+      await verifyAccess(page, true);
+      await expect(identityHeader.rolesTab).toBeVisible();
     });
   });
 });
@@ -350,12 +365,16 @@ test.describe('create authorization modal — resource type field', () => {
       identityAuthorizationsPage.createAuthorizationModal,
     ).toBeVisible();
 
-    await expect(identityAuthorizationsPage.resourceTypeComboBox).toHaveText(
-      /Component/i,
-    );
-    await expect(
-      identityAuthorizationsPage.resourceTypeComboBox,
-    ).toBeDisabled();
+    await expect
+      .poll(() =>
+        identityAuthorizationsPage.modalResourceType.evaluate((element) =>
+          element instanceof HTMLInputElement
+            ? element.value
+            : (element.textContent ?? ''),
+        ),
+      )
+      .toMatch(/Component/i);
+    await expect(identityAuthorizationsPage.modalResourceType).toBeDisabled();
   });
 });
 
@@ -400,23 +419,17 @@ test.describe('secret authorizations', () => {
     await expect(revealCheckbox).not.toBeChecked();
 
     // Selecting REVEAL must not cascade to READ.
-    await identityAuthorizationsPage
-      .createAuthorizationAccessPermission('reveal')
-      .click();
+    await identityAuthorizationsPage.togglePermission('reveal');
 
     await expect(revealCheckbox).toBeChecked();
     await expect(readCheckbox).not.toBeChecked();
 
     // Reset REVEAL, then verify the opposite direction: selecting READ must
     // not cascade to REVEAL.
-    await identityAuthorizationsPage
-      .createAuthorizationAccessPermission('reveal')
-      .click();
+    await identityAuthorizationsPage.togglePermission('reveal');
     await expect(revealCheckbox).not.toBeChecked();
 
-    await identityAuthorizationsPage
-      .createAuthorizationAccessPermission('read')
-      .click();
+    await identityAuthorizationsPage.togglePermission('read');
 
     await expect(readCheckbox).toBeChecked();
     await expect(revealCheckbox).not.toBeChecked();
@@ -485,7 +498,7 @@ test.describe('secret authorizations', () => {
     await test.step('Grant SECRET READ and REVEAL for a concrete resource id', async () => {
       await identityAuthorizationsPage.createAuthorization(
         createSecretAuthorization(
-          testRole,
+          {name: testRole.id},
           ['read', 'reveal'],
           'Role',
           secretReference,
