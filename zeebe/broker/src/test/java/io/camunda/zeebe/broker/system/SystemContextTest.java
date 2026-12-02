@@ -41,6 +41,7 @@ import io.camunda.zeebe.broker.system.configuration.partitioning.FixedPartitionC
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.dynamic.config.gossip.ClusterConfigurationGossiperConfig;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -591,7 +592,8 @@ final class SystemContextTest {
             mock(SearchClientsProxy.class),
             Map.of(),
             mock(NodeIdProvider.class),
-            PhysicalTenantIds.DEFAULT);
+            PhysicalTenantIds.DEFAULT,
+            VariableNameLimits.DEFAULT);
 
     // when / then
     assertThat(ctx.getPhysicalTenantContext(tenantId).featureFlags()).isSameAs(flags);
@@ -935,7 +937,8 @@ final class SystemContextTest {
         mock(SearchClientsProxy.class),
         Map.of(),
         mock(NodeIdProvider.class),
-        PhysicalTenantIds.DEFAULT);
+        PhysicalTenantIds.DEFAULT,
+        VariableNameLimits.DEFAULT);
   }
 
   @Test

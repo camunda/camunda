@@ -40,6 +40,7 @@ import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
@@ -439,6 +440,11 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
 
   public void setPhysicalTenantIds(final PhysicalTenantIds physicalTenantIds) {
     this.physicalTenantIds = physicalTenantIds;
+  }
+
+  @Override
+  public VariableNameLimits getVariableNameLimits() {
+    return VariableNameLimits.DEFAULT;
   }
 
   public void setPhysicalTenantContext(

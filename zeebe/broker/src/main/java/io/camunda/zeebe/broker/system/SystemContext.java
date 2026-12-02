@@ -56,6 +56,7 @@ import io.camunda.zeebe.engine.processing.identity.initialize.GroupConfigurer;
 import io.camunda.zeebe.engine.processing.identity.initialize.RoleConfigurer;
 import io.camunda.zeebe.engine.processing.identity.initialize.TenantConfigurer;
 import io.camunda.zeebe.engine.state.batchoperation.PersistedBatchOperationChunk;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.AuthorizationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListenerRecord;
@@ -140,6 +141,7 @@ public final class SystemContext {
   private final Map<String, IntFunction<Long>> exportedPositionSuppliers;
   private final NodeIdProvider nodeIdProvider;
   private final PhysicalTenantIds physicalTenantIds;
+  private final VariableNameLimits variableNameLimits;
   private final GlobalListenerValidator globalListenerValidator;
 
   /**
@@ -161,7 +163,8 @@ public final class SystemContext {
       final SearchClientsProxy searchClientsProxy,
       final Map<String, IntFunction<Long>> exportedPositionSuppliers,
       final NodeIdProvider nodeIdProvider,
-      final PhysicalTenantIds physicalTenantIds) {
+      final PhysicalTenantIds physicalTenantIds,
+      final VariableNameLimits variableNameLimits) {
     this.shutdownTimeout = shutdownTimeout;
     this.brokerCfg = brokerCfg;
     this.scheduler = scheduler;
@@ -180,6 +183,7 @@ public final class SystemContext {
     this.exportedPositionSuppliers = Map.copyOf(exportedPositionSuppliers);
     this.nodeIdProvider = nodeIdProvider;
     this.physicalTenantIds = physicalTenantIds;
+    this.variableNameLimits = variableNameLimits;
     globalListenerValidator = new GlobalListenerValidator();
     initSystemContext();
   }
@@ -903,5 +907,9 @@ public final class SystemContext {
 
   public PhysicalTenantIds getPhysicalTenantIds() {
     return physicalTenantIds;
+  }
+
+  public VariableNameLimits getVariableNameLimits() {
+    return variableNameLimits;
   }
 }

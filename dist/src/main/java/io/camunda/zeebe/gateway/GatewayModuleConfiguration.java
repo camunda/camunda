@@ -11,6 +11,7 @@ import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.configuration.GatewayBasedConfiguration;
 import io.camunda.application.commons.security.EngineSecurityConfigFactory;
 import io.camunda.cluster.PhysicalTenantIds;
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
@@ -99,11 +100,12 @@ public class GatewayModuleConfiguration implements CloseableSilently {
           final ScopedOidcClaimsProviderFactory scopedOidcClaimsProviderFactory,
       final MeterRegistry meterRegistry,
       final GatewayRestConfiguration gatewayRestConfiguration,
+      final Camunda camunda,
       final PhysicalTenantIds physicalTenantIds) {
     this.configuration = configuration;
     engineSecurityConfigsByPhysicalTenant =
         physicalTenantResolver.mapValues(
-            camunda -> EngineSecurityConfigFactory.create(camunda.getSecurity()));
+            tenantCamunda -> EngineSecurityConfigFactory.create(tenantCamunda.getSecurity()));
     this.springGatewayBridge = springGatewayBridge;
     this.actorScheduler = actorScheduler;
     this.atomixCluster = atomixCluster;
@@ -115,10 +117,11 @@ public class GatewayModuleConfiguration implements CloseableSilently {
     this.securityProperties = securityProperties;
     this.scopedOidcClaimsProviderFactory = scopedOidcClaimsProviderFactory;
     this.meterRegistry = meterRegistry;
+    final var storageType = camunda.getData().getSecondaryStorage().getType();
     variableNameLimits =
-        new VariableNameLimits(
+        VariableNameLimits.of(
             gatewayRestConfiguration.getMaxNameFieldLength(),
-            gatewayRestConfiguration.getMaxVariableNameBytes());
+            storageType.isElasticSearch() || storageType.isOpenSearch());
     this.physicalTenantIds = physicalTenantIds;
   }
 

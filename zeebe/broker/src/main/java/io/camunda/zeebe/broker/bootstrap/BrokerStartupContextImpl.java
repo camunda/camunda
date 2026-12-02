@@ -36,6 +36,7 @@ import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
@@ -78,6 +79,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   private final Map<String, IntFunction<Long>> exportedPositionSuppliers;
   private final NodeIdProvider nodeIdProvider;
   private final PhysicalTenantIds physicalTenantIds;
+  private final VariableNameLimits variableNameLimits;
 
   private ConcurrencyControl concurrencyControl;
   private DiskSpaceUsageMonitor diskSpaceUsageMonitor;
@@ -113,7 +115,8 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
       final SearchClientsProxy searchClientsProxy,
       final Map<String, IntFunction<Long>> exportedPositionSuppliers,
       final NodeIdProvider nodeIdProvider,
-      final PhysicalTenantIds physicalTenantIds) {
+      final PhysicalTenantIds physicalTenantIds,
+      final VariableNameLimits variableNameLimits) {
 
     this.brokerInfo = requireNonNull(brokerInfo);
     this.configuration = requireNonNull(configuration);
@@ -133,6 +136,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
     this.exportedPositionSuppliers = Map.copyOf(exportedPositionSuppliers);
     this.nodeIdProvider = requireNonNull(nodeIdProvider);
     this.physicalTenantIds = requireNonNull(physicalTenantIds);
+    this.variableNameLimits = requireNonNull(variableNameLimits);
     partitionListeners.addAll(additionalPartitionListeners);
     backupReadRateLimiter =
         BackupStoreFactory.createReadRateLimiter(
@@ -421,5 +425,10 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   @Override
   public PhysicalTenantIds getPhysicalTenantIds() {
     return physicalTenantIds;
+  }
+
+  @Override
+  public VariableNameLimits getVariableNameLimits() {
+    return variableNameLimits;
   }
 }

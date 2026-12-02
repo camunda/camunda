@@ -20,6 +20,7 @@ import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -134,7 +135,8 @@ public final class SystemContextTestFactory {
         searchClientsProxy,
         Map.of(),
         nodeIdProvider,
-        physicalTenantIds);
+        physicalTenantIds,
+        VariableNameLimits.DEFAULT);
   }
 
   /**
@@ -209,7 +211,8 @@ public final class SystemContextTestFactory {
         searchClientsProxy,
         Map.of(),
         nodeIdProvider,
-        physicalTenantIds);
+        physicalTenantIds,
+        VariableNameLimits.DEFAULT);
   }
 
   private static FeatureFlags featureFlagsFrom(final BrokerCfg brokerCfg) {

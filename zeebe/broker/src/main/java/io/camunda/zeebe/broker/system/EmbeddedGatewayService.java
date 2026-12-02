@@ -15,9 +15,9 @@ import io.camunda.service.UserServices;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.gateway.Gateway;
-import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.gateway.Loggers;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClient;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
@@ -48,6 +48,7 @@ public final class EmbeddedGatewayService implements AutoCloseable {
       final Function<AuthenticationConfiguration, JwtDecoder> jwtDecoderFactory,
       final Function<AuthenticationConfiguration, OidcClaimsProvider> oidcClaimsProviderFactory,
       final MeterRegistry meterRegistry,
+      final VariableNameLimits variableNameLimits,
       final PhysicalTenantIds physicalTenantIds) {
     this.concurrencyControl = concurrencyControl;
     this.brokerClient = brokerClient;
@@ -65,8 +66,7 @@ public final class EmbeddedGatewayService implements AutoCloseable {
             userServicesForTenant,
             passwordEncoder,
             meterRegistry,
-            VariableNameLimits.ofMaxLength(
-                configuration.getExperimental().getEngine().getValidators().getMaxNameFieldLength()),
+            variableNameLimits,
             physicalTenantIds);
   }
 

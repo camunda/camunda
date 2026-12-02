@@ -27,6 +27,7 @@ import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.jar.ExternalJarLoadException;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -232,7 +233,15 @@ public final class SystemContextLoader {
         searchClientsProxy,
         exportedPositionSuppliers,
         nodeIdProvider,
-        physicalTenantResolver);
+        physicalTenantResolver,
+        variableNameLimits());
+  }
+
+  private VariableNameLimits variableNameLimits() {
+    final var storageType = rootCamunda.getData().getSecondaryStorage().getType();
+    return VariableNameLimits.of(
+        rootBrokerCfg.getExperimental().getEngine().getValidators().getMaxNameFieldLength(),
+        storageType.isElasticSearch() || storageType.isOpenSearch());
   }
 
   private PhysicalTenantContext buildPhysicalTenantContext(

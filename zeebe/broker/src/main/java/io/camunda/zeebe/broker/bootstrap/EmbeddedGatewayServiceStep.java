@@ -63,6 +63,7 @@ class EmbeddedGatewayServiceStep extends AbstractBrokerStartupStep {
             brokerStartupContext.getJwtDecoderFactory(),
             brokerStartupContext.getOidcClaimsProviderFactory(),
             brokerStartupContext.getMeterRegistry(),
+            brokerStartupContext.getVariableNameLimits(),
             brokerStartupContext.getPhysicalTenantIds());
 
     final var embeddedGatewayServiceFuture = embeddedGatewayService.start();
