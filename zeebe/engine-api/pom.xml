@@ -70,5 +70,10 @@
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-bpmn-model</artifactId>
     </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-behavior-tracker-api</artifactId>
+    </dependency>
   </dependencies>
 </project>

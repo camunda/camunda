@@ -30,6 +30,7 @@ import io.camunda.zeebe.broker.system.management.CheckpointSchedulingService;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
+import io.camunda.zeebe.clusterbehavior.tracker.api.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
@@ -161,6 +162,15 @@ public interface BrokerStartupContext {
   SnowflakeIdGenerator getRequestIdGenerator();
 
   void setRequestIdGenerator(SnowflakeIdGenerator requestIdGenerator);
+
+  /**
+   * The tracker of the capabilities this broker supports and the cluster has enabled. Like {@link
+   * #getRocksDbResources()}, there is one per broker, shared by the partitions of every physical
+   * tenant.
+   */
+  ClusterBehaviorTracker getClusterBehaviorTracker();
+
+  void setClusterBehaviorTracker(ClusterBehaviorTracker clusterBehaviorTracker);
 
   MeterRegistry getMeterRegistry();
 

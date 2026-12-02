@@ -56,6 +56,7 @@ import io.camunda.zeebe.broker.system.partitions.impl.steps.StreamProcessorTrans
 import io.camunda.zeebe.broker.system.partitions.impl.steps.ZeebeDbPartitionTransitionStep;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiServiceTransitionStep;
+import io.camunda.zeebe.clusterbehavior.tracker.api.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.AccessMetricsConfiguration;
 import io.camunda.zeebe.db.ZeebeDbFactory;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDBSnapshotCopy;
@@ -119,6 +120,9 @@ public final class ZeebePartitionFactory {
   // activation to inject resolved secrets and populated by the background secret-resolution flow.
   private final SecretStoreRegistry secretStoreRegistry;
 
+  // One per broker, shared by the partitions of every physical tenant.
+  private final ClusterBehaviorTracker clusterBehaviorTracker;
+
   public ZeebePartitionFactory(
       final ActorSchedulingService actorSchedulingService,
       final BrokerCfg brokerCfg,
@@ -140,6 +144,7 @@ public final class ZeebePartitionFactory {
       final RocksDbResources rocksDbResources,
       final BackupReadRateLimiter backupReadRateLimiter,
       final SecretStoreRegistry secretStoreRegistry,
+      final ClusterBehaviorTracker clusterBehaviorTracker,
       final EngineFactory engineFactory) {
     this.actorSchedulingService = actorSchedulingService;
     this.brokerCfg = brokerCfg;
@@ -161,6 +166,7 @@ public final class ZeebePartitionFactory {
     this.rocksDbResources = rocksDbResources;
     this.backupReadRateLimiter = backupReadRateLimiter;
     this.secretStoreRegistry = secretStoreRegistry;
+    this.clusterBehaviorTracker = clusterBehaviorTracker;
     this.engineFactory = engineFactory;
   }
 
@@ -303,6 +309,7 @@ public final class ZeebePartitionFactory {
         probeNotifier,
         searchClientsProxy,
         brokerRequestAuthorizationConverter,
-        secretStoreRegistry);
+        secretStoreRegistry,
+        clusterBehaviorTracker);
   }
 }

@@ -37,6 +37,7 @@ import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
+import io.camunda.zeebe.clusterbehavior.tracker.api.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.config.changes.PartitionChangeExecutor;
 import io.camunda.zeebe.dynamic.config.changes.PartitionScalingChangeExecutor;
@@ -120,6 +121,7 @@ public final class PartitionManagerImpl
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
       final FeatureFlags featureFlags,
       final SecretStoreRegistry secretStoreRegistry,
+      final ClusterBehaviorTracker clusterBehaviorTracker,
       final EngineFactory engineFactory,
       final TopologyManagerImpl topologyManager) {
     this.partitionGroup = partitionGroup;
@@ -167,6 +169,7 @@ public final class PartitionManagerImpl
             rocksDbResources,
             backupReadRateLimiter,
             secretStoreRegistry,
+            clusterBehaviorTracker,
             engineFactory);
     managementService =
         new DefaultPartitionManagementService(
