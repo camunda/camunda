@@ -133,7 +133,11 @@ public final class PrepareExecutor {
     LOG.info("shards in use {} of a limit of {}", budget.currentShards(), budget.limit());
     blockers.addAll(
         PreflightChecks.blockers(
-            classified, budget.currentShards(), budget.limit(), recoveryCloneShards(copies)));
+            classified,
+            budget.currentShards(),
+            budget.limit(),
+            recoveryCloneShards(copies),
+            recoveredSources(copies)));
     return blockers;
   }
 
@@ -151,18 +155,19 @@ public final class PrepareExecutor {
   }
 
   /**
-   * Finishing an interrupted swap clones the copy when the source is gone or was recreated empty,
-   * and {@code migrate} deletes the recreated source first.
+   * Finishing an interrupted swap clones the copy when the source is gone, when it is unchanged and
+   * still there, and when it was recreated empty. {@code migrate} deletes the source that is there
+   * first.
    */
   private static boolean needsClone(final TmpCopy copy) {
     final var source = copy.source();
     return copy.marker().swapStarted()
-        && (!source.exists() || (!source.pre8() && !source.carriesMarker() && !source.nonEmpty()));
+        && (!source.exists() || source.pre8() || (!source.carriesMarker() && !source.nonEmpty()));
   }
 
   /**
-   * The most shards that finishing an interrupted swap adds: the clone of the copy, less the empty
-   * source that it replaces.
+   * The most shards that finishing an interrupted swap adds: the clone of the copy, less the source
+   * that it replaces.
    */
   private int recoveryCloneShards(final List<TmpCopy> copies) throws IOException {
     int most = 0;
@@ -174,6 +179,14 @@ public final class PrepareExecutor {
       }
     }
     return most;
+  }
+
+  /** The pre-8 sources that finishing an interrupted swap replaces: no new copy of them is made. */
+  private static Set<String> recoveredSources(final List<TmpCopy> copies) {
+    return copies.stream()
+        .filter(c -> needsClone(c) && c.source().pre8())
+        .map(c -> c.marker().sourceName())
+        .collect(Collectors.toSet());
   }
 
   private Set<Group> groupsWithWork(final List<Classification> classified, final MarkerScan markers)

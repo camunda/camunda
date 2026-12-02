@@ -275,11 +275,7 @@ public final class ClusterInspector {
   public TmpCopy.Source inspectSource(final TmpCopy.Marker marker, final Set<String> markedIndices)
       throws IOException {
     final var name = marker.sourceName();
-    final boolean indexExists =
-        retrier
-            .call(
-                "check that " + name + " exists", () -> client.indices().exists(e -> e.index(name)))
-            .value();
+    final boolean indexExists = nameInUse(name);
     final var state =
         indexExists
             ? retrier
@@ -303,6 +299,13 @@ public final class ClusterInspector {
         exactDocCount(name) > 0,
         carriesMarker,
         pre8 && changedSince(name, marker.baselines()));
+  }
+
+  /** Whether an index, alias or data stream of that name exists. */
+  private boolean nameInUse(final String name) throws IOException {
+    return retrier
+        .call("check that " + name + " exists", () -> client.indices().exists(e -> e.index(name)))
+        .value();
   }
 
   public boolean isClosedOrUnreadable(final String index) throws IOException {
