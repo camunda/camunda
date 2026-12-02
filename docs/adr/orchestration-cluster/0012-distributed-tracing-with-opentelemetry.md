@@ -29,11 +29,16 @@ A `MeterFilter` denies the five `grpc.server*` observation meters so existing ga
 change. The broker client and stream processor take `OpenTelemetry` via dependency injection
 (defaulting to `OpenTelemetry.noop()` outside Spring).
 
-**Continue callers' traces by default; sample nothing on our own.** Default configuration sets
-`management.tracing.sampling.probability=0.0` with Spring Boot's parent-based sampler, disables OTLP
-log export, and disables noisy Spring Security filter-chain observations. Nothing is exported unless
-an OTLP endpoint is configured. Support engineers can turn on head sampling (for example
-`OTEL_TRACES_SAMPLER_ARG=0.01`) without client changes.
+**Sample nothing by default; continuing callers' traces is opt-in.** Default configuration sets
+`management.opentelemetry.tracing.sampler=trace_id_ratio` with
+`management.tracing.sampling.probability=0.0`, disables OTLP log export, and disables noisy Spring
+Security filter-chain observations. Nothing is traced or exported by default. Spring Boot's default
+parent-based sampler was rejected as the default: clients such as the OpenTelemetry Java agent
+sample every request (`parentbased_always_on`), so every command would be traced in the broker and
+carry about 55 bytes of `traceContext` in the log, even when no OTLP endpoint is configured.
+Operators opt in with `management.opentelemetry.tracing.sampler=parent_based_trace_id_ratio` to
+continue callers' sampled traces, and/or a probability above 0 (for example
+`OTEL_TRACES_SAMPLER_ARG=0.01`) for head sampling, plus an OTLP endpoint.
 
 **Propagate W3C `traceparent` through `ExecuteCommandRequest` and `RecordMetadata` (SBE v12).**
 Both messages gain a trailing `traceContext` var-data field (`sinceVersion="12"`), populated only for
@@ -80,8 +85,8 @@ enabled later for cross-batch or inter-partition tracing.
 
 ## Consequences
 
-- Operators enable tracing via `OTEL_EXPORTER_OTLP_ENDPOINT` (and optionally
-  `OTEL_TRACES_SAMPLER_ARG`); see `docs/observability/tracing.md`.
+- Operators enable tracing via `OTEL_EXPORTER_OTLP_ENDPOINT` plus a sampler choice (continue
+  callers' traces and/or head sampling); see `docs/observability/tracing.md`.
 - Untraced traffic pays no broker spans, 4 bytes on `ExecuteCommandRequest` and `RecordMetadata` in
   the Raft log (0 bytes in secondary storage/exporters), and zero locks in the stream processor
   (`ObservationGrpcServerInterceptor` still creates a non-recording observation per gRPC call).

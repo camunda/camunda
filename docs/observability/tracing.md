@@ -8,16 +8,24 @@ Metrics stay on Micrometer (see [metrics](./metrics.md)).
 
 ## Enabling tracing
 
-By default the cluster exports nothing and never starts traces on its own
-(`management.tracing.sampling.probability=0.0` with Spring Boot's parent-based sampler). To collect
-traces:
+By default the cluster traces nothing: it exports nothing and neither starts traces nor continues
+those of callers (`management.opentelemetry.tracing.sampler=trace_id_ratio` with
+`management.tracing.sampling.probability=0.0`). Continuing callers' traces is opt-in because clients
+such as the OpenTelemetry Java agent sample every request by default, which would otherwise make
+every command carry a trace context (about 55 bytes) in the log even when no OTLP endpoint is
+configured. To collect traces:
 
 1. Configure an OTLP endpoint via `OTEL_EXPORTER_OTLP_ENDPOINT` (or
    `management.opentelemetry.tracing.export.otlp.endpoint`).
-2. Either propagate a sampled W3C `traceparent` from the client (for example via the OpenTelemetry
-   Java agent, gRPC `withInterceptors(...)`, or REST `withChainHandlers(...)`), or enable head
-   sampling on the cluster with `OTEL_TRACES_SAMPLER_ARG=0.01` (or
-   `management.tracing.sampling.probability=0.01`).
+2. Choose which requests to trace:
+   - Continue the sampled traces of callers (for example via the OpenTelemetry Java agent, gRPC
+     `withInterceptors(...)`, or REST `withChainHandlers(...)`) with
+     `management.opentelemetry.tracing.sampler=parent_based_trace_id_ratio` (or
+     `OTEL_TRACES_SAMPLER=parentbased_traceidratio`).
+   - Head-sample requests on the cluster with `management.tracing.sampling.probability=0.01` (or
+     `OTEL_TRACES_SAMPLER_ARG=0.01`). With the default `trace_id_ratio` sampler this also applies to
+     requests that arrive with a trace context; with `parent_based_trace_id_ratio` it applies to
+     requests without one.
 
 Standard `OTEL_*` variables supported by Spring Boot (such as `OTEL_SDK_DISABLED`,
 `OTEL_PROPAGATORS`, `OTEL_TRACES_SAMPLER`, and `OTEL_TRACES_SAMPLER_ARG`) map onto `management.*`

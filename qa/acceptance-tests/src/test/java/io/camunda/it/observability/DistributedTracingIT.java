@@ -72,6 +72,8 @@ final class DistributedTracingIT {
   @TestZeebe(purgeAfterEach = false)
   private static final TestStandaloneBroker BROKER =
       new TestStandaloneBroker()
+          // continuing callers' traces is opt-in; the default samples nothing
+          .withProperty("management.opentelemetry.tracing.sampler", "parent_based_trace_id_ratio")
           .withBean(
               "testSpanProcessor",
               (SimpleSpanProcessor) SimpleSpanProcessor.create(SPANS),
