@@ -144,8 +144,7 @@ than reaching for `gh`.
 
 Product tests are not in one place, so grep the PR's file list rather than matching a fixed
 glob: colocated `*.test.tsx` next to the component, a `tests/` directory beside it,
-`e2e-playwright/` or `e2e/` specs, and `qa/c8-orchestration-cluster-e2e-test-suite/`. In
-`operate/client` most are colocated and only a minority sit under `tests/`.
+`e2e-playwright/` or `e2e/` specs, and `qa/c8-orchestration-cluster-e2e-test-suite/`.
 
 **Absence of a test change only means something if such tests exist.** `identity/client` has
 no frontend tests at all, so for an Identity UI failure "the tests were not updated" proves

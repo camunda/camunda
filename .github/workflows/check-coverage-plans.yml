@@ -19,7 +19,6 @@ on:
       - 'qa/**'
       - 'configuration/src/main/**'
       - 'configuration/src/test/**'
-      - 'operate/client/**'
       - 'service/src/main/**'
       - 'service/src/test/**'
       - 'webapp/client/**'

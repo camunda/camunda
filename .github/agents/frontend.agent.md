@@ -1,6 +1,6 @@
 ---
 name: "frontend-agent"
-description: "Frontend development specialist for the orchestration cluster webapp and legacy Operate frontend. Helps build features, write tests, debug UI issues, migrate code from the legacy Operate frontend, maintain operate/client/, and follow project conventions."
+description: "Frontend development specialist for the orchestration cluster webapp. Helps build features, write tests, debug UI issues, and follow project conventions."
 tools:
   [
     "edit",

@@ -239,64 +239,6 @@ jobs:
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # Parallel frontend builds
-  build-operate-frontend:
-    name: Build Operate Frontend
-    needs: preflight
-    permissions:
-      id-token: write # Vault JWT login
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    continue-on-error: ${{ github.event_name == 'merge_group' }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/build-frontend
-        with:
-          directory: ./operate/client
-          package-manager: "npm"
-      - name: Upload Operate frontend artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: operate-frontend
-          path: operate/client/build
-          retention-days: 1
-      - name: Observe build status
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/observe-build-status
-        with:
-          build_status: ${{ job.status }}
-          job_name: docker-build-helm-integration-operate-frontend
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-      - name: Emit AlwaysGreen failure context
-        if: ${{ always() && (failure() || cancelled()) }}
-        run: |
-          CONTEXT_FILE="${RUNNER_TEMP}/alwaysgreen-context-${{ github.job }}.json"
-          OWNER_TEAM="none"
-          FAILURE_CATEGORY="none"
-          if [[ "${{ job.status }}" == "failure" || "${{ job.status }}" == "cancelled" ]]; then
-            OWNER_TEAM="@camunda/core-features"
-            FAILURE_CATEGORY="orchestration_frontend_build"
-          fi
-          jq -n \
-            --arg stage "${{ github.job }}" \
-            --arg failure_category "$FAILURE_CATEGORY" \
-            --arg owner_team "$OWNER_TEAM" \
-            --arg escalation_team "$OWNER_TEAM" \
-            --arg run_url "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            --arg status "${{ job.status }}" \
-            '{stage:$stage,failure_category:$failure_category,owner_team:$owner_team,escalation_team:$escalation_team,run_url:$run_url,status:$status}' > "$CONTEXT_FILE"
-      - name: Upload AlwaysGreen failure context artifact
-        if: ${{ always() && (failure() || cancelled()) }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: alwaysgreen-failure-context-${{ github.job }}
-          path: ${{ runner.temp }}/alwaysgreen-context-${{ github.job }}.json
-          retention-days: 5
-
   build-unified-webapp-frontend:
     name: Build Unified Webapp Frontend
     needs: preflight
@@ -417,7 +359,7 @@ jobs:
   # Main build job - waits for all frontends to complete
   build-and-push:
     name: Build and Push Docker Image
-    needs: [build-operate-frontend, build-unified-webapp-frontend, build-identity-frontend]
+    needs: [build-unified-webapp-frontend, build-identity-frontend]
     permissions:
       id-token: write # Vault JWT login
     runs-on: gcp-perf-core-8-default
@@ -468,12 +410,6 @@ jobs:
             # For push to main: <maven-version>-main-run<run_id>-a<run_attempt> (e.g., 8.10.0-SNAPSHOT-main-run12345678-a1)
             echo "tag=${MAVEN_VERSION}-main-run${{ github.run_id }}-a${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Download Operate frontend artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: operate-frontend
-          path: operate/client/build
 
       - name: Download unified webapp frontend artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1364,7 +1300,6 @@ jobs:
     needs:
       - should-run
       - preflight
-      - build-operate-frontend
       - build-unified-webapp-frontend
       - build-identity-frontend
       - build-and-push
