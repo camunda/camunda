@@ -113,6 +113,25 @@ final class PhysicalTenantCpuAccountingTest {
     }
   }
 
+  @Test
+  void shouldCloseSamplerAndIgnoreLateNotifications() {
+    // given
+    final var accounting = accountingWithReplicas(1);
+    when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(group));
+    accounting.onPoolChanged(TENANT);
+    verify(sampler).publishRegistrations(registration(group, SHARE, 1));
+
+    // when
+    accounting.close();
+    when(schedulers.threadGroupOf(TENANT)).thenReturn(Optional.of(new ThreadGroup(TENANT)));
+    accounting.onPoolChanged(TENANT);
+    accounting.onClusterConfigurationUpdated(topologyWithReplicas(2));
+
+    // then
+    verify(sampler).close();
+    verifyNoMoreInteractions(sampler);
+  }
+
   private PhysicalTenantCpuAccounting accountingWithReplicas(final int replicas) {
     return new PhysicalTenantCpuAccounting(
         LOCAL, Map.of(TENANT, SHARE), topologyWithReplicas(replicas), schedulers, sampler);

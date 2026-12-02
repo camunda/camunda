@@ -9,6 +9,7 @@ package io.camunda.zeebe.broker.partitioning;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -19,6 +20,7 @@ import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.SchedulingHints;
+import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +28,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -285,6 +288,38 @@ final class PhysicalTenantActorSchedulersTest {
       shutdown.get(10, TimeUnit.SECONDS);
     }
     assertThat(factoryCalls).containsExactly(firstId, secondId);
+  }
+
+  @Test
+  void shouldRejectPoolCreationWhenCloseWinsTheLifecycleLock() {
+    // given
+    final var tenantId = "close-before-creation";
+    try (final var sut = dedicatedSchedulers()) {
+      final var service = sut.schedulingService(tenantId);
+      final var actor = new Actor() {};
+      final var submission = new FutureTask<>(() -> service.submitActor(actor));
+      final var threads = ManagementFactory.getThreadMXBean();
+      final long lockOwnerId = Thread.currentThread().threadId();
+
+      // when
+      synchronized (sut) {
+        final var submitter = Thread.ofPlatform().daemon().start(submission);
+        await()
+            .atMost(Duration.ofSeconds(10))
+            .until(
+                () -> {
+                  final var info = threads.getThreadInfo(submitter.threadId());
+                  return info != null && info.getLockOwnerId() == lockOwnerId;
+                });
+        sut.close();
+      }
+
+      // then
+      assertThatThrownBy(() -> submission.get(10, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(IllegalStateException.class);
+      assertThat(factoryCalls).isEmpty();
+      assertThat(sut.threadGroupOf(tenantId)).isEmpty();
+    }
   }
 
   @Test
