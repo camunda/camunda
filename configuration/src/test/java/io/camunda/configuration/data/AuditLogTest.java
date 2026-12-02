@@ -180,7 +180,7 @@ class AuditLogTest {
         "camunda.data.audit-log.unknown.excludes[0]=VARIABLE",
         "camunda.data.audit-log.engine.categories[0]=DEPLOYED_RESOURCES",
         "camunda.data.audit-log.engine.excludes[0]=USER",
-        "camunda.data.audit-log.variable-history-enabled=true"
+        "camunda.data.audit-log.variable-history-enabled=false"
       })
   class RDBMSExporterTest {
     @Test
@@ -209,7 +209,7 @@ class AuditLogTest {
           .containsExactlyInAnyOrder(AuditLogOperationCategory.DEPLOYED_RESOURCES);
       assertThat(config.getAuditLog().getEngine().getExcludes())
           .containsExactlyInAnyOrder(AuditLogEntityType.USER);
-      assertThat(config.getAuditLog().isVariableHistoryEnabled()).isTrue();
+      assertThat(config.getAuditLog().isVariableHistoryEnabled()).isFalse();
     }
   }
 
@@ -233,7 +233,7 @@ class AuditLogTest {
         "camunda.data.audit-log.unknown.excludes[0]=PROCESS_INSTANCE",
         "camunda.data.audit-log.engine.categories[0]=USER_TASKS",
         "camunda.data.audit-log.engine.excludes[0]=PROCESS_INSTANCE",
-        "camunda.data.audit-log.variable-history-enabled=true"
+        "camunda.data.audit-log.variable-history-enabled=false"
       })
   class CamundaExporterTest {
     @Test
@@ -262,7 +262,7 @@ class AuditLogTest {
           .containsExactlyInAnyOrder(AuditLogOperationCategory.USER_TASKS);
       assertThat(config.getAuditLog().getEngine().getExcludes())
           .containsExactlyInAnyOrder(AuditLogEntityType.PROCESS_INSTANCE);
-      assertThat(config.getAuditLog().isVariableHistoryEnabled()).isTrue();
+      assertThat(config.getAuditLog().isVariableHistoryEnabled()).isFalse();
     }
   }
 
