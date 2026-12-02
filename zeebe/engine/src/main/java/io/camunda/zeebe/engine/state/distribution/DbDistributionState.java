@@ -50,11 +50,11 @@ public class DbDistributionState implements MutableDistributionState {
 
   /** [distribution key | trigger] => [hook of the distribution for the trigger] */
   private final ColumnFamily<
-          DbCompositeKey<DbLong, DbEnumValue<Trigger>>, PersistedDistributionHook>
+          DbCompositeKey<DbForeignKey<DbLong>, DbEnumValue<Trigger>>, PersistedDistributionHook>
       hooksColumnFamily;
 
   private final DbEnumValue<Trigger> triggerKey;
-  private final DbCompositeKey<DbLong, DbEnumValue<Trigger>> distributionHookKey;
+  private final DbCompositeKey<DbForeignKey<DbLong>, DbEnumValue<Trigger>> distributionHookKey;
 
   /** [distribution key | partition id] => [DistributionMetadata] */
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DistributionMetadata>
@@ -106,7 +106,7 @@ public class DbDistributionState implements MutableDistributionState {
             DbNil.INSTANCE);
 
     triggerKey = new DbEnumValue<>(Trigger.class);
-    distributionHookKey = new DbCompositeKey<>(distributionKey, triggerKey);
+    distributionHookKey = new DbCompositeKey<>(fkDistribution, triggerKey);
     hooksColumnFamily =
         zeebeDb.createColumnFamily(
             ZbColumnFamilies.COMMAND_DISTRIBUTION_HOOKS,
@@ -163,7 +163,7 @@ public class DbDistributionState implements MutableDistributionState {
     triggerKey.setValue(trigger);
     // most distributions have no hooks: a delete would still write a tombstone, so check first
     if (hooksColumnFamily.exists(distributionHookKey)) {
-      hooksColumnFamily.deleteIfExists(distributionHookKey);
+      hooksColumnFamily.deleteExisting(distributionHookKey);
     }
   }
 
@@ -429,13 +429,9 @@ public class DbDistributionState implements MutableDistributionState {
       final long distributionKey, final Trigger trigger) {
     this.distributionKey.wrapLong(distributionKey);
     triggerKey.setValue(trigger);
-    return Optional.ofNullable(hooksColumnFamily.get(distributionHookKey))
-        .map(
-            persisted -> {
-              final var copy = new CommandDistributionHook();
-              copy.copyFrom(persisted.getHook());
-              return copy;
-            });
+    return Optional.ofNullable(
+            hooksColumnFamily.get(distributionHookKey, PersistedDistributionHook::new))
+        .map(PersistedDistributionHook::getHook);
   }
 
   @Override

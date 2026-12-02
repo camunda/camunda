@@ -521,6 +521,7 @@ public final class DistributionStateTest {
     // given
     final var distributionKey = 10L;
     final var hookValue = new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(1L);
+    distributionState.addCommandDistribution(distributionKey, createCommandDistributionRecord());
 
     // when
     distributionState.addHook(distributionKey, hook(hookValue));
@@ -541,6 +542,7 @@ public final class DistributionStateTest {
     final var acknowledgedValue =
         new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(1L);
     final var completedValue = new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(2L);
+    distributionState.addCommandDistribution(distributionKey, createCommandDistributionRecord());
     distributionState.addHook(distributionKey, hook(acknowledgedValue));
     distributionState.addHook(
         distributionKey,
@@ -572,6 +574,8 @@ public final class DistributionStateTest {
     // given
     final var firstHookValue = new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(1L);
     final var thirdHookValue = new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(3L);
+    distributionState.addCommandDistribution(1L, createCommandDistributionRecord());
+    distributionState.addCommandDistribution(3L, createCommandDistributionRecord());
     distributionState.addHook(1L, hook(firstHookValue));
     distributionState.addHook(3L, hook(thirdHookValue));
 
