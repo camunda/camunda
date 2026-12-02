@@ -38,21 +38,27 @@ import io.camunda.zeebe.engine.state.immutable.ProcessState;
 import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.protocol.impl.record.value.incident.IncidentRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.protocol.record.value.JobKind;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.Either;
 import java.util.List;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class JobFailProcessor
     implements TypedRecordProcessor<JobRecord>, SuspensionAware<JobRecord> {
 
   private static final DirectBuffer DEFAULT_ERROR_MESSAGE = wrapString("No more retries left.");
   private final IncidentRecord incidentEvent = new IncidentRecord();
+  private final VariableSourceRecord failureSource =
+      new VariableSourceRecord().setType(VariableOperationType.JOB_FAILURE);
 
   private final JobState jobState;
   private final StateWriter stateWriter;
@@ -171,7 +177,10 @@ public final class JobFailProcessor
             value.getStorageOrdinal(),
             value.getBpmnProcessIdBuffer(),
             value.getTenantId(),
-            variables);
+            variables,
+            failureSource
+                .setElementInstanceKey(value.getElementInstanceKey())
+                .setElementId(value.getElementIdBuffer()));
       } catch (final ValidationException e) {
         // as we perform validation for variables upfront, this should never happen
         throw new IllegalArgumentException(

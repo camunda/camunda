@@ -13,6 +13,7 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceLifecycle;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEvent;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableJobWorkerElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableStartEvent;
@@ -298,9 +299,9 @@ public class EventTriggerBehavior {
 
   /**
    * Returns the source of an event payload that the given element caught, with that element as the
-   * causing element. A job worker element with a job type gives {@code JOB_COMPLETION}, any other
-   * element gives {@code UNKNOWN}. The returned record is reused by the next call, so write the
-   * variables before you derive another source.
+   * causing element. An error catch event gives {@code JOB_ERROR}, a job worker element with a job
+   * type gives {@code JOB_COMPLETION}, any other element gives {@code UNKNOWN}. The returned record
+   * is reused by the next call, so write the variables before you derive another source.
    */
   public VariableSourceRecord eventPayloadSource(
       final ExecutableFlowElement catchingElement, final long catchingElementInstanceKey) {
@@ -311,6 +312,10 @@ public class EventTriggerBehavior {
   }
 
   private static VariableOperationType eventPayloadType(final ExecutableFlowElement element) {
+    // Only a job sends variables with an error. An error end event throws without variables.
+    if (element instanceof final ExecutableCatchEvent catchEvent && catchEvent.isError()) {
+      return VariableOperationType.JOB_ERROR;
+    }
     // Task headers alone create job worker properties, for example on a FEEL script task. Only a
     // job type tells that a job completed the payload.
     if (element instanceof final ExecutableJobWorkerElement jobWorker
