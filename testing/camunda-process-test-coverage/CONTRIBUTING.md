@@ -52,7 +52,7 @@ camunda-process-test-coverage/
 ├── src/
 │   └── main/
 │       ├── java/io/camunda/process/test/
-│       │   ├── api/coverage/          Coverage API interfaces + model interfaces
+│       │   ├── api/coverage/model/    Coverage report model interfaces
 │       │   └── impl/coverage/         Coverage implementation and report generation
 │       └── frontend/
 │           ├── app.js                 Entry point – imports CSS, wires router + views
@@ -72,11 +72,14 @@ camunda-process-test-coverage/
 
 ### Java coverage backend
 
-- API package (`io.camunda.process.test.api.coverage`) contains interfaces only.
+- The public entry point (`CoverageCollector`, `CoverageCollectorBuilder`, `CoverageTestIdentifier`
+  in `io.camunda.process.test.api.coverage`) lives in `camunda-process-test-java`, because it reads
+  the test data through the `CamundaDataSource`. This module contains the report model only
+  (`io.camunda.process.test.api.coverage.model`).
 - Coverage model/report DTOs are defined as interfaces using **Immutables**.
-- Implementation package (`io.camunda.process.test.impl.coverage`) contains collectors, creators, and
-  report writers.
-- `ProcessCoverage` returns coverage report objects, which should be used in unit tests to assert
+- Implementation package (`io.camunda.process.test.impl.coverage`) contains the suite collector,
+  creators, and report writers. `CoverageSuiteCollector` takes plain suite ids instead of test
+  classes and returns coverage report objects, which should be used in unit tests to assert
   behavior.
 
 ### Webpack bundling
