@@ -602,7 +602,7 @@
 
       <dependency>
         <groupId>io.camunda</groupId>
-        <artifactId>zeebe-cluster-behavior-tracker-impl</artifactId>
+        <artifactId>zeebe-cluster-behavior-impl</artifactId>
         <version>${project.version}</version>
       </dependency>
 

@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.clusterbehavior.tracker.impl;
+package io.camunda.zeebe.clusterbehavior.tracker.stub;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;

@@ -19,7 +19,7 @@ This is a small overview of the contents of the different modules:
 * `broker` contains the Zeebe broker which is the server side of Zeebe
 * `broker-client` client for internal communication between cluster components
 * `client-java` contains the Java Zeebe client
-* `cluster-behavior-tracker` the capabilities a broker supports and its view of the capabilities enabled in the cluster
+* `cluster-behavior` the capability catalog, the cluster behavior, and the tracker of the capabilities a broker supports and of those enabled in the cluster
 * `dmn` implementation of the DMN standard in the engine
 * `dynamic-config` dynamic configuration management for brokers
 * `engine` is the implementation of the event stream processor

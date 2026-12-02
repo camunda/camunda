@@ -372,7 +372,7 @@ registerProject(":zeebe-exporter-config-support", "zeebe/exporter-config-support
 
 registerProject(":zeebe-cluster-behavior-api", "zeebe/cluster-behavior/api")
 
-registerProject(":zeebe-cluster-behavior-tracker-impl", "zeebe/cluster-behavior-tracker/impl")
+registerProject(":zeebe-cluster-behavior-impl", "zeebe/cluster-behavior/impl")
 
 registerProject(":zeebe-backup-store-gcs", "zeebe/backup-stores/gcs")
 

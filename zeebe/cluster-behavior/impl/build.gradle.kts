@@ -10,6 +10,6 @@ dependencies {
   testImplementation(project(":zeebe-util"))
 }
 
-description = "Zeebe Cluster Behavior Tracker Implementation"
+description = "Zeebe Cluster Behavior Implementation"
 
-mutationTesting { defaultTargetClasses.add("io.camunda.zeebe.clusterbehavior.tracker.impl.*") }
+mutationTesting { defaultTargetClasses.add("io.camunda.zeebe.clusterbehavior.tracker.stub.*") }

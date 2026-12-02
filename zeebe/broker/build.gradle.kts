@@ -46,7 +46,7 @@ dependencies {
   implementation(project(":zeebe-scheduler"))
   implementation(project(":zeebe-workflow-engine-api"))
   implementation(project(":zeebe-cluster-behavior-api"))
-  implementation(project(":zeebe-cluster-behavior-tracker-impl"))
+  implementation(project(":zeebe-cluster-behavior-impl"))
   implementation(project(":zeebe-backup"))
   implementation(project(":zeebe-backup-store-s3"))
   implementation(project(":zeebe-backup-store-gcs"))
