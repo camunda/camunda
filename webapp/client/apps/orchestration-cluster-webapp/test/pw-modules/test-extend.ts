@@ -17,7 +17,6 @@ import {TasklistProcessesPage} from '#/pages/tasklist/TasklistProcesses.page';
 import {TasklistCasesPage} from '#/pages/tasklist/TasklistCases.page';
 import {TaskDetailPage} from '#/pages/tasklist/TaskDetail.page';
 import {OperateDashboardPage} from '#/pages/operate/OperateDashboard.page';
-import {OperatePreviewOperationsLogPage} from '#/pages/operate/OperatePreviewOperationsLog.page';
 import {OperatePreviewProcessesPage} from '#/pages/operate/OperatePreviewProcesses.page';
 import {OperatePreviewProcessInstancePage} from '#/pages/operate/OperatePreviewProcessInstance.page';
 import {OperateBatchOperationsPage} from '#/pages/operate/OperateBatchOperations.page';
@@ -58,7 +57,6 @@ type Fixtures = {
 	tasklistCasesPage: TasklistCasesPage;
 	taskDetailPage: TaskDetailPage;
 	operateDashboardPage: OperateDashboardPage;
-	operatePreviewOperationsLogPage: OperatePreviewOperationsLogPage;
 	operatePreviewProcessesPage: OperatePreviewProcessesPage;
 	operatePreviewProcessInstancePage: OperatePreviewProcessInstancePage;
 	operateBatchOperationsPage: OperateBatchOperationsPage;
@@ -113,9 +111,6 @@ const test = base.extend<Fixtures>({
 	},
 	operateDashboardPage: async ({page}, use) => {
 		await use(new OperateDashboardPage(page));
-	},
-	operatePreviewOperationsLogPage: async ({page}, use) => {
-		await use(new OperatePreviewOperationsLogPage(page));
 	},
 	operatePreviewProcessesPage: async ({page}, use) => {
 		await use(new OperatePreviewProcessesPage(page));

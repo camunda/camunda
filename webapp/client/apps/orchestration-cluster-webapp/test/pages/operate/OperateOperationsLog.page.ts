@@ -13,8 +13,16 @@ class OperateOperationsLogPage extends BasePage {
 		return this.page.goto(`/operate/operations-log${search}`);
 	}
 
+	get heading() {
+		return this.page.getByRole('heading', {name: 'Operations Log', level: 1});
+	}
+
 	get table() {
 		return this.page.getByTestId('operations-log-table');
+	}
+
+	get filtersPanel() {
+		return this.page.getByRole('region', {name: 'Filter', exact: true});
 	}
 
 	get decisionNamesError() {
