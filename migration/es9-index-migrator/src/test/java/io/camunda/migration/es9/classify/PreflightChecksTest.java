@@ -33,7 +33,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of("analytics_state", false, 1, Action.COPY));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 100, 1000)).isEmpty();
+    assertThat(PreflightChecks.blockers(classified, 100, 1000, 0)).isEmpty();
   }
 
   @Test
@@ -42,7 +42,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of("analytics_state", true, 1, Action.COPY));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 100, 1000))
+    assertThat(PreflightChecks.blockers(classified, 100, 1000, 0))
         .singleElement()
         .asString()
         .contains(ReasonCode.CLOSED_INDEX.with("analytics_state"));
@@ -55,7 +55,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of(name, false, 1, Action.COPY));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 10, 1000))
+    assertThat(PreflightChecks.blockers(classified, 10, 1000, 0))
         .singleElement()
         .asString()
         .contains("255 bytes");
@@ -67,7 +67,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of("zeebe-record-job", false, 30, Action.COPY));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 900, 1000))
+    assertThat(PreflightChecks.blockers(classified, 900, 1000, 0))
         .singleElement()
         .asString()
         .contains("960 shards");
@@ -82,7 +82,27 @@ final class PreflightChecksTest {
             of("operate-user-1.2.0_", false, 10, Action.DELETE));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 900, 1000)).isEmpty();
+    assertThat(PreflightChecks.blockers(classified, 900, 1000, 0)).isEmpty();
+  }
+
+  @Test
+  void shouldNotBlockOnTheMarginWhenThereIsNothingToCopy() {
+    // given: 975 of 1000 shards is inside the margin, but nothing is added
+    assertThat(PreflightChecks.blockers(List.of(), 975, 1000, 0)).isEmpty();
+  }
+
+  @Test
+  void shouldBlockWhenFinishingAnInterruptedSwapClonesMoreThanTheBudgetHolds() {
+    // given: 940 current shards include a temporary copy of 100, whose clone needs them again
+    assertThat(PreflightChecks.blockers(List.of(), 940, 1000, 100))
+        .singleElement()
+        .asString()
+        .contains("1040 shards");
+  }
+
+  @Test
+  void shouldAllowAnInterruptedSwapWhoseCloneFits() {
+    assertThat(PreflightChecks.blockers(List.of(), 800, 1000, 100)).isEmpty();
   }
 
   @Test
@@ -91,7 +111,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of("foo", false, 1, Action.BLOCKED));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 10, 1000))
+    assertThat(PreflightChecks.blockers(classified, 10, 1000, 0))
         .singleElement()
         .asString()
         .contains(ReasonCode.UNKNOWN_INDEX.with("foo"));
@@ -107,7 +127,7 @@ final class PreflightChecksTest {
             null);
 
     // when / then
-    assertThat(PreflightChecks.blockers(List.of(unreadable), 10, 1000))
+    assertThat(PreflightChecks.blockers(List.of(unreadable), 10, 1000, 0))
         .singleElement()
         .asString()
         .contains(ReasonCode.UNKNOWN_INDEX.with("zeebe-record-job is unreadable"));

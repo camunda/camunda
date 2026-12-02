@@ -244,6 +244,38 @@ final class Es9PrepareIT {
   }
 
   @Test
+  void shouldNotBlockOnTheMarginWhenThereIsNothingToCopy() throws Exception {
+    // given: a limit of 51 leaves a budget of one shard, and the migration adds none
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
+        "{\"persistent\":{\"cluster.max_shards_per_node\":51}}");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+  }
+
+  @Test
+  void shouldBlockWhenFinishingAnInterruptedSwapNeedsMoreShardsThanTheLimitAllows()
+      throws Exception {
+    // given: the source is gone, so migrate clones the copy again, which doubles its one shard
+    createCopy(true, 0);
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
+        "{\"persistent\":{\"cluster.max_shards_per_node\":51}}");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).contains("shards, above the limit");
+  }
+
+  @Test
   void shouldExitWithHoldReasonWhenAHoldIsSet() throws Exception {
     // given
     http(
