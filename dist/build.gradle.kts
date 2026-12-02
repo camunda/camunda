@@ -374,6 +374,12 @@ dependencies {
   implementation(project(":camunda-gateway-model"))
   implementation(project(":camunda-gateway-mapping-http"))
   implementation(project(":zeebe-gateway-rest"))
+  implementation(libs.org.springdoc.springdoc.openapi.starter.common) {
+    exclude(group = "org.springframework.boot", module = "spring-boot-starter-logging")
+  }
+  implementation(libs.org.springdoc.springdoc.openapi.starter.webmvc.ui) {
+    exclude(group = "org.springframework.boot", module = "spring-boot-starter-logging")
+  }
   implementation(project(":camunda-gateway-mcp"))
   implementation(project(":zeebe-logstreams"))
   implementation(project(":camunda-security-protocol"))
@@ -455,6 +461,7 @@ dependencies {
   implementation(libs.org.apache.logging.log4j.log4j.api)
   implementation(libs.org.apache.logging.log4j.log4j.core)
   implementation(libs.org.apache.logging.log4j.log4j.layout.template.json)
+  implementation(libs.org.apache.logging.log4j.log4j.jul)
   implementation(libs.org.apache.logging.log4j.log4j.slf4j2.impl)
   annotationProcessor(libs.org.apache.logging.log4j.log4j.core)
   implementation(libs.org.springframework.boot.spring.boot.actuator)
@@ -479,6 +486,9 @@ dependencies {
   implementation(libs.org.springframework.boot.spring.boot.starter.data.jdbc) {
     exclude(group = "org.springframework.boot", module = "spring-boot-starter-logging")
   }
+  implementation(libs.org.springframework.boot.spring.boot.starter.log4j2)
+  implementation(libs.org.springframework.boot.spring.boot.starter.security)
+  implementation(libs.org.springframework.boot.spring.boot.starter.oauth2.resource.server)
   implementation(libs.io.micrometer.micrometer.registry.prometheus)
   implementation("io.prometheus:prometheus-metrics-tracer-common")
   implementation(libs.io.micrometer.micrometer.registry.otlp)

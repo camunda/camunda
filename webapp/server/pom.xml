@@ -146,7 +146,11 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-thymeleaf</artifactId>
-      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.thymeleaf</groupId>
+      <artifactId>thymeleaf</artifactId>
     </dependency>
 
     <dependency>
@@ -197,6 +201,7 @@
             <dependency>org.springframework.boot:spring-boot-starter-test</dependency>
             <dependency>org.springframework.boot:spring-boot-starter-web</dependency>
             <dependency>org.springframework.boot:spring-boot-starter-thymeleaf</dependency>
+            <dependency>org.thymeleaf:thymeleaf</dependency>
             <dependency>org.springframework.boot:spring-boot-restclient</dependency>
           </usedDependencies>
         </configuration>
