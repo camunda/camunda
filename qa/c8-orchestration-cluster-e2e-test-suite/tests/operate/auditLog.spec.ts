@@ -188,6 +188,8 @@ test.describe('Audit Log (Operations Log)', () => {
       searchParams: {processInstanceKey: '0'},
     });
 
-    await expect(page.getByText(/no operations log found/i)).toBeVisible();
+    await expect(
+      page.getByText(/no operations match these filters/i),
+    ).toBeVisible();
   });
 });

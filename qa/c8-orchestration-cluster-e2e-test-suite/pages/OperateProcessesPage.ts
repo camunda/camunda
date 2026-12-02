@@ -91,7 +91,7 @@ class OperateProcessesPage {
   constructor(page: Page) {
     this.page = page;
     this.diagram = new OperateDiagramPage(page);
-    this.resultsText = page.getByText('results');
+    this.resultsText = page.getByText(/\d+\+? results?$/);
     this.noMatchingInstancesMessage = page.getByText(
       'No instances match these filters',
     );
@@ -105,19 +105,19 @@ class OperateProcessesPage {
       })
       .first();
     this.startDateSortButton = page.getByRole('button', {
-      name: 'Start date',
+      name: 'Sort by Start date',
       exact: true,
     });
     this.processInstanceKeySortButton = page.getByRole('button', {
-      name: 'Process instance key',
+      name: 'Sort by Process instance key',
       exact: true,
     });
     this.versionSortButton = page.getByRole('button', {
-      name: 'Version',
+      name: 'Sort by Version',
       exact: true,
     });
     this.processNameSortButton = page.getByRole('button', {
-      name: 'Name',
+      name: 'Sort by Name',
       exact: true,
     });
     this.processInstancesTable = getDataList(page).getByRole('row');
@@ -135,7 +135,7 @@ class OperateProcessesPage {
       .getByRole('toolbar', {name: 'Bulk actions'})
       .getByRole('button', {name: 'Cancel', exact: true});
     this.applyCancelBatchOperationDialogButton = page
-      .getByRole('dialog')
+      .getByRole('alertdialog')
       .getByRole('button', {name: 'Apply'});
     this.continueMigrationDialogButton = page
       .getByRole('dialog')
@@ -218,7 +218,7 @@ class OperateProcessesPage {
       .getByRole('button', {name: 'Delete', exact: true});
     this.drainingTag = page.getByTestId('draining-tag');
     this.deleteBatchOperationConfirmButton = page
-      .getByRole('dialog')
+      .getByRole('alertdialog')
       .getByRole('button', {name: 'Delete'});
     this.batchOperationStartedMessage = (
       batchOperationType:
@@ -381,18 +381,18 @@ class OperateProcessesPage {
   }
 
   static async getCellInColumn(
-    page: Page,
+    _page: Page,
     row: Locator,
     columnHeader: string,
   ): Promise<Locator> {
     await expect(row).toBeVisible();
-    const headers = await getProcessInstancesTable(page)
-      .locator('thead th')
-      .allInnerTexts();
-    const columnIndex = headers
-      .map((header) => header.trim().toLowerCase())
-      .indexOf(columnHeader.toLowerCase());
-    expect(columnIndex).toBeGreaterThanOrEqual(0);
+    const escapedHeader = columnHeader.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const columnIndex = await row
+      .locator('xpath=ancestor::table[1]')
+      .getByRole('columnheader', {
+        name: new RegExp(`^(Sort by )?${escapedHeader}$`, 'i'),
+      })
+      .evaluate((header) => (header as HTMLTableCellElement).cellIndex);
     return row.getByRole('cell').nth(columnIndex);
   }
 
@@ -436,7 +436,9 @@ class OperateProcessesPage {
     return OperateProcessesPage.getRowByProcessInstanceKey(
       this.page,
       processInstanceKey,
-    ).getByRole('status', {name: /has scheduled operations/i});
+    )
+      .getByRole('status')
+      .filter({hasText: /has scheduled operations/i});
   }
 
   async clickRetryInstanceButton(processInstanceKey: string): Promise<void> {
@@ -485,7 +487,7 @@ class OperateProcessesPage {
     // Scope to the dialog: the toolbar carries buttons with the same accessible
     // names, so an unscoped lookup can resolve to the wrong one.
     return this.page
-      .getByRole('dialog')
+      .getByRole('alertdialog')
       .getByRole('button', {name, exact: true});
   }
 

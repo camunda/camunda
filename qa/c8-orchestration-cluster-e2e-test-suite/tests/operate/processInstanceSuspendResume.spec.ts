@@ -80,6 +80,12 @@ test.describe('Operate Process Instance Suspend and Resume', () => {
   }) => {
     const subject = await startUserTaskInstance('sr-ui-header');
     const control = await startInstance('sr-ui-header-control');
+    await expectProcessState(
+      request,
+      subject.processInstanceKey,
+      'ACTIVE',
+      extendedAssertionOptions,
+    );
     await operateProcessInstancePage.gotoProcessInstancePage({
       id: subject.processInstanceKey,
     });
@@ -147,6 +153,12 @@ test.describe('Operate Process Instance Suspend and Resume', () => {
     operateProcessInstancePage,
   }) => {
     const {jobType, processInstanceKey} = await startInstance('sr-ui-actions');
+    await expectProcessState(
+      request,
+      processInstanceKey,
+      'ACTIVE',
+      extendedAssertionOptions,
+    );
     await operateProcessInstancePage.gotoProcessInstancePage({
       id: processInstanceKey,
     });

@@ -122,10 +122,6 @@ test.describe('Process Instances Filters', () => {
         },
         onFailure: async () => {
           await page.reload();
-          await operateFiltersPanelPage.selectProcess(
-            'Process With Multiple Versions',
-          );
-          await operateFiltersPanelPage.selectVersion('2');
         },
       });
     });
@@ -320,7 +316,9 @@ test.describe('Process Instances Filters', () => {
     });
 
     await test.step('Check that oneOf filter matches both values', async () => {
-      await expect(page.getByText('2 results')).toBeVisible({timeout: 60000});
+      await expect(page.getByText('2 results')).toBeVisible({
+        timeout: 60000,
+      });
       await expect(
         operateProcessesPage.processInstancesTable.getByText(
           orderProcessInstanceKey.toString(),
@@ -442,7 +440,7 @@ test.describe('Process Instances Filters', () => {
         fromDay: '1',
         toDay: '1',
         fromTime: '00:00:00',
-        toTime: '00:00:00',
+        toTime: '00:00:01',
       });
       await expect(
         operateProcessesPage.noMatchingInstancesMessage,
@@ -608,7 +606,7 @@ test.describe('Process Instances Filters', () => {
         fromDay: '1',
         toDay: '1',
         fromTime: '00:00:00',
-        toTime: '00:00:00',
+        toTime: '00:00:01',
       });
       await waitForAssertion({
         assertion: async () => {

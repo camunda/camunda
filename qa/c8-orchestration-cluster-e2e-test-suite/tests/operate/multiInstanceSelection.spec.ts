@@ -83,8 +83,9 @@ test.describe('Multi Instance Flow Node Selection', () => {
     });
 
     await test.step('Unfold 2x Task B (Multi Instance)', async () => {
-      await operateProcessInstancePage.expandAllTreeItemsInHistory(
+      await operateProcessInstancePage.expandFirstTreeItemsInHistory(
         operateProcessInstancePage.historyItemName('task b (multi instance)'),
+        EXPANSIONS_COUNT,
       );
     });
 
