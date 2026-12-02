@@ -8,4 +8,4 @@ dependencies {
   testImplementation(libs.net.jqwik.jqwik.api)
 }
 
-description = "Zeebe Cluster Behavior"
+description = "Zeebe Cluster Behavior API"
