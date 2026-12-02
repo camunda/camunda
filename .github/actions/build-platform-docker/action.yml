@@ -56,6 +56,13 @@ outputs:
 runs:
   using: composite
   steps:
+    # Attributes a failure in any step up to the end step below to Engineering Operations,
+    # who own this action, instead of the job's TEST_OWNER (see docs/monorepo-docs/ci.md).
+    - name: Attribute setup failures to Engineering Operations
+      id: setup-phase-owner
+      uses: ./.github/actions/setup-phase-owner
+      with:
+        phase: begin
     - name: Detect branch type
       id: branch-detect
       shell: bash
@@ -163,3 +170,9 @@ runs:
           REVISION=${{ inputs.revision != '' && inputs.revision || github.sha }}
           VERSION=${{ steps.get-version-build-arg.outputs.version }}
           ${{ steps.get-additional-build-args.outputs.result }}
+
+    - name: Restore TEST_OWNER after successful setup
+      if: steps.setup-phase-owner.outputs.switched == 'true'
+      uses: ./.github/actions/setup-phase-owner
+      with:
+        phase: end
