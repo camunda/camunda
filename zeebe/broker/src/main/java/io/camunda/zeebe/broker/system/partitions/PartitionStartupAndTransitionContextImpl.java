@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.partitions;
 
 import io.atomix.cluster.BrokerMemberId;
+import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.messaging.ClusterCommunicationService;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartition;
@@ -125,6 +126,7 @@ public class PartitionStartupAndTransitionContextImpl
   private final BrokerClient brokerClient;
   private SnapshotApiRequestHandler snapshotApiRequestHandler;
   private ClusterConfigurationService clusterConfigurationService;
+  private ClusterMembershipService membershipService;
 
   public PartitionStartupAndTransitionContextImpl(
       final BrokerMemberId memberId,
@@ -448,6 +450,16 @@ public class PartitionStartupAndTransitionContextImpl
   public void setClusterConfigurationService(
       final ClusterConfigurationService clusterConfigurationService) {
     this.clusterConfigurationService = clusterConfigurationService;
+  }
+
+  @Override
+  public ClusterMembershipService getMembershipService() {
+    return membershipService;
+  }
+
+  @Override
+  public void setMembershipService(final ClusterMembershipService membershipService) {
+    this.membershipService = membershipService;
   }
 
   @Override

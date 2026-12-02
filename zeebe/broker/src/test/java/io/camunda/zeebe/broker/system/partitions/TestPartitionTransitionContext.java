@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.partitions;
 
 import io.atomix.cluster.BrokerMemberId;
+import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.messaging.ClusterCommunicationService;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartition;
@@ -102,6 +103,7 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   private final ComponentTreeListener healthMetrics;
   private SnapshotCopy snapshotCopy;
   private ClusterConfigurationService clusterConfigurationService;
+  private ClusterMembershipService membershipService;
 
   public TestPartitionTransitionContext() {
     transitionMeterRegistry =
@@ -423,6 +425,16 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   @Override
   public ComponentTreeListener getComponentTreeListener() {
     return healthMetrics;
+  }
+
+  @Override
+  public ClusterMembershipService getMembershipService() {
+    return membershipService;
+  }
+
+  @Override
+  public void setMembershipService(final ClusterMembershipService membershipService) {
+    this.membershipService = membershipService;
   }
 
   @Override

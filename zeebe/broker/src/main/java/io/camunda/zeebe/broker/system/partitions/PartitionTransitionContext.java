@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.partitions;
 
 import io.atomix.cluster.BrokerMemberId;
+import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.messaging.ClusterCommunicationService;
 import io.atomix.raft.RaftServer.Role;
 import io.camunda.security.configuration.EngineSecurityConfig;
@@ -197,4 +198,8 @@ public interface PartitionTransitionContext extends PartitionContext {
   ClusterConfigurationService getClusterConfigurationService();
 
   void setClusterConfigurationService(ClusterConfigurationService clusterConfigurationService);
+
+  ClusterMembershipService getMembershipService();
+
+  void setMembershipService(ClusterMembershipService membershipService);
 }
