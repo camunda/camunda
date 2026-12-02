@@ -1,0 +1,99 @@
+# description: TEMPORARY probe for camunda/camunda#71957, do not merge. Checks that a failure inside an action wrapped by begin/end-engops-ownership leaves TEST_OWNER switched to Engineering Operations, and that a failure after a successful wrapped action does not.
+# test location: .github/actions/begin-engops-ownership
+# type: CI
+# owner: @camunda/engineering-operations
+---
+name: Probe EngOps ownership
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  pull_request: {}
+
+permissions: {}
+
+env:
+  TEST_OWNER: '@camunda/qa-engineering'
+
+jobs:
+  failure-in-wrapped-action:
+    name: Failure in wrapped action -> EngOps
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fail inside download-shared-build-artifact (unknown artifact)
+        uses: ./.github/actions/download-shared-build-artifact
+        with:
+          artifact: probe-does-not-exist
+          path: ${{ runner.temp }}/probe
+      - name: Assert TEST_OWNER
+        if: always()
+        env:
+          EXPECTED: '@camunda/engineering-operations'
+        run: |
+          echo "TEST_OWNER=${TEST_OWNER} (expected ${EXPECTED})"
+          [[ "${TEST_OWNER}" == "${EXPECTED}" ]] && echo "PROBE PASS" || echo "PROBE FAIL"
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: "probe-engops-ownership/failure-in-wrapped-action"
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  failure-in-nested-wrapped-action:
+    name: Failure in nested wrapped action -> EngOps
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Without GCS auth and bucket, the nested download-shared-build-artifact fails.
+      - name: Fail inside restore-shared-m2 -> download-shared-build-artifact
+        uses: ./.github/actions/restore-shared-m2
+      - name: Assert TEST_OWNER
+        if: always()
+        env:
+          EXPECTED: '@camunda/engineering-operations'
+        run: |
+          echo "TEST_OWNER=${TEST_OWNER} depth=${ENGOPS_OWNERSHIP_DEPTH:-unset} (expected ${EXPECTED})"
+          [[ "${TEST_OWNER}" == "${EXPECTED}" ]] && echo "PROBE PASS" || echo "PROBE FAIL"
+
+  failure-after-wrapped-action:
+    name: Failure after wrapped action -> job owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/begin-engops-ownership
+      - uses: ./.github/actions/begin-engops-ownership
+      - uses: ./.github/actions/end-engops-ownership
+      - uses: ./.github/actions/end-engops-ownership
+      - name: Fail after the wrapped section (stands in for a test failure)
+        run: exit 1
+      - name: Assert TEST_OWNER
+        if: always()
+        env:
+          EXPECTED: '@camunda/qa-engineering'
+        run: |
+          echo "TEST_OWNER=${TEST_OWNER} depth=${ENGOPS_OWNERSHIP_DEPTH:-unset} (expected ${EXPECTED})"
+          [[ "${TEST_OWNER}" == "${EXPECTED}" ]] && echo "PROBE PASS" || echo "PROBE FAIL"

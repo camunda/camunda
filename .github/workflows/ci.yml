@@ -11,7 +11,9 @@ on:
       - main
       - stable/*
       - release-*
-  pull_request: {}
+  # TEMPORARY (probe PR): skip the full Unified CI on this probe PR.
+  pull_request:
+    branches: [probe-disabled]
   merge_group: {}
   workflow_dispatch: {}
   schedule:
