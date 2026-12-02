@@ -28,8 +28,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # Attributes a failure in any step up to the end step below to Engineering Operations,
-    # who own this action, instead of the job's TEST_OWNER (see docs/monorepo-docs/ci.md).
     - name: Attribute setup failures to Engineering Operations
       id: setup-phase-owner
       uses: ./.github/actions/setup-phase-owner
