@@ -10,6 +10,7 @@ package io.camunda.search.clients.transformers.filter;
 import static io.camunda.search.clients.query.SearchQueryBuilders.and;
 import static io.camunda.search.clients.query.SearchQueryBuilders.dateTimeOperations;
 import static io.camunda.search.clients.query.SearchQueryBuilders.exists;
+import static io.camunda.search.clients.query.SearchQueryBuilders.existsIfNegated;
 import static io.camunda.search.clients.query.SearchQueryBuilders.hasChildQuery;
 import static io.camunda.search.clients.query.SearchQueryBuilders.hasParentQuery;
 import static io.camunda.search.clients.query.SearchQueryBuilders.intOperations;
@@ -28,7 +29,6 @@ import io.camunda.search.clients.query.SearchQuery;
 import io.camunda.search.clients.transformers.ServiceTransformers;
 import io.camunda.search.entities.UserTaskEntity.UserTaskState;
 import io.camunda.search.filter.Operation;
-import io.camunda.search.filter.Operator;
 import io.camunda.search.filter.UserTaskFilter;
 import io.camunda.search.filter.VariableValueFilter;
 import io.camunda.security.api.model.CamundaAuthentication;
@@ -214,20 +214,10 @@ public class UserTaskFilterTransformer extends IndexFilterTransformer<UserTaskFi
 
   private List<SearchQuery> getRootProcessInstanceKeyQuery(
       final List<Operation<Long>> rootProcessInstanceKeys) {
+    // Tasks exported before 8.9 have no root key and must not match negative operators.
     final var queries =
         new ArrayList<>(longOperations(ROOT_PROCESS_INSTANCE_KEY, rootProcessInstanceKeys));
-    final var hasNegation =
-        rootProcessInstanceKeys != null
-            && rootProcessInstanceKeys.stream()
-                .anyMatch(
-                    op -> op.operator() == Operator.NOT_EQUALS || op.operator() == Operator.NOT_IN);
-    if (hasNegation) {
-      // A bare must_not also matches documents that lack the field in ES/OS. User tasks exported
-      // before 8.9 have no root key, while RDBMS excludes NULLs from != and NOT IN. Requiring
-      // existence keeps the backends consistent and the documented exclusion of legacy tasks true.
-      // Do not simplify this back to plain longOperations.
-      queries.add(exists(ROOT_PROCESS_INSTANCE_KEY));
-    }
+    queries.addAll(existsIfNegated(ROOT_PROCESS_INSTANCE_KEY, rootProcessInstanceKeys));
     return queries;
   }
 

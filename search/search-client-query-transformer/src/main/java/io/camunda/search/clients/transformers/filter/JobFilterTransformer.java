@@ -9,7 +9,7 @@ package io.camunda.search.clients.transformers.filter;
 
 import static io.camunda.search.clients.query.SearchQueryBuilders.and;
 import static io.camunda.search.clients.query.SearchQueryBuilders.dateTimeOperations;
-import static io.camunda.search.clients.query.SearchQueryBuilders.exists;
+import static io.camunda.search.clients.query.SearchQueryBuilders.existsIfNegated;
 import static io.camunda.search.clients.query.SearchQueryBuilders.intOperations;
 import static io.camunda.search.clients.query.SearchQueryBuilders.longOperations;
 import static io.camunda.search.clients.query.SearchQueryBuilders.stringOperations;
@@ -43,7 +43,6 @@ import static java.util.Optional.ofNullable;
 
 import io.camunda.search.clients.query.SearchQuery;
 import io.camunda.search.filter.JobFilter;
-import io.camunda.search.filter.Operator;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.webapps.schema.descriptors.IndexDescriptor;
 import java.util.ArrayList;
@@ -73,18 +72,9 @@ public class JobFilterTransformer extends IndexFilterTransformer<JobFilter> {
     queries.addAll(longOperations(PROCESS_DEFINITION_KEY, filter.processDefinitionKeyOperations()));
     queries.addAll(longOperations(PROCESS_INSTANCE_KEY, filter.processInstanceKeyOperations()));
     queries.addAll(intOperations(RETRIES, filter.retriesOperations()));
-    final var priorityOps = filter.priorityOperations();
-    if (!priorityOps.isEmpty()) {
-      queries.addAll(intOperations(PRIORITY, priorityOps));
-      // NOT_EQUALS and NOT_IN match absent-field docs in ES/OS, so pre-8.10 jobs (which have no
-      // stored priority) would wrongly appear. Guard with exists() to enforce the API contract:
-      // "Jobs created before 8.10 are excluded from results when this filter is applied."
-      if (priorityOps.stream()
-          .anyMatch(
-              op -> op.operator() == Operator.NOT_EQUALS || op.operator() == Operator.NOT_IN)) {
-        queries.add(exists(PRIORITY));
-      }
-    }
+    queries.addAll(intOperations(PRIORITY, filter.priorityOperations()));
+    // Jobs created before 8.10 have no priority and must not match negative operators.
+    queries.addAll(existsIfNegated(PRIORITY, filter.priorityOperations()));
     queries.addAll(stringOperations(JOB_STATE, filter.stateOperations()));
     queries.addAll(stringOperations(TENANT_ID, filter.tenantIdOperations()));
     queries.addAll(stringOperations(JOB_TYPE, filter.typeOperations()));
