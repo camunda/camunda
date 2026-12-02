@@ -17,6 +17,7 @@ import io.camunda.migration.es9.model.IndexInfo;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 final class PreflightChecksTest {
@@ -33,7 +34,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of("analytics_state", false, 1, Action.COPY));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 100, 1000, 0)).isEmpty();
+    assertThat(PreflightChecks.blockers(classified, 100, 1000, 0, Set.of())).isEmpty();
   }
 
   @Test
@@ -42,7 +43,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of("analytics_state", true, 1, Action.COPY));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 100, 1000, 0))
+    assertThat(PreflightChecks.blockers(classified, 100, 1000, 0, Set.of()))
         .singleElement()
         .asString()
         .contains(ReasonCode.CLOSED_INDEX.with("analytics_state"));
@@ -55,7 +56,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of(name, false, 1, Action.COPY));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 10, 1000, 0))
+    assertThat(PreflightChecks.blockers(classified, 10, 1000, 0, Set.of()))
         .singleElement()
         .asString()
         .contains("255 bytes");
@@ -67,7 +68,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of("zeebe-record-job", false, 30, Action.COPY));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 900, 1000, 0))
+    assertThat(PreflightChecks.blockers(classified, 900, 1000, 0, Set.of()))
         .singleElement()
         .asString()
         .contains("960 shards");
@@ -82,27 +83,37 @@ final class PreflightChecksTest {
             of("operate-user-1.2.0_", false, 10, Action.DELETE));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 900, 1000, 0)).isEmpty();
+    assertThat(PreflightChecks.blockers(classified, 900, 1000, 0, Set.of())).isEmpty();
   }
 
   @Test
   void shouldNotBlockOnTheMarginWhenThereIsNothingToCopy() {
     // given: 975 of 1000 shards is inside the margin, but nothing is added
-    assertThat(PreflightChecks.blockers(List.of(), 975, 1000, 0)).isEmpty();
+    assertThat(PreflightChecks.blockers(List.of(), 975, 1000, 0, Set.of())).isEmpty();
   }
 
   @Test
   void shouldBlockWhenFinishingAnInterruptedSwapClonesMoreThanTheBudgetHolds() {
     // given: 940 current shards include a temporary copy of 100, whose clone needs them again
-    assertThat(PreflightChecks.blockers(List.of(), 940, 1000, 100))
+    assertThat(PreflightChecks.blockers(List.of(), 940, 1000, 100, Set.of()))
         .singleElement()
         .asString()
         .contains("1040 shards");
   }
 
   @Test
+  void shouldNotCopyAgainASourceThatFinishingAnInterruptedSwapReplaces() {
+    // given: the source of 20 shards would not fit a second time, but its copy already exists
+    final var classified = List.of(of("optimize-a", false, 10, Action.COPY));
+
+    // when / then
+    assertThat(PreflightChecks.blockers(classified, 960, 1000, 0, Set.of())).hasSize(1);
+    assertThat(PreflightChecks.blockers(classified, 960, 1000, 0, Set.of("optimize-a"))).isEmpty();
+  }
+
+  @Test
   void shouldAllowAnInterruptedSwapWhoseCloneFits() {
-    assertThat(PreflightChecks.blockers(List.of(), 800, 1000, 100)).isEmpty();
+    assertThat(PreflightChecks.blockers(List.of(), 800, 1000, 100, Set.of())).isEmpty();
   }
 
   @Test
@@ -111,7 +122,7 @@ final class PreflightChecksTest {
     final var classified = List.of(of("foo", false, 1, Action.BLOCKED));
 
     // when / then
-    assertThat(PreflightChecks.blockers(classified, 10, 1000, 0))
+    assertThat(PreflightChecks.blockers(classified, 10, 1000, 0, Set.of()))
         .singleElement()
         .asString()
         .contains(ReasonCode.UNKNOWN_INDEX.with("foo"));
@@ -127,7 +138,7 @@ final class PreflightChecksTest {
             null);
 
     // when / then
-    assertThat(PreflightChecks.blockers(List.of(unreadable), 10, 1000, 0))
+    assertThat(PreflightChecks.blockers(List.of(unreadable), 10, 1000, 0, Set.of()))
         .singleElement()
         .asString()
         .contains(ReasonCode.UNKNOWN_INDEX.with("zeebe-record-job is unreadable"));

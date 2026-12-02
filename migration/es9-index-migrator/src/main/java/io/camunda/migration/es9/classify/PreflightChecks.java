@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 
 /** The conditions under which {@code prepare} exits 20 because a migration could not succeed. */
@@ -35,14 +36,17 @@ public final class PreflightChecks {
   /**
    * @param currentShards active, initializing and unassigned shards of open indices
    * @param shardLimit {@code max_shards_per_node} times the non-frozen data nodes
-   * @param recoveryCloneShards the most shards that finishing an interrupted swap clones, 0 if none
+   * @param recoveryCloneShards the most shards that finishing an interrupted swap adds, 0 if none
+   * @param recoveredSources the sources that finishing an interrupted swap replaces with the copy
+   *     it already has, so that they are not copied again
    * @return one reason per blocker; empty when the migration may go ahead
    */
   public static List<String> blockers(
       final List<Classification> classified,
       final int currentShards,
       final int shardLimit,
-      final int recoveryCloneShards) {
+      final int recoveryCloneShards,
+      final Set<String> recoveredSources) {
     final var blockers = new ArrayList<String>();
     for (final var c : classified) {
       final var name = c.index().name();
@@ -57,7 +61,7 @@ public final class PreflightChecks {
       }
       temporaryNameBlocker(c).ifPresent(blockers::add);
     }
-    shardBudgetBlocker(classified, currentShards, shardLimit, recoveryCloneShards)
+    shardBudgetBlocker(classified, currentShards, shardLimit, recoveryCloneShards, recoveredSources)
         .ifPresent(blockers::add);
     return blockers;
   }
@@ -111,7 +115,8 @@ public final class PreflightChecks {
       final List<Classification> classified,
       final int currentShards,
       final int shardLimit,
-      final int recoveryCloneShards) {
+      final int recoveryCloneShards,
+      final Set<String> recoveredSources) {
     final int freed =
         classified.stream()
             .filter(c -> c.action() == Action.DELETE)
@@ -120,6 +125,7 @@ public final class PreflightChecks {
     final int largestCopyShards =
         classified.stream()
             .filter(c -> c.action() == Action.COPY)
+            .filter(c -> !recoveredSources.contains(c.index().name()))
             .mapToInt(c -> c.index().totalShards())
             .max()
             .orElse(0);

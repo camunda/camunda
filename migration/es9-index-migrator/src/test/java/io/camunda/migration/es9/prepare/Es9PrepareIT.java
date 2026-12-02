@@ -315,6 +315,43 @@ final class Es9PrepareIT {
   }
 
   @Test
+  void shouldBlockWhenFinishingAnInterruptedSwapNeedsAClosedCopyAndTheSourceIsStillThere()
+      throws Exception {
+    // given: the swap stopped before the source was deleted, and the copy is closed
+    restore(COPIED_OC);
+    createCopy(true, 0);
+    http(
+        "POST",
+        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC + "/_close",
+        "");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result))
+        .contains(
+            ReasonCode.UNRECOVERABLE_SWAP.with(COPY_OF_COPIED_OC) + " is closed or unreadable");
+  }
+
+  @Test
+  void shouldNotCountTheSourceTwiceWhenFinishingAnInterruptedSwapReplacesIt() throws Exception {
+    // given: the unchanged source is deleted and its copy cloned, so the shards never exceed
+    // those in use now, but copying the source again would
+    restore(COPIED_OC);
+    createCopy(true, 0);
+    final var health = client.cluster().health();
+    limitShardsPerNode(
+        health.activeShards() + health.initializingShards() + health.unassignedShards() + 50);
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+  }
+
+  @Test
   void shouldCreditAnEmptySourceThatTheCloneReplaces() throws Exception {
     // given: an empty source of one shard is recreated and replaced by a copy of one shard
     createEmptySourceWithOneShard();
