@@ -92,7 +92,8 @@ final class JournalMetrics {
     final var sample = Timer.start(registry);
     return () -> {
       final long elapsedNanos = sample.stop(journalFlushTime);
-      if (elapsedNanos > slowFlushThreshold.toNanos()) {
+      // compare as Durations: toNanos() overflows for thresholds above ~292 years
+      if (Duration.ofNanos(elapsedNanos).compareTo(slowFlushThreshold) > 0) {
         LOG.warn(
             "Flushing journal {} took {}ms, which is above the slow threshold of {}",
             journalName,
