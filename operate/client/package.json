@@ -110,7 +110,7 @@
     "knip": "6.49.0",
     "monaco-editor": "0.58.0",
     "msw": "2.15.0",
-    "playwright": "1.65.0",
+    "playwright": "1.65.1",
     "prettier": "3.10.1",
     "resize-observer-polyfill": "1.5.1",
     "rollup-plugin-sbom": "5.0.1",
