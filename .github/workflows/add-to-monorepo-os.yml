@@ -9,7 +9,7 @@ on:
   issues:
     types: [assigned]
   pull_request:
-    types: [opened, reopened, ready_for_review, review_requested]
+    types: [opened, reopened, ready_for_review, review_requested, assigned]
   pull_request_review:
     types: [submitted]
   # Backfill: adds every open item of pilot users in this repo that is not on the board yet.
@@ -65,7 +65,7 @@ jobs:
           vault-url: ${{ secrets.VAULT_ADDR }}
 
       - name: Add to Monorepo OS board
-        uses: camunda/infra-global-github-actions/add-to-monorepo-os@f38a214175d613b19019e6db07b24b0e78351fbe # add-to-monorepo-os-1.1.0
+        uses: camunda/infra-global-github-actions/add-to-monorepo-os@9547751e1748d096c559639f012fd6c20315e8ab # add-to-monorepo-os-1.2.0
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
