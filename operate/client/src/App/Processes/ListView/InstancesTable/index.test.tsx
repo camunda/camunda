@@ -255,6 +255,29 @@ describe('<InstancesTable />', () => {
     ).toBeInTheDocument();
   });
 
+  it('should not allow sorting by Operation State when batch operation key filter is set', async () => {
+    render(
+      <InstancesTable
+        state="content"
+        processInstances={mockProcessInstances}
+        totalCount={mockProcessInstances.length}
+        hasMoreTotalItems={false}
+      />,
+      {
+        wrapper: getWrapper(
+          `${Paths.processes()}?${new URLSearchParams({batchOperationKey: 'f4be6304-a0e0-4976-b81b-7a07fb4e96e5'})}`,
+        ),
+      },
+    );
+
+    expect(
+      screen.getByRole('columnheader', {name: /Operation State/i}),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTitle('Sort by Operation State'),
+    ).not.toBeInTheDocument();
+  });
+
   it('should show Business ID column when at least one instance has a businessId', async () => {
     const instancesWithBusinessId: ProcessInstance[] = [
       {
