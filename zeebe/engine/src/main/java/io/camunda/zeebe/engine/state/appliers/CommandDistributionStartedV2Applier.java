@@ -12,12 +12,12 @@ import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 
-public final class CommandDistributionStartedApplierV2
+public final class CommandDistributionStartedV2Applier
     implements TypedEventApplier<CommandDistributionIntent, CommandDistributionRecord> {
 
   private final MutableDistributionState distributionState;
 
-  public CommandDistributionStartedApplierV2(final MutableDistributionState distributionState) {
+  public CommandDistributionStartedV2Applier(final MutableDistributionState distributionState) {
     this.distributionState = distributionState;
   }
 

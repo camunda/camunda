@@ -48,7 +48,7 @@ final class CommandDistributionHookAppliersTest {
   @Test
   void shouldStoreDistributionAndHooksOnStartedV2() {
     // when
-    new CommandDistributionStartedApplierV2(distributionState)
+    new CommandDistributionStartedV2Applier(distributionState)
         .applyState(DISTRIBUTION_KEY, distributionWithHooks());
 
     // then
@@ -64,11 +64,11 @@ final class CommandDistributionHookAppliersTest {
   @Test
   void shouldRemoveDistributionAndOnlyAllAcknowledgedHookOnFinishedV2() {
     // given
-    new CommandDistributionStartedApplierV2(distributionState)
+    new CommandDistributionStartedV2Applier(distributionState)
         .applyState(DISTRIBUTION_KEY, distributionWithHooks());
 
     // when
-    new CommandDistributionFinishedApplierV2(distributionState)
+    new CommandDistributionFinishedV2Applier(distributionState)
         .applyState(DISTRIBUTION_KEY, new CommandDistributionRecord().setPartitionId(1));
 
     // then
@@ -80,9 +80,9 @@ final class CommandDistributionHookAppliersTest {
   @Test
   void shouldRemoveAllCompletedHookOnCompleted() {
     // given
-    new CommandDistributionStartedApplierV2(distributionState)
+    new CommandDistributionStartedV2Applier(distributionState)
         .applyState(DISTRIBUTION_KEY, distributionWithHooks());
-    new CommandDistributionFinishedApplierV2(distributionState)
+    new CommandDistributionFinishedV2Applier(distributionState)
         .applyState(DISTRIBUTION_KEY, new CommandDistributionRecord().setPartitionId(1));
 
     // when

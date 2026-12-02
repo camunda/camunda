@@ -1055,7 +1055,7 @@ public final class EventAppliers implements EventApplier {
     register(
         CommandDistributionIntent.STARTED,
         2,
-        new CommandDistributionStartedApplierV2(distributionState));
+        new CommandDistributionStartedV2Applier(distributionState));
     register(
         CommandDistributionIntent.DISTRIBUTING,
         1,
@@ -1073,7 +1073,7 @@ public final class EventAppliers implements EventApplier {
     register(
         CommandDistributionIntent.FINISHED,
         2,
-        new CommandDistributionFinishedApplierV2(distributionState));
+        new CommandDistributionFinishedV2Applier(distributionState));
     register(
         CommandDistributionIntent.ENQUEUED,
         new CommandDistributionEnqueuedApplier(distributionState));
