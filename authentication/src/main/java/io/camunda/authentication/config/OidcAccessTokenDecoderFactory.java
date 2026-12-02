@@ -10,12 +10,15 @@ package io.camunda.authentication.config;
 import static com.nimbusds.jose.JOSEObjectType.JWT;
 
 import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.jwk.source.JWKSetParseException;
+import com.nimbusds.jose.jwk.source.JWKSetUnavailableException;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.JOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.ConfigurableJWTProcessor;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import com.nimbusds.jwt.proc.JWTProcessor;
+import io.camunda.authentication.exception.IdentityProviderUnavailableException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +30,7 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
@@ -89,7 +93,7 @@ public class OidcAccessTokenDecoderFactory {
     final var jwtProcessor =
         createIssuerAwareJwtProcessor(clientRegistrations, additionalJwkSetUrisByRegistrationId);
     final var jwtValidator = createIssuerAwareJwtValidator(clientRegistrations);
-    return createNimbusJwtDecoder(jwtProcessor, jwtValidator);
+    return wrapJwksRetrievalFailures(createNimbusJwtDecoder(jwtProcessor, jwtValidator));
   }
 
   /**
@@ -142,7 +146,27 @@ public class OidcAccessTokenDecoderFactory {
     LOG.debug("Additional JWK Set URIs: {}", additionalJwkSetUris);
     final var jwtProcessor = createJwtProcessor(clientRegistration, additionalJwkSetUris);
     final var jwtValidator = createJwtValidator(clientRegistration);
-    return createNimbusJwtDecoder(jwtProcessor, jwtValidator);
+    return wrapJwksRetrievalFailures(createNimbusJwtDecoder(jwtProcessor, jwtValidator));
+  }
+
+  /**
+   * Reports a failure to fetch the JWK Set ({@link JWKSetUnavailableException}), which a client may
+   * retry, as {@link IdentityProviderUnavailableException}. A {@link JWKSetParseException} and
+   * every other failure are rethrown unchanged.
+   */
+  static JwtDecoder wrapJwksRetrievalFailures(final JwtDecoder delegate) {
+    return token -> {
+      try {
+        return delegate.decode(token);
+      } catch (final JwtException ex) {
+        if (ex.getCause() instanceof final JWKSetUnavailableException unavailable
+            && !(unavailable instanceof JWKSetParseException)) {
+          throw new IdentityProviderUnavailableException(
+              "The JWK Set of the identity provider cannot be retrieved", unavailable);
+        }
+        throw ex;
+      }
+    };
   }
 
   /**
