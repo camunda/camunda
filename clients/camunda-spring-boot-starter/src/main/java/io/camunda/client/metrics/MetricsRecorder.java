@@ -54,4 +54,17 @@ public interface MetricsRecorder {
    * @param methodToExecute - the method to execute
    */
   void executeWithTimer(String metricName, String jobType, Runnable methodToExecute);
+
+  /**
+   * Starts measuring a task that runs until the returned callback is run, such as a poll that is
+   * waiting for its response. Unlike {@link #executeWithTimer(String, String, Runnable)}, the
+   * duration of a task that never ends stays visible while it is still running.
+   *
+   * @param metricName - the name of the metric
+   * @param jobType - type of the job the metric is for
+   * @return the callback that ends the task, never {@code null}; the default does nothing
+   */
+  default Runnable startLongTask(final String metricName, final String jobType) {
+    return () -> {};
+  }
 }
