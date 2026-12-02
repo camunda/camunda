@@ -481,7 +481,7 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
         // Reporting a leader as dead stops the partition on this broker. A record from a newer
         // version only means this broker cannot lead until it is upgraded, so hand leadership to
         // a broker that can.
-        failActor(error, true, streamProcessorContext.getStepDownHook());
+        failActor(error, true, streamProcessorContext.getOnRecordFromNewerVersion());
       }
     } else {
       onFailure(error, inReplayMode);
