@@ -41,22 +41,36 @@ find_run() {
 
 for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
   echo "Dispatch attempt $attempt/$MAX_ATTEMPTS for correlation id: $CORRELATION_ID"
+  # A failed POST may still have been accepted by GitHub, so we do not retry
+  # blind: run the confirmation window either way and re-dispatch only once it
+  # proves no run carries this correlation id.
   if ! dispatch; then
-    echo "::warning::repository_dispatch POST failed on attempt $attempt; retrying."
-    sleep $(( attempt * 5 ))
-    continue
+    echo "::warning::repository_dispatch POST failed on attempt $attempt; confirming before any retry."
   fi
 
   deadline=$(( $(date +%s) + CONFIRM_WINDOW ))
+  lookup_ok=false
   while (( $(date +%s) < deadline )); do
     sleep "$POLL_INTERVAL"
-    run_id="$(find_run 2>/dev/null || true)"
-    if [[ -n "${run_id:-}" ]]; then
+    # A failed lookup is not "no run": treating it as one would re-dispatch into
+    # a second cluster during an API outage. Keep retrying the read; a window
+    # that never gets a clean read fails below instead of re-dispatching.
+    if ! run_id="$(find_run)"; then
+      echo "::warning::Downstream run lookup failed; retrying the read without re-dispatching."
+      continue
+    fi
+    lookup_ok=true
+    if [[ -n "$run_id" ]]; then
       echo "Downstream run started: https://github.com/$TARGET_REPO/actions/runs/$run_id"
       exit 0
     fi
     echo "No downstream run yet for correlation id; still watching..."
   done
+
+  if [[ "$lookup_ok" == false ]]; then
+    echo "::error::Could not confirm the downstream run: every lookup failed within ${CONFIRM_WINDOW}s of dispatch attempt $attempt. Not re-dispatching, to avoid a duplicate run."
+    exit 1
+  fi
   echo "::warning::No downstream run appeared within ${CONFIRM_WINDOW}s of dispatch attempt $attempt."
 done
 
