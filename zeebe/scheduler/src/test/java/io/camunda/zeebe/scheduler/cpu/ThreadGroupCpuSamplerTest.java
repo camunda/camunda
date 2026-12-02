@@ -13,6 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.sun.management.ThreadMXBean;
+import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -307,6 +308,71 @@ final class ThreadGroupCpuSamplerTest {
     assertThat(afterUnregister).isEmpty();
     assertThat(sampler.usage(GROUP_ID).orElseThrow())
         .isEqualTo(new CpuUsage(millis(10), millis(100), 0));
+  }
+
+  @Test
+  void shouldClearUsageAndIgnoreRegistrationsAfterClose() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    sampler.reconcileRegistrations(1, registration(group, 1, 1));
+    setCpu(thread, millis(150));
+    sampleAfter(PERIOD);
+    assertThat(sampler.usage(GROUP_ID)).isPresent();
+
+    // when
+    sampler.close();
+    sampler.reconcileRegistrations(2, registration(group, 1, 2));
+    sampleAfter(PERIOD);
+
+    // then
+    assertThat(sampler.usage(GROUP_ID)).isEmpty();
+  }
+
+  @Test
+  void shouldApplyLatestQuotaWithoutResettingBaselineOrDebt() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    sampler.reconcileRegistrations(1, registration(group, 1, 1));
+    setCpu(thread, millis(150));
+    sampleAfter(PERIOD);
+    assertThat(sampler.usage(GROUP_ID))
+        .contains(new CpuUsage(millis(150), millis(100), millis(50)));
+
+    // when
+    setCpu(thread, millis(200));
+    sampler.reconcileRegistrations(3, registration(group, 2, 1));
+    sampler.reconcileRegistrations(2, registration(group, 0.5, 1));
+    setCpu(thread, millis(320));
+    sampleAfter(PERIOD);
+
+    // then
+    assertThat(sampler.usage(GROUP_ID))
+        .contains(new CpuUsage(millis(170), millis(200), millis(20)));
+  }
+
+  @Test
+  void shouldResetTheBaselineForANewGenerationEvenIfRemovalIsDeliveredLate() {
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    sampler.reconcileRegistrations(1, registration(group, 1, 1));
+    setCpu(thread, millis(150));
+    sampleAfter(PERIOD);
+    assertThat(sampler.usage(GROUP_ID))
+        .contains(new CpuUsage(millis(150), millis(100), millis(50)));
+
+    sampler.reconcileRegistrations(3, registration(group, 1, 3));
+    sampler.reconcileRegistrations(2, Map.of());
+    assertThat(sampler.usage(GROUP_ID)).isEmpty();
+    setCpu(thread, millis(160));
+    sampleAfter(PERIOD);
+    assertThat(sampler.usage(GROUP_ID)).contains(new CpuUsage(millis(10), millis(100), 0));
+  }
+
+  private static Map<String, Registration> registration(
+      final ThreadGroup group, final double quota, final long generation) {
+    return Map.of(GROUP_ID, new Registration(group, quota, generation));
   }
 
   @Test
