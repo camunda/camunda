@@ -588,7 +588,7 @@ camunda: # Type: io.camunda.configuration.Camunda
           # again.
           replication: "1GB" # Type: org.springframework.util.unit.DataSize, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_FREESPACE_REPLICATION
         
-        health-probe: # Type: io.camunda.configuration.data.primarystorage.disk.HealthProbe  
+        health-probe: # Type: io.camunda.configuration.HealthProbe  
           # Sets the interval at which the disk health probe writes a small file in the runtime directory (or
           # the data directory if no runtime directory is configured) and measures how long it takes to fsync
           # it. The probe runs only when disk monitoring is enabled; fsyncs slower than
