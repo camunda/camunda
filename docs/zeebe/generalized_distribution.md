@@ -108,8 +108,8 @@ by the processor on the other partition.
 A distribution can carry up to one hook per trigger, set on the `CommandDistributionBehavior`
 builder: `onAllAcknowledged(...)` and `onAllCompleted(...)`. To act on several things, let that one
 command fan out. The distributing partition writes the hook command, keyed by the distribution key,
-right after `FINISHED` (all acknowledged) or `COMPLETED` (all completed). `STARTED` version 2
-stores each hook per distribution and trigger, and the hook is removed when its trigger fires. In a
+right after `FINISHED` (all acknowledged) or `COMPLETED` (all completed). `STARTED` stores
+each hook per distribution and trigger, and the hook is removed when its trigger fires. In a
 one-partition cluster nothing is distributed, and the hooks fire right away, as follow-ups of the
 caller's command that inherit its follow-up metadata.
 

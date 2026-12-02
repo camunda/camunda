@@ -93,25 +93,9 @@ final class CommandDistributionHookTest {
     behavior = createBehavior(state, resultBuilder);
   }
 
-  @Test
-  void shouldStartDistributionWithoutHooksAsVersionOne() {
-    // given
-    final var key = keyGenerator.nextKey();
-
-    // when
-    behavior.withKey(key).unordered().distribute(command);
-
-    // then
-    final var started = resultBuilder.getFollowupRecords().getFirst();
-    assertThat(started)
-        .extracting(Record::getIntent, Record::getRecordVersion)
-        .containsExactly(CommandDistributionIntent.STARTED, 1);
-    assertThat(((CommandDistributionRecord) started.getValue()).getHooks()).isEmpty();
-  }
-
   @ParameterizedTest
   @EnumSource(Trigger.class)
-  void shouldStartDistributionWithHookAsVersionTwo(final Trigger trigger) {
+  void shouldPersistHookPerTrigger(final Trigger trigger) {
     // given
     final var key = keyGenerator.nextKey();
     final var request = behavior.withKey(key).unordered();
@@ -120,13 +104,6 @@ final class CommandDistributionHookTest {
     addHook(request, trigger, hookValue).distribute(command);
 
     // then
-    final var started = resultBuilder.getFollowupRecords().getFirst();
-    assertThat(started)
-        .extracting(Record::getIntent, Record::getRecordVersion)
-        .containsExactly(CommandDistributionIntent.STARTED, 2);
-    assertThat(((CommandDistributionRecord) started.getValue()).getHooks())
-        .singleElement()
-        .satisfies(hook -> assertThat(hook.getTrigger()).isEqualTo(trigger));
     assertThat(state.getDistributionState().getHook(key, trigger))
         .hasValueSatisfying(
             hook -> {

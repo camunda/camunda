@@ -199,11 +199,8 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     }
 
     hooks.forEach(distributionRecord::addHook);
-    // a distribution without hooks stays a STARTED v1 event, so it remains readable by older
-    // versions that don't know STARTED v2
-    final var startedVersion = hooks.isEmpty() ? 1 : 2;
     stateWriter.appendFollowUpEvent(
-        distributionKey, CommandDistributionIntent.STARTED, distributionRecord, startedVersion);
+        distributionKey, CommandDistributionIntent.STARTED, distributionRecord);
 
     partitions.stream()
         .filter(partition -> partition != currentPartitionId)
@@ -661,10 +658,6 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       @Nullable CommandDistributionHook onAllAcknowledged,
       @Nullable CommandDistributionHook onAllCompleted) {
     static final Hooks NONE = new Hooks(null, null);
-
-    boolean isEmpty() {
-      return onAllAcknowledged == null && onAllCompleted == null;
-    }
 
     /** Visits the present hooks. */
     void forEach(final Consumer<CommandDistributionHook> visitor) {
