@@ -20,6 +20,8 @@ import static io.camunda.client.util.assertions.SortAssert.assertSort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.http.RequestMethod;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.camunda.client.api.search.enums.ElementInstanceState;
@@ -394,6 +396,29 @@ public class QueryProcessInstanceTest extends ClientRestTest {
     assertThat(filter.get$Or().get(0).getState().get$Eq())
         .isEqualTo(ProcessInstanceStateEnum.ACTIVE);
     assertThat(filter.get$Or().get(1).getHasIncident()).isTrue();
+  }
+
+  @Test
+  void shouldSendEmptyOrGroup() throws Exception {
+    // when
+    client
+        .newProcessInstanceSearchRequest()
+        .filter(f -> f.orFilters(Arrays.asList(group -> {}, group -> group.state(ACTIVE))))
+        .send()
+        .join();
+
+    // then
+    final JsonNode orGroups =
+        new ObjectMapper()
+            .readTree(RestGatewayService.getLastRequest().getBodyAsString())
+            .at("/filter/$or");
+    assertThat(orGroups).hasSize(2);
+    // the generated request model initializes its list properties, so the group is sent as
+    // empty lists rather than as {}; neither carries a criterion
+    final JsonNode emptyGroup = orGroups.get(0);
+    assertThat(emptyGroup.isObject()).isTrue();
+    assertThat(emptyGroup).allSatisfy(value -> assertThat(value.isEmpty()).isTrue());
+    assertThat(orGroups.get(1).at("/state/$eq").asText()).isEqualTo("ACTIVE");
   }
 
   @Test

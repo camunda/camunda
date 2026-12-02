@@ -1103,6 +1103,8 @@ public class ProcessInstanceQueryControllerTest extends RestControllerTest {
         Arguments.of("[{}]", List.of()),
         Arguments.of("[{}, {}]", List.of()),
         Arguments.of("[{\"elementId\": {}}]", List.of()),
+        // what the Java client sends for an empty group
+        Arguments.of("[{\"variables\": [], \"tags\": []}]", List.of()),
         Arguments.of("[{}, {\"processDefinitionId\": \"process_v1\"}]", List.of(processV1)),
         Arguments.of("[{\"processDefinitionId\": \"process_v1\"}, {}]", List.of(processV1)));
   }
