@@ -76,42 +76,24 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test('should have no accessibility violations with the filters and the audit log table', async ({
-	operatePreviewOperationsLogPage,
-	makeAxeBuilder,
-}) => {
-	await operatePreviewOperationsLogPage.goto();
-	await expect(operatePreviewOperationsLogPage.table).toBeVisible();
-	await expect(operatePreviewOperationsLogPage.filtersPanel).toBeVisible();
+test('should match the operations log page snapshot', async ({page, operateOperationsLogPage}) => {
+	await operateOperationsLogPage.goto();
+	await expect(page.getByText('Invoice Decision')).toBeVisible();
 
-	const results = await makeAxeBuilder().analyze();
-	expect(results.violations).toEqual([]);
+	await expect(page).toHaveScreenshot();
 });
 
-test('should have no accessibility violations with the details modal open', async ({
-	page,
-	operatePreviewOperationsLogPage,
-	makeAxeBuilder,
-}) => {
-	await operatePreviewOperationsLogPage.goto();
-	await page.getByRole('button', {name: 'Open details'}).first().click();
-	await expect(page.getByRole('dialog')).toBeVisible();
+test('should match the filters panel snapshot with populated filters', async ({page, operateOperationsLogPage}) => {
+	await operateOperationsLogPage.goto('?actorId=demo&processInstanceKey=42');
+	await expect(page.getByLabel('Actor', {exact: true})).toHaveValue('demo');
 
-	const results = await makeAxeBuilder().analyze();
-	expect(results.violations).toEqual([]);
+	await expect(operateOperationsLogPage.filtersPanel).toHaveScreenshot();
 });
 
-test('should have no accessibility violations when the audit log request fails', async ({
-	network,
-	operatePreviewOperationsLogPage,
-	makeAxeBuilder,
-}) => {
-	network.use(mockQueryAuditLogsEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
-	await operatePreviewOperationsLogPage.goto();
-	await expect(operatePreviewOperationsLogPage.table.getByText("Couldn't fetch audit logs")).toBeVisible({
-		timeout: 20_000,
-	});
+test('should match the empty state snapshot', async ({network, page, operateOperationsLogPage}) => {
+	network.use(mockQueryAuditLogsEndpoint({successResponse: HttpResponse.json(createQueryAuditLogsResponse())}));
+	await operateOperationsLogPage.goto();
+	await expect(page.getByText('No operation log items yet')).toBeVisible();
 
-	const results = await makeAxeBuilder().analyze();
-	expect(results.violations).toEqual([]);
+	await expect(operateOperationsLogPage.table).toHaveScreenshot();
 });
