@@ -22,6 +22,7 @@ public class DiskCfg implements ConfigurationEntry {
   private boolean enableMonitoring = DEFAULT_DISK_MONITORING_ENABLED;
   private Duration monitoringInterval = DEFAULT_DISK_USAGE_MONITORING_DELAY;
   private FreeSpaceCfg freeSpace = new FreeSpaceCfg();
+  private HealthProbeCfg healthProbe = new HealthProbeCfg();
 
   @Override
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
@@ -60,9 +61,59 @@ public class DiskCfg implements ConfigurationEntry {
     this.freeSpace = freeSpace;
   }
 
+  public HealthProbeCfg getHealthProbe() {
+    return healthProbe;
+  }
+
+  public void setHealthProbe(final HealthProbeCfg healthProbe) {
+    this.healthProbe = healthProbe;
+  }
+
   @Override
   public String toString() {
-    return "DiskCfg{" + "enableMonitoring=" + enableMonitoring + ", freeSpace=" + freeSpace + '}';
+    return "DiskCfg{"
+        + "enableMonitoring="
+        + enableMonitoring
+        + ", freeSpace="
+        + freeSpace
+        + ", healthProbe="
+        + healthProbe
+        + '}';
+  }
+
+  /**
+   * Periodically writes a small file in the runtime directory and measures how long it takes to
+   * fsync it, independently of the load on the broker. Runs only when {@link #isEnableMonitoring()}
+   * is set. The slow threshold is also used to log slow journal flushes.
+   */
+  public static class HealthProbeCfg implements ConfigurationEntry {
+
+    private static final Duration DEFAULT_INTERVAL = Duration.ofSeconds(30);
+    private static final Duration DEFAULT_SLOW_THRESHOLD = Duration.ofSeconds(1);
+
+    private Duration interval = DEFAULT_INTERVAL;
+    private Duration slowThreshold = DEFAULT_SLOW_THRESHOLD;
+
+    public Duration getInterval() {
+      return interval;
+    }
+
+    public void setInterval(final Duration interval) {
+      this.interval = interval;
+    }
+
+    public Duration getSlowThreshold() {
+      return slowThreshold;
+    }
+
+    public void setSlowThreshold(final Duration slowThreshold) {
+      this.slowThreshold = slowThreshold;
+    }
+
+    @Override
+    public String toString() {
+      return "HealthProbeCfg{" + "interval=" + interval + ", slowThreshold=" + slowThreshold + '}';
+    }
   }
 
   public static class FreeSpaceCfg implements ConfigurationEntry {

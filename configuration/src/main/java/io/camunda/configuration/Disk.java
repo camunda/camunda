@@ -32,12 +32,22 @@ public class Disk {
 
   private FreeSpace freeSpace = new FreeSpace();
 
+  private HealthProbe healthProbe = new HealthProbe();
+
   public FreeSpace getFreeSpace() {
     return freeSpace;
   }
 
   public void setFreeSpace(final FreeSpace freeSpace) {
     this.freeSpace = freeSpace;
+  }
+
+  public HealthProbe getHealthProbe() {
+    return healthProbe;
+  }
+
+  public void setHealthProbe(final HealthProbe healthProbe) {
+    this.healthProbe = healthProbe;
   }
 
   public boolean isMonitoringEnabled() {
