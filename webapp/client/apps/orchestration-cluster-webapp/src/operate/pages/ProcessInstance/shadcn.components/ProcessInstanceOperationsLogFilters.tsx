@@ -47,20 +47,22 @@ const ProcessInstanceOperationsLogFilters: React.FC<{search: ProcessInstanceOper
 		>
 			{({handleSubmit}) => (
 				<PanelSearchBar className="px-4">
-					<form onSubmit={handleSubmit} className="flex gap-4">
+					<form onSubmit={handleSubmit} className="@container flex w-full gap-4">
 						<AutoSubmit fieldsToSkipTimeout={['operationType', 'entityType']} />
-						<div className="w-64">
+						<div className="w-64 @[50rem]:w-[26rem]">
 							<FilterMultiSelect
 								name="operationType"
 								titleText={t('operate.operationsLog.filters.operationType')}
 								items={auditLogOperationTypeSchema.options}
+								isInlineWhenWide
 							/>
 						</div>
-						<div className="w-64">
+						<div className="w-64 @[50rem]:w-[26rem]">
 							<FilterMultiSelect
 								name="entityType"
 								titleText={t('operate.operationsLog.filters.entityType')}
 								items={auditLogEntityTypeSchema.options}
+								isInlineWhenWide
 							/>
 						</div>
 					</form>

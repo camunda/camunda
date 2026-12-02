@@ -9,15 +9,18 @@
 import {Field} from 'react-final-form';
 import {useTranslation} from 'react-i18next';
 import {Label, MultiSelect, type MultiSelectOption} from '@camunda/design-system';
+import {cn} from '#/shared/cn';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 
 type Props = {
 	name: string;
 	titleText: string;
 	items: string[];
+	// Places the label beside the select when the nearest @container is wide enough
+	isInlineWhenWide?: boolean;
 };
 
-const FilterMultiSelect: React.FC<Props> = ({name, titleText, items}) => {
+const FilterMultiSelect: React.FC<Props> = ({name, titleText, items, isInlineWhenWide}) => {
 	const {t} = useTranslation();
 	const labelId = `${name}-label`;
 
@@ -36,13 +39,13 @@ const FilterMultiSelect: React.FC<Props> = ({name, titleText, items}) => {
 						: [];
 
 				return (
-					<div>
-						<Label id={labelId} htmlFor={name}>
+					<div className={cn(isInlineWhenWide && '@[50rem]:flex @[50rem]:items-center @[50rem]:gap-2')}>
+						<Label id={labelId} htmlFor={name} className={cn(isInlineWhenWide && '@[50rem]:whitespace-nowrap')}>
 							{titleText}
 						</Label>
 						<MultiSelect
 							id={name}
-							className="mt-1.5"
+							className={cn('mt-1.5', isInlineWhenWide && '@[50rem]:mt-0')}
 							options={options}
 							value={selectedItems}
 							placeholder={t('operate.shared.filterMultiSelect.chooseOption')}

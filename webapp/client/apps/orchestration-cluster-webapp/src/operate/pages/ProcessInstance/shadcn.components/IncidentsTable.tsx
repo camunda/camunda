@@ -257,7 +257,7 @@ const IncidentsTable: React.FC<Props> = ({
 	return (
 		<SortableTable
 			ariaLabel={t('operate.processInstance.incidents.list')}
-			className="[&_tbody_tr:has([data-selected-row])]:bg-[var(--neutral-background-medium)] [&_td:has([data-error-message])]:w-full [&_td:has([data-error-message])]:max-w-0 [&_td:has([data-error-message])]:min-w-64 [&_td:has([data-element-name])]:max-w-48 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child]:sticky [&_td:last-child]:right-0 [&_td:last-child]:bg-neutral-background-subtle [&_th:last-child]:sticky [&_th:last-child]:right-0 [&_th:last-child]:z-10 [&_th:last-child]:bg-neutral-background-subtle"
+			className="[&_tbody_tr:has([data-selected-row])]:bg-[var(--neutral-background-medium)] [&_td:has([data-error-message])]:w-full [&_td:has([data-error-message])]:max-w-0 [&_td:has([data-error-message])]:min-w-64 [&_td:has([data-element-name])]:max-w-48 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child]:sticky [&_td:last-child]:right-0 [&_td:last-child]:z-[1] [&_td:last-child]:bg-[var(--background)] [&_th:last-child]:sticky [&_th:last-child]:right-0 [&_th:last-child]:z-10 [&_th:last-child]:bg-[var(--background)]"
 			columns={columns}
 			rows={state === 'empty' ? [] : incidents}
 			rowKey={(incident) => incident.incidentKey}
