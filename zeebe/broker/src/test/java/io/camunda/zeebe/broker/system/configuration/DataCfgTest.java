@@ -70,28 +70,28 @@ final class DataCfgTest {
   }
 
   @Test
-  void shouldRejectNonPositiveSlowFlushThreshold() {
+  void shouldRejectSlowFlushThresholdBelowOneMillisecond() {
     // given
     final DataCfg dataCfg = new DataCfg();
-    dataCfg.getDisk().setSlowFlushThreshold(Duration.ZERO);
+    dataCfg.getDisk().setSlowFlushThreshold(Duration.ofNanos(999_999));
 
     // when + then
     assertThatThrownBy(() -> dataCfg.init(new BrokerCfg(), "/base"))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage(
-            "Expected data.disk.slowFlushThreshold to be at least PT0.000000001S, but was PT0S");
+            "Expected data.disk.slowFlushThreshold to be at least PT0.001S, but was PT0.000999999S");
   }
 
   @Test
-  void shouldRejectHealthProbeIntervalBelowSchedulerResolution() {
+  void shouldRejectHealthProbeIntervalBelowOneSecond() {
     // given
     final DataCfg dataCfg = new DataCfg();
-    dataCfg.getDisk().getHealthProbe().setInterval(Duration.ofNanos(1));
+    dataCfg.getDisk().getHealthProbe().setInterval(Duration.ofMillis(999));
 
     // when + then
     assertThatThrownBy(() -> dataCfg.init(new BrokerCfg(), "/base"))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage(
-            "Expected data.disk.healthProbe.interval to be at least PT0.001S, but was PT0.000000001S");
+            "Expected data.disk.healthProbe.interval to be at least PT1S, but was PT0.999S");
   }
 }

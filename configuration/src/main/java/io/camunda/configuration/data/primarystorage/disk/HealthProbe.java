@@ -15,7 +15,7 @@ public class HealthProbe {
    * Sets the interval at which the disk health probe writes a small file in the runtime directory
    * (or the data directory if no runtime directory is configured) and measures how long it takes to
    * fsync it. The probe runs only when disk monitoring is enabled; fsyncs slower than
-   * `...disk.slow-flush-threshold` are logged
+   * `...disk.slow-flush-threshold` are logged. Must be at least 1s.
    */
   private Duration interval = Duration.ofSeconds(30);
 
