@@ -176,6 +176,83 @@ public final class ClusterBehavior {
         != 0;
   }
 
+  /**
+   * Whether {@code supported} contains every capability of {@code enabled}. The behavior versions
+   * are ignored, and ordinals that the catalog of this binary does not list count like any other.
+   *
+   * <p>It compares whole words of the canonical form: the words below the first stored one are all
+   * ones and the words past the last stored one are zeros.
+   *
+   * <p>Examples, with each set written as its ordinals:
+   *
+   * <pre>
+   * isSuperset({0, 1, 2, 5}, {0, 2})  == true   // every enabled ordinal is supported
+   * isSuperset({0, 1, 2}, {0, 1, 2})  == true   // a set contains itself
+   * isSuperset({0, 1, 2}, {})         == true   // any set contains the empty set
+   * isSuperset({0, 1, 2}, {0, 3})     == false  // 3 is enabled but not supported
+   * </pre>
+   *
+   * @param supported the set that has to contain the other one, for example the capabilities that
+   *     this binary supports
+   * @param enabled the set to look for in {@code supported}, for example the capabilities that the
+   *     cluster has enabled
+   * @return {@code true} if every ordinal of {@code enabled} is in {@code supported}, also when
+   *     both sets are equal
+   */
+  public static boolean isSuperset(final ClusterBehavior supported, final ClusterBehavior enabled) {
+    if (enabled.firstUnsupportedCapability > supported.firstUnsupportedCapability
+        || enabled.lastSupportedCapability > supported.lastSupportedCapability) {
+      return false;
+    }
+
+    // the enabled words before supported.firstWord are covered by the ordinals the supported set
+    // implies; the first check makes the offset non-negative, and the second keeps the index into
+    // the supported words within its stored words
+    final int offset = supported.firstWord - enabled.firstWord;
+    for (int j = offset; j < enabled.capabilityBitmask.length; j++) {
+      if ((enabled.capabilityBitmask[j] & ~supported.capabilityBitmask[j - offset]) != 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * How the capabilities of {@code a} relate to those of {@code b}, as sets: {@link
+   * Comparison#GREATER} if {@code a} is a strict superset of {@code b}, {@link Comparison#LOWER} if
+   * it is a strict subset, {@link Comparison#EQUAL} if both are the same set, and {@link
+   * Comparison#INCOMPARABLE} if neither contains the other. Like {@link #isSuperset}, it ignores
+   * the behavior versions and counts ordinals that the catalog of this binary does not list.
+   *
+   * <p>Examples, with each set written as its ordinals:
+   *
+   * <pre>
+   * compare({0, 1, 2}, {0, 1})  == GREATER       // a has 2 in addition
+   * compare({0, 1}, {0, 1, 2})  == LOWER         // b has 2 in addition
+   * compare({0, 1}, {1, 0})     == EQUAL         // the same set, whatever the behavior versions
+   * compare({0, 1}, {0, 2})     == INCOMPARABLE  // a has 1, which b lacks, and b has 2
+   * </pre>
+   *
+   * @param a the set to classify, for example an enabled set that a broker received
+   * @param b the set to classify it against, for example the enabled set the broker holds
+   * @return how {@code a} relates to {@code b}; swapping the arguments turns {@link
+   *     Comparison#GREATER} into {@link Comparison#LOWER} and the other way around, and keeps
+   *     {@link Comparison#EQUAL} and {@link Comparison#INCOMPARABLE}
+   */
+  public static Comparison compare(final ClusterBehavior a, final ClusterBehavior b) {
+    final boolean aContainsB = isSuperset(a, b);
+    final boolean bContainsA = isSuperset(b, a);
+    if (aContainsB && bContainsA) {
+      return Comparison.EQUAL;
+    } else if (aContainsB) {
+      return Comparison.GREATER;
+    } else if (bContainsA) {
+      return Comparison.LOWER;
+    } else {
+      return Comparison.INCOMPARABLE;
+    }
+  }
+
   @Override
   public boolean equals(final @Nullable Object o) {
     if (this == o) {
@@ -202,5 +279,19 @@ public final class ClusterBehavior {
         + ", lastSupportedCapability="
         + lastSupportedCapability
         + "}";
+  }
+
+  /**
+   * The result of {@link #compare}: how the capabilities of {@code a} relate to those of {@code b}.
+   */
+  public enum Comparison {
+    /** {@code a} is a strict superset of {@code b}: it has every capability of b and more. */
+    GREATER,
+    /** {@code a} is a strict subset of {@code b}: b has every capability of a and more. */
+    LOWER,
+    /** {@code a} and {@code b} have the same capabilities. */
+    EQUAL,
+    /** Neither contains the other: each has a capability the other lacks. */
+    INCOMPARABLE
   }
 }
