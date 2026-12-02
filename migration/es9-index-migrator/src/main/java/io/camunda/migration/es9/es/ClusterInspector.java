@@ -95,13 +95,14 @@ public final class ClusterInspector {
       final var record = cat.get(name);
       final var closed = record != null && "close".equals(record.status());
       final var unreadable = record != null && "red".equals(record.health());
+      final var system = systemIndices.contains(name);
       indices.add(
           new IndexInfo(
               name,
               closed,
               unreadable,
-              systemIndices.contains(name),
-              closed || unreadable ? -1 : exactDocCount(name),
+              system,
+              closed || unreadable || system ? -1 : exactDocCount(name),
               !entry.getValue().aliases().isEmpty(),
               intSetting(name, "index.number_of_shards", indexSettings.numberOfShards()),
               intSetting(name, "index.number_of_replicas", indexSettings.numberOfReplicas())));
@@ -169,8 +170,9 @@ public final class ClusterInspector {
 
   /**
    * A closed or unreadable index cannot be counted; it is a blocker anyway, so its count does not
-   * matter. A refresh or count that failed on a shard still answers with HTTP 200 and would count
-   * too few documents, so it is retried like a transient error instead of being trusted.
+   * matter. Nor does that of a system index, which a user may not be allowed to refresh. A refresh
+   * or count that failed on a shard still answers with HTTP 200 and would count too few documents,
+   * so it is retried like a transient error instead of being trusted.
    */
   private long exactDocCount(final String index) throws IOException {
     return retrier.call(
@@ -303,7 +305,7 @@ public final class ClusterInspector {
         pre8 && changedSince(name, marker.baselines()));
   }
 
-  private boolean isClosedOrUnreadable(final String index) throws IOException {
+  public boolean isClosedOrUnreadable(final String index) throws IOException {
     return retrier
         .call(
             "list " + index,
@@ -316,26 +318,35 @@ public final class ClusterInspector {
         .anyMatch(r -> "close".equals(r.status()) || "red".equals(r.health()));
   }
 
-  /** Whether the highest sequence number of any primary shard differs from the stored baseline. */
+  /**
+   * Whether the highest sequence number of any primary shard differs from the stored baseline. A
+   * shard that is missing from the answer cannot be compared, so it counts as changed.
+   */
   private boolean changedSince(final String index, final Map<String, Long> baselines)
       throws IOException {
     final var stats =
         retrier
             .call(
                 "read the stats of " + index,
-                () -> client.indices().stats(s -> s.index(index).level(Level.Shards)))
+                () -> {
+                  final var response =
+                      client.indices().stats(s -> s.index(index).level(Level.Shards));
+                  requireNoFailedShards(response.shards(), index);
+                  return response;
+                })
             .indices()
             .get(index);
     return stats == null
+        || !stats.shards().keySet().equals(baselines.keySet())
         || stats.shards().entrySet().stream()
             .anyMatch(
                 shard ->
                     shard.getValue().stream()
-                        .filter(copy -> copy.routing() == null || copy.routing().primary())
-                        .anyMatch(
-                            primary ->
-                                primary.seqNo() == null
-                                    || !Long.valueOf(primary.seqNo().maxSeqNo())
+                        .noneMatch(
+                            copy ->
+                                (copy.routing() == null || copy.routing().primary())
+                                    && copy.seqNo() != null
+                                    && Long.valueOf(copy.seqNo().maxSeqNo())
                                         .equals(baselines.get(shard.getKey()))));
   }
 
