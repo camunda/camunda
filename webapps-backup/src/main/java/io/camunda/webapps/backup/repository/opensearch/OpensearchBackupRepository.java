@@ -47,6 +47,7 @@ import java.util.Set;
 import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 import org.opensearch.client.opensearch.OpenSearchClient;
@@ -580,17 +581,19 @@ public class OpensearchBackupRepository implements BackupRepository {
    * 'location' missing. With opensearch-java older than 3.0.0, an error is thrown, while our
    * expected behavior is that <code>validateRepositoryExists</code> should succeed.
    *
+   * <p>The whole cause chain is inspected, as the error is thrown as is by <code>
+   * AwsSdk2Transport</code>, but wrapped by <code>ApacheHttpClient5Transport</code>.
+   *
    * @param t exception thrown by the OpenSearch client
    * @return <code>true</code> if we're in the case of missing `location` property, <code>false
    *     </code> otherwise.
    */
   private boolean isKnownS3RepositoryDeserializationIssue(final Throwable t) {
-    final Throwable cause = t.getCause();
-    if (!(cause instanceof MissingRequiredPropertyException)) {
-      return false;
-    }
-
-    return MISSING_REQUIRED_LOCATION_PROPERTY_MESSAGE.equals(cause.getMessage());
+    return ExceptionUtils.stream(t)
+        .anyMatch(
+            e ->
+                e instanceof MissingRequiredPropertyException
+                    && MISSING_REQUIRED_LOCATION_PROPERTY_MESSAGE.equals(e.getMessage()));
   }
 
   private <R> R safe(
