@@ -919,25 +919,69 @@ jobs:
           # e.g., "8.10.0-SNAPSHOT-mq61428-run12345678-a1" matches "**-mq**-run**-a**"
           GEN_NAME="${IMAGE_TAG}"
 
-          curl -X POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            https://api.github.com/repos/camunda/c8-cross-component-e2e-tests/dispatches \
-            -d '{
-                  "event_type": "run-saas-generation-smoke-mono",
-                  "client_payload": {
-                      "correlation_id": "'"$CORRELATION_ID"'",
-                      "source_repo": "${{ github.repository }}",
-                      "source_sha": "${{ github.sha }}",
-                      "gen_name": "'"${GEN_NAME}"'",
-                      "c8Version": "8.10",
-                      "zeebeVersion": "${{ needs.build-and-push.outputs.image-tag }}",
-                      "operateVersion": "8.10-SNAPSHOT",
-                      "tasklistVersion": "8.10-SNAPSHOT",
-                      "connectorsVersion": "8.10-SNAPSHOT",
-                      "optimizeVersion": "8.10-SNAPSHOT"
-                  }
-                }'
+          TARGET_REPO="camunda/c8-cross-component-e2e-tests"
+          WORKFLOW_FILE="playwright_saas_pr_trigger_monorepo.yml"
+
+          payload=$(jq -nc \
+            --arg corr "$CORRELATION_ID" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg sha "$GITHUB_SHA" \
+            --arg gen "$GEN_NAME" \
+            --arg zeebe "$IMAGE_TAG" \
+            '{event_type: "run-saas-generation-smoke-mono",
+              client_payload: {
+                correlation_id: $corr, source_repo: $repo, source_sha: $sha,
+                gen_name: $gen, c8Version: "8.10", zeebeVersion: $zeebe,
+                operateVersion: "8.10-SNAPSHOT", tasklistVersion: "8.10-SNAPSHOT",
+                connectorsVersion: "8.10-SNAPSHOT", optimizeVersion: "8.10-SNAPSHOT"}}')
+
+          dispatch_once() {
+            curl -sS -X POST --max-time 30 \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              -o /dev/null -w '%{http_code}' \
+              "https://api.github.com/repos/${TARGET_REPO}/dispatches" \
+              -d "$payload"
+          }
+
+          # Same correlation-id match the waiter uses, so "run exists" here means
+          # the same run the waiter will lock onto.
+          run_materialised() {
+            curl -sS --max-time 30 \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              "https://api.github.com/repos/${TARGET_REPO}/actions/workflows/${WORKFLOW_FILE}/runs?event=repository_dispatch&per_page=50" \
+              | jq -e --arg c "$CORRELATION_ID" \
+                  'any(.workflow_runs[]?; .display_title != null and (.display_title | contains($c)))' \
+                  >/dev/null
+          }
+
+          # GitHub answers the dispatch with 204 but occasionally never creates
+          # the run; a single fire-and-forget POST then burns the whole 65min
+          # wait before failing with no actionable cause. Confirm a matching run
+          # appears, and re-dispatch with backoff when it does not, so a dropped
+          # event self-heals instead of wasting the budget. The 3min grace is far
+          # above the normal seconds-long dispatch latency, so a re-dispatch only
+          # fires on a genuine drop and will not spawn a duplicate SaaS run.
+          for attempt in 1 2 3; do
+            code="$(dispatch_once || echo 000)"
+            if [[ "$code" != "204" ]]; then
+              echo "::warning::Dispatch attempt ${attempt}/3 returned HTTP ${code}; retrying." >&2
+              sleep $((attempt * 10))
+              continue
+            fi
+            for _ in $(seq 1 12); do
+              if run_materialised; then
+                echo "Downstream run created for correlation id ${CORRELATION_ID}."
+                exit 0
+              fi
+              sleep 15
+            done
+            echo "::warning::Dispatch ${attempt}/3 accepted (204) but no run appeared within ~3min; re-dispatching." >&2
+          done
+
+          echo "::error::Downstream SaaS run never materialised after 3 dispatch attempts for ${CORRELATION_ID}."
+          exit 1
 
       # A GitHub App token lives 1h, but the wait below is budgeted at 65min
       # (see .ci/scripts/ci/wait-for-downstream-saas-e2e.sh). So the wait runs in
