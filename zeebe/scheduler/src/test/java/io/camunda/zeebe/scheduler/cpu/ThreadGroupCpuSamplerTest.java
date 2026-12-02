@@ -540,6 +540,19 @@ final class ThreadGroupCpuSamplerTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  @Test
+  void shouldRejectPublishingTheSameGroupUnderDifferentIds() {
+    // given
+    final var group = new ThreadGroup("duplicate-published-group");
+    final var registration = new Registration(group, 1, 1);
+    final var desired = Map.of("first-id", registration, "second-id", registration);
+
+    // when - then
+    assertThatThrownBy(() -> sampler.publishRegistrations(desired))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("A thread group cannot be registered under multiple ids");
+  }
+
   @ParameterizedTest
   @ValueSource(doubles = {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
   void shouldRejectAnInvalidQuota(final double quota) {
@@ -548,6 +561,18 @@ final class ThreadGroupCpuSamplerTest {
 
     // when - then
     assertThatThrownBy(() -> sampler.register(GROUP_ID, group, quota))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("the quota must be a positive number of CPUs");
+  }
+
+  @ParameterizedTest
+  @ValueSource(doubles = {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
+  void shouldRejectAnInvalidRegistrationQuota(final double quota) {
+    // given
+    final var group = new ThreadGroup("invalid-registration-quota");
+
+    // when - then
+    assertThatThrownBy(() -> new Registration(group, quota, 1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("the quota must be a positive number of CPUs");
   }
