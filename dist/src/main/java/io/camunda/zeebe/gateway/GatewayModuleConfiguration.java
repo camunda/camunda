@@ -9,6 +9,7 @@ package io.camunda.zeebe.gateway;
 
 import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.configuration.GatewayBasedConfiguration;
+import io.camunda.configuration.Camunda;
 import io.camunda.security.configuration.SecurityConfiguration;
 import io.camunda.security.oidc.NoopOidcClaimsProvider;
 import io.camunda.security.oidc.OidcClaimsProvider;
@@ -87,7 +88,8 @@ public class GatewayModuleConfiguration implements CloseableSilently {
       @Autowired(required = false) final JwtDecoder jwtDecoder,
       @Autowired(required = false) final OidcClaimsProvider oidcClaimsProvider,
       final MeterRegistry meterRegistry,
-      final GatewayRestConfiguration gatewayRestConfiguration) {
+      final GatewayRestConfiguration gatewayRestConfiguration,
+      final Camunda camunda) {
     this.configuration = configuration;
     this.securityConfiguration = securityConfiguration;
     this.springGatewayBridge = springGatewayBridge;
@@ -101,8 +103,11 @@ public class GatewayModuleConfiguration implements CloseableSilently {
     this.oidcClaimsProvider =
         oidcClaimsProvider != null ? oidcClaimsProvider : new NoopOidcClaimsProvider();
     this.meterRegistry = meterRegistry;
+    final var storageType = camunda.getData().getSecondaryStorage().getType();
     variableNameLimits =
-        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength());
+        VariableNameLimits.of(
+            gatewayRestConfiguration.getMaxNameFieldLength(),
+            storageType.isElasticSearch() || storageType.isOpenSearch());
   }
 
   @Bean(destroyMethod = "close")

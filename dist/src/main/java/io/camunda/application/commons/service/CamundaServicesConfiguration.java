@@ -8,6 +8,7 @@
 package io.camunda.application.commons.service;
 
 import io.camunda.application.commons.condition.ConditionalOnAnyHttpGatewayEnabled;
+import io.camunda.configuration.Camunda;
 import io.camunda.document.store.EnvironmentConfigurationLoader;
 import io.camunda.document.store.SimpleDocumentStoreRegistry;
 import io.camunda.gateway.protocol.model.JobActivationResult;
@@ -116,7 +117,8 @@ public class CamundaServicesConfiguration {
       final JobSearchClient jobSearchClient,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final GatewayRestConfiguration gatewayRestConfiguration) {
+      final GatewayRestConfiguration gatewayRestConfiguration,
+      final Camunda camunda) {
     return new JobServices<>(
         brokerClient,
         securityContextProvider,
@@ -124,7 +126,7 @@ public class CamundaServicesConfiguration {
         jobSearchClient,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength()));
+        variableNameLimits(gatewayRestConfiguration, camunda));
   }
 
   @Bean
@@ -185,7 +187,8 @@ public class CamundaServicesConfiguration {
       final IncidentServices incidentServices,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final GatewayRestConfiguration gatewayRestConfiguration) {
+      final GatewayRestConfiguration gatewayRestConfiguration,
+      final Camunda camunda) {
     return new ProcessInstanceServices(
         brokerClient,
         securityContextProvider,
@@ -194,7 +197,7 @@ public class CamundaServicesConfiguration {
         incidentServices,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength()));
+        variableNameLimits(gatewayRestConfiguration, camunda));
   }
 
   @Bean
@@ -348,7 +351,8 @@ public class CamundaServicesConfiguration {
       final ProcessCache processCache,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final GatewayRestConfiguration gatewayRestConfiguration) {
+      final GatewayRestConfiguration gatewayRestConfiguration,
+      final Camunda camunda) {
     return new UserTaskServices(
         brokerClient,
         securityContextProvider,
@@ -360,7 +364,7 @@ public class CamundaServicesConfiguration {
         processCache,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength()));
+        variableNameLimits(gatewayRestConfiguration, camunda));
   }
 
   @Bean
@@ -412,13 +416,14 @@ public class CamundaServicesConfiguration {
       final SecurityContextProvider securityContextProvider,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final GatewayRestConfiguration gatewayRestConfiguration) {
+      final GatewayRestConfiguration gatewayRestConfiguration,
+      final Camunda camunda) {
     return new MessageServices(
         brokerClient,
         securityContextProvider,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        VariableNameLimits.ofMaxLength(gatewayRestConfiguration.getMaxNameFieldLength()));
+        variableNameLimits(gatewayRestConfiguration, camunda));
   }
 
   @Bean
@@ -627,5 +632,13 @@ public class CamundaServicesConfiguration {
         configuration.getApiExecutor().getMaxPoolSizeMultiplier(),
         configuration.getApiExecutor().getKeepAliveSeconds(),
         configuration.getApiExecutor().getQueueCapacity());
+  }
+
+  private static VariableNameLimits variableNameLimits(
+      final GatewayRestConfiguration gatewayRestConfiguration, final Camunda camunda) {
+    final var storageType = camunda.getData().getSecondaryStorage().getType();
+    return VariableNameLimits.of(
+        gatewayRestConfiguration.getMaxNameFieldLength(),
+        storageType.isElasticSearch() || storageType.isOpenSearch());
   }
 }

@@ -9,6 +9,7 @@ package io.camunda.zeebe.broker;
 
 import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.configuration.BrokerBasedConfiguration;
+import io.camunda.configuration.Camunda;
 import io.camunda.identity.sdk.IdentityConfiguration;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
@@ -21,6 +22,7 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.CloseableSilently;
 import io.camunda.zeebe.util.FileUtil;
@@ -69,6 +71,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   private final OidcClaimsProvider oidcClaimsProvider;
   private final SearchClientsProxy searchClientsProxy;
   private final NodeIdProvider nodeIdProvider;
+  private final VariableNameLimits variableNameLimits;
 
   private Broker broker;
 
@@ -89,7 +92,8 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       @Autowired(required = false) final JwtDecoder jwtDecoder,
       @Autowired(required = false) final OidcClaimsProvider oidcClaimsProvider,
       @Autowired(required = false) final SearchClientsProxy searchClientsProxy,
-      final NodeIdProvider nodeIdProvider) {
+      final NodeIdProvider nodeIdProvider,
+      final Camunda camunda) {
     this.configuration = configuration;
     this.identityConfiguration = identityConfiguration;
     this.springBrokerBridge = springBrokerBridge;
@@ -106,6 +110,16 @@ public class BrokerModuleConfiguration implements CloseableSilently {
         oidcClaimsProvider != null ? oidcClaimsProvider : new NoopOidcClaimsProvider();
     this.searchClientsProxy = searchClientsProxy;
     this.nodeIdProvider = nodeIdProvider;
+    final var storageType = camunda.getData().getSecondaryStorage().getType();
+    variableNameLimits =
+        VariableNameLimits.of(
+            configuration
+                .config()
+                .getExperimental()
+                .getEngine()
+                .getValidators()
+                .getMaxNameFieldLength(),
+            storageType.isElasticSearch() || storageType.isOpenSearch());
   }
 
   @Bean
@@ -138,7 +152,8 @@ public class BrokerModuleConfiguration implements CloseableSilently {
             oidcClaimsProvider,
             searchClientsProxy,
             new BrokerRequestAuthorizationConverter(securityConfiguration),
-            nodeIdProvider);
+            nodeIdProvider,
+            variableNameLimits);
     springBrokerBridge.registerShutdownHelper(
         (errorCode, reason) -> shutdownHelper.initiateShutdown(errorCode, reason));
     broker =

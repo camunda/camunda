@@ -38,6 +38,7 @@ import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiServiceImpl;
 import io.camunda.zeebe.broker.transport.snapshotapi.SnapshotApiRequestHandler;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
@@ -73,6 +74,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   private final OidcClaimsProvider oidcClaimsProvider;
   private final SearchClientsProxy searchClientsProxy;
   private final NodeIdProvider nodeIdProvider;
+  private final VariableNameLimits variableNameLimits;
   private final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter;
 
   private ConcurrencyControl concurrencyControl;
@@ -111,7 +113,8 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
       final OidcClaimsProvider oidcClaimsProvider,
       final SearchClientsProxy searchClientsProxy,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final NodeIdProvider nodeIdProvider) {
+      final NodeIdProvider nodeIdProvider,
+      final VariableNameLimits variableNameLimits) {
 
     this.brokerInfo = requireNonNull(brokerInfo);
     this.configuration = requireNonNull(configuration);
@@ -131,6 +134,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
     this.oidcClaimsProvider = oidcClaimsProvider;
     this.searchClientsProxy = searchClientsProxy;
     this.nodeIdProvider = requireNonNull(nodeIdProvider);
+    this.variableNameLimits = requireNonNull(variableNameLimits);
     partitionListeners.addAll(additionalPartitionListeners);
     this.brokerRequestAuthorizationConverter = brokerRequestAuthorizationConverter;
     backupReadRateLimiter =
@@ -412,5 +416,10 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   @Override
   public NodeIdProvider getNodeIdProvider() {
     return nodeIdProvider;
+  }
+
+  @Override
+  public VariableNameLimits getVariableNameLimits() {
+    return variableNameLimits;
   }
 }

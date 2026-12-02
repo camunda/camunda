@@ -56,6 +56,7 @@ import io.camunda.zeebe.engine.processing.identity.initialize.GroupConfigurer;
 import io.camunda.zeebe.engine.processing.identity.initialize.RoleConfigurer;
 import io.camunda.zeebe.engine.processing.identity.initialize.TenantConfigurer;
 import io.camunda.zeebe.engine.state.batchoperation.PersistedBatchOperationChunk;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.AuthorizationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListenerRecord;
@@ -140,6 +141,7 @@ public final class SystemContext {
   private final SearchClientsProxy searchClientsProxy;
   private final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter;
   private final NodeIdProvider nodeIdProvider;
+  private final VariableNameLimits variableNameLimits;
   private final GlobalListenerValidator globalListenerValidator;
 
   public SystemContext(
@@ -157,7 +159,8 @@ public final class SystemContext {
       final OidcClaimsProvider oidcClaimsProvider,
       final SearchClientsProxy searchClientsProxy,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final NodeIdProvider nodeIdProvider) {
+      final NodeIdProvider nodeIdProvider,
+      final VariableNameLimits variableNameLimits) {
     this.shutdownTimeout = shutdownTimeout;
     this.brokerCfg = brokerCfg;
     this.identityConfiguration = identityConfiguration;
@@ -174,6 +177,7 @@ public final class SystemContext {
     this.searchClientsProxy = searchClientsProxy;
     this.brokerRequestAuthorizationConverter = brokerRequestAuthorizationConverter;
     this.nodeIdProvider = nodeIdProvider;
+    this.variableNameLimits = variableNameLimits;
     globalListenerValidator = new GlobalListenerValidator();
     initSystemContext();
   }
@@ -207,7 +211,9 @@ public final class SystemContext {
         oidcClaimsProvider,
         searchClientsProxy,
         brokerRequestAuthorizationConverter,
-        nodeIdProvider);
+        nodeIdProvider,
+        VariableNameLimits.ofMaxLength(
+            brokerCfg.getExperimental().getEngine().getValidators().getMaxNameFieldLength()));
   }
 
   private void initSystemContext() {
@@ -785,5 +791,9 @@ public final class SystemContext {
 
   public NodeIdProvider getNodeIdProvider() {
     return nodeIdProvider;
+  }
+
+  public VariableNameLimits getVariableNameLimits() {
+    return variableNameLimits;
   }
 }

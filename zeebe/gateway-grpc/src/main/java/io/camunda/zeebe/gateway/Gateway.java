@@ -256,11 +256,7 @@ public final class Gateway implements CloseableSilently {
 
     final var endpointManager =
         new EndpointManager(
-            brokerClient,
-            activateJobsHandler,
-            streamJobsHandler,
-            multiTenancy,
-            variableNameLimits);
+            brokerClient, activateJobsHandler, streamJobsHandler, multiTenancy, variableNameLimits);
     final var gatewayGrpcService = new GatewayGrpcService(endpointManager);
     return buildServer(serverBuilder, gatewayGrpcService);
   }

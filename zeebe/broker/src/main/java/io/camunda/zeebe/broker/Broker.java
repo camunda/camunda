@@ -93,7 +93,8 @@ public final class Broker implements AutoCloseable {
             systemContext.getOidcClaimsProvider(),
             systemContext.getSearchClientsProxy(),
             systemContext.getBrokerRequestAuthorizationConverter(),
-            systemContext.getNodeIdProvider());
+            systemContext.getNodeIdProvider(),
+            systemContext.getVariableNameLimits());
 
     brokerStartupActor = new BrokerStartupActor(startupContext);
     scheduler.submitActor(brokerStartupActor);

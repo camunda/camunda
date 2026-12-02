@@ -34,6 +34,7 @@ import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiServiceImpl;
 import io.camunda.zeebe.broker.transport.snapshotapi.SnapshotApiRequestHandler;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
@@ -162,4 +163,7 @@ public interface BrokerStartupContext {
   void setCheckpointSchedulingService(CheckpointSchedulingService checkpointSchedulingService);
 
   NodeIdProvider getNodeIdProvider();
+
+  /** Returns the variable name limits the embedded gateway enforces. */
+  VariableNameLimits getVariableNameLimits();
 }
