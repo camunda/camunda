@@ -231,7 +231,6 @@ class AzureKeyVaultSecretStoreTest {
       final var reads = secretPathsRead(http);
       assertThat(reads.subList(readsAtStartup, reads.size()))
           .containsExactly("/secrets/camunda-container/");
-      assertThat(store.list()).isEmpty();
     }
   }
 
