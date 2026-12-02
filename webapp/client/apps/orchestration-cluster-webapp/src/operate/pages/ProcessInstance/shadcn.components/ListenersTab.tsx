@@ -164,7 +164,7 @@ const ListenersTab: React.FC = () => {
 											</div>
 										),
 									},
-									{cellContent: jobKey},
+									{cellContent: jobKey, className: 'break-all'},
 									{cellContent: spaceAndCapitalize(state)},
 									{cellContent: <TruncatedText text={type} />},
 									{cellContent: spaceAndCapitalize(listenerEventType)},

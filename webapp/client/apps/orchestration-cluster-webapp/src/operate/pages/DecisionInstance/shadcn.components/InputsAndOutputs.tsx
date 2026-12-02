@@ -67,7 +67,7 @@ const InputsAndOutputs: React.FC<Props> = ({query}) => {
 					className="grid h-full grid-rows-[auto_1fr] overflow-hidden"
 				>
 					{!query.isError && (
-						<Heading as="h2" variant="heading-sm" className="m-0 mt-4 ml-4 text-muted-foreground">
+						<Heading as="h2" variant="heading-sm" className="m-0 ml-4 flex h-12 items-center text-muted-foreground">
 							{t('operate.decisionInstance.variablesPanel.inputs')}
 						</Heading>
 					)}
@@ -90,7 +90,7 @@ const InputsAndOutputs: React.FC<Props> = ({query}) => {
 					)}
 					{query.isSuccess && inputRows.length > 0 && (
 						<StructuredList
-							className="mx-4 mt-4 mb-4"
+							className="mx-4 mb-4"
 							label={t('operate.decisionInstance.variablesPanel.inputs')}
 							cellClassName="align-middle"
 							headerColumns={[
@@ -106,7 +106,7 @@ const InputsAndOutputs: React.FC<Props> = ({query}) => {
 					className="grid h-full grid-rows-[auto_1fr] overflow-hidden"
 				>
 					{!query.isError && (
-						<Heading as="h2" variant="heading-sm" className="m-0 mt-4 ml-4 text-muted-foreground">
+						<Heading as="h2" variant="heading-sm" className="m-0 ml-4 flex h-12 items-center text-muted-foreground">
 							{t('operate.decisionInstance.variablesPanel.outputs')}
 						</Heading>
 					)}
@@ -118,7 +118,7 @@ const InputsAndOutputs: React.FC<Props> = ({query}) => {
 					)}
 					{query.isSuccess && query.data.state !== 'FAILED' && (
 						<StructuredList
-							className="mx-4 mt-4 mb-4"
+							className="mx-4 mb-4"
 							label={t('operate.decisionInstance.variablesPanel.outputs')}
 							cellClassName="align-middle"
 							headerColumns={[
