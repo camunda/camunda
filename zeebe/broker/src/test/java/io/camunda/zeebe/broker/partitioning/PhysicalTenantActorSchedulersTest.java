@@ -9,7 +9,11 @@ package io.camunda.zeebe.broker.partitioning;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.PoolListener;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.TenantScheduler;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
@@ -18,8 +22,10 @@ import io.camunda.zeebe.scheduler.SchedulingHints;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -230,19 +236,118 @@ final class PhysicalTenantActorSchedulersTest {
         .isEqualTo("shared-zb-actors-0");
   }
 
+  @Test
+  void shouldNotifyListenerOutsideLifecycleLockForCreationAndRelease() throws Exception {
+    final var sut = dedicatedSchedulers();
+    final List<Optional<ThreadGroup>> observedGroups = new ArrayList<>();
+    sut.setPoolListener(
+        id -> {
+          assertThat(Thread.holdsLock(sut)).isFalse();
+          observedGroups.add(sut.threadGroupOf(id));
+        });
+    assertThat(sut.threadGroupOf("tenanta")).isEmpty();
+
+    threadNameOf(sut.schedulingService("tenanta"), SchedulingHints.cpuBound());
+    final var group = sut.threadGroupOf("tenanta").orElseThrow();
+
+    assertThat(sut.release("tenanta")).succeedsWithin(Duration.ofSeconds(1));
+    assertThat(observedGroups).containsExactly(Optional.of(group), Optional.empty());
+    assertThat(sut.threadGroupOf("tenanta")).isEmpty();
+  }
+
+  @Test
+  void shouldAllowAnotherTenantToSubmitWhilePoolListenerIsBlocked() throws Exception {
+    final var sut = dedicatedSchedulers();
+    final var otherTenant = sut.schedulingService("tenantb");
+    threadNameOf(otherTenant, SchedulingHints.cpuBound());
+    final var notificationStarted = new CompletableFuture<Void>();
+    final var resumeNotification = new CompletableFuture<Void>();
+    sut.setPoolListener(
+        id -> {
+          if ("tenanta".equals(id)) {
+            notificationStarted.complete(null);
+            resumeNotification.join();
+          }
+        });
+
+    try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      final var first =
+          executor.submit(
+              () -> threadNameOf(sut.schedulingService("tenanta"), SchedulingHints.cpuBound()));
+      try {
+        assertThat(notificationStarted).succeedsWithin(Duration.ofSeconds(10));
+
+        // The slow listener models a baseline CPU read for a newly created pool. Work on
+        // an existing pool must not wait for that read.
+        final var second =
+            executor.submit(() -> threadNameOf(otherTenant, SchedulingHints.cpuBound()));
+        assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo("tenantb-zb-actors-0");
+        assertThat(first.isDone()).isFalse();
+      } finally {
+        resumeNotification.complete(null);
+      }
+      assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo("tenanta-zb-actors-0");
+    }
+  }
+
+  @Test
+  void shouldDeliverReplayAndAllowLifecycleChangesWhenListenerThrows() throws Exception {
+    final var sut = dedicatedSchedulers();
+    threadNameOf(sut.schedulingService("tenanta"), SchedulingHints.cpuBound());
+    threadNameOf(sut.schedulingService("tenantb"), SchedulingHints.cpuBound());
+    final var notifications = new ArrayList<String>();
+    final PoolListener listener =
+        id -> {
+          assertThat(Thread.holdsLock(sut)).isFalse();
+          notifications.add(id);
+          throw new IllegalStateException("Listener failed");
+        };
+
+    sut.setPoolListener(listener);
+    assertThat(notifications).containsExactlyInAnyOrder("tenanta", "tenantb");
+    notifications.clear();
+
+    assertThat(sut.release("tenanta")).succeedsWithin(Duration.ofSeconds(1));
+    threadNameOf(sut.schedulingService("tenanta"), SchedulingHints.cpuBound());
+    assertThat(notifications).containsExactly("tenanta", "tenanta");
+
+    sut.clearPoolListener(listener);
+    sut.close();
+    assertThat(notifications).hasSize(2);
+  }
+
+  @Test
+  void shouldNotNotifyListenerForSharedPool() throws Exception {
+    final var sut = PhysicalTenantActorSchedulers.shared(sharedScheduler);
+    final var listener = mock(PoolListener.class);
+    sut.setPoolListener(listener);
+
+    threadNameOf(sut.schedulingService("tenanta"), SchedulingHints.cpuBound());
+    sut.release("tenanta");
+
+    assertThat(sut.threadGroupOf("tenanta")).isEmpty();
+    verifyNoInteractions(listener);
+  }
+
   private PhysicalTenantActorSchedulers dedicatedSchedulers() {
     return PhysicalTenantActorSchedulers.dedicated(
         tenantId -> {
           factoryCalls.add(tenantId);
-          return newScheduler(tenantId, tenantId + "-");
+          final var group = new ThreadGroup(tenantId);
+          return new TenantScheduler(newScheduler(tenantId, tenantId + "-", group), group);
         });
   }
 
   private ActorScheduler newScheduler(final String name, final String threadPrefix) {
+    return newScheduler(name, threadPrefix, Thread.currentThread().getThreadGroup());
+  }
+
+  private ActorScheduler newScheduler(
+      final String name, final String threadPrefix, final ThreadGroup group) {
     final var scheduler =
         ActorScheduler.newActorScheduler()
             .setSchedulerName(name)
-            .setActorThreadFactory(new DefaultActorThreadFactory(threadPrefix))
+            .setActorThreadFactory(new DefaultActorThreadFactory(threadPrefix, group))
             .setCpuBoundActorThreadCount(1)
             .setIoBoundActorThreadCount(1)
             .build();
