@@ -3,7 +3,7 @@
 The capabilities that a broker supports, and the broker's local view of the capabilities that are
 enabled in the cluster. Each broker has one tracker. A reader can get both sets at any time, and can
 add a listener that is called when the enabled set grows. The sets are `ClusterBehavior` values from
-`zeebe/cluster-behavior`. Tracking issue: [#68566](https://github.com/camunda/camunda/issues/68566).
+`zeebe/cluster-behavior/api`. Tracking issue: [#68566](https://github.com/camunda/camunda/issues/68566).
 
 ## Modules
 

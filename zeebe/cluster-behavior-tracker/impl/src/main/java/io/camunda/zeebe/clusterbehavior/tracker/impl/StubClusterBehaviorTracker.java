@@ -8,8 +8,8 @@
 package io.camunda.zeebe.clusterbehavior.tracker.impl;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
-import io.camunda.zeebe.clusterbehavior.tracker.api.ClusterBehaviorTracker;
-import io.camunda.zeebe.clusterbehavior.tracker.api.EnabledBehaviorListener;
+import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
+import io.camunda.zeebe.clusterbehavior.tracker.EnabledBehaviorListener;
 import java.util.Objects;
 
 /**

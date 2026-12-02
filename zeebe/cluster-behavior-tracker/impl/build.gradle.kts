@@ -4,7 +4,6 @@ plugins {
 }
 
 dependencies {
-  api(project(":zeebe-cluster-behavior-tracker-api"))
   api(project(":zeebe-cluster-behavior-api"))
   implementation(libs.org.jspecify.jspecify)
 

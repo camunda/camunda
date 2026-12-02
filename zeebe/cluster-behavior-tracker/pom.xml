@@ -20,7 +20,6 @@
   <name>Zeebe Cluster Behavior Tracker Parent</name>
 
   <modules>
-    <module>api</module>
     <module>impl</module>
   </modules>
 </project>

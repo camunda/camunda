@@ -12,6 +12,11 @@
 
   <name>Zeebe Cluster Behavior API</name>
 
+  <properties>
+    <!-- PIT mutates the tracker package only, see docs/testing/mutation-testing.md -->
+    <pit.targetClasses>io.camunda.zeebe.clusterbehavior.tracker.*</pit.targetClasses>
+  </properties>
+
   <!--
     The capability catalog and the cluster behavior (the set of capabilities a cluster committed
     to). It is a shared registry that several teams add to and several modules read, so it is a

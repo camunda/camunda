@@ -6,6 +6,6 @@
  * except in compliance with the Camunda License 1.0.
  */
 @NullMarked
-package io.camunda.zeebe.clusterbehavior.tracker.api;
+package io.camunda.zeebe.clusterbehavior.tracker;
 
 import org.jspecify.annotations.NullMarked;
