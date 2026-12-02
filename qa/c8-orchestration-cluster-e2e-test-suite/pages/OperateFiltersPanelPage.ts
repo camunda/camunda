@@ -222,9 +222,13 @@ export class OperateFiltersPanelPage {
   }
 
   async selectProcess(option: string) {
-    await this.processNameFilter.click();
-    await this.getProcessNameSearch().fill(option);
-    await this.getOptionByName(option).click({timeout: 30000});
+    // The DS combobox deselects when the already-selected option is clicked,
+    // e.g. after a migration preselects the target process filter.
+    if ((await this.processNameFilter.innerText()).trim() !== option) {
+      await this.processNameFilter.click();
+      await this.getProcessNameSearch().fill(option);
+      await this.getOptionByName(option).click({timeout: 30000});
+    }
     await expect(this.processVersionFilter).toBeEnabled({timeout: 3000});
   }
 
@@ -381,17 +385,20 @@ export class OperateFiltersPanelPage {
     const group = this.page.getByRole('group', {name: filter});
     await expect(group).toBeVisible();
 
-    const date = new Date();
-    const yearMonth = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    const toDate = (day: string) => `${yearMonth}-${day.padStart(2, '0')}`;
+    const now = new Date();
+    const monthName = now.toLocaleString('en-US', {month: 'long'});
+    const dayButton = (day: string) =>
+      new RegExp(
+        `${monthName} ${Number(day)}(?:st|nd|rd|th), ${now.getFullYear()}`,
+      );
 
     await group
       .getByRole('button', {name: new RegExp(`^${filter}`, 'i')})
       .click();
     const dialog = this.page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel('From date', {exact: true}).fill(toDate(fromDay));
-    await dialog.getByLabel('To date', {exact: true}).fill(toDate(toDay));
+    await dialog.getByRole('button', {name: dayButton(fromDay)}).click();
+    await dialog.getByRole('button', {name: dayButton(toDay)}).click();
     await dialog.getByLabel('From time', {exact: true}).fill(fromTime);
     await dialog.getByLabel('To time', {exact: true}).fill(toTime);
     await dialog.getByRole('button', {name: 'Apply'}).click();

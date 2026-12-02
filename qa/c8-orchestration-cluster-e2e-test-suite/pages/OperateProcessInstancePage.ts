@@ -152,7 +152,7 @@ class OperateProcessInstancePage {
       name: /edit/i,
     });
     this.variableValueInput = page.getByTestId('edit-variable-value');
-    this.instanceHeader = page.getByTestId('instance-header');
+    this.instanceHeader = page.getByRole('group', {name: 'Instance header'});
     this.drainingTag = this.instanceHeader.getByTestId('draining-tag');
     this.suspendedStateIcon = this.instanceHeader.getByTestId('SUSPENDED-icon');
     this.instanceHistory = page.getByRole('tree', {
@@ -173,8 +173,9 @@ class OperateProcessInstancePage {
         name: /^Failing element$/i,
       }),
     });
-    this.incidentsTableOperationSpinner =
-      this.incidentsTable.getByTestId('operation-spinner');
+    this.incidentsTableOperationSpinner = this.incidentsTable
+      .getByRole('status')
+      .filter({hasText: 'Retrying...'});
     this.incidentsTableRows = this.incidentsTable.getByRole('row');
     // A locator, not a click helper: the suspended case asserts it is disabled.
     this.firstIncidentRetryButton = this.incidentsTableRows
@@ -208,7 +209,14 @@ class OperateProcessInstancePage {
     this.detailsTabButton = page
       .getByRole('tablist', {name: 'Process instance tabs'})
       .getByRole('tab', {name: /^Details$/i});
-    this.jobPriorityValue = page.getByTestId('job-priority');
+    this.jobPriorityValue = page
+      .getByRole('table', {name: 'Element Instance Details'})
+      .getByRole('row')
+      .filter({
+        has: page.getByRole('cell', {name: 'Job Priority', exact: true}),
+      })
+      .getByRole('cell')
+      .nth(1);
     this.openTasklistLink = page.getByRole('link', {name: 'Open Tasklist'});
     this.waitingStatus = page.getByTestId('waiting-status');
     this.variablesTabButton = page
@@ -219,17 +227,18 @@ class OperateProcessInstancePage {
     });
     const operationsLogHeader = (name: string | RegExp) =>
       this.operationsLogTable.getByRole('columnheader', {name});
-    this.operationsLogTable = page.getByRole('table').filter({
-      has: page.getByRole('columnheader', {name: /^Operation type$/i}),
+    this.operationsLogTable = page.getByRole('table', {
+      name: 'Operations Log List',
     });
     this.operationsLogTableRow = this.operationsLogTable.getByRole('row');
     this.operationsLogTableOperationTypeHeader =
-      operationsLogHeader('Operation type');
+      operationsLogHeader(/Operation type$/i);
     this.operationsLogTableEntityTypeHeader =
-      operationsLogHeader('Entity type');
-    this.operationsLogTableEntityKeyHeader = operationsLogHeader('Entity key');
-    this.operationsLogTableActorHeader = operationsLogHeader('Actor');
-    this.operationsLogTableSortByDateHeader = operationsLogHeader('Date');
+      operationsLogHeader(/Entity type$/i);
+    this.operationsLogTableEntityKeyHeader =
+      operationsLogHeader(/Entity key$/i);
+    this.operationsLogTableActorHeader = operationsLogHeader(/Actor$/i);
+    this.operationsLogTableSortByDateHeader = operationsLogHeader(/Date$/i);
     this.operationsLogTableProcessInstanceCell =
       this.operationsLogTable.getByRole('cell', {
         name: /process instance/i,
@@ -243,7 +252,9 @@ class OperateProcessInstancePage {
     this.modifyDialogContinueButton = this.modifyDialog.getByRole('button', {
       name: 'Continue',
     });
-    this.listenerTypeFilter = page.getByTestId('listener-type-filter');
+    this.listenerTypeFilter = page.getByRole('combobox', {
+      name: 'Listener type',
+    });
     this.variableAddedBanner = this.page.getByText('Variable added');
     this.migratedTag = page.getByText(/^Migrated/);
     this.continueButton = page.getByRole('button', {name: 'Continue'});
@@ -290,7 +301,9 @@ class OperateProcessInstancePage {
       name: /add variable/i,
     });
     this.modalDialog = page.getByRole('dialog');
-    this.noVariablesText = page.getByText(/The element has no variables/i);
+    this.noVariablesText = page.getByRole('heading', {
+      name: 'This element has no variables',
+    });
 
     this.variableCellByName = (name) =>
       this.variablesList.getByRole('cell', {name});
@@ -421,7 +434,10 @@ class OperateProcessInstancePage {
   }
 
   getNewVariableNameFieldSelector = (variableName: string) => {
-    return this.variableRow(variableName).getByTestId('new-variable-name');
+    return this.variableRow(variableName).getByRole('textbox', {
+      name: 'Name',
+      exact: true,
+    });
   };
 
   getNewVariableValueFieldSelector = (variableName: string) => {
@@ -438,7 +454,7 @@ class OperateProcessInstancePage {
   getListenerTypeFilterOption = (
     option: 'Execution listeners' | 'User task listeners' | 'All listeners',
   ) => {
-    return this.listenerTypeFilter.getByText(option, {exact: true});
+    return this.page.getByRole('option', {name: option, exact: true});
   };
 
   getExecutionListenerText(exact = false): Locator {
@@ -592,8 +608,9 @@ class OperateProcessInstancePage {
       ? scope.getByRole('group').filter({has: this.page.getByRole('textbox')})
       : this.editor;
     await expect(editor).toBeVisible();
-    // ControlOrMeta: on macOS, Control+A moves the cursor instead of selecting.
-    await this.page.keyboard.press('ControlOrMeta+A');
+    // Monaco picks its keybindings from the emulated (Windows) user agent, not
+    // the host OS, so select-all is Control+A even on macOS hosts.
+    await this.page.keyboard.press('Control+A');
     await this.page.keyboard.press('Backspace');
   }
 
@@ -602,7 +619,7 @@ class OperateProcessInstancePage {
     await expect(editor).toBeVisible();
     await editor.click();
     await expect(editor.getByRole('textbox')).toBeFocused();
-    await this.page.keyboard.press('ControlOrMeta+A');
+    await this.page.keyboard.press('Control+A');
     await this.page.keyboard.press('Backspace');
     await this.page.keyboard.insertText(value);
   }
@@ -617,12 +634,15 @@ class OperateProcessInstancePage {
 
   async fillNewVariable(name: string, value: string): Promise<void> {
     await this.newVariableNameField.fill(name);
+    const valueEditor = this.newVariableValueField.getByRole('textbox');
+    await expect(valueEditor).toBeAttached();
     await this.newVariableValueField.click();
+    await expect(valueEditor).toBeFocused();
     await this.fillVariableValueInput(value);
   }
 
   async getProcessInstanceKey(): Promise<string> {
-    const table = this.page.getByTestId('instance-header').locator('table');
+    const table = this.instanceHeader.locator('table');
     const firstRow = table.locator('tbody tr').first();
     await expect(firstRow).toBeVisible();
 
@@ -853,11 +873,27 @@ class OperateProcessInstancePage {
     }
   }
 
+  async expandFirstTreeItemsInHistory(
+    name: string | RegExp,
+    count: number,
+    exact?: boolean,
+  ): Promise<void> {
+    for (let index = 0; index < count; index++) {
+      await this.expandIfCollapsed(
+        this.findTreeItemInHistory(name, exact).nth(index),
+      );
+    }
+  }
+
   getIncidentRow(incidentType: string | RegExp, selected?: boolean): Locator {
-    return this.incidentsTable.getByRole('row', {
-      name: incidentType,
-      ...(selected !== undefined && {selected}),
-    });
+    const rows = this.incidentsTable.getByRole('row', {name: incidentType});
+    const selectedText = /^Selected/;
+    if (selected === undefined) {
+      return rows;
+    }
+    return selected
+      ? rows.filter({hasText: selectedText})
+      : rows.filter({hasNotText: selectedText});
   }
 
   getSelectedIncidentRow(incidentType: string | RegExp): Locator {
@@ -865,7 +901,9 @@ class OperateProcessInstancePage {
   }
 
   getIncidentRowOperationSpinner(incidentType: string | RegExp): Locator {
-    return this.getIncidentRow(incidentType).getByTestId('operation-spinner');
+    return this.getIncidentRow(incidentType).getByRole('status').filter({
+      hasText: 'Retrying...',
+    });
   }
 
   async navigateToFailingElementForIncident(
