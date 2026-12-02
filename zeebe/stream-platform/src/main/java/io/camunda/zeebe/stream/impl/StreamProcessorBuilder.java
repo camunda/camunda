@@ -90,10 +90,11 @@ public final class StreamProcessorBuilder {
   }
 
   /**
-   * Invoked when a processor in {@link StreamProcessorMode#PROCESSING} mode stops because it met a
-   * record written by a newer broker version. Instead of reporting the processor as dead, which
-   * stops the whole partition, it is reported unhealthy and the owner is expected to step down from
-   * leadership. Defaults to doing nothing. Runs on the stream processor's actor, so it must not
+   * Invoked, in {@link StreamProcessorMode#PROCESSING} and {@link StreamProcessorMode#REPLAY} mode
+   * alike, when the processor stops because it met a record written by a newer broker version.
+   * Instead of reporting the processor as dead, which stops the whole partition, it is reported
+   * unhealthy. The owner is expected to make sure this broker does not lead the partition until it
+   * is upgraded. Defaults to doing nothing. Runs on the stream processor's actor, so it must not
    * block.
    */
   public StreamProcessorBuilder onRecordFromNewerVersion(final Runnable onRecordFromNewerVersion) {

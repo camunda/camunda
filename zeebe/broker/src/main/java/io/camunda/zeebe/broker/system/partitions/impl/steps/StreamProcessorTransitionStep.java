@@ -146,16 +146,24 @@ public final class StreamProcessorTransitionStep implements PartitionTransitionS
   }
 
   /**
-   * Steps down if this broker still leads the term the stream processor was created for. The Raft
+   * Keeps this broker from leading the partition: it will not campaign again until it is restarted,
+   * and it steps down if it still leads the term the stream processor was created for. The Raft
    * partition is consulted instead of the transition context because the context only learns the
    * new term and role once the transition completes, which a failing stream processor can precede.
+   *
+   * <p>Without the flag, priority election can elect this broker again right after it stepped down.
    */
-  static void stepDownIfLeaderInTerm(final PartitionTransitionContext context, final long term) {
+  static void onRecordFromNewerVersion(final PartitionTransitionContext context, final long term) {
     final var raftPartition = context.getRaftPartition();
+    LOG.info(
+        "Partition {} met a record from a newer broker version. This broker cannot lead the "
+            + "partition until it is upgraded and will not campaign for it anymore.",
+        context.getPartitionId());
+    // Raft runs both on its own thread in submission order, so the flag is set before stepping down
+    raftPartition.disallowCampaigning();
     if (raftPartition.getRole() == Role.LEADER && raftPartition.term() == term) {
       LOG.info(
-          "Stepping down from leadership of partition {} in term {} because the stream processor "
-              + "met a record from a newer broker version",
+          "Stepping down from leadership of partition {} in term {}",
           context.getPartitionId(),
           term);
       raftPartition.stepDown();
@@ -212,7 +220,8 @@ public final class StreamProcessorTransitionStep implements PartitionTransitionS
             context.getBrokerCfg().getProcessing().getScheduledTaskCheckInterval())
         .processingFilter(processingFilter)
         .onRecordFromNewerVersion(
-            () -> context.getConcurrencyControl().run(() -> stepDownIfLeaderInTerm(context, term)))
+            () ->
+                context.getConcurrencyControl().run(() -> onRecordFromNewerVersion(context, term)))
         .listener(
             processedPosition ->
                 context.getLogStream().getFlowControl().onProcessed(processedPosition))

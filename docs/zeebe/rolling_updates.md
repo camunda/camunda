@@ -63,10 +63,17 @@ Raft replication keeps working in the meantime, and the follower recovers once i
 For followers, this is a transient state during rolling updates and resolves itself once the old broker is updated.
 See https://github.com/camunda/camunda/issues/30727 for an example of this.
 
-There is one edge case: if leadership moves back to a not-yet-upgraded broker, that partition can stall until this broker is upgraded.
+There is one edge case: if leadership moves back to a not-yet-upgraded broker, that broker cannot process the partition until it is upgraded.
 The returning leader first replays the log after its snapshot and then resumes processing after the last processed source position.
-It therefore stalls when it must replay an event or event version it does not support, or process a command it does not support that is still pending.
-A new record that was written and fully completed using only supported events does not stall it.
+It therefore stops when it must replay an event or event version it does not support, or process a command it does not support that is still pending.
+A new record that was written and fully completed using only supported events does not stop it.
+
+When a broker meets a record written by a newer broker version, in either role, it reports its stream processor as unhealthy and tells Raft that it must not start elections for that partition anymore.
+It still votes for other members, so a broker that can process the record can be elected.
+A leader additionally steps down.
+Without that, priority election would elect the old broker again after every step-down, because it often has the highest priority for the partition.
+The setting is not persisted: it lasts until the broker restarts, which is when it is upgraded.
+If all remaining members of the partition are on the old version, it has no leader until one of them is upgraded.
 
 This also applies to startup tasks that write a new record, such as `IdentitySetupInitializer` or `RpaReexportMigrator`.
 They write the record as soon as a new-version leader starts, so such tasks should be treated like any other new record.
