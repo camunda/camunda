@@ -23,7 +23,6 @@
     <module>dist</module>
     <module>build-tools</module>
     <module>zeebe</module>
-    <module>operate</module>
     <module>identity</module>
     <module>webapp</module>
     <module>webapps-common</module>
