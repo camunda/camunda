@@ -58,6 +58,7 @@ env:
   TEST_OWNER: '@camunda/core-features'
   GHA_BEST_PRACTICES_LINTER: enabled
   TEST_PRODUCT: Optimize
+  GCS_BUILD_CACHE_BUCKET: camunda-monorepo-ci-artifacts
 
 jobs:
   # run every time this workflow is called
@@ -94,7 +95,8 @@ jobs:
     runs-on: gcp-core-32-longrunning
     timeout-minutes: 30
     permissions:
-      id-token: write # Vault JWT login
+      contents: read
+      id-token: write # Vault JWT login + GCS WIF auth for the shared m2 restore
     env:
       TEST_TYPE: IT
       TEST_OWNER: '@camunda/data-layer'
@@ -154,7 +156,23 @@ jobs:
           ELASTIC_JVM_MEMORY: 16
           ELASTIC_HTTP_PORT: 9200
 
+      # When called from ci.yml (use-shared-distball=true) restore the io.camunda SNAPSHOTs that
+      # build-distball already installed and archived to GCS, instead of re-running the full
+      # reactor (~5+ min, touches unrelated modules such as load-tester). See #52693.
+      - name: Authenticate to GCS build-cache
+        if: ${{ inputs.use-shared-distball }}
+        timeout-minutes: 3
+        uses: ./.github/actions/gcs-build-cache-auth
+        with:
+          vault-addr: ${{ secrets.VAULT_ADDR }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      - if: ${{ inputs.use-shared-distball }}
+        uses: ./.github/actions/restore-shared-m2
+      # Fallback for fork PRs / standalone workflow_dispatch runs that have no build-distball.
       - uses: ./.github/actions/build-zeebe
+        if: ${{ !inputs.use-shared-distball }}
         id: build-camunda
         with:
           maven-extra-args: -PskipFrontendBuild
@@ -209,7 +227,8 @@ jobs:
     runs-on: gcp-core-32-longrunning
     timeout-minutes: 30
     permissions:
-      id-token: write # Vault JWT login
+      contents: read
+      id-token: write # Vault JWT login + GCS WIF auth for the shared m2 restore
     env:
       TEST_TYPE: IT
       TEST_OWNER: '@camunda/data-layer'
@@ -265,7 +284,23 @@ jobs:
           OPENSEARCH_JVM_MEMORY: 16
           OPENSEARCH_HTTP_PORT: 9200
 
+      # When called from ci.yml (use-shared-distball=true) restore the io.camunda SNAPSHOTs that
+      # build-distball already installed and archived to GCS, instead of re-running the full
+      # reactor (~5+ min, touches unrelated modules such as load-tester). See #52693.
+      - name: Authenticate to GCS build-cache
+        if: ${{ inputs.use-shared-distball }}
+        timeout-minutes: 3
+        uses: ./.github/actions/gcs-build-cache-auth
+        with:
+          vault-addr: ${{ secrets.VAULT_ADDR }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      - if: ${{ inputs.use-shared-distball }}
+        uses: ./.github/actions/restore-shared-m2
+      # Fallback for fork PRs / standalone workflow_dispatch runs that have no build-distball.
       - uses: ./.github/actions/build-zeebe
+        if: ${{ !inputs.use-shared-distball }}
         id: build-camunda
         with:
           maven-extra-args: -PskipFrontendBuild
