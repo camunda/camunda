@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.model.bpmn.builder.StartEventBuilder;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
 import io.camunda.zeebe.protocol.record.Assertions;
 import io.camunda.zeebe.protocol.record.Record;
@@ -25,18 +26,23 @@ import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.DecisionIntent;
 import io.camunda.zeebe.protocol.record.intent.DecisionRequirementsIntent;
 import io.camunda.zeebe.protocol.record.intent.FormIntent;
+import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.intent.ResourceDeletionIntent;
 import io.camunda.zeebe.protocol.record.intent.ResourceIntent;
+import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
+import io.camunda.zeebe.protocol.record.value.ResourceDeletionRecordValue;
 import io.camunda.zeebe.protocol.record.value.ResourceType;
 import io.camunda.zeebe.protocol.record.value.deployment.ProcessMetadataValue;
 import io.camunda.zeebe.test.util.Strings;
+import io.camunda.zeebe.test.util.record.RecordStream;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import org.junit.Rule;
 import org.junit.Test;
@@ -713,6 +719,107 @@ public class ResourceDeletionMultiPartitionTest {
               ResourceDeletionIntent.DELETING,
               ResourceIntent.DELETED,
               ResourceDeletionIntent.DELETED);
+    }
+  }
+
+  @Test
+  public void shouldCreateTimerOnDeploymentPartitionOnlyWhenDeletingOwner() {
+    // given - v2 owns the timer start event
+    final var processId = Strings.newRandomValidBpmnId();
+    final long v1Key = deployWithStartEvent(processId, "v1", s -> s.timerWithCycle("R/PT1M"));
+    final long v2Key = deployWithStartEvent(processId, "v2", s -> s.timerWithCycle("R/PT1M"));
+
+    // when
+    engine.resourceDeletion().withResourceKey(v2Key).delete();
+
+    // then - the timer of v1 exists once, on the deployment partition only
+    final var deletion = awaitResourceDeletion();
+    awaitTimersOnDeploymentPartitionOnly(
+        deletion, v1Key, TimerIntent.CREATED, TimerIntent.CANCELED, TimerIntent.CREATED);
+    awaitTimersOnDeploymentPartitionOnly(
+        deletion, v2Key, TimerIntent.CREATED, TimerIntent.CANCELED);
+  }
+
+  /**
+   * Deploys a version with a start event that is configured by the given function, and waits until
+   * every partition has it. A different task ID makes a new version of the same process.
+   */
+  private long deployWithStartEvent(
+      final String processId, final String taskId, final UnaryOperator<StartEventBuilder> start) {
+    final var process =
+        start
+            .apply(Bpmn.createExecutableProcess(processId).startEvent())
+            .task(taskId)
+            .endEvent()
+            .done();
+    final long processDefinitionKey =
+        engine
+            .deployment()
+            .withXmlResource(process)
+            .deploy()
+            .getValue()
+            .getProcessesMetadata()
+            .getFirst()
+            .getProcessDefinitionKey();
+    for (int partitionId = 2; partitionId <= PARTITION_COUNT; partitionId++) {
+      RecordingExporter.processRecords(ProcessIntent.CREATED)
+          .withPartitionId(partitionId)
+          .withProcessDefinitionKey(processDefinitionKey)
+          .await();
+    }
+    return processDefinitionKey;
+  }
+
+  private Record<ResourceDeletionRecordValue> awaitResourceDeletion() {
+    return RecordingExporter.resourceDeletionRecords(ResourceDeletionIntent.DELETED)
+        .withPartitionId(1)
+        .getFirst();
+  }
+
+  /**
+   * The records a partition wrote while it applied the given deletion: everything up to the next
+   * command after its deleted event. Partitions export independently, so there is no point in
+   * another partition's log that is known to follow all of them.
+   */
+  private static RecordStream recordsOfPartition(
+      final Record<ResourceDeletionRecordValue> deletion, final int partitionId) {
+    final var ownDeletion =
+        RecordingExporter.resourceDeletionRecords(ResourceDeletionIntent.DELETED)
+            .withPartitionId(partitionId)
+            .withRecordKey(deletion.getKey())
+            .getFirst();
+    return RecordingExporter.records()
+        .withPartitionId(partitionId)
+        .limit(
+            r ->
+                r.getPosition() > ownDeletion.getPosition()
+                    && r.getRecordType() == RecordType.COMMAND);
+  }
+
+  private static void awaitTimersOnDeploymentPartitionOnly(
+      final Record<ResourceDeletionRecordValue> deletion,
+      final long processDefinitionKey,
+      final Intent... intents) {
+    for (int partitionId = 1; partitionId <= PARTITION_COUNT; partitionId++) {
+      final int partition = partitionId;
+      // timers of a definition only exist on the deployment partition
+      final Intent[] expected = partition == 1 ? intents : new Intent[0];
+      RecordingExporter.await()
+          .untilAsserted(
+              () ->
+                  assertThat(
+                          recordsOfPartition(deletion, partition)
+                              .timerRecords()
+                              .onlyEvents()
+                              .withProcessDefinitionKey(processDefinitionKey)
+                              .filter(
+                                  r ->
+                                      r.getIntent() == TimerIntent.CREATED
+                                          || r.getIntent() == TimerIntent.CANCELED)
+                              .toList())
+                      .describedAs("timers of %d on partition %d", processDefinitionKey, partition)
+                      .extracting(Record::getIntent)
+                      .containsExactly(expected));
     }
   }
 
