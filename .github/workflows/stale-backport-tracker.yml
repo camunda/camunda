@@ -71,7 +71,7 @@ jobs:
     # TEMPORARY: the shared workflow is called from the feat-reuse-backport-tracker branch of
     # camunda/infra-global-github-actions (PR #930). Replace with the released SHA
     # (`@<sha> # stale-backport-tracker-X.Y.Z`) once that PR is merged and released.
-    uses: camunda/infra-global-github-actions/.github/workflows/stale-backport-tracker.yml@0a064e189923e3cf533dde42a8e26ccfdbeec068 # feat-reuse-backport-tracker
+    uses: camunda/infra-global-github-actions/.github/workflows/stale-backport-tracker.yml@3b7173e14cf598a5b4725f9913087dc880e3f9dd # feat-reuse-backport-tracker
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
       VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
@@ -94,6 +94,9 @@ jobs:
       # TEMPORARY (testing): a manual run uses its own report title, so it never finds, updates or unpins
       # the production report in #top-monorepo-ci. Remove this line before merging.
       report_title: ${{ github.event_name == 'workflow_dispatch' && 'TEST Stale Backport Check' || 'Stale Backport PRs' }}
+      # TEMPORARY (testing): a manual run only posts the test message, it does not pin it.
+      # Remove this line before merging.
+      pin_report: ${{ github.event_name != 'workflow_dispatch' }}
       target_branch: ${{ inputs.target_branch || '' }}
       stale_hours_threshold: ${{ inputs.stale_hours_threshold || '24' }}
       target_backport_pr: ${{ inputs.target_backport_pr || '' }}
