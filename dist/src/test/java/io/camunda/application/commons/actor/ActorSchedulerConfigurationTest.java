@@ -265,6 +265,8 @@ final class ActorSchedulerConfigurationTest {
     // then
     assertThat(first).isNotSameAs(second);
     assertThat(first.getParent()).isSameAs(second.getParent());
+    assertThat(tenantSchedulers.threadGroupOf("tenanta")).containsSame(first);
+    assertThat(tenantSchedulers.threadGroupOf("tenantb")).containsSame(second);
   }
 
   @Test
