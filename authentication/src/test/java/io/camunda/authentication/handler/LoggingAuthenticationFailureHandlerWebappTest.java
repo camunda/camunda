@@ -44,7 +44,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
  * ConditionalOnSecondaryStorageEnabled}).
  *
  * <p>This test specifically validates that transient JWKS endpoint failures (e.g., HTTP 500 errors)
- * are logged at WARN level instead of ERROR level, preventing unnecessary alerts in production
+ * are answered with 503 and not logged at ERROR level, preventing unnecessary alerts in production
  * monitoring systems.
  *
  * @see <a href="https://github.com/camunda/camunda/issues/35925">GitHub Issue #35925</a>
@@ -121,16 +121,14 @@ class LoggingAuthenticationFailureHandlerWebappTest {
   }
 
   /**
-   * Tests that JWT decoding failures in the webapp security filter chain are logged at WARN level,
-   * not ERROR level.
+   * Tests that JWT decoding failures caused by a JWKS endpoint that answers with a server error, in
+   * the webapp security filter chain, are answered with 503 and not logged at ERROR level.
    *
-   * <p>This test simulates a scenario where the JWKS endpoint is unreachable (returns 500 error),
-   * causing JWT validation to fail. The expected behavior is:
+   * <p>This test simulates a scenario where the JWKS endpoint answers with HTTP 500, causing JWT
+   * validation to fail. The expected behavior is:
    *
    * <ol>
-   *   <li>The request is rejected with HTTP 500
-   *   <li>The error is logged at WARN level with message "A technical authentication problem
-   *       occurred"
+   *   <li>The request is rejected with HTTP 503 and a {@code Retry-After} header
    *   <li>No ERROR-level log entries are produced
    * </ol>
    *
@@ -139,7 +137,8 @@ class LoggingAuthenticationFailureHandlerWebappTest {
    */
   @Test
   @ExtendWith(OutputCaptureExtension.class)
-  void shouldLogWebappJwtDecodingFailureAtWarnLevel(final CapturedOutput capturedOutput) {
+  void shouldAnswerAJwksFailureInTheWebappChainWith503AndNoErrorLog(
+      final CapturedOutput capturedOutput) {
     // Given: a random access token that will fail to decode due to JWKS fetch failure
     final String accessToken = accessToken();
 
@@ -152,58 +151,14 @@ class LoggingAuthenticationFailureHandlerWebappTest {
             .header("Authorization", "Bearer " + accessToken)
             .exchange();
 
-    // Then: the request should fail with 500 (internal server error)
-    assertThat(result).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
+    // Then: the request fails as an unavailable identity provider, which a client may retry
+    assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(result).headers().hasValue("Retry-After", "5");
 
-    // And: the error should be logged at WARN level, not ERROR level
+    // And: nothing is logged at ERROR level for this transient failure
     assertThat(capturedOutput.getOut())
-        .as("Should contain WARN-level log message about technical authentication problem")
-        .contains("A technical authentication problem occurred")
         .as("Should NOT contain any ERROR-level log entries for this transient failure")
         .doesNotContain("ERROR");
-  }
-
-  /**
-   * Tests that the failure handler is properly wired in the webapp security filter chain.
-   *
-   * <p>This test validates that the {@code
-   * withObjectPostProcessor(postProcessBearerTokenFailureHandler())} configuration is correctly
-   * applied to the {@code oauth2ResourceServer} in the {@code oidcWebappSecurity} bean.
-   */
-  @Test
-  @ExtendWith(OutputCaptureExtension.class)
-  void shouldLogJwksEndpointFailureAtWarnLevel(final CapturedOutput capturedOutput) {
-    // Given: a JWT token
-    final String accessToken = accessToken();
-
-    // When: the JWKS endpoint returns a 500 error
-    final MvcTestResult result =
-        mockMvcTester
-            .get()
-            .uri(WEBAPP_ENDPOINT)
-            .accept(MediaType.APPLICATION_JSON)
-            .header("Authorization", "Bearer " + accessToken)
-            .exchange();
-
-    // Then: authentication should fail gracefully
-    assertThat(result).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
-
-    // And: the authentication failure should be logged by the proper handler with the expected
-    // message
-    final String logOutput = capturedOutput.getOut();
-    assertThat(logOutput)
-        .as(
-            "Log output should contain the technical authentication problem message from the failure handler")
-        .contains("A technical authentication problem occurred")
-        .contains("LoggingAuthenticationFailureHandler");
-
-    // And: Spring Security should NOT log at ERROR level (use lookahead to avoid matching Maven's
-    // [ERROR] markers)
-    assertThat(logOutput)
-        .as(
-            "Log output should NOT contain ERROR-level log entries from Spring Security or application code")
-        .doesNotContainPattern(
-            "(?<!\\[)ERROR(?!]).*(?:Authentication|Jwt|JWKS|JwtException|AuthenticationServiceException)");
   }
 
   private static String wellKnownResponse() {
