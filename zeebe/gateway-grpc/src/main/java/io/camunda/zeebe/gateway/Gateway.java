@@ -38,6 +38,7 @@ import io.camunda.zeebe.gateway.metrics.LongPollingMetricsDoc;
 import io.camunda.zeebe.gateway.metrics.LongPollingMetricsFactory;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ActivateJobsResponse;
 import io.camunda.zeebe.gateway.query.impl.QueryApiImpl;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -111,7 +112,7 @@ public final class Gateway implements CloseableSilently {
   private final Function<String, UserServices> userServicesForTenant;
   private final PasswordEncoder passwordEncoder;
   private final MeterRegistry meterRegistry;
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
   private final PhysicalTenantIds physicalTenantIds;
   private final ObservationRegistry observationRegistry;
 
@@ -127,7 +128,7 @@ public final class Gateway implements CloseableSilently {
       final Function<String, UserServices> userServicesForTenant,
       final PasswordEncoder passwordEncoder,
       final MeterRegistry meterRegistry,
-      final int maxVariableNameLength,
+      final VariableNameLimits variableNameLimits,
       final PhysicalTenantIds physicalTenantIds,
       final ObservationRegistry observationRegistry) {
     shutdownTimeout = shutdownDuration;
@@ -145,7 +146,7 @@ public final class Gateway implements CloseableSilently {
     this.userServicesForTenant = Objects.requireNonNull(userServicesForTenant);
     this.passwordEncoder = passwordEncoder;
     this.meterRegistry = meterRegistry;
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
     this.physicalTenantIds = physicalTenantIds;
     this.observationRegistry = Objects.requireNonNull(observationRegistry);
 
@@ -223,7 +224,7 @@ public final class Gateway implements CloseableSilently {
             activateJobsHandler,
             streamJobsHandler,
             securityConfigurationsByPhysicalTenant,
-            maxVariableNameLength);
+            variableNameLimits);
     final var gatewayGrpcService = new GatewayGrpcService(endpointManager);
     return buildServer(serverBuilder, gatewayGrpcService);
   }

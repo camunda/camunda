@@ -33,7 +33,7 @@ import io.camunda.zeebe.gateway.protocol.GatewayGrpc;
 import io.camunda.zeebe.gateway.protocol.GatewayGrpc.GatewayBlockingStub;
 import io.camunda.zeebe.gateway.protocol.GatewayGrpc.GatewayStub;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ActivateJobsResponse;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.stream.job.ActivatedJobImpl;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
 import io.camunda.zeebe.scheduler.Actor;
@@ -112,7 +112,7 @@ public final class StubbedGateway {
             clientStreamAdapter,
             physicalTenantIds.known().stream()
                 .collect(Collectors.toMap(tenantId -> tenantId, tenantId -> securityConfiguration)),
-            VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+            VariableNameLimits.DEFAULT);
     final GatewayGrpcService gatewayGrpcService = new GatewayGrpcService(endpointManager);
     final var handlersByTenant =
         physicalTenantIds.known().stream()

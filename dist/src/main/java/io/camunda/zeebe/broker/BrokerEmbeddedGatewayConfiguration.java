@@ -20,6 +20,8 @@ import io.camunda.zeebe.gateway.GatewayFactory;
 import io.camunda.zeebe.gateway.Loggers;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClient;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClientImpl;
+import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.util.CloseableSilently;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
@@ -62,6 +64,7 @@ public class BrokerEmbeddedGatewayConfiguration {
       @Autowired(required = false)
           final ScopedOidcClaimsProviderFactory scopedOidcClaimsProviderFactory,
       final MeterRegistry meterRegistry,
+      final GatewayRestConfiguration gatewayRestConfiguration,
       // Spring Boot provides the registry; none exists only without its observation
       // autoconfiguration
       @Autowired(required = false) final @Nullable ObservationRegistry observationRegistry) {
@@ -83,7 +86,9 @@ public class BrokerEmbeddedGatewayConfiguration {
             jobStreamClient.streamer(),
             passwordEncoder,
             meterRegistry,
-            brokerCfg.getExperimental().getEngine().getValidators().getMaxNameFieldLength(),
+            new VariableNameLimits(
+                brokerCfg.getExperimental().getEngine().getValidators().getMaxNameFieldLength(),
+                gatewayRestConfiguration.getMaxVariableNameBytes()),
             serviceRegistry,
             scopedJwtDecoderFactory,
             scopedOidcClaimsProviderFactory,

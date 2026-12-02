@@ -9,6 +9,7 @@ package io.camunda.zeebe.gateway.validation;
 
 import io.camunda.zeebe.gateway.cmd.InvalidVariableRequestException;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import java.nio.charset.StandardCharsets;
 import org.agrona.DirectBuffer;
 
 public final class VariableNameLengthValidator {
@@ -16,13 +17,15 @@ public final class VariableNameLengthValidator {
   public static final int DEFAULT_MAX_NAME_FIELD_LENGTH = 32 * 1024;
   private static final String VARIABLE_NAME_LENGTH_EXCEEDED_ERROR_MESSAGE =
       "Expected variable names to be no longer than %d characters, but found one with length %d.";
+  private static final String VARIABLE_NAME_BYTES_EXCEEDED_ERROR_MESSAGE =
+      "Expected variable names to be no longer than %d bytes in UTF-8, but found one with %d bytes.";
   private static final String INVALID_VARIABLES_MSGPACK_ERROR_MESSAGE =
       "Expected variables to be valid msgpack, but it could not be read: '%s'";
 
   private VariableNameLengthValidator() {}
 
   public static void validateVariableNameLength(
-      final DirectBuffer variablesBuffer, final int maxNameFieldLength) {
+      final DirectBuffer variablesBuffer, final VariableNameLimits limits) {
     if (isEmpty(variablesBuffer)) {
       return;
     }
@@ -40,10 +43,18 @@ public final class VariableNameLengthValidator {
     }
 
     for (final String variableName : variables.keySet()) {
-      if (variableName != null && variableName.length() > maxNameFieldLength) {
+      if (variableName == null) {
+        continue;
+      }
+      if (variableName.length() > limits.maxLength()) {
         throw new InvalidVariableRequestException(
             VARIABLE_NAME_LENGTH_EXCEEDED_ERROR_MESSAGE.formatted(
-                maxNameFieldLength, variableName.length()));
+                limits.maxLength(), variableName.length()));
+      }
+      final int bytes = variableName.getBytes(StandardCharsets.UTF_8).length;
+      if (bytes > limits.maxBytes()) {
+        throw new InvalidVariableRequestException(
+            VARIABLE_NAME_BYTES_EXCEEDED_ERROR_MESSAGE.formatted(limits.maxBytes(), bytes));
       }
     }
   }

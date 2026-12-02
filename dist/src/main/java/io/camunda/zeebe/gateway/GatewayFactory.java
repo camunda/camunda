@@ -17,6 +17,7 @@ import io.camunda.service.UserServices;
 import io.camunda.service.registry.ServiceRegistry;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.gateway.impl.configuration.GatewayCfg;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.stream.job.JobActivationProperties;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.transport.stream.api.ClientStreamer;
@@ -53,7 +54,7 @@ public final class GatewayFactory {
       final ClientStreamer<JobActivationProperties> jobStreamer,
       final PasswordEncoder passwordEncoder,
       final MeterRegistry meterRegistry,
-      final int maxVariableNameLength,
+      final VariableNameLimits variableNameLimits,
       final @Nullable ServiceRegistry serviceRegistry,
       final @Nullable ScopedJwtDecoderFactory scopedJwtDecoderFactory,
       final @Nullable ScopedOidcClaimsProviderFactory scopedOidcClaimsProviderFactory,
@@ -80,7 +81,7 @@ public final class GatewayFactory {
         userServicesForTenant,
         passwordEncoder,
         meterRegistry,
-        maxVariableNameLength,
+        variableNameLimits,
         physicalTenantResolver,
         observationRegistry != null ? observationRegistry : ObservationRegistry.NOOP);
   }
