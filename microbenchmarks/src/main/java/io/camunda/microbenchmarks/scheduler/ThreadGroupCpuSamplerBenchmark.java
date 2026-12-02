@@ -27,8 +27,8 @@ import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Warmup;
 
 /**
- * Measures the cost of one {@link ThreadGroupCpuSampler#sample()} pass over thread groups with idle
- * threads.
+ * Measures the cost of one {@link ThreadGroupCpuSampler#sampleAndApplyRegistrations()} pass over
+ * thread groups with idle threads.
  *
  * <p>Besides the group threads, the JVM runs {@code otherThreads} parked threads that belong to no
  * registered group: the cost of a pass depends on the number of all live threads, and a broker has
@@ -96,6 +96,6 @@ public class ThreadGroupCpuSamplerBenchmark {
 
   @Benchmark
   public void samplePass() {
-    sampler.sample();
+    sampler.sampleAndApplyRegistrations();
   }
 }

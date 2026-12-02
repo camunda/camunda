@@ -19,22 +19,17 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Charges the CPU use of each active tenant pool to that tenant's local replica budget.
  *
- * <p>Locking invariant: {@code this} guards only short in-memory bookkeeping ({@code pools}, {@code
- * localReplicaCounts}, {@code desired}, and {@code revision}). Never hold it across scheduler
- * lookups, topology computation, or sampler calls so locks never nest across components.
+ * <p>The accounting monitor serializes bookkeeping and snapshot publication. Pool lookup and
+ * publication do not acquire another monitor. Sampler shutdown runs outside the accounting monitor.
  */
 public final class PhysicalTenantCpuAccounting
     implements ClusterConfigurationUpdateListener, PoolListener, AutoCloseable {
 
-  private static final Logger LOG = LoggerFactory.getLogger(PhysicalTenantCpuAccounting.class);
   private static final Duration SAMPLE_PERIOD = Duration.ofMillis(100);
   private static final Duration MAX_REPAY_TIME = Duration.ofSeconds(1);
 
@@ -43,20 +38,14 @@ public final class PhysicalTenantCpuAccounting
   private final ThreadGroupCpuSampler sampler;
   private final PhysicalTenantActorSchedulers schedulers;
 
-  // Stamp a notification before resolving its input; reads may finish out of order.
-  private final AtomicLong eventSequence = new AtomicLong();
-
   @GuardedBy("this")
-  private final Map<String, Pool> pools = new HashMap<>();
+  private final Map<String, ThreadGroup> pools = new HashMap<>();
 
   @GuardedBy("this")
   private final Map<String, Registration> desired = new HashMap<>();
 
   @GuardedBy("this")
-  private long topologyEvent;
-
-  @GuardedBy("this")
-  private long revision;
+  private long generation;
 
   @GuardedBy("this")
   private Map<String, Integer> localReplicaCounts;
@@ -95,49 +84,34 @@ public final class PhysicalTenantCpuAccounting
   }
 
   @Override
-  public void onPoolChanged(final String physicalTenantId) {
-    if (!shares.containsKey(physicalTenantId)) {
+  public synchronized void onPoolChanged(final String physicalTenantId) {
+    if (closed || !shares.containsKey(physicalTenantId)) {
       return;
     }
-    final long event = eventSequence.incrementAndGet();
+    // Notifications can arrive out of order; read the current group under the accounting lock.
     final var group = schedulers.threadGroupOf(physicalTenantId).orElse(null);
-    final Update update;
-    synchronized (this) {
-      final var previous = pools.get(physicalTenantId);
-      if (closed || (previous != null && previous.event() >= event)) {
-        return;
-      }
-      pools.put(physicalTenantId, new Pool(event, group));
-      if (group == (previous == null ? null : previous.group())) {
-        return;
-      }
-      revision++;
+    final var previous =
+        group == null ? pools.remove(physicalTenantId) : pools.put(physicalTenantId, group);
+    if (group != previous) {
       updateRegistration(physicalTenantId, group);
-      update = new Update(revision, Map.copyOf(desired));
+      sampler.publishRegistrations(Map.copyOf(desired));
     }
-    apply(update);
   }
 
+  /** The topology actor serializes the initial replay and subsequent updates. */
   @Override
-  public void onClusterConfigurationUpdated(final CurrentClusterConfiguration configuration) {
-    final long event = eventSequence.incrementAndGet();
-    final var replicas = configuration.partitionCountsByTenant(localMember);
-    final Update update;
-    synchronized (this) {
-      if (closed || event <= topologyEvent) {
-        return;
-      }
-      topologyEvent = event;
-      localReplicaCounts = replicas;
-      revision++;
-      pools.forEach((id, pool) -> updateRegistration(id, pool.group()));
-      update = new Update(revision, Map.copyOf(desired));
+  public synchronized void onClusterConfigurationUpdated(
+      final CurrentClusterConfiguration configuration) {
+    if (closed) {
+      return;
     }
-    apply(update);
+    localReplicaCounts = configuration.partitionCountsByTenant(localMember);
+    pools.forEach(this::updateRegistration);
+    sampler.publishRegistrations(Map.copyOf(desired));
   }
 
   /** Returns the latest sample, or empty when the tenant does not have a sampled local pool. */
-  public Optional<CpuUsage> usage(final String physicalTenantId) {
+  Optional<CpuUsage> usage(final String physicalTenantId) {
     return sampler.usage(physicalTenantId);
   }
 
@@ -162,22 +136,8 @@ public final class PhysicalTenantCpuAccounting
     final var previous = desired.get(id);
     // Preserve the baseline on quota changes, but distinguish a pool that went through zero
     // replicas even if the sampler receives the next positive quota before the removal.
-    final long generation =
-        previous != null && previous.group() == group ? previous.generation() : revision;
-    desired.put(id, new Registration(group, cpus, generation));
+    final long registrationGeneration =
+        previous != null && previous.group() == group ? previous.generation() : ++generation;
+    desired.put(id, new Registration(group, cpus, registrationGeneration));
   }
-
-  private void apply(final Update update) {
-    try {
-      sampler.reconcileRegistrations(update.revision(), update.registrations());
-    } catch (final RuntimeException e) {
-      // A failed baseline read must not stop partition startup or topology updates. A later
-      // topology update can retry registration.
-      LOG.warn("Failed to reconcile physical tenant CPU accounting", e);
-    }
-  }
-
-  private record Pool(long event, @Nullable ThreadGroup group) {}
-
-  private record Update(long revision, Map<String, Registration> registrations) {}
 }

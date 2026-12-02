@@ -42,8 +42,8 @@ import org.slf4j.LoggerFactory;
  * A thread whose CPU time cannot be read is charged nothing until it can be read again, from that
  * read on.
  *
- * <p>Sampling and registration changes share the sampler monitor. {@link #usage(String)} reads the
- * last published sample without waiting for a CPU read.
+ * <p>The sampler applies desired registrations after attribution. Neither publishing desired
+ * registrations nor reading {@link #usage(String)} waits for a CPU read.
  */
 public final class ThreadGroupCpuSampler implements AutoCloseable {
 
@@ -52,6 +52,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   // a failed read drops the baseline: the next read must not charge the thread from zero
   private static final long UNREAD_CPU_TIME = -2;
   private static final int INITIAL_THREAD_CAPACITY = 64;
+  private static final RegistrationSnapshot EMPTY = new RegistrationSnapshot(Map.of());
 
   private final Duration period;
   private final long maxRepayNanos;
@@ -61,6 +62,8 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   private final Logger sampleFailureLog = new ThrottledLogger(LOG, Duration.ofMinutes(1));
   private final Logger readFailureLog = new ThrottledLogger(LOG, Duration.ofMinutes(1));
   private final Map<String, Account> accounts = new ConcurrentHashMap<>();
+  private volatile RegistrationSnapshot desiredRegistrations = EMPTY;
+  private volatile boolean closed;
 
   @GuardedBy("this")
   private final Map<ThreadGroup, Account> accountsByGroup = new IdentityHashMap<>();
@@ -75,10 +78,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   private long[] ids = new long[0];
 
   @GuardedBy("this")
-  private long registrationRevision = -1;
-
-  @GuardedBy("this")
-  private boolean closed;
+  private RegistrationSnapshot appliedRegistrations = EMPTY;
 
   @GuardedBy("this")
   private @Nullable ScheduledExecutorService executor;
@@ -131,7 +131,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     }
     final var registered = accounts.get(id);
     if (registered != null && registered.group == group) {
-      registered.cpus = cpus;
+      registered.updateCpus(cpus);
       return;
     }
     if (registered != null || accountsByGroup.containsKey(group)) {
@@ -143,48 +143,63 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   }
 
   /**
-   * Reconciles the complete desired registration set. Older revisions are ignored even if they
-   * arrive late. For the same group and generation, changing the quota preserves its baseline and
-   * debt. A new generation represents a new registration, even for the same group.
+   * Publishes the complete desired registration set for the sampler to apply after attribution. A
+   * single logical producer must serialize publications and stop publishing before closing the
+   * sampler. Only the latest snapshot is kept: snapshots are not merged, and omitted IDs are
+   * removed. Quota changes for the same group and generation preserve its baseline and debt.
    */
-  public synchronized void reconcileRegistrations(
-      final long revision, final Map<String, Registration> desired) {
-    if (closed || revision <= registrationRevision) {
+  public void publishRegistrations(final Map<String, Registration> desired) {
+    if (closed) {
       return;
     }
+    final var snapshot = Map.copyOf(desired);
     final Map<ThreadGroup, String> idsByGroup = new IdentityHashMap<>();
-    desired.forEach(
+    snapshot.forEach(
         (id, registration) -> {
           if (idsByGroup.put(registration.group(), id) != null) {
             throw new IllegalArgumentException(
                 "A thread group cannot be registered under multiple ids");
           }
         });
-    registrationRevision = revision;
-    for (final var entry : accounts.entrySet()) {
-      final var account = entry.getValue();
-      final var registration = desired.get(entry.getKey());
-      if (registration == null
-          || registration.group() != account.group
-          || registration.generation() != account.generation) {
-        unregister(entry.getKey());
-      }
+    desiredRegistrations = new RegistrationSnapshot(snapshot);
+  }
+
+  @GuardedBy("this")
+  private void applyDesiredRegistrations() {
+    final var snapshot = desiredRegistrations;
+    if (closed || snapshot == appliedRegistrations) {
+      return;
     }
+    final var desired = snapshot.registrations();
+    accounts.forEach(
+        (id, account) -> {
+          if (!account.matchesRegistration(desired.get(id))) {
+            unregister(id);
+          }
+        });
 
     final Map<String, Account> additions = new HashMap<>();
-    for (final var entry : desired.entrySet()) {
-      final var id = entry.getKey();
-      final var registration = entry.getValue();
-      final var account = accounts.get(id);
-      if (account == null) {
-        additions.put(
-            id, new Account(registration.group(), registration.cpus(), registration.generation()));
-      } else {
-        account.cpus = registration.cpus();
-      }
+    desired.forEach(
+        (id, registration) -> {
+          final var account = accounts.get(id);
+          if (account == null) {
+            additions.put(
+                id,
+                new Account(registration.group(), registration.cpus(), registration.generation()));
+          } else {
+            account.updateCpus(registration.cpus());
+          }
+        });
+    try {
+      initialize(additions);
+      appliedRegistrations = snapshot;
+    } catch (final RuntimeException e) {
+      sampleFailureLog.warn(
+          "Failed to read the CPU baseline for new thread group registrations", e);
     }
-    initialize(additions);
   }
+
+  private record RegistrationSnapshot(Map<String, Registration> registrations) {}
 
   /**
    * @param group thread group to sample
@@ -235,13 +250,16 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     return account == null ? Optional.empty() : Optional.ofNullable(account.usage);
   }
 
-  public synchronized void sample() {
-    if (accountsByGroup.isEmpty()) {
-      return;
-    }
-    final long readNanos = readCpuNanos(accountsByGroup);
-    for (final var account : accountsByGroup.values()) {
-      account.sample(readNanos, maxRepayNanos);
+  public synchronized void sampleAndApplyRegistrations() {
+    try {
+      if (!accountsByGroup.isEmpty()) {
+        final long readNanos = readCpuNanos(accountsByGroup);
+        for (final var account : accountsByGroup.values()) {
+          account.sample(readNanos);
+        }
+      }
+    } finally {
+      applyDesiredRegistrations();
     }
   }
 
@@ -264,6 +282,8 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   @Override
   public synchronized void close() {
     closed = true;
+    desiredRegistrations = EMPTY;
+    appliedRegistrations = EMPTY;
     accounts.clear();
     accountsByGroup.clear();
     if (executor != null) {
@@ -275,7 +295,7 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   private void sampleAndLogFailure() {
     // a task that throws is never scheduled again
     try {
-      sample();
+      sampleAndApplyRegistrations();
     } catch (final RuntimeException e) {
       sampleFailureLog.warn("Failed to sample the CPU time of the thread groups", e);
     }
@@ -398,16 +418,31 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     return bean::getThreadCpuTime;
   }
 
-  /** All mutable state except the published usage is guarded by the sampler monitor. */
-  private static final class Account {
+  /**
+   * Callers already hold {@code ThreadGroupCpuSampler.this}. The methods reenter that same lock so
+   * Error Prone can verify guarded field access. {@code usage} can be read without it.
+   */
+  private final class Account {
     private final ThreadGroup group;
     private final long generation;
     private volatile @Nullable CpuUsage usage;
+
+    @GuardedBy("ThreadGroupCpuSampler.this")
     private double cpus;
+
+    @GuardedBy("ThreadGroupCpuSampler.this")
     private Long2LongHashMap lastCpuNanos = new Long2LongHashMap(NO_CPU_TIME);
+
+    @GuardedBy("ThreadGroupCpuSampler.this")
     private Long2LongHashMap currentCpuNanos = new Long2LongHashMap(NO_CPU_TIME);
+
+    @GuardedBy("ThreadGroupCpuSampler.this")
     private long usedNanos;
+
+    @GuardedBy("ThreadGroupCpuSampler.this")
     private long lastReadNanos;
+
+    @GuardedBy("ThreadGroupCpuSampler.this")
     private long debtNanos;
 
     private Account(final ThreadGroup group, final double cpus, final long generation) {
@@ -416,38 +451,60 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
       this.generation = generation;
     }
 
+    private boolean matchesRegistration(final @Nullable Registration registration) {
+      return registration != null
+          && registration.group() == group
+          && registration.generation() == generation;
+    }
+
+    private void updateCpus(final double newCpus) {
+      synchronized (ThreadGroupCpuSampler.this) {
+        cpus = newCpus;
+      }
+    }
+
     private void startReading() {
-      currentCpuNanos.clear();
-      usedNanos = 0;
+      synchronized (ThreadGroupCpuSampler.this) {
+        currentCpuNanos.clear();
+        usedNanos = 0;
+      }
     }
 
     private void charge(final long threadId, final long cpuNanos) {
-      final var last = lastCpuNanos.get(threadId);
-      currentCpuNanos.put(threadId, cpuNanos);
-      if (last != UNREAD_CPU_TIME) {
-        // a thread without a last read is new, so it is charged from zero
-        usedNanos += cpuNanos - Math.max(0, last);
+      synchronized (ThreadGroupCpuSampler.this) {
+        final var last = lastCpuNanos.get(threadId);
+        currentCpuNanos.put(threadId, cpuNanos);
+        if (last != UNREAD_CPU_TIME) {
+          // a thread without a last read is new, so it is charged from zero
+          usedNanos += cpuNanos - Math.max(0, last);
+        }
       }
     }
 
     private void skipFailedRead(final long threadId) {
-      currentCpuNanos.put(threadId, UNREAD_CPU_TIME);
+      synchronized (ThreadGroupCpuSampler.this) {
+        currentCpuNanos.put(threadId, UNREAD_CPU_TIME);
+      }
     }
 
     /** Makes the last read the baseline of the next sample. */
     private void startFrom(final long readNanos) {
-      final var previous = lastCpuNanos;
-      lastCpuNanos = currentCpuNanos;
-      currentCpuNanos = previous;
-      lastReadNanos = readNanos;
+      synchronized (ThreadGroupCpuSampler.this) {
+        final var previous = lastCpuNanos;
+        lastCpuNanos = currentCpuNanos;
+        currentCpuNanos = previous;
+        lastReadNanos = readNanos;
+      }
     }
 
-    private void sample(final long readNanos, final long maxRepayNanos) {
-      final var budget = (long) ((readNanos - lastReadNanos) * cpus);
-      final var maxDebt = (long) (maxRepayNanos * cpus);
-      debtNanos = Math.clamp(debtNanos + usedNanos - budget, 0, maxDebt);
-      usage = new CpuUsage(usedNanos, budget, debtNanos);
-      startFrom(readNanos);
+    private void sample(final long readNanos) {
+      synchronized (ThreadGroupCpuSampler.this) {
+        final var budget = (long) ((readNanos - lastReadNanos) * cpus);
+        final var maxDebt = (long) (maxRepayNanos * cpus);
+        debtNanos = Math.clamp(debtNanos + usedNanos - budget, 0, maxDebt);
+        usage = new CpuUsage(usedNanos, budget, debtNanos);
+        startFrom(readNanos);
+      }
     }
   }
 }
