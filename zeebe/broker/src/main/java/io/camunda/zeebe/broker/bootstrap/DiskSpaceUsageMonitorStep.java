@@ -77,12 +77,16 @@ class DiskSpaceUsageMonitorStep extends AbstractBrokerStartupStep {
       final DataCfg data) {
     try {
       FileUtil.ensureDirectoryExists(Paths.get(data.getDirectory()));
+      if (data.useSeparateRuntimeDirectory()) {
+        FileUtil.ensureDirectoryExists(Paths.get(data.getRuntimeDirectory()));
+      }
     } catch (final IOException e) {
       startupFuture.completeExceptionally(e);
       return;
     }
 
-    final var diskSpaceUsageMonitor = new DiskSpaceUsageMonitorActor(data);
+    final var diskSpaceUsageMonitor =
+        new DiskSpaceUsageMonitorActor(data, brokerStartupContext.getMeterRegistry());
 
     final var actorStartFuture =
         brokerStartupContext.getActorSchedulingService().submitActor(diskSpaceUsageMonitor);
