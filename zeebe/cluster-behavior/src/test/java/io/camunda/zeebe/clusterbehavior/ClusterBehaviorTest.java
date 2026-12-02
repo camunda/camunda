@@ -9,6 +9,7 @@ package io.camunda.zeebe.clusterbehavior;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior.Comparison;
 import io.camunda.zeebe.util.SemanticVersion;
@@ -229,15 +230,21 @@ final class ClusterBehaviorTest {
     final var nonEmpty = ClusterBehavior.ofOrdinals(V1, concat(range(0, 70), 100));
 
     // when, then
-    assertThat(ClusterBehavior.isSuperset(empty, empty))
-        .as("the empty set contains the empty set")
-        .isTrue();
-    assertThat(ClusterBehavior.isSuperset(nonEmpty, empty))
-        .as("a non-empty set contains the empty set")
-        .isTrue();
-    assertThat(ClusterBehavior.isSuperset(empty, nonEmpty))
-        .as("the empty set does not contain a non-empty set")
-        .isFalse();
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.isSuperset(empty, empty))
+              .as("the empty set contains the empty set")
+              .isTrue();
+          softly
+              .assertThat(ClusterBehavior.isSuperset(nonEmpty, empty))
+              .as("a non-empty set contains the empty set")
+              .isTrue();
+          softly
+              .assertThat(ClusterBehavior.isSuperset(empty, nonEmpty))
+              .as("the empty set does not contain a non-empty set")
+              .isFalse();
+        });
   }
 
   @Test
@@ -272,12 +279,19 @@ final class ClusterBehaviorTest {
     final var supported = ClusterBehavior.ofOrdinals(V1, 0, 2, 4);
 
     // when, then
-    assertThat(ClusterBehavior.isSuperset(supported, ClusterBehavior.ofOrdinals(V1, 0, 2)))
-        .as("enabled set without the gaps")
-        .isTrue();
-    assertThat(ClusterBehavior.isSuperset(supported, ClusterBehavior.ofOrdinals(V1, 0, 3)))
-        .as("enabled set with ordinal 3, a gap of the supported set")
-        .isFalse();
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(
+                  ClusterBehavior.isSuperset(supported, ClusterBehavior.ofOrdinals(V1, 0, 2)))
+              .as("enabled set without the gaps")
+              .isTrue();
+          softly
+              .assertThat(
+                  ClusterBehavior.isSuperset(supported, ClusterBehavior.ofOrdinals(V1, 0, 3)))
+              .as("enabled set with ordinal 3, a gap of the supported set")
+              .isFalse();
+        });
   }
 
   @Test
@@ -289,12 +303,17 @@ final class ClusterBehaviorTest {
     final var notContained = ClusterBehavior.ofOrdinals(V1, concat(range(0, 3), 5, 64, 141));
 
     // when, then
-    assertThat(ClusterBehavior.isSuperset(supported, contained))
-        .as("enabled ordinals below 130 are implied, 140 is stored in the supported set")
-        .isTrue();
-    assertThat(ClusterBehavior.isSuperset(supported, notContained))
-        .as("enabled ordinal 141 is missing from the stored word 2 of the supported set")
-        .isFalse();
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.isSuperset(supported, contained))
+              .as("enabled ordinals below 130 are implied, 140 is stored in the supported set")
+              .isTrue();
+          softly
+              .assertThat(ClusterBehavior.isSuperset(supported, notContained))
+              .as("enabled ordinal 141 is missing from the stored word 2 of the supported set")
+              .isFalse();
+        });
   }
 
   @Test
@@ -303,21 +322,27 @@ final class ClusterBehaviorTest {
     final var supported = ClusterBehavior.ofOrdinals(V1, range(0, 128));
 
     // when, then
-    assertThat(
-            ClusterBehavior.isSuperset(
-                supported, ClusterBehavior.ofOrdinals(V1, concat(range(0, 64), 100))))
-        .as("enabled set within the implied ordinals")
-        .isTrue();
-    assertThat(
-            ClusterBehavior.isSuperset(
-                supported, ClusterBehavior.ofOrdinals(V1, concat(range(0, 64), 128))))
-        .as("enabled ordinal 128, the first one past the supported set")
-        .isFalse();
-    assertThat(
-            ClusterBehavior.isSuperset(
-                ClusterBehavior.ofOrdinals(V1, concat(range(0, 64), 100)), supported))
-        .as("a set with gaps does not contain every ordinal up to 127")
-        .isFalse();
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(
+                  ClusterBehavior.isSuperset(
+                      supported, ClusterBehavior.ofOrdinals(V1, concat(range(0, 64), 100))))
+              .as("enabled set within the implied ordinals")
+              .isTrue();
+          softly
+              .assertThat(
+                  ClusterBehavior.isSuperset(
+                      supported, ClusterBehavior.ofOrdinals(V1, concat(range(0, 64), 128))))
+              .as("enabled ordinal 128, the first one past the supported set")
+              .isFalse();
+          softly
+              .assertThat(
+                  ClusterBehavior.isSuperset(
+                      ClusterBehavior.ofOrdinals(V1, concat(range(0, 64), 100)), supported))
+              .as("a set with gaps does not contain every ordinal up to 127")
+              .isFalse();
+        });
   }
 
   @Test
@@ -327,12 +352,19 @@ final class ClusterBehaviorTest {
     final var withoutUnknown = ClusterBehavior.ofOrdinals(V1, range(0, 5));
 
     // when, then
-    assertThat(ClusterBehavior.isSuperset(withUnknown, ClusterBehavior.ofOrdinals(V1, 0, 10_000)))
-        .as("a set with the unknown ordinal contains a set with it")
-        .isTrue();
-    assertThat(ClusterBehavior.isSuperset(withoutUnknown, withUnknown))
-        .as("a set without the unknown ordinal does not contain a set with it")
-        .isFalse();
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(
+                  ClusterBehavior.isSuperset(
+                      withUnknown, ClusterBehavior.ofOrdinals(V1, 0, 10_000)))
+              .as("a set with the unknown ordinal contains a set with it")
+              .isTrue();
+          softly
+              .assertThat(ClusterBehavior.isSuperset(withoutUnknown, withUnknown))
+              .as("a set without the unknown ordinal does not contain a set with it")
+              .isFalse();
+        });
   }
 
   @Test
@@ -342,12 +374,17 @@ final class ClusterBehaviorTest {
     final var v2 = ClusterBehavior.ofOrdinals(V2, 0, 2);
 
     // when, then
-    assertThat(ClusterBehavior.isSuperset(v1, v2))
-        .as("same ordinals, the version of the supported set is older")
-        .isTrue();
-    assertThat(ClusterBehavior.isSuperset(v2, v1))
-        .as("same ordinals, the version of the supported set is newer")
-        .isTrue();
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.isSuperset(v1, v2))
+              .as("same ordinals, the version of the supported set is older")
+              .isTrue();
+          softly
+              .assertThat(ClusterBehavior.isSuperset(v2, v1))
+              .as("same ordinals, the version of the supported set is newer")
+              .isTrue();
+        });
   }
 
   @Test
@@ -359,18 +396,25 @@ final class ClusterBehaviorTest {
     final var other = ClusterBehavior.ofOrdinals(V1, concat(range(0, 70), 101));
 
     // when, then
-    assertThat(ClusterBehavior.compare(superset, set))
-        .as("first set has every ordinal of the second and 200")
-        .isEqualTo(Comparison.GREATER);
-    assertThat(ClusterBehavior.compare(set, superset))
-        .as("second set has every ordinal of the first and 200")
-        .isEqualTo(Comparison.LOWER);
-    assertThat(ClusterBehavior.compare(set, ClusterBehavior.ofOrdinals(V1, ordinals)))
-        .as("same ordinals")
-        .isEqualTo(Comparison.EQUAL);
-    assertThat(ClusterBehavior.compare(set, other))
-        .as("first set has 100, second set has 101")
-        .isEqualTo(Comparison.INCOMPARABLE);
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.compare(superset, set))
+              .as("first set has every ordinal of the second and 200")
+              .isEqualTo(Comparison.GREATER);
+          softly
+              .assertThat(ClusterBehavior.compare(set, superset))
+              .as("second set has every ordinal of the first and 200")
+              .isEqualTo(Comparison.LOWER);
+          softly
+              .assertThat(ClusterBehavior.compare(set, ClusterBehavior.ofOrdinals(V1, ordinals)))
+              .as("same ordinals")
+              .isEqualTo(Comparison.EQUAL);
+          softly
+              .assertThat(ClusterBehavior.compare(set, other))
+              .as("first set has 100, second set has 101")
+              .isEqualTo(Comparison.INCOMPARABLE);
+        });
   }
 
   @Test
@@ -380,15 +424,21 @@ final class ClusterBehaviorTest {
     final var nonEmpty = ClusterBehavior.ofOrdinals(V1, 0, 2);
 
     // when, then
-    assertThat(ClusterBehavior.compare(empty, empty))
-        .as("the empty set compared with itself")
-        .isEqualTo(Comparison.EQUAL);
-    assertThat(ClusterBehavior.compare(nonEmpty, empty))
-        .as("a non-empty set compared with the empty set")
-        .isEqualTo(Comparison.GREATER);
-    assertThat(ClusterBehavior.compare(empty, nonEmpty))
-        .as("the empty set compared with a non-empty set")
-        .isEqualTo(Comparison.LOWER);
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.compare(empty, empty))
+              .as("the empty set compared with itself")
+              .isEqualTo(Comparison.EQUAL);
+          softly
+              .assertThat(ClusterBehavior.compare(nonEmpty, empty))
+              .as("a non-empty set compared with the empty set")
+              .isEqualTo(Comparison.GREATER);
+          softly
+              .assertThat(ClusterBehavior.compare(empty, nonEmpty))
+              .as("the empty set compared with a non-empty set")
+              .isEqualTo(Comparison.LOWER);
+        });
   }
 
   @Test
@@ -413,12 +463,17 @@ final class ClusterBehaviorTest {
     final var withOther = ClusterBehavior.ofOrdinals(V1, concat(ordinals, 200));
 
     // when, then
-    assertThat(ClusterBehavior.compare(withUnknown, set))
-        .as("the unknown ordinal makes the set greater")
-        .isEqualTo(Comparison.GREATER);
-    assertThat(ClusterBehavior.compare(withUnknown, withOther))
-        .as("the unknown ordinal against ordinal 200")
-        .isEqualTo(Comparison.INCOMPARABLE);
+    assertSoftly(
+        softly -> {
+          softly
+              .assertThat(ClusterBehavior.compare(withUnknown, set))
+              .as("the unknown ordinal makes the set greater")
+              .isEqualTo(Comparison.GREATER);
+          softly
+              .assertThat(ClusterBehavior.compare(withUnknown, withOther))
+              .as("the unknown ordinal against ordinal 200")
+              .isEqualTo(Comparison.INCOMPARABLE);
+        });
   }
 
   @Test
