@@ -110,6 +110,13 @@ outputs: {}
 runs:
   using: composite
   steps:
+  # Attributes a failure in any step up to the end step below to Engineering Operations,
+  # who own this action, instead of the job's TEST_OWNER (see docs/monorepo-docs/ci.md).
+  - name: Attribute setup failures to Engineering Operations
+    id: setup-phase-owner
+    uses: ./.github/actions/setup-phase-owner
+    with:
+      phase: begin
   - name: Check for Fork
     uses: ./.github/actions/is-fork
     id: is-fork
@@ -365,3 +372,9 @@ runs:
     # action allows per attempt when it pre-pulls Elasticsearch for the database ITs.
     run: echo "TESTCONTAINERS_PULL_TIMEOUT=600" >> "$GITHUB_ENV"
     shell: bash
+
+  - name: Restore TEST_OWNER after successful setup
+    if: steps.setup-phase-owner.outputs.switched == 'true'
+    uses: ./.github/actions/setup-phase-owner
+    with:
+      phase: end
