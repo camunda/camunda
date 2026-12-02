@@ -825,33 +825,78 @@ jobs:
       - name: Trigger repository_dispatch for SaaS Monorepo
         if: steps.check-downstream.outputs.enabled == 'true'
         env:
-          GITHUB_TOKEN: ${{ steps.github-token.outputs.token }}
+          GH_TOKEN: ${{ steps.github-token.outputs.token }}
           CORRELATION_ID: ${{ github.repository }}:${{ github.run_id }}:${{ github.run_attempt }}:${{ github.sha }}
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
           IMAGE_TAG: ${{ needs.build-and-push.outputs.image-tag }}
         run: |
-          # Use the image tag as the generation name to match filter patterns
-          # e.g., "8.10.0-SNAPSHOT-main-run12345678-a1" matches "**-main-run**-a**"
-          GEN_NAME="${IMAGE_TAG}"
+          TARGET_REPO="camunda/c8-cross-component-e2e-tests"
+          WORKFLOW_FILE="playwright_saas_pr_trigger_monorepo.yml"
 
-          curl -X POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            https://api.github.com/repos/camunda/c8-cross-component-e2e-tests/dispatches \
-            -d '{
-                  "event_type": "run-saas-generation-smoke-mono",
-                  "client_payload": {
-                      "correlation_id": "'"$CORRELATION_ID"'",
-                      "source_repo": "${{ github.repository }}",
-                      "source_sha": "${{ github.sha }}",
-                      "gen_name": "'"${GEN_NAME}"'",
-                      "c8Version": "8.11",
-                      "zeebeVersion": "${{ needs.build-and-push.outputs.image-tag }}",
-                      "operateVersion": "SNAPSHOT",
-                      "tasklistVersion": "SNAPSHOT",
-                      "connectorsVersion": "SNAPSHOT",
-                      "optimizeVersion": "SNAPSHOT"
-                  }
-                }'
+          # The image tag doubles as the generation name so it matches the
+          # downstream filter patterns, e.g. "...-main-run<id>-a<n>" -> "**-main-run**-a**".
+          payload="$(jq -nc \
+            --arg correlation_id "$CORRELATION_ID" \
+            --arg source_repo "$SOURCE_REPO" \
+            --arg source_sha "$SOURCE_SHA" \
+            --arg gen_name "$IMAGE_TAG" \
+            --arg zeebeVersion "$IMAGE_TAG" \
+            '{event_type: "run-saas-generation-smoke-mono",
+              client_payload: {
+                correlation_id: $correlation_id,
+                source_repo: $source_repo,
+                source_sha: $source_sha,
+                gen_name: $gen_name,
+                c8Version: "8.11",
+                zeebeVersion: $zeebeVersion,
+                operateVersion: "SNAPSHOT",
+                tasklistVersion: "SNAPSHOT",
+                connectorsVersion: "SNAPSHOT",
+                optimizeVersion: "SNAPSHOT"
+              }}')"
+
+          # A 204 only means GitHub accepted the event, not that it created a run:
+          # the dispatch is occasionally dropped, and a bare POST then leaves the
+          # wait below polling 65min for a run that never starts. Confirm a matching
+          # run appears and re-dispatch if it does not, and fail fast on a rejected
+          # POST instead of swallowing it.
+          dispatch() {
+            local code
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 \
+              -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$TARGET_REPO/dispatches" \
+              -d "$payload")" || return 1
+            [[ "$code" == "204" ]] || { echo "::warning::dispatch returned HTTP $code"; return 1; }
+          }
+
+          run_created() {
+            local json
+            json="$(gh api "/repos/$TARGET_REPO/actions/workflows/$WORKFLOW_FILE/runs?event=repository_dispatch&per_page=50" 2>/dev/null)" || return 1
+            jq -e --arg c "$CORRELATION_ID" \
+              'any(.workflow_runs[]; .display_title != null and (.display_title | contains($c)))' \
+              <<<"$json" >/dev/null 2>&1
+          }
+
+          for attempt in 1 2 3; do
+            if dispatch; then
+              # Give GitHub up to ~2min to register the run before re-dispatching.
+              for _ in $(seq 1 8); do
+                sleep 15
+                if run_created; then
+                  echo "Downstream run created for correlation id (dispatch attempt $attempt)."
+                  exit 0
+                fi
+              done
+              echo "::warning::No downstream run appeared within 2min of dispatch attempt $attempt."
+            fi
+            [[ $attempt -lt 3 ]] && sleep $((attempt * 10))
+          done
+
+          echo "::error::Could not get the downstream SaaS run to start after 3 dispatch attempts."
+          exit 1
 
       # A GitHub App token lives 1h, but the wait below is budgeted at 65min
       # (see .ci/scripts/ci/wait-for-downstream-saas-e2e.sh). So the wait runs in
