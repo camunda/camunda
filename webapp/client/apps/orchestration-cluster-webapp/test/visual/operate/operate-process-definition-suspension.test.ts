@@ -152,15 +152,15 @@ test('should match the processes version filter snapshot with suspended, latest 
 });
 
 test('should match the operations log version filter snapshot with suspended and deleted versions', async ({
-	operatePreviewOperationsLogPage,
+	operateOperationsLogPage,
 	page,
 }) => {
-	await operatePreviewOperationsLogPage.goto(`?process=order-process&version=2&${FLAG}`);
-	await expect(operatePreviewOperationsLogPage.versionCombobox).toBeEnabled();
-	await operatePreviewOperationsLogPage.versionCombobox.click();
-	await expect(operatePreviewOperationsLogPage.versionOption('3 (Suspended)')).toBeVisible();
-	await expect(operatePreviewOperationsLogPage.versionOption('1 (Deleted)')).toBeVisible();
+	await operateOperationsLogPage.goto(`?process=order-process&version=2&${FLAG}`);
+	await expect(operateOperationsLogPage.versionCombobox).toBeEnabled();
+	await operateOperationsLogPage.versionCombobox.click();
+	await expect(operateOperationsLogPage.versionOption('3 (Suspended)')).toBeVisible();
+	await expect(operateOperationsLogPage.versionOption('1 (Deleted)')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
-	await expect(operatePreviewOperationsLogPage.versionOptions).toHaveScreenshot();
+	await expect(operateOperationsLogPage.versionOptions).toHaveScreenshot();
 });

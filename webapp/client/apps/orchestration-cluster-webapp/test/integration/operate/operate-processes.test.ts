@@ -384,7 +384,7 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 
 	test('should not mark suspended versions in the Operations Log without the feature flag', async ({
 		network,
-		operatePreviewOperationsLogPage,
+		operateOperationsLogPage,
 	}) => {
 		network.use(
 			mockSuspendedAndDeletedVersions(),
@@ -393,12 +393,12 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			}),
 			mockQueryAuditLogsEndpoint({successResponse: HttpResponse.json(createQueryAuditLogsResponse())}),
 		);
-		await operatePreviewOperationsLogPage.goto('?process=order&version=3');
+		await operateOperationsLogPage.goto('?process=order&version=3');
 
-		await expect(operatePreviewOperationsLogPage.versionCombobox).toBeEnabled();
-		await operatePreviewOperationsLogPage.versionCombobox.click();
-		await expect(operatePreviewOperationsLogPage.versionOption('3')).toBeVisible();
-		await expect(operatePreviewOperationsLogPage.versionOption('1 (Deleted)')).toBeVisible();
+		await expect(operateOperationsLogPage.versionCombobox).toBeEnabled();
+		await operateOperationsLogPage.versionCombobox.click();
+		await expect(operateOperationsLogPage.versionOption('3')).toBeVisible();
+		await expect(operateOperationsLogPage.versionOption('1 (Deleted)')).toBeVisible();
 	});
 
 	test.describe('batch modification mode', () => {

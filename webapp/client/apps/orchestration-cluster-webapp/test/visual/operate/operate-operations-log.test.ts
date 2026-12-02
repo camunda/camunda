@@ -76,27 +76,24 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test('should match the operations log page snapshot', async ({page, operatePreviewOperationsLogPage}) => {
-	await operatePreviewOperationsLogPage.goto();
+test('should match the operations log page snapshot', async ({page, operateOperationsLogPage}) => {
+	await operateOperationsLogPage.goto();
 	await expect(page.getByText('Invoice Decision')).toBeVisible();
 
 	await expect(page).toHaveScreenshot();
 });
 
-test('should match the filters panel snapshot with populated filters', async ({
-	page,
-	operatePreviewOperationsLogPage,
-}) => {
-	await operatePreviewOperationsLogPage.goto('?actorId=demo&processInstanceKey=42');
+test('should match the filters panel snapshot with populated filters', async ({page, operateOperationsLogPage}) => {
+	await operateOperationsLogPage.goto('?actorId=demo&processInstanceKey=42');
 	await expect(page.getByLabel('Actor', {exact: true})).toHaveValue('demo');
 
-	await expect(operatePreviewOperationsLogPage.filtersPanel).toHaveScreenshot();
+	await expect(operateOperationsLogPage.filtersPanel).toHaveScreenshot();
 });
 
-test('should match the empty state snapshot', async ({network, page, operatePreviewOperationsLogPage}) => {
+test('should match the empty state snapshot', async ({network, page, operateOperationsLogPage}) => {
 	network.use(mockQueryAuditLogsEndpoint({successResponse: HttpResponse.json(createQueryAuditLogsResponse())}));
-	await operatePreviewOperationsLogPage.goto();
+	await operateOperationsLogPage.goto();
 	await expect(page.getByText('No operation log items yet')).toBeVisible();
 
-	await expect(operatePreviewOperationsLogPage.contentPanel).toHaveScreenshot();
+	await expect(operateOperationsLogPage.contentPanel).toHaveScreenshot();
 });
