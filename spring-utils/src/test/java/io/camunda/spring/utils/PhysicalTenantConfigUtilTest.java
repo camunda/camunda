@@ -108,8 +108,14 @@ class PhysicalTenantConfigUtilTest {
     assertThatExceptionOfType(InvalidPhysicalTenantIdException.class)
         .isThrownBy(
             () -> PhysicalTenantConfigUtil.validateTenantId(PartitionId.SYSTEM_PARTITION_GROUP))
-        .withMessageContaining("Invalid physical tenant id 'system'")
+        .withMessageContaining("Invalid physical tenant id '_system'")
         .withMessageContaining("reserved");
+  }
+
+  @Test
+  void shouldAcceptTenantIdSystemWithoutTheUnderscore() {
+    // when / then no exception
+    PhysicalTenantConfigUtil.validateTenantId("system");
   }
 
   @Test

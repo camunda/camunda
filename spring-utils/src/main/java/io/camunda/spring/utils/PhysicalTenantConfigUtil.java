@@ -193,6 +193,13 @@ public final class PhysicalTenantConfigUtil {
                   + "Tenant ids must not exceed %d characters (was %d).",
               PHYSICAL_TENANTS_PREFIX, MAX_TENANT_ID_LENGTH, tenantId.length()));
     }
+    if (PartitionId.SYSTEM_PARTITION_GROUP.equals(tenantId)) {
+      return Optional.of(
+          String.format(
+              "Invalid physical tenant id '%s' under '%s.*'. "
+                  + "This id is reserved for the partition group of the system partition.",
+              tenantId, PHYSICAL_TENANTS_PREFIX));
+    }
     if (!VALID_TENANT_ID.matcher(tenantId).matches()) {
       return Optional.of(
           String.format(
@@ -200,13 +207,6 @@ public final class PhysicalTenantConfigUtil {
                   + "Tenant ids must be lowercase alphanumeric (matching %s) — no dashes, so "
                   + "yaml and environment-variable forms resolve to the same tenant.",
               tenantId, PHYSICAL_TENANTS_PREFIX, VALID_TENANT_ID.pattern()));
-    }
-    if (PartitionId.SYSTEM_PARTITION_GROUP.equals(tenantId)) {
-      return Optional.of(
-          String.format(
-              "Invalid physical tenant id '%s' under '%s.*'. "
-                  + "This id is reserved for the partition group of the system partition.",
-              tenantId, PHYSICAL_TENANTS_PREFIX));
     }
     return Optional.empty();
   }
