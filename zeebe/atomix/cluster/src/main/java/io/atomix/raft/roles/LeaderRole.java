@@ -935,7 +935,8 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
 
   private void replicate(final IndexedRaftLogEntry indexed, final AppendListener appendListener) {
     raft.checkThread();
-    final var appendEntriesFuture = appender.appendEntries(indexed.index());
+    final long entryIndex = indexed.index();
+    final var appendEntriesFuture = appender.appendEntries(entryIndex);
     final var committedPosition =
         indexed.isApplicationEntry() ? indexed.getApplicationEntry().highestPosition() : -1;
 
@@ -971,7 +972,8 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
             }
             appendListener.onCommitError(index, commitError);
             // replicating the entry will be retried on the next append request
-            log.warn("Failed to replicate entry: {}", commitIndex, commitError);
+            // commitIndex is always null here, because the future completed with an error
+            log.warn("Failed to replicate entry: {}", entryIndex, commitError);
           }
         },
         raft.getThreadContext());
