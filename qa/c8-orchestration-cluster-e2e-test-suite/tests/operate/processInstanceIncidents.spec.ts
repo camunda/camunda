@@ -112,7 +112,9 @@ test.describe('Process Instance', () => {
           await operateProcessInstancePage.getIncidentRowByErrorType(
             firstErrorType,
           )
-        ).getByTestId('operation-spinner'),
+        )
+          .getByRole('status')
+          .filter({hasText: 'Retrying...'}),
       ).toBeVisible();
       await waitForAssertion({
         assertion: async () => {
@@ -176,7 +178,9 @@ test.describe('Process Instance', () => {
           await operateProcessInstancePage.getIncidentRowByErrorType(
             secondErrorType,
           )
-        ).getByTestId('operation-spinner'),
+        )
+          .getByRole('status')
+          .filter({hasText: 'Retrying...'}),
       ).toBeVisible();
     });
 

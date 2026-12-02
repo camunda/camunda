@@ -85,7 +85,7 @@ class OperateProcessesPage {
   constructor(page: Page) {
     this.page = page;
     this.diagram = new OperateDiagramPage(page);
-    this.resultsText = page.getByText('results');
+    this.resultsText = page.getByText(/\d+\+? results?$/);
     this.noMatchingInstancesMessage = page.getByText(
       'No instances match these filters',
     );
