@@ -115,7 +115,7 @@ test.describe('Process Instance History', () => {
       );
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
           expect(
             await operateProcessesPage.tableHasInstanceKey(
               incidentProcessInstanceKey.toString(),
@@ -364,7 +364,9 @@ test.describe('Process Instance History', () => {
       );
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({timeout: 5000});
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
+            timeout: 5000,
+          });
         },
         onFailure: async () => {
           await page.reload();

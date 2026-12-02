@@ -127,7 +127,7 @@ test.describe('Child Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('2 results')).toBeVisible({
+          await expect(page.getByText(/\b2 results\b/)).toBeVisible({
             timeout: 30000,
           });
         },
@@ -152,7 +152,7 @@ test.describe('Child Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
             timeout: 30000,
           });
         },
@@ -206,7 +206,7 @@ test.describe('Child Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
             timeout: 3000,
           });
           await expect(
@@ -229,7 +229,7 @@ test.describe('Child Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
             timeout: 30000,
           });
         },

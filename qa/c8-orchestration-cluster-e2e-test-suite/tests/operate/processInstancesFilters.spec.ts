@@ -194,7 +194,7 @@ test.describe('Process Instances Filters', () => {
     await test.step('Inline filter narrows the list', async () => {
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
             timeout: 30_000,
           });
         },
@@ -263,7 +263,7 @@ test.describe('Process Instances Filters', () => {
     await test.step('Check that process instances table is filtered correctly', async () => {
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -316,7 +316,7 @@ test.describe('Process Instances Filters', () => {
     });
 
     await test.step('Check that oneOf filter matches both values', async () => {
-      await expect(page.getByText('2 results')).toBeVisible({
+      await expect(page.getByText(/\b2 results\b/)).toBeVisible({
         timeout: 60000,
       });
       await expect(
@@ -358,7 +358,7 @@ test.describe('Process Instances Filters', () => {
       await operateFiltersPanelPage.clickCompletedInstancesCheckbox();
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -471,7 +471,7 @@ test.describe('Process Instances Filters', () => {
       await operateFiltersPanelPage.clickCompletedInstancesCheckbox();
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -485,7 +485,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -549,7 +549,7 @@ test.describe('Process Instances Filters', () => {
           await expect(operateProcessesPage.processInstanceKeyCell).toHaveText(
             variableProcessInstanceKey,
           );
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -581,7 +581,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('2 results')).toBeVisible();
+          await expect(page.getByText(/\b2 results\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -702,7 +702,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('2 results')).toBeVisible();
+          await expect(page.getByText(/\b2 results\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -764,7 +764,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('2 results')).toBeVisible();
+          await expect(page.getByText(/\b2 results\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -784,7 +784,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -901,7 +901,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
