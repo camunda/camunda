@@ -30,6 +30,9 @@ import io.camunda.zeebe.dynamic.config.state.GlobalConfiguration;
 import io.camunda.zeebe.dynamic.config.state.Mode;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupConfiguration;
 import io.camunda.zeebe.dynamic.config.state.PhasedChangeState;
+import io.camunda.zeebe.dynamic.config.state.RoutingState;
+import io.camunda.zeebe.dynamic.config.state.RoutingState.MessageCorrelation;
+import io.camunda.zeebe.dynamic.config.state.RoutingState.RequestHandling.ActivePartitions;
 import io.camunda.zeebe.gateway.api.util.StubbedTopologyManager;
 import io.camunda.zeebe.protocol.record.ErrorCode;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -47,11 +50,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -341,6 +346,28 @@ final class RequestRetryHandlerTest {
   }
 
   @Test
+  void shouldNotReportRecoveryOfPartitionThatDoesNotAcceptRequests() {
+    // given - partition 3 is recovering but the routing state does not send requests to it yet,
+    // while the partitions that do accept requests answer with back pressure
+    final var request = new TestBrokerRequest(Optional.empty());
+    putBrokerInMode(
+        Mode.RECOVERING,
+        new RoutingState(
+            1, new ActivePartitions(2, Set.of(), Set.of()), new MessageCorrelation.HashMod(2)));
+    topologyManager.addPartitionInactive(3, BROKER);
+    brokerClient.setResponse(
+        new BrokerErrorResponse<>(new BrokerError(ErrorCode.RESOURCE_EXHAUSTED, "backpressure")));
+
+    // when
+    final var error = new AtomicReference<Throwable>();
+    retryHandler.sendRequest(request, (key, response) -> {}, error::set);
+
+    // then
+    assertThat(brokerClient.partitionsHit).containsExactly(1, 2);
+    assertThat(error.get()).isInstanceOf(RequestRetriesExhaustedException.class);
+  }
+
+  @Test
   void shouldReportExhaustedRetriesWhenLeaderlessPartitionsAreNotRecovering() {
     // given - partitions have no leader, but their replica is processing (e.g. an election)
     final var request = new TestBrokerRequest(Optional.empty());
@@ -374,9 +401,16 @@ final class RequestRetryHandlerTest {
   }
 
   private void putBrokerInMode(final Mode mode) {
-    final var group =
+    putBrokerInMode(mode, null);
+  }
+
+  private void putBrokerInMode(final Mode mode, final @Nullable RoutingState routingState) {
+    var group =
         PartitionGroupConfiguration.empty(0)
             .addMember(BROKER.memberId(), BrokerPartitionState.initialize(Map.of()).setMode(mode));
+    if (routingState != null) {
+      group = group.setRoutingState(routingState);
+    }
     topologyManager.setClusterConfiguration(
         new CurrentClusterConfiguration(
             CurrentClusterConfiguration.INITIAL_VERSION,
