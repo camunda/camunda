@@ -41,9 +41,20 @@ class RdbmsSchemaVersionStoreTest {
   }
 
   @Test
-  void shouldRejectDowngrade() {
-    // given - schema=8.10.0, app=8.9.0
-    final var store = versionStore("8.10.0", "8.9.0");
+  void shouldAllowMinorDowngrade() {
+    // given - schema=8.12.0, app=8.11.0 (rollback)
+    versionStore("8.12.0", "8.11.0").checkCompatibility();
+  }
+
+  @Test
+  void shouldAllowPatchDowngrade() {
+    versionStore("8.11.3", "8.11.1").checkCompatibility();
+  }
+
+  @Test
+  void shouldRejectMajorDowngrade() {
+    // given - schema=9.0.0, app=8.11.0
+    final var store = versionStore("9.0.0", "8.11.0");
 
     // when / then
     assertThatThrownBy(store::checkCompatibility)

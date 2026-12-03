@@ -77,10 +77,10 @@ public class RdbmsSchemaVersionStore {
    *       is new and has no upgrade path to validate; skip the check entirely. A schema that
    *       predates version tracking is not one of those cases: it arrives here with 8.9.0 already
    *       recorded by {@code schema-version-seed.xml}. See {@link #readSchemaVersion}.
-   *   <li>Validates the transition. Only same-version, patch-upgrade, and next-minor-upgrade paths
-   *       allow startup to continue. Incompatible paths throw a {@link
-   *       RdbmsSchemaVersionIncompatibleException}. An indeterminate path (e.g. the stored schema
-   *       version is not a valid semantic version) aborts startup with an {@link
+   *   <li>Validates the transition. Only same-version, patch-upgrade, next-minor-upgrade, and
+   *       same-major newer-schema (a rollback) paths allow startup to continue. Incompatible paths
+   *       throw a {@link RdbmsSchemaVersionIncompatibleException}. An indeterminate path (e.g. the
+   *       stored schema version is not a valid semantic version) aborts startup with an {@link
    *       RdbmsSchemaVersionIndeterminateException}.
    *   <li>Any unexpected error (e.g. a DB connection failure) fails with an {@link
    *       RdbmsSchemaVersionUnreadableException}, which is retryable.
@@ -210,6 +210,9 @@ public class RdbmsSchemaVersionStore {
     final var tableName = prefix + RdbmsTableNames.SCHEMA_VERSION;
 
     try (final var connection = dataSource.getConnection()) {
+      if (isNewer(readSchemaVersion(connection, prefix), stableVersion.get())) {
+        return;
+      }
       final var autoCommit = connection.getAutoCommit();
       connection.setAutoCommit(false);
       try {
@@ -341,11 +344,29 @@ public class RdbmsSchemaVersionStore {
       return false;
     }
     if (schemaVersion.compareTo(appVersion) > 0) {
-      return false;
+      if (schemaVersion.major() != appVersion.major()) {
+        return false;
+      }
+      LOG.warn(
+          "[RDBMS Schema] Schema version {} for prefix '{}' is newer than the application version {}. "
+              + "Leaving the recorded version unchanged; this is expected after a rollback.",
+          schemaVersion,
+          prefix,
+          appVersion);
+      return true;
     }
 
     return schemaVersion.major() == appVersion.major()
         && schemaVersion.minor() - appVersion.minor() >= -1;
+  }
+
+  private static boolean isNewer(final String recordedVersion, final String stableVersion) {
+    if (recordedVersion == null) {
+      return false;
+    }
+    return SemanticVersion.parse(recordedVersion)
+        .map(recorded -> recorded.compareTo(SemanticVersion.parse(stableVersion).get()) > 0)
+        .orElse(false);
   }
 
   private void upsertSingleSchemaVersionRow(
