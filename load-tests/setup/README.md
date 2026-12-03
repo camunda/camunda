@@ -443,7 +443,7 @@ A load test can run as **one zone-aware cluster spread over two namespaces**, `<
 `<name>-rb`, to exercise cross-namespace replication and Elasticsearch export between regions.
 Each namespace is scaffolded and installed like a normal load test (3 brokers, its own Elasticsearch);
 the settings that join them come from static fragments in the version's `values/` folder
-(`camunda-platform-values-dual-region.yaml` and `camunda-platform-dual-region-*.yaml`), copied into the
+(`camunda-platform-values-dual-region.yaml` and `camunda-platform-values-dual-region-*.yaml`), copied into the
 namespace folder like its other values files, as they are written for the chart of that version. Any scenario works
 (`realistic`, `typical`, `max`, …): the load generators run in region A and drive the whole cluster.
 
@@ -478,7 +478,7 @@ With `dual_region=true` the Makefile layers two things on top, following the doc
   per namespace). The chart derives the cluster size, replication factor and the namespace-qualified
   advertised host from it, and names the broker StatefulSet `camunda-<zone>`, so the pods are
   `camunda-region-a-0`, …. The `camunda` and `camunda-gateway` services keep their names.
-- `camunda-platform-dual-region-override.yaml`, assembled from the other `camunda-platform-dual-region-*.yaml` fragments
+- `camunda-platform-values-dual-region-override.yaml`, assembled from the other `camunda-platform-values-dual-region-*.yaml` fragments
   (namespaces and the history and retention blocks of the defaults file substituted in) and passed
   as `application-override.yml`: what the chart
   leaves to the user for a cluster spanning more than one zone. That is the initial contact points

@@ -217,7 +217,7 @@ cp -v  "$VERSION_DIR/values/camunda-platform-values-${secondary_storage}.yaml"  
 
 # The dual region fragments, for the versions that have them: their presence in the namespace
 # folder is what lets the Makefile accept dual_region=true.
-for dual_region_file in "$VERSION_DIR"/values/camunda-platform-*dual-region*.yaml; do
+for dual_region_file in "$VERSION_DIR"/values/camunda-platform-values-dual-region*.yaml; do
   if [[ -e "$dual_region_file" ]]; then
     cp -v "$dual_region_file" "$TARGET_DIRECTORY/"
   fi
