@@ -24,6 +24,7 @@ import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.TransferRequest;
 import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
@@ -2263,6 +2264,32 @@ final class ReconfigurationTest {
           .withThrowableOfType(ExecutionException.class)
           .withCauseInstanceOf(IllegalStateException.class);
       assertThat(passive.getRole()).isEqualTo(RaftServer.Role.PASSIVE);
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    @Test
+    void shouldRejectTransferToPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+
+      // when
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .transfer(
+                  leader.cluster().getLocalMember().memberId(),
+                  TransferRequest.builder().withMember(MemberId.from("3")).build());
+
+      // then
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .satisfies(
+              transferResponse -> {
+                assertThat(transferResponse.status()).isEqualTo(Status.ERROR);
+                assertThat(transferResponse.error().type())
+                    .isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+              });
       assertThat(leader.isLeader()).isTrue();
     }
 
