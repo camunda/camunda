@@ -17,10 +17,16 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
+import org.awaitility.core.ConditionTimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.GenericContainer;
@@ -87,9 +93,12 @@ public final class MSSQLReplicationClusterContainer
   private static final String PVK_CONTAINER_PATH = "/tmp/dbm_certificate.pvk";
   private static final int MSSQL_PORT = 1433;
 
+  private static final int DIAGNOSTIC_LOG_TAIL_LINES = 200;
+
   private static final Logger LOG = LoggerFactory.getLogger(MSSQLReplicationClusterContainer.class);
 
-  private final Network network = Network.newNetwork();
+  // created on every start(), as a closed network cannot be reused by a later start()
+  private Network network;
   private final GenericContainer<?> replica;
   private volatile boolean replicaStopped = false;
 
@@ -101,8 +110,7 @@ public final class MSSQLReplicationClusterContainer
     super(MSSQL_IMAGE);
 
     // SQL Server uses @@SERVERNAME (= OS hostname) to identify AG members
-    withNetwork(network)
-        .withNetworkAliases("primary")
+    withNetworkAliases("primary")
         .withCreateContainerCmdModifier(cmd -> cmd.withHostName("primary"))
         .withEnv("ACCEPT_EULA", "Y")
         .withEnv("MSSQL_SA_PASSWORD", SA_PASSWORD)
@@ -113,7 +121,6 @@ public final class MSSQLReplicationClusterContainer
 
     replica =
         new GenericContainer<>(MSSQL_IMAGE)
-            .withNetwork(network)
             .withNetworkAliases("replica")
             .withCreateContainerCmdModifier(cmd -> cmd.withHostName("replica"))
             .withEnv("ACCEPT_EULA", "Y")
@@ -127,15 +134,31 @@ public final class MSSQLReplicationClusterContainer
   @Override
   public void start() {
     LOG.info("Starting MSSQL replication cluster (primary + replica)");
-    super.start();
-    waitForSqlServerReady(primaryMasterJdbcUrl());
-    initPrimary();
-    cacheCertFiles();
-    replica.start();
-    waitForSqlServerReady(replicaMasterJdbcUrl());
-    transferCertsToReplica();
-    initReplica();
-    waitForReplication();
+    replicaStopped = false;
+    network = Network.newNetwork();
+    withNetwork(network);
+    replica.withNetwork(network);
+    try {
+      super.start();
+      waitForSqlServerReady(primaryMasterJdbcUrl());
+      initPrimary();
+      cacheCertFiles();
+      replica.start();
+      waitForSqlServerReady(replicaMasterJdbcUrl());
+      transferCertsToReplica();
+      initReplica();
+      waitForReplication();
+    } catch (final RuntimeException | Error e) {
+      // A half-started cluster must not survive: a retry would otherwise re-enter setup on
+      // containers that already contain the database, and fail with a misleading error.
+      LOG.warn("Failed to start MSSQL replication cluster, cleaning up", e);
+      try {
+        stop();
+      } catch (final RuntimeException | Error cleanupFailure) {
+        e.addSuppressed(cleanupFailure);
+      }
+      throw e;
+    }
     LOG.info("MSSQL replication cluster started");
   }
 
@@ -148,7 +171,10 @@ public final class MSSQLReplicationClusterContainer
       try {
         super.stop();
       } finally {
-        network.close();
+        if (network != null) {
+          network.close();
+          network = null;
+        }
       }
     }
   }
@@ -381,30 +407,102 @@ public final class MSSQLReplicationClusterContainer
    */
   private void waitForReplication() {
     LOG.info("Waiting for MSSQL replica to sync");
-    await()
-        .atMost(Duration.ofSeconds(120))
-        .pollInterval(Duration.ofMillis(500))
-        .ignoreExceptions()
-        .untilAsserted(
-            () -> {
-              try (final Connection conn =
-                      DriverManager.getConnection(primaryMasterJdbcUrl(), SA_USER, SA_PASSWORD);
-                  final Statement stmt = conn.createStatement();
-                  final ResultSet rs =
-                      stmt.executeQuery(
-                          """
-                          SELECT COUNT(*) FROM sys.dm_hadr_database_replica_states
-                          WHERE is_local = 0
-                            AND synchronization_health = 2
-                          """)) {
-                rs.next();
-                final int count = rs.getInt(1);
-                if (count < 1) {
-                  throw new AssertionError("Expected 1 synced replica, but found " + count);
+    final Set<String> loggedErrors = new HashSet<>();
+    try {
+      await()
+          .atMost(Duration.ofSeconds(120))
+          .pollInterval(Duration.ofMillis(500))
+          .untilAsserted(
+              () -> {
+                try (final Connection conn =
+                        DriverManager.getConnection(primaryMasterJdbcUrl(), SA_USER, SA_PASSWORD);
+                    final Statement stmt = conn.createStatement();
+                    final ResultSet rs =
+                        stmt.executeQuery(
+                            """
+                            SELECT COUNT(*) FROM sys.dm_hadr_database_replica_states
+                            WHERE is_local = 0
+                              AND synchronization_health = 2
+                            """)) {
+                  rs.next();
+                  final int count = rs.getInt(1);
+                  if (count < 1) {
+                    throw new AssertionError("Expected 1 synced replica, but found " + count);
+                  }
+                } catch (final SQLException e) {
+                  // keep polling, but do not hide the error; log each distinct message only once
+                  if (loggedErrors.add(String.valueOf(e.getMessage()))) {
+                    LOG.warn("Checking MSSQL replica sync state failed, will retry", e);
+                  }
+                  throw new AssertionError("Failed to query replica sync state", e);
                 }
-              }
-            });
+              });
+    } catch (final ConditionTimeoutException e) {
+      logReplicationDiagnostics();
+      throw e;
+    }
     LOG.info("MSSQL replica is in sync with primary");
+  }
+
+  /**
+   * Logs the availability group state of the primary and the tail of both container logs to help
+   * understand why the replica did not sync. Never throws, so it cannot mask the original failure.
+   */
+  private void logReplicationDiagnostics() {
+    LOG.warn("MSSQL replica did not sync in time, collecting diagnostics");
+    logQueryResult(
+        "sys.dm_hadr_database_replica_states",
+        """
+        SELECT DB_NAME(database_id) AS db, is_local, synchronization_state_desc,
+               synchronization_health_desc, database_state_desc, is_suspended,
+               suspend_reason_desc, last_hardened_lsn, last_received_lsn, last_redone_lsn,
+               log_send_queue_size, redo_queue_size, last_commit_time
+        FROM sys.dm_hadr_database_replica_states
+        """);
+    logQueryResult(
+        "sys.dm_hadr_availability_replica_states",
+        """
+        SELECT r.replica_server_name, s.is_local, s.role_desc, s.operational_state_desc,
+               s.connected_state_desc, s.synchronization_health_desc,
+               s.last_connect_error_number, s.last_connect_error_description
+        FROM sys.dm_hadr_availability_replica_states s
+        JOIN sys.availability_replicas r ON r.replica_id = s.replica_id
+        """);
+    logContainerLogTail("primary", this);
+    logContainerLogTail("replica", replica);
+  }
+
+  private void logQueryResult(final String name, final String query) {
+    try (final Connection conn =
+            DriverManager.getConnection(primaryMasterJdbcUrl(), SA_USER, SA_PASSWORD);
+        final Statement stmt = conn.createStatement();
+        final ResultSet rs = stmt.executeQuery(query)) {
+      final ResultSetMetaData meta = rs.getMetaData();
+      final StringBuilder result = new StringBuilder();
+      while (rs.next()) {
+        result.append("\n  ");
+        for (int i = 1; i <= meta.getColumnCount(); i++) {
+          result.append(meta.getColumnLabel(i)).append('=').append(rs.getString(i)).append(' ');
+        }
+      }
+      LOG.warn("MSSQL diagnostics {}: {}", name, result.length() == 0 ? "<no rows>" : result);
+    } catch (final Exception e) {
+      LOG.warn("Could not collect MSSQL diagnostics {}", name, e);
+    }
+  }
+
+  private static void logContainerLogTail(final String name, final GenericContainer<?> container) {
+    try {
+      final String[] lines = container.getLogs().split("\\R");
+      final int from = Math.max(0, lines.length - DIAGNOSTIC_LOG_TAIL_LINES);
+      LOG.warn(
+          "MSSQL {} container logs (last {} lines):\n{}",
+          name,
+          DIAGNOSTIC_LOG_TAIL_LINES,
+          String.join("\n", Arrays.copyOfRange(lines, from, lines.length)));
+    } catch (final Exception e) {
+      LOG.warn("Could not collect MSSQL {} container logs", name, e);
+    }
   }
 
   /**
