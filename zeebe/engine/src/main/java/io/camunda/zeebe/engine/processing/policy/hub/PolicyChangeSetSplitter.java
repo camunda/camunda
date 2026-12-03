@@ -53,8 +53,14 @@ public final class PolicyChangeSetSplitter {
 
   /**
    * @param chunkBudget how many bytes the entries of a chunk may cost together
+   * @throws IllegalArgumentException if the budget is too small for any entry
    */
   public PolicyChangeSetSplitter(final int chunkBudget) {
+    if (chunkBudget <= COMMAND_OVERHEAD) {
+      throw new IllegalArgumentException(
+          "Expected the chunk budget to be more than the %d bytes every entry costs at least, but it is %d bytes"
+              .formatted(COMMAND_OVERHEAD, chunkBudget));
+    }
     this.chunkBudget = chunkBudget;
   }
 

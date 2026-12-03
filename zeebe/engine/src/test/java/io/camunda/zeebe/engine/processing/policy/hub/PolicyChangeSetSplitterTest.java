@@ -12,6 +12,7 @@ import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.del
 import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.noDeletions;
 import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.noUpserts;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.fanout.protocol.model.PolicyAuthorization;
 import io.camunda.fanout.protocol.model.PolicyAuthorizationKey;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 
 final class PolicyChangeSetSplitterTest {
@@ -206,6 +208,18 @@ final class PolicyChangeSetSplitterTest {
     // and every chunk holds entries within the budget
     assertThat(chunks)
         .allSatisfy(chunk -> assertThat(costOf(chunk)).isPositive().isLessThanOrEqualTo(budget));
+  }
+
+  @Test
+  void shouldRejectABudgetTooSmallForAnyEntry() {
+    // when
+    final ThrowingCallable createSplitter =
+        () -> new PolicyChangeSetSplitter(PolicyChangeSetSplitter.COMMAND_OVERHEAD);
+
+    // then
+    assertThatThrownBy(createSplitter)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("chunk budget");
   }
 
   @Test
