@@ -148,6 +148,12 @@ public final class RecordToWrite implements LogAppendEntry {
     return this;
   }
 
+  public RecordToWrite process(final ProcessIntent intent, final Process value) {
+    recordMetadata.valueType(ValueType.PROCESS).intent(intent);
+    unifiedRecordValue = (ProcessRecord) value;
+    return this;
+  }
+
   public RecordToWrite processInstanceBatch(
       final ProcessInstanceBatchIntent intent, final ProcessInstanceBatchRecordValue value) {
     recordMetadata.valueType(ValueType.PROCESS_INSTANCE_BATCH).intent(intent);
