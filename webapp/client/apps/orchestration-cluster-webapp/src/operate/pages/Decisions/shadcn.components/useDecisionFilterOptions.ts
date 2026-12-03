@@ -99,15 +99,16 @@ function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersi
 		return isUnambiguous ? matching[0]?.version : undefined;
 	}, [decisionDefinitionId, decisionDefinitionVersion, isSuccess, hasNextPage, isFetchingNextPage, loadedVersions]);
 
-	const preselectedFor = useRef<string | undefined>(undefined);
+	const handledSelections = useRef(new Set<string>());
+	const selectionKey = `${specificTenantId ?? ''}:${decisionDefinitionId ?? ''}`;
 	useEffect(() => {
 		if (decisionDefinitionVersion !== undefined) {
-			preselectedFor.current = decisionDefinitionId;
-		} else if (soleVersion !== undefined && preselectedFor.current !== decisionDefinitionId) {
-			preselectedFor.current = decisionDefinitionId;
+			handledSelections.current.add(selectionKey);
+		} else if (soleVersion !== undefined && !handledSelections.current.has(selectionKey)) {
+			handledSelections.current.add(selectionKey);
 			void navigate({to: '.', search: (prev) => ({...prev, decisionDefinitionVersion: soleVersion}), replace: true});
 		}
-	}, [soleVersion, decisionDefinitionId, decisionDefinitionVersion, navigate]);
+	}, [soleVersion, selectionKey, decisionDefinitionVersion, navigate]);
 
 	return {decisionOptions, versions, latestVersions};
 }
