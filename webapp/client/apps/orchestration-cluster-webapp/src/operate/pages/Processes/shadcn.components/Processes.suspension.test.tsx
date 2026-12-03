@@ -84,7 +84,7 @@ describe('<Processes /> (design system) definition suspension', () => {
 		{
 			name: 'a single suspended version',
 			items: [orderVersion({version: 1, state: 'SUSPENDED'})],
-			options: ['All versions', '1 (Suspended)'],
+			options: ['1 (Suspended)'],
 		},
 		{
 			name: 'only deleted versions',
