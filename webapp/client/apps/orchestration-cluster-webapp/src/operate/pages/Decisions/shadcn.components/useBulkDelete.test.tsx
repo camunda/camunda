@@ -49,6 +49,7 @@ async function renderHarness(props: Partial<HarnessProps> = {}) {
 			<>
 				<Harness
 					selectedCount={2}
+					isCountTruncated={false}
 					includedIds={['1', '2']}
 					excludedIds={[]}
 					filter={FILTER}
@@ -88,6 +89,14 @@ describe('useBulkDelete (shadcn)', () => {
 		await expect.element(screen.getByText('1 instance selected')).toBeVisible();
 	});
 
+	it('should mark a truncated selection count in the label and confirmation', async () => {
+		const {screen} = await renderHarness({selectedCount: 10000, isCountTruncated: true, includedIds: []});
+
+		await expect.element(screen.getByText('10000+ instances selected')).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Delete'}));
+		await expect.element(screen.getByText(/^10000\+ instances selected for delete operation/)).toBeVisible();
+	});
+
 	it('should start the batch delete after confirming and notify', async ({worker}) => {
 		worker.use(
 			mockCreateDecisionInstancesDeletionBatchOperationEndpoint({
@@ -118,6 +127,7 @@ describe('useBulkDelete (shadcn)', () => {
 				<>
 					<Harness
 						selectedCount={selectedCount}
+						isCountTruncated={false}
 						includedIds={[]}
 						excludedIds={[]}
 						filter={FILTER}

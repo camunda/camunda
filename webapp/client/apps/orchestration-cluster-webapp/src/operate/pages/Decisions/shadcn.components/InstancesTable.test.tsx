@@ -91,7 +91,7 @@ describe('<InstancesTable /> (shadcn)', () => {
 		await expect.element(screen.getByText('Evaluated', {exact: true})).toBeInTheDocument();
 		await expect.element(screen.getByText('Failed', {exact: true})).toBeInTheDocument();
 		await expect
-			.element(screen.getByRole('link', {name: '1'}))
+			.element(screen.getByRole('link', {name: 'View decision instance 1'}))
 			.toHaveAttribute('href', expect.stringMatching(/\/decisions\/1$/));
 	});
 
@@ -331,7 +331,7 @@ describe('<InstancesTable /> (shadcn)', () => {
 		])('should sort by $header when its header is clicked', async ({header, field}, {worker}) => {
 			worker.use(mockInstances([createDecisionInstance({decisionEvaluationInstanceKey: '1'})]));
 			const screen = await renderWithRouter(UrlSyncedInstancesTable, {path: DECISIONS_LIST_PATH});
-			await expect.element(screen.getByRole('link', {name: '1'})).toBeVisible();
+			await expect.element(screen.getByRole('link', {name: 'View decision instance 1'})).toBeVisible();
 
 			worker.use(
 				mockQueryDecisionInstancesEndpoint({
@@ -353,7 +353,7 @@ describe('<InstancesTable /> (shadcn)', () => {
 			await expect
 				.element(screen.getByRole('cell', {name: `Sort by ${header}`}))
 				.toHaveAttribute('aria-sort', 'descending');
-			await expect.element(screen.getByRole('link', {name: '2'})).toBeVisible();
+			await expect.element(screen.getByRole('link', {name: 'View decision instance 2'})).toBeVisible();
 		});
 	});
 });

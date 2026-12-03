@@ -22,7 +22,7 @@ type Props = {
 // Base gutter styling, direction dependent: a 1px guide line drawn via the
 // `after` pseudo-element along the edge the gutter sits on. The Splitter
 // library applies its own padding/sizing by default, hence the `!` (Tailwind's
-// important modifier) overrides, mirroring the Carbon original's `!important`.
+// important modifier) overrides to out-rank those defaults.
 const GUTTER_BASE_CLASSES: Record<SplitDirection, string> = {
 	[SplitDirection.Vertical]:
 		"relative h-0! w-full! cursor-ns-resize! p-0! after:absolute after:top-0 after:h-px after:w-full after:content-['']",
@@ -30,9 +30,9 @@ const GUTTER_BASE_CLASSES: Record<SplitDirection, string> = {
 		"relative h-full! w-0! cursor-col-resize! p-0! after:absolute after:right-0 after:h-full after:w-px after:content-['']",
 };
 
-// Vertical keeps the Carbon-derived idle/active guide line (subtle at rest,
-// primary color while dragging) — there's no AppSidebar equivalent to match
-// for vertical resizing. Horizontal instead mirrors AppSidebar's panel edge,
+// Vertical keeps an idle/active guide line (subtle at rest, primary while
+// dragging) — there's no AppSidebar equivalent for vertical resizing.
+// Horizontal mirrors AppSidebar's panel edge,
 // which keeps a persistent light `var(--border)` line at rest (its resize
 // handle is a separate, invisible-until-dragged overlay on top of that line —
 // not a replacement for it), then shows the primary color while dragging.

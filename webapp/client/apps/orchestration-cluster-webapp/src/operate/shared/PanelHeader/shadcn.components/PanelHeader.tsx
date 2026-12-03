@@ -30,6 +30,7 @@ const SIZE_CLASSES: Record<NonNullable<Props['size']>, string> = {
 const PanelHeader = forwardRef<HTMLElement, Props>(
 	({title, titleAttribute, count = 0, hasMoreTotalItems = false, children, className, size = 'md'}, ref) => {
 		const {t} = useTranslation();
+		const shouldRenderTitle = title !== undefined || count > 0;
 		return (
 			<header
 				ref={ref}
@@ -39,17 +40,19 @@ const PanelHeader = forwardRef<HTMLElement, Props>(
 					className,
 				)}
 			>
-				<PanelTitle titleAttribute={titleAttribute}>
-					{title}
-					{count > 0 && (
-						<>
-							{title === undefined ? null : <>&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;</>}
-							{hasMoreTotalItems
-								? t('operate.shared.panelHeader.resultCountMore', {count})
-								: t('operate.shared.panelHeader.resultCount', {count})}
-						</>
-					)}
-				</PanelTitle>
+				{shouldRenderTitle ? (
+					<PanelTitle titleAttribute={titleAttribute}>
+						{title}
+						{count > 0 && (
+							<>
+								{title === undefined ? null : <>&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;</>}
+								{hasMoreTotalItems
+									? t('operate.shared.panelHeader.resultCountMore', {count})
+									: t('operate.shared.panelHeader.resultCount', {count})}
+							</>
+						)}
+					</PanelTitle>
+				) : null}
 				{children}
 			</header>
 		);
