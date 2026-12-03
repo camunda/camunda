@@ -64,8 +64,8 @@ final class RestoreStatusTest {
   @Test
   void shouldReturnEmptyWhenOnlyLastChangeIsPresent() {
     // given
-    // even if the last completed change happens to carry the restore sentinel id, there is no
-    // pending change plan, so no restore can be in progress.
+    // a completed change is recorded, but there is no pending change plan, so no restore can be
+    // in progress.
     final var lastChange =
         new CompletedChange(
             GROUP_PLAN_ID, Status.COMPLETED, STARTED_AT, STARTED_AT.plusSeconds(60));
