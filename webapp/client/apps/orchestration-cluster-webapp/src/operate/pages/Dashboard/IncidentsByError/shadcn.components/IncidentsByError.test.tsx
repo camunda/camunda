@@ -277,7 +277,7 @@ describe('<IncidentsByError />', () => {
 			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({successResponse: ALPHA_ERROR_RESPONSE}),
 			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V2_RESPONSE}),
 		);
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 		await expect.element(screen.getByRole('link', {name: /Orders.*version 2/})).toBeVisible();
@@ -295,7 +295,7 @@ describe('<IncidentsByError />', () => {
 			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({successResponse: ALPHA_ERROR_RESPONSE}),
 			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ERROR_RESPONSE}),
 		);
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 		await expect.element(screen.getByRole('alert')).toHaveTextContent('Failed to load incident details');
@@ -315,7 +315,7 @@ describe('<IncidentsByError />', () => {
 			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({successResponse: ALPHA_ERROR_RESPONSE}),
 			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V2_RESPONSE}),
 		);
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 		await expect.element(screen.getByRole('link', {name: /Orders.*version 2/})).toBeVisible();
@@ -335,7 +335,7 @@ describe('<IncidentsByError />', () => {
 			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({successResponse: ALPHA_ERROR_RESPONSE}),
 			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V2_RESPONSE}),
 		);
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 		await expect.element(screen.getByRole('link', {name: /Orders.*version 2/})).toBeVisible();

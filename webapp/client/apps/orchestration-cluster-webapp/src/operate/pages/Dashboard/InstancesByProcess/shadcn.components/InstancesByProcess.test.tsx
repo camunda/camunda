@@ -246,7 +246,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 			mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_2_RESPONSE}),
 		);
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 		await expect.element(screen.getByRole('link').filter({hasText: /version 2/})).toBeVisible();
@@ -265,7 +265,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 			mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: ERROR_RESPONSE}),
 		);
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 		await expect.element(screen.getByRole('alert')).toHaveTextContent('Failed to load version details');
@@ -286,7 +286,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 			mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_2_RESPONSE}),
 		);
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 		await expect.element(screen.getByRole('link').filter({hasText: /version 2/})).toBeVisible();
@@ -307,7 +307,7 @@ describe('<InstancesByProcess />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 			mockGetProcessDefinitionInstanceVersionStatisticsEndpoint({successResponse: VERSION_2_RESPONSE}),
 		);
-		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <InstancesByProcess />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 		await expect.element(screen.getByRole('link').filter({hasText: /version 2/})).toBeVisible();
