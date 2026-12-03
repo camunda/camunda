@@ -73,7 +73,7 @@ public final class CamundaRdbmsTestApplication
       // half-started database container would be reused. Stop both so the retry starts from
       // scratch, and keep the original failure.
       try {
-        super.stop();
+        stop();
       } catch (final RuntimeException | Error cleanupFailure) {
         e.addSuppressed(cleanupFailure);
       }
@@ -135,7 +135,7 @@ public final class CamundaRdbmsTestApplication
   public void close() {
     LOGGER.info("Resource closed - Stop spring application ...");
     try {
-      super.stop();
+      stop();
     } finally {
       if (databaseContainer != null) {
         LOGGER.info("Stop database container '{}'...", databaseContainer.getContainerInfo());
