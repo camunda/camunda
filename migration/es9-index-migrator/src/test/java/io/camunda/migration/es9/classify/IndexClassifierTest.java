@@ -13,6 +13,8 @@ import io.camunda.migration.es9.classify.IndexClassifier.Action;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class IndexClassifierTest {
 
@@ -29,6 +31,16 @@ final class IndexClassifierTest {
 
     // then
     assertThat(result.action()).isEqualTo(Action.DELETE);
+    assertThat(result.group()).isEqualTo(Group.OPTIMIZE);
+  }
+
+  @Test
+  void shouldCopyANonEmptyOptimizeProcessInstanceIndex() {
+    // when
+    final var result = classifier.classify(index("optimize-process-instance-foo_v8", 3, false));
+
+    // then
+    assertThat(result.action()).isEqualTo(Action.COPY);
     assertThat(result.group()).isEqualTo(Group.OPTIMIZE);
   }
 
@@ -83,6 +95,69 @@ final class IndexClassifierTest {
     // then
     assertThat(result.action()).isEqualTo(Action.DELETE);
     assertThat(result.group()).isEqualTo(Group.OC);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "tasklist-process-8.4.0_",
+        "operate-user-1.2.0_",
+        "tasklist-variable-8.3.0_",
+        "tasklist-import-position-8.2.0_",
+        "tasklist-flownode-instance-8.3.0_",
+        "operate-web-session-1.1.0_",
+        "tasklist-metric-8.3.0_",
+        "operate-import-position-8.3.0_",
+        "operate-migration-steps-repository-1.1.0_",
+        "tasklist-web-session-1.1.0_",
+        "tasklist-user-1.4.0_",
+        "operate-user-task-8.5.0_",
+        "tasklist-process-instance-8.3.0_",
+        "operate-metric-8.3.0_",
+        "tasklist-migration-steps-repository-1.1.0_",
+        "tasklist-list-view-8.6.0_"
+      })
+  void shouldDeleteEveryCleanupListName(final String name) {
+    // when
+    final var result = classifier.classify(index(name, 5, false));
+
+    // then
+    assertThat(result.action()).isEqualTo(Action.DELETE);
+    assertThat(IndexClassifier.CLEANUP_LIST).contains(name).hasSize(16);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "operate-batch-operation-1.0.0_",
+        "operate-decision-8.3.0_",
+        "operate-decision-instance-8.3.0_",
+        "operate-decision-requirements-8.3.0_",
+        "operate-event-8.3.0_",
+        "operate-flownode-instance-8.3.1_",
+        "operate-incident-8.3.1_",
+        "operate-job-8.6.0_",
+        "operate-list-view-8.3.0_",
+        "operate-message-8.5.0_",
+        "operate-metadata-8.8.0_",
+        "operate-operation-8.4.1_",
+        "operate-post-importer-queue-8.3.0_",
+        "operate-process-8.3.0_",
+        "operate-sequence-flow-8.3.0_",
+        "operate-variable-8.3.0_",
+        "tasklist-draft-task-variable-8.3.0_",
+        "tasklist-form-8.4.0_",
+        "tasklist-task-8.8.0_",
+        "tasklist-task-variable-8.3.0_"
+      })
+  void shouldCopyEveryCurrentDescriptorEvenWhenNonEmptyWithoutAlias(final String name) {
+    // when
+    final var result = classifier.classify(index(name, 3, false));
+
+    // then
+    assertThat(result.action()).isEqualTo(Action.COPY);
+    assertThat(result.group()).isEqualTo(Group.OC);
+    assertThat(IndexClassifier.CURRENT_DESCRIPTOR_NAMES).contains(name).hasSize(20);
   }
 
   @Test
@@ -154,12 +229,16 @@ final class IndexClassifierTest {
     final var optimize = classifier.groupOf("optimize-foo");
     final var analytics = classifier.groupOf("analytics_state");
     final var operate = classifier.groupOf("operate-list-view-8.3.0_");
+    final var tasklist = classifier.groupOf("tasklist-task-8.8.0_");
+    final var zeebe = classifier.groupOf("zeebe-record-job_8.2.0_2023-01-01");
     final var stray = classifier.groupOf("stray-index");
 
     // then
     assertThat(optimize).isEqualTo(Group.OPTIMIZE);
     assertThat(analytics).isEqualTo(Group.OC);
     assertThat(operate).isEqualTo(Group.OC);
+    assertThat(tasklist).isEqualTo(Group.OC);
+    assertThat(zeebe).isEqualTo(Group.OC);
     assertThat(stray).isNull();
   }
 }

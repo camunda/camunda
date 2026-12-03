@@ -133,6 +133,49 @@ final class PreflightChecksTest {
   }
 
   @Test
+  void shouldNotBlockATemporaryNameOfExactly255Bytes() {
+    // given
+    final var name = "a".repeat(255 - PreflightChecks.TMP_PREFIX.length());
+    final var classified = List.of(of(name, false, 1, Action.COPY));
+
+    // when / then
+    assertThat(PreflightChecks.blockers(classified, 10, 1000, 0, Set.of())).isEmpty();
+  }
+
+  @Test
+  void shouldNotNeedATemporaryNameForAnIndexThatIsNotCopied() {
+    // given: a deleted index gets no temporary copy
+    final var name = "a".repeat(255);
+    final var classified = List.of(of(name, false, 1, Action.DELETE));
+
+    // when / then
+    assertThat(PreflightChecks.blockers(classified, 10, 1000, 0, Set.of())).isEmpty();
+  }
+
+  @Test
+  void shouldAllowAPeakThatReachesTheMarginExactly() {
+    // given: a copy of 2 shards, and a margin that leaves 950 of 1000
+    final var classified = List.of(of("analytics_state", false, 1, Action.COPY));
+
+    // when / then
+    assertThat(PreflightChecks.blockers(classified, 948, 1000, 0, Set.of())).isEmpty();
+    assertThat(PreflightChecks.blockers(classified, 949, 1000, 0, Set.of())).hasSize(1);
+  }
+
+  @Test
+  void shouldSizeThePeakByTheLargestCopyNotByAllOfThem() {
+    // given: the copy is sequential, so three copies of 10 shards need 10 at a time
+    final var classified =
+        List.of(
+            of("optimize-a", false, 5, Action.COPY),
+            of("optimize-b", false, 5, Action.COPY),
+            of("optimize-c", false, 5, Action.COPY));
+
+    // when / then
+    assertThat(PreflightChecks.blockers(classified, 935, 1000, 0, Set.of())).isEmpty();
+  }
+
+  @Test
   void shouldBlockIndexInNoGroup() {
     // given
     final var classified = List.of(of("foo", false, 1, Action.BLOCKED));
@@ -182,6 +225,18 @@ final class PreflightChecksTest {
         .singleElement()
         .asString()
         .startsWith(ReasonCode.SWAP_CONFLICT.with("analytics_state"));
+  }
+
+  @Test
+  void shouldNotCallASourceThatIsNotPre8AConflictWhenItChanged() {
+    // given: only a pre-8 source is compared with the baselines
+    final var recreated = new TmpCopy.Source(true, false, true, false, true);
+
+    // when / then
+    assertThat(PreflightChecks.tmpBlockers(List.of(copy(true, recreated))))
+        .singleElement()
+        .asString()
+        .startsWith(ReasonCode.FRESH_NONEMPTY_INDEX.with("analytics_state"));
   }
 
   @Test
