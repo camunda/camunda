@@ -61,6 +61,7 @@ dependencies {
   implementation(libs.io.camunda.identity.spring.boot.starter)
   implementation(libs.io.camunda.security.library.core)
   implementation(libs.io.camunda.security.library.spring.boot.starter)
+  implementation(libs.io.camunda.security.library.validation)
   implementation(libs.org.springframework.spring.context.support)
   implementation(libs.org.springframework.spring.tx)
   implementation(libs.org.springframework.spring.context)
