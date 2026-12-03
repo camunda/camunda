@@ -53,7 +53,7 @@ test(
 	{tag: '@desktop'},
 	async ({page, operatePreviewProcessInstancePage}) => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+		await page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`}).click();
 		await page
 			.getByRole('dialog', {name: 'Process Instance Modification Mode'})
 			.getByRole('button', {name: 'Continue'})
@@ -72,7 +72,7 @@ test(
 	{tag: '@desktop'},
 	async ({page, operatePreviewProcessInstancePage}) => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+		await page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`}).click();
 		await page
 			.getByRole('dialog', {name: 'Process Instance Modification Mode'})
 			.getByRole('button', {name: 'Continue'})
@@ -92,7 +92,7 @@ test(
 	{tag: '@desktop'},
 	async ({page, operatePreviewProcessInstancePage}) => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+		await page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`}).click();
 
 		const helper = page.getByRole('dialog', {name: 'Process Instance Modification Mode'});
 		await expect(helper).toBeVisible();
@@ -105,7 +105,7 @@ test(
 	{tag: '@desktop'},
 	async ({page, operatePreviewProcessInstancePage}) => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+		await page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`}).click();
 		await page
 			.getByRole('dialog', {name: 'Process Instance Modification Mode'})
 			.getByRole('button', {name: 'Continue'})
@@ -125,7 +125,7 @@ test(
 	{tag: '@desktop'},
 	async ({page, operatePreviewProcessInstancePage}) => {
 		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-		await page.getByRole('button', {name: `Migrate Instance ${PROCESS_INSTANCE_ID}`}).click();
+		await page.getByRole('button', {name: `Migrate instance ${PROCESS_INSTANCE_ID}`}).click();
 
 		const helper = page.getByRole('dialog', {name: 'Migrate process instance versions'});
 		await expect(helper).toBeVisible();

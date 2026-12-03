@@ -7,10 +7,11 @@
  */
 
 import {action, observable, makeObservable} from 'mobx';
-import {ToastNotification} from '@carbon/react';
 
 const NOTIFICATION_TIMEOUT = 5000;
 const MAX_VISIBLE_NOTIFICATIONS = 5;
+
+type NotificationKind = 'error' | 'info' | 'info-square' | 'success' | 'warning' | 'warning-alt';
 
 type Notification = {
 	id: string;
@@ -18,7 +19,7 @@ type Notification = {
 	subtitle?: string;
 	date: number;
 	isDismissable: boolean;
-	kind: NonNullable<React.ComponentProps<typeof ToastNotification>['kind']>;
+	kind: NotificationKind;
 	hideNotification: () => void;
 	isActionable?: boolean;
 	actionButtonLabel?: string;
