@@ -16,6 +16,14 @@ import {
 import {waitForAssertion} from '../utils/waitForAssertion';
 import {getBatchOperationState} from '../utils/requestHelpers/batch-operation-requestHelpers';
 
+// BatchOperationState, minus the states a cancel can still act on. A finished
+// batch cannot be cancelled, so reaching one of these ends the retry loop.
+const FINISHED_BATCH_STATES = /^(completed|partially_completed|failed)$/i;
+// A new batch can take minutes to become visible to the cancel command, so the
+// loop is bounded by elapsed time rather than a number of attempts, matching
+// the lifecycle budget the batch request helpers already use.
+const CANCEL_ACCEPTANCE_TIMEOUT_MS = 240_000;
+
 export class OperateOperationsDetailsPage {
   private page: Page;
   private tileElement: Locator;
@@ -165,22 +173,25 @@ export class OperateOperationsDetailsPage {
    * tile converges is left to the caller, where it stays a real regression
    * guard.
    *
-   * Throws if the batch finishes first, since a Completed/Failed batch can no
-   * longer be cancelled and further attempts would be pointless.
+   * Throws if the batch finishes first, in any of its finished states, since
+   * a finished batch can no longer be cancelled and retrying is pointless.
    */
   async cancelUntilCommandAccepted(
     request: APIRequestContext,
     batchOperationKey: string,
-    maxAttempts = 10,
+    timeoutMs = CANCEL_ACCEPTANCE_TIMEOUT_MS,
   ): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
     let lastState = 'unknown';
 
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    while (Date.now() < deadline) {
+      // A command accepted on an earlier pass whose response went unobserved
+      // still shows up here once the read model catches up.
       lastState = await getBatchOperationState(request, batchOperationKey);
       if (/^cancell?ed$/i.test(lastState)) {
         return;
       }
-      if (/^(completed|failed)$/i.test(lastState)) {
+      if (FINISHED_BATCH_STATES.test(lastState)) {
         throw new Error(
           `Batch reached "${lastState}" before the cancel command was ` +
             `accepted; a finished batch can no longer be cancelled.`,
@@ -194,15 +205,15 @@ export class OperateOperationsDetailsPage {
       await this.page.waitForTimeout(1_000);
     }
 
-    // Backstop for a final attempt whose response went unobserved: the read
-    // model may have caught up with a command that was in fact accepted.
+    // Backstop for a last pass whose response went unobserved: the read model
+    // may have caught up with a command that was in fact accepted.
     lastState = await getBatchOperationState(request, batchOperationKey);
     if (/^cancell?ed$/i.test(lastState)) {
       return;
     }
 
     throw new Error(
-      `Cancel command was not accepted within ${maxAttempts} attempts; ` +
+      `Cancel command was not accepted within ${timeoutMs}ms; ` +
         `the engine still reports "${lastState}".`,
     );
   }
