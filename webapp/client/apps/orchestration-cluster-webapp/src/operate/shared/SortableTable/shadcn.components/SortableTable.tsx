@@ -7,29 +7,15 @@
  */
 
 import {useLayoutEffect, useMemo, useRef} from 'react';
-import {useNavigate, useSearch} from '@tanstack/react-router';
-import {z} from 'zod';
-import {DataTable, type DataTableColumn, type SortingConfig} from '@camunda/design-system';
-import type {QuerySortOrder} from '@camunda/camunda-api-zod-schemas/8.11';
+import {DataTable, Tooltip, TooltipContent, TooltipTrigger, type DataTableColumn} from '@camunda/design-system';
+import {useTranslation} from 'react-i18next';
 import {cn} from '#/shared/cn';
-import {createSortSearchParamSchema} from '#/shared/sortSearchParam';
-
-type SortingState = NonNullable<SortingConfig['sortState']>;
-
-const sortSearchParamSchema = createSortSearchParamSchema(z.string());
+import {useUrlSort} from './useUrlSort';
 type TableSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
-
-type Column<TRow> = {
-	key: string;
-	label: string;
-	sortKey?: string;
-	isDefault?: boolean;
-	defaultOrder?: QuerySortOrder;
-	render: (row: TRow) => React.ReactNode;
-};
+type SortableTableColumn<TRow> = DataTableColumn<TRow> & {id: string};
 
 type BaseProps<TRow> = {
-	columns: Column<TRow>[];
+	columns: SortableTableColumn<TRow>[];
 	rows: TRow[];
 	rowKey: (row: TRow) => string;
 	/**
@@ -73,7 +59,7 @@ type BaseProps<TRow> = {
 	 */
 	className?: string;
 	borderless?: boolean;
-	onSort?: (sortKey: string, order: QuerySortOrder) => void;
+	defaultSort?: Parameters<typeof useUrlSort>[0]['defaultSort'];
 	/** Content shown below a row once its expand toggle is opened; return `null` for rows without details. */
 	expansion?: (row: TRow) => React.ReactNode;
 	expandRowLabel?: string;
@@ -112,6 +98,16 @@ type BatchAction = {
 };
 
 type Props<TRow> = BaseProps<TRow> & ({selectionType?: undefined} | SelectionProps);
+type DataTableCellRenderer<TRow> = Extract<DataTableColumn<TRow>['cell'], (props: never) => React.ReactNode>;
+type DataTableCellContext<TRow> = Parameters<DataTableCellRenderer<TRow>>[0];
+
+function isCellRenderer<TRow>(cell: DataTableColumn<TRow>['cell']): cell is DataTableCellRenderer<TRow> {
+	return typeof cell === 'function';
+}
+
+function getColumnId<TRow>(column: SortableTableColumn<TRow>) {
+	return column.enableSorting === true ? column.id : `col-${column.id}`;
+}
 
 // Overrides that depend on DS DataTable internals (`data-slot` hooks). Remove once the DS exposes props.
 function getDataTableOverrides({
@@ -151,6 +147,7 @@ const DS_TABLE_SIZE: Record<TableSize, 'sm' | 'md' | 'lg'> = {
 };
 
 function SortableTable<TRow>(props: Props<TRow>) {
+	const {t} = useTranslation();
 	const {
 		columns,
 		rows,
@@ -167,7 +164,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 		hideHeaderWhenEmpty = false,
 		className,
 		borderless,
-		onSort,
+		defaultSort,
 		expansion,
 		expandRowLabel,
 		collapseRowLabel,
@@ -179,67 +176,74 @@ function SortableTable<TRow>(props: Props<TRow>) {
 	const selection = props.selectionType === 'checkbox' ? props : undefined;
 	const hasScrollHandlers = onVerticalScrollStartReach !== undefined || onVerticalScrollEndReach !== undefined;
 
-	const navigate = useNavigate();
-	const search = useSearch({strict: false}) as {sort?: string};
-	const {field: currentSortKey, order: currentSortOrder} = useMemo(
-		() => sortSearchParamSchema.safeParse(search.sort).data ?? {field: '', order: undefined},
-		[search.sort],
-	);
-
-	const defaultColumn = columns.find((column) => column.isDefault);
-	const activeColumn =
-		currentSortKey === '' ? defaultColumn : columns.find((column) => column.sortKey === currentSortKey);
-	const activeOrder: QuerySortOrder =
-		(currentSortKey === activeColumn?.sortKey ? currentSortOrder : undefined) ?? activeColumn?.defaultOrder ?? 'DESC';
-	const sortState: SortingState =
-		activeColumn?.sortKey !== undefined ? [{id: activeColumn.sortKey, desc: activeOrder === 'DESC'}] : [];
-	const hasSortableColumns = columns.some((column) => column.sortKey !== undefined);
-
-	const handleSortingChange = (next: SortingState) => {
-		const clickedKey = next[0]?.id ?? sortState[0]?.id;
-		const clickedColumn = columns.find((column) => column.sortKey === clickedKey);
-
-		if (clickedColumn?.sortKey === undefined) {
-			return;
-		}
-
-		const isActive = clickedColumn.sortKey === activeColumn?.sortKey;
-		const order: QuerySortOrder = isActive
-			? activeOrder === 'ASC'
-				? 'DESC'
-				: 'ASC'
-			: (clickedColumn.defaultOrder ?? 'DESC');
-
-		onSort?.(clickedColumn.sortKey, order);
-		void navigate({to: '.', search: (prev) => ({...prev, sort: `${clickedColumn.sortKey}+${order}`})});
-	};
-
 	const hasSelectionColumn = selection !== undefined;
-
-	const columnsRef = useRef(columns);
-	// eslint-disable-next-line react-hooks/refs
-	columnsRef.current = columns;
-	const columnsSignature = columns
-		.map((column) => [column.key, column.sortKey ?? '', column.label].join('\u0000'))
-		.join('\u0001');
 
 	const isInitialLoad = isFetching && rows.length === 0;
 	const isCompactLoad = isInitialLoad && loadingRowCount !== undefined;
+	// eslint-disable-next-line react-hooks/refs -- mutated during render to keep wrapper identity stable per column
+	const cellById = useRef(new Map<string, DataTableColumn<TRow>['cell']>());
+	// eslint-disable-next-line react-hooks/refs -- mutated during render to keep wrapper identity stable per column
+	const stableCellById = useRef(new Map<string, DataTableCellRenderer<TRow>>());
 
-	// `cell` is rendered by the DS as a component, so a new function per render would remount every cell
-	// (dropping focus and closing tooltips) on each refetch. Keep it stable and read the latest render from the ref.
-	const dataColumns: DataTableColumn<TRow>[] = useMemo(
-		() =>
-			columns.map((column, columnIndex) => ({
-				id: column.sortKey ?? `col-${column.key}`,
-				header: isCompactLoad ? '' : column.label,
-				enableSorting: column.sortKey !== undefined && !isCompactLoad,
-				accessorFn: column.sortKey !== undefined ? () => null : undefined,
-				cell: (info) => columnsRef.current[columnIndex]?.render(info.row.original),
-			})),
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[columnsSignature, isCompactLoad],
-	);
+	const dataColumns: SortableTableColumn<TRow>[] = useMemo(() => {
+		const createStableCell = (columnId: string) => {
+			const stableCell = (info: DataTableCellContext<TRow>) => {
+				// oxlint-disable-next-line react/refs -- map is a stable cache keyed by column id
+				const currentCell = cellById.current.get(columnId);
+				return isCellRenderer(currentCell) ? currentCell(info) : (currentCell ?? info.getValue());
+			};
+			// eslint-disable-next-line react-hooks/refs -- map is a stable cache keyed by column id
+			// oxlint-disable-next-line react/refs -- map is a stable cache keyed by column id
+			stableCellById.current.set(columnId, stableCell);
+			return stableCell;
+		};
+
+		const applyTableOverrides = (column: SortableTableColumn<TRow>): SortableTableColumn<TRow> => {
+			const columnId = getColumnId(column);
+			const sortableColumn =
+				column.enableSorting === true && !('accessorFn' in column) && !('accessorKey' in column)
+					? {...column, accessorFn: () => null}
+					: column;
+			const tableColumn = isCompactLoad ? {...sortableColumn, header: '', enableSorting: false} : sortableColumn;
+			const sortableHeaderLabel =
+				tableColumn.enableSorting === true && typeof tableColumn.header === 'string' && tableColumn.header !== ''
+					? tableColumn.header
+					: undefined;
+			const sortByLabel =
+				sortableHeaderLabel === undefined
+					? undefined
+					: t('operate.shared.sortableTable.sortBy', {label: sortableHeaderLabel});
+			// eslint-disable-next-line react-hooks/refs -- map is a stable cache keyed by column id
+			// oxlint-disable-next-line react/refs -- map is a stable cache keyed by column id
+			cellById.current.set(columnId, column.cell);
+			// oxlint-disable-next-line react/refs -- map is a stable cache keyed by column id
+			const stableCell = stableCellById.current.get(columnId) ?? createStableCell(columnId);
+
+			return {
+				...tableColumn,
+				id: columnId,
+				header:
+					sortByLabel === undefined
+						? tableColumn.header
+						: () => (
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<span className="inline-flex" title={sortByLabel}>
+											<span className="sr-only">{sortByLabel}</span>
+											<span aria-hidden>{sortableHeaderLabel}</span>
+										</span>
+									</TooltipTrigger>
+									<TooltipContent>{sortByLabel}</TooltipContent>
+								</Tooltip>
+							),
+				cell: stableCell,
+			};
+		};
+
+		// oxlint-disable-next-line react/refs -- map refs are intentionally read/written while deriving stable cells
+		return columns.map(applyTableOverrides);
+	}, [columns, isCompactLoad, t]);
+	const {hasSortableColumns, sortState, handleSortingChange} = useUrlSort({columns: dataColumns, defaultSort});
 
 	const loadedRowIds = useMemo(() => rows.map(rowKey), [rows, rowKey]);
 	const checkIsRowSelected = selection?.checkIsRowSelected;

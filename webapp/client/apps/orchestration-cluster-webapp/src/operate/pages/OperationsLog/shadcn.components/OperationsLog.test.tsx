@@ -231,7 +231,7 @@ describe('<OperationsLog />', () => {
 			const screen = await renderPage();
 
 			await expect.element(screen.getByRole('table', {name: 'Operations log'})).toBeVisible();
-			await expect.element(screen.getByRole('button', {name: 'Operation type'})).not.toBeInTheDocument();
+			await expect.element(screen.getByRole('button', {name: 'Sort by Operation type'})).not.toBeInTheDocument();
 		});
 
 		it('should offer sorting once the first audit response has arrived', async ({worker}) => {
@@ -245,7 +245,7 @@ describe('<OperationsLog />', () => {
 
 			const screen = await renderPage();
 
-			await expect.element(screen.getByRole('button', {name: 'Operation type'})).toBeVisible();
+			await expect.element(screen.getByRole('button', {name: 'Sort by Operation type'})).toBeVisible();
 		});
 
 		it('should show the filtered empty message only after a successful empty response', async ({worker}) => {
@@ -425,13 +425,13 @@ describe('<OperationsLog />', () => {
 
 		const screen = await renderPage();
 
-		await expect.element(screen.getByRole('cell', {name: 'Operation type', exact: true})).toBeVisible();
-		await expect.element(screen.getByRole('cell', {name: 'Entity type', exact: true})).toBeVisible();
-		await expect.element(screen.getByRole('cell', {name: 'Entity key', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Operation type', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Entity type', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Entity key', exact: true})).toBeVisible();
 		await expect.element(screen.getByRole('cell', {name: 'Parent entity', exact: true})).toBeVisible();
 		await expect.element(screen.getByRole('cell', {name: 'Details', exact: true})).toBeVisible();
-		await expect.element(screen.getByRole('cell', {name: 'Actor', exact: true})).toBeVisible();
-		await expect.element(screen.getByRole('cell', {name: 'Date', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Actor', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Date', exact: true})).toBeVisible();
 	});
 
 	it('should render the empty state without filters', async ({worker}) => {
