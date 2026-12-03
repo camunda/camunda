@@ -359,14 +359,20 @@ jobs:
           | Identity tag | \`${IDENTITY_TAG:-—}\` |
           | Connectors tag | \`${CONNECTORS_TAG:-—}\` |
           EOF
-  validate-dual-region:
-    name: Validate dual region inputs
-    if: ${{ inputs.dual-region }}
+
+  validate-inputs:
+    name: Validate inputs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
+      - name: Validate mutually exclusive inputs
+        if: ${{ inputs.orchestration-tag != '' && inputs.reuse-tag != '' }}
+        run: |
+          echo "::error::Invalid input combination: 'orchestration-tag' and 'reuse-tag' cannot both be provided. Use 'orchestration-tag' for official Docker Hub images or 'reuse-tag' for reusing pre-built images from the internal registry."
+          exit 1
       - name: Validate dual region inputs
+        if: ${{ inputs.dual-region }}
         run: |
           if [[ "${SECONDARY_STORAGE_TYPE}" != "elasticsearch" && "${SECONDARY_STORAGE_TYPE}" != "none" ]]; then
             echo "::error::Invalid input combination: 'dual-region' requires secondary-storage-type 'elasticsearch' or 'none', got '${SECONDARY_STORAGE_TYPE}'."
@@ -386,11 +392,28 @@ jobs:
             echo "::error::Namespace '${NAMESPACE}-ra' is longer than the 53 characters a Helm release name allows; use a shorter name."
             exit 1
           fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Validate Docker image tags exist
+        if: ${{ inputs.orchestration-tag != '' || inputs.optimize-tag != '' || inputs.identity-tag != '' || inputs.connectors-tag != '' }}
+        # Add -x to trace the call to the script and make it easier to reproduce it locally.
+        shell: bash --noprofile --norc -exo pipefail {0}
+        run: |
+          .github/scripts/load-test-validate-docker-image-tags.sh \
+            "${ORCHESTRATION_TAG}" \
+            "${OPTIMIZE_TAG}" \
+            "${IDENTITY_TAG}" \
+            "${CONNECTORS_TAG}" \
+            "${ENABLE_OPTIMIZE}"
 
   build:
     name: Build images
-    needs: validate-dual-region
-    if: ${{ !cancelled() && needs.validate-dual-region.result != 'failure' }}
+    needs: validate-inputs
+    # A re-deploy with reuse-tag builds nothing.
+    if: ${{ !cancelled() && needs.validate-inputs.result == 'success' && inputs.reuse-tag == '' }}
     permissions:
       id-token: write # Vault JWT login in called workflow
     uses: ./.github/workflows/camunda-load-test-build.yml
@@ -398,20 +421,42 @@ jobs:
     with:
       name: ${{ inputs.name }}
       ref: ${{ inputs.ref }}
-      reuse-tag: ${{ inputs.reuse-tag }}
       orchestration-tag: ${{ inputs.orchestration-tag }}
-      optimize-tag: ${{ inputs.optimize-tag }}
-      identity-tag: ${{ inputs.identity-tag }}
-      connectors-tag: ${{ inputs.connectors-tag }}
       enable-optimize: ${{ inputs.enable-optimize }}
       build-frontend: ${{ inputs.build-frontend }}
 
+  resolve-image-tags:
+    name: Resolve image tags
+    needs:
+      - validate-inputs
+      - build
+    # Runs when the build succeeded or was skipped, so that the deploy needs no result checks.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      image-tag: ${{ steps.resolve.outputs.image-tag }}
+      metrics-exporter-built: ${{ steps.resolve.outputs.metrics-exporter-built }}
+    steps:
+      - name: Resolve image tags
+        id: resolve
+        env:
+          BUILT_IMAGE_TAG: ${{ needs.build.outputs.image-tag }}
+        run: |
+          if [[ -n "${REUSE_TAG}" ]]; then
+            echo "image-tag=${REUSE_TAG}" >> "$GITHUB_OUTPUT"
+            echo "metrics-exporter-built=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "image-tag=${BUILT_IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+            echo "metrics-exporter-built=true" >> "$GITHUB_OUTPUT"
+          fi
+
   deploy-cluster-under-test:
     name: Deploy cluster under test
-    needs: build
-    # To have the possibility to re-deploy the tests without rebuilding the images,
-    # the deploy will be run, when the builds are skipped or successful.
-    if: always() && needs.build.result == 'success'
+    needs: resolve-image-tags
+    # A skipped build job (reuse-tag) would otherwise skip this job through the implicit success().
+    if: ${{ !cancelled() && needs.resolve-image-tags.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -487,11 +532,11 @@ jobs:
         shell: bash --noprofile --norc -exo pipefail {0}
         env:
           INSTALL_TARGET: ${{ inputs.stable-vms && 'install-stable' || 'install' }}
-          CALCULATED_IMAGE_TAG: ${{ needs.build.outputs.image-tag }}
+          CALCULATED_IMAGE_TAG: ${{ needs.resolve-image-tags.outputs.image-tag }}
           RESOLVED_IMAGE_REGISTRY: ${{ inputs.orchestration-tag != '' && 'docker.io' || 'registry.camunda.cloud' }}
           CAMUNDA_REPO: ${{ inputs.orchestration-tag != '' && 'camunda/camunda' || 'team-zeebe/camunda' }}
           OPTIMIZE_REPO: ${{ inputs.orchestration-tag != '' && 'camunda/optimize' || 'team-zeebe/optimize' }}
-          METRICS_EXPORTER_BUILT: ${{ needs.build.outputs.metrics-exporter-built }}
+          METRICS_EXPORTER_BUILT: ${{ needs.resolve-image-tags.outputs.metrics-exporter-built }}
         run: |-
           # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
           # before the option existed rejects it as an unknown argument.
