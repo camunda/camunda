@@ -83,6 +83,9 @@ final class Es9PrepareIT {
   private static ElasticsearchContainer elasticsearch;
   private static ElasticsearchClient client;
 
+  /** What {@code prepare} answered on the Elasticsearch 7 that the fixtures came from. */
+  private static ModeResult resultOnEs7;
+
   @TempDir Path terminationDir;
 
   @BeforeAll
@@ -120,6 +123,12 @@ final class Es9PrepareIT {
           "PUT",
           url + "/_snapshot/fixtures/all?wait_for_completion=true",
           "{\"indices\":\"*," + SYSTEM_INDEX + "\",\"include_global_state\":false}");
+      final var es7Client = ElasticsearchClientFactory.create(environment(es7));
+      try {
+        resultOnEs7 = prepare(es7Client, repository.resolve("message"));
+      } finally {
+        es7Client._transport().close();
+      }
     } finally {
       es7.stop();
     }
@@ -131,7 +140,7 @@ final class Es9PrepareIT {
         "PUT",
         url + "/_snapshot/fixtures",
         "{\"type\":\"fs\",\"settings\":{\"location\":\"" + REPOSITORY_PATH + "\"}}");
-    client = ElasticsearchClientFactory.create(environment());
+    client = ElasticsearchClientFactory.create(environment(elasticsearch));
   }
 
   @AfterAll
@@ -176,6 +185,15 @@ final class Es9PrepareIT {
     assertThat(result).isInstanceOf(ModeResult.Done.class);
     assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"oc\",\"optimize\"]}");
     assertThat(indicesWithContent()).isEqualTo(before);
+  }
+
+  @Test
+  void shouldBlockAnElasticsearchBelow819() {
+    // given: prepare ran against Elasticsearch 7.17.29 while the fixtures were created
+
+    // then
+    assertThat(blockedReason(resultOnEs7))
+        .contains(ReasonCode.BLOCKED_PREFLIGHT.with("Elasticsearch " + ES7 + " is below 8.19"));
   }
 
   @Test
@@ -604,12 +622,17 @@ final class Es9PrepareIT {
   }
 
   private ModeResult prepare() throws IOException {
+    return prepare(client, terminationDir.resolve("message"));
+  }
+
+  private static ModeResult prepare(final ElasticsearchClient client, final Path terminationLog)
+      throws IOException {
     final var retry = new Retrier();
     return new PrepareExecutor(
             new ClusterInspector(client, retry),
             new StateStore(client, retry),
             new IndexClassifier())
-        .run(terminationDir.resolve("message"));
+        .run(terminationLog);
   }
 
   private static String blockedReason(final ModeResult result) {
@@ -669,7 +692,7 @@ final class Es9PrepareIT {
     assertThat(response.statusCode()).as("%s %s: %s", method, url, response.body()).isLessThan(300);
   }
 
-  private static StandardEnvironment environment() {
+  private static StandardEnvironment environment(final ElasticsearchContainer container) {
     final var environment = new StandardEnvironment();
     environment
         .getPropertySources()
@@ -680,7 +703,7 @@ final class Es9PrepareIT {
                     "camunda.data.secondary-storage.type",
                     "elasticsearch",
                     "camunda.data.secondary-storage.elasticsearch.url",
-                    "http://" + elasticsearch.getHttpHostAddress())));
+                    "http://" + container.getHttpHostAddress())));
     return environment;
   }
 }
