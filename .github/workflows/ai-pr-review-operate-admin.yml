@@ -12,7 +12,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     # Only PRs that touch this pod's code. Later patterns win.
     paths:
-      - "operate/**"
       - "identity/**"
       - "webapp/client/apps/orchestration-cluster-webapp/src/operate/**"
       - "webapp/client/apps/orchestration-cluster-webapp/src/admin/**"
