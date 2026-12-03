@@ -71,11 +71,16 @@ public final class ProcessTransformerV2 implements ModelElementTransformer<Proce
         .stream()
         .filter(SubProcess.class::isInstance)
         .map(SubProcess.class::cast)
-        .filter(subProcess -> subProcess.getSingleExtensionElement(ZeebeStage.class) != null)
         .map(
             subProcess ->
-                new ExecutableStage(
-                    subProcess.getId(), Objects.requireNonNullElse(subProcess.getName(), "")))
+                Optional.ofNullable(subProcess.getSingleExtensionElement(ZeebeStage.class))
+                    .map(
+                        zeebeStage ->
+                            new ExecutableStage(
+                                subProcess.getId(),
+                                Objects.requireNonNullElse(subProcess.getName(), ""),
+                                zeebeStage.isAlternative())))
+        .flatMap(Optional::stream)
         .toList();
   }
 }

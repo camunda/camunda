@@ -157,4 +157,14 @@ public class AbstractEventSubProcessBuilder<B extends AbstractEventSubProcessBui
   public B zeebeStage() {
     return addExtensionElement(ZeebeStage.class, stage -> {});
   }
+
+  /**
+   * Marks the event sub process as a stage of a case, with the given {@code alternative} flag.
+   *
+   * @param alternative whether the stage is off the main path of the case
+   * @return the builder object
+   */
+  public B zeebeStage(final boolean alternative) {
+    return addExtensionElement(ZeebeStage.class, stage -> stage.setAlternative(alternative));
+  }
 }
