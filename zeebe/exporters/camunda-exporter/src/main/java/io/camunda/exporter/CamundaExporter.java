@@ -16,6 +16,8 @@ import static io.camunda.zeebe.protocol.record.ValueType.BATCH_OPERATION_CREATIO
 import static io.camunda.zeebe.protocol.record.ValueType.BATCH_OPERATION_EXECUTION;
 import static io.camunda.zeebe.protocol.record.ValueType.BATCH_OPERATION_INITIALIZATION;
 import static io.camunda.zeebe.protocol.record.ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT;
+import static io.camunda.zeebe.protocol.record.ValueType.CASE;
+import static io.camunda.zeebe.protocol.record.ValueType.CASE_STAGE;
 import static io.camunda.zeebe.protocol.record.ValueType.CLUSTER_VARIABLE;
 import static io.camunda.zeebe.protocol.record.ValueType.CONDITIONAL_SUBSCRIPTION;
 import static io.camunda.zeebe.protocol.record.ValueType.DECISION;
@@ -442,6 +444,8 @@ public class CamundaExporter implements Exporter {
             AGENT_HISTORY,
             AGENT_DEFINITION,
             PROBE,
+            CASE,
+            CASE_STAGE,
             TIMER,
             SIGNAL_SUBSCRIPTION,
             CONDITIONAL_SUBSCRIPTION);
