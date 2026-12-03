@@ -190,8 +190,6 @@ internal fun VersionCatalogBuilder.catalogCoreLibraries() {
     )
     .versionRef("tomcat")
   library("org-aspectj-aspectjweaver", "org.aspectj", "aspectjweaver").versionRef("aspectjweaver")
-  library("org-camunda-bpm-camunda-engine", "org.camunda.bpm", "camunda-engine")
-    .versionRef("camunda")
   library("org-camunda-bpm-camunda-license-check", "org.camunda.bpm", "camunda-license-check")
     .versionRef("org-camunda-bpm-camunda-license-check")
   library(
@@ -200,12 +198,6 @@ internal fun VersionCatalogBuilder.catalogCoreLibraries() {
       "dmn-engine",
     )
     .versionRef("dmn-scala")
-  library(
-      "org-camunda-bpm-model-camunda-bpmn-model",
-      "org.camunda.bpm.model",
-      "camunda-bpmn-model",
-    )
-    .versionRef("camunda")
   library(
       "org-camunda-bpm-model-camunda-dmn-model",
       "org.camunda.bpm.model",
