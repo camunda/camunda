@@ -98,6 +98,46 @@ gh_api_with_retry() {
   done
 }
 
+# The workflow-runs list is eventually consistent and can lag the runs that
+# exist by over an hour (2026-12-02, 15:50-18:45 UTC: seven upstream runs
+# timed out while their downstream runs had already finished green). The
+# downstream run posts a "SaaS E2E Smoke Tests" check run on the source commit
+# with its own run url, so that check run plus a direct run read finds it
+# without the list. The run read is what proves the correlation id: one commit
+# can carry check runs from several dispatches (merge queue and push, reruns).
+IFS=: read -r SOURCE_REPO _ _ SOURCE_SHA <<<"$CORRELATION_ID"
+CHECK_NAME="SaaS%20E2E%20Smoke%20Tests"
+
+# A run's title never changes, so a candidate that did not match is not read again.
+REJECTED_RUN_IDS=" "
+
+find_run_via_check_runs() {
+  local checks_json candidate run_json rc
+  (( $(date +%s) < WAIT_DEADLINE )) || return 1
+  checks_json="$(gh_api_with_retry "/repos/$SOURCE_REPO/commits/$SOURCE_SHA/check-runs?check_name=$CHECK_NAME&filter=all&per_page=100" 2 2)" || return 1
+  for candidate in $(
+    jq -r --arg prefix "https://github.com/$TARGET_REPO/actions/runs/" '
+        .check_runs
+        | sort_by(.started_at) | reverse
+        | .[].details_url // empty
+        | select(startswith($prefix))
+        | ltrimstr($prefix) | split("/")[0]
+      ' <<<"$checks_json"
+  ); do
+    [[ "$REJECTED_RUN_IDS" == *" $candidate "* ]] && continue
+    (( $(date +%s) < WAIT_DEADLINE )) || return 1
+    rc=0
+    run_json="$(gh_api_with_retry "/repos/$TARGET_REPO/actions/runs/$candidate" 2 2)" || rc=$?
+    (( rc == 0 )) || continue
+    if jq -e --arg c "$CORRELATION_ID" '.display_title // "" | contains($c)' <<<"$run_json" >/dev/null; then
+      RUN_ID="$candidate"
+      return 0
+    fi
+    REJECTED_RUN_IDS+="$candidate "
+  done
+  return 1
+}
+
 RUN_ID="${DOWNSTREAM_RUN_ID:-}"
 if [[ -n "$RUN_ID" ]]; then
   echo "Resuming wait on downstream run id: $RUN_ID"
@@ -129,6 +169,10 @@ while (( $(date +%s) < WAIT_DEADLINE )); do
           | .id // empty
         ' <<<"$RUNS_JSON"
     )
+
+    if [[ -z "$RUN_ID" ]] && find_run_via_check_runs; then
+      echo "Run list does not show the downstream run yet; found it via its check run on $SOURCE_SHA."
+    fi
 
     if [[ -z "$RUN_ID" ]]; then
       echo "No downstream run found yet for correlation id. Sleeping..."
