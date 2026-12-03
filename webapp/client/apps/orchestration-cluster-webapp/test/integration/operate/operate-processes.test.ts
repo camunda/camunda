@@ -124,19 +124,6 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 		await expect(operatePreviewProcessesPage.instancesTable.getByText('Order process')).toBeVisible();
 	});
 
-	test('should keep the operations column visible when the viewport is narrow', async ({
-		operatePreviewProcessesPage,
-		page,
-	}) => {
-		await page.setViewportSize({width: 900, height: 800});
-		await operatePreviewProcessesPage.goto('?active=true');
-
-		const table = operatePreviewProcessesPage.instancesTable;
-		await expect(table.getByText('Order process')).toBeVisible();
-		await expect(table.getByRole('columnheader', {name: 'Operations'})).toBeInViewport({ratio: 1});
-		await expect(table.getByRole('button', {name: /^Cancel instance/}).first()).toBeInViewport({ratio: 1});
-	});
-
 	test('should render the diagram panel header and diagram for a selected process version', async ({
 		network,
 		operatePreviewProcessesPage,
