@@ -63,6 +63,22 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldInsertOnlyWhenNoAuthorizationWithTheIdExists() {
+    // given
+    final AuthorizationDto first = componentAccess(uniqueId(), "optimize");
+
+    // when
+    final boolean firstInserted = authorizationRepository.insertIfAbsent(first);
+    final boolean secondInserted =
+        authorizationRepository.insertIfAbsent(componentAccess(first.id(), "optimize-admin"));
+
+    // then the second insert leaves the first untouched
+    assertThat(firstInserted).isTrue();
+    assertThat(secondInserted).isFalse();
+    assertThat(authorizationRepository.get(first.id())).contains(first);
+  }
+
+  @Test
   void shouldDeleteOnlyTheGivenAuthorization() {
     // given
     final AuthorizationDto deleted = componentAccess(uniqueId(), "optimize");

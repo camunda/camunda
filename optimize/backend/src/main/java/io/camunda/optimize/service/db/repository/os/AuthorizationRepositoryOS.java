@@ -18,13 +18,16 @@ import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondit
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.Refresh;
 import org.opensearch.client.opensearch.core.DeleteRequest;
 import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.transport.httpclient5.ResponseException;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -66,10 +69,42 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
 
   @Override
   public void upsert(final AuthorizationDto authorization) {
+    index(authorization, OpType.Index);
+  }
+
+  @Override
+  public boolean insertIfAbsent(final AuthorizationDto authorization) {
+    try {
+      index(authorization, OpType.Create);
+      return true;
+    } catch (final RuntimeException e) {
+      if (isConflict(e)) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * The OpenSearch transport reports the 409 of an existing id as a {@link ResponseException},
+   * which the client wraps, so look for it along the cause chain.
+   */
+  private static boolean isConflict(final Throwable error) {
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      if (cause instanceof final ResponseException response
+          && response.status() == HttpStatus.CONFLICT.value()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private void index(final AuthorizationDto authorization, final OpType opType) {
     osClient.index(
         new IndexRequest.Builder<Map<String, Object>>()
             .index(AUTHORIZATION_INDEX_NAME)
             .id(authorization.id())
+            .opType(opType)
             .refresh(Refresh.True)
             .document(authorization.toDocument()));
   }
