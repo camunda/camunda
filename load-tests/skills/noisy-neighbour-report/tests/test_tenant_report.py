@@ -66,7 +66,7 @@ def fake(with_tenant_label=True, *, missing_availability=(), response_ceiling=10
             return [sample(v[index], physicalTenant=t) for t, v in EXPORT.items()]
         if "max_over_time" in promql:
             return [sample(v[0] * 1.5, physicalTenant=t) for t, v in EXPORT.items()] if with_tenant_label else []
-        if "zeebe_exporter_last_exported_position" in promql and "rate(" in promql:
+        if "delta(zeebe_exporter_last_exported_position" in promql:
             return [sample(v[2], physicalTenant=t) for t, v in EXPORT.items()] if with_tenant_label else []
         if "submissions_total" in promql:
             return [r for t, (sub, skip, _, _) in LOAD.items() for r in (sample(sub, tenant=t, outcome="submitted"), sample(skip, tenant=t, outcome="skipped"))]
@@ -184,6 +184,17 @@ class ExportTest(unittest.TestCase):
         query.assert_any_call(tenant_queue, END)
         query.assert_any_call(tenant_queue, END - WINDOW)
         query.assert_any_call(f"max_over_time(({tenant_queue})[{WINDOW}s:1m])", END)
+
+    def test_export_rate_combines_leaders_before_selecting_the_slowest_exporter(self):
+        query = unittest.mock.Mock(return_value=[])
+        report.collect_export(query, "c8-test", WINDOW, END, {})
+
+        position_rate = f'delta(zeebe_exporter_last_exported_position{{namespace="c8-test"}}[{WINDOW}s]) / {WINDOW}'
+        query.assert_any_call(f"sum by (physicalTenant) ({position_rate})", END)
+        query.assert_any_call(
+            f"min by (physicalTenant, partition) (sum by (physicalTenant, partition, exporter) ({position_rate}))",
+            END,
+        )
 
     def test_the_export_lag_is_the_slowest_partition_not_the_sum(self):
         tenants = report.collect_client(fake(), "c8-test", WINDOW, END)

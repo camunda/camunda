@@ -39,9 +39,9 @@ only within one tenant.
 | Export queue (records) | `sum by (physicalTenant) (max by (physicalTenant, partition) (zeebe_log_appender_last_committed_position) - min by (physicalTenant, partition) (zeebe_exporter_last_exported_position))` |
 | Change of the queue | the same expression at the end minus at the start of the window |
 | Highest queue | `max_over_time((<expression>)[W:1m])` |
-| Export rate | `sum by (physicalTenant) (rate(zeebe_exporter_last_exported_position[W]))` |
+| Export rate (fallback) | `sum by (physicalTenant) (delta(zeebe_exporter_last_exported_position[W]) / <window seconds>)` |
 | Queue per partition | `max by (physicalTenant, partition) (zeebe_log_appender_last_committed_position) - min by (physicalTenant, partition) (zeebe_exporter_last_exported_position)`. `min` takes the slowest exporter of the partition |
-| Export rate per partition | `min by (physicalTenant, partition) (rate(zeebe_exporter_last_exported_position[W]))` |
+| Export rate per partition | `min by (physicalTenant, partition) (sum by (physicalTenant, partition, exporter) (delta(zeebe_exporter_last_exported_position[W]) / <window seconds>))`. Use `delta` because position is a gauge. Sum across brokers first to combine partial rates when leadership moves, then take the slowest exporter |
 | Export throughput | the rate per partition above, summed over the partitions of a tenant, and its share of the sum over the tenants. Positions per second, not exact records. Every tenant has its own partitions, so the positions of different tenants are separate logs |
 | Export lag (s) | Queue divided by rate for each partition. The tenant's lag is its worst partition: a summed queue over a summed rate lets the fast partitions hide a slow one. Use the summed queue over the summed rate only when there are no partition metrics. A positive queue with a rate of 0 is a confirmed stall (`stalled`), even if another partition is missing data. Otherwise, a missing queue or rate for any observed partition makes the target unmeasured, not a pass |
 

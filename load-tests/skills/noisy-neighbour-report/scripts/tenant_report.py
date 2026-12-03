@@ -303,6 +303,11 @@ def collect_export(query: QueryFn, namespace: str, window_s: int, at: float, ten
         f" - min by (physicalTenant, partition) (zeebe_exporter_last_exported_position{{{sel}}})"
     )
     backlog = f"sum by (physicalTenant) ({partition_backlog})"
+    position_rate = f"delta(zeebe_exporter_last_exported_position{{{sel}}}[{w}]) / {window_s}"
+    # Combine the old and new leader's contributions before picking the slowest exporter.
+    partition_rate = (
+        f"min by (physicalTenant, partition) (sum by (physicalTenant, partition, exporter) ({position_rate}))"
+    )
     notes: list[str] = []
 
     def apply(results: list[dict], attribute: str) -> int:
@@ -318,17 +323,8 @@ def collect_export(query: QueryFn, namespace: str, window_s: int, at: float, ten
     found = apply(query(backlog, at), "export_backlog")
     apply(query(backlog, at - window_s), "export_backlog_start")
     apply(query(f"max_over_time(({backlog})[{w}:1m])", at), "export_backlog_max")
-    apply(
-        query(
-            f"sum by (physicalTenant) (rate(zeebe_exporter_last_exported_position{{{sel}}}[{w}]))",
-            at,
-        ),
-        "export_rate",
-    )
-    for attribute, promql in (
-        ("backlog", partition_backlog),
-        ("rate", f"min by (physicalTenant, partition) (rate(zeebe_exporter_last_exported_position{{{sel}}}[{w}]))"),
-    ):
+    apply(query(f"sum by (physicalTenant) ({position_rate})", at), "export_rate")
+    for attribute, promql in (("backlog", partition_backlog), ("rate", partition_rate)):
         for r in query(promql, at):
             name, partition = r["metric"].get("physicalTenant"), r["metric"].get("partition")
             if name is None or partition is None or (v := sample_value(r)) is None:
