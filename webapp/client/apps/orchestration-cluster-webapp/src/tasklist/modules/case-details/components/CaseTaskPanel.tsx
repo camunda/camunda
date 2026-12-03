@@ -6,9 +6,8 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useCallback, useState} from 'react';
+import {useCallback, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import {useQueryClient} from '@tanstack/react-query';
 import {
 	Button,
 	Card,
@@ -18,15 +17,18 @@ import {
 	CardFooter,
 	CardHeader,
 	CardTitle,
-	toast,
 } from '@camunda/design-system';
-import {X} from '@camunda/design-system/icons';
+import {LoaderCircle, X} from '@camunda/design-system/icons';
 import type {AuthenticatedCurrentUser, UserTask, Variable} from '@camunda/camunda-api-zod-schemas/8.11';
-import {AssignButton} from '#/tasklist/modules/task-details/components/AssignButton';
+import {AssigneeBadge} from '#/tasklist/modules/available-tasks/components/AssigneeBadge';
 import {CompleteTaskButton} from '#/tasklist/modules/task-details/components/CompleteTaskButton';
 import {useTaskCompletion} from '#/tasklist/modules/task-details/useTaskCompletion';
-import {TaskDetailsForm} from '#/tasklist/modules/task-details-form/components/TaskDetailsForm';
-import {saveTaskDraft, syncTaskDraft} from '#/tasklist/modules/case-details/taskDraft';
+import {
+	TaskDetailsForm,
+	type TaskDetailsFormHandle,
+} from '#/tasklist/modules/task-details-form/components/TaskDetailsForm';
+import {CaseTaskTakeoverDialog} from '#/tasklist/modules/case-details/components/CaseTaskTakeoverDialog';
+import {useCaseTask} from '#/tasklist/modules/case-details/useCaseTask';
 
 type Props = {
 	task: UserTask;
@@ -40,40 +42,41 @@ type Props = {
 /** Works a task inside the case page, so that the case worker stays in the case. */
 const CaseTaskPanel: React.FC<Props> = ({task, currentUser, formSchema, variables, onCompleted, onClose}) => {
 	const {t} = useTranslation();
-	const {status, isCompletionAllowed, isHidden, complete} = useTaskCompletion({
+	const formRef = useRef<TaskDetailsFormHandle>(null);
+	const assignee = task.assignee ?? null;
+	const {status, isHidden, complete} = useTaskCompletion({
 		userTaskKey: task.userTaskKey,
 		currentUser: currentUser.username,
 		taskState: task.state,
-		assignee: task.assignee ?? null,
+		assignee,
 		isSuspended: task.isSuspended,
 		onComplete: onCompleted,
 	});
-	const queryClient = useQueryClient();
-	// The variables that a draft holds in the task's local scope, see syncTaskDraft.
-	const [draftVariableNames, setDraftVariableNames] = useState(
-		() => new Set(variables.filter(({scopeKey}) => scopeKey === task.elementInstanceKey).map(({name}) => name)),
-	);
-	const saveDraft = useCallback(
-		async (draft: Record<string, unknown>) => {
-			const isVisible = await saveTaskDraft(queryClient, task, draft);
-			setDraftVariableNames((names) => new Set([...names, ...Object.keys(draft)]));
-			toast.success(t(isVisible ? 'tasklist.caseTaskDraftSaved' : 'tasklist.caseTaskDraftSavedNotVisibleYet'));
-		},
-		[queryClient, task, t],
-	);
-	const submit = useCallback(
-		async (completionVariables: Record<string, unknown>) => {
-			try {
-				await syncTaskDraft(task, draftVariableNames, completionVariables);
-			} catch (error) {
-				toast.error(t('tasklist.caseTaskDraftSyncFailed'));
-				throw error;
-			}
-
-			complete(completionVariables);
-		},
-		[task, draftVariableNames, complete, t],
-	);
+	const revertForm = useCallback(() => formRef.current?.reset(), []);
+	const {
+		isEditable,
+		takeoverIntent,
+		isAssigning,
+		isSavingDraft,
+		isCompleting,
+		canTakeOver,
+		edit,
+		assignToMe,
+		saveDraft,
+		complete: completeCaseTask,
+		confirmTakeover,
+		cancelTakeover,
+	} = useCaseTask({
+		task,
+		currentUser: currentUser.username,
+		variables,
+		onFormReverted: revertForm,
+		onCompletionReady: complete,
+	});
+	const completionStatus = isCompleting ? 'active' : status;
+	const canWork = isEditable && (status === 'inactive' || status === 'error');
+	const isAssignedToOther = assignee !== null && assignee !== currentUser.username;
+	const handleSaveDraft = useCallback(async (variables: Record<string, unknown>) => saveDraft(variables), [saveDraft]);
 
 	return (
 		<Card className="gap-0 border-[color:var(--info-action-default)] pb-0">
@@ -83,13 +86,21 @@ const CaseTaskPanel: React.FC<Props> = ({task, currentUser, formSchema, variable
 				</CardDescription>
 				<CardTitle className="text-lg">{task.name || task.elementId}</CardTitle>
 				<CardAction className="flex items-center gap-2">
-					<AssignButton
-						userTaskKey={task.userTaskKey}
-						assignee={task.assignee ?? null}
-						taskState={task.state}
-						currentUser={currentUser.username}
-						isSuspended={task.isSuspended}
-					/>
+					{isAssigning ? (
+						<span role="status" className="flex items-center gap-1.5 text-xs text-neutral-foreground-subtle">
+							<LoaderCircle className="size-4 animate-spin" aria-hidden />
+							{t('tasklist.taskHeaderAssigning')}
+						</span>
+					) : (
+						<>
+							<AssigneeBadge currentUser={currentUser} assignee={assignee} isShortFormat={false} />
+							{isAssignedToOther && isEditable ? (
+								<Button size="sm" disabled={!canTakeOver} onClick={assignToMe}>
+									{t('tasklist.taskDetailsAssignToMe')}
+								</Button>
+							) : null}
+						</>
+					)}
 					<Button variant="ghost" size="sm" aria-label={t('tasklist.caseCloseTask')} onClick={onClose}>
 						<X aria-hidden />
 					</Button>
@@ -102,28 +113,37 @@ const CaseTaskPanel: React.FC<Props> = ({task, currentUser, formSchema, variable
 					</CardContent>
 					<CardFooter className="flex justify-end border-t border-border py-3">
 						<CompleteTaskButton
-							status={status}
+							status={completionStatus}
 							isHidden={isHidden}
-							isDisabled={!isCompletionAllowed}
+							isDisabled={!canWork}
 							isSuspended={task.isSuspended}
-							onClick={() => complete()}
+							onClick={() => completeCaseTask()}
 						/>
 					</CardFooter>
 				</>
 			) : (
 				<CardContent className="px-0">
 					<TaskDetailsForm
+						ref={formRef}
 						formSchema={formSchema}
 						variables={variables}
-						completionStatus={status}
-						isCompletionAllowed={isCompletionAllowed}
+						completionStatus={completionStatus}
+						isCompletionAllowed={canWork}
 						isHidden={isHidden}
 						isSuspended={task.isSuspended}
-						onSubmit={submit}
-						onSaveDraft={saveDraft}
+						onSubmit={completeCaseTask}
+						onSaveDraft={handleSaveDraft}
+						isSavingDraft={isSavingDraft}
+						onEdit={edit}
 					/>
 				</CardContent>
 			)}
+			<CaseTaskTakeoverDialog
+				intent={takeoverIntent}
+				assignee={assignee}
+				onConfirm={confirmTakeover}
+				onCancel={cancelTakeover}
+			/>
 		</Card>
 	);
 };
