@@ -35,7 +35,7 @@ A change does **not** break user space when nobody could depend on the old behav
 
 Changes to the libraries the engine uses can break user space too: upgrading a library, switching to another one, or swapping a library for our own code or the reverse. For example, a new release of the FEEL engine can change what an existing expression returns.
 
-Check each release the change ships in, including every backport. Release lines can behave differently, so a change can break user space on one and not on another.
+Check each release the change ships in, including every backport. Release lines can behave differently, so a change can break user space on one and not on another. If a patch has the change, every newer release should have it too. Otherwise users who upgrade lose the change.
 
 ## Is a breaking change allowed?
 
