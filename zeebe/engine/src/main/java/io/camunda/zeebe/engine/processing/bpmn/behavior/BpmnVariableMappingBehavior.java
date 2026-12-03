@@ -145,7 +145,7 @@ public final class BpmnVariableMappingBehavior {
         element,
         payloadSource,
         payloadSource,
-        outputMappingSource(element, context.getElementInstanceKey()));
+        mappingSource(outputMappingSource, element, context.getElementInstanceKey()));
   }
 
   /**
@@ -159,12 +159,15 @@ public final class BpmnVariableMappingBehavior {
         context, element, unknownSource, userTaskCompletionSource, userTaskCompletionSource);
   }
 
-  /** The returned record is reused by the next call, so write the variables before that. */
-  private VariableSourceRecord outputMappingSource(
-      final ExecutableFlowNode element, final long elementInstanceKey) {
-    return outputMappingSource
-        .setElementInstanceKey(elementInstanceKey)
-        .setElementId(element.getId());
+  /**
+   * Sets the element that the mapping belongs to on the given source. The source is reused by the
+   * next call, so write the variables before that.
+   */
+  private static VariableSourceRecord mappingSource(
+      final VariableSourceRecord source,
+      final ExecutableFlowNode element,
+      final long elementInstanceKey) {
+    return source.setElementInstanceKey(elementInstanceKey).setElementId(element.getId());
   }
 
   /**
