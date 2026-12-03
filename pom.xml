@@ -82,7 +82,6 @@
               <exclude>**/build/**</exclude>
               <exclude>**/.gradle/**</exclude>
               <exclude>.claude/worktrees/**</exclude>
-              <exclude>operate/client/**</exclude>
               <exclude>optimize/client/**</exclude>
               <exclude>webapp/client/**</exclude>
               <!--

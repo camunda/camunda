@@ -294,7 +294,6 @@
                 </includes>
                 <excludes>
                   <exclude>zeebe/load-tests/load-tester/**/*</exclude>
-                  <exclude>operate/**/*</exclude>
                 </excludes>
               </licenseSet>
             </licenseSets>
