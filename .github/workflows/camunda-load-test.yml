@@ -368,7 +368,7 @@ jobs:
             echo "::error::Invalid input combination: 'dual-region' cannot be combined with physical-tenant-count."
             exit 1
           fi
-          # Only versions whose platform chart supports zone-aware partitioning (dual_region_supported).
+          # Only versions whose platform chart supports zone-aware partitioning (the version has camunda-platform-values-dual-region.yaml).
           if [[ "${TARGET_VERSION}" != "main" && "${TARGET_VERSION}" != "stable-810" ]]; then
             echo "::error::Invalid input combination: 'dual-region' requires target-version 'main' or 'stable-810', got '${TARGET_VERSION}'."
             exit 1
@@ -715,14 +715,10 @@ jobs:
           # --set k6.tests.default.enabled=true.
           install_namespace "${NAMESPACE}-rb" \
             --load-test-load "${LOAD_TEST_LOAD}" \
-            --dual-region-zone region-b \
-            --dual-region-peer-namespace "${NAMESPACE}-ra" \
-            --dual-region-cluster-name "${NAMESPACE}"
+            --dual-region
           install_namespace "${NAMESPACE}-ra" \
             --load-test-load "${LOAD_TEST_LOAD}" \
-            --dual-region-zone region-a \
-            --dual-region-peer-namespace "${NAMESPACE}-rb" \
-            --dual-region-cluster-name "${NAMESPACE}"
+            --dual-region
 
       - name: Annotate namespace with workflow run URL
         env:
