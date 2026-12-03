@@ -22,28 +22,8 @@ on:
         type: string
         default: stable/8.10
         required: false
-      reuse-tag:
-        description: Pre-built image tag from the internal registry (registry.camunda.cloud). Skips the build step. Cannot be used with orchestration-tag.
-        type: string
-        default: ""
-        required: false
       orchestration-tag:
-        description: Docker Hub orchestration tag. Skips the Camunda and Optimize builds. Cannot be used with reuse-tag.
-        type: string
-        default: ""
-        required: false
-      optimize-tag:
-        description: Optimize tag on Docker Hub, validated when set
-        type: string
-        default: ""
-        required: false
-      identity-tag:
-        description: Identity tag on Docker Hub, validated when set
-        type: string
-        default: ""
-        required: false
-      connectors-tag:
-        description: Connectors tag on Docker Hub, validated when set
+        description: Docker Hub orchestration tag. Skips the Camunda and Optimize builds.
         type: string
         default: ""
         required: false
@@ -59,21 +39,15 @@ on:
         required: false
     outputs:
       image-tag:
-        description: "Tag of the images: orchestration-tag, else reuse-tag, else <name>-<short sha of ref>"
+        description: "Tag of the images: orchestration-tag, else <name>-<short sha of ref>"
         value: ${{ jobs.calculate-image-tag.outputs.image-tag }}
-      metrics-exporter-built:
-        description: true when this workflow builds the metrics exporter image
-        value: ${{ jobs.calculate-image-tag.outputs.metrics-exporter-built }}
 
 env:
   IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
   TEST_OWNER: "@camunda/reliability-testing"
 
-  CONNECTORS_TAG: ${{ inputs.connectors-tag }}
   ENABLE_OPTIMIZE: ${{ inputs.enable-optimize }}
-  IDENTITY_TAG: ${{ inputs.identity-tag }}
   NAME: ${{ inputs.name }}
-  OPTIMIZE_TAG: ${{ inputs.optimize-tag }}
   ORCHESTRATION_TAG: ${{ inputs.orchestration-tag }}
 
 defaults:
@@ -87,14 +61,8 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     outputs:
-      image-tag: ${{ inputs.orchestration-tag != '' && inputs.orchestration-tag || (inputs.reuse-tag != '' && inputs.reuse-tag || steps.image-tag.outputs.image-tag) }}
-      metrics-exporter-built: ${{ inputs.reuse-tag == '' || inputs.orchestration-tag != '' }}
+      image-tag: ${{ inputs.orchestration-tag != '' && inputs.orchestration-tag || steps.image-tag.outputs.image-tag }}
     steps:
-      - name: Validate mutually exclusive inputs
-        if: ${{ inputs.orchestration-tag != '' && inputs.reuse-tag != '' }}
-        run: |
-          echo "::error::Invalid input combination: 'orchestration-tag' and 'reuse-tag' cannot both be provided. Use 'orchestration-tag' for official Docker Hub images or 'reuse-tag' for reusing pre-built images from the internal registry."
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -102,28 +70,16 @@ jobs:
 
       - name: Get image tag
         id: image-tag
-        if: ${{ inputs.orchestration-tag == '' && inputs.reuse-tag == '' }}
+        if: ${{ inputs.orchestration-tag == '' }}
         run: |
           image_tag="${NAME}-$(git rev-parse --short HEAD)"
           echo "image-tag=${image_tag}" >> "$GITHUB_OUTPUT"
           echo "**Built image tag:** \`${image_tag}\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Validate Docker image tags exist
-        if: ${{ inputs.orchestration-tag != '' || inputs.optimize-tag != '' || inputs.identity-tag != '' || inputs.connectors-tag != '' }}
-        # Add -x to trace the call to the script and make it easier to reproduce it locally.
-        shell: bash --noprofile --norc -exo pipefail {0}
-        run: |
-          .github/scripts/load-test-validate-docker-image-tags.sh \
-            "${ORCHESTRATION_TAG}" \
-            "${OPTIMIZE_TAG}" \
-            "${IDENTITY_TAG}" \
-            "${CONNECTORS_TAG}" \
-            "${ENABLE_OPTIMIZE}"
-
   build-camunda-image:
     name: Build Camunda
     needs: calculate-image-tag
-    if: ${{ inputs.reuse-tag == '' && inputs.orchestration-tag == '' }}
+    if: ${{ inputs.orchestration-tag == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -210,7 +166,6 @@ jobs:
 
   build-load-test-images:
     name: Build Starter and Worker
-    if: ${{ inputs.reuse-tag == '' || inputs.orchestration-tag != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: calculate-image-tag
@@ -250,7 +205,6 @@ jobs:
 
   build-metrics-exporter-image:
     name: Build Metrics Exporter
-    if: ${{ inputs.reuse-tag == '' || inputs.orchestration-tag != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: calculate-image-tag
