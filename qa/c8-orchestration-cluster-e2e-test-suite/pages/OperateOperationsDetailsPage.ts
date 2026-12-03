@@ -6,8 +6,14 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {expect, type Locator, type Page} from '@playwright/test';
+import {
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import {waitForAssertion} from '../utils/waitForAssertion';
+import {getBatchOperationState} from '../utils/requestHelpers/batch-operation-requestHelpers';
 
 export class OperateOperationsDetailsPage {
   private page: Page;
@@ -111,44 +117,59 @@ export class OperateOperationsDetailsPage {
   }
 
   /**
-   * Drives Options > Cancel until the cancel command is accepted.
+   * Re-issues Options > Cancel until the engine accepts the command, and stops
+   * there, leaving the page exactly as the accepted click left it.
    *
-   * Same eventual-consistency window as suspendUntilCommandAccepted: the
-   * options menu is driven by the read model, so Cancel becomes clickable
-   * before the freshly created batch is visible to the cancel command. That
-   * click 404s and the UI does not retry, so the state tile stays on
-   * Created/Active for the whole timeout (the original nightly failure).
-   * Re-issue Cancel across that window, reloading between attempts (the detail
-   * view does not auto-refresh, #52021), until the state flips to Canceled.
-   * Throws immediately if the batch finishes first -- a Completed/Failed batch
-   * can no longer be cancelled, so further attempts would be pointless.
+   * Two separate things used to be conflated here. One is that the command can
+   * be refused: the options menu is driven by the read model, so Cancel is
+   * clickable before the freshly created batch is visible to the cancel
+   * command, and that click 404s without the UI retrying it. The other is
+   * whether the detail view then shows the new state by itself, which is
+   * precisely what #52021 covers. Deciding acceptance from the page, and
+   * reloading to get a fresh answer, collapsed the second question into the
+   * first and would have let these tests pass against a view that never
+   * updates on its own.
+   *
+   * So acceptance is read from the engine and the page is never reloaded here.
+   * Asserting that the tile converges is left to the caller, where it stays a
+   * real regression guard.
+   *
+   * Throws if the batch finishes first, since a Completed/Failed batch can no
+   * longer be cancelled and further attempts would be pointless.
    */
-  async cancelUntilCommandAccepted(maxAttempts = 10): Promise<void> {
+  async cancelUntilCommandAccepted(
+    request: APIRequestContext,
+    batchOperationKey: string,
+    maxAttempts = 10,
+  ): Promise<void> {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      const status = await this.getBatchOperationStatus();
-      if (/cancell?ed/i.test(status)) {
+      const state = await getBatchOperationState(request, batchOperationKey);
+      if (/^cancell?ed$/i.test(state)) {
         return;
       }
-      if (/completed|failed/i.test(status)) {
+      if (/^(completed|failed)$/i.test(state)) {
         throw new Error(
-          `Batch reached "${status}" before the cancel command was accepted; ` +
+          `Batch reached "${state}" before the cancel command was accepted; ` +
             `a finished batch can no longer be cancelled.`,
         );
       }
 
-      const cancellable = await this.optionsMenuButton
-        .isEnabled()
-        .catch(() => false);
-      if (cancellable) {
-        // A click that lands before the batch is visible to the command fails
-        // in the UI; swallow it so the next attempt can re-issue it.
-        await this.clickCancelFromOptionsMenu().catch(() => {});
-      }
-      await this.page.reload();
+      // A click that lands before the batch is visible to the command fails in
+      // the UI; swallow it so the next attempt can re-issue the command.
+      await this.clickCancelFromOptionsMenu().catch(() => {});
+      await this.page.waitForTimeout(1_000);
+    }
+
+    // The command can be accepted on the final attempt, so read the engine once
+    // more before calling it a failure.
+    const finalState = await getBatchOperationState(request, batchOperationKey);
+    if (/^cancell?ed$/i.test(finalState)) {
+      return;
     }
 
     throw new Error(
-      `Batch did not reach Canceled within ${maxAttempts} attempts.`,
+      `Cancel command was not accepted within ${maxAttempts} attempts; ` +
+        `the engine still reports "${finalState}".`,
     );
   }
 

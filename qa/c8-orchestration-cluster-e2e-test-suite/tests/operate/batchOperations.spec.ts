@@ -258,7 +258,7 @@ test.describe('Batch Operations', () => {
     );
     await operateOperationsDetailsPage.goto(batchKey);
 
-    await test.step('Click Options > Cancel and wait for state change', async () => {
+    await test.step('Re-issue Options > Cancel until the engine accepts it', async () => {
       await waitForAssertion({
         assertion: async () => {
           await expect(operateOperationsDetailsPage.suspendButton).toBeVisible({
@@ -269,10 +269,14 @@ test.describe('Batch Operations', () => {
           await page.reload();
         },
       });
-      await operateOperationsDetailsPage.cancelUntilCommandAccepted();
+      await operateOperationsDetailsPage.cancelUntilCommandAccepted(
+        request,
+        batchKey,
+      );
     });
 
-    await test.step('Verify state indicator shows Canceled', async () => {
+    await test.step('Verify the state indicator reaches Canceled on its own', async () => {
+      // No reload since the command was accepted: this is the #52021 guard.
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
         {timeout: 20000},
@@ -310,10 +314,14 @@ test.describe('Batch Operations', () => {
           await page.reload();
         },
       });
-      await operateOperationsDetailsPage.cancelUntilCommandAccepted();
+      await operateOperationsDetailsPage.cancelUntilCommandAccepted(
+        request,
+        batchKey,
+      );
     });
 
-    await test.step('Verify state indicator shows Canceled', async () => {
+    await test.step('Verify the state indicator reaches Canceled on its own', async () => {
+      // No reload since the command was accepted: this is the #52021 guard.
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
         {timeout: 20000},
