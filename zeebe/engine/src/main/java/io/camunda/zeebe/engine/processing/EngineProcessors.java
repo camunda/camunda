@@ -464,7 +464,8 @@ public final class EngineProcessors {
         cslCheck,
         tenantCheck,
         commandDistributionBehavior,
-        startEventHandover);
+        startEventHandover,
+        suspensionMetrics);
     addSignalBroadcastProcessors(
         typedRecordProcessors,
         bpmnBehaviors,
@@ -993,7 +994,8 @@ public final class EngineProcessors {
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final CommandDistributionBehavior commandDistributionBehavior,
-      final StartEventHandover startEventHandover) {
+      final StartEventHandover startEventHandover,
+      final SuspensionMetrics suspensionMetrics) {
     final var keyGenerator = processingState.getKeyGenerator();
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_DEFINITION_SUSPENSION,
@@ -1005,7 +1007,8 @@ public final class EngineProcessors {
             cslCheck,
             tenantCheck,
             commandDistributionBehavior,
-            startEventHandover));
+            startEventHandover,
+            suspensionMetrics));
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_DEFINITION_SUSPENSION,
         ProcessDefinitionSuspensionIntent.RESUME,
@@ -1016,7 +1019,8 @@ public final class EngineProcessors {
             cslCheck,
             tenantCheck,
             commandDistributionBehavior,
-            startEventHandover));
+            startEventHandover,
+            suspensionMetrics));
   }
 
   private static void addResourceFetchProcessors(

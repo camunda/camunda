@@ -276,6 +276,68 @@ public class SuspensionMetricsIntegrationTest {
     assertThat(recordedSuspendDurations() - countBefore).isEqualTo(1L);
   }
 
+  @Test
+  public void shouldCountEachSuspendedAndResumedProcessDefinitionVersion() {
+    // given - two versions of the same process
+    final String processId = Strings.newRandomValidBpmnId();
+    deployVersion(processId, "v1");
+    deployVersion(processId, "v2");
+    final double suspendedBefore = processDefinitionSuspensionCounter("suspended");
+    final double resumedBefore = processDefinitionSuspensionCounter("resumed");
+
+    // when
+    engine.processDefinitionSuspension().withBpmnProcessId(processId).suspend();
+
+    // then
+    assertThat(processDefinitionSuspensionCounter("suspended") - suspendedBefore).isEqualTo(2.0);
+
+    // when
+    engine.processDefinitionSuspension().withBpmnProcessId(processId).resume();
+
+    // then
+    assertThat(processDefinitionSuspensionCounter("resumed") - resumedBefore).isEqualTo(2.0);
+  }
+
+  @Test
+  public void shouldNotCountProcessDefinitionVersionThatIsAlreadySuspended() {
+    // given - the first of two versions is already suspended
+    final String processId = Strings.newRandomValidBpmnId();
+    final long firstVersionKey = deployVersion(processId, "v1");
+    deployVersion(processId, "v2");
+    engine.processDefinitionSuspension().withProcessDefinitionKey(firstVersionKey).suspend();
+    final double suspendedBefore = processDefinitionSuspensionCounter("suspended");
+
+    // when - all versions are suspended
+    engine.processDefinitionSuspension().withBpmnProcessId(processId).suspend();
+
+    // then - only the second version changed
+    assertThat(processDefinitionSuspensionCounter("suspended") - suspendedBefore).isEqualTo(1.0);
+  }
+
+  private long deployVersion(final String processId, final String taskName) {
+    return engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .userTask("task", u -> u.name(taskName))
+                .endEvent()
+                .done())
+        .deploy()
+        .getValue()
+        .getProcessesMetadata()
+        .getFirst()
+        .getProcessDefinitionKey();
+  }
+
+  private double processDefinitionSuspensionCounter(final String action) {
+    return registry()
+        .get("zeebe.process.definition.suspension.events.total")
+        .tag("action", action)
+        .counter()
+        .count();
+  }
+
   private MeterRegistry registry() {
     return engine.getMeterRegistry();
   }

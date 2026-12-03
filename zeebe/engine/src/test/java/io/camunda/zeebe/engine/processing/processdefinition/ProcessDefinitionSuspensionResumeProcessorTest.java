@@ -21,6 +21,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.camunda.security.core.authz.TenantAccess;
+import io.camunda.zeebe.engine.metrics.SuspensionMetrics;
 import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
@@ -44,6 +45,7 @@ import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -121,7 +123,8 @@ class ProcessDefinitionSuspensionResumeProcessorTest {
             cslCheck,
             tenantCheck,
             commandDistributionBehavior,
-            startEventHandover);
+            startEventHandover,
+            new SuspensionMetrics(new SimpleMeterRegistry()));
     final var command =
         command(new ProcessDefinitionSuspensionRecord().setBpmnProcessId(PROCESS_ID));
 
@@ -160,7 +163,8 @@ class ProcessDefinitionSuspensionResumeProcessorTest {
             cslCheck,
             tenantCheck,
             commandDistributionBehavior,
-            startEventHandover);
+            startEventHandover,
+            new SuspensionMetrics(new SimpleMeterRegistry()));
 
     // when
     processor.processRecord(
@@ -217,7 +221,8 @@ class ProcessDefinitionSuspensionResumeProcessorTest {
         cslCheck,
         tenantCheck,
         commandDistributionBehavior,
-        startEventHandover);
+        startEventHandover,
+        new SuspensionMetrics(new SimpleMeterRegistry()));
   }
 
   @SuppressWarnings("unchecked")
