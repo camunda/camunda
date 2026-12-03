@@ -507,6 +507,17 @@ public final class ReconfigurationHelper {
   }
 
   private void anointInternal(final CompletableFuture<Void> future) {
+    // Only an active member can become a candidate: a passive member has no vote and keeps no
+    // election timer, so it must not take leadership by itself either.
+    final var localType = raftContext.getCluster().getLocalMember().getType();
+    if (localType != RaftMember.Type.ACTIVE) {
+      future.completeExceptionally(
+          new IllegalStateException(
+              "Expected to anoint an ACTIVE member, but the local member is %s"
+                  .formatted(localType)));
+      return;
+    }
+
     // Register a leader election listener to wait for the election of this node.
     final Consumer<RaftMember> electionListener =
         new Consumer<>() {

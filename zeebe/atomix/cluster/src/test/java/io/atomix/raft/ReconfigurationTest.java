@@ -2242,4 +2242,44 @@ final class ReconfigurationTest {
       return Map.of(id1, Type.ACTIVE, id2, Type.ACTIVE);
     }
   }
+
+  /** A passive member has no vote, so no path may make it a candidate or the leader. */
+  @Nested
+  final class PassiveMemberLeadership {
+
+    @Test
+    void shouldRejectAnointOfPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+      final var passive = servers.get(2);
+
+      // when
+      final var anointed = passive.anoint();
+
+      // then
+      assertThat(anointed)
+          .failsWithin(Duration.ofSeconds(5))
+          .withThrowableOfType(ExecutionException.class)
+          .withCauseInstanceOf(IllegalStateException.class);
+      assertThat(passive.getRole()).isEqualTo(RaftServer.Role.PASSIVE);
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    /** Starts a cluster [1A, 2A] that member 3 joins as a PASSIVE member. */
+    private List<RaftServer> startWithPassiveMember(final Path tmp) {
+      final var id1 = MemberId.from("1");
+      final var id2 = MemberId.from("2");
+      final var id3 = MemberId.from("3");
+      final var m1 = createServer(tmp, StaticClusterMembershipService.of(id1, id2, id3));
+      final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1, id3));
+      CompletableFuture.allOf(m1.bootstrap(id1, id2), m2.bootstrap(id1, id2)).join();
+      assertThat(appendEntry(awaitLeader(m1, m2)).commit()).succeedsWithin(Duration.ofSeconds(5));
+
+      final var m3 = createServer(tmp, StaticClusterMembershipService.of(id3, id1, id2));
+      assertThat(m3.join(Type.PASSIVE, List.of(id1, id2, id3)))
+          .succeedsWithin(Duration.ofSeconds(30));
+      return List.of(m1, m2, m3);
+    }
+  }
 }
