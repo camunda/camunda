@@ -19,6 +19,7 @@ import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.JoinRequest;
+import io.atomix.raft.protocol.LeadershipTransferInitiateRequest;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReconfigureRequest;
@@ -2290,6 +2291,35 @@ final class ReconfigurationTest {
                 assertThat(transferResponse.error().type())
                     .isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
               });
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    @Test
+    void shouldRejectCoordinatedTransferToPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+
+      // when
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .leadershipTransferInitiate(
+                  leader.cluster().getLocalMember().memberId(),
+                  LeadershipTransferInitiateRequest.builder()
+                      .withDesiredLeader(MemberId.from("3"))
+                      .withCoordinator(MemberId.from("coordinator"))
+                      .withCoordinatorConfigVersion(1)
+                      .withCorrelationId(1)
+                      .build());
+
+      // then
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .satisfies(
+              initiateResponse ->
+                  assertThat(initiateResponse.rejectionReason())
+                      .isEqualTo(LeadershipTransferResult.NOT_MEMBER));
       assertThat(leader.isLeader()).isTrue();
     }
 

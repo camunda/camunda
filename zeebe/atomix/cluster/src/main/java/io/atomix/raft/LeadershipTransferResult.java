@@ -25,7 +25,7 @@ public enum LeadershipTransferResult {
   TRANSFERRED,
   /** The desired leader is already the leader; nothing to do. */
   ALREADY_LEADER,
-  /** The desired leader is not a member of the partition. */
+  /** The desired leader is not a member of the partition, or not an active (voting) one. */
   NOT_MEMBER,
   /**
    * The desired leader has not acknowledged an append in this term, so its log has not converged.
