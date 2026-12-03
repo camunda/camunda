@@ -24,7 +24,7 @@ function OperateRouteError({error}: ErrorComponentProps) {
 
 	if (error instanceof ComponentNotAvailableError || error instanceof ForbiddenError) {
 		return (
-			<PageLayout>
+			<PageLayout className="h-full">
 				<ForbiddenPage />
 			</PageLayout>
 		);
