@@ -603,7 +603,9 @@ test.describe('processes page', () => {
       },
     });
 
-    await expect(page.getByLabel('Sort by Operation State')).toBeInViewport();
+    await expect(
+      page.getByRole('columnheader', {name: 'Operation State'}),
+    ).toBeInViewport();
 
     await expect(page).toHaveScreenshot();
   });
