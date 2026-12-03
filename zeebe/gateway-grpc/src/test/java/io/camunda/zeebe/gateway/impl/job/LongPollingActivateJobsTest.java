@@ -15,6 +15,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -1057,6 +1058,14 @@ final class LongPollingActivateJobsTest {
                     .setRequestTimeout(500)
                     .build()));
 
+    // Stub up front on the test thread. Re-stubbing the spy from the actor thread races with the
+    // test thread polling request::isAborted: Mockito's pending stubbing is per mock, not per
+    // thread, so a concurrent isAborted() call can consume it (WrongTypeOfReturnValue).
+    final var sendingFails = new AtomicBoolean();
+    doAnswer(invocation -> sendingFails.get() ? responseNotSent : invocation.callRealMethod())
+        .when(request)
+        .tryToSendActivatedJobs(any());
+
     // visit-order based, as the start partition is random and the request may reach the
     // partitions in any order
     final var partitionVisits = new AtomicInteger();
@@ -1066,7 +1075,7 @@ final class LongPollingActivateJobsTest {
             activateJobsStub.addAvailableJobs(TYPE, MAX_JOBS_TO_ACTIVATE);
           } else {
             activateJobsStub.addAvailableJobs(TYPE, MAX_JOBS_TO_ACTIVATE);
-            doReturn(responseNotSent).when(request).tryToSendActivatedJobs(any());
+            sendingFails.set(true);
           }
         });
 
