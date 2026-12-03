@@ -166,6 +166,21 @@ describe('<Processes /> (design system)', () => {
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({errorMessage: 'timeout'});
 	});
 
+	it('should hide manually added optional filters when the header requests it', async () => {
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Error message'}));
+		await expect.element(screen.getByLabelText('Error message')).toBeVisible();
+
+		await screen.router.navigate({
+			to: PATH,
+			search: {active: true, incidents: true},
+			state: (state) => ({...state, operateHideOptionalFilters: true}),
+		});
+
+		await expect.element(screen.getByLabelText('Error message')).not.toBeInTheDocument();
+	});
+
 	it('should keep malformed date bounds on mount and drop them when another filter is submitted', async () => {
 		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 		const screen = await renderWithRouter(Harness, {
