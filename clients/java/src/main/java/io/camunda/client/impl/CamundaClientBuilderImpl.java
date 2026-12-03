@@ -805,8 +805,8 @@ public final class CamundaClientBuilderImpl
 
   @Override
   public CamundaClientBuilder connectTimeout(final Duration connectTimeout) {
-    if (connectTimeout.isNegative() || connectTimeout.isZero()) {
-      throw new IllegalArgumentException("The connect timeout must be a positive number.");
+    if (connectTimeout.isNegative()) {
+      throw new IllegalArgumentException("The connect timeout must not be negative.");
     }
 
     this.connectTimeout = connectTimeout;
