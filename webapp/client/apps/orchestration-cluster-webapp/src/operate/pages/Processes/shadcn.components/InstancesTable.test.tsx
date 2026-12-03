@@ -134,8 +134,8 @@ describe('<InstancesTable /> (design system)', () => {
 
 		const screen = await renderInstancesTable();
 
-		await expect.element(screen.getByRole('button', {name: 'Start date'})).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Business ID'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Start date'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Business ID'})).not.toBeInTheDocument();
 	});
 
 	it('should show the operation state column when filtered by a batch operation', async ({worker}) => {

@@ -9,7 +9,7 @@
 import {useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@tanstack/react-router';
-import {Button, EmptyState, linkVariants, Text} from '@camunda/design-system';
+import {Button, EmptyState, linkVariants, Text, type DataTableColumn} from '@camunda/design-system';
 import {CircleCheck, FunnelX, Search} from '@camunda/design-system/icons';
 import {cn} from '#/shared/cn';
 import {SortableTable} from '#/operate/shared/SortableTable/shadcn.components/SortableTable';
@@ -118,37 +118,37 @@ const IncidentsTable: React.FC<Props> = ({
 	const {errorTypes, setErrorTypes} = useIncidentsFilter();
 	const {hasSelection} = useProcessInstanceElementSelection();
 
-	const columns = useMemo(
+	const columns = useMemo<Array<DataTableColumn<EnhancedIncident> & {id: string}>>(
 		() => [
 			{
-				key: 'errorMessage',
-				label: t('operate.processInstance.incidents.errorMessage'),
-				render: (incident: EnhancedIncident) => (
+				id: 'errorMessage',
+				header: t('operate.processInstance.incidents.errorMessage'),
+				cell: ({row}) => (
 					<span
 						data-error-message=""
-						data-selected-row={incident.isSelected ? '' : undefined}
+						data-selected-row={row.original.isSelected ? '' : undefined}
 						className="block min-w-0"
 					>
-						{incident.isSelected && (
+						{row.original.isSelected && (
 							<span className="sr-only">{t('operate.processInstance.incidents.selectedRow')}</span>
 						)}
-						<TruncatedText text={incident.errorMessage} />
+						<TruncatedText text={row.original.errorMessage} />
 					</span>
 				),
 			},
 			{
-				key: 'errorType',
-				label: t('operate.processInstance.incidents.type'),
-				sortKey: 'errorType',
-				render: (incident: EnhancedIncident) => t(`operate.processInstance.incidents.errorTypes.${incident.errorType}`),
+				id: 'errorType',
+				header: t('operate.processInstance.incidents.type'),
+				enableSorting: true,
+				cell: ({row}) => t(`operate.processInstance.incidents.errorTypes.${row.original.errorType}`),
 			},
 			{
-				key: 'elementName',
-				label: t('operate.processInstance.incidents.failingElement'),
-				render: (incident: EnhancedIncident) => (
+				id: 'elementName',
+				header: t('operate.processInstance.incidents.failingElement'),
+				cell: ({row}) => (
 					<span data-element-name="" className="block min-w-0">
 						<ElementName
-							incident={incident}
+							incident={row.original}
 							processInstanceKey={processInstanceKey}
 							tenantId={tenantId}
 							decisionInstancesByElementKey={decisionInstancesByElementKey}
@@ -157,21 +157,19 @@ const IncidentsTable: React.FC<Props> = ({
 				),
 			},
 			{
-				key: 'creationTime',
-				label: t('operate.processInstance.incidents.created'),
-				sortKey: 'creationTime',
-				isDefault: true,
-				defaultOrder: 'DESC' as const,
-				render: (incident: EnhancedIncident) => formatTimestamp(incident.creationTime),
+				id: 'creationTime',
+				header: t('operate.processInstance.incidents.created'),
+				enableSorting: true,
+				cell: ({row}) => formatTimestamp(row.original.creationTime),
 			},
 			{
-				key: 'operations',
-				label: t('operate.processInstance.incidents.operations'),
-				render: (incident: EnhancedIncident) =>
-					incident.processInstanceKey === processInstanceKey ? (
+				id: 'operations',
+				header: t('operate.processInstance.incidents.operations'),
+				cell: ({row}) =>
+					row.original.processInstanceKey === processInstanceKey ? (
 						<IncidentOperation
-							incidentKey={incident.incidentKey}
-							jobKey={incident.jobKey}
+							incidentKey={row.original.incidentKey}
+							jobKey={row.original.jobKey}
 							disabled={isProcessInstanceSuspended}
 						/>
 					) : null,
@@ -263,6 +261,7 @@ const IncidentsTable: React.FC<Props> = ({
 				STICKY_LAST_COLUMN_CLASS_NAME,
 			)}
 			columns={columns}
+			defaultSort={{field: 'creationTime', order: 'DESC'}}
 			rows={state === 'empty' ? [] : incidents}
 			rowKey={(incident) => incident.incidentKey}
 			emptyState={emptyState}

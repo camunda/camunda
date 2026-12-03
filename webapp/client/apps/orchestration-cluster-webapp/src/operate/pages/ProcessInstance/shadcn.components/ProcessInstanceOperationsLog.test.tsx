@@ -254,7 +254,7 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 				failureResponse: auditLogsResponse(createAuditLog()),
 			}),
 		);
-		await userEvent.click(screen.getByRole('button', {name: 'Entity Type'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Sort by Entity Type'}));
 
 		await expect.element(screen.getByRole('cell', {name: 'Resolve'})).toBeVisible();
 	});
