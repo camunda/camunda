@@ -119,6 +119,11 @@ read their durations from the variables `creditReportTimeout`, `signatureReminde
 | `SO-…-11`   | First order due                     | After 1 minute, the timer opens Review the first order                                      |
 | `AC-…-01`   | Address change                      | No case marker: no stages, all open tasks                                                   |
 
+Several cases also get comments from the user or client the seed signs in as: the loans 02, 03 and 04, the claims
+02, 04, 10 and 12 (completed, so its comments are read-only), the onboardings 03, 04 and 07, and the suppliers 04
+and 10. The seed adds them in order, so they read as a conversation, and skips them on a cluster without the
+comment API.
+
 ## Run
 
 ```bash
