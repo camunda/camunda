@@ -10,9 +10,9 @@ package io.camunda.it.rdbms.db;
 import org.junit.jupiter.api.Tag;
 
 /**
- * Runs the scenarios of {@link RdbmsExporterPositionRecoveryIT} with the default flush interval, so
- * that the periodic flush, not a record-triggered flush, detects the position mismatch and the
- * exporter must reopen from a scheduled task.
+ * Runs the scenarios of {@link RdbmsExporterPositionRecoveryIT} with a flush interval of 0.5 s
+ * instead of {@code PT0S}, so that the periodic flush, not a record-triggered flush, detects the
+ * position mismatch and the exporter must reopen from a scheduled task.
  */
 @Tag("rdbms")
 class RdbmsExporterIntervalFlushPositionRecoveryIT extends RdbmsExporterPositionRecoveryIT {
