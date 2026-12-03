@@ -11,6 +11,7 @@ import {
   type APIRequestContext,
   type Locator,
   type Page,
+  type Response,
 } from '@playwright/test';
 import {waitForAssertion} from '../utils/waitForAssertion';
 import {getBatchOperationState} from '../utils/requestHelpers/batch-operation-requestHelpers';
@@ -117,6 +118,32 @@ export class OperateOperationsDetailsPage {
   }
 
   /**
+   * Clicks Options > Cancel and reports whether the engine accepted it, by
+   * watching the cancellation call the click fires rather than any later view
+   * of the batch. 204 is acceptance; a 404 inside the eventual-consistency
+   * window, or no call at all because the menu would not open, is not.
+   */
+  private async issueCancelAndAwaitAcceptance(
+    batchOperationKey: string,
+    timeout = 15_000,
+  ): Promise<boolean> {
+    const isCancellationCall = (response: Response) =>
+      response.request().method() === 'POST' &&
+      response
+        .url()
+        .includes(`/batch-operations/${batchOperationKey}/cancellation`);
+
+    const [response] = await Promise.all([
+      this.page
+        .waitForResponse(isCancellationCall, {timeout})
+        .catch(() => null),
+      this.clickCancelFromOptionsMenu().catch(() => null),
+    ]);
+
+    return response?.status() === 204;
+  }
+
+  /**
    * Re-issues Options > Cancel until the engine accepts the command, and stops
    * there, leaving the page exactly as the accepted click left it.
    *
@@ -130,9 +157,13 @@ export class OperateOperationsDetailsPage {
    * first and would have let these tests pass against a view that never
    * updates on its own.
    *
-   * So acceptance is read from the engine and the page is never reloaded here.
-   * Asserting that the tile converges is left to the caller, where it stays a
-   * real regression guard.
+   * Acceptance is therefore the 204 on the cancellation call itself, not a
+   * later state read: the batch endpoint serves an eventually consistent read
+   * model, so an accepted command that has not been indexed yet would read as
+   * a failure. The state read is kept only as a backstop, for an attempt whose
+   * response was missed. The page is never reloaded here; asserting that the
+   * tile converges is left to the caller, where it stays a real regression
+   * guard.
    *
    * Throws if the batch finishes first, since a Completed/Failed batch can no
    * longer be cancelled and further attempts would be pointless.
@@ -142,34 +173,37 @@ export class OperateOperationsDetailsPage {
     batchOperationKey: string,
     maxAttempts = 10,
   ): Promise<void> {
+    let lastState = 'unknown';
+
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      const state = await getBatchOperationState(request, batchOperationKey);
-      if (/^cancell?ed$/i.test(state)) {
+      lastState = await getBatchOperationState(request, batchOperationKey);
+      if (/^cancell?ed$/i.test(lastState)) {
         return;
       }
-      if (/^(completed|failed)$/i.test(state)) {
+      if (/^(completed|failed)$/i.test(lastState)) {
         throw new Error(
-          `Batch reached "${state}" before the cancel command was accepted; ` +
-            `a finished batch can no longer be cancelled.`,
+          `Batch reached "${lastState}" before the cancel command was ` +
+            `accepted; a finished batch can no longer be cancelled.`,
         );
       }
 
-      // A click that lands before the batch is visible to the command fails in
-      // the UI; swallow it so the next attempt can re-issue the command.
-      await this.clickCancelFromOptionsMenu().catch(() => {});
+      if (await this.issueCancelAndAwaitAcceptance(batchOperationKey)) {
+        return;
+      }
+
       await this.page.waitForTimeout(1_000);
     }
 
-    // The command can be accepted on the final attempt, so read the engine once
-    // more before calling it a failure.
-    const finalState = await getBatchOperationState(request, batchOperationKey);
-    if (/^cancell?ed$/i.test(finalState)) {
+    // Backstop for a final attempt whose response went unobserved: the read
+    // model may have caught up with a command that was in fact accepted.
+    lastState = await getBatchOperationState(request, batchOperationKey);
+    if (/^cancell?ed$/i.test(lastState)) {
       return;
     }
 
     throw new Error(
       `Cancel command was not accepted within ${maxAttempts} attempts; ` +
-        `the engine still reports "${finalState}".`,
+        `the engine still reports "${lastState}".`,
     );
   }
 
