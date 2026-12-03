@@ -70,6 +70,37 @@ final class SystemPartitionMembers {
   }
 
   /**
+   * The type of every member of the system partition for its first start, with the default number
+   * of voters of the static configuration.
+   */
+  static Map<MemberId, Type> memberTypes(final BrokerCfg brokerCfg) {
+    return memberTypes(votingZones(brokerCfg));
+  }
+
+  /**
+   * The zones with their default number of voters. In a zone, the voters are its replicas of the
+   * data partitions, or a single voter in a zone without replicas, such as the control zone of a
+   * cluster over two and a half regions. Without zones, they are the largest odd number that is not
+   * above the replication factor and the cluster size: an even number of voters tolerates no more
+   * failures than the odd number below it.
+   */
+  static List<VotingZone> votingZones(final BrokerCfg brokerCfg) {
+    final var partitioning = brokerCfg.getExperimental().getPartitioning();
+    if (partitioning.getScheme() == Scheme.ZONE_AWARE) {
+      return partitioning.getZoneAware().zones().stream()
+          .map(
+              zone ->
+                  new VotingZone(
+                      zone.name(), zone.numberOfBrokers(), Math.max(1, zone.numberOfReplicas())))
+          .toList();
+    }
+    final var cluster = brokerCfg.getCluster();
+    final var maxVoters = Math.min(cluster.getReplicationFactor(), cluster.getClusterSize());
+    final var voters = maxVoters % 2 == 0 ? maxVoters - 1 : maxVoters;
+    return List.of(new VotingZone(null, cluster.getClusterSize(), voters));
+  }
+
+  /**
    * The type of every member of the system partition for its first start: in each zone, the brokers
    * with the lowest node ids are voters ({@link Type#ACTIVE}) and the others are {@link
    * Type#PASSIVE}. The result depends only on the zones, so that every broker calculates the same
