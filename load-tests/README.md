@@ -34,7 +34,12 @@ See the [setup README](setup/README.md) for full details.
 
 ## Workflow Overview
 
-All automated load tests flow through `camunda-load-test.yml`, which builds the images with the reusable [`camunda-load-test-build.yml`](../.github/workflows/camunda-load-test-build.yml) and deploys via the same Makefiles used for manual deployments.
+All automated load tests flow through `camunda-load-test.yml`, which:
+
+1. Builds the images with the reusable [`camunda-load-test-build.yml`](../.github/workflows/camunda-load-test-build.yml) ;
+2. Then deploys with the reusable [`camunda-load-test-deploy.yml`](../.github/workflows/camunda-load-test-deploy.yml).
+
+It uses the same Makefiles and scripts as manual deployments.
 
 ```mermaid
 graph TD
@@ -56,6 +61,7 @@ graph TD
         RELEASE["camunda-release-load-test.yaml<br/><i>workflow_call</i>"]
         CORE["camunda-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
         BUILD["camunda-load-test-build.yml<br/><i>workflow_call + workflow_dispatch</i>"]
+        DEPLOY["camunda-load-test-deploy.yml<br/><i>workflow_call</i>"]
         ECS["camunda-ecs-weekly-load-test.yaml<br/><i>workflow_call + workflow_dispatch</i>"]
         VERIFY["camunda-verify-and-cleanup-<br/>load-test.yml<br/><i>workflow_call</i>"]
         VARIANT["stress-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
@@ -95,7 +101,8 @@ graph TD
     ADHOC --> RELEASE
 
     CORE -- "build images<br/>(skipped with reuse-tag)" --> BUILD
-    CORE -- "newLoadTest.sh + make install" --> MAKEFILE
+    CORE -- "deploy the cluster<br/>under test" --> DEPLOY
+    DEPLOY -- "newLoadTest.sh + make install" --> MAKEFILE
     MAKEFILE -- "Helm install" --> GKE
     PROFILE -- "async-profiler" --> GKE
     VERIFY -- "kubectl wait" --> GKE
