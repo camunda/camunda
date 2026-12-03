@@ -444,10 +444,10 @@ export async function resumeAndListOutcomes(
 }
 
 /**
- * Suspends one version and waits until search reports it `SUSPENDED`. The
- * response only confirms the deployment partition, and the other partitions
- * can still create instances until the distributed command reaches them; the
- * export wait gives them that time before creations are asserted.
+ * Suspends one version and waits until search reports it `SUSPENDED`. Search is
+ * fed by the deployment partition only, so this says nothing about the other
+ * partitions; tests that assert rejected creations follow it with
+ * `waitUntilSuspendedOnEveryPartition`.
  */
 export async function suspendDefinitionAndWait(
   request: APIRequestContext,
@@ -515,50 +515,96 @@ export async function createInstancesUntilEveryPartition(
   return reached;
 }
 
+type SuspendedVersion = {
+  processDefinitionKey: string;
+  processDefinitionId: string;
+  processDefinitionVersion: number;
+};
+
 /**
- * Alternates a create of the suspended version, which must be rejected, with a
- * create of an active `probeDefinitionKey`, until the probes have landed on
- * every partition or `maxAttempts` is reached. Returns the partitions the probes
- * reached.
+ * Creates instances of the suspended version until `partitions * 2` creates in a
+ * row are rejected as suspended, and returns the keys of any that were still
+ * created on the way, each also handed to `onCreated` for teardown.
  *
- * No API routes a create to a chosen partition and a rejected create returns no
- * key, so the probes are the evidence that the gateway's round-robin rotated
- * through every partition while the suspended creates were being rejected.
+ * The suspend response does not wait for the distributed command, so a partition
+ * that has not applied it yet still creates instances. A run of rejections spans
+ * the gateway's round-robin; the counter is shared with parallel specs, so the
+ * draws are not guaranteed to be distinct partitions, hence the doubled run.
  */
-export async function expectCreationRejectedWhileProbesReachEveryPartition(
+export async function waitUntilSuspendedOnEveryPartition(
   request: APIRequestContext,
-  suspended: {
-    processDefinitionKey: string;
-    processDefinitionId: string;
-    processDefinitionVersion: number;
-  },
-  probeDefinitionKey: string,
+  suspended: SuspendedVersion,
   partitions: number,
-  maxAttempts: number,
   onCreated: (processInstanceKey: string) => void,
-): Promise<Set<number>> {
-  const reached = new Set<number>();
+): Promise<string[]> {
+  const created: string[] = [];
+  const required = partitions * 2;
+  let rejectionsInARow = 0;
   for (
     let attempt = 0;
-    attempt < maxAttempts && reached.size < partitions;
+    attempt < partitions * 20 && rejectionsInARow < required;
     attempt++
   ) {
+    const res = await createProcessInstanceRequest(request, {
+      processDefinitionKey: suspended.processDefinitionKey,
+    });
+    if (res.status() === 200) {
+      const {processInstanceKey} = await res.json();
+      onCreated(processInstanceKey);
+      created.push(processInstanceKey);
+      rejectionsInARow = 0;
+      continue;
+    }
     await expectCreationRejectedAsSuspended(
-      await createProcessInstanceRequest(request, {
-        processDefinitionKey: suspended.processDefinitionKey,
-      }),
+      res,
       suspended.processDefinitionId,
       suspended.processDefinitionVersion,
     );
-    const probe = await createProcessInstanceRequest(request, {
-      processDefinitionKey: probeDefinitionKey,
-    });
-    await assertStatusCode(probe, 200);
-    const {processInstanceKey} = await probe.json();
-    onCreated(processInstanceKey);
-    reached.add(partitionOf(processInstanceKey));
+    rejectionsInARow++;
   }
-  return reached;
+  expect(rejectionsInARow).toBe(required);
+  return created;
+}
+
+/**
+ * The resume counterpart: creates instances until `partitions * 2` creates in a
+ * row succeed, tolerating suspended rejections from partitions that have not
+ * applied the resume yet. Returns every created key, each also handed to
+ * `onCreated`.
+ */
+export async function waitUntilActiveOnEveryPartition(
+  request: APIRequestContext,
+  resumed: SuspendedVersion,
+  partitions: number,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const created: string[] = [];
+  const required = partitions * 2;
+  let createdInARow = 0;
+  for (
+    let attempt = 0;
+    attempt < partitions * 20 && createdInARow < required;
+    attempt++
+  ) {
+    const res = await createProcessInstanceRequest(request, {
+      processDefinitionKey: resumed.processDefinitionKey,
+    });
+    if (res.status() !== 200) {
+      await expectCreationRejectedAsSuspended(
+        res,
+        resumed.processDefinitionId,
+        resumed.processDefinitionVersion,
+      );
+      createdInARow = 0;
+      continue;
+    }
+    const {processInstanceKey} = await res.json();
+    onCreated(processInstanceKey);
+    created.push(processInstanceKey);
+    createdInARow++;
+  }
+  expect(createdInARow).toBe(required);
+  return created;
 }
 
 /** Polls GET by key, the endpoint a client reads a single definition with. */

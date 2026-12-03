@@ -21,7 +21,6 @@ import {
   deployUserTaskProcessVersions,
   drainProcessDefinition,
   expectCreationRejectedAsSuspended,
-  expectCreationRejectedWhileProbesReachEveryPartition,
   expectProcessDefinitionDeleted,
   expectProcessDefinitionKeys,
   expectProcessDefinitionState,
@@ -38,6 +37,8 @@ import {
   suspendAndListOutcomes,
   suspendDefinitionAndWait,
   suspendProcessDefinitions,
+  waitUntilActiveOnEveryPartition,
+  waitUntilSuspendedOnEveryPartition,
 } from '@requestHelpers';
 import {
   extendedAssertionOptions,
@@ -208,7 +209,18 @@ test.describe('Process Definition Suspension API', () => {
       const processDefinitionId = uniquePrefixedId('pd-suspend-create');
       const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
       const processDefinitionKey = v1!.processDefinitionKey;
+      const partitions = await partitionsCount(request);
       await suspendDefinitionAndWait(request, processDefinitionKey);
+      const slippedThrough = await waitUntilSuspendedOnEveryPartition(
+        request,
+        {
+          processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        partitions,
+        (key) => instancesToCancel.push(key),
+      );
 
       const attempts = [
         {processDefinitionKey},
@@ -227,7 +239,11 @@ test.describe('Process Definition Suspension API', () => {
           1,
         );
       }
-      await expectProcessInstanceCount(request, {processDefinitionKey}, 0);
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey},
+        slippedThrough.length,
+      );
     });
 
     test('Creation by id only starts the latest active version and is rejected once every version is suspended', async ({
@@ -238,7 +254,18 @@ test.describe('Process Definition Suspension API', () => {
         processDefinitionId,
         2,
       );
+      const partitions = await partitionsCount(request);
       await suspendDefinitionAndWait(request, v2!.processDefinitionKey);
+      await waitUntilSuspendedOnEveryPartition(
+        request,
+        {
+          processDefinitionKey: v2!.processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 2,
+        },
+        partitions,
+        (key) => instancesToCancel.push(key),
+      );
 
       const onLatestActive = await createProcessInstanceRequest(request, {
         processDefinitionId,
@@ -250,6 +277,16 @@ test.describe('Process Definition Suspension API', () => {
       expect(instance.processDefinitionVersion).toBe(1);
 
       await suspendDefinitionAndWait(request, v1!.processDefinitionKey);
+      await waitUntilSuspendedOnEveryPartition(
+        request,
+        {
+          processDefinitionKey: v1!.processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        partitions,
+        (key) => instancesToCancel.push(key),
+      );
       const allSuspended = await createProcessInstanceRequest(request, {
         processDefinitionId,
       });
@@ -269,12 +306,29 @@ test.describe('Process Definition Suspension API', () => {
         processDefinitionId,
         2,
       );
+      const versions = [v1!, v2!].map((v) => ({
+        processDefinitionKey: v.processDefinitionKey,
+        processDefinitionId,
+        processDefinitionVersion: v.processDefinitionVersion,
+      }));
+      const partitions = await partitionsCount(request);
+      const settled: string[] = [];
       await suspendAndListOutcomes(request, {processDefinitionId});
       await expectProcessDefinitionState(
         request,
         v2!.processDefinitionKey,
         'SUSPENDED',
       );
+      for (const version of versions) {
+        settled.push(
+          ...(await waitUntilSuspendedOnEveryPartition(
+            request,
+            version,
+            partitions,
+            (key) => instancesToCancel.push(key),
+          )),
+        );
+      }
       for (const definition of [v1!, v2!]) {
         await expectCreationRejectedAsSuspended(
           await createProcessInstanceRequest(request, {
@@ -291,6 +345,16 @@ test.describe('Process Definition Suspension API', () => {
         v2!.processDefinitionKey,
         'ACTIVE',
       );
+      for (const version of versions) {
+        settled.push(
+          ...(await waitUntilActiveOnEveryPartition(
+            request,
+            version,
+            partitions,
+            (key) => instancesToCancel.push(key),
+          )),
+        );
+      }
       const byKey = await createProcessInstanceRequest(request, {
         processDefinitionKey: v1!.processDefinitionKey,
       });
@@ -304,7 +368,11 @@ test.describe('Process Definition Suspension API', () => {
       const createdById = await byIdOnly.json();
       instancesToCancel.push(createdById.processInstanceKey);
       expect(createdById.processDefinitionVersion).toBe(2);
-      await expectProcessInstanceCount(request, {processDefinitionId}, 2);
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionId},
+        settled.length + 2,
+      );
     });
 
     test('A running instance of a suspended version stays active and runs to completion', async ({
@@ -511,35 +579,33 @@ test.describe('Process Definition Suspension API', () => {
       const processDefinitionId = uniquePrefixedId('pd-suspend-partitions');
       const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
       const processDefinitionKey = v1!.processDefinitionKey;
-      const probe = await deployUserTaskProcess(
-        uniquePrefixedId('pd-suspend-partitions-probe'),
-      );
-      const attempts = partitions * 10;
+      const version = {
+        processDefinitionKey,
+        processDefinitionId,
+        processDefinitionVersion: 1,
+      };
 
       await suspendDefinitionAndWait(request, processDefinitionKey);
-
-      const rotatedThrough =
-        await expectCreationRejectedWhileProbesReachEveryPartition(
-          request,
-          {
-            processDefinitionKey,
-            processDefinitionId,
-            processDefinitionVersion: 1,
-          },
-          probe.processDefinitionKey,
-          partitions,
-          attempts,
-          (key) => instancesToCancel.push(key),
-        );
-      expect(rotatedThrough.size).toBe(partitions);
+      await waitUntilSuspendedOnEveryPartition(
+        request,
+        version,
+        partitions,
+        (key) => instancesToCancel.push(key),
+      );
 
       await resumeDefinitionAndWait(request, processDefinitionKey);
+      await waitUntilActiveOnEveryPartition(
+        request,
+        version,
+        partitions,
+        (key) => instancesToCancel.push(key),
+      );
 
       const reached = await createInstancesUntilEveryPartition(
         request,
         processDefinitionKey,
         partitions,
-        attempts,
+        partitions * 10,
         (key) => instancesToCancel.push(key),
       );
       expect(reached.size).toBe(partitions);
@@ -562,6 +628,16 @@ test.describe('Process Definition Suspension API', () => {
         extendedAssertionOptions,
       );
       const partitions = await partitionsCount(request);
+      await waitUntilActiveOnEveryPartition(
+        request,
+        {
+          processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        partitions,
+        (key) => instancesToCancel.push(key),
+      );
       const reached = await createInstancesUntilEveryPartition(
         request,
         processDefinitionKey,
