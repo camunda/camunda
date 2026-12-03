@@ -94,7 +94,7 @@ describe('<InstancesTable /> (design system)', () => {
 		const screen = await renderInstancesTable(BASE_SEARCH, 480);
 
 		await expect
-			.element(screen.getByRole('button', {name: 'Cancel instance 2251799813685249'}))
+			.element(screen.getByRole('button', {name: 'Cancel instance 2251799813685249', exact: true}))
 			.toBeInViewport({ratio: 1});
 		await expect.element(screen.getByRole('cell', {name: 'Operations', exact: true})).toBeInViewport({ratio: 1});
 		await expect.element(screen.getByRole('cell', {name: 'End date', exact: true})).not.toBeInViewport();
