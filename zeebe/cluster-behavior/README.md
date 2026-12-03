@@ -7,14 +7,16 @@ together with the behavior version.
 
 ## Modules
 
-| Module  |                                                                                                             Purpose                                                                                                             |
-|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `api/`  | What every consumer uses: `CapabilityCatalog`, `ClusterBehavior` (package `io.camunda.zeebe.clusterbehavior`), and the tracker interface `ClusterBehaviorTracker` and `EnabledBehaviorListener` (`...clusterbehavior.tracker`). |
-| `impl/` | `StubClusterBehaviorTracker` (`...clusterbehavior.tracker.stub`): a temporary tracker that returns the supported set it is given and an empty enabled set, and never calls its listeners.                                       |
+|   Module    |                                                                                                             Purpose                                                                                                             |
+|-------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `api/`      | What every consumer uses: `CapabilityCatalog`, `ClusterBehavior` (package `io.camunda.zeebe.clusterbehavior`), and the tracker interface `ClusterBehaviorTracker` and `EnabledBehaviorListener` (`...clusterbehavior.tracker`). |
+| `encoding/` | `ClusterBehaviorValue` (`...clusterbehavior.encoding`): the serialized form of a `ClusterBehavior`. It is separate so that `api/` does not depend on msgpack.                                                                   |
+| `impl/`     | `StubClusterBehaviorTracker` (`...clusterbehavior.tracker.stub`): a temporary tracker that returns the supported set it is given and an empty enabled set, and never calls its listeners.                                       |
 
-Consumers, such as the engine, depend on `api/`. Only the broker, which creates the tracker,
-depends on `impl/`. The broker creates it in `ClusterBehaviorTrackerStep` and hands it to the
-engine of each partition through `EngineDependencies`.
+Consumers, such as the engine, depend on `api/`. Whatever stores or sends a cluster behavior also
+depends on `encoding/`. Only the broker, which creates the tracker, depends on `impl/`. The broker
+creates it in `ClusterBehaviorTrackerStep` and hands it to the engine of each partition through
+`EngineDependencies`.
 
 A broker's tracker gives a reader the supported set and the broker's local view of the enabled set,
 and calls a listener when the enabled set grows. Tracking issue:

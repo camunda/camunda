@@ -51,13 +51,17 @@ public final class ClusterBehavior {
   private final int firstWord;
   private final int lastWord;
 
-  // the factories pass a fresh array in the canonical form, so it is neither copied nor validated
-  private ClusterBehavior(
+  /**
+   * Creates a cluster behavior from its stored fields, for decoders. The fields must be in the
+   * canonical form described above and are not validated. Other callers use {@link #of} or {@link
+   * #ofOrdinals}. The array is copied.
+   */
+  public ClusterBehavior(
       final int firstUnsupportedCapability,
       final long[] capabilityBitmask,
       final SemanticVersion behaviorVersion) {
     this.firstUnsupportedCapability = firstUnsupportedCapability;
-    this.capabilityBitmask = capabilityBitmask;
+    this.capabilityBitmask = capabilityBitmask.clone();
     this.behaviorVersion = behaviorVersion.withoutPreRelease();
     firstWord = firstUnsupportedCapability / Long.SIZE;
     lastWord = firstWord + capabilityBitmask.length - 1;
@@ -88,7 +92,8 @@ public final class ClusterBehavior {
    * The set of the given ordinals, in any order and with duplicates allowed, with the given
    * behavior version. It keeps ordinals that the catalog of this binary does not list.
    */
-  static ClusterBehavior ofOrdinals(final SemanticVersion behaviorVersion, final int... ordinals) {
+  public static ClusterBehavior ofOrdinals(
+      final SemanticVersion behaviorVersion, final int... ordinals) {
     final int[] sorted = ordinals.clone();
     Arrays.sort(sorted);
     if (sorted.length > 0 && sorted[0] < 0) {
