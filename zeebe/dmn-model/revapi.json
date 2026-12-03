@@ -1,0 +1,26 @@
+[
+  {
+    "extension": "revapi.java",
+    "id": "java",
+    "configuration": {
+      "reportUsesFor": "all-differences",
+      "missing-classes": {
+        "behavior": "ignore",
+        "ignoreMissingAnnotations": true
+      },
+      "matchOverloads": false
+    }
+  },
+  {
+    "extension": "revapi.filter",
+    "id": "filter",
+    "configuration": {
+      "archives": {
+        "justification": "Check only camunda-dmn-model itself",
+        "include": [
+          "org\\.camunda\\.bpm\\.model:camunda-dmn-model:.*"
+        ]
+      }
+    }
+  }
+]

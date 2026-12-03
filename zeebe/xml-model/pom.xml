@@ -55,6 +55,32 @@
           <skipExistingHeaders>true</skipExistingHeaders>
         </configuration>
       </plugin>
+      <plugin>
+        <groupId>org.revapi</groupId>
+        <artifactId>revapi-maven-plugin</artifactId>
+        <configuration>
+          <!-- Pinned directly to 7.24.0 instead of ${backwards.compat.version}, because the
+               release workflow updates backwards.compat.version across the whole reactor. -->
+          <oldVersion>7.24.0</oldVersion>
+          <!-- Fail on both breaking changes and public API additions so C7 callers remain safe
+               on 8.x and C8 callers cannot rely on APIs missing from stock 7.24.x. -->
+          <failCriticality>documented</failCriticality>
+          <!-- Do not load build-tools' revapi/revapi.json, which enables revapi.versions and
+               would silence breaking changes across the 7.24.0 -> 8.x major version jump. -->
+          <analysisConfigurationFiles combine.self="override">
+            <configurationFile>
+              <path>revapi.json</path>
+            </configurationFile>
+          </analysisConfigurationFiles>
+          <pipelineConfiguration combine.self="override">
+            <transformBlocks>
+              <block>
+                <item>revapi.differences</item>
+              </block>
+            </transformBlocks>
+          </pipelineConfiguration>
+        </configuration>
+      </plugin>
     </plugins>
   </build>
 </project>
