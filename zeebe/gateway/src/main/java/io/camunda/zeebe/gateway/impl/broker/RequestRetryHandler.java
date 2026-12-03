@@ -8,11 +8,13 @@
 package io.camunda.zeebe.gateway.impl.broker;
 
 import io.camunda.zeebe.broker.client.api.BrokerClient;
+import io.camunda.zeebe.broker.client.api.BrokerClientException;
 import io.camunda.zeebe.broker.client.api.BrokerClusterState;
 import io.camunda.zeebe.broker.client.api.BrokerErrorException;
 import io.camunda.zeebe.broker.client.api.BrokerResponseConsumer;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.broker.client.api.NoTopologyAvailableException;
+import io.camunda.zeebe.broker.client.api.PartitionInRecoveryException;
 import io.camunda.zeebe.broker.client.api.RequestDispatchStrategy;
 import io.camunda.zeebe.broker.client.api.RequestRetriesExhaustedException;
 import io.camunda.zeebe.broker.client.api.dto.BrokerRequest;
@@ -23,6 +25,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -172,7 +175,12 @@ public final class RequestRetryHandler {
     final int partitionId =
         determineNextPartition(triedPartitions, partitionCount, request.getPartitionGroup());
     if (partitionId == BrokerClusterState.PARTITION_ID_NULL) {
-      final var exception = new RequestRetriesExhaustedException();
+      final var recoveringPartition =
+          findRecoveringPartition(triedPartitions, request.getPartitionGroup());
+      final BrokerClientException exception =
+          recoveringPartition.isPresent()
+              ? new PartitionInRecoveryException(recoveringPartition.getAsInt())
+              : new RequestRetriesExhaustedException();
       errors.forEach(exception::addSuppressed);
       throwableConsumer.accept(exception);
       return;
@@ -227,6 +235,27 @@ public final class RequestRetryHandler {
       }
     }
     return BrokerClusterState.PARTITION_ID_NULL;
+  }
+
+  /**
+   * Finds a partition that the request was not tried on because it has no leader while its replicas
+   * recover. The dispatch strategy skips leaderless partitions, so without this a tenant in
+   * recovery would be reported as exhausted retries, the back pressure error.
+   */
+  private OptionalInt findRecoveringPartition(
+      final Set<Integer> triedPartitions, final String partitionGroup) {
+    final var topology = topologyManager.getTopology(partitionGroup);
+    for (final int partitionId : topology.getPartitions()) {
+      if (triedPartitions.contains(partitionId)
+          || topology.getLeaderForPartition(partitionId) != null) {
+        continue;
+      }
+      final var inactiveNodes = topology.getInactiveNodesForPartition(partitionId);
+      if (topologyManager.isAnyRecovering(partitionGroup, inactiveNodes)) {
+        return OptionalInt.of(partitionId);
+      }
+    }
+    return OptionalInt.empty();
   }
 
   private boolean shouldRetryWithNextPartition(final Throwable error) {

@@ -22,7 +22,7 @@ import org.jspecify.annotations.NonNull;
 public final class StubbedTopologyManager implements BrokerTopologyManager {
 
   private final TestBrokerClusterState clusterState;
-  private final CurrentClusterConfiguration clusterConfiguration;
+  private CurrentClusterConfiguration clusterConfiguration;
 
   public StubbedTopologyManager() {
     this(8);
@@ -81,6 +81,10 @@ public final class StubbedTopologyManager implements BrokerTopologyManager {
 
   public void setClusterId(final String clusterId) {
     clusterState.setClusterId(clusterId);
+  }
+
+  public void setClusterConfiguration(final CurrentClusterConfiguration clusterConfiguration) {
+    this.clusterConfiguration = clusterConfiguration;
   }
 
   public void addPartitionInactive(final int partitionId, final BrokerMemberId nodeId) {
