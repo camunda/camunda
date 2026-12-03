@@ -30,16 +30,17 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
  * A server address that does not answer a connection attempt, for example the address of a deleted
- * pod, blocks a request until the connect timeout has passed. Without a connect timeout
- * httpclient5 waits up to its default of 3 minutes per resolved address, and neither the response
- * timeout nor the response deadline cover the connect. A job worker waiting for such a poll does no
- * work in the meantime.
+ * pod, blocks a request until the connect timeout has passed. Without a connect timeout httpclient5
+ * waits up to its default of 3 minutes per resolved address, and neither the response timeout nor
+ * the response deadline cover the connect. A job worker waiting for such a poll does no work in the
+ * meantime.
  */
 class HttpClientConnectTimeoutTest {
 
@@ -77,11 +78,12 @@ class HttpClientConnectTimeoutTest {
     try (final CamundaClient client = buildClient()) {
       // when
       final long start = System.nanoTime();
-      assertThatThrownBy(() -> client.newTopologyRequest().send().join()).isNotNull();
+      assertThatThrownBy(() -> client.newTopologyRequest().send().join())
+          .hasRootCauseInstanceOf(ConnectTimeoutException.class);
       final Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
 
-      // then the request fails after the connect timeout instead of waiting for the operating
-      // system to give up on the connection attempt (about 127 seconds on Linux)
+      // then the request fails because of the connect timeout of the client, and not because the
+      // operating system gave up on the connection attempt (about 127 seconds on Linux)
       assertThat(elapsed).isLessThan(Duration.ofSeconds(20));
     }
   }
