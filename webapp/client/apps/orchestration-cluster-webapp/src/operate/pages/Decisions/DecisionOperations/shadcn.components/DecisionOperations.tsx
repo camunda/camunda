@@ -66,7 +66,7 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 							title: t('operate.decisions.definitionDeletion.successTitle'),
 							isDismissable: true,
 							isActionable: true,
-							actionButtonLabel: t('operate.decisions.ds.toolbar.deleteSuccessActionLabel'),
+							actionButtonLabel: t('operate.decisions.toolbar.deleteSuccessActionLabel'),
 							onActionButtonClick: () => {
 								void router.navigate({
 									to: '/operate/batch-operations/$batchOperationKey',
@@ -115,8 +115,8 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 				<OperationItems>
 					<DangerButton
 						type="DELETE"
-						label={t('operate.decisions.ds.definitionDeletion.buttonLabel')}
-						title={t('operate.decisions.ds.definitionDeletion.buttonTitle', {
+						label={t('operate.decisions.definitionDeletion.buttonLabel')}
+						title={t('operate.decisions.definitionDeletion.buttonTitle', {
 							name: drdName,
 						})}
 						disabled={isOperationRunning}
@@ -148,7 +148,7 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 				}
 				bodyContent={
 					<DataTable
-						aria-label={t('operate.decisions.ds.definitionDeletion.details')}
+						aria-label={t('operate.decisions.definitionDeletion.details')}
 						columns={[{id: 'drdName', header: t('operate.decisions.definitionDeletion.drdName'), accessorKey: 'name'}]}
 						data={[{name: definition.decisionRequirementsName || definition.decisionRequirementsId}]}
 					/>
