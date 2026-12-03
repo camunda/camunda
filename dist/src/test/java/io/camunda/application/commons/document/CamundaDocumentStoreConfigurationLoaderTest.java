@@ -301,9 +301,9 @@ class CamundaDocumentStoreConfigurationLoaderTest {
       assertThat(logs.messagesAt(Level.TRACE))
           .anySatisfy(
               message -> assertThat(message).contains("Parsing legacy property", legacyKey));
-      assertThat(logs.containsInMessagesOrThrowables(legacyConnectionString)).isFalse();
+      assertThat(logs.contains(legacyConnectionString)).isFalse();
       if (unifiedConnectionString != null) {
-        assertThat(logs.containsInMessagesOrThrowables(unifiedConnectionString)).isFalse();
+        assertThat(logs.contains(unifiedConnectionString)).isFalse();
       }
     } finally {
       UnifiedConfigurationHelper.setCustomEnvironment(null);
