@@ -1,0 +1,20 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "id": {
+        "type": "keyword"
+      },
+      "storageOrdinal": {
+        "type": "integer"
+      },
+      "state": {
+        "type": "keyword"
+      },
+      "createdAt": {
+        "type": "date",
+        "format": "date_time || epoch_millis"
+      }
+    }
+  }
+}

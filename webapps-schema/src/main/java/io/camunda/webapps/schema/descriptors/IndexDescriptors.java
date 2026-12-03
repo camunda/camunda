@@ -22,6 +22,7 @@ import io.camunda.webapps.schema.descriptors.index.MappingRuleIndex;
 import io.camunda.webapps.schema.descriptors.index.MetadataIndex;
 import io.camunda.webapps.schema.descriptors.index.ProcessIndex;
 import io.camunda.webapps.schema.descriptors.index.RoleIndex;
+import io.camunda.webapps.schema.descriptors.index.StorageOrdinalIndex;
 import io.camunda.webapps.schema.descriptors.index.TenantIndex;
 import io.camunda.webapps.schema.descriptors.index.UserIndex;
 import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
@@ -102,7 +103,8 @@ public class IndexDescriptors {
                 new AgentInstanceTemplate(indexPrefix, isElasticsearch),
                 new AgentHistoryTemplate(indexPrefix, isElasticsearch),
                 new AgentDefinitionIndex(indexPrefix, isElasticsearch),
-                new VariableHistoryTemplate(indexPrefix, isElasticsearch))
+                new VariableHistoryTemplate(indexPrefix, isElasticsearch),
+                new StorageOrdinalIndex(indexPrefix, isElasticsearch))
             .collect(Collectors.toMap(Object::getClass, Function.identity()));
   }
 
