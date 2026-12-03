@@ -114,6 +114,7 @@ public class SpringCamundaClientConfigurationTest {
     props.setRequestTimeout(Duration.ofSeconds(60));
     props.setRequestTimeoutOffset(Duration.ofSeconds(10));
     props.setKeepAlive(Duration.ofSeconds(30));
+    props.setConnectTimeout(Duration.ofSeconds(7));
     props.setMaxMessageSize(DataSize.ofMegabytes(100));
     props.setMaxMetadataSize(DataSize.ofMegabytes(10));
     props.setExecutionThreads(4);
@@ -147,6 +148,7 @@ public class SpringCamundaClientConfigurationTest {
       assertThat(config.getDefaultRequestTimeout()).isEqualTo(Duration.ofSeconds(60));
       assertThat(config.getDefaultRequestTimeoutOffset()).isEqualTo(Duration.ofSeconds(10));
       assertThat(config.getKeepAlive()).isEqualTo(Duration.ofSeconds(30));
+      assertThat(config.getConnectTimeout()).isEqualTo(Duration.ofSeconds(7));
       assertThat(config.getMaxMessageSize()).isEqualTo(DataSize.ofMegabytes(100).toBytes());
       assertThat(config.getMaxMetadataSize()).isEqualTo(DataSize.ofMegabytes(10).toBytes());
       assertThat(config.getNumJobWorkerExecutionThreads()).isEqualTo(4);
