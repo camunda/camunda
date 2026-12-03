@@ -21,7 +21,6 @@ import io.camunda.zeebe.broker.client.api.PartitionNotFoundException;
 import io.camunda.zeebe.broker.client.api.RequestDispatchStrategy;
 import io.camunda.zeebe.broker.client.api.dto.BrokerRequest;
 import io.camunda.zeebe.broker.client.api.dto.BrokerResponse;
-import io.camunda.zeebe.dynamic.config.state.Mode;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.ErrorCode;
 import io.camunda.zeebe.protocol.record.MessageHeaderDecoder;
@@ -40,7 +39,6 @@ import io.opentelemetry.context.Context;
 import io.opentelemetry.context.propagation.TextMapSetter;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
@@ -440,7 +438,7 @@ final class BrokerRequestManager extends Actor {
       return;
     }
 
-    if (!anyNodeRecovering(partitionGroup, inactiveNodes)) {
+    if (!topologyManager.isAnyRecovering(partitionGroup, inactiveNodes)) {
       throw new PartitionInactiveException(partitionId);
     }
 
@@ -448,18 +446,6 @@ final class BrokerRequestManager extends Actor {
     if (!recoveryRoutable) {
       throw new PartitionInRecoveryException(partitionId);
     }
-  }
-
-  private boolean anyNodeRecovering(final String partitionGroup, final Set<BrokerMemberId> nodes) {
-    final var partitionGroupConfiguration =
-        topologyManager.getClusterConfiguration().partitionGroup(partitionGroup);
-    if (partitionGroupConfiguration == null) {
-      return false;
-    }
-
-    return nodes.stream()
-        .map(node -> partitionGroupConfiguration.members().get(node.memberId()))
-        .anyMatch(member -> member != null && member.mode() == Mode.RECOVERING);
   }
 
   private static class RequestResult {
