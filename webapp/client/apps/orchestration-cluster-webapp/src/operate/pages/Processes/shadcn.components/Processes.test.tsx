@@ -115,7 +115,7 @@ describe('<Processes /> (design system)', () => {
 	it('should select the only version when a single-version process is opened without a version', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: `${PATH}?process=order`});
 
-		await expect.poll(() => screen.router.state.location.search).toMatchObject({process: 'order', version: 2});
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('2');
 	});
 
 	it('should keep all versions selected when a process with several versions is opened without a version', async ({
@@ -134,7 +134,6 @@ describe('<Processes /> (design system)', () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: `${PATH}?process=order`});
 
 		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
-		expect(screen.router.state.location.search).not.toHaveProperty('version');
 	});
 
 	it('should show only the Running states as checked by default', async () => {

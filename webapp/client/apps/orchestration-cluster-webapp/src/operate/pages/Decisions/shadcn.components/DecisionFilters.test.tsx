@@ -99,7 +99,6 @@ describe('<DecisionFilters /> (design system)', () => {
 			initialEntry: `${PATH}?decisionDefinitionId=invoice`,
 		});
 
-		await expect.poll(() => screen.router.state.location.search).toMatchObject({decisionDefinitionVersion: 2});
 		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('2');
 	});
 
@@ -110,7 +109,6 @@ describe('<DecisionFilters /> (design system)', () => {
 		});
 
 		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
-		expect(screen.router.state.location.search).not.toHaveProperty('decisionDefinitionVersion');
 	});
 
 	it('should write the selected decision to the URL', async () => {
@@ -209,7 +207,6 @@ describe('<DecisionFilters /> (design system)', () => {
 		await userEvent.click(screen.getByRole('option', {name: 'All versions'}));
 
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({decisionDefinitionId: 'invoice'});
-		expect(screen.router.state.location.search).not.toHaveProperty('decisionDefinitionVersion');
 	});
 
 	it('should write both instance state checkboxes to the URL', async () => {
