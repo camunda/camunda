@@ -43,7 +43,7 @@ A change may break user space only as an exception, when all of these hold:
    - In a minor only: fixing a bug that risks data loss or corruption.
 3. **The harm the fix prevents outweighs the harm the break causes.** See [weighing the harms](#weighing-the-harms).
 4. **The team's engineering manager approves**, after assessing the customer impact with product management. The EM can ask for help higher up, as for [#55491](https://github.com/camunda/camunda/issues/55491).
-5. **It is announced as a breaking change**, in the release announcements. The announcement tells users how to find out whether they are affected, such as which BPMN elements, settings or API calls to look for, and what to change. The team also tells customer success, so they can reach affected customers.
+5. **It is announced as a breaking change**, in the [release announcements](https://docs.camunda.io/docs/reference/announcements-release-notes/overview/). When Self-Managed users must act during the upgrade, the [upgrade guide](https://docs.camunda.io/docs/self-managed/upgrade/) also says what to do. The announcement tells users how to find out whether they are affected, such as which BPMN elements, settings or API calls to look for, and what to change. Before the release, the team also posts it in [#ask-customer-success](https://camunda.slack.com/archives/C06FTUZ6430), so customer success can reach affected customers.
 
 Making the engine match the documentation or the original design is never an exception.
 
@@ -75,9 +75,9 @@ Document the case on the issue, so the decision and its reasons stay easy to fin
 - **Ways without a break**: the alternatives you considered, such as an opt-in, with their pros and cons, and why none of them works.
 - **The kind of fix**: which kind of fix it is, and in which releases it ships.
 - **The harms**: your weighing of both sides, as in [weighing the harms](#weighing-the-harms).
-- **The announcement**: a draft that tells users how to find out whether they are affected, and what to change.
+- **The announcement**: your draft of it.
 
-The team's EM approves on the issue. Add the `BREAKING CHANGE` label to the PR that makes the change, so searching for the label lists all exceptions. Before the release, also post the announcement in [#ask-customer-success](https://camunda.slack.com/archives/C06FTUZ6430), so customer success can prepare affected customers before they upgrade.
+The team's EM approves on the issue. Add the `BREAKING CHANGE` label to the PR that makes the change, so searching for the label lists all exceptions.
 
 ## Examples
 
