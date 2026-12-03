@@ -84,9 +84,13 @@ public final class PostgresReplicationClusterContainer
     // retry after a failed start) is stopped again by later cleanup
     primaryStopped = false;
     replicaStopped = false;
-    network = Network.newNetwork();
-    withNetwork(network);
-    replica.withNetwork(network);
+    // keep the current network if start() is called again without stop(): the containers stay
+    // attached to it, and stop() must close the network they actually use
+    if (network == null) {
+      network = Network.newNetwork();
+      withNetwork(network);
+      replica.withNetwork(network);
+    }
     super.start();
     replica.start();
     waitForReplication();
