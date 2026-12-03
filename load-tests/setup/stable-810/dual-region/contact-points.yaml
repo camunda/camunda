@@ -2,7 +2,7 @@
 #
 # Every broker of both regions, addressed through the headless service of its zone, which publishes
 # not-ready addresses so they resolve during a cold start. ${REGION_A_NAMESPACE} and
-# ${REGION_B_NAMESPACE} are substituted by common.mk (envsubst).
+# ${REGION_B_NAMESPACE} are substituted by newLoadTestDualRegion.sh (envsubst).
 camunda:
   cluster:
     initial-contact-points:

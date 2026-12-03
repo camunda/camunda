@@ -96,6 +96,9 @@ Options:
                                     instead of the zone derived from the namespace name. Use it
                                     where two namespaces must not share a zone, such as the two
                                     regions of a dual region load test.
+  --output-dir <dir>               Scaffold into this folder instead of <namespace>. The folder
+                                    must sit next to a copy of common.mk (Makefile includes
+                                    ../common.mk).
   -h, --help                       Show this help message.
 
 Examples:
@@ -115,6 +118,7 @@ EOF
 
 use_pgbouncer=false
 availability_zone_override=""
+output_dir=""
 remaining_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -125,6 +129,14 @@ while [[ $# -gt 0 ]]; do
       availability_zone_override="${2:-}"
       if [[ ! "$availability_zone_override" =~ ^[a-z]+-[a-z]+[0-9]+-[a-z]$ ]]; then
         echo "Error: --availability-zone requires a zone such as europe-west1-b, got '${availability_zone_override}'." >&2
+        exit 1
+      fi
+      shift 2
+      ;;
+    --output-dir)
+      output_dir="${2:-}"
+      if [[ -z "$output_dir" ]]; then
+        echo "Error: --output-dir requires a folder." >&2
         exit 1
       fi
       shift 2
@@ -193,7 +205,7 @@ availability_zone="${availability_zone_override:-$(hashmod_zone "$namespace")}"
 git_author=${GIT_AUTHOR:-$(compute_git_author)}
 deadline_date="$(compute_deadline_date "$ttl_days")"
 
-TARGET_DIRECTORY="${ROOT_DIR}/${namespace}"
+TARGET_DIRECTORY="${output_dir:-${ROOT_DIR}/${namespace}}"
 
 # Scaffold the namespace folder with only the files this $secondary_storage uses.
 # A namespace is bound to its storage at create time; to switch storage, create
@@ -214,14 +226,6 @@ cp -v  "$VERSION_DIR/values/values-stable.yaml"                                 
 cp -v  "$SCRIPT_DIR/scenarios/load-tester-values-realistic-benchmark.yaml"      "$TARGET_DIRECTORY/"
 cp -v  "$VERSION_DIR/values/camunda-platform-values-defaults.yaml"              "$TARGET_DIRECTORY/"
 cp -v  "$VERSION_DIR/values/camunda-platform-values-${secondary_storage}.yaml"   "$TARGET_DIRECTORY/"
-
-# The dual region fragments, for the versions that have them: their presence in the namespace
-# folder is what lets the Makefile accept dual_region=true.
-for dual_region_file in "$VERSION_DIR"/values/camunda-platform-*dual-region*.yaml; do
-  if [[ -e "$dual_region_file" ]]; then
-    cp -v "$dual_region_file" "$TARGET_DIRECTORY/"
-  fi
-done
 
 # Don't configure Elasticsearch unless specifically enabled (secondary storage,
 # or via Optimize)

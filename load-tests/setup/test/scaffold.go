@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -112,4 +113,67 @@ func repoRoot(t *testing.T) string {
 		require.NotEqual(t, parent, dir, "could not find repo root")
 		dir = parent
 	}
+}
+
+// DualRegionScaffold is the product of running newLoadTestDualRegion.sh: a folder with the Makefile
+// that installs both regions and one single region scaffold per region (cluster-a, cluster-b).
+type DualRegionScaffold struct {
+	Dir string
+}
+
+// Cleanup removes the scaffolded dual region directory.
+func (dr *DualRegionScaffold) Cleanup() {
+	_ = os.RemoveAll(dr.Dir)
+}
+
+// RunScaffoldDualRegion runs newLoadTestDualRegion.sh for the namespace base name and returns its
+// output and error, without asserting on them.
+func RunScaffoldDualRegion(t *testing.T, setupDirName, name, storage, optimize string) (string, error) {
+	t.Helper()
+
+	scriptDir := filepath.Join(repoRoot(t), "load-tests", "setup")
+	_ = os.RemoveAll(filepath.Join(scriptDir, "c8-2r-"+strings.TrimPrefix(name, "c8-")))
+
+	cmd := exec.Command(filepath.Join(scriptDir, "newLoadTestDualRegion.sh"),
+		"-t", setupDirName, name, storage, "1", optimize)
+	cmd.Dir = scriptDir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR=golden-test")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// ScaffoldDualRegion runs newLoadTestDualRegion.sh and requires it to succeed.
+func ScaffoldDualRegion(t *testing.T, setupDirName, name, storage, optimize string) *DualRegionScaffold {
+	t.Helper()
+
+	out, err := RunScaffoldDualRegion(t, setupDirName, name, storage, optimize)
+	require.NoError(t, err, "newLoadTestDualRegion.sh failed:\n%s", out)
+
+	return &DualRegionScaffold{Dir: filepath.Join(repoRoot(t), "load-tests", "setup", "c8-2r-"+strings.TrimPrefix(name, "c8-"))}
+}
+
+// Render runs `make <target>` in the dual region directory and returns, per cluster folder name
+// (cluster-a, cluster-b), the path of the manifest tree helm wrote for it, like
+// ScaffoldedNamespace.Render does for one namespace.
+func (dr *DualRegionScaffold) Render(t *testing.T, target, workload string) map[string]string {
+	t.Helper()
+
+	outDir := t.TempDir()
+	args := []string{target, "template_output_dir=" + outDir}
+	if workload != "" {
+		args = append(args, "scenario="+workload)
+	}
+	cmd := exec.Command("make", args...)
+	cmd.Dir = dr.Dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "make %s failed:\n%s", target, string(out))
+
+	trees := map[string]string{}
+	for _, cluster := range []string{"cluster-a", "cluster-b"} {
+		entries, err := os.ReadDir(filepath.Join(outDir, cluster))
+		require.NoError(t, err)
+		require.Len(t, entries, 1, "expected one chart output dir for %s, got %v", cluster, entries)
+		trees[cluster] = filepath.Join(outDir, cluster, entries[0].Name())
+	}
+	return trees
 }

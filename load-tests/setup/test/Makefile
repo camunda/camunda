@@ -112,4 +112,4 @@ update-golden: warm-chart-cache
 	status=$$?; rm -rf "$(LOAD_TEST_CHART_CACHE_DIR)"; exit $$status
 
 clean:
-	rm -rf ../c8-golden-*
+	rm -rf ../c8-golden-* ../c8-2r-golden-*

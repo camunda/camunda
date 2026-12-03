@@ -441,70 +441,60 @@ values.
 
 A load test can run as **one zone-aware cluster spread over two namespaces**, `<name>-ra` and
 `<name>-rb`, to exercise cross-namespace replication and Elasticsearch export between regions.
-Each namespace is scaffolded and installed like a normal load test (3 brokers, its own Elasticsearch);
-the settings that join them come from static fragments in the version's `values/` folder
-(`camunda-platform-values-dual-region.yaml` and `camunda-platform-dual-region-*.yaml`), copied into the
-namespace folder like its other values files, as they are written for the chart of that version. Any scenario works
-(`realistic`, `typical`, `max`, …): the load generators run in region A and drive the whole cluster.
+`newLoadTestDualRegion.sh` scaffolds a single folder with one regular single region load test per
+region and a Makefile that installs both:
 
 ```sh
-# the namespaces are scaffolded one by one, the same way as for a single namespace
-# enable Optimize (4th argument), and pin the regions to different zones, as the hashed zones of
-# two names can be the same
-./newLoadTest.sh --availability-zone europe-west1-b c8-demo-ra elasticsearch 1 true
-./newLoadTest.sh --availability-zone europe-west1-c c8-demo-rb elasticsearch 1 true
+./newLoadTestDualRegion.sh c8-demo elasticsearch 1 true   # same arguments as newLoadTest.sh
 
-make -C c8-demo-ra install dual_region=true
-make -C c8-demo-rb install dual_region=true
+cd c8-2r-demo
+make install    # installs cluster-b (c8-demo-rb), then cluster-a (c8-demo-ra)
+```
+
+```
+c8-2r-demo/
+  Makefile                       installs both clusters; also `template` and `template-load-test-setup`
+  zone-aware-values.yaml         the zone topology shared by both clusters
+  application-override*.yaml     broker configuration shared by both clusters; the -max one is for scenario=max
+  cluster-a/, cluster-b/         single region scaffolds, with their own Makefile and values
 ```
 
 Region A runs the load generators and, where the scenario enables it (`max`), the leader balancer
-for the whole cluster. Region B starts without the load tester, the k6 tests and the leader balancer.
-To turn them on, pass e.g. `additional_load_test_configuration="--set k6.tests.default.enabled=true"`.
+for the whole cluster. Region B starts without them and without Optimize. To turn load generators
+back on in region B, run `make -C cluster-b install additional_load_test_configuration="--set k6.tests.default.enabled=true"`.
+The regions are pinned to `europe-west1-b` and `europe-west1-c`, changed with `--zone-a` and `--zone-b`.
 
 The install order doesn't matter. Each partition has half its replicas in each region and needs a
 majority of them, so no partition elects a leader, and nothing is processed or exported, until
 both namespaces run.
 
-`dual_region=true` takes no other input. The namespaces must be named `<cluster name>-ra` (region A)
-and `<cluster name>-rb` (region B): the suffix selects the half, each namespace finds the other by
-name, and the cluster name, identical in both (brokers only join their own), is the name without it.
-
-With `dual_region=true` the Makefile layers two things on top, following the documented
+The top-level Makefile passes the following to each cluster Makefile, following the documented
 [zone-aware Helm setup](https://docs.camunda.io/docs/self-managed/deployment/helm/configure/multi-region-zone-awareness/):
 
-- `camunda-platform-values-dual-region.yaml`, passed with `-f`, plus `--set` for the local zone and the shared
-  cluster name: the platform chart's own `orchestration.partitioning` (zone-aware scheme, one zone
-  per namespace). The chart derives the cluster size, replication factor and the namespace-qualified
-  advertised host from it, and names the broker StatefulSet `camunda-<zone>`, so the pods are
-  `camunda-region-a-0`, …. The `camunda` and `camunda-gateway` services keep their names.
-- `camunda-platform-dual-region-override.yaml`, assembled from the other `camunda-platform-dual-region-*.yaml` fragments
-  (namespaces and the history and retention blocks of the defaults file substituted in) and passed
-  as `application-override.yml`: what the chart
-  leaves to the user for a cluster spanning more than one zone. That is the initial contact points
-  (every broker of both zones, e.g. `camunda-region-a-0.camunda-region-a.<namespace>.svc`) and, with `secondary_storage=elasticsearch`, one Camunda
-  exporter per region (`camundaregiona`, `camundaregionb`) in place of the autoconfigured one. Each
-  exporter id writes to the same Elasticsearch on every broker, so both regions get every record
-  and a leadership change between regions never resumes an exporter against the other
-  Elasticsearch. `scenario=max` sets its consistency checks through the same `application-override.yml`
-  slot, so with `scenario=max` this file also carries those overrides; other scenarios don't touch it.
+- `zone-aware-values.yaml`, plus `--set` for the local zone and the shared cluster name: the
+  platform chart's own `orchestration.partitioning` (zone-aware scheme, one zone per namespace).
+  The chart derives the cluster size, replication factor and the namespace-qualified advertised host
+  from it, and names the broker StatefulSet `camunda-<zone>`, so the pods are `camunda-region-a-0`, ….
+- `application-override.yaml`, assembled by `newLoadTestDualRegion.sh` from the fragments of the version (namespaces and the history and
+  retention blocks of the defaults file substituted in) and passed as `application-override.yml`:
+  what the chart leaves to the user for a cluster spanning more than one zone. That is the initial
+  contact points (every broker of both zones) and, with Elasticsearch, one Camunda exporter per
+  region (`camundaregiona`, `camundaregionb`) in place of the autoconfigured one. Each exporter id
+  writes to the same Elasticsearch on every broker, so both regions get every record and a
+  leadership change between regions never resumes an exporter against the other Elasticsearch.
+  `scenario=max` sets its consistency checks through the same slot, so with `scenario=max` this file
+  also carries those overrides.
 
-Optimize is optional. With `enable_optimize=true` in both namespaces it runs in region A only, as the
+Optimize is optional. With `enable_optimize=true` it runs in region A only, as the
 [dual-region docs](https://docs.camunda.io/docs/self-managed/concepts/multi-region/dual-region/#deploy-the-management-platform-in-a-single-region)
-deploy it in a single region next to the cluster: region B skips the Optimize deployment, and the
-brokers of both regions export the `zeebe-record` indices to region A's Elasticsearch, which
-Optimize reads. The chart does not enable that exporter for a cluster spanning two regions, so the
-generated override adds it. Optimize is unavailable while region A is down, as the docs describe.
-Without Optimize that exporter is not generated.
+deploy it in a single region next to the cluster. The brokers of both regions export the
+`zeebe-record` indices to region A's Elasticsearch, which Optimize reads. The chart does not enable
+that exporter for a cluster spanning two regions, so the override adds it. Optimize is unavailable
+while region A is down, as the docs describe.
 
-Limits: `secondary_storage=elasticsearch` or `none` only, no physical tenants, and
-`main`/`stable-810` only (the versions with `camunda-platform-values-dual-region.yaml`: the zone-aware chart values need chart v15). The
-brokers only become ready once both namespaces are installed.
-
-In the GitHub workflow, set the `dual-region` input of `camunda-load-test.yml`. It deploys
-`c8-<name>-ra` and `c8-<name>-rb`, with the load generators and the leader balancer in region A only.
-Delete both namespaces with `camunda-delete-load-test.yml`, one run per namespace; the TTL cleanup handles
-each one on its own.
+Limits: `secondary_storage=elasticsearch` or `none` only, and `main`/`stable-810` only (the zone-aware chart
+values need chart v15). A secondary storage is supported when `newLoadTestDualRegion.sh` lists it. Its exporters, if it needs any, are in `dual-region/exporters-<secondary_storage>.yaml` of the version. The script needs `yq` and `envsubst`. The brokers
+only become ready once both namespaces are installed.
 
 ### Running specific scenarios
 

@@ -37,7 +37,7 @@ spec:
 
   affinity:
     nodeSelector:
-      topology.kubernetes.io/zone: "europe-west1-c"
+      topology.kubernetes.io/zone: "europe-west1-b"
       component: benchmark-n2-standard-4
 
     tolerations:
