@@ -328,7 +328,7 @@ jobs:
       name: ${{ inputs.name }}
       ref: ${{ inputs.ref }}
       orchestration-tag: ${{ inputs.orchestration-tag }}
-      enable-optimize: ${{ inputs.enable-optimize }}
+      build-optimize: ${{ inputs.enable-optimize }}
       build-frontend: ${{ inputs.build-frontend }}
 
   resolve-image-tags:
