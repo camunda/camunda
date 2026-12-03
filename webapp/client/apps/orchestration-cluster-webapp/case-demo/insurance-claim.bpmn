@@ -13,7 +13,7 @@
       <bpmn:outgoing>flow-to-registered</bpmn:outgoing>
     </bpmn:startEvent>
     <bpmn:sequenceFlow id="flow-to-registered" sourceRef="claim-submitted" targetRef="claim-registered" />
-    <bpmn:subProcess id="claim-registered" name="Claim registered">
+    <bpmn:subProcess id="claim-registered" name="Claim registered" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:ioMapping>
@@ -63,7 +63,7 @@
       <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=estimatedDamage &gt; 10000</bpmn:conditionExpression>
     </bpmn:sequenceFlow>
     <bpmn:sequenceFlow id="flow-skip-expert" name="no" sourceRef="damage-routing" targetRef="coverage-check" />
-    <bpmn:subProcess id="expert-assessment" name="Expert assessment">
+    <bpmn:subProcess id="expert-assessment" name="Expert assessment" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -180,7 +180,7 @@
       <bpmn:sequenceFlow id="flow-expert-end" sourceRef="expert-report" targetRef="expert-end" />
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="flow-expert-to-coverage" sourceRef="expert-assessment" targetRef="coverage-check" />
-    <bpmn:adHocSubProcess id="coverage-check" name="Coverage check">
+    <bpmn:adHocSubProcess id="coverage-check" name="Coverage check" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:adHoc activeElementsCollection="=[&#34;check-policy&#34;, &#34;check-deductible&#34;]" />
@@ -219,7 +219,7 @@
       </bpmn:userTask>
     </bpmn:adHocSubProcess>
     <bpmn:sequenceFlow id="flow-to-decision" sourceRef="coverage-check" targetRef="decision" />
-    <bpmn:subProcess id="decision" name="Decision">
+    <bpmn:subProcess id="decision" name="Decision" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:ioMapping>
@@ -263,7 +263,7 @@
     <bpmn:endEvent id="claim-rejected" name="Claim rejected">
       <bpmn:incoming>flow-rejected</bpmn:incoming>
     </bpmn:endEvent>
-    <bpmn:subProcess id="payout" name="Payout">
+    <bpmn:subProcess id="payout" name="Payout" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -291,7 +291,7 @@
     <bpmn:endEvent id="claim-paid" name="Claim paid">
       <bpmn:incoming>flow-to-paid</bpmn:incoming>
     </bpmn:endEvent>
-    <bpmn:subProcess id="claim-withdrawn" name="Claim withdrawn" triggeredByEvent="true">
+    <bpmn:subProcess id="claim-withdrawn" name="Claim withdrawn" triggeredByEvent="true" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -314,7 +314,7 @@
       <bpmn:sequenceFlow id="flow-withdrawn-1" sourceRef="withdrawn-start" targetRef="confirm-withdrawal" />
       <bpmn:sequenceFlow id="flow-withdrawn-2" sourceRef="confirm-withdrawal" targetRef="withdrawn-end" />
     </bpmn:subProcess>
-    <bpmn:subProcess id="fraud-investigation" name="Fraud investigation" triggeredByEvent="true">
+    <bpmn:subProcess id="fraud-investigation" name="Fraud investigation" triggeredByEvent="true" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -337,7 +337,7 @@
       <bpmn:sequenceFlow id="flow-fraud-1" sourceRef="fraud-start" targetRef="investigate-fraud" />
       <bpmn:sequenceFlow id="flow-fraud-2" sourceRef="investigate-fraud" targetRef="fraud-end" />
     </bpmn:subProcess>
-    <bpmn:subProcess id="claim-expired" name="Claim expired" triggeredByEvent="true">
+    <bpmn:subProcess id="claim-expired" name="Claim expired" triggeredByEvent="true" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>

@@ -7,7 +7,7 @@
     <bpmn:startEvent id="bureau-application-submitted" name="Application submitted">
       <bpmn:outgoing>bureau-flow-1</bpmn:outgoing>
     </bpmn:startEvent>
-    <bpmn:subProcess id="bureau-credit-check" name="Credit check">
+    <bpmn:subProcess id="bureau-credit-check" name="Credit check" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -29,7 +29,7 @@
       <bpmn:sequenceFlow id="bureau-check-flow-1" sourceRef="bureau-check-start" targetRef="call-credit-bureau" />
       <bpmn:sequenceFlow id="bureau-check-flow-2" sourceRef="call-credit-bureau" targetRef="bureau-check-end" />
     </bpmn:subProcess>
-    <bpmn:subProcess id="bureau-decision" name="Decision">
+    <bpmn:subProcess id="bureau-decision" name="Decision" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>

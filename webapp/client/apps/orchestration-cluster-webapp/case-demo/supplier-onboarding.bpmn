@@ -13,7 +13,7 @@
       <bpmn:outgoing>flow-to-registration</bpmn:outgoing>
     </bpmn:startEvent>
     <bpmn:sequenceFlow id="flow-to-registration" sourceRef="supplier-requested" targetRef="registration" />
-    <bpmn:subProcess id="registration" name="Registration">
+    <bpmn:subProcess id="registration" name="Registration" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:ioMapping>
@@ -57,7 +57,7 @@
       <bpmn:sequenceFlow id="registration-flow-4" sourceRef="classify-risk" targetRef="registration-end" />
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="flow-to-due-diligence" sourceRef="registration" targetRef="due-diligence" />
-    <bpmn:adHocSubProcess id="due-diligence" name="Due diligence">
+    <bpmn:adHocSubProcess id="due-diligence" name="Due diligence" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:adHoc activeElementsCollection="=[&#34;review-risk&#34;, &#34;request-credit-report&#34;]" />
@@ -105,7 +105,7 @@
       <bpmn:sequenceFlow id="due-diligence-flow-timeout" sourceRef="credit-report-timeout" targetRef="estimate-credit-risk" />
     </bpmn:adHocSubProcess>
     <bpmn:sequenceFlow id="flow-to-contract" sourceRef="due-diligence" targetRef="contract" />
-    <bpmn:subProcess id="contract" name="Contract">
+    <bpmn:subProcess id="contract" name="Contract" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:ioMapping>
@@ -169,7 +169,7 @@
       <bpmn:sequenceFlow id="contract-flow-reminder-sent" sourceRef="remind-supplier" targetRef="reminder-sent" />
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="flow-to-activation" sourceRef="contract" targetRef="activation" />
-    <bpmn:subProcess id="activation" name="Activation">
+    <bpmn:subProcess id="activation" name="Activation" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:ioMapping>
@@ -216,7 +216,7 @@
     <bpmn:endEvent id="supplier-active" name="Supplier active">
       <bpmn:incoming>flow-to-active</bpmn:incoming>
     </bpmn:endEvent>
-    <bpmn:subProcess id="supplier-blocked" name="Supplier blocked" triggeredByEvent="true">
+    <bpmn:subProcess id="supplier-blocked" name="Supplier blocked" triggeredByEvent="true" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>

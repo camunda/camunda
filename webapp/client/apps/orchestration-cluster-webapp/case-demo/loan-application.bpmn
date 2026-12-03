@@ -13,7 +13,7 @@
       <bpmn:outgoing>flow-to-received</bpmn:outgoing>
     </bpmn:startEvent>
     <bpmn:sequenceFlow id="flow-to-received" sourceRef="application-submitted" targetRef="application-received" />
-    <bpmn:subProcess id="application-received" name="Application received">
+    <bpmn:subProcess id="application-received" name="Application received" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -38,7 +38,7 @@
       <bpmn:sequenceFlow id="flow-received-2" sourceRef="review-application" targetRef="received-end" />
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="flow-to-documents" sourceRef="application-received" targetRef="documents-checked" />
-    <bpmn:subProcess id="documents-checked" name="Documents checked">
+    <bpmn:subProcess id="documents-checked" name="Documents checked" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -63,7 +63,7 @@
       <bpmn:sequenceFlow id="flow-documents-2" sourceRef="check-documents" targetRef="documents-end" />
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="flow-to-credit" sourceRef="documents-checked" targetRef="credit-assessment" />
-    <bpmn:adHocSubProcess id="credit-assessment" name="Credit assessment">
+    <bpmn:adHocSubProcess id="credit-assessment" name="Credit assessment" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:adHoc activeElementsCollection="=[&#34;retrieve-credit-score&#34;]" />
@@ -104,7 +104,7 @@
     </bpmn:boundaryEvent>
     <bpmn:sequenceFlow id="flow-credit-completed" sourceRef="credit-assessment" targetRef="underwriter-review" />
     <bpmn:sequenceFlow id="flow-credit-done" sourceRef="credit-assessment-stage-done" targetRef="underwriter-review" />
-    <bpmn:subProcess id="underwriter-review" name="Underwriter review">
+    <bpmn:subProcess id="underwriter-review" name="Underwriter review" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:ioMapping>
@@ -133,7 +133,7 @@
       <bpmn:sequenceFlow id="flow-underwriter-2" sourceRef="review-loan" targetRef="underwriter-end" />
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="flow-to-decision" sourceRef="underwriter-review" targetRef="decision" />
-    <bpmn:subProcess id="decision" name="Decision">
+    <bpmn:subProcess id="decision" name="Decision" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -160,7 +160,7 @@
     <bpmn:endEvent id="loan-closed" name="Loan closed">
       <bpmn:incoming>flow-to-end</bpmn:incoming>
     </bpmn:endEvent>
-    <bpmn:subProcess id="application-withdrawn" name="Application withdrawn" triggeredByEvent="true">
+    <bpmn:subProcess id="application-withdrawn" name="Application withdrawn" triggeredByEvent="true" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>

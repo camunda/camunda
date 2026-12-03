@@ -13,7 +13,7 @@
       <bpmn:outgoing>flow-to-preparation</bpmn:outgoing>
     </bpmn:startEvent>
     <bpmn:sequenceFlow id="flow-to-preparation" sourceRef="offer-accepted" targetRef="preparation" />
-    <bpmn:subProcess id="preparation" name="Preparation">
+    <bpmn:subProcess id="preparation" name="Preparation" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:ioMapping>
@@ -89,7 +89,7 @@
       <bpmn:sequenceFlow id="preparation-flow-follow-up" sourceRef="follow-up-candidate" targetRef="collect-signed-contract" />
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="flow-to-first-day" sourceRef="preparation" targetRef="first-day" />
-    <bpmn:subProcess id="first-day" name="First day">
+    <bpmn:subProcess id="first-day" name="First day" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -134,7 +134,7 @@
       <bpmn:sequenceFlow id="first-day-flow-4" sourceRef="set-up-accounts" targetRef="first-day-end" />
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="flow-to-training" sourceRef="first-day" targetRef="training" />
-    <bpmn:subProcess id="training" name="Training">
+    <bpmn:subProcess id="training" name="Training" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>
@@ -179,7 +179,7 @@
       <bpmn:sequenceFlow id="training-flow-4" sourceRef="sign-off-training" targetRef="training-end" />
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="flow-to-probation" sourceRef="training" targetRef="probation" />
-    <bpmn:subProcess id="probation" name="Probation">
+    <bpmn:subProcess id="probation" name="Probation" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
         <zeebe:ioMapping>
@@ -220,7 +220,7 @@
     <bpmn:endEvent id="employee-onboarded" name="Employee onboarded">
       <bpmn:incoming>flow-to-onboarded</bpmn:incoming>
     </bpmn:endEvent>
-    <bpmn:subProcess id="offer-declined" name="Offer declined" triggeredByEvent="true">
+    <bpmn:subProcess id="offer-declined" name="Offer declined" triggeredByEvent="true" zeebe:modelerTemplate="io.camunda.case.Stage" zeebe:modelerTemplateVersion="1">
       <bpmn:extensionElements>
         <zeebe:stage />
       </bpmn:extensionElements>

@@ -19,6 +19,9 @@ project (`CASE_UI.md`, `STAGES.md`, `CASE_DATA.md`, `CASE_IDENTITY.md`, `NEXT_WO
 | `seed.mjs`                     | Deploys everything and starts cases in different situations; `--only=<loan, claim, onboarding, supplier or address>` seeds one group    |
 | `start-camunda.sh`             | Starts the orchestration cluster from the local `dist` build, like `make env-up` in `webapp/`                                           |
 
+Every stage has the Stage element template of Hub applied (`io.camunda.case.Stage`), so a modeler shows its stage type.
+The engine and the case pages only read the `zeebe:stage` marker.
+
 ## The insurance claim case
 
 ```
