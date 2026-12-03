@@ -20,7 +20,7 @@ const ROWS: Row[] = [
 ];
 
 const COLUMNS: React.ComponentProps<typeof PaginatedSortableTable<Row>>['columns'] = [
-	{key: 'name', label: 'Name', render: (row) => row.name},
+	{id: 'name', header: 'Name', cell: ({row}) => row.original.name},
 ];
 
 type RenderOverrides = Partial<React.ComponentProps<typeof PaginatedSortableTable<Row>>>;

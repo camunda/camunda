@@ -342,7 +342,7 @@ describe('<IncidentsTab /> (design system)', () => {
 		await expect.element(screen.getByRole('row').nth(1)).toMatchTextContent('Newer incident');
 		await expect.element(screen.getByRole('row').nth(2)).toMatchTextContent('Older incident');
 
-		await userEvent.click(screen.getByRole('button', {name: 'Type'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Sort by Type'}));
 
 		await expect.element(screen.getByRole('row').nth(1)).toMatchTextContent('Older incident');
 		await expect.element(screen.getByRole('row').nth(2)).toMatchTextContent('Newer incident');
