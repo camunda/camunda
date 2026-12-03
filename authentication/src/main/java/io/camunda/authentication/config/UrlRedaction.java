@@ -71,10 +71,17 @@ final class UrlRedaction {
    */
   private static int authorityStart(final String url) {
     final var schemeEnd = url.indexOf("://");
-    if (schemeEnd >= 0) {
+    if (schemeEnd >= 0 && isBeforeQueryAndFragment(url, schemeEnd)) {
       return schemeEnd + 3;
     }
     return url.startsWith("//") ? 2 : 0;
+  }
+
+  /** Whether {@code index} lies before any query or fragment, which are dropped anyway. */
+  private static boolean isBeforeQueryAndFragment(final String url, final int index) {
+    final var query = url.indexOf('?');
+    final var fragment = url.indexOf('#');
+    return (query < 0 || query > index) && (fragment < 0 || fragment > index);
   }
 
   private static int endOfAuthority(final String url, final int from) {

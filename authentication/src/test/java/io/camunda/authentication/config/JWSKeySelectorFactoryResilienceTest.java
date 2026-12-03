@@ -402,6 +402,63 @@ final class JWSKeySelectorFactoryResilienceTest {
     assertThat(output.getAll()).doesNotContain("s3cret").doesNotContain("\tat ");
   }
 
+  @Test
+  void shouldWarnOnceWhenRepeatedBackgroundRefreshesFail(final CapturedOutput output)
+      throws Exception {
+    // given a warm cache with a long refresh-ahead window, and an endpoint that starts failing
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector = timingFactory(4_000, 400, 3_000, 400).createJWSKeySelector(url(path));
+    select(selector, key);
+    wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+    await().atMost(AWAIT).until(() -> !backgroundWarningsFor(output, path).isEmpty());
+
+    // when requests inside the refresh-ahead window retry the refresh three more times
+    for (int i = 0; i < 3; i++) {
+      final var fetches = requestCount(path);
+      await()
+          .atMost(AWAIT)
+          .until(
+              () -> {
+                select(selector, key);
+                return requestCount(path) > fetches;
+              });
+    }
+
+    // then the endpoint is still warned about only once
+    await()
+        .during(Duration.ofMillis(500))
+        .atMost(AWAIT)
+        .untilAsserted(() -> assertThat(backgroundWarningsFor(output, path)).hasSize(1));
+  }
+
+  @Test
+  void shouldStillWarnWhenRequestsStartFailingAfterABackgroundRefreshWarning(
+      final CapturedOutput output) throws Exception {
+    // given a warm cache whose background refresh has already warned about the failing endpoint
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector = shortLivedFactory().createJWSKeySelector(url(path));
+    select(selector, key);
+    wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+    await().atMost(AWAIT).until(() -> !backgroundWarningsFor(output, path).isEmpty());
+
+    // when the cache expires and a request fails
+    await().atMost(AWAIT).until(() -> catchKeySelection(selector) != null);
+
+    // then the failing request is warned about too, within the same minute
+    assertThat(warningsFor(output, path)).hasSize(1);
+  }
+
+  private static List<String> backgroundWarningsFor(
+      final CapturedOutput output, final String path) {
+    return output
+        .getAll()
+        .lines()
+        .filter(line -> line.contains("Background refresh of the JWK Set") && line.contains(path))
+        .toList();
+  }
+
   /** The WARN lines about this test's own endpoint, so output from elsewhere cannot count. */
   private static List<String> warningsFor(final CapturedOutput output, final String path) {
     return output
