@@ -1,5 +1,5 @@
 namespace ?= __NAMESPACE__
-curl_image ?= curlimages/curl:7.87.0
+curl_image ?= curlimages/curl:8.23.0
 
 # renovate: datasource=helm depName=camunda-load-tests registryUrl=https://camunda.github.io/camunda-load-tests-helm/
 version ?= 0.1.19
