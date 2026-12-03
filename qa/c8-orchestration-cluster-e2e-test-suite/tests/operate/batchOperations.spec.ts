@@ -269,15 +269,13 @@ test.describe('Batch Operations', () => {
           await page.reload();
         },
       });
-      await operateOperationsDetailsPage.clickCancelFromOptionsMenu();
+      await operateOperationsDetailsPage.cancelUntilCommandAccepted();
     });
 
     await test.step('Verify state indicator shows Canceled', async () => {
-      // Same engine-convergence budget as the suspend flow: the state tile only
-      // updates once the batch converges, up to ~65s for a large batch.
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
-        {timeout: 90000},
+        {timeout: 20000},
       );
       await expect(operateOperationsDetailsPage.suspendButton).toBeHidden();
       await expect(operateOperationsDetailsPage.resumeButton).toBeHidden();
@@ -312,15 +310,13 @@ test.describe('Batch Operations', () => {
           await page.reload();
         },
       });
-      await operateOperationsDetailsPage.clickCancelFromOptionsMenu();
+      await operateOperationsDetailsPage.cancelUntilCommandAccepted();
     });
 
     await test.step('Verify state indicator shows Canceled', async () => {
-      // Same engine-convergence budget as the suspend flow: the state tile only
-      // updates once the batch converges, up to ~65s for a large batch.
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
-        {timeout: 90000},
+        {timeout: 20000},
       );
       await expect(operateOperationsDetailsPage.resumeButton).toBeHidden();
       await expect(operateOperationsDetailsPage.optionsMenuButton).toBeHidden();

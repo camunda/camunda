@@ -110,6 +110,48 @@ export class OperateOperationsDetailsPage {
     );
   }
 
+  /**
+   * Drives Options > Cancel until the cancel command is accepted.
+   *
+   * Same eventual-consistency window as suspendUntilCommandAccepted: the
+   * options menu is driven by the read model, so Cancel becomes clickable
+   * before the freshly created batch is visible to the cancel command. That
+   * click 404s and the UI does not retry, so the state tile stays on
+   * Created/Active for the whole timeout (the original nightly failure).
+   * Re-issue Cancel across that window, reloading between attempts (the detail
+   * view does not auto-refresh, #52021), until the state flips to Canceled.
+   * Throws immediately if the batch finishes first -- a Completed/Failed batch
+   * can no longer be cancelled, so further attempts would be pointless.
+   */
+  async cancelUntilCommandAccepted(maxAttempts = 10): Promise<void> {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const status = await this.getBatchOperationStatus();
+      if (/cancell?ed/i.test(status)) {
+        return;
+      }
+      if (/completed|failed/i.test(status)) {
+        throw new Error(
+          `Batch reached "${status}" before the cancel command was accepted; ` +
+            `a finished batch can no longer be cancelled.`,
+        );
+      }
+
+      const cancellable = await this.optionsMenuButton
+        .isEnabled()
+        .catch(() => false);
+      if (cancellable) {
+        // A click that lands before the batch is visible to the command fails
+        // in the UI; swallow it so the next attempt can re-issue it.
+        await this.clickCancelFromOptionsMenu().catch(() => {});
+      }
+      await this.page.reload();
+    }
+
+    throw new Error(
+      `Batch did not reach Canceled within ${maxAttempts} attempts.`,
+    );
+  }
+
   async getBatchOperationKey(): Promise<string> {
     const url = this.page.url();
 
