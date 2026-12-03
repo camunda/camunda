@@ -104,15 +104,39 @@ test('should have no accessibility violations with the details modal open', asyn
 test('should have no accessibility violations when the audit log request fails', async ({
 	page,
 	network,
+	page,
 	operateOperationsLogPage,
 	makeAxeBuilder,
 }) => {
 	network.use(mockQueryAuditLogsEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+	const auditLogsFailure = () =>
+		page.waitForResponse((response) => response.url().endsWith('/v2/audit-logs/search') && response.status() === 500);
+	await page.clock.install();
+	const initialFailure = auditLogsFailure();
 	await operateOperationsLogPage.goto();
-	await expect(page.getByRole('alert').getByText("Couldn't fetch audit logs")).toBeVisible({
-		timeout: 20_000,
-	});
+	await initialFailure;
+	const firstRetryFailure = auditLogsFailure();
+	await page.clock.fastForward('00:01');
+	await firstRetryFailure;
+	const secondRetryFailure = auditLogsFailure();
+	await page.clock.fastForward('00:02');
+	await secondRetryFailure;
+	await page.clock.fastForward('00:04');
+	await expect(page.getByRole('alert').getByText("Couldn't fetch audit logs")).toBeVisible();
 
 	const results = await makeAxeBuilder().analyze();
+	expect(results.violations).toEqual([]);
+});
+
+test('should have no accessibility violations when decision names fail to load', async ({
+	network,
+	operateOperationsLogPage,
+	makeAxeBuilder,
+}) => {
+	network.use(mockQueryDecisionDefinitionsEndpoint({successResponse: new HttpResponse(null, {status: 503})}));
+	await operateOperationsLogPage.goto();
+	await expect(operateOperationsLogPage.decisionNamesError).toBeVisible();
+
+	const results = await makeAxeBuilder().include('[role="alert"]').analyze();
 	expect(results.violations).toEqual([]);
 });
