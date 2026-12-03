@@ -7,7 +7,6 @@
  */
 package io.camunda.optimize.service.db.report.interpreter.view.process.agent;
 
-import static io.camunda.optimize.service.db.DatabaseConstants.MAX_RESPONSE_SIZE_LIMIT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -121,28 +120,32 @@ class AgentInventoryRowsTest {
   }
 
   @Test
-  void shouldReturnOnlyTheRowsOfTheRequestedPage() {
-    // given buckets already sorted by agent instances
+  void shouldSortByAgentInstancesThenAgentIdBeforePaging() {
+    // given buckets in the order the database returns them, not by agent instances
     final List<AgentRunStats> buckets =
         List.of(
+            new AgentRunStats("p:c", 10, 0, null),
+            new AgentRunStats("p:b", 30, 0, null),
             new AgentRunStats("p:a", 30, 0, null),
-            new AgentRunStats("p:b", 20, 0, null),
-            new AgentRunStats("p:c", 10, 0, null));
+            new AgentRunStats("p:d", 20, 0, null));
 
     // when
     final List<RawDataAgentDto> rows =
-        AgentInventoryRows.toPage(buckets, List.of(), List.of(), 1, 1);
+        AgentInventoryRows.toPage(buckets, List.of(), List.of(), 1, 2);
 
     // then
-    assertThat(rows).extracting(RawDataAgentDto::getAgentId).containsExactly("p:b");
+    assertThat(rows).extracting(RawDataAgentDto::getAgentId).containsExactly("p:b", "p:d");
   }
 
   @Test
-  void shouldAggregateBucketsUpToTheEndOfThePageWithinTheResponseLimit() {
-    // when / then
-    assertThat(AgentInventoryRows.bucketCount(20, 10)).isEqualTo(30);
-    assertThat(AgentInventoryRows.bucketCount(0, Integer.MAX_VALUE))
-        .isEqualTo(MAX_RESPONSE_SIZE_LIMIT);
+  void shouldReturnNoRowsForAZeroLimit() {
+    // when
+    final List<RawDataAgentDto> rows =
+        AgentInventoryRows.toPage(
+            List.of(new AgentRunStats("p:a", 1, 0, null)), List.of(), List.of(), 0, 0);
+
+    // then
+    assertThat(rows).isEmpty();
   }
 
   @Test

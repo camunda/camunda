@@ -78,7 +78,7 @@ public class ProcessViewAgentInventoryInterpreterOS implements ProcessViewInterp
             .terms(
                 t ->
                     t.field(AgentRunIndex.AGENT_ID)
-                        .size(AgentInventoryRows.bucketCount(context))
+                        .size(AgentInventoryRows.BUCKET_LIMIT)
                         .order(
                             List.of(
                                 Map.of("_count", SortOrder.Desc), Map.of("_key", SortOrder.Asc))))
