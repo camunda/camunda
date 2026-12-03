@@ -280,8 +280,6 @@ mwnw*                       @camunda/engineering-operations
 
 # Operate
 /operate/                   @camunda/core-features
-/operate/common/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java @camunda/core-features
-/operate/webapp/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java @camunda/core-features
 
 # Optimize
 /optimize/                  @camunda/core-features
@@ -386,8 +384,6 @@ optimize.Dockerfile         @camunda/core-features
 /operate/importer-8_7/      @camunda/data-layer
 /operate/importer-common/   @camunda/data-layer
 /operate/schema/            @camunda/data-layer
-/operate/common/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java @camunda/data-layer
-/operate/webapp/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java @camunda/data-layer
 
 # Acceptance tests
 # Note: trailing /* (wildcard) not trailing / (globstar) — ensures these override the broad

@@ -16,8 +16,6 @@
 
   <modules>
     <module>client</module>
-    <module>common</module>
-    <module>webapp</module>
   </modules>
 
   <properties>
