@@ -77,7 +77,7 @@ Document the case on the issue, so the decision and its reasons stay easy to fin
 - **The harms**: your weighing of both sides, as in [weighing the harms](#weighing-the-harms).
 - **The announcement**: a draft that tells users how to find out whether they are affected, and what to change.
 
-The team's EM approves on the issue. Add the `BREAKING CHANGE` label to the PR that makes the change. The release notes then show it as a breaking change, and searching for the label lists all exceptions. Before the release, also post the announcement in [#ask-customer-success](https://camunda.slack.com/archives/C06FTUZ6430), so customer success can prepare affected customers before they upgrade.
+The team's EM approves on the issue. Add the `BREAKING CHANGE` label to the PR that makes the change, so searching for the label lists all exceptions. Before the release, also post the announcement in [#ask-customer-success](https://camunda.slack.com/archives/C06FTUZ6430), so customer success can prepare affected customers before they upgrade.
 
 ## Examples
 
