@@ -17,6 +17,7 @@ import {FilterSidebar} from '#/operate/shared/FilterSidebar/shadcn.components/Fi
 import {ResizablePanel, SplitDirection} from '#/operate/shared/ResizablePanel/shadcn.components/ResizablePanel';
 import {Frame} from '#/operate/shared/Frame/shadcn.components/Frame';
 import {AutoSubmit} from '#/operate/shared/AutoSubmit/AutoSubmit';
+import {useHideOptionalFiltersRequest} from '#/operate/shared/hooks/useHideOptionalFiltersRequest';
 import {stripUnparseableDateTimeBounds} from '#/operate/shared/DateTimeRangePickerField/shadcn.components/dateTimeRangeBounds';
 import {processesSearchSchema, type ProcessesSearch} from '../processesFilter';
 import type {BatchModificationScope} from '../useBatchModificationStatistics';
@@ -92,6 +93,7 @@ const Processes: React.FC<Props> = ({search}) => {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const [visibleFilters, setVisibleFilters] = useState<OptionalFilter[]>([]);
+	useHideOptionalFiltersRequest(() => setVisibleFilters([]));
 	const instanceMigrationState = useLocation({select: ({state}) => state.operateInstanceMigration});
 	const [migration, setMigration] = useState(() =>
 		ENABLE_PROCESS_MIGRATION ? getInstanceMigration(instanceMigrationState) : null,
