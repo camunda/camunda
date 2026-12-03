@@ -234,17 +234,18 @@ public class JWSKeySelectorFactory {
   private static EventListener<CachingJWKSetSource<SecurityContext>, SecurityContext>
       refreshFailureListener(final URL jwkSetUri) {
     final var redactedUri = UrlRedaction.redact(jwkSetUri.toString());
+    // Its own key, so this WARN does not hide the request-path one when requests start failing.
+    final var warnKey = "background refresh " + redactedUri;
     return event -> {
-      if (event instanceof ScheduledRefreshFailed<SecurityContext> failed) {
+      if (event instanceof ScheduledRefreshFailed<SecurityContext> failed
+          && WarnRateLimit.shouldWarn(warnKey)) {
         LOG.warn(
             "Scheduling the background refresh of the JWK Set at '{}' failed ({}); the cached keys"
                 + " will expire unrefreshed unless a later refresh succeeds",
             redactedUri,
             FailureDescription.describe(failed.getException()));
-      } else if (event instanceof UnableToRefreshAheadOfExpirationEvent<SecurityContext>) {
-        // Unlike the request-path WARN, this one is not rate-limited, to match CSL. After a failed
-        // refresh, Nimbus lets the next request near expiry try again, so during an outage this
-        // can log once per request in the last 30 seconds before the cache expires.
+      } else if (event instanceof UnableToRefreshAheadOfExpirationEvent<SecurityContext>
+          && WarnRateLimit.shouldWarn(warnKey)) {
         LOG.warn(
             "Background refresh of the JWK Set at '{}' failed; keeps serving the cached keys until"
                 + " they expire, after which decoding fails if the endpoint is still unavailable",
