@@ -19,12 +19,14 @@ import io.camunda.zeebe.broker.client.api.RequestDispatchStrategy;
 import io.camunda.zeebe.broker.client.api.RequestRetriesExhaustedException;
 import io.camunda.zeebe.broker.client.api.dto.BrokerRequest;
 import io.camunda.zeebe.broker.client.api.dto.BrokerResponse;
+import io.camunda.zeebe.dynamic.config.state.PartitionGroupConfiguration;
 import io.camunda.zeebe.protocol.record.ErrorCode;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -240,14 +242,21 @@ public final class RequestRetryHandler {
   /**
    * Finds a partition that the request was not tried on because it has no leader while its replicas
    * recover. The dispatch strategy skips leaderless partitions, so without this a tenant in
-   * recovery would be reported as exhausted retries, the back pressure error.
+   * recovery would be reported as exhausted retries, the back pressure error. Like the dispatch
+   * strategy, it only considers partitions the routing state accepts requests on, if it is known.
    */
   private OptionalInt findRecoveringPartition(
       final Set<Integer> triedPartitions, final String partitionGroup) {
     final var topology = topologyManager.getTopology(partitionGroup);
+    final var routablePartitions =
+        Optional.ofNullable(
+                topologyManager.getClusterConfiguration().partitionGroup(partitionGroup))
+            .flatMap(PartitionGroupConfiguration::routingState)
+            .map(routingState -> routingState.requestHandling().activePartitions());
     for (final int partitionId : topology.getPartitions()) {
       if (triedPartitions.contains(partitionId)
-          || topology.getLeaderForPartition(partitionId) != null) {
+          || topology.getLeaderForPartition(partitionId) != null
+          || !routablePartitions.map(active -> active.contains(partitionId)).orElse(true)) {
         continue;
       }
       final var inactiveNodes = topology.getInactiveNodesForPartition(partitionId);
