@@ -30,7 +30,7 @@
 #   support, so physical_tenant_count > 0 fails fast instead of silently
 #   rendering an incomplete overlay.
 #
-# - camunda-platform-values-dual-region.yaml (and the camunda-platform-values-dual-region-*.yaml fragments)
+# - camunda-platform-values-dual-region.yaml (and the camunda-platform-values-dual-region-*.tmpl.yaml fragments)
 #   Dual region is supported by the versions that have these files in their values folder, which
 #   newLoadTest.sh copies like the other values files: their platform chart supports the zone-aware
 #   `orchestration.partitioning` values (chart v15, Camunda 8.10, and later), so dual_region=true
@@ -433,14 +433,14 @@ install-load-test-physical-tenants:
 endif
 
 # Assembles camunda-platform-values-dual-region-override.yaml, the application-override.yml of a dual region
-# cluster, from the camunda-platform-values-dual-region-*.yaml fragments: the scenario=max overrides (if any), the
+# cluster, from the camunda-platform-values-dual-region-*.tmpl.yaml fragments: the scenario=max overrides (if any), the
 # contact points of all brokers, and with elasticsearch the exporters, plus the one Optimize reads
 # when it is enabled. Namespaces and the history/retention blocks of the defaults file are
 # substituted into them, then the fragments are merged into one document.
 _dual_region_fragments = $(if $(filter max,$(scenario)),camunda-platform-override-values.yaml) \
-	camunda-platform-values-dual-region-contact-points.yaml \
-	$(if $(filter elasticsearch,$(secondary_storage)),camunda-platform-values-dual-region-exporters.yaml \
-	$(if $(filter true,$(enable_optimize)),camunda-platform-values-dual-region-optimize-exporter.yaml))
+	camunda-platform-values-dual-region-contact-points.tmpl.yaml \
+	$(if $(filter elasticsearch,$(secondary_storage)),camunda-platform-values-dual-region-exporters.tmpl.yaml \
+	$(if $(filter true,$(enable_optimize)),camunda-platform-values-dual-region-optimize-exporter.tmpl.yaml))
 _dual_region_archive_wait = $(if $(filter max,$(scenario)),$(scenario_max_archive_wait))
 
 .PHONY: generate-dual-region-values
