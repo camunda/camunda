@@ -48,7 +48,8 @@ public final class PostgresReplicationClusterContainer
   private static final Logger LOG =
       LoggerFactory.getLogger(PostgresReplicationClusterContainer.class);
 
-  private final Network network = Network.newNetwork();
+  // created on every start(), as a closed network cannot be reused by a later start()
+  private Network network;
   private final GenericContainer<?> replica;
   private volatile boolean replicaStopped = false;
   private volatile boolean primaryStopped = false;
@@ -56,8 +57,7 @@ public final class PostgresReplicationClusterContainer
   public PostgresReplicationClusterContainer() {
     super(POSTGRES_IMAGE);
 
-    withNetwork(network)
-        .withNetworkAliases("primary")
+    withNetworkAliases("primary")
         .withEnv("POSTGRESQL_REPLICATION_MODE", "master")
         .withEnv("POSTGRESQL_REPLICATION_USER", REPLICATION_USER)
         .withEnv("POSTGRESQL_REPLICATION_PASSWORD", REPLICATION_PASSWORD)
@@ -68,7 +68,6 @@ public final class PostgresReplicationClusterContainer
 
     replica =
         new GenericContainer<>(POSTGRES_IMAGE)
-            .withNetwork(network)
             .withEnv("POSTGRESQL_REPLICATION_MODE", "slave")
             .withEnv("POSTGRESQL_MASTER_HOST", "primary")
             .withEnv("POSTGRESQL_REPLICATION_USER", REPLICATION_USER)
@@ -81,6 +80,13 @@ public final class PostgresReplicationClusterContainer
   @Override
   public void start() {
     LOG.info("Starting PostgreSQL replication cluster (primary + replica)");
+    // stop() marks both containers as stopped and closes the network; reset so a restart (e.g. a
+    // retry after a failed start) is stopped again by later cleanup
+    primaryStopped = false;
+    replicaStopped = false;
+    network = Network.newNetwork();
+    withNetwork(network);
+    replica.withNetwork(network);
     super.start();
     replica.start();
     waitForReplication();
@@ -95,7 +101,10 @@ public final class PostgresReplicationClusterContainer
       try {
         stopPrimary();
       } finally {
-        network.close();
+        if (network != null) {
+          network.close();
+          network = null;
+        }
       }
     }
   }

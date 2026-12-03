@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
+import java.util.regex.Pattern;
 import org.awaitility.core.ConditionTimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,6 +95,17 @@ public final class MSSQLReplicationClusterContainer
   private static final int MSSQL_PORT = 1433;
 
   private static final int DIAGNOSTIC_LOG_TAIL_LINES = 200;
+
+  // The diagnostics run after the cluster is already known to be unhealthy, so the driver's
+  // infinite default timeouts must not be able to block log collection and cleanup.
+  private static final int DIAGNOSTIC_LOGIN_TIMEOUT_SECONDS = 5;
+  private static final int DIAGNOSTIC_QUERY_TIMEOUT_SECONDS = 5;
+  private static final int DIAGNOSTIC_SOCKET_TIMEOUT_MILLIS = 10_000;
+
+  // The mssql-jdbc driver appends "ConnectionID:<n> ClientConnectionId:<uuid>" to the message of
+  // errors raised on a connection, and every poll opens a new connection.
+  private static final Pattern CLIENT_CONNECTION_ID =
+      Pattern.compile("\\s*(?:ConnectionID:\\d+\\s+)?ClientConnectionId:\\s*[0-9a-fA-F-]+");
 
   private static final Logger LOG = LoggerFactory.getLogger(MSSQLReplicationClusterContainer.class);
 
@@ -431,7 +443,7 @@ public final class MSSQLReplicationClusterContainer
                   }
                 } catch (final SQLException e) {
                   // keep polling, but do not hide the error; log each distinct message only once
-                  if (loggedErrors.add(String.valueOf(e.getMessage()))) {
+                  if (loggedErrors.add(normalizeErrorMessage(e.getMessage()))) {
                     LOG.warn("Checking MSSQL replica sync state failed, will retry", e);
                   }
                   throw new AssertionError("Failed to query replica sync state", e);
@@ -450,6 +462,9 @@ public final class MSSQLReplicationClusterContainer
    */
   private void logReplicationDiagnostics() {
     LOG.warn("MSSQL replica did not sync in time, collecting diagnostics");
+    // container logs first: they do not depend on SQL Server accepting connections
+    logContainerLogTail("primary", this);
+    logContainerLogTail("replica", replica);
     logQueryResult(
         "sys.dm_hadr_database_replica_states",
         """
@@ -468,15 +483,29 @@ public final class MSSQLReplicationClusterContainer
         FROM sys.dm_hadr_availability_replica_states s
         JOIN sys.availability_replicas r ON r.replica_id = s.replica_id
         """);
-    logContainerLogTail("primary", this);
-    logContainerLogTail("replica", replica);
+  }
+
+  /**
+   * Strips the per-connection {@code ClientConnectionId} (and {@code ConnectionID}) suffix the
+   * mssql-jdbc driver appends to error messages, so the same failure on different connections maps
+   * to the same message.
+   */
+  static String normalizeErrorMessage(final String message) {
+    return message == null ? "null" : CLIENT_CONNECTION_ID.matcher(message).replaceAll("").strip();
+  }
+
+  private String diagnosticJdbcUrl() {
+    return primaryMasterJdbcUrl()
+        + ";loginTimeout=%d;socketTimeout=%d"
+            .formatted(DIAGNOSTIC_LOGIN_TIMEOUT_SECONDS, DIAGNOSTIC_SOCKET_TIMEOUT_MILLIS);
   }
 
   private void logQueryResult(final String name, final String query) {
     try (final Connection conn =
-            DriverManager.getConnection(primaryMasterJdbcUrl(), SA_USER, SA_PASSWORD);
-        final Statement stmt = conn.createStatement();
-        final ResultSet rs = stmt.executeQuery(query)) {
+            DriverManager.getConnection(diagnosticJdbcUrl(), SA_USER, SA_PASSWORD);
+        final Statement stmt = conn.createStatement()) {
+      stmt.setQueryTimeout(DIAGNOSTIC_QUERY_TIMEOUT_SECONDS);
+      final ResultSet rs = stmt.executeQuery(query);
       final ResultSetMetaData meta = rs.getMetaData();
       final StringBuilder result = new StringBuilder();
       while (rs.next()) {
