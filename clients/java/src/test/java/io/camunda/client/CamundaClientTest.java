@@ -423,7 +423,7 @@ public final class CamundaClientTest {
     builder.connectTimeout(Duration.ofSeconds(3));
 
     // when
-    builder.build();
+    builder.build().close();
 
     // then
     assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ofSeconds(3));
@@ -438,7 +438,7 @@ public final class CamundaClientTest {
     builder.withProperties(properties);
 
     // when
-    builder.build();
+    builder.build().close();
 
     // then
     assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ofSeconds(4));
@@ -452,7 +452,7 @@ public final class CamundaClientTest {
     Environment.system().put(CONNECT_TIMEOUT_VAR, "5000");
 
     // when
-    builder.build();
+    builder.build().close();
 
     // then
     assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ofSeconds(5));
@@ -465,7 +465,7 @@ public final class CamundaClientTest {
 
     // when
     builder.connectTimeout(Duration.ZERO);
-    builder.build();
+    builder.build().close();
 
     // then
     assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ZERO);
