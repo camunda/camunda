@@ -22,10 +22,9 @@ accessibility and visual tests once per component: `admin`, `operate`,
 component, so CI incidents go straight to that team.
 
 - **Unit**: each component is a Vitest project in `vite.config.ts`
-  (`admin`, `operate:carbon`, `operate:shadcn`, `tasklist`,
-  `shared:carbon`, `shared:shadcn`). `shared` covers `src/shared/`,
+  (`admin`, `operate`, `tasklist`, `shared:shadcn`). `shared` covers `src/shared/`,
   `src/routes/` and `src/vitest-modules/`. Run one component locally
-  with `npm run test:unit -- --project 'operate*'`.
+  with `npm run test:unit -- --project operate`.
 - **Playwright**: put every test in `admin/`, `operate/`, `tasklist/`
   or `shared/` under its category folder. CI doesn't run tests at the
   category root. Run one component locally with, for example,
