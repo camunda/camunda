@@ -148,7 +148,7 @@ const config = defineConfig(({mode}) => ({
 				},
 				{
 					browser: 'chromium',
-					name: 'operate:shadcn',
+					name: 'operate',
 					include: ['src/operate/**/*.test.ts', 'src/operate/**/*.test.tsx'],
 					setupFiles: [SHADCN_SETUP_FILE],
 				},

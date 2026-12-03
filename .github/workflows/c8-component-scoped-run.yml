@@ -20,11 +20,11 @@ name: C8 Component - Scoped Run
 # every iteration.
 #
 # THE INSTANCE MUST BE PINNED alongside the title filter. vite.config.ts splits
-# the app into one browser instance per pod, and they are not interchangeable:
-# each includes only its pod's tests. Running an Operate test under `tasklist`
-# selects nothing and exits 0. `scripts/component-suite-run.mjs` in the cross-component
-# repository resolves the right one from the spec path by reading
-# vite.config.ts, so it follows a rename on its own.
+# the app into pod-scoped browser instances, and they are not interchangeable:
+# each one includes only its own area's tests.
+# `scripts/component-suite-run.mjs` in the cross-component repository resolves
+# the right one from the spec path by reading vite.config.ts, so it follows a
+# rename on its own.
 #
 # The `instance` list below does NOT follow it: a choice input has to be
 # written out, so it is a copy that has to track that config by hand. The
@@ -49,7 +49,7 @@ on:
         type: choice
         options:
           - admin
-          - operate:shadcn
+          - operate
           - tasklist
           - shared:shadcn
       branch:
