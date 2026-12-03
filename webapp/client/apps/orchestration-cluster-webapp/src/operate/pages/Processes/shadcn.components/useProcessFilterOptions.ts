@@ -187,22 +187,23 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		new Set(matchingDefinitions.map((definition) => definition.version)).size === 1
 			? matchingDefinitions[0]?.version
 			: undefined;
-	const preselectedFor = useRef<string | undefined>(undefined);
+	const handledSelections = useRef(new Set<string>());
+	const selectionKey = `${specificTenantId ?? ''}:${process ?? ''}`;
 	useEffect(() => {
 		if (version !== undefined) {
-			preselectedFor.current = process;
+			handledSelections.current.add(selectionKey);
 		}
 		if (
 			soleVersion === undefined ||
 			areDefinitionsFetching ||
 			areDefinitionsPlaceholder ||
-			preselectedFor.current === process
+			handledSelections.current.has(selectionKey)
 		) {
 			return;
 		}
-		preselectedFor.current = process;
+		handledSelections.current.add(selectionKey);
 		void navigate({to: '.', search: (prev) => ({...prev, version: soleVersion}), replace: true});
-	}, [soleVersion, process, version, areDefinitionsFetching, areDefinitionsPlaceholder, navigate]);
+	}, [soleVersion, selectionKey, version, areDefinitionsFetching, areDefinitionsPlaceholder, navigate]);
 
 	// Elements are only selectable once a single, unambiguous definition version is chosen.
 	const selectedDefinitionKey =
