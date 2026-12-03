@@ -88,6 +88,9 @@ public class NumberOfShardsPerIndex {
   /** Primary shards for the role index (role). */
   private @Nullable Integer role;
 
+  /** Primary shards for the storage ordinal index (storage-ordinal). */
+  private @Nullable Integer storageOrdinal;
+
   /** Primary shards for the tenant index (tenant). */
   private @Nullable Integer tenant;
 
@@ -200,6 +203,7 @@ public class NumberOfShardsPerIndex {
     putIfSet(shardsByIndexName, "metadata", metadata);
     putIfSet(shardsByIndexName, "process", process);
     putIfSet(shardsByIndexName, "role", role);
+    putIfSet(shardsByIndexName, "storage-ordinal", storageOrdinal);
     putIfSet(shardsByIndexName, "tenant", tenant);
     putIfSet(shardsByIndexName, "user", user);
     putIfSet(shardsByIndexName, "web-session", webSession);
@@ -361,6 +365,14 @@ public class NumberOfShardsPerIndex {
 
   public void setRole(final @Nullable Integer role) {
     this.role = role;
+  }
+
+  public @Nullable Integer getStorageOrdinal() {
+    return storageOrdinal;
+  }
+
+  public void setStorageOrdinal(final @Nullable Integer storageOrdinal) {
+    this.storageOrdinal = storageOrdinal;
   }
 
   public @Nullable Integer getTenant() {
