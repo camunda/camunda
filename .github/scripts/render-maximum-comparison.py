@@ -24,11 +24,12 @@ _spec.loader.exec_module(rc)
 # a change of roughly 10% or more is visible, so a smaller delta is reported as within noise.
 DETECTION_LIMIT_PERCENT = 10
 # A metric that is itself a percentage (backpressure) is compared in percentage points, a relative
-# change of a 4% share would turn half a point into 12%. One point matches the spread of identical
-# clusters seen so far (3.2% to 6.1% on one side), it is a first guess until measured on more runs.
+# change of a 4% share would turn half a point into 12%. Single identical clusters spread by about
+# 3 points (3.2% to 6.1% on one side of the first run), the median of 3 spreads less. The limit of
+# 1 point is an untuned guess, tune it with the medians of more runs of identical builds.
 DETECTION_LIMIT_POINTS = 1.0
-# A cluster this far from the median of its own side is flagged, it may have had a failover or a
-# slow host and distorts the median less than the mean but is still worth a look.
+# A cluster this far from the median of its own side is flagged. The cause is usually a failover
+# or a slow host, so the median of that side is worth a second look.
 OUTLIER_PERCENT = 15
 # Metrics shown in the comparison, the first one is the headline.
 METRICS = [
