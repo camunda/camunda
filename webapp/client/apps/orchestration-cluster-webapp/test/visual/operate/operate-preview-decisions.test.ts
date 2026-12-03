@@ -107,7 +107,7 @@ test('should match the evaluation date range picker snapshot when open', async (
 	await operatePreviewDecisionsPage.goto();
 	await operatePreviewDecisionsPage.moreFiltersButton.click();
 	await page.getByRole('menuitem', {name: 'Evaluation date range'}).click();
-	await page.getByRole('button', {name: 'Evaluation date range', exact: true}).click();
+	await page.getByRole('button', {name: /^Evaluation date range/}).click();
 	const picker = page.getByRole('dialog');
 	await expect(picker).toBeVisible();
 

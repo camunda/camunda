@@ -190,7 +190,7 @@ test.describe('Operate Decisions DS preview (/operate-preview/decisions)', () =>
 		);
 		await page
 			.getByRole('group', {name: 'Evaluation date range'})
-			.getByRole('button', {name: 'Evaluation date range', exact: true})
+			.getByRole('button', {name: /^Evaluation date range/})
 			.click();
 		await page.getByRole('button', {name: 'Last 24 hours'}).click();
 		await page.getByRole('button', {name: 'Apply'}).click();
