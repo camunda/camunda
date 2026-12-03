@@ -5,13 +5,12 @@
 # deployments from the workflow's inputs, then runs `make install`/`make install-stable`
 # against the rendered load-test folder. Centralized here because the override logic
 # branches on several independent, optional inputs (custom vs. Docker Hub images per
-# component, read benchmarks, Optimize metrics, user-supplied Helm values, whether the
-# metrics-exporter image was built this run).
+# component, user-supplied Helm values, whether the metrics-exporter image was built this run).
 #
 # Usage: load-test-install-camunda-platform.sh <namespace> <install-target> <image-tag> \
 #          <image-repository> <image-registry> <camunda-repo> <optimize-repo> \
-#          <perform-read-benchmarks> <enable-optimize> <enable-optimize-metrics> \
-#          <metrics-exporter-built> <enable-chaos> <physical-tenant-count> [OPTIONS]
+#          <enable-optimize> <metrics-exporter-built> <enable-chaos> \
+#          <physical-tenant-count> [OPTIONS]
 #
 #   namespace                  Load-test namespace (also the setup folder name)
 #   install-target             Make target to run (install or install-stable)
@@ -20,9 +19,7 @@
 #   image-registry             Registry for the orchestration/optimize images
 #   camunda-repo               Repository for the orchestration image
 #   optimize-repo              Repository for the optimize image (custom build path)
-#   perform-read-benchmarks    Run continuous read benchmarks (true/false)
 #   enable-optimize            Whether Optimize is part of this deployment (true/false)
-#   enable-optimize-metrics    Enable the load-tester Optimize report-evaluation meter (true/false)
 #   metrics-exporter-built     Whether build-metrics-exporter-image ran this run (true/false)
 #   enable-chaos               Enable chaos-killer (true/false)
 #   physical-tenant-count      Number of extra physical tenants (pt1..ptN) to deploy (0 = disabled)
@@ -46,13 +43,11 @@ image_repository="$4"
 image_registry="$5"
 camunda_repo="$6"
 optimize_repo="$7"
-perform_read_benchmarks="$8"
-enable_optimize="$9"
-enable_optimize_metrics="${10}"
-metrics_exporter_built="${11}"
-enable_chaos="${12}"
-physical_tenant_count="${13}"
-shift 13
+enable_optimize="$8"
+metrics_exporter_built="$9"
+enable_chaos="${10}"
+physical_tenant_count="${11}"
+shift 11
 
 optimize_tag=""
 orchestration_tag=""
@@ -83,21 +78,6 @@ cd "load-tests/setup/${namespace}"
 load_test_config="--set global.image.tag=${image_tag} \
                   --set global.image.repository=${image_repository} \
                   --set global.image.pullSecrets[0].name=harbor-registry"
-
-# Only pass the value to turn read benchmarks off. This flag is rendered after the Makefile flags,
-# so always passing it (including "true") would override the Makefile, which turns read benchmarks
-# off for scenarios without secondary storage. When on, the chart default and the Makefile decide.
-# The k6 data-read test reads from secondary storage, like the read benchmarks.
-if [[ "${perform_read_benchmarks}" != "true" ]]; then
-  load_test_config="$load_test_config --set global.performReadBenchmarks=false"
-  load_test_config="$load_test_config --set k6.tests.data-read.enabled=false"
-fi
-
-# Enable the load-tester Optimize report-evaluation meter via chart extraConfig
-# (binds to the Spring property load-tester.optimize.report-evaluation-enabled; off by default).
-if [[ "${enable_optimize_metrics}" == "true" ]]; then
-  load_test_config="$load_test_config --set global.extraConfig.load-tester.optimize.report-evaluation-enabled=true"
-fi
 
 # Append custom load test inputs
 load_test_config="$load_test_config ${load_test_load}"

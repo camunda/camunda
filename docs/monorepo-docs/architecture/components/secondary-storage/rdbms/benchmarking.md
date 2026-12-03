@@ -287,9 +287,9 @@ of the read query benchmark in the `DataReadMeterQueryProvider` class in the `lo
 The measured results of the executed queries are reported as regular Prometheus metrics and are
 visualized in Grafana.
 
-These read benchmarks can influence the performance of the load-test, so they are not executed automatically on each load-test and need to be activated with the following load-test property in the load-test workflow:
+These read benchmarks are enabled by default (`global.performReadBenchmarks: true`), except without a secondary storage. They can influence the performance of the load-test. To turn them off, pass the following in the `load-test-load` input of the load-test workflow:
 
 ```
---set app.performReadBenchmarks=true
+--set global.performReadBenchmarks=false --set k6.tests.data-read.enabled=false
 ```
 
