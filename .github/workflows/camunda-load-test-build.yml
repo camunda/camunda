@@ -23,12 +23,12 @@ on:
         default: main
         required: false
       orchestration-tag:
-        description: Docker Hub orchestration tag. Skips the Camunda and Optimize builds.
+        description: Tag of the Camunda image on Docker Hub. When set, the Camunda and Optimize images are not built, and the load test client and metrics exporter images are built with this tag.
         type: string
         default: ""
         required: false
-      enable-optimize:
-        description: Whether Optimize is part of the deployment
+      build-optimize:
+        description: Build the Optimize image together with the Camunda image
         type: boolean
         default: true
         required: false
@@ -46,7 +46,7 @@ env:
   IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
   TEST_OWNER: "@camunda/reliability-testing"
 
-  ENABLE_OPTIMIZE: ${{ inputs.enable-optimize }}
+  BUILD_OPTIMIZE: ${{ inputs.build-optimize }}
   NAME: ${{ inputs.name }}
   ORCHESTRATION_TAG: ${{ inputs.orchestration-tag }}
 
@@ -117,7 +117,7 @@ jobs:
       - uses: ./.github/actions/build-frontend
         name: Build Optimize Frontend
         id: build-optimize-fe
-        if: ${{ inputs.build-frontend && env.ENABLE_OPTIMIZE == 'true' }}
+        if: ${{ inputs.build-frontend && env.BUILD_OPTIMIZE == 'true' }}
         with:
           directory: ./optimize/client
           package-manager: yarn
@@ -125,7 +125,7 @@ jobs:
         name: Build Camunda Platform
         id: build-camunda
         with:
-          maven-extra-args: -PskipFrontendBuild ${{ env.ENABLE_OPTIMIZE == 'true' && '-Pinclude-optimize' || '-P\!include-optimize' }}
+          maven-extra-args: -PskipFrontendBuild ${{ env.BUILD_OPTIMIZE == 'true' && '-Pinclude-optimize' || '-P\!include-optimize' }}
       - uses: ./.github/actions/build-platform-docker
         name: Build Camunda Docker Image
         with:
@@ -137,7 +137,7 @@ jobs:
           dockerfile: camunda.Dockerfile
       - uses: ./.github/actions/build-platform-docker
         name: Build Optimize Docker Image
-        if: ${{ env.ENABLE_OPTIMIZE == 'true' }}
+        if: ${{ env.BUILD_OPTIMIZE == 'true' }}
         with:
           repository: ${{ env.IMAGE_REPOSITORY }}/optimize
           revision: ${{ inputs.ref }}
