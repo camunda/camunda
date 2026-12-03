@@ -42,7 +42,7 @@ A change may break user space only as an exception, when all of these hold:
    - In a patch or a minor: reverting a regression from before the last release, fixing a [critical](https://github.com/camunda/camunda/blob/main/CONTRIBUTING.md#severity-and-likelihood-bugs) bug, or fixing a security flaw when meeting the [vulnerability SLO](https://github.com/camunda/isms/blob/main/standards/vulnerability_slos.md) requires it.
    - In a minor only: fixing a bug that risks data loss or corruption.
 3. **The harm the fix prevents outweighs the harm the break causes.** See [weighing the harms](#weighing-the-harms).
-4. **The team's engineering manager approves.** The EM can ask for help higher up, as for [#55491](https://github.com/camunda/camunda/issues/55491).
+4. **The team's engineering manager approves**, after assessing the customer impact with product management. The EM can ask for help higher up, as for [#55491](https://github.com/camunda/camunda/issues/55491).
 5. **It is announced as a breaking change**, in the release announcements. The announcement tells users how to find out whether they are affected, such as which BPMN elements, settings or API calls to look for, and what to change. The team also tells customer success, so they can reach affected customers.
 
 Making the engine match the documentation or the original design is never an exception.
