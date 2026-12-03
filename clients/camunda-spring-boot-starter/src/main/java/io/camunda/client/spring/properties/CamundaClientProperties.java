@@ -79,7 +79,8 @@ public class CamundaClientProperties {
   /**
    * The maximum time to establish a connection to one address of the REST API. An address that does
    * not answer, for example the one of a deleted pod, blocks a request until this time has passed.
-   * The same limit applies to the TLS handshake that follows. Does not apply to gRPC.
+   * The same limit applies to the TLS handshake that follows. Zero disables the limit, so that only
+   * the timeout of the operating system applies. Does not apply to gRPC.
    */
   private Duration connectTimeout = DEFAULT_CONNECT_TIMEOUT;
 
