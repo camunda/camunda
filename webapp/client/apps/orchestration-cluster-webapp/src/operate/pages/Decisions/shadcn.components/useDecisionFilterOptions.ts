@@ -81,23 +81,22 @@ function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersi
 		return byId;
 	}, [definitionsQuery.data]);
 
-	const {data: loadedVersions, isSuccess, hasNextPage, isFetchingNextPage} = versionsQuery;
+	const isSettled =
+		versionsQuery.isSuccess &&
+		!versionsQuery.hasNextPage &&
+		!versionsQuery.isFetching &&
+		definitionsQuery.isSuccess &&
+		!definitionsQuery.isFetching;
 	const soleVersion = useMemo(() => {
-		if (
-			decisionDefinitionId === undefined ||
-			decisionDefinitionVersion !== undefined ||
-			!isSuccess ||
-			hasNextPage ||
-			isFetchingNextPage
-		) {
+		if (decisionDefinitionId === undefined || decisionDefinitionVersion !== undefined || !isSettled) {
 			return undefined;
 		}
-		const matching = loadedVersions.filter((definition) => definition.decisionDefinitionId === decisionDefinitionId);
+		const matching = definitions.filter((definition) => definition.decisionDefinitionId === decisionDefinitionId);
 		const isUnambiguous =
 			new Set(matching.map(({version}) => version)).size === 1 &&
 			new Set(matching.map(({tenantId: definitionTenantId}) => definitionTenantId)).size === 1;
 		return isUnambiguous ? matching[0]?.version : undefined;
-	}, [decisionDefinitionId, decisionDefinitionVersion, isSuccess, hasNextPage, isFetchingNextPage, loadedVersions]);
+	}, [decisionDefinitionId, decisionDefinitionVersion, isSettled, definitions]);
 
 	const handledSelections = useRef(new Set<string>());
 	const selectionKey = `${specificTenantId ?? ''}:${decisionDefinitionId ?? ''}`;
