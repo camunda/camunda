@@ -60,7 +60,11 @@ Reading a trace:
   `SERVER` span; `camunda.queue.wait_ms` separates broker log queueing from network latency (computed
   from the command's append timestamp, so values across a leader failover can include clock skew).
 - **Rejections**: business rejections are recorded as `camunda.rejection.type` without setting error
-  status.
+  status. Exception: when a processor raises the rejection as an exception and turns it into a
+  rejection in its error handling (for example an invalid resource in a deployment), the broker
+  `camunda.stream_processor` spans also have error status and an `exception` event, which keeps the
+  stack trace. To count only unexpected broker errors, exclude spans that carry
+  `camunda.rejection.type` from error-rate queries and tail-sampling rules.
 
 ## Known gaps
 
