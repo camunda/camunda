@@ -62,12 +62,7 @@ public final class DocumentReaderResourceAccessArchTest {
    * <p>Entries are {@code SimpleClassName#method}, each with a comment explaining why. Remove an
    * entry once the method hands the checks on; a stale entry fails the rule.
    */
-  static final Set<String> ALLOWED_WITHOUT_EXECUTOR_HAND_OFF =
-      Set.of(
-          // Stub that only throws, so there is nothing to check yet.
-          // TODO https://github.com/camunda/camunda/issues/66835:
-          // pending to remove once case search is implemented on the document store.
-          "CaseDocumentReader#search");
+  static final Set<String> ALLOWED_WITHOUT_EXECUTOR_HAND_OFF = Set.of();
 
   /**
    * Allow-list of {@link #READER_SEARCHES_MUST_NOT_DISABLE_CHECKS}.
