@@ -91,7 +91,7 @@ The team's EM approves on the issue. Add the `BREAKING CHANGE` label to the PR t
 
 The policy covers engine behavior, wherever its code lives. Besides what [users build or do](#is-a-change-breaking), that includes the data that exporters write, the gateway and service layer on the way between the API and the engine, the processors and appliers for Identity entities, and the results of the secondary storage queries that batch operations and history deletion use to find the items to act on.
 
-It does not cover REST API compatibility, which the C8 API governance team owns ([REST API endpoint guidelines](https://github.com/camunda/camunda/blob/main/docs/rest-api-endpoint-guidelines.md)).
+It does not cover the shape of APIs, such as their endpoints, fields, types and enum values. The [public API policy](https://docs.camunda.io/docs/reference/public-api/#included-in-the-public-api) covers the REST API and the other public APIs, which the C8 API governance team owns ([REST API endpoint guidelines](https://github.com/camunda/camunda/blob/main/docs/rest-api-endpoint-guidelines.md#27-backwards-compatibility-and-breaking-changes)). The [policy for non-public APIs](https://docs.camunda.io/docs/reference/public-api/#policy-for-non-public-apis) covers all other APIs, such as the exporter API. For exporter records, that policy covers their shape and this one covers the data in them.
 
 ## Questions
 
