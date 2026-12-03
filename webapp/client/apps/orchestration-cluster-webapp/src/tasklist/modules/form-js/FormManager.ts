@@ -63,6 +63,8 @@ class FormManager {
 	#schema: string | null = null;
 	#onSubmit: (result: OnSubmitReturn) => void = () => {};
 	#data: FormJSData | null = null;
+	// Fields also update themselves while they render, e.g. an expression field, which is no edit.
+	#hasUserInput = false;
 
 	render = async (options: {
 		schema: string;
@@ -98,7 +100,29 @@ class FormManager {
 	};
 
 	reset = () => {
+		this.#hasUserInput = false;
 		this.#form.reset();
+	};
+
+	/** Marks that the user interacts with the form, so the next field update counts as their edit. */
+	markUserInput = () => {
+		this.#hasUserInput = true;
+	};
+
+	/** Calls the handler on each field update that follows a user interaction. Returns the unsubscribe function. */
+	onUserEdit = (handler: () => void) => {
+		const form = this.#form;
+		const listener = () => {
+			if (this.#hasUserInput) {
+				handler();
+			}
+		};
+
+		form.on('field.updated', listener);
+
+		return () => {
+			form.off('field.updated', listener);
+		};
 	};
 
 	submit = () => {
@@ -117,6 +141,7 @@ class FormManager {
 		this.#form.detach();
 		this.#form = new Form(DEFAULT_FORM_OPTIONS);
 		this.#schema = null;
+		this.#hasUserInput = false;
 	};
 
 	get = <T extends keyof GetOptions>(value: T): GetOptions[T] => {

@@ -36,6 +36,8 @@ type Props = {
 	onSubmitError?: (error: unknown) => void;
 	onSubmitSuccess?: () => void;
 	onValidationError?: () => void;
+	/** Called when the user changes a field, not when the form or a field fills itself in. */
+	onUserEdit?: () => void;
 };
 
 function htmlDomId(fieldId: string, formId?: string, indices?: string[]): string {
@@ -103,6 +105,7 @@ const CamundaFormRenderer: React.FC<Props> = ({
 	onSubmitError,
 	onSubmitSuccess,
 	onValidationError,
+	onUserEdit,
 	handleFileUpload = () => Promise.resolve(new Map()),
 }) => {
 	const formManagerRef = useRef<FormManager>(new FormManager());
@@ -208,9 +211,28 @@ const CamundaFormRenderer: React.FC<Props> = ({
 		formManagerRef.current.setReadOnly(Boolean(readOnly));
 	}, [readOnly]);
 
+	useEffect(() => {
+		if (onUserEdit === undefined) {
+			return;
+		}
+
+		return formManagerRef.current.onUserEdit(onUserEdit);
+	}, [onUserEdit]);
+
+	const markUserInput = useCallback(() => {
+		formManagerRef.current.markUserInput();
+	}, []);
+
 	return (
 		<div className="w-full max-w-[900px] [&_.fjs-form-field_button[type='submit']]:hidden [&_.fjs-powered-by]:hidden lg:[&_.fjs-form]:-mx-8">
-			<div ref={formContainerRef} className="w-full" />
+			<div
+				ref={formContainerRef}
+				className="w-full"
+				onPointerDownCapture={markUserInput}
+				onKeyDownCapture={markUserInput}
+				onPasteCapture={markUserInput}
+				onDropCapture={markUserInput}
+			/>
 
 			{hasInvalidFields || hasLargeFilePayload ? (
 				<div className="flex w-full flex-col gap-2">

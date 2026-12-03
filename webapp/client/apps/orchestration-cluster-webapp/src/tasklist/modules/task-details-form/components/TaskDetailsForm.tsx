@@ -8,7 +8,7 @@
 
 import type {Variable} from '@camunda/camunda-api-zod-schemas/8.11';
 import {Button, Card, CardContent, toast} from '@camunda/design-system';
-import {useCallback, useMemo, useRef, useState} from 'react';
+import {useCallback, useImperativeHandle, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {CompleteTaskButton} from '#/tasklist/modules/task-details/components/CompleteTaskButton';
 import type {CompletionStatus} from '#/tasklist/modules/task-details/useTaskCompletion';
@@ -19,7 +19,13 @@ import {useUploadDocuments} from '#/tasklist/modules/form-js/useUploadDocuments'
 import {tryParseJSON} from '#/tasklist/modules/json/tryParseJSON';
 import {formatVariablesToFormData} from '#/tasklist/modules/task-details-form/formatVariablesToFormData';
 
+type TaskDetailsFormHandle = {
+	/** Drops the changes of the user, back to the values that the form loaded with. */
+	reset: () => void;
+};
+
 type Props = {
+	ref?: React.Ref<TaskDetailsFormHandle>;
 	formSchema: string;
 	variables: Variable[];
 	completionStatus: CompletionStatus;
@@ -29,6 +35,10 @@ type Props = {
 	onSubmit: (variables: Record<string, unknown>) => void | Promise<void>;
 	/** Shows a save button that keeps the form values without completing the task. */
 	onSaveDraft?: (variables: Record<string, unknown>) => Promise<void>;
+	/** Shows the save button as busy after `onSaveDraft` returned, while the parent still saves. */
+	isSavingDraft?: boolean;
+	/** Called when the user changes a field. */
+	onEdit?: () => void;
 };
 
 function getVariablesFromSubmitPayload(variables: PartialVariable[]) {
@@ -39,6 +49,7 @@ function getVariablesFromSubmitPayload(variables: PartialVariable[]) {
 }
 
 const TaskDetailsForm: React.FC<Props> = ({
+	ref,
 	formSchema,
 	variables,
 	completionStatus,
@@ -47,16 +58,20 @@ const TaskDetailsForm: React.FC<Props> = ({
 	isSuspended,
 	onSubmit,
 	onSaveDraft,
+	isSavingDraft = false,
+	onEdit,
 }) => {
 	const {t} = useTranslation();
 	const formManagerRef = useRef<FormManager | null>(null);
 	const {mutateAsync: uploadDocuments} = useUploadDocuments();
 	const [isImportError, setIsImportError] = useState(false);
 	const [localSubmissionStatus, setLocalSubmissionStatus] = useState<CompletionStatus | null>(null);
-	const [isSavingDraft, setIsSavingDraft] = useState(false);
+	const [isPreparingDraft, setIsPreparingDraft] = useState(false);
+	const isDraftBusy = isPreparingDraft || isSavingDraft;
 	const formattedData = useMemo(() => formatVariablesToFormData(variables), [variables]);
 	const submissionStatus = localSubmissionStatus ?? completionStatus;
 	const canCompleteTask = isCompletionAllowed && !isImportError;
+	useImperativeHandle(ref, () => ({reset: () => formManagerRef.current?.reset()}), []);
 	const handleMount = useCallback((formManager: FormManager) => {
 		formManagerRef.current = formManager;
 	}, []);
@@ -91,7 +106,7 @@ const TaskDetailsForm: React.FC<Props> = ({
 			return;
 		}
 
-		setIsSavingDraft(true);
+		setIsPreparingDraft(true);
 		try {
 			const {data, files} = formManager.getDraft();
 			const variables = await getFormVariables({initialData: formattedData, data, files, handleFileUpload});
@@ -99,7 +114,7 @@ const TaskDetailsForm: React.FC<Props> = ({
 		} catch {
 			toast.error(t('tasklist.taskDetailsSaveDraftFailedMessage'));
 		} finally {
-			setIsSavingDraft(false);
+			setIsPreparingDraft(false);
 		}
 	}, [formattedData, handleFileUpload, onSaveDraft, t]);
 
@@ -122,6 +137,7 @@ const TaskDetailsForm: React.FC<Props> = ({
 									onSubmitSuccess={handleSubmitReset}
 									onSubmitError={handleSubmitError}
 									onValidationError={handleSubmitReset}
+									onUserEdit={onEdit}
 								/>
 							</CardContent>
 						</Card>
@@ -130,8 +146,8 @@ const TaskDetailsForm: React.FC<Props> = ({
 						{onSaveDraft === undefined || isHidden ? null : (
 							<Button
 								variant="secondary"
-								loading={isSavingDraft}
-								disabled={!canCompleteTask || isSuspended || isSavingDraft || submissionStatus === 'active'}
+								loading={isDraftBusy}
+								disabled={!canCompleteTask || isSuspended || isDraftBusy || submissionStatus === 'active'}
 								onClick={() => void handleSaveDraft()}
 							>
 								{t('tasklist.taskDetailsSaveDraftButtonLabel')}
@@ -152,3 +168,4 @@ const TaskDetailsForm: React.FC<Props> = ({
 };
 
 export {TaskDetailsForm};
+export type {TaskDetailsFormHandle};
