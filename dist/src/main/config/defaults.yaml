@@ -810,6 +810,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           batch-operation: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_BATCHOPERATION
           # Primary shards for the cluster variable index (cluster-variable).
           cluster-variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_CLUSTERVARIABLE
+          # Primary shards for the comment index (comment).
+          comment: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_COMMENT
           # Primary shards for the correlated message subscription index (correlated-message-subscription).
           correlated-message-subscription: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_CORRELATEDMESSAGESUBSCRIPTION
           # Primary shards for the decision definition index (decision).
@@ -1058,6 +1060,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           batch-operation: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_BATCHOPERATION
           # Primary shards for the cluster variable index (cluster-variable).
           cluster-variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_CLUSTERVARIABLE
+          # Primary shards for the comment index (comment).
+          comment: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_COMMENT
           # Primary shards for the correlated message subscription index (correlated-message-subscription).
           correlated-message-subscription: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_CORRELATEDMESSAGESUBSCRIPTION
           # Primary shards for the decision definition index (decision).

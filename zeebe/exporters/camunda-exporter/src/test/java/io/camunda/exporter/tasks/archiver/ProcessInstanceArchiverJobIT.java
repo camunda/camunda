@@ -17,6 +17,7 @@ import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
 import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.AgentInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
+import io.camunda.webapps.schema.descriptors.template.CommentTemplate;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
@@ -39,6 +40,7 @@ import io.camunda.webapps.schema.entities.VariableEntity;
 import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity;
 import io.camunda.webapps.schema.entities.agentinstance.AgentInstanceEntity;
 import io.camunda.webapps.schema.entities.auditlog.AuditLogEntity;
+import io.camunda.webapps.schema.entities.comment.CommentEntity;
 import io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity;
 import io.camunda.webapps.schema.entities.flownode.FlowNodeInstanceEntity;
 import io.camunda.webapps.schema.entities.incident.IncidentEntity;
@@ -570,7 +572,10 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
             List.of(agentInstanceEntity(processInstance))),
         new DependentEntities(
             resourceProvider.getIndexTemplateDescriptor(AgentHistoryTemplate.class),
-            List.of(agentHistoryEntity(processInstance))));
+            List.of(agentHistoryEntity(processInstance))),
+        new DependentEntities(
+            resourceProvider.getIndexTemplateDescriptor(CommentTemplate.class),
+            List.of(commentEntity(processInstance))));
   }
 
   private ProcessInstanceForListViewEntity processInstanceForListViewEntity(final String endDate) {
@@ -731,6 +736,13 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
   private AgentHistoryEntity agentHistoryEntity(
       final ProcessInstanceForListViewEntity processInstance) {
     final AgentHistoryEntity entity = create(AgentHistoryEntity::new);
+    entity.setProcessInstanceKey(processInstance.getKey());
+    entity.setRootProcessInstanceKey(processInstance.getKey());
+    return entity;
+  }
+
+  private CommentEntity commentEntity(final ProcessInstanceForListViewEntity processInstance) {
+    final CommentEntity entity = create(CommentEntity::new);
     entity.setProcessInstanceKey(processInstance.getKey());
     entity.setRootProcessInstanceKey(processInstance.getKey());
     return entity;

@@ -15,6 +15,7 @@ import io.camunda.db.rdbms.read.service.AuthorizationDbReader;
 import io.camunda.db.rdbms.read.service.BatchOperationDbReader;
 import io.camunda.db.rdbms.read.service.BatchOperationItemDbReader;
 import io.camunda.db.rdbms.read.service.ClusterVariableDbReader;
+import io.camunda.db.rdbms.read.service.CommentDbReader;
 import io.camunda.db.rdbms.read.service.CorrelatedMessageSubscriptionDbReader;
 import io.camunda.db.rdbms.read.service.DecisionDefinitionDbReader;
 import io.camunda.db.rdbms.read.service.DecisionInstanceDbReader;
@@ -69,6 +70,7 @@ public record RdbmsTenantReaders(
     BatchOperationDbReader batchOperationReader,
     BatchOperationItemDbReader batchOperationItemReader,
     ClusterVariableDbReader clusterVariableReader,
+    CommentDbReader commentReader,
     CorrelatedMessageSubscriptionDbReader correlatedMessageSubscriptionReader,
     DecisionDefinitionDbReader decisionDefinitionReader,
     DecisionInstanceDbReader decisionInstanceReader,
@@ -122,6 +124,7 @@ public record RdbmsTenantReaders(
         new BatchOperationDbReader(mappers.batchOperationMapper(), readerConfig),
         new BatchOperationItemDbReader(mappers.batchOperationMapper(), readerConfig),
         new ClusterVariableDbReader(mappers.clusterVariableMapper(), readerConfig),
+        new CommentDbReader(readerConfig),
         new CorrelatedMessageSubscriptionDbReader(
             mappers.correlatedMessageSubscriptionMapper(), readerConfig),
         new DecisionDefinitionDbReader(mappers.decisionDefinitionMapper(), readerConfig),
@@ -176,6 +179,7 @@ public record RdbmsTenantReaders(
         authorizationReader,
         batchOperationReader,
         batchOperationItemReader,
+        commentReader,
         correlatedMessageSubscriptionReader,
         decisionDefinitionReader,
         decisionInstanceReader,

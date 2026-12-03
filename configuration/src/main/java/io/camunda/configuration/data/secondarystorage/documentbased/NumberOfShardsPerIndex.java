@@ -110,6 +110,9 @@ public class NumberOfShardsPerIndex {
   /** Primary shards for the batch operation index (batch-operation). */
   private @Nullable Integer batchOperation;
 
+  /** Primary shards for the comment index (comment). */
+  private @Nullable Integer comment;
+
   /**
    * Primary shards for the correlated message subscription index (correlated-message-subscription).
    */
@@ -197,6 +200,7 @@ public class NumberOfShardsPerIndex {
     putIfSet(shardsByIndexName, "agent-instance", agentInstance);
     putIfSet(shardsByIndexName, "audit-log", auditLog);
     putIfSet(shardsByIndexName, "batch-operation", batchOperation);
+    putIfSet(shardsByIndexName, "comment", comment);
     putIfSet(shardsByIndexName, "correlated-message-subscription", correlatedMessageSubscription);
     putIfSet(shardsByIndexName, "decision-instance", decisionInstance);
     putIfSet(shardsByIndexName, "draft-task-variable", draftTaskVariable);
@@ -400,6 +404,14 @@ public class NumberOfShardsPerIndex {
 
   public void setBatchOperation(final @Nullable Integer batchOperation) {
     this.batchOperation = batchOperation;
+  }
+
+  public @Nullable Integer getComment() {
+    return comment;
+  }
+
+  public void setComment(final @Nullable Integer comment) {
+    this.comment = comment;
   }
 
   public @Nullable Integer getCorrelatedMessageSubscription() {

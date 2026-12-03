@@ -14,6 +14,7 @@ public record SearchClientReaders(
     AuthorizationReader authorizationReader,
     BatchOperationReader batchOperationReader,
     BatchOperationItemReader batchOperationItemReader,
+    CommentReader commentReader,
     CorrelatedMessageSubscriptionReader correlatedMessageSubscriptionReader,
     DecisionDefinitionReader decisionDefinitionReader,
     DecisionInstanceReader decisionInstanceReader,

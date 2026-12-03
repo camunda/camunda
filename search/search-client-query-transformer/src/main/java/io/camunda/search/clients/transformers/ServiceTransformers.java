@@ -95,6 +95,7 @@ import io.camunda.search.clients.transformers.entity.AuthorizationEntityTransfor
 import io.camunda.search.clients.transformers.entity.BatchOperationEntityTransformer;
 import io.camunda.search.clients.transformers.entity.BatchOperationItemEntityTransformer;
 import io.camunda.search.clients.transformers.entity.ClusterVariableEntityTransformer;
+import io.camunda.search.clients.transformers.entity.CommentEntityTransformer;
 import io.camunda.search.clients.transformers.entity.CorrelatedMessageSubscriptionEntityTransformer;
 import io.camunda.search.clients.transformers.entity.DecisionDefinitionEntityTransformer;
 import io.camunda.search.clients.transformers.entity.DecisionInstanceEntityTransformer;
@@ -128,6 +129,7 @@ import io.camunda.search.clients.transformers.filter.AuthorizationFilterTransfor
 import io.camunda.search.clients.transformers.filter.BatchOperationFilterTransformer;
 import io.camunda.search.clients.transformers.filter.BatchOperationItemFilterTransformer;
 import io.camunda.search.clients.transformers.filter.ClusterVariableFilterTransformer;
+import io.camunda.search.clients.transformers.filter.CommentFilterTransformer;
 import io.camunda.search.clients.transformers.filter.CorrelatedMessageSubscriptionFilterTransformer;
 import io.camunda.search.clients.transformers.filter.DateValueFilterTransformer;
 import io.camunda.search.clients.transformers.filter.DecisionDefinitionFilterTransformer;
@@ -181,6 +183,7 @@ import io.camunda.search.clients.transformers.sort.AuthorizationFieldSortingTran
 import io.camunda.search.clients.transformers.sort.BatchOperationFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.BatchOperationItemFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.ClusterVariableFieldSortingTransformer;
+import io.camunda.search.clients.transformers.sort.CommentFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.CorrelatedMessageSubscriptionFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.DecisionDefinitionFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.DecisionInstanceFieldSortingTransformer;
@@ -215,6 +218,7 @@ import io.camunda.search.filter.AuthorizationFilter;
 import io.camunda.search.filter.BatchOperationFilter;
 import io.camunda.search.filter.BatchOperationItemFilter;
 import io.camunda.search.filter.ClusterVariableFilter;
+import io.camunda.search.filter.CommentFilter;
 import io.camunda.search.filter.CorrelatedMessageSubscriptionFilter;
 import io.camunda.search.filter.DateValueFilter;
 import io.camunda.search.filter.DecisionDefinitionFilter;
@@ -262,6 +266,7 @@ import io.camunda.search.query.AuthorizationQuery;
 import io.camunda.search.query.BatchOperationItemQuery;
 import io.camunda.search.query.BatchOperationQuery;
 import io.camunda.search.query.ClusterVariableQuery;
+import io.camunda.search.query.CommentQuery;
 import io.camunda.search.query.CorrelatedMessageSubscriptionQuery;
 import io.camunda.search.query.DecisionDefinitionQuery;
 import io.camunda.search.query.DecisionInstanceQuery;
@@ -317,6 +322,7 @@ import io.camunda.search.sort.AuthorizationSort;
 import io.camunda.search.sort.BatchOperationItemSort;
 import io.camunda.search.sort.BatchOperationSort;
 import io.camunda.search.sort.ClusterVariableSort;
+import io.camunda.search.sort.CommentSort;
 import io.camunda.search.sort.CorrelatedMessageSubscriptionSort;
 import io.camunda.search.sort.DecisionDefinitionSort;
 import io.camunda.search.sort.DecisionInstanceSort;
@@ -363,6 +369,7 @@ import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.AgentInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
+import io.camunda.webapps.schema.descriptors.template.CommentTemplate;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
@@ -388,6 +395,7 @@ import io.camunda.webapps.schema.entities.agenthistory.AgentHistoryEntity;
 import io.camunda.webapps.schema.entities.agentinstance.AgentInstanceEntity;
 import io.camunda.webapps.schema.entities.auditlog.AuditLogEntity;
 import io.camunda.webapps.schema.entities.clustervariable.ClusterVariableEntity;
+import io.camunda.webapps.schema.entities.comment.CommentEntity;
 import io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity;
 import io.camunda.webapps.schema.entities.dmn.definition.DecisionDefinitionEntity;
 import io.camunda.webapps.schema.entities.dmn.definition.DecisionRequirementsEntity;
@@ -482,6 +490,7 @@ public final class ServiceTransformers {
             AuthorizationQuery.class,
             BatchOperationQuery.class,
             BatchOperationItemQuery.class,
+            CommentQuery.class,
             CorrelatedMessageSubscriptionQuery.class,
             DecisionDefinitionQuery.class,
             DecisionInstanceQuery.class,
@@ -533,6 +542,7 @@ public final class ServiceTransformers {
     mappers.put(AgentInstanceEntity.class, new AgentInstanceEntityTransformer());
     mappers.put(AuthorizationEntity.class, new AuthorizationEntityTransformer());
     mappers.put(BatchOperationEntity.class, new BatchOperationEntityTransformer());
+    mappers.put(CommentEntity.class, new CommentEntityTransformer());
     mappers.put(
         CorrelatedMessageSubscriptionEntity.class,
         new CorrelatedMessageSubscriptionEntityTransformer());
@@ -572,6 +582,7 @@ public final class ServiceTransformers {
     mappers.put(AgentInstanceSort.class, new AgentInstanceFieldSortingTransformer());
     mappers.put(AuthorizationSort.class, new AuthorizationFieldSortingTransformer());
     mappers.put(BatchOperationSort.class, new BatchOperationFieldSortingTransformer());
+    mappers.put(CommentSort.class, new CommentFieldSortingTransformer());
     mappers.put(BatchOperationItemSort.class, new BatchOperationItemFieldSortingTransformer());
     mappers.put(
         CorrelatedMessageSubscriptionSort.class,
@@ -617,6 +628,9 @@ public final class ServiceTransformers {
     mappers.put(
         AgentInstanceFilter.class,
         new AgentInstanceFilterTransformer(indexDescriptors.get(AgentInstanceTemplate.class)));
+    mappers.put(
+        CommentFilter.class,
+        new CommentFilterTransformer(indexDescriptors.get(CommentTemplate.class)));
     mappers.put(
         ProcessInstanceFilter.class,
         new ProcessInstanceFilterTransformer(

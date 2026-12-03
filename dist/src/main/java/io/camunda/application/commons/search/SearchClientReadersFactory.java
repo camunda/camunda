@@ -17,6 +17,7 @@ import io.camunda.search.clients.reader.AuthorizationDocumentReader;
 import io.camunda.search.clients.reader.BatchOperationDocumentReader;
 import io.camunda.search.clients.reader.BatchOperationItemDocumentReader;
 import io.camunda.search.clients.reader.ClusterVariableDocumentReader;
+import io.camunda.search.clients.reader.CommentDocumentReader;
 import io.camunda.search.clients.reader.CorrelatedMessageSubscriptionDocumentReader;
 import io.camunda.search.clients.reader.DecisionDefinitionDocumentReader;
 import io.camunda.search.clients.reader.DecisionInstanceDocumentReader;
@@ -75,6 +76,7 @@ import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.AgentInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
+import io.camunda.webapps.schema.descriptors.template.CommentTemplate;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
@@ -115,6 +117,8 @@ public final class SearchClientReadersFactory {
         new BatchOperationDocumentReader(executor, descriptors.get(BatchOperationTemplate.class));
     final var batchOperationItemReader =
         new BatchOperationItemDocumentReader(executor, descriptors.get(OperationTemplate.class));
+    final var commentReader =
+        new CommentDocumentReader(executor, descriptors.get(CommentTemplate.class));
     final var correlatedMessageSubscriptionReader =
         new CorrelatedMessageSubscriptionDocumentReader(
             executor, descriptors.get(CorrelatedMessageSubscriptionTemplate.class));
@@ -232,6 +236,7 @@ public final class SearchClientReadersFactory {
         authorizationReader,
         batchOperationReader,
         batchOperationItemReader,
+        commentReader,
         correlatedMessageSubscriptionReader,
         decisionDefinitionReader,
         decisionInstanceReader,

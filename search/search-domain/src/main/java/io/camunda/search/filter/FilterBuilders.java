@@ -42,6 +42,15 @@ public final class FilterBuilders {
     return fn.apply(agentInstanceHistory()).build();
   }
 
+  public static CommentFilter.Builder comment() {
+    return new CommentFilter.Builder();
+  }
+
+  public static CommentFilter comment(
+      final Function<CommentFilter.Builder, ObjectBuilder<CommentFilter>> fn) {
+    return fn.apply(comment()).build();
+  }
+
   public static UsageMetricsFilter.Builder usageMetrics() {
     return new UsageMetricsFilter.Builder();
   }

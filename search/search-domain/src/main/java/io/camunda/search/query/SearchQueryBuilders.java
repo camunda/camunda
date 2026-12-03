@@ -42,6 +42,15 @@ public final class SearchQueryBuilders {
     return fn.apply(agentInstanceHistorySearchQuery()).build();
   }
 
+  public static CommentQuery.Builder commentSearchQuery() {
+    return new CommentQuery.Builder();
+  }
+
+  public static CommentQuery commentSearchQuery(
+      final Function<CommentQuery.Builder, ObjectBuilder<CommentQuery>> fn) {
+    return fn.apply(commentSearchQuery()).build();
+  }
+
   public static UsageMetricsQuery.Builder usageMetricsSearchQuery() {
     return new UsageMetricsQuery.Builder();
   }

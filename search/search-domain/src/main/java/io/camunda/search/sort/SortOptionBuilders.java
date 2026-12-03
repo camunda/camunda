@@ -42,6 +42,15 @@ public final class SortOptionBuilders {
     return fn.apply(agentInstanceHistory()).build();
   }
 
+  public static CommentSort.Builder comment() {
+    return new CommentSort.Builder();
+  }
+
+  public static CommentSort comment(
+      final Function<CommentSort.Builder, ObjectBuilder<CommentSort>> fn) {
+    return fn.apply(comment()).build();
+  }
+
   public static UsageMetricsSort.Builder usageMetrics() {
     return new UsageMetricsSort.Builder();
   }
