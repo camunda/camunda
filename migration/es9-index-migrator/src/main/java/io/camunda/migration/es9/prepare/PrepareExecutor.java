@@ -82,7 +82,7 @@ public final class PrepareExecutor {
   private Optional<ModeResult> checkClusterIsReady() throws IOException {
     final var version = inspector.serverVersion();
     LOG.info("Elasticsearch version {}", version);
-    if (isBelow819(version)) {
+    if (PreflightChecks.isBelow819(version)) {
       return Optional.of(
           new ModeResult.NeedsHumanUnclean(
               ReasonCode.BLOCKED_PREFLIGHT.with("Elasticsearch " + version + " is below 8.19")));
@@ -218,12 +218,5 @@ public final class PrepareExecutor {
         .filter(s -> DELETABLE_STREAM_PREFIXES.stream().noneMatch(s::startsWith))
         .map(s -> ReasonCode.UNKNOWN_INDEX.with("data stream " + s))
         .toList();
-  }
-
-  private static boolean isBelow819(final String version) {
-    final var parts = version.split("\\.");
-    final int major = Integer.parseInt(parts[0]);
-    final int minor = Integer.parseInt(parts[1]);
-    return major < 8 || (major == 8 && minor < 19);
   }
 }
