@@ -13,12 +13,6 @@ inputs:
   method:
     description: see https://github.com/hashicorp/vault-action#method
     required: true
-  roleId:
-    description: see https://github.com/hashicorp/vault-action#roleid
-    required: false
-  secretId:
-    description: see https://github.com/hashicorp/vault-action#secretid
-    required: false
   path:
     description: see https://github.com/hashicorp/vault-action#path
     required: false
@@ -68,8 +62,6 @@ runs:
         path: ${{ inputs.path }}
         role: ${{ inputs.role }}
         jwtGithubAudience: ${{ inputs.jwtGithubAudience }}
-        roleId: ${{ inputs.roleId }}
-        secretId: ${{ inputs.secretId }}
         secrets: ${{ inputs.secrets }}
         exportEnv: false
 
@@ -89,8 +81,6 @@ runs:
         path: ${{ inputs.path }}
         role: ${{ inputs.role }}
         jwtGithubAudience: ${{ inputs.jwtGithubAudience }}
-        roleId: ${{ inputs.roleId }}
-        secretId: ${{ inputs.secretId }}
         secrets: ${{ inputs.secrets }}
         exportEnv: false
 
@@ -109,7 +99,5 @@ runs:
         path: ${{ inputs.path }}
         role: ${{ inputs.role }}
         jwtGithubAudience: ${{ inputs.jwtGithubAudience }}
-        roleId: ${{ inputs.roleId }}
-        secretId: ${{ inputs.secretId }}
         secrets: ${{ inputs.secrets }}
         exportEnv: false
