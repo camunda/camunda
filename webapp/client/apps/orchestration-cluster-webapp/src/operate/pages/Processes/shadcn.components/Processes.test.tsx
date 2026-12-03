@@ -279,6 +279,68 @@ describe('<Processes /> (design system)', () => {
 		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order');
 	});
 
+	it('should keep all versions selected for a process that exists in two tenants', async ({worker}) => {
+		sessionStorage.setItem(
+			'clientConfig',
+			JSON.stringify(
+				createSystemConfiguration({
+					deployment: {...createSystemConfiguration().deployment, isMultiTenancyEnabled: true},
+				}),
+			),
+		);
+		worker.use(
+			mockCurrentUserEndpoint({
+				successResponse: HttpResponse.json(
+					createCurrentUser({
+						tenants: [
+							{tenantId: 'tenant-a', name: 'Tenant A', description: null},
+							{tenantId: 'tenant-b', name: 'Tenant B', description: null},
+						],
+					}),
+				),
+			}),
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({processDefinitionId: 'order', name: 'Order', version: 2, tenantId: 'tenant-a'}),
+							createProcessDefinition({processDefinitionId: 'order', name: 'Order', version: 2, tenantId: 'tenant-b'}),
+						],
+					}),
+				),
+			}),
+		);
+
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?tenantId=all&process=order`,
+		});
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
+	});
+
+	it('should keep the selected version when navigating back to a single-version process', async ({worker}) => {
+		worker.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [ORDER_V2, createProcessDefinition({processDefinitionId: 'invoice', name: 'Invoice', version: 1})],
+					}),
+				),
+			}),
+		);
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: `${PATH}?process=order`});
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('2');
+
+		await userEvent.click(screen.getByLabelText('Name'));
+		await userEvent.click(screen.getByRole('option', {name: 'Invoice'}));
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('1');
+		screen.router.history.back();
+
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order');
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('2');
+	});
+
 	it('should keep showing an element filter that is absent from the loaded diagram', async () => {
 		const screen = await renderWithRouter(Harness, {
 			path: PATH,
