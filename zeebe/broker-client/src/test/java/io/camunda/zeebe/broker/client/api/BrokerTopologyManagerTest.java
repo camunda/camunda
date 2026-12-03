@@ -1035,6 +1035,16 @@ final class BrokerTopologyManagerTest {
   }
 
   @Test
+  void shouldNotReportAnyBrokerRecoveringForUnknownTenant() {
+    // given -- no configuration was ever received for this tenant
+
+    // when / then -- unlike isRecovering, no broker is known to be recovering, so callers keep
+    // reporting their usual error instead of a recovery error
+    assertThat(topologyManager.isAnyRecovering("unknowntenant", List.of(BrokerMemberId.from(1))))
+        .isFalse();
+  }
+
+  @Test
   void shouldReportTenantWithoutBrokersAsRecoveringOrUnknown() {
     // given -- a configured group that carries no brokers at all
     final var configuration = configureTenantWithMode(Map.of());
