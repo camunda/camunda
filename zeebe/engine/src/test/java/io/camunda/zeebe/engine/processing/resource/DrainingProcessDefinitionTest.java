@@ -456,9 +456,8 @@ public class DrainingProcessDefinitionTest {
     assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CALLED_ELEMENT_ERROR);
     assertThat(incident.getValue().getErrorMessage())
         .isEqualTo(
-            "Expected to call process with BPMN process id '%s' and version %d (key %d), but it is being deleted."
-                .formatted(
-                    child.getBpmnProcessId(), child.getVersion(), child.getProcessDefinitionKey()));
+            ProcessInstanceCreationHelper.ERROR_MESSAGE_PROCESS_IS_DRAINING.formatted(
+                child.getBpmnProcessId(), child.getVersion(), child.getProcessDefinitionKey()));
   }
 
   @Test
