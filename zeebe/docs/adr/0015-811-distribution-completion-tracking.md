@@ -49,7 +49,7 @@ sequenceDiagram
         Note left of S: FINISHED, COMPLETED
     else not done yet
         P-->>S: ACK (completionDeferred = true)
-        Note left of S: COMPLETION_DEFERRED, FINISHED
+        Note left of S: ACKNOWLEDGED (pending), FINISHED
         Note over P: work ends
         P->>S: COMPLETE
         S-->>P: ACK
@@ -101,8 +101,8 @@ is reached on every partition.
 
 - The request builder gains `onAllAcknowledged(intent, value)` and `onAllCompleted(intent, value)`,
   next to `withKey` and `inQueue`; either hook is optional.
-- On a deferred ACK the source writes `ACKNOWLEDGED`, then `COMPLETION_DEFERRED`, which marks the
-  partition pending, then `FINISH` as usual once every partition acknowledged.
+- On a deferred ACK the source writes `ACKNOWLEDGED`, whose applier also marks the partition
+  pending, then `FINISH` as usual once every partition acknowledged.
 - On `COMPLETE` it writes `PARTITION_COMPLETED`, which clears the partition.
 - `COMPLETED` is always written, with or without hooks, and has one owner at a time: `FINISH` writes
   it right after `FINISHED` if no partition is pending; afterwards the `COMPLETE` that clears the
@@ -112,22 +112,24 @@ is reached on every partition.
 - If nothing is distributed (one partition, or only the source's own partition), no distribution
   events are written; the hooks are written directly, the acknowledged one first.
 
-**D5. Protocol: one new command, three new events, two new column families on the source.**
+**D5. Protocol: one new command, two new events, two new event versions, two new column families
+on the source.**
 
 - New command: `CommandDistribution:COMPLETE` (a partition's report). A hook command is defined by
   its feature, for example deletion's command that writes `FULLY_DELETED`.
 - New events, all on the source:
-  - `COMPLETION_DEFERRED`: a partition acknowledged with work still open.
   - `PARTITION_COMPLETED`: a pending partition reported its `COMPLETE`.
   - `COMPLETED`: the command's effect is done on all partitions; written for every distribution.
     The `onAllCompleted` hook follows, if registered.
+- New event versions: `STARTED` v2 stores the hooks; `ACKNOWLEDGED` v2 also marks the partition
+  pending when the ACK carries `completionDeferred = true`.
 - New state:
   - `COMMAND_DISTRIBUTION_HOOKS`, keyed [distribution key | trigger], the distribution key a foreign
     key to the distribution record. `FINISHED` removes the `ALL_ACKNOWLEDGED` hook, `COMPLETED` the
     `ALL_COMPLETED` hook. Should a trigger ever need a list of hooks, it becomes a new field in the
     stored value of the same row, without a key change.
   - `COMMAND_DISTRIBUTION_PENDING_COMPLETION`, keyed [distribution key | partition], the distribution
-    key a foreign key to the distribution record. `COMPLETION_DEFERRED` adds a row,
+    key a foreign key to the distribution record. A deferred `ACKNOWLEDGED` adds a row,
     `PARTITION_COMPLETED` removes it. Rows outlive the distribution record, which goes at
     `FINISHED`.
 - The new record fields are in the Addendum, "Protocol details".
@@ -142,7 +144,7 @@ sequenceDiagram
     P1->>P2: DELETE
     Note over P2: instances running
     P2-->>P1: ACK (completionDeferred = true)
-    Note left of P1: COMPLETION_DEFERRED, FINISHED
+    Note left of P1: ACKNOWLEDGED (pending), FINISHED
     Note over P2: last instance ends
     P2->>P1: COMPLETE
     P1-->>P2: ACK
@@ -155,7 +157,8 @@ Per [docs/zeebe/rolling_updates.md](../../../docs/zeebe/rolling_updates.md), "Pr
 records and event versions are added when a feature needs them. The worst case during an update:
 
 - An old follower replays a new event or event version and is unhealthy until upgraded. Since
-  every distribution writes `COMPLETED`, any distribution started on an upgraded leader does this.
+  every distribution writes `COMPLETED` and every ACK `ACKNOWLEDGED` v2, any distribution started
+  on an upgraded leader does this.
 - If leadership moves back to an old broker after new events were written, that partition stalls
   until the broker is upgraded.
 - An old source ignores `completionDeferred` and counts a deferred ACK as done. This is harmless:
@@ -179,9 +182,10 @@ All cases but the last two end with the upgrade; those two are accepted limitati
 - Deletion keeps `DRAINING`. Tracked deletions stop using `PENDING_PROCESS_DELETIONS_PER_PARTITION`
   and `DELETE_COMPLETE`. Both stay behind the adapter for old work, orphan recovery and replay.
 - A deferring partition's report is a single-partition distribution, the same cost as today's
-  `DELETE_COMPLETE`, plus `COMPLETION_DEFERRED` and `PARTITION_COMPLETED` on the source.
+  `DELETE_COMPLETE`, plus `PARTITION_COMPLETED` on the source.
 - Every distribution writes one more record, `COMPLETED`; a distribution with a hook also writes the
   hook.
+- The new fields, `completionDeferred` among them, cost a few bytes on every distribution record.
 - Pending-completion rows and the `ALL_COMPLETED` hook live until every partition completes, maybe
   years.
 
@@ -252,10 +256,12 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
 
 ### Protocol details
 
-- `STARTED` is always written at its latest version, v2, which also stores the hooks. An old broker
-  that takes over cannot apply v2 and stops, instead of silently skipping a hook. A deferred ACK
-  writes the usual `ACKNOWLEDGED`, so queues advance and `FINISHED` is written as today. No intent
-  is removed and no released applier changes.
+- `STARTED` and `ACKNOWLEDGED` are always written at their latest version, v2. `STARTED` v2 also
+  stores the hooks; `ACKNOWLEDGED` v2 also stores the pending completion [distribution key |
+  partition] when `completionDeferred` is set. An old broker that takes over cannot apply v2 and
+  stops, instead of silently skipping a hook or a pending partition. A deferred ACK still writes
+  `ACKNOWLEDGED`, so queues advance and `FINISHED` is written as today. No intent is removed and no
+  released applier changes.
 - New `CommandDistributionRecord` fields: `hooks` (`STARTED`; one list, each entry a trigger, an
   intent and a value; not exported), `completionDeferred` (ACK), and `distKey` (`COMPLETE`: the
   original distribution). Msgpack writes every declared field, so every distribution record grows
