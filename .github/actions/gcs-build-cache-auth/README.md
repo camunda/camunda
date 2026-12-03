@@ -17,7 +17,10 @@ It bundles the four steps every consumer would otherwise repeat verbatim:
    service account, no long-lived key) via
    [`vault-action-with-retry`](../vault-action-with-retry), up to three attempts.
 3. Authenticate via `google-github-actions/auth` using Workload Identity Federation,
-   up to three attempts.
+   up to three attempts. An attempt only counts as successful once its credentials
+   file exists ([`check-credentials.sh`](check-credentials.sh)): the auth step can
+   exit successfully without writing one, which would silently leave `gcloud` on
+   the runner's own identity.
 4. Install the gcloud CLI via `google-github-actions/setup-gcloud`.
 
 After this action runs, the caller issues its own `gcloud storage` command
