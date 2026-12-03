@@ -113,6 +113,8 @@ public final class MSSQLReplicationClusterContainer
   private Network network;
   private final GenericContainer<?> replica;
   private volatile boolean replicaStopped = false;
+  // true only after the cluster has been fully set up and until stop(); makes start() idempotent
+  private volatile boolean clusterStarted = false;
 
   // cached after first setup so they can be re-injected on replica restart
   private byte[] certFileBytes;
@@ -145,6 +147,12 @@ public final class MSSQLReplicationClusterContainer
 
   @Override
   public void start() {
+    if (clusterStarted) {
+      // the setup below is not repeatable (e.g. CREATE DATABASE), and failing on a healthy
+      // cluster would tear it down
+      LOG.info("MSSQL replication cluster already started, nothing to do");
+      return;
+    }
     LOG.info("Starting MSSQL replication cluster (primary + replica)");
     replicaStopped = false;
     // keep the current network if start() is called again without stop(): the containers stay
@@ -164,6 +172,7 @@ public final class MSSQLReplicationClusterContainer
       transferCertsToReplica();
       initReplica();
       waitForReplication();
+      clusterStarted = true;
     } catch (final RuntimeException | Error e) {
       // A half-started cluster must not survive: a retry would otherwise re-enter setup on
       // containers that already contain the database, and fail with a misleading error.
@@ -181,6 +190,7 @@ public final class MSSQLReplicationClusterContainer
   @Override
   public void stop() {
     LOG.info("Stopping MSSQL replication cluster");
+    clusterStarted = false;
     try {
       stopReplica();
     } finally {

@@ -53,6 +53,8 @@ public final class PostgresReplicationClusterContainer
   private final GenericContainer<?> replica;
   private volatile boolean replicaStopped = false;
   private volatile boolean primaryStopped = false;
+  // true only after the cluster has been fully started and until stop(); makes start() idempotent
+  private volatile boolean clusterStarted = false;
 
   public PostgresReplicationClusterContainer() {
     super(POSTGRES_IMAGE);
@@ -79,6 +81,10 @@ public final class PostgresReplicationClusterContainer
 
   @Override
   public void start() {
+    if (clusterStarted) {
+      LOG.info("PostgreSQL replication cluster already started, nothing to do");
+      return;
+    }
     LOG.info("Starting PostgreSQL replication cluster (primary + replica)");
     // stop() marks both containers as stopped and closes the network; reset so a restart (e.g. a
     // retry after a failed start) is stopped again by later cleanup
@@ -94,11 +100,13 @@ public final class PostgresReplicationClusterContainer
     super.start();
     replica.start();
     waitForReplication();
+    clusterStarted = true;
   }
 
   @Override
   public void stop() {
     LOG.info("Stopping PostgreSQL replication cluster");
+    clusterStarted = false;
     try {
       stopReplica();
     } finally {
