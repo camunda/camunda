@@ -33,6 +33,8 @@ A change does **not** break user space when nobody could depend on the old behav
 
 **The contract is the current behavior**, not what is documented or designed. So a bug fix, or a change that makes the engine match the documentation, still breaks user space when users could rely on the current behavior.
 
+Changes to the libraries the engine uses can break user space too: upgrading a library, switching to another one, or swapping a library for our own code or the reverse. For example, a new release of the FEEL engine can change what an existing expression returns.
+
 ## Is a breaking change allowed?
 
 A change may break user space only as an exception, when all of these hold:
