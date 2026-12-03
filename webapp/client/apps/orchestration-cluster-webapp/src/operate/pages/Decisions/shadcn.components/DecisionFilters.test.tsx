@@ -92,6 +92,27 @@ describe('<DecisionFilters /> (design system)', () => {
 		await expect.element(screen.getByRole('option', {name: 'Invoice original'})).not.toBeInTheDocument();
 	});
 
+	it('should preselect the version of a decision that has a single version', async ({worker}) => {
+		worker.use(mockDefinitions([INVOICE_V2]));
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=invoice`,
+		});
+
+		await expect.poll(() => screen.router.state.location.search).toMatchObject({decisionDefinitionVersion: 2});
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('2');
+	});
+
+	it('should keep all versions selected for a decision that has several versions', async () => {
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=invoice`,
+		});
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
+		expect(screen.router.state.location.search).not.toHaveProperty('decisionDefinitionVersion');
+	});
+
 	it('should write the selected decision to the URL', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 

@@ -439,7 +439,10 @@ describe('<Decisions />', () => {
 			mockQueryDecisionDefinitionsEndpoint({
 				successResponse: HttpResponse.json(
 					createQueryDecisionDefinitionsResponse({
-						items: [createDecisionDefinition({name: 'Invoice Classification', decisionDefinitionId: 'invoice'})],
+						items: [
+							createDecisionDefinition({name: 'Invoice Classification', decisionDefinitionId: 'invoice', version: 1}),
+							createDecisionDefinition({name: 'Invoice Classification', decisionDefinitionId: 'invoice', version: 2}),
+						],
 					}),
 				),
 			}),
