@@ -17,10 +17,17 @@ import io.camunda.document.store.aws.AwsDocumentStoreProvider;
 import io.camunda.document.store.azure.AzureBlobDocumentStoreProvider;
 import io.camunda.document.store.gcp.GcpDocumentStoreProvider;
 import io.camunda.document.store.localstorage.LocalStorageDocumentStoreProvider;
+import io.camunda.zeebe.test.util.logging.LogCapturer;
 import java.util.List;
+import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.env.MockEnvironment;
 
+@Isolated("Changes the static UnifiedConfigurationHelper environment and logger level")
 class CamundaDocumentStoreConfigurationLoaderTest {
 
   @Test
@@ -256,6 +263,50 @@ class CamundaDocumentStoreConfigurationLoaderTest {
       System.clearProperty("DOCUMENT_STORE_AWS_CLASS");
       System.clearProperty("DOCUMENT_STORE_AWS_BUCKET");
       System.clearProperty("DOCUMENT_STORE_AWS_BUCKET_PATH");
+    }
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "synthetic-unified-azure-connection-string")
+  void shouldRedactAzureConnectionStringsInCompatibilityDiagnostics(
+      final String unifiedConnectionString) {
+    // given
+    final String storeId = "traceaz";
+    final String legacyKey = "DOCUMENT_STORE_TRACEAZ_CONNECTION_STRING";
+    final String legacyConnectionString = "synthetic-legacy-azure-connection-string";
+    final var camunda = new Camunda();
+    final var azureStore = new Document.AzureStore();
+    camunda.getDocument().getAzure().put(storeId, azureStore);
+
+    final var mockEnv = new MockEnvironment();
+    mockEnv.setProperty(legacyKey, legacyConnectionString);
+    if (unifiedConnectionString != null) {
+      azureStore.setConnectionString(unifiedConnectionString);
+      mockEnv.setProperty(
+          "camunda.document.azure." + storeId + ".connection-string", unifiedConnectionString);
+    }
+    UnifiedConfigurationHelper.setCustomEnvironment(mockEnv);
+
+    try (final var logs = LogCapturer.capturing(UnifiedConfigurationHelper.class, Level.TRACE)) {
+      // when
+      final var configuration =
+          new CamundaDocumentStoreConfigurationLoader(camunda).loadConfiguration();
+
+      // then
+      assertThat(store(storeId, configuration.documentStores()).properties())
+          .containsEntry(
+              "CONNECTION_STRING",
+              unifiedConnectionString == null ? legacyConnectionString : unifiedConnectionString);
+      assertThat(logs.messagesAt(Level.TRACE))
+          .anySatisfy(
+              message -> assertThat(message).contains("Parsing legacy property", legacyKey));
+      assertThat(logs.containsInMessagesOrThrowables(legacyConnectionString)).isFalse();
+      if (unifiedConnectionString != null) {
+        assertThat(logs.containsInMessagesOrThrowables(unifiedConnectionString)).isFalse();
+      }
+    } finally {
+      UnifiedConfigurationHelper.setCustomEnvironment(null);
     }
   }
 
