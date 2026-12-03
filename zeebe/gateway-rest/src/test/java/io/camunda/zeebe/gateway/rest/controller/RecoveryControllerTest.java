@@ -42,6 +42,7 @@ import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.ModeChangeO
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionPreRestoreOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionRestoreOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionRestore;
+import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan;
 import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.PartitionGroupPhase;
 import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.Phase;
 import io.camunda.zeebe.dynamic.config.state.PhasedChangeState;
@@ -68,6 +69,8 @@ import org.springframework.test.json.JsonCompareMode;
 
 @WebMvcTest(RecoveryController.class)
 public class RecoveryControllerTest extends RestControllerTest {
+
+  private static final long RESTORE_CHANGE_ID = 7L;
 
   @MockitoBean ServiceRegistry serviceRegistry;
   @MockitoBean RecoveryServices recoveryServices;
@@ -443,7 +446,7 @@ public class RecoveryControllerTest extends RestControllerTest {
     final var expected =
         RestoreStatusResponse.Builder.create()
             .status(RestoreStatusResponse.StatusEnum.IN_PROGRESS)
-            .changeId("-2")
+            .changeId(Long.toString(RESTORE_CHANGE_ID))
             .startedAt("2024-01-01T10:00:00Z")
             .brokers(
                 List.of(
@@ -570,9 +573,31 @@ public class RecoveryControllerTest extends RestControllerTest {
                 PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
                 new PartitionGroupConfiguration(
                     1, 1, Map.of(), Optional.empty(), pendingChanges, lastChange)),
-            new PhasedChangeState(1, Map.of(), List.of()));
+            restoreChange(pendingChanges));
     Mockito.when(recoveryServices.restoreStatus(Mockito.any()))
         .thenReturn(CompletableFuture.completedFuture(Either.right(configuration)));
+  }
+
+  /**
+   * The cluster change that started the group's plan, if there is one. Its id differs from the
+   * group plan's id, as it does in a real cluster.
+   */
+  private static PhasedChangeState restoreChange(
+      final Optional<DependencyChangePlan> pendingChanges) {
+    if (pendingChanges.isEmpty()) {
+      return PhasedChangeState.empty();
+    }
+    final var change =
+        PhasedChangePlan.init(
+            RESTORE_CHANGE_ID,
+            List.of(
+                new PartitionGroupPhase(
+                    Map.of(
+                        PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                        pendingChanges.get().graph()))),
+            pendingChanges.get().startedAt());
+    return new PhasedChangeState(
+        RESTORE_CHANGE_ID + 1, Map.of(RESTORE_CHANGE_ID, change), List.of());
   }
 
   // The database type and continuous-backups flag are no longer resolved here: RecoveryServices
