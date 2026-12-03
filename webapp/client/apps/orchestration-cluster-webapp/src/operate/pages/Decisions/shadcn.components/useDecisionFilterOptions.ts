@@ -6,8 +6,9 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useMemo} from 'react';
+import {useEffect, useMemo, useRef} from 'react';
 import {useQuery} from '@tanstack/react-query';
+import {useNavigate} from '@tanstack/react-router';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {decisionDefinitionSelectionOptions, decisionDefinitionsOptions} from '../decisions.queries';
 import {useDecisionDefinitionVersions} from '../useDecisionDefinitionVersions';
@@ -21,6 +22,7 @@ type Params = {
 type DecisionOption = {value: string; label: string};
 
 function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersion, tenantId}: Params) {
+	const navigate = useNavigate();
 	const specificTenantId = isSpecificTenant(tenantId) ? tenantId : undefined;
 	const definitionsQuery = useQuery(decisionDefinitionsOptions(specificTenantId));
 	const selectionQuery = useQuery({
@@ -78,6 +80,34 @@ function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersi
 		ambiguousIds.forEach((id) => byId.delete(id));
 		return byId;
 	}, [definitionsQuery.data]);
+
+	const {data: loadedVersions, isSuccess, hasNextPage, isFetchingNextPage} = versionsQuery;
+	const soleVersion = useMemo(() => {
+		if (
+			decisionDefinitionId === undefined ||
+			decisionDefinitionVersion !== undefined ||
+			!isSuccess ||
+			hasNextPage ||
+			isFetchingNextPage
+		) {
+			return undefined;
+		}
+		const matching = loadedVersions.filter((definition) => definition.decisionDefinitionId === decisionDefinitionId);
+		const isUnambiguous =
+			new Set(matching.map(({version}) => version)).size === 1 &&
+			new Set(matching.map(({tenantId: definitionTenantId}) => definitionTenantId)).size === 1;
+		return isUnambiguous ? matching[0]?.version : undefined;
+	}, [decisionDefinitionId, decisionDefinitionVersion, isSuccess, hasNextPage, isFetchingNextPage, loadedVersions]);
+
+	const preselectedFor = useRef<string | undefined>(undefined);
+	useEffect(() => {
+		if (decisionDefinitionVersion !== undefined) {
+			preselectedFor.current = decisionDefinitionId;
+		} else if (soleVersion !== undefined && preselectedFor.current !== decisionDefinitionId) {
+			preselectedFor.current = decisionDefinitionId;
+			void navigate({to: '.', search: (prev) => ({...prev, decisionDefinitionVersion: soleVersion}), replace: true});
+		}
+	}, [soleVersion, decisionDefinitionId, decisionDefinitionVersion, navigate]);
 
 	return {decisionOptions, versions, latestVersions};
 }
