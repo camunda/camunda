@@ -40,6 +40,14 @@ import {useAuditLogsErrorNotification} from '../useAuditLogsErrorNotification';
 import {formatToISO} from '../utils';
 import type {OperationsLogSearch} from '../operationsLog.schema';
 
+const TABLE_CLASS_NAME = [
+	'p-4',
+	'[&_[data-slot=data-table-scroll-container]]:border-[var(--border)]!',
+	'[&_[data-slot=table-row]]:border-b-[var(--border)]!',
+	'[&_td:last-child:not(:first-child)]:sticky [&_td:last-child:not(:first-child)]:right-0 [&_td:last-child:not(:first-child)]:z-[1] [&_td:last-child:not(:first-child)]:bg-[var(--neutral-background-subtle)] [&_td:last-child:not(:first-child)]:shadow-[inset_1px_0_0_var(--border)]',
+	'[&_tr:hover_td:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)]',
+	'[&_th:last-child:not(:first-child)]:sticky [&_th:last-child:not(:first-child)]:right-0 [&_th:last-child:not(:first-child)]:z-10 [&_th:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)] [&_th:last-child:not(:first-child)]:shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]!',
+].join(' ');
 const DEFAULT_SORT = {field: 'timestamp', order: 'DESC'} as const;
 const sortSearchParamSchema = createSortSearchParamSchema(auditLogSortFieldEnum);
 
@@ -286,7 +294,7 @@ const InstancesTable: React.FC<Props> = ({search, selectedTenantId, selectedDefi
 					fetchPreviousPage,
 					fetchNextPage,
 				}}
-				borderless
+				className={TABLE_CLASS_NAME}
 				data-testid="operations-log-table"
 			/>
 			{detailsModal.auditLog && (

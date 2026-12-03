@@ -48,6 +48,6 @@ describe('<CellActor />', () => {
 
 		const screen = await render(<CellActor item={item} />);
 
-		await expect.element(screen.getByText('-')).toBeVisible();
+		await expect.element(screen.getByText('--')).toBeVisible();
 	});
 });

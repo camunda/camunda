@@ -27,7 +27,7 @@ const CellDetails: React.FC<Props> = ({item}) => {
 			{value}
 		</>
 	) : (
-		'-'
+		'--'
 	);
 };
 

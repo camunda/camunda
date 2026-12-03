@@ -24,6 +24,8 @@
  * subtree remount.
  */
 @source inline("[&_[data-slot=table-row]]:border-b-[var(--border)]");
+@source inline("[&_[data-slot=table-row]]:border-b-[var(--border)]!");
+@source inline("[&_[data-slot=data-table-scroll-container]]:border-[var(--border)]!");
 
 /*
  * Same scanner limitation for the selected-row highlight in the DS SortableTable
