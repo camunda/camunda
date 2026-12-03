@@ -22,6 +22,7 @@ import io.camunda.tasklist.webapp.security.TasklistURIs;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.Protocol;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -109,6 +110,9 @@ public class ZeebeImportDeleteProcessIT extends TasklistZeebeIntegrationTest {
   }
 
   @Test
+  @Disabled(
+      "Needs a camunda/zeebe:8.7-SNAPSHOT image with draining deletion, but that image has not"
+          + " been published since 2026-08-14")
   public void shouldKeepTaskDataWhileProcessDefinitionIsDraining() {
     // given
     final String bpmnProcessId = "userTaskFormProcess";
