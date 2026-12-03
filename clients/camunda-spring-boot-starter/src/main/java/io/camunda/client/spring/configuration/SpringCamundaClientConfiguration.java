@@ -329,6 +329,7 @@ public class SpringCamundaClientConfiguration implements CamundaClientConfigurat
     builder.defaultRequestTimeoutOffset(getDefaultRequestTimeoutOffset());
     Optional.ofNullable(getCaCertificatePath()).ifPresent(builder::caCertificatePath);
     Optional.ofNullable(getKeepAlive()).ifPresent(builder::keepAlive);
+    Optional.ofNullable(getConnectTimeout()).ifPresent(builder::connectTimeout);
     Optional.ofNullable(getOverrideAuthority()).ifPresent(builder::overrideAuthority);
     builder.maxMessageSize(getMaxMessageSize());
     builder.maxMetadataSize(getMaxMetadataSize());
