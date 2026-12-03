@@ -275,27 +275,28 @@ const InstancesTable: React.FC<Props> = ({search, selectedTenantId, selectedDefi
 					</Button>
 				</div>
 			)}
-			<PaginatedSortableTable<AuditLog>
-				columns={columns}
-				rows={status === 'error' ? [] : auditLogs}
-				rowKey={(row) => row.auditLogKey}
-				ariaLabel={t('operate.operationsLog.table.tableLabel')}
-				defaultSort={DEFAULT_SORT}
-				isFetching={isLoading}
-				loadingRowCount={5}
-				emptyState={isLoading ? undefined : emptyState}
-				hideHeaderWhenEmpty
-				pagination={{
-					hasPreviousPage: status === 'success' && !isPlaceholderData && hasPreviousPage,
-					hasNextPage: status === 'success' && !isPlaceholderData && hasNextPage,
-					isFetchingPreviousPage,
-					isFetchingNextPage,
-					fetchPreviousPage,
-					fetchNextPage,
-				}}
-				borderless
-				data-testid="operations-log-table"
-			/>
+			<div className="min-h-0 flex-1 p-4">
+				<PaginatedSortableTable<AuditLog>
+					columns={columns}
+					rows={status === 'error' ? [] : auditLogs}
+					rowKey={(row) => row.auditLogKey}
+					ariaLabel={t('operate.operationsLog.table.tableLabel')}
+					defaultSort={DEFAULT_SORT}
+					isFetching={isLoading}
+					loadingRowCount={5}
+					emptyState={isLoading ? undefined : emptyState}
+					hideHeaderWhenEmpty
+					pagination={{
+						hasPreviousPage: status === 'success' && !isPlaceholderData && hasPreviousPage,
+						hasNextPage: status === 'success' && !isPlaceholderData && hasNextPage,
+						isFetchingPreviousPage,
+						isFetchingNextPage,
+						fetchPreviousPage,
+						fetchNextPage,
+					}}
+					data-testid="operations-log-table"
+				/>
+			</div>
 			{detailsModal.auditLog && (
 				<OperationsLogDetailsModal
 					isOpen={detailsModal.isOpen}
