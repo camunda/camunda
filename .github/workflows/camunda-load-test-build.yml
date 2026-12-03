@@ -1,0 +1,284 @@
+# description: Reusable workflow that calculates the image tag of a load test and builds the
+#              images it needs: Camunda, Optimize and the load test client (starter and worker).
+#              It deploys nothing.
+# called-by: camunda-load-test.yml
+# type: CI
+# owner: @camunda/reliability-testing
+#
+# Infos from Infra:
+# - Camunda images are pushed to registry.camunda.cloud/team-zeebe and pulled from there.
+
+name: "Camunda load test: build images"
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Name of the load test, used as prefix of the calculated image tag
+        type: string
+        required: true
+      ref:
+        description: Git ref (branch, tag or commit SHA) to build from
+        type: string
+        default: stable/8.8
+        required: false
+      reuse-tag:
+        description: Pre-built image tag from the internal registry (registry.camunda.cloud). Skips the build step. Cannot be used with orchestration-tag.
+        type: string
+        default: ""
+        required: false
+      orchestration-tag:
+        description: Docker Hub orchestration tag. Skips the Camunda and Optimize builds. Cannot be used with reuse-tag.
+        type: string
+        default: ""
+        required: false
+      optimize-tag:
+        description: Optimize tag on Docker Hub, validated when set
+        type: string
+        default: ""
+        required: false
+      identity-tag:
+        description: Identity tag on Docker Hub, validated when set
+        type: string
+        default: ""
+        required: false
+      connectors-tag:
+        description: Connectors tag on Docker Hub, validated when set
+        type: string
+        default: ""
+        required: false
+      enable-optimize:
+        description: Whether Optimize is part of the deployment
+        type: boolean
+        default: true
+        required: false
+      build-frontend:
+        description: Build the frontend assets as part of the Camunda image build
+        type: boolean
+        default: false
+        required: false
+    outputs:
+      image-tag:
+        description: "Tag of the images: orchestration-tag, else reuse-tag, else <name>-<short sha of ref>"
+        value: ${{ jobs.calculate-image-tag.outputs.image-tag }}
+
+env:
+  IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
+  TEST_OWNER: "@camunda/reliability-testing"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  calculate-image-tag:
+    name: Calculate Image Tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { }
+    outputs:
+      image-tag: ${{ inputs.orchestration-tag != '' && inputs.orchestration-tag || (inputs.reuse-tag != '' && inputs.reuse-tag || steps.image-tag.outputs.image-tag) }}
+    steps:
+      - name: Validate mutually exclusive inputs
+        if: ${{ inputs.orchestration-tag != '' && inputs.reuse-tag != '' }}
+        run: |
+          echo "::error::Invalid input combination: 'orchestration-tag' and 'reuse-tag' cannot both be provided. Use 'orchestration-tag' for official Docker Hub images or 'reuse-tag' for reusing pre-built images from the internal registry."
+          exit 1
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Get image tag
+        id: image-tag
+        if: ${{ inputs.orchestration-tag == '' && inputs.reuse-tag == '' }}
+        run: |
+          image_tag="${{ inputs.name }}-$(git rev-parse --short HEAD)"
+          echo "image-tag=${image_tag}" >> "$GITHUB_OUTPUT"
+          echo "**Built image tag:** \`${image_tag}\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate Docker image tags exist
+        if: ${{ inputs.orchestration-tag != '' || inputs.optimize-tag != '' || inputs.identity-tag != '' || inputs.connectors-tag != '' }}
+        env:
+          ORCHESTRATION_TAG: ${{ inputs.orchestration-tag }}
+          ENABLE_OPTIMIZE: ${{ inputs.enable-optimize }}
+          OPTIMIZE_TAG: ${{ inputs.optimize-tag }}
+          IDENTITY_TAG: ${{ inputs.identity-tag }}
+          CONNECTORS_TAG: ${{ inputs.connectors-tag }}
+        run: |
+          validate_image() {
+            local image="$1"
+            local max_retries=3
+            local retry_delay=5
+            local attempt=1
+
+            while true; do
+              echo "Validating Docker image ${image} (attempt ${attempt}/${max_retries})"
+              manifest_output=$(docker manifest inspect "${image}" 2>&1 >/dev/null)
+              status=$?
+
+              if [ "${status}" -eq 0 ]; then
+                echo "Docker image ${image} exists"
+                return 0
+              fi
+
+              # Distinguish missing tag from transient errors
+              if echo "${manifest_output}" | grep -qiE "manifest unknown|no such manifest|not found"; then
+                echo "::error::Docker image ${image} does not exist on Docker Hub"
+                return 1
+              fi
+
+              if [ "${attempt}" -ge "${max_retries}" ]; then
+                echo "::error::Failed to validate Docker image ${image} after ${max_retries} attempts: ${manifest_output}"
+                return "${status}"
+              fi
+
+              echo "Transient error (attempt ${attempt}/${max_retries}), retrying in ${retry_delay}s..."
+              sleep "${retry_delay}"
+              attempt=$((attempt + 1))
+            done
+          }
+
+          if [[ -n "${ORCHESTRATION_TAG}" ]]; then
+            validate_image "camunda/camunda:${ORCHESTRATION_TAG}" || exit 1
+          fi
+
+          if [[ "${ENABLE_OPTIMIZE}" == "true" && -n "${OPTIMIZE_TAG}" ]]; then
+            validate_image "camunda/optimize:${OPTIMIZE_TAG}" || exit 1
+          fi
+
+          if [[ -n "${IDENTITY_TAG}" ]]; then
+            validate_image "camunda/identity:${IDENTITY_TAG}" || exit 1
+          fi
+
+          if [[ -n "${CONNECTORS_TAG}" ]]; then
+            validate_image "camunda/connectors:${CONNECTORS_TAG}" || exit 1
+          fi
+
+  build-camunda-image:
+    name: Build Camunda
+    needs: calculate-image-tag
+    if: ${{ inputs.reuse-tag == '' && inputs.orchestration-tag == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: 'read'
+      id-token: 'write'
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-build
+        with:
+          dockerhub-readonly: true
+          harbor: true
+          vault-address: ${{ secrets.VAULT_ADDR }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          minimus: true
+      - uses: ./.github/actions/build-frontend
+        name: Build Operate Frontend
+        id: build-operate-fe
+        if: ${{ inputs.build-frontend }}
+        with:
+          directory: ./operate/client
+          package-manager: "npm"
+      - uses: ./.github/actions/build-frontend
+        name: Build Tasklist Frontend
+        id: build-tasklist-fe
+        if: ${{ inputs.build-frontend }}
+        with:
+          directory: ./tasklist/client
+          package-manager: "npm"
+      - uses: ./.github/actions/build-frontend
+        name: Build Identity Frontend
+        id: build-identity-fe
+        if: ${{ inputs.build-frontend }}
+        with:
+          directory: ./identity/client
+          package-manager: "npm"
+          node-version: 24
+      - uses: ./.github/actions/build-frontend
+        name: Build Optimize Frontend
+        id: build-optimize-fe
+        if: ${{ inputs.build-frontend && inputs.enable-optimize }}
+        with:
+          directory: ./optimize/client
+      - uses: ./.github/actions/build-zeebe
+        name: Build Camunda Platform
+        id: build-camunda
+        with:
+          maven-extra-args: -PskipFrontendBuild ${{ inputs.enable-optimize && '-Pinclude-optimize' || '-P\!include-optimize' }}
+      - uses: ./.github/actions/build-platform-docker
+        name: Build Camunda Docker Image
+        with:
+          repository: '${{ env.IMAGE_REPOSITORY }}/camunda'
+          revision: ${{ inputs.ref }}
+          push: true
+          version: ${{ needs.calculate-image-tag.outputs.image-tag }}
+          distball: ${{ steps.build-camunda.outputs.distball }}
+          dockerfile: 'camunda.Dockerfile'
+      - uses: ./.github/actions/build-platform-docker
+        name: Build Optimize Docker Image
+        if: ${{ inputs.enable-optimize }}
+        with:
+          repository: '${{ env.IMAGE_REPOSITORY }}/optimize'
+          revision: ${{ inputs.ref }}
+          push: true
+          version: ${{ needs.calculate-image-tag.outputs.image-tag }}
+          distball: 'optimize-distro/target/camunda-optimize-*.tar.gz'
+          dockerfile: 'optimize.Dockerfile'
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  build-load-test-images:
+    name: Build Starter and Worker
+    if: ${{ inputs.reuse-tag == '' || inputs.orchestration-tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: calculate-image-tag
+    permissions:
+      contents: 'read'
+      id-token: 'write'
+    env:
+      # Jib's default HTTP timeout (20s) for registry push/pull is too low and has caused
+      # intermittent failures pushing the load-test images; see discussion in
+      # https://camunda.slack.com/archives/C5AHF1D8T/p1784723160353049
+      JIB_HTTP_TIMEOUT: 60000
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-build
+        with:
+          dockerhub-readonly: true
+          harbor: true
+          vault-address: ${{ secrets.VAULT_ADDR }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      - run: ./mvnw -B -D skipTests -D skipChecks -P\!include-optimize -pl load-tests/load-tester -am install
+      - name: Build Starter Image
+        run: ./mvnw -pl load-tests/load-tester jib:build -P starter -P\!include-optimize -D image="${IMAGE_REPOSITORY}/starter:${IMAGE_TAG}" -X -Djib.serialize=true -Djib.httpTimeout="${JIB_HTTP_TIMEOUT}"
+        env:
+          IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
+      - name: Build Worker Image
+        run: ./mvnw -pl load-tests/load-tester jib:build -P worker -P\!include-optimize -D image="${IMAGE_REPOSITORY}/worker:${IMAGE_TAG}" -X -Djib.serialize=true -Djib.httpTimeout="${JIB_HTTP_TIMEOUT}"
+        env:
+          IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
