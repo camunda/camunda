@@ -35,6 +35,8 @@ A change does **not** break user space when nobody could depend on the old behav
 
 Changes to the libraries the engine uses can break user space too: upgrading a library, switching to another one, or swapping a library for our own code or the reverse. For example, a new release of the FEEL engine can change what an existing expression returns.
 
+Check each release the change ships in, including every backport. Release lines can behave differently, so a change can break user space on one and not on another.
+
 ## Is a breaking change allowed?
 
 A change may break user space only as an exception, when all of these hold:
@@ -46,6 +48,8 @@ A change may break user space only as an exception, when all of these hold:
 3. **The harm the fix prevents outweighs the harm the break causes.** See [weighing the harms](#weighing-the-harms).
 4. **The team's engineering manager approves**, after assessing the customer impact with product management. The EM can ask for help higher up, as for [#55491](https://github.com/camunda/camunda/issues/55491).
 5. **It is announced as a breaking change**, in the [release announcements](https://docs.camunda.io/docs/reference/announcements-release-notes/overview/). When Self-Managed users must act during the upgrade, the [upgrade guide](https://docs.camunda.io/docs/self-managed/upgrade/) also says what to do. The announcement tells users how to find out whether they are affected, such as which BPMN elements, settings or API calls to look for, and what to change. Before the release, the team also posts it in [#ask-customer-success](https://camunda.slack.com/archives/C06FTUZ6430), so customer success can reach affected customers.
+
+Check the conditions for each release too, because what is allowed differs between a patch and a minor.
 
 Making the engine match the documentation or the original design is never an exception.
 
