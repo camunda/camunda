@@ -479,6 +479,154 @@ class CslAccessStoreInitializerTest {
         .hasMessageContaining("missing");
   }
 
+  @Test
+  void shouldRejectARoleIdTheOrchestrationClusterRejectsBeforeWritingAnything() {
+    // given a colon, which the initialized grant ids rely on ids not containing
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getMappingRules()
+        .add(new ConfiguredMappingRule("finance", "department", "finance"));
+    properties
+        .getInitialization()
+        .getRoles()
+        .add(
+            new ConfiguredRole(
+                "finance:analysts", "Analysts", null, List.of(), List.of(), List.of(), List.of()));
+
+    // when / then
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("illegal characters");
+    assertThat(mappingRules.getAll()).isEmpty();
+    assertThat(roles.getAll()).isEmpty();
+    assertThat(authorizations.getAll()).isEmpty();
+  }
+
+  @Test
+  void shouldRejectARoleMemberIdTheOrchestrationClusterRejects() {
+    // given
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getRoles()
+        .add(
+            new ConfiguredRole(
+                "analysts",
+                "Analysts",
+                null,
+                List.of("jane doe"),
+                List.of(),
+                List.of(),
+                List.of()));
+
+    // when / then
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("illegal characters");
+  }
+
+  @Test
+  void shouldRejectAGroupIdTheOrchestrationClusterRejectsBeforeWritingAnything() {
+    // given
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getGroups()
+        .add(
+            new ConfiguredGroup(
+                "finance analysts", "Analysts", null, List.of(), List.of(), List.of(), List.of()));
+
+    // when / then
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("illegal characters");
+    assertThat(groups.getAll()).isEmpty();
+    assertThat(roles.getAll()).isEmpty();
+  }
+
+  @Test
+  void shouldRejectAGroupMemberIdTheOrchestrationClusterRejects() {
+    // given
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getGroups()
+        .add(
+            new ConfiguredGroup(
+                "finance", "Finance", null, List.of("jane doe"), List.of(), List.of(), List.of()));
+
+    // when / then
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("illegal characters");
+  }
+
+  @Test
+  void shouldAcceptAdminMemberIdsTheOrchestrationClusterAccepts() {
+    // given an identity provider subject outside the id pattern, which the Orchestration Cluster
+    // does not check for default role members either
+    adminMembers("users", List.of("auth0|123"));
+
+    // when
+    start();
+
+    // then
+    assertThat(roles.getMembers("admin"))
+        .containsExactly(new RoleMemberDto(EntityType.USER, "auth0|123"));
+  }
+
+  @Test
+  void shouldRejectAnUnknownAdminMemberKindBeforeWritingAnything() {
+    // given
+    adminMembers("users", List.of("demo"));
+    adminMembers("people", List.of("demo"));
+
+    // when / then
+    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+    assertThat(roles.getAll()).isEmpty();
+  }
+
+  @Test
+  void shouldRejectAComponentGrantOwnerIdTheOrchestrationClusterRejects() {
+    // given
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getAuthorizations()
+        .add(
+            ConfiguredAuthorization.idBased(
+                AuthorizationOwnerType.USER,
+                "demo:user",
+                AuthorizationResourceType.COMPONENT,
+                "optimize",
+                Set.of(PermissionType.ACCESS)));
+
+    // when / then
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("illegal characters");
+    assertThat(authorizations.getAll()).isEmpty();
+  }
+
+  @Test
+  void shouldIgnoreInvalidGrantsOnResourcesOptimizeDoesNotStore() {
+    // given a grant for another app, which Optimize neither stores nor validates
+    adminMembers("users", List.of("demo"));
+    properties
+        .getInitialization()
+        .getAuthorizations()
+        .add(
+            ConfiguredAuthorization.wildcard(
+                AuthorizationOwnerType.USER,
+                "demo:user",
+                AuthorizationResourceType.PROCESS_DEFINITION,
+                Set.of(PermissionType.READ_PROCESS_DEFINITION)));
+
+    // when / then
+    start();
+  }
+
   private static AuthorizationDto adminGrantOnGroup(final String groupId) {
     return CslAccessStoreInitializer.initializedAuthorization(
         AuthorizationOwnerType.GROUP,
