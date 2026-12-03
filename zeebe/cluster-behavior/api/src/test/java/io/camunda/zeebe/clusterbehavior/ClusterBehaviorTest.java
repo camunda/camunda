@@ -32,6 +32,19 @@ final class ClusterBehaviorTest {
   }
 
   @Test
+  void shouldNotChangeWhenTheGivenBitmaskChanges() {
+    // given
+    final long[] bitmask = {0b111, 1L << 6};
+    final var behavior = new ClusterBehavior(3, bitmask, V1);
+
+    // when
+    bitmask[1] = 0;
+
+    // then
+    assertThat(behavior).isEqualTo(ClusterBehavior.ofOrdinals(V1, 0, 1, 2, 70));
+  }
+
+  @Test
   void shouldStoreTheSetFromTheWordOfTheFirstUnsupportedCapability() {
     // given every ordinal up to 145, then 148 and 150: 146 is the first unsupported one, in word 2
     // (ordinals 128 to 191)
