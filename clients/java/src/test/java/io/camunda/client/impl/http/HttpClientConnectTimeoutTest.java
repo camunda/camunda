@@ -55,7 +55,7 @@ class HttpClientConnectTimeoutTest {
   @BeforeEach
   void setUp() throws IOException {
     // a listening socket that never accepts, with the smallest accept queue
-    server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+    server = new ServerSocket(0, 1, InetAddress.getByAddress(new byte[] {127, 0, 0, 1}));
     fillAcceptQueue();
   }
 
@@ -84,7 +84,8 @@ class HttpClientConnectTimeoutTest {
 
       // then the request fails because of the connect timeout of the client, and not because the
       // operating system gave up on the connection attempt (about 127 seconds on Linux)
-      assertThat(elapsed).isLessThan(Duration.ofSeconds(20));
+      // and not after the default of 10 seconds, so the configured value is the one in use
+      assertThat(elapsed).isLessThan(Duration.ofSeconds(8));
     }
   }
 
