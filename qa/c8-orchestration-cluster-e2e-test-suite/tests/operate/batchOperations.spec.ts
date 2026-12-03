@@ -277,9 +277,12 @@ test.describe('Batch Operations', () => {
 
     await test.step('Verify the state indicator reaches Canceled on its own', async () => {
       // No reload since the command was accepted: this is the #52021 guard.
+      // The budget matches the view's own: after the 204, useBatchOperation
+      // Actions polls the batch until it converges, and its MAX_ACTION_
+      // LIFECYCLE_MS works out to 75s (1 + 6 requests at 10s, 5 gaps at 1s).
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
-        {timeout: 20000},
+        {timeout: 90000},
       );
       await expect(operateOperationsDetailsPage.suspendButton).toBeHidden();
       await expect(operateOperationsDetailsPage.resumeButton).toBeHidden();
@@ -322,9 +325,12 @@ test.describe('Batch Operations', () => {
 
     await test.step('Verify the state indicator reaches Canceled on its own', async () => {
       // No reload since the command was accepted: this is the #52021 guard.
+      // The budget matches the view's own: after the 204, useBatchOperation
+      // Actions polls the batch until it converges, and its MAX_ACTION_
+      // LIFECYCLE_MS works out to 75s (1 + 6 requests at 10s, 5 gaps at 1s).
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
-        {timeout: 20000},
+        {timeout: 90000},
       );
       await expect(operateOperationsDetailsPage.resumeButton).toBeHidden();
       await expect(operateOperationsDetailsPage.optionsMenuButton).toBeHidden();
