@@ -276,9 +276,7 @@ _Caveat: Not all steps with "QA" in the name mean that the QA team is actually i
 
 Zeebe Medic: can help with Zeebe-specific questions and tasks.
 
-Core Features Medic: can help with questions and tasks related to Operate, Tasklist, and other core features.
-
-CPT Medic: can help with Camunda Process Test (CPT, formerly Zeebe Process Test / ZPT) questions and tasks. Call the CPT Medic when any of these or similar issues arise:
+Core Features Medic: can help with questions and tasks related to Operate, Tasklist, and other core features. It also owns Camunda Process Test (CPT, formerly Zeebe Process Test / ZPT) incidents and release issues. Call the Core Features Medic when any of these or similar issues arise:
 
 - CPT/ZPT CI workflows fail after a Zeebe version bump (patch or minor).
 - The CPT/ZPT release or `deploy-artifact` job fails with a compilation error.
@@ -415,7 +413,7 @@ When an alert fires and the MRM cannot safely resolve the missing change:
 2. **Assign the team(s) owning the conflicting files** (the alert includes CODEOWNERS-derived owners where available).
 3. Confirmed **A** gap: forward-port the missing commit (cherry-pick / focused backport), then re-run the merge-back.
 4. Confirmed **B** gap: take the target's side and **do not** re-apply the release-only change — record why in the merge-back PR.
-5. **Semantic / CI-red** breakage: escalate to the owning medic (e.g. CPT Medic) rather than treating it as a textual conflict.
+5. **Semantic / CI-red** breakage: escalate to the owning medic (e.g. Core Features Medic for CPT/ZPT) rather than treating it as a textual conflict.
 
 #### Running it manually
 
