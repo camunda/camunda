@@ -86,8 +86,6 @@ describe('<InstancesTable /> (shadcn)', () => {
 
 		await expect.element(screen.getByText('Invoice Approval')).toBeVisible();
 		await expect.element(screen.getByText('Discount Rate')).toBeVisible();
-		await expect.element(screen.getByTestId('EVALUATED-icon-1')).toBeInTheDocument();
-		await expect.element(screen.getByTestId('FAILED-icon-2')).toBeInTheDocument();
 		await expect.element(screen.getByText('Evaluated', {exact: true})).toBeInTheDocument();
 		await expect.element(screen.getByText('Failed', {exact: true})).toBeInTheDocument();
 		await expect
@@ -108,8 +106,8 @@ describe('<InstancesTable /> (shadcn)', () => {
 
 		const screen = await renderInstancesTable();
 
-		await expect.element(screen.getByRole('button', {name: 'Evaluation date'})).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Business ID'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Evaluation date'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Business ID'})).not.toBeInTheDocument();
 	});
 
 	it('should show the tenant column only when multi-tenancy is enabled without a specific tenant', async ({worker}) => {

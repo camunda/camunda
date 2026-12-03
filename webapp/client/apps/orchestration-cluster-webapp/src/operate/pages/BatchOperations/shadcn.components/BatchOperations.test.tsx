@@ -98,7 +98,7 @@ describe('<BatchOperations /> (DS)', () => {
 		const screen = await renderPage();
 
 		await expect.element(screen.getByText('No batch operations yet')).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Actor'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Actor'})).not.toBeInTheDocument();
 	});
 
 	it('should render each batch operation with its link, state, actor and item count', async ({worker}) => {
@@ -145,12 +145,12 @@ describe('<BatchOperations /> (DS)', () => {
 		worker.use(mockQueryBatchOperationsEndpoint({successResponse: RESPONSE_EXCEEDING_PAGE_SIZE}));
 		const screen = await renderRoute();
 		await expect.element(screen.getByText('1–20 of 25 items · Page 1 of 2')).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Batch state'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Batch state'})).toBeVisible();
 
 		await i18n.changeLanguage('de');
 
 		await expect.element(screen.getByText('1–20 von 25 Elementen · Seite 1 von 2')).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Stapelstatus'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Sortieren nach Stapelstatus'})).toBeVisible();
 		await expect.element(screen.getByRole('combobox', {name: 'Elemente pro Seite:'})).toBeVisible();
 		await expect.element(screen.getByRole('button', {name: 'Nächste Seite'})).toBeVisible();
 	});
@@ -278,7 +278,7 @@ describe('<BatchOperations /> (DS)', () => {
 		await expect.element(screen.getByRole('alert')).toMatchTextContent('Failed to refresh batch operations');
 		await expect.element(screen.getByText('No batch operations yet')).not.toBeInTheDocument();
 		await expect.element(screen.getByText('No results.')).not.toBeInTheDocument();
-		await expect.element(screen.getByRole('button', {name: 'Actor'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Actor'})).toBeVisible();
 	});
 
 	it('should request the clicked sort column and the next page of results', async ({worker}) => {
@@ -296,7 +296,7 @@ describe('<BatchOperations /> (DS)', () => {
 				failureResponse: HttpResponse.json({}, {status: 500}),
 			}),
 		);
-		await userEvent.click(screen.getByRole('button', {name: 'Actor'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Sort by Actor'}));
 		await expect.element(screen.getByRole('link', {name: 'Cancel Process Instance'})).toBeVisible();
 
 		worker.use(
