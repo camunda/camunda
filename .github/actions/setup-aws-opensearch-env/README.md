@@ -6,15 +6,13 @@ for subsequent steps.
 
 ## Inputs
 
-|        Input         |                                                       Description                                                        | Required |
-|----------------------|--------------------------------------------------------------------------------------------------------------------------|----------|
-| `vault-address`      | Vault URL to retrieve secrets from                                                                                       | Yes      |
-| `vault-role-id`      | Vault Role ID to use                                                                                                     | Yes      |
-| `vault-secret-id`    | Vault Secret ID to use                                                                                                   | Yes      |
-| `opensearch-version` | OpenSearch version to configure (`2.19` or `3.5`)                                                                        | Yes      |
-| `vault-jwt-role`     | Vault JWT role (`secrets.VAULT_JWT_ROLE`); when set, the action logs in via JWT/OIDC and the job needs `id-token: write` | No       |
-| `vault-jwt-path`     | Vault JWT auth backend path (`secrets.VAULT_JWT_PATH`)                                                                   | No       |
-| `vault-jwt-audience` | GitHub OIDC audience for the Vault JWT login (`secrets.VAULT_JWT_AUDIENCE`)                                              | No       |
+|        Input         |                                 Description                                 | Required |
+|----------------------|-----------------------------------------------------------------------------|----------|
+| `vault-address`      | Vault URL to retrieve secrets from                                          | Yes      |
+| `opensearch-version` | OpenSearch version to configure (`2.19` or `3.5`)                           | Yes      |
+| `vault-jwt-role`     | Vault JWT role (`secrets.VAULT_JWT_ROLE`); the job needs `id-token: write`  | No       |
+| `vault-jwt-path`     | Vault JWT auth backend path (`secrets.VAULT_JWT_PATH`)                      | No       |
+| `vault-jwt-audience` | GitHub OIDC audience for the Vault JWT login (`secrets.VAULT_JWT_AUDIENCE`) | No       |
 
 ## Outputs
 
