@@ -13,9 +13,12 @@ import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.noD
 import static io.camunda.zeebe.engine.processing.policy.hub.PolicyChangeSets.noUpserts;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.fanout.protocol.model.PolicyAuthorization;
+import io.camunda.fanout.protocol.model.PolicyAuthorizationKey;
 import io.camunda.fanout.protocol.model.PolicyChangeSetKind;
 import io.camunda.fanout.protocol.model.PolicyDeletions;
 import io.camunda.fanout.protocol.model.PolicyGroup;
+import io.camunda.fanout.protocol.model.PolicyMappingRule;
 import io.camunda.fanout.protocol.model.PolicyMembership;
 import io.camunda.fanout.protocol.model.PolicyRole;
 import io.camunda.fanout.protocol.model.PolicyTenant;
@@ -27,6 +30,8 @@ import io.camunda.zeebe.protocol.record.value.PolicyMembershipEntryValue;
 import io.camunda.zeebe.protocol.record.value.RoleRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantRecordValue;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +41,23 @@ final class PolicyChangeSetSplitterTest {
   private static final int SMALL_BUDGET = 1024;
 
   private static final String UPDATE_ID = "update-1";
+
+  /** The sections of an update, in apply order. */
+  private static final List<Section<?>> SECTIONS =
+      List.of(
+          new Section<>(PolicyUpdateRecord::getTenants, PolicyUpdateRecord::setTenants),
+          new Section<>(PolicyUpdateRecord::getRoles, PolicyUpdateRecord::setRoles),
+          new Section<>(PolicyUpdateRecord::getGroups, PolicyUpdateRecord::setGroups),
+          new Section<>(PolicyUpdateRecord::getMappingRules, PolicyUpdateRecord::setMappingRules),
+          new Section<>(PolicyUpdateRecord::getMemberships, PolicyUpdateRecord::setMemberships),
+          new Section<>(
+              PolicyUpdateRecord::getAuthorizations, PolicyUpdateRecord::setAuthorizations),
+          new Section<>(
+              PolicyUpdateRecord::getAuthorizationDeletes,
+              PolicyUpdateRecord::setAuthorizationDeletes),
+          new Section<>(
+              PolicyUpdateRecord::getMembershipDeletes, PolicyUpdateRecord::setMembershipDeletes),
+          new Section<>(PolicyUpdateRecord::getDeletes, PolicyUpdateRecord::setDeletes));
 
   @Test
   void shouldPutASmallChangeSetIntoOneChunk() {
@@ -166,6 +188,27 @@ final class PolicyChangeSetSplitterTest {
   }
 
   @Test
+  void shouldSplitEverySectionWithoutLosingAnEntry() {
+    // given entries in all sections, and a budget for a few entries per chunk
+    final var changeSet = delta(upsertsOfEveryKind(), deletionsOfEveryKind());
+    final var update = PolicyChangeSetMapper.map(changeSet, 1L, UPDATE_ID).get();
+    final int budget = 2048;
+
+    // when
+    final var chunks = new PolicyChangeSetSplitter(budget).split(changeSet, 1L, UPDATE_ID).get();
+
+    // then every section, read across the chunks in index order, is the section of the update
+    assertThat(chunks).hasSizeGreaterThan(SECTIONS.size());
+    assertThat(SECTIONS)
+        .allSatisfy(
+            section ->
+                assertThat(section.across(chunks)).isEqualTo(section.entries().apply(update)));
+    // and every chunk holds entries within the budget
+    assertThat(chunks)
+        .allSatisfy(chunk -> assertThat(costOf(chunk)).isPositive().isLessThanOrEqualTo(budget));
+  }
+
+  @Test
   void shouldKeepTheApplyOrderAcrossChunks() {
     // given groups, memberships to them, and deletes, which the engine applies in this order
     final var upserts =
@@ -246,7 +289,7 @@ final class PolicyChangeSetSplitterTest {
     final var changeSet =
         delta(
             new PolicyUpserts(
-                List.of(new PolicyTenant("tenant", "x".repeat(SMALL_BUDGET), null)),
+                List.of(new PolicyTenant("tenant", "Tenant", "x".repeat(SMALL_BUDGET))),
                 List.of(),
                 List.of(),
                 List.of(),
@@ -288,15 +331,71 @@ final class PolicyChangeSetSplitterTest {
         List.of());
   }
 
-  /** What the entries of the record cost, as the splitter counts them. */
+  private static PolicyUpserts upsertsOfEveryKind() {
+    final var indexes = IntStream.range(0, 4).boxed().toList();
+    return new PolicyUpserts(
+        indexes.stream().map(i -> new PolicyTenant("tenant-" + i, "Tenant", null)).toList(),
+        indexes.stream().map(i -> new PolicyRole("role-" + i, "Role", null)).toList(),
+        indexes.stream().map(i -> new PolicyGroup("group-" + i, "Group", null)).toList(),
+        indexes.stream()
+            .map(i -> new PolicyMappingRule("rule-" + i, "Rule", "department", "d" + i))
+            .toList(),
+        indexes.stream()
+            .map(i -> new PolicyMembership("GROUP", "group-" + i, "USER", "u"))
+            .toList(),
+        indexes.stream()
+            .map(
+                i ->
+                    new PolicyAuthorization(
+                        authorizationKey("role-" + i), List.of("READ_PROCESS_DEFINITION")))
+            .toList());
+  }
+
+  private static PolicyDeletions deletionsOfEveryKind() {
+    final var indexes = IntStream.range(0, 4).boxed().toList();
+    return new PolicyDeletions(
+        indexes.stream().map(i -> "old-tenant-" + i).toList(),
+        indexes.stream().map(i -> "old-role-" + i).toList(),
+        indexes.stream().map(i -> "old-group-" + i).toList(),
+        indexes.stream().map(i -> "old-rule-" + i).toList(),
+        indexes.stream().map(i -> new PolicyMembership("ROLE", "role-" + i, "USER", "v")).toList(),
+        indexes.stream().map(i -> authorizationKey("old-role-" + i)).toList());
+  }
+
+  private static PolicyAuthorizationKey authorizationKey(final String roleId) {
+    return new PolicyAuthorizationKey("ROLE", roleId, "PROCESS_DEFINITION", "ID", "process", null);
+  }
+
+  /** What the entries of the record cost together, as the splitter counts them. */
   private static int costOf(final PolicyUpdateRecord entries) {
-    final int entryCount = entries.getTenants().size() + entries.getRoles().size();
-    return entries.getLength()
-        - new PolicyUpdateRecord().getLength()
-        + entryCount * PolicyChangeSetSplitter.COMMAND_OVERHEAD;
+    return SECTIONS.stream().mapToInt(section -> section.cost(entries)).sum();
   }
 
   private static String tenantId(final int index) {
     return "tenant-" + index;
+  }
+
+  /** One section of an update: a list of entries of one kind. */
+  private record Section<T>(
+      Function<PolicyUpdateRecord, List<T>> entries,
+      BiConsumer<PolicyUpdateRecord, List<T>> setter) {
+
+    /** The entries of this section in all chunks, in index order. */
+    List<T> across(final List<PolicyUpdateRecord> chunks) {
+      return chunks.stream().flatMap(chunk -> entries.apply(chunk).stream()).toList();
+    }
+
+    /** What the entries of this section in the record cost, each counted on its own. */
+    int cost(final PolicyUpdateRecord record) {
+      final int emptySize = new PolicyUpdateRecord().getLength();
+      return entries.apply(record).stream()
+          .mapToInt(
+              entry -> {
+                final var single = new PolicyUpdateRecord();
+                setter.accept(single, List.of(entry));
+                return single.getLength() - emptySize + PolicyChangeSetSplitter.COMMAND_OVERHEAD;
+              })
+          .sum();
+    }
   }
 }
