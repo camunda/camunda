@@ -165,11 +165,11 @@ const InstancesTable: React.FC<Props> = ({search, selectedTenantId, selectedDefi
 				size="sm"
 				headingLevel={3}
 				icon={<FunnelX aria-hidden />}
-				heading={t('operate.operationsLog.ds.emptyState.noResultsTitle')}
-				description={t('operate.operationsLog.ds.emptyState.noResultsDescription')}
+				heading={t('operate.operationsLog.emptyState.noResultsTitle')}
+				description={t('operate.operationsLog.emptyState.noResultsDescription')}
 				action={
 					<Button size="sm" onClick={() => void navigate({to: '.', search: {}})}>
-						{t('operate.shared.ds.clearFilters')}
+						{t('operate.shared.clearFilters')}
 					</Button>
 				}
 			/>

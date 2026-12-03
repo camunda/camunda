@@ -23,7 +23,7 @@ const StateCell: React.FC<Props> = ({item}) => {
 		<div data-item-outcome={outcome}>
 			<BatchStateIndicator
 				state={item.state}
-				ariaLabelPrefix={t('operate.batchOperation.ds.itemsTable.itemStatusPrefix')}
+				ariaLabelPrefix={t('operate.batchOperation.itemsTable.itemStatusPrefix')}
 			/>
 		</div>
 	);

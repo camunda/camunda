@@ -147,8 +147,8 @@ const MigrationMappingTable: React.FC<Props> = ({
 						size="sm"
 						headingLevel={3}
 						icon={<Workflow aria-hidden />}
-						heading={t('operate.processes.ds.migration.noElementsHeading')}
-						description={t('operate.processes.ds.migration.noElementsDescription')}
+						heading={t('operate.processes.migration.noElementsHeading')}
+						description={t('operate.processes.migration.noElementsDescription')}
 					/>
 				</div>
 			) : (

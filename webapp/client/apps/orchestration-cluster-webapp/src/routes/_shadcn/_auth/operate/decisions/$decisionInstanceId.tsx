@@ -26,7 +26,7 @@ export const Route = createFileRoute('/_shadcn/_auth/operate/decisions/$decision
 		meta: loaderData
 			? [
 					{
-						title: t('operate.decisionInstance.ds.pageTitle', {
+						title: t('operate.decisionInstance.pageTitle', {
 							decisionInstanceId,
 							name: loaderData.decisionDefinitionName,
 						}),

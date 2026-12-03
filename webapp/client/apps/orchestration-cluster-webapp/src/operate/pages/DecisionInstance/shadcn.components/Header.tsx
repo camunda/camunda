@@ -141,19 +141,19 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, isDr
 									type="button"
 									variant="secondary"
 									size="sm"
-									aria-label={t('operate.decisionInstance.ds.header.openDrdButton')}
+									aria-label={t('operate.decisionInstance.header.openDrdButton')}
 									ref={openDrdButtonRef}
 									onClick={onOpenDrd}
 								>
 									<Workflow aria-hidden />
 									<span className="-ml-1.5 grid grid-cols-[0fr] transition-[grid-template-columns,margin] duration-150 ease-out lg:ml-0 lg:grid-cols-[1fr]">
 										<span className="overflow-hidden whitespace-nowrap">
-											{t('operate.decisionInstance.ds.header.openDrdButton')}
+											{t('operate.decisionInstance.header.openDrdButton')}
 										</span>
 									</span>
 								</Button>
 							</TooltipTrigger>
-							<TooltipContent side="bottom">{t('operate.decisionInstance.ds.header.openDrdButton')}</TooltipContent>
+							<TooltipContent side="bottom">{t('operate.decisionInstance.header.openDrdButton')}</TooltipContent>
 						</Tooltip>
 					)
 				}

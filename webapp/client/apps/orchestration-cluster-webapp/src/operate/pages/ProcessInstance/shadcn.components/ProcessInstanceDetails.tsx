@@ -246,13 +246,13 @@ const ProcessInstanceDetails: React.FC = () => {
 						icon={<MousePointerClick aria-hidden />}
 						heading={t(
 							hasMultipleInstances
-								? 'operate.processInstance.ds.operationsLog.multiInstanceHeading'
-								: 'operate.processInstance.ds.details.noElementHeading',
+								? 'operate.processInstance.operationsLog.multiInstanceHeading'
+								: 'operate.processInstance.details.noElementHeading',
 						)}
 						description={t(
 							hasMultipleInstances
-								? 'operate.processInstance.ds.details.multiInstanceDescription'
-								: 'operate.processInstance.ds.details.noElementDescription',
+								? 'operate.processInstance.details.multiInstanceDescription'
+								: 'operate.processInstance.details.noElementDescription',
 						)}
 					/>
 				</CenteredContent>
@@ -394,13 +394,13 @@ const ProcessInstanceDetails: React.FC = () => {
 
 	const noElementHeading = t(
 		hasMultipleInstances
-			? 'operate.processInstance.ds.operationsLog.multiInstanceHeading'
-			: 'operate.processInstance.ds.details.noElementHeading',
+			? 'operate.processInstance.operationsLog.multiInstanceHeading'
+			: 'operate.processInstance.details.noElementHeading',
 	);
 	const noElementDescription = t(
 		hasMultipleInstances
-			? 'operate.processInstance.ds.details.multiInstanceDescription'
-			: 'operate.processInstance.ds.details.noElementDescription',
+			? 'operate.processInstance.details.multiInstanceDescription'
+			: 'operate.processInstance.details.noElementDescription',
 	);
 
 	const renderElementInstance = () => {
