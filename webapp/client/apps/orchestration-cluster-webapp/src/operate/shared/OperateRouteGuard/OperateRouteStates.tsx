@@ -34,7 +34,7 @@ function OperateRouteError({error}: ErrorComponentProps) {
 
 function OperateNotFound() {
 	return (
-		<PageLayout>
+		<PageLayout className="h-full">
 			<NotFoundPage />
 		</PageLayout>
 	);
