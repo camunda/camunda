@@ -81,20 +81,20 @@ const config = defineConfig(({mode}) => ({
 		port: 3000,
 		open: true,
 		proxy: {
-			'/v2': 'http://localhost:8080',
-			'/admin/config.js': 'http://localhost:8080',
-			'/oauth2': {target: 'http://localhost:8080'},
-			'/sso-callback': {target: 'http://localhost:8080'},
+			'/v2': 'http://localhost:8089',
+			'/admin/config.js': 'http://localhost:8089',
+			'/oauth2': {target: 'http://localhost:8089'},
+			'/sso-callback': {target: 'http://localhost:8089'},
 			'/login': {
-				target: 'http://localhost:8080',
+				target: 'http://localhost:8089',
 				bypass: (req) => (req.headers['sec-fetch-mode'] === 'navigate' ? '/' : undefined),
 			},
 			'/logout': {
-				target: 'http://localhost:8080',
+				target: 'http://localhost:8089',
 				bypass: (req) => (req.method !== 'POST' ? '/' : undefined),
 			},
 			'/session/heartbeat': {
-				target: 'http://localhost:8080',
+				target: 'http://localhost:8089',
 				bypass: (req) => (req.method !== 'POST' ? '/' : undefined),
 			},
 		},
