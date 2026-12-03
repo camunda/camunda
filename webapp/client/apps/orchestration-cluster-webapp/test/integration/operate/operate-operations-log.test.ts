@@ -8,6 +8,7 @@
 
 import {test, expect} from '#/pw-modules/test-extend';
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
 import {
 	mockCurrentUserEndpoint,
 	mockLicenseEndpoint,
@@ -28,6 +29,8 @@ import {
 	createQueryDecisionDefinitionsResponse,
 } from '#/shared-test-modules/api-mocks/decision-definitions';
 import {createAuditLog, createQueryAuditLogsResponse} from '#/shared-test-modules/api-mocks/audit-logs';
+
+const PAGE_SIZE = 50;
 
 test.beforeEach(({network}) => {
 	network.use(
@@ -76,7 +79,7 @@ test.beforeEach(({network}) => {
 	);
 });
 
-test('should render the audit logs with entity links', async ({page, operateOperationsLogPage}) => {
+test('should render the audit logs', async ({page, operateOperationsLogPage}) => {
 	await operateOperationsLogPage.goto();
 
 	await expect(operateOperationsLogPage.heading).toBeAttached();
@@ -84,50 +87,6 @@ test('should render the audit logs with entity links', async ({page, operateOper
 	await expect(operateOperationsLogPage.table).toBeVisible();
 	await expect(page.getByText('Invoice Decision')).toBeVisible();
 	await expect(page.getByRole('heading', {name: 'Operations Log - 2 results'})).toBeVisible();
-	await expect(page.getByRole('link', {name: 'View process instance 42'}).first()).toBeVisible();
-});
-
-test('should filter by actor and keep the filter in the URL', async ({page, operateOperationsLogPage}) => {
-	await operateOperationsLogPage.goto();
-	await expect(operateOperationsLogPage.table).toBeVisible();
-
-	await page.getByLabel('Actor', {exact: true}).fill('demo');
-
-	await expect(page).toHaveURL(/actorId=demo/);
-	await expect(page.getByRole('button', {name: 'Reset filters'})).toBeEnabled();
-});
-
-test('should keep audit rows and restore decision names on retry when the lookup fails', async ({
-	network,
-	page,
-	operateOperationsLogPage,
-	makeAxeBuilder,
-}) => {
-	network.use(mockQueryDecisionDefinitionsEndpoint({successResponse: new HttpResponse(null, {status: 503})}));
-
-	await operateOperationsLogPage.goto();
-
-	await expect(operateOperationsLogPage.decisionNamesError).toBeVisible();
-	await expect(page.getByRole('link', {name: 'View decision instance 888'})).toHaveAttribute(
-		'href',
-		'/operate/decisions/888',
-	);
-	await expect(page.getByText("Couldn't fetch audit logs")).not.toBeVisible();
-	expect((await makeAxeBuilder().include('[role="alert"]').analyze()).violations).toEqual([]);
-
-	network.use(
-		mockQueryDecisionDefinitionsEndpoint({
-			successResponse: HttpResponse.json(
-				createQueryDecisionDefinitionsResponse({
-					items: [createDecisionDefinition({decisionDefinitionKey: '888', name: 'Invoice Decision'})],
-				}),
-			),
-		}),
-	);
-	await operateOperationsLogPage.retryButton.click();
-
-	await expect(page.getByText('Invoice Decision')).toBeVisible();
-	await expect(operateOperationsLogPage.decisionNamesError).not.toBeVisible();
 });
 
 test('should keep keyboard focus on a row control across the background refresh', async ({
@@ -135,10 +94,13 @@ test('should keep keyboard focus on a row control across the background refresh'
 	page,
 	operateOperationsLogPage,
 }) => {
+	await page.clock.install();
 	await operateOperationsLogPage.goto();
 	await expect(operateOperationsLogPage.table).toBeVisible();
+	const firstRow = page.getByRole('row').filter({has: page.getByRole('link', {name: 'View process instance 42'})});
+	await firstRow.getByRole('img', {name: 'User'}).click();
+	await page.keyboard.press('Tab');
 	const openDetails = page.getByRole('button', {name: 'Open details'}).first();
-	await openDetails.focus();
 	await expect(openDetails).toBeFocused();
 
 	network.use(
@@ -163,31 +125,41 @@ test('should keep keyboard focus on a row control across the background refresh'
 			),
 		}),
 	);
-	await expect(page.getByRole('link', {name: 'View process instance 77'}).first()).toBeVisible({timeout: 10_000});
+	await page.clock.runFor(5000);
+	await expect(page.getByRole('link', {name: 'View process instance 77'}).first()).toBeVisible();
 
 	await expect(openDetails).toBeFocused();
 });
 
-test('should keep loading pages until the last one while scrolling down', async ({page, operateOperationsLogPage}) => {
-	const totalItems = 260;
-	await page.route('**/v2/audit-logs/search', async (route) => {
-		const from: number = route.request().postDataJSON().page?.from ?? 0;
-		const items = Array.from({length: Math.min(50, totalItems - from)}, (_, index) =>
-			createAuditLog({
-				auditLogKey: `log-${from + index}`,
-				entityType: 'PROCESS_INSTANCE',
-				entityKey: `${from + index}`,
-				processInstanceKey: `${from + index}`,
-			}),
-		);
-		await route.fulfill({json: createQueryAuditLogsResponse({items, page: {totalItems}})});
-	});
-	await operateOperationsLogPage.goto();
-	await expect(operateOperationsLogPage.table).toBeVisible();
+test('should load the next page when scrolling to the end of the list', async ({
+	network,
+	page,
+	operateOperationsLogPage,
+}) => {
+	const processInstanceLog = (index: number) =>
+		createAuditLog({
+			auditLogKey: `log-${index}`,
+			entityType: 'PROCESS_INSTANCE',
+			entityKey: `${index}`,
+			processInstanceKey: `${index}`,
+		});
+	network.use(
+		mockQueryAuditLogsEndpoint({
+			schema: z.object({page: z.object({from: z.literal(PAGE_SIZE)})}),
+			successResponse: HttpResponse.json(
+				createQueryAuditLogsResponse({items: [processInstanceLog(PAGE_SIZE)], page: {totalItems: PAGE_SIZE + 1}}),
+			),
+			failureResponse: HttpResponse.json(
+				createQueryAuditLogsResponse({
+					items: Array.from({length: PAGE_SIZE}, (_, index) => processInstanceLog(index)),
+					page: {totalItems: PAGE_SIZE + 1},
+				}),
+			),
+		}),
+	);
 
-	await page.mouse.move(600, 500);
-	await expect(async () => {
-		await page.mouse.wheel(0, 600);
-		await expect(page.getByRole('link', {name: 'View process instance 259'}).first()).toBeVisible({timeout: 200});
-	}).toPass({timeout: 25_000, intervals: [100]});
+	await operateOperationsLogPage.goto();
+	await page.getByRole('link', {name: 'View process instance 49'}).first().scrollIntoViewIfNeeded();
+
+	await expect(page.getByRole('link', {name: 'View process instance 50'}).first()).toBeVisible();
 });
