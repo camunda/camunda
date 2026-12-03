@@ -168,8 +168,8 @@ public class StartEventSubscriptionManager {
   private DeployedProcess findPreviousVersionOfProcess(
       final ProcessMetadata processRecord,
       final Predicate<ExecutableCatchEventElement> hasStartEventMatching) {
-    // Draining versions hold no start events, so the owner can sit below the version directly
-    // before the new one.
+    // Draining and suspended versions hold no start events, so the owner can sit below the version
+    // directly before the new one.
     final Optional<DeployedProcess> latestActiveVersionBefore =
         processState.findLatestActiveProcessVersionBefore(
             processRecord.getBpmnProcessIdBuffer(),

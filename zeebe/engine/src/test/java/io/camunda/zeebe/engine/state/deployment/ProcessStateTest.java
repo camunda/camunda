@@ -1352,6 +1352,49 @@ public final class ProcessStateTest {
   }
 
   @Test
+  public void shouldSkipSuspendedAndDrainingVersionsWhenFindingLatestActiveProcessBefore() {
+    // given - v3 is draining, v2 is suspended, v1 is active
+    final var v1 = creatingProcessRecord(processingState, "processId", 1);
+    final var v2 = creatingProcessRecord(processingState, "processId", 2);
+    final var v3 = creatingProcessRecord(processingState, "processId", 3);
+    final var v4 = creatingProcessRecord(processingState, "processId", 4);
+    processState.putProcess(v1.getKey(), v1);
+    processState.putProcess(v2.getKey(), v2);
+    processState.putProcess(v3.getKey(), v3);
+    processState.putProcess(v4.getKey(), v4);
+    processState.markSuspended(v2);
+    processState.markDraining(v3);
+
+    // when
+    final var before =
+        processState.findLatestActiveProcessVersionBefore(wrapString("processId"), 4, TENANT_ID);
+
+    // then
+    assertThat(before).isPresent();
+    assertThat(before.get().getKey()).isEqualTo(v1.getKey());
+  }
+
+  @Test
+  public void shouldReturnEmptyWhenEveryVersionBeforeIsSuspended() {
+    // given
+    final var v1 = creatingProcessRecord(processingState, "processId", 1);
+    final var v2 = creatingProcessRecord(processingState, "processId", 2);
+    final var v3 = creatingProcessRecord(processingState, "processId", 3);
+    processState.putProcess(v1.getKey(), v1);
+    processState.putProcess(v2.getKey(), v2);
+    processState.putProcess(v3.getKey(), v3);
+    processState.markSuspended(v1);
+    processState.markSuspended(v2);
+
+    // when
+    final var before =
+        processState.findLatestActiveProcessVersionBefore(wrapString("processId"), 3, TENANT_ID);
+
+    // then
+    assertThat(before).isEmpty();
+  }
+
+  @Test
   public void shouldResolveResumedVersionAsLatestActiveProcessAgain() {
     // given
     final var v1 = creatingProcessRecord(processingState, "processId", 1);

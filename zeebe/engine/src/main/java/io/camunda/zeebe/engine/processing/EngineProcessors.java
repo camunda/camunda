@@ -47,6 +47,7 @@ import io.camunda.zeebe.engine.processing.clustervariable.ClusterVariableProcess
 import io.camunda.zeebe.engine.processing.common.DecisionBehavior;
 import io.camunda.zeebe.engine.processing.conditional.ConditionalEvaluationEvaluateProcessor;
 import io.camunda.zeebe.engine.processing.deployment.DeploymentCreateProcessor;
+import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.deployment.distribute.DeploymentDistributeProcessor;
 import io.camunda.zeebe.engine.processing.deployment.distribute.DeploymentDistributionCommandSender;
 import io.camunda.zeebe.engine.processing.deployment.distribute.DeploymentDistributionCompleteProcessor;
@@ -436,6 +437,14 @@ public final class EngineProcessors {
         cslCheck,
         tenantCheck,
         incidentMetrics);
+    final var startEventHandover =
+        new StartEventHandover(
+            partitionId,
+            processingState,
+            processingState.getKeyGenerator(),
+            writers.state(),
+            bpmnBehaviors.expressionProcessor(),
+            bpmnBehaviors.catchEventBehavior());
     addResourceDeletionProcessors(
         partitionId,
         typedRecordProcessors,
@@ -446,14 +455,16 @@ public final class EngineProcessors {
         permissionsBehavior,
         tenantCheck,
         processDefinitionMetrics,
-        routingInfo);
+        routingInfo,
+        startEventHandover);
     addProcessDefinitionSuspensionProcessors(
         typedRecordProcessors,
         writers,
         processingState,
         cslCheck,
         tenantCheck,
-        commandDistributionBehavior);
+        commandDistributionBehavior,
+        startEventHandover);
     addSignalBroadcastProcessors(
         typedRecordProcessors,
         bpmnBehaviors,
@@ -507,7 +518,8 @@ public final class EngineProcessors {
         typedRecordProcessors,
         writers,
         keyGenerator,
-        processingState);
+        processingState,
+        startEventHandover);
 
     TenantProcessors.addTenantProcessors(
         typedRecordProcessors,
@@ -950,7 +962,8 @@ public final class EngineProcessors {
       final PermissionsBehavior permissionsBehavior,
       final CslTenantCheck tenantCheck,
       final ProcessDefinitionMetrics processDefinitionMetrics,
-      final RoutingInfo routingInfo) {
+      final RoutingInfo routingInfo,
+      final StartEventHandover startEventHandover) {
     final var resourceDeletionProcessor =
         new ResourceDeletionDeleteProcessor(
             writers,
@@ -961,7 +974,8 @@ public final class EngineProcessors {
             permissionsBehavior,
             tenantCheck,
             processDefinitionMetrics,
-            routingInfo);
+            routingInfo,
+            startEventHandover);
     typedRecordProcessors.onCommand(
         ValueType.RESOURCE_DELETION, ResourceDeletionIntent.DELETE, resourceDeletionProcessor);
 
@@ -978,7 +992,8 @@ public final class EngineProcessors {
       final MutableProcessingState processingState,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
-      final CommandDistributionBehavior commandDistributionBehavior) {
+      final CommandDistributionBehavior commandDistributionBehavior,
+      final StartEventHandover startEventHandover) {
     final var keyGenerator = processingState.getKeyGenerator();
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_DEFINITION_SUSPENSION,
@@ -989,7 +1004,8 @@ public final class EngineProcessors {
             writers,
             cslCheck,
             tenantCheck,
-            commandDistributionBehavior));
+            commandDistributionBehavior,
+            startEventHandover));
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_DEFINITION_SUSPENSION,
         ProcessDefinitionSuspensionIntent.RESUME,
@@ -999,7 +1015,8 @@ public final class EngineProcessors {
             writers,
             cslCheck,
             tenantCheck,
-            commandDistributionBehavior));
+            commandDistributionBehavior,
+            startEventHandover));
   }
 
   private static void addResourceFetchProcessors(
