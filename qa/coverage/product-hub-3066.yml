@@ -127,7 +127,7 @@ specs:
   # need no E2E case: what they cannot see is whether the real backend agrees,
   # and the UI cases above cover that.
   # ---------------------------------------------------------------------------
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/BatchOperations/shadcn.components/BatchOperations.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/BatchOperations/BatchOperations.test.tsx
     framework: vitest
     covers: >
       The Batch Operations list against a mocked API: empty state, forbidden
@@ -145,7 +145,7 @@ specs:
           including the forbidden page of scenario 2 and the sort/offset
           restoration from a bookmarked URL.
 
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/BatchOperation/shadcn.components/BatchOperation.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/BatchOperation/BatchOperation.test.tsx
     framework: vitest
     covers: >
       The detail page against a mocked API: tiles, state and actor, load
@@ -159,7 +159,7 @@ specs:
         count: 6
         status: automated
 
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/BatchOperation/shadcn.components/BatchOperationActions.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/BatchOperation/BatchOperationActions.test.tsx
     framework: vitest
     covers: >
       Suspend, resume and cancel against a mocked API, including convergence
@@ -179,7 +179,7 @@ specs:
           whether it converges when told the new state. Bug #52021 is that the
           real page never asks. The component layer cannot see that.
 
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/BatchOperation/shadcn.components/BatchItemsTable.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/BatchOperation/BatchItemsTable.test.tsx
     framework: vitest
     covers: The items table — columns, item states, per-item errors, sorting, pagination.
     cases:
@@ -191,7 +191,7 @@ specs:
         count: 11
         status: automated
 
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/BatchItemsCount/shadcn.components/BatchItemsCount.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/BatchItemsCount/BatchItemsCount.test.tsx
     framework: vitest
     covers: The item-count indicator across its no-items, not-started and per-status forms.
     cases:

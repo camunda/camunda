@@ -7,7 +7,7 @@
  */
 
 import {createFileRoute} from '@tanstack/react-router';
-import {InstanceHistory} from '#/operate/pages/ProcessInstance/shadcn.components/InstanceHistory';
+import {InstanceHistory} from '#/operate/pages/ProcessInstance/InstanceHistory';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processInstanceId/history')({
 	component: () => <InstanceHistory showHeader={false} />,

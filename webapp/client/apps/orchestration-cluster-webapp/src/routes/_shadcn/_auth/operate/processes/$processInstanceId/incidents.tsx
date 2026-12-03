@@ -7,7 +7,7 @@
  */
 
 import {createFileRoute} from '@tanstack/react-router';
-import {IncidentsTab} from '#/operate/pages/ProcessInstance/shadcn.components/IncidentsTab';
+import {IncidentsTab} from '#/operate/pages/ProcessInstance/IncidentsTab';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processInstanceId/incidents')({
 	component: IncidentsTab,

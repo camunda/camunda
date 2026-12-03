@@ -7,7 +7,7 @@
  */
 
 import {Label} from '@camunda/design-system';
-import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
+import {RichTextEditor} from '#/operate/shared/Editors/RichTextEditor';
 
 type Props = {
 	id: string;

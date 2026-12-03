@@ -1,0 +1,367 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+
+import {afterEach, describe, expect, vi} from 'vitest';
+import {userEvent} from 'vitest/browser';
+import {HttpResponse} from 'msw';
+import {z} from 'zod';
+import {it} from '#/vitest-modules/test-extend';
+import {renderWithRouter} from '#/vitest-modules/render-with-router';
+import {
+	mockQueryBatchOperationItemsEndpoint,
+	mockQueryProcessInstancesEndpoint,
+} from '#/shared-test-modules/mock-handlers';
+import {
+	createProcessInstance,
+	createQueryProcessInstancesResponse,
+} from '#/shared-test-modules/api-mocks/process-instances';
+import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
+import type {ProcessesSearch} from './processesFilter';
+import {InstancesTable} from './InstancesTable';
+
+const BASE_SEARCH: ProcessesSearch = {
+	active: true,
+	incidents: true,
+	suspended: true,
+	completed: false,
+	canceled: false,
+};
+const PATH = '/operate/processes';
+
+function renderInstancesTable(search: ProcessesSearch = BASE_SEARCH, width?: number) {
+	return renderWithRouter(
+		() => (
+			<div style={{height: '100vh', width}}>
+				<InstancesTable search={search} processDefinitionSelection={{kind: 'no-match'}} onMigrationEnter={vi.fn()} />
+			</div>
+		),
+		{path: PATH, initialEntry: PATH},
+	);
+}
+
+function mockInstances(items: ReturnType<typeof createProcessInstance>[]) {
+	return mockQueryProcessInstancesEndpoint({
+		successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items})),
+	});
+}
+
+describe('<InstancesTable /> (design system)', () => {
+	it.beforeEach(({worker}) => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(createSystemConfiguration()));
+		worker.use(
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json({items: [], page: {totalItems: 0}}),
+			}),
+		);
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		sessionStorage.clear();
+	});
+
+	it('should render process instance rows with the instance and parent links', async ({worker}) => {
+		worker.use(
+			mockInstances([
+				createProcessInstance({
+					processInstanceKey: '2251799813685249',
+					processDefinitionName: 'Order process',
+					parentProcessInstanceKey: '2251799813685000',
+				}),
+			]),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await expect.element(screen.getByRole('table', {name: 'Process instances'})).toBeVisible();
+		await expect.element(screen.getByText('Order process')).toBeVisible();
+		await expect
+			.element(screen.getByRole('link', {name: /View instance 2251799813685249/}))
+			.toHaveAttribute('href', expect.stringMatching(/\/processes\/2251799813685249$/));
+		await expect
+			.element(screen.getByRole('link', {name: /View parent instance 2251799813685000/}))
+			.toHaveAttribute('href', expect.stringMatching(/\/processes\/2251799813685000$/));
+	});
+
+	it('should keep the operations column visible when the table is narrower than its columns', async ({worker}) => {
+		worker.use(mockInstances([createProcessInstance({processInstanceKey: '2251799813685249'})]));
+
+		const screen = await renderInstancesTable(BASE_SEARCH, 480);
+
+		await expect
+			.element(screen.getByRole('button', {name: 'Cancel instance 2251799813685249', exact: true}))
+			.toBeInViewport({ratio: 1});
+		await expect.element(screen.getByRole('cell', {name: 'Operations', exact: true})).toBeInViewport({ratio: 1});
+		await expect.element(screen.getByRole('cell', {name: 'End date', exact: true})).not.toBeInViewport();
+	});
+
+	it('should expose the instance state as text for screen readers', async ({worker}) => {
+		worker.use(
+			mockInstances([
+				createProcessInstance({processInstanceKey: '1', processDefinitionName: 'Order process', state: 'ACTIVE'}),
+				createProcessInstance({
+					processInstanceKey: '2',
+					processDefinitionName: 'Shipping process',
+					state: 'ACTIVE',
+					hasIncident: true,
+				}),
+			]),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await expect.element(screen.getByRole('row', {name: /Order process/}).getByText('Active')).toBeInTheDocument();
+		await expect
+			.element(screen.getByRole('row', {name: /Shipping process/}).getByText('Incidents'))
+			.toBeInTheDocument();
+	});
+
+	it('should show the business ID column only when at least one row has one', async ({worker}) => {
+		worker.use(mockInstances([createProcessInstance({processInstanceKey: '1', businessId: 'order-1'})]));
+
+		const screen = await renderInstancesTable();
+
+		await expect.element(screen.getByText('order-1')).toBeVisible();
+	});
+
+	it('should not show the business ID column when no row has one', async ({worker}) => {
+		worker.use(mockInstances([createProcessInstance({processInstanceKey: '1', businessId: undefined})]));
+
+		const screen = await renderInstancesTable();
+
+		await expect.element(screen.getByRole('button', {name: 'Start date'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Business ID'})).not.toBeInTheDocument();
+	});
+
+	it('should show the operation state column when filtered by a batch operation', async ({worker}) => {
+		worker.use(
+			mockInstances([createProcessInstance({processInstanceKey: '1'})]),
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json({
+					items: [
+						{
+							batchOperationKey: 'batch-1',
+							itemKey: '1',
+							processInstanceKey: '1',
+							processDefinitionKey: '10',
+							state: 'COMPLETED',
+							operationType: 'CANCEL_PROCESS_INSTANCE',
+							errorMessage: null,
+						},
+					],
+					page: {totalItems: 1},
+				}),
+			}),
+		);
+
+		const screen = await renderInstancesTable({...BASE_SEARCH, batchOperationKey: 'batch-1'});
+
+		await expect.element(screen.getByRole('cell', {name: 'Operation state'})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'COMPLETED'})).toBeVisible();
+	});
+
+	it('should show the failure details of a failed instance when its row is expanded', async ({worker}) => {
+		worker.use(
+			mockInstances([createProcessInstance({processInstanceKey: '1'})]),
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json({
+					items: [
+						{
+							batchOperationKey: 'batch-1',
+							itemKey: '1',
+							processInstanceKey: '1',
+							processDefinitionKey: '10',
+							state: 'FAILED',
+							operationType: 'CANCEL_PROCESS_INSTANCE',
+							errorMessage: 'Instance is already completed',
+						},
+					],
+					page: {totalItems: 1},
+				}),
+			}),
+		);
+		const screen = await renderInstancesTable({...BASE_SEARCH, batchOperationKey: 'batch-1'});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Show failure details'}));
+
+		await expect
+			.element(screen.getByRole('row', {name: 'Failure details Instance is already completed'}))
+			.toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Hide failure details'})).toBeVisible();
+	});
+
+	it('should show every row with an active operation, even when one row has several items', async ({worker}) => {
+		const activeItem = (itemKey: string, processInstanceKey: string, operationType: string) => ({
+			batchOperationKey: 'batch-1',
+			itemKey,
+			processInstanceKey,
+			processDefinitionKey: '10',
+			state: 'ACTIVE',
+			operationType,
+			errorMessage: null,
+		});
+		worker.use(
+			mockInstances([
+				createProcessInstance({processInstanceKey: '1', processDefinitionName: 'Order process'}),
+				createProcessInstance({processInstanceKey: '2', processDefinitionName: 'Shipping process'}),
+			]),
+			mockQueryBatchOperationItemsEndpoint({
+				schema: z.object({page: z.object({after: z.literal('cursor-1')})}),
+				successResponse: HttpResponse.json({
+					items: [activeItem('c', '2', 'CANCEL_PROCESS_INSTANCE')],
+					page: {totalItems: 3, hasMoreTotalItems: false, endCursor: null},
+				}),
+				failureResponse: HttpResponse.json({
+					items: [activeItem('a', '1', 'CANCEL_PROCESS_INSTANCE'), activeItem('b', '1', 'SUSPEND_PROCESS_INSTANCE')],
+					page: {totalItems: 3, hasMoreTotalItems: true, endCursor: 'cursor-1'},
+				}),
+			}),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await expect.element(screen.getByRole('row', {name: /Shipping process/}).getByRole('status')).toBeVisible();
+	});
+
+	it('should announce the operation state loading once', async ({worker}) => {
+		worker.use(
+			mockInstances([
+				createProcessInstance({processInstanceKey: '1'}),
+				createProcessInstance({processInstanceKey: '2'}),
+			]),
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json({items: [], page: {totalItems: 0}}),
+				delay: 'infinite',
+			}),
+		);
+
+		const screen = await renderInstancesTable({...BASE_SEARCH, batchOperationKey: 'batch-1'});
+
+		await expect.element(screen.getByRole('status').first()).toHaveTextContent('Loading operation states');
+	});
+
+	it('should show the empty message with a hint when no state filter is selected', async ({worker}) => {
+		worker.use(mockInstances([]));
+
+		const screen = await renderInstancesTable({...BASE_SEARCH, active: false, incidents: false, suspended: false});
+
+		await expect.element(screen.getByText('Select an instance state')).toBeVisible();
+		await expect.element(screen.getByText('To see results, select at least one instance state')).toBeVisible();
+	});
+
+	it('should not ask for a state when only suspended is selected and nothing matches', async ({worker}) => {
+		worker.use(mockInstances([]));
+
+		const screen = await renderInstancesTable({
+			...BASE_SEARCH,
+			active: false,
+			incidents: false,
+			suspended: true,
+		});
+
+		await expect.element(screen.getByText('No running instances yet')).toBeVisible();
+		await expect.element(screen.getByText('Select an instance state')).not.toBeInTheDocument();
+	});
+
+	it('should keep polling a suspended-only view, since a resume elsewhere can change it', async ({worker}) => {
+		vi.useFakeTimers({shouldAdvanceTime: true});
+		worker.use(mockInstances([createProcessInstance({processInstanceKey: '1', state: 'SUSPENDED'})]));
+
+		const screen = await renderInstancesTable({...BASE_SEARCH, active: false, incidents: false, suspended: true});
+		await expect.element(screen.getByRole('row', {name: /Suspended/})).toBeVisible();
+
+		worker.use(mockInstances([]));
+		await vi.advanceTimersByTimeAsync(5000);
+
+		await expect.element(screen.getByText('No running instances yet')).toBeVisible();
+	});
+
+	it('should not show the empty message while the first page is loading', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+				delay: 'infinite',
+			}),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await expect.element(screen.getByRole('region', {name: 'Process instances panel'})).toBeVisible();
+		await expect.element(screen.getByText('No running instances yet')).not.toBeInTheDocument();
+	});
+
+	it('should show the error message when the search fails', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}).setTimerTickMode('nextTimerAsync');
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: new HttpResponse(null, {status: 500}),
+			}),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
+	});
+
+	it('should show a permission state when the search is forbidden', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json({}, {status: 403}),
+			}),
+		);
+
+		const screen = await renderInstancesTable();
+
+		await expect.element(screen.getByText('You need permission')).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Try again'})).toBeVisible();
+	});
+
+	it('should show the instances after trying again', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}).setTimerTickMode('nextTimerAsync');
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: new HttpResponse(null, {status: 500}),
+			}),
+		);
+		const screen = await renderInstancesTable();
+		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
+
+		worker.use(
+			mockInstances([createProcessInstance({processInstanceKey: '1', processDefinitionName: 'Order process'})]),
+		);
+		await userEvent.click(screen.getByRole('button', {name: 'Try again'}));
+
+		await expect.element(screen.getByText('Order process')).toBeVisible();
+	});
+
+	it('should replace the loaded rows with the error state when a refresh fails', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+		worker.use(
+			mockInstances([createProcessInstance({processInstanceKey: '1', processDefinitionName: 'Order process'})]),
+		);
+		const screen = await renderInstancesTable();
+		await expect.element(screen.getByText('Order process')).toBeVisible();
+
+		worker.use(mockQueryProcessInstancesEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
+		await vi.advanceTimersByTimeAsync(5000);
+		await vi.advanceTimersByTimeAsync(7000);
+
+		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
+		await expect.element(screen.getByText('Order process')).not.toBeInTheDocument();
+	});
+
+	it('should select a row and reflect it in the selection count', async ({worker}) => {
+		worker.use(mockInstances([createProcessInstance({processInstanceKey: '1'})]));
+
+		const screen = await renderInstancesTable();
+
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Select instance 1'}));
+
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 1'})).toBeChecked();
+	});
+});
