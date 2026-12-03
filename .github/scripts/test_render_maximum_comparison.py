@@ -9,6 +9,8 @@ import json
 import os
 import sys
 
+import pytest
+
 # Load the hyphen-named module via importlib.
 _SCRIPT = os.path.join(os.path.dirname(__file__), "render-maximum-comparison.py")
 _spec = importlib.util.spec_from_file_location("render_maximum_comparison", _SCRIPT)
@@ -128,6 +130,32 @@ class TestRenderRow:
         # then
         assert "+2.00 pp" in row
         assert "⚠️ worse" in row
+
+    def test_percentage_metric_drop_of_one_point_is_better(self):
+        # given: backpressure falls by exactly the limit, lower is better
+        # when / then
+        assert rmc.verdict(6.0, 5.0, higher_is_better=False, in_points=True) == "✅ better"
+        assert rmc.verdict(6.0, 5.01, higher_is_better=False, in_points=True) == "≈ within noise"
+
+    def test_percentage_metric_without_results_on_one_side_is_unknown(self):
+        # given
+        query = {"name": "backpressure-percent", "description": "Backpressure", "format": "percent",
+                 "higher_is_better": False}
+        # when
+        row = rmc.render_row(query, {"a": {"backpressure-percent": 4.0}}, {})
+        # then
+        assert "n/a" in row
+        assert "❔" in row
+
+    def test_metrics_exist_in_queries_yaml_and_backpressure_is_a_percentage(self):
+        # given: the real query definitions, a rename there would silently drop a row
+        yaml = pytest.importorskip("yaml")
+        path = os.path.join(os.path.dirname(__file__), "..", "..", "load-tests", "docs", "scripts", "queries.yaml")
+        with open(path, encoding="utf-8") as f:
+            queries = {q["name"]: q for q in yaml.safe_load(f)["queries"]}
+        # when / then
+        assert set(rmc.METRICS) <= set(queries)
+        assert queries["backpressure-percent"]["format"] == "percent"
 
     def test_missing_results_render_as_n_a(self):
         # given / when

@@ -5,7 +5,7 @@
 #              the medians of both sides, then tears all 6 namespaces down. The stricter question "did it
 #              regress at the SLO rate" is answered by the regression load test, see camunda-pr-load-test.yaml.
 #              On unlabel or PR close, fires an explicit cleanup. New commits on the PR cancel the in-flight run
-#              (via dispatch-level concurrency) and redeploy fresh.
+#              (via dispatch-level concurrency), the next run deletes the old namespaces and redeploys fresh.
 # called by: pr-load-test-dispatch.yml
 # calls: camunda-load-test.yml (scenario: max), camunda-verify-load-test.yml,
 #        camunda-load-test-metrics.yaml, camunda-delete-load-test.yml
@@ -138,9 +138,30 @@ jobs:
           echo "base-tag=${PREFIX}-base-1-$(git -C base rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           echo "pr-tag=${PREFIX}-pr-1-$(git -C pr rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
+  # A new commit cancels the in-flight run and its clusters stay up. The install is a helm upgrade,
+  # so the same namespace names would keep their state and the base side would carry a longer
+  # backlog than the PR side. Deleting first starts every run on empty clusters. The delete does not
+  # wait, the image build of deploy-first runs several minutes before it creates the namespace. It is a
+  # no-op on the first run.
+  reset:
+    name: Reset ${{ matrix.side }}-${{ matrix.index }}
+    needs: [sanitize-branch-name, plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, pr]
+        index: [1, 2, 3]
+    permissions:
+      contents: read
+      id-token: write # Teleport auth in called workflow
+    uses: ./.github/workflows/camunda-delete-load-test.yml
+    secrets: inherit
+    with:
+      namespace: ${{ needs.sanitize-branch-name.outputs.prefix }}-${{ matrix.side }}-${{ matrix.index }}
+
   deploy-first:
     name: Deploy first cluster (${{ matrix.side }})
-    needs: [sanitize-branch-name, plan]
+    needs: [sanitize-branch-name, plan, reset]
     strategy:
       fail-fast: false
       matrix:
@@ -216,7 +237,8 @@ jobs:
       matrix:
         side: [base, pr]
         index: [1, 2, 3]
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     uses: ./.github/workflows/camunda-load-test-metrics.yaml
     secrets: inherit
     with:
@@ -304,7 +326,7 @@ jobs:
     # a failed leg does not leave up to 6 overloaded clusters running until the TTL. It does not run
     # when plan was skipped (unlabel, close) or failed, nothing was deployed then or the delete job
     # of the unlabel event covers it. A workflow-level cancel (new push) is not cleaned up here, the
-    # next run redeploys the same namespaces.
+    # reset job of the next run deletes the namespaces before it deploys.
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     strategy:
       fail-fast: false

@@ -13,7 +13,7 @@
 #   maximum-load-test-<storage>-<protocol>:    3 base and 3 PR clusters above capacity, medians compared
 #                                              (camunda-pr-maximum-load-test.yaml)
 #
-# Event -> matrix mapping:
+# Event -> matrix mapping (each label lands in the matrix of its kind, the other matrix stays empty):
 #   labeled:     single-entry matrix for the added DB
 #   unlabeled:   single-entry matrix for the removed DB (triggers cleanup)
 #   synchronize: all currently-labeled DBs (restarts all benchmarks)
