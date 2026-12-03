@@ -228,8 +228,9 @@ public class BatchOperationSuspendResumeProcessInstanceIT {
   }
 
   @Test
-  void shouldSuspendRootInstancesOfAllGivenVersionsIncludingDraining() {
-    // given - root instances on a draining v1 and an active v2, and a child of v2
+  void shouldSuspendAllInstancesOfGivenVersionsIncludingDrainingAndCalled() {
+    // given - root instances on a draining v1 and an active v2, and an instance of v2 called from
+    // another process
     final var scenario = startInstancesOnDrainingAndActiveVersion();
 
     // when - the filter written when suspending a process definition with its running instances
@@ -240,31 +241,14 @@ public class BatchOperationSuspendResumeProcessInstanceIT {
             .filter(
                 f ->
                     f.processDefinitionKey(
-                            k -> k.in(scenario.drainingVersionKey(), scenario.activeVersionKey()))
-                        .parentProcessInstanceKey(k -> k.exists(false)))
+                        k -> k.in(scenario.drainingVersionKey(), scenario.activeVersionKey())))
             .send()
             .join()
             .getBatchOperationKey();
 
-    // then
-    waitForBatchOperationWithCorrectTotalCount(camundaClient, batchOperationKey, 2);
-    waitForBatchOperationCompleted(camundaClient, batchOperationKey, 2, 0);
-    waitForProcessInstancesToBeSuspended(
-        camundaClient,
-        f ->
-            f.processInstanceKey(
-                k -> k.in(scenario.drainingVersionRootKey(), scenario.activeVersionRootKey())),
-        2);
-    assertThat(getState(scenario.childKey())).isEqualTo(ProcessInstanceState.ACTIVE);
-  }
-
-  @Test
-  void shouldResumeRootInstancesOfAllGivenVersionsIncludingDraining() {
-    // given - root instances on a draining v1 and an active v2, and a child of v2, all suspended
-    final var scenario = startInstancesOnDrainingAndActiveVersion();
-    camundaClient.newSuspendProcessInstanceCommand(scenario.drainingVersionRootKey()).send().join();
-    camundaClient.newSuspendProcessInstanceCommand(scenario.activeVersionRootKey()).send().join();
-    camundaClient.newSuspendProcessInstanceCommand(scenario.childKey()).send().join();
+    // then - every instance of the given versions is suspended, however it was started
+    waitForBatchOperationWithCorrectTotalCount(camundaClient, batchOperationKey, 3);
+    waitForBatchOperationCompleted(camundaClient, batchOperationKey, 3, 0);
     waitForProcessInstancesToBeSuspended(
         camundaClient,
         f ->
@@ -273,8 +257,25 @@ public class BatchOperationSuspendResumeProcessInstanceIT {
                     k.in(
                         scenario.drainingVersionRootKey(),
                         scenario.activeVersionRootKey(),
-                        scenario.childKey())),
+                        scenario.calledInstanceKey())),
         3);
+    assertThat(getState(scenario.callingRootKey())).isEqualTo(ProcessInstanceState.ACTIVE);
+  }
+
+  @Test
+  void shouldResumeAllInstancesOfGivenVersionsIncludingDrainingAndCalled() {
+    // given - root instances on a draining v1 and an active v2, an instance of v2 called from
+    // another process, and the calling root, all suspended
+    final var scenario = startInstancesOnDrainingAndActiveVersion();
+    final var instanceKeys =
+        List.of(
+            scenario.drainingVersionRootKey(),
+            scenario.activeVersionRootKey(),
+            scenario.calledInstanceKey(),
+            scenario.callingRootKey());
+    instanceKeys.forEach(key -> camundaClient.newSuspendProcessInstanceCommand(key).send().join());
+    waitForProcessInstancesToBeSuspended(
+        camundaClient, f -> f.processInstanceKey(k -> k.in(instanceKeys)), 4);
 
     // when - the filter written when resuming a process definition with its running instances
     final var batchOperationKey =
@@ -284,26 +285,29 @@ public class BatchOperationSuspendResumeProcessInstanceIT {
             .filter(
                 f ->
                     f.processDefinitionKey(
-                            k -> k.in(scenario.drainingVersionKey(), scenario.activeVersionKey()))
-                        .parentProcessInstanceKey(k -> k.exists(false)))
+                        k -> k.in(scenario.drainingVersionKey(), scenario.activeVersionKey())))
             .send()
             .join()
             .getBatchOperationKey();
 
-    // then
-    waitForBatchOperationWithCorrectTotalCount(camundaClient, batchOperationKey, 2);
-    waitForBatchOperationCompleted(camundaClient, batchOperationKey, 2, 0);
+    // then - every instance of the given versions is resumed, the calling root is not
+    waitForBatchOperationWithCorrectTotalCount(camundaClient, batchOperationKey, 3);
+    waitForBatchOperationCompleted(camundaClient, batchOperationKey, 3, 0);
     waitForProcessInstance(
         camundaClient,
         f ->
             f.processInstanceKey(
-                k -> k.in(scenario.drainingVersionRootKey(), scenario.activeVersionRootKey())),
+                k ->
+                    k.in(
+                        scenario.drainingVersionRootKey(),
+                        scenario.activeVersionRootKey(),
+                        scenario.calledInstanceKey())),
         instances ->
             assertThat(instances)
-                .hasSize(2)
+                .hasSize(3)
                 .extracting(ProcessInstance::getState)
                 .containsOnly(ProcessInstanceState.ACTIVE));
-    assertThat(getState(scenario.childKey())).isEqualTo(ProcessInstanceState.SUSPENDED);
+    assertThat(getState(scenario.callingRootKey())).isEqualTo(ProcessInstanceState.SUSPENDED);
   }
 
   private static ProcessInstanceState getState(final long processInstanceKey) {
@@ -456,7 +460,8 @@ public class BatchOperationSuspendResumeProcessInstanceIT {
         activeVersionKey,
         drainingVersionRootKey,
         activeVersionRootKey,
-        childKey.get());
+        childKey.get(),
+        parentKey);
   }
 
   private record VersionsScenario(
@@ -464,7 +469,8 @@ public class BatchOperationSuspendResumeProcessInstanceIT {
       long activeVersionKey,
       long drainingVersionRootKey,
       long activeVersionRootKey,
-      long childKey) {}
+      long calledInstanceKey,
+      long callingRootKey) {}
 
   private record ParentChildScenario(
       String childProcessId, long parentKey, long childKey, long unrelatedRootKey) {}
