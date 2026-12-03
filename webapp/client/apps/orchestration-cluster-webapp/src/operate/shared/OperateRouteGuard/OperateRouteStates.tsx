@@ -16,7 +16,7 @@ import {PageLayout} from '@camunda/design-system';
 function OperateRouteError({error}: ErrorComponentProps) {
 	if (error instanceof ComponentAccessDeniedError) {
 		return (
-			<PageLayout>
+			<PageLayout className="h-full">
 				<ComponentAccessDeniedPage />
 			</PageLayout>
 		);
