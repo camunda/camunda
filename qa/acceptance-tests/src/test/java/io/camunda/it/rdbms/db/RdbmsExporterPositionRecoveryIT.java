@@ -82,6 +82,11 @@ class RdbmsExporterPositionRecoveryIT {
 
   private MeterRegistry meterRegistry;
 
+  /** Flushes after each record, so a record-triggered flush detects the position mismatch. */
+  String flushInterval() {
+    return "PT0S";
+  }
+
   @BeforeAll
   void beforeAll() {
     postgres.start();
@@ -98,7 +103,7 @@ class RdbmsExporterPositionRecoveryIT {
                 "rdbms",
                 cfg -> {
                   cfg.setClassName("io.camunda.db.rdbms.exporter.RdbmsExporter");
-                  cfg.setArgs(Map.of("flushInterval", "PT0S"));
+                  cfg.setArgs(Map.of("flushInterval", flushInterval()));
                 })
             .withBasicAuth();
 
