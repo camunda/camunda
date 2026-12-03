@@ -69,14 +69,8 @@ inputs:
   vault-address:
     description: Vault URL to retrieve secrets from
     required: false
-  vault-role-id:
-    description: Vault Role ID to use
-    required: false
-  vault-secret-id:
-    description: Vault Secret ID to use
-    required: false
   vault-jwt-role:
-    description: 'Vault JWT role; when set, the action logs in via JWT/OIDC and the job needs id-token: write'
+    description: 'Vault JWT role; the job needs id-token: write'
     required: false
   vault-jwt-path:
     description: 'Vault JWT auth backend path'
@@ -152,12 +146,10 @@ runs:
     uses: ./.github/actions/vault-action-with-retry
     with:
       url: ${{ inputs.vault-address }}
-      method: ${{ inputs.vault-jwt-role != '' && 'jwt' || 'approle' }}
-      path: ${{ inputs.vault-jwt-role != '' && inputs.vault-jwt-path || '' }}
+      method: jwt
+      path: ${{ inputs.vault-jwt-path }}
       role: ${{ inputs.vault-jwt-role }}
       jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
-      roleId: ${{ inputs.vault-jwt-role == '' && inputs.vault-role-id || '' }}
-      secretId: ${{ inputs.vault-jwt-role == '' && inputs.vault-secret-id || '' }}
       secrets: |
         secret/data/github.com/organizations/camunda NEXUS_PSW | ci-account-password;
         secret/data/github.com/organizations/camunda NEXUS_USR | ci-account-username;
