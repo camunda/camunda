@@ -31,6 +31,7 @@ import io.camunda.zeebe.protocol.record.intent.ClockIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterBehaviorIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterVariableIntent;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
+import io.camunda.zeebe.protocol.record.intent.CommentIntent;
 import io.camunda.zeebe.protocol.record.intent.CompensationSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ConditionalEvaluationIntent;
 import io.camunda.zeebe.protocol.record.intent.ConditionalSubscriptionIntent;
@@ -154,6 +155,7 @@ public final class EventAppliers implements EventApplier {
     registerUserTaskLookupAppliers();
 
     registerCaseAppliers();
+    registerCommentAppliers();
 
     registerSignalAppliers(state);
 
@@ -1008,6 +1010,11 @@ public final class EventAppliers implements EventApplier {
     register(CaseIntent.STAGE_UPDATED, NOOP_EVENT_APPLIER);
     register(CaseIntent.COMPLETED, NOOP_EVENT_APPLIER);
     register(CaseIntent.TERMINATED, NOOP_EVENT_APPLIER);
+  }
+
+  private void registerCommentAppliers() {
+    // comments live in secondary storage only; the engine keeps no state for them
+    register(CommentIntent.CREATED, NOOP_EVENT_APPLIER);
   }
 
   private void registerCompensationSubscriptionApplier(

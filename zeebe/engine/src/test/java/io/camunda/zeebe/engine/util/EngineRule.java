@@ -36,6 +36,7 @@ import io.camunda.zeebe.engine.util.client.AuthorizationClient;
 import io.camunda.zeebe.engine.util.client.BatchOperationClient;
 import io.camunda.zeebe.engine.util.client.ClockClient;
 import io.camunda.zeebe.engine.util.client.ClusterVariableClient;
+import io.camunda.zeebe.engine.util.client.CommentClient;
 import io.camunda.zeebe.engine.util.client.ConditionalEvaluationClient;
 import io.camunda.zeebe.engine.util.client.DecisionEvaluationClient;
 import io.camunda.zeebe.engine.util.client.DeploymentClient;
@@ -554,6 +555,10 @@ public final class EngineRule extends ExternalResource {
 
   public DeploymentClient deployment() {
     return new DeploymentClient(environmentRule, this::forEachPartition, partitionCount);
+  }
+
+  public CommentClient comment() {
+    return new CommentClient(environmentRule);
   }
 
   public ProcessInstanceClient processInstance() {

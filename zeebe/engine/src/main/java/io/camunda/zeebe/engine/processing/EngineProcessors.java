@@ -44,6 +44,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviorsImpl;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
 import io.camunda.zeebe.engine.processing.clock.ClockProcessors;
 import io.camunda.zeebe.engine.processing.clustervariable.ClusterVariableProcessors;
+import io.camunda.zeebe.engine.processing.comment.CommentProcessors;
 import io.camunda.zeebe.engine.processing.common.DecisionBehavior;
 import io.camunda.zeebe.engine.processing.conditional.ConditionalEvaluationEvaluateProcessor;
 import io.camunda.zeebe.engine.processing.deployment.DeploymentCreateProcessor;
@@ -615,6 +616,9 @@ public final class EngineProcessors {
 
     AgentHistoryBatchProcessors.addAgentHistoryBatchProcessors(
         typedRecordProcessors, writers, processingState);
+
+    CommentProcessors.addCommentProcessors(
+        keyGenerator, typedRecordProcessors, writers, cslCheck, processingState);
 
     SecretReferenceProcessors.addSecretReferenceProcessors(
         typedRecordProcessors,

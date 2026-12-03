@@ -64,6 +64,7 @@ public interface Intent {
     map.put(ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT, BatchOperationIntent.class);
     map.put(ValueType.BATCH_OPERATION_PARTITION_LIFECYCLE, BatchOperationIntent.class);
     map.put(ValueType.CASE, CaseIntent.class);
+    map.put(ValueType.COMMENT, CommentIntent.class);
     map.put(ValueType.CHECKPOINT, CheckpointIntent.class);
     map.put(ValueType.CLOCK, ClockIntent.class);
     map.put(ValueType.CLUSTER_BEHAVIOR, ClusterBehaviorIntent.class);

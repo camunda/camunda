@@ -94,6 +94,7 @@ import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClockRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
+import io.camunda.zeebe.protocol.record.value.CommentRecordValue;
 import io.camunda.zeebe.protocol.record.value.CompensationSubscriptionRecordValue;
 import io.camunda.zeebe.protocol.record.value.ConditionalEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.ConditionalSubscriptionRecordValue;
@@ -320,6 +321,7 @@ public class CompactRecordLogger {
     valueLoggers.put(ValueType.USER_TASK, this::summarizeUserTask);
     valueLoggers.put(USER_TASK_LOOKUP, this::summarizeUserTaskLookup);
     valueLoggers.put(ValueType.CASE, this::summarizeCase);
+    valueLoggers.put(ValueType.COMMENT, this::summarizeComment);
     valueLoggers.put(ValueType.COMMAND_DISTRIBUTION, this::summarizeCommandDistribution);
     valueLoggers.put(ValueType.MESSAGE_CORRELATION, this::summarizeMessageCorrelation);
     valueLoggers.put(ValueType.CLOCK, this::summarizeClock);
@@ -1159,6 +1161,18 @@ public class CompactRecordLogger {
         .append(
             summarizeProcessInformation(
                 value.getBpmnProcessId(), value.getProcessInstanceKey(), value.getBusinessId()))
+        .append(formatTenant(value))
+        .toString();
+  }
+
+  private String summarizeComment(final Record<?> record) {
+    final var value = (CommentRecordValue) record.getValue();
+    return new StringBuilder("by:")
+        .append(value.getCreatorId())
+        .append(" content:")
+        .append(StringUtils.abbreviate(value.getContent(), 30))
+        .append(
+            summarizeProcessInformation(value.getBpmnProcessId(), value.getProcessInstanceKey()))
         .append(formatTenant(value))
         .toString();
   }

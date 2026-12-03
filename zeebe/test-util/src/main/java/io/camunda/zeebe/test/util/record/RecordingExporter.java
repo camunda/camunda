@@ -23,6 +23,7 @@ import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
 import io.camunda.zeebe.protocol.record.intent.ClockIntent;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
+import io.camunda.zeebe.protocol.record.intent.CommentIntent;
 import io.camunda.zeebe.protocol.record.intent.ConditionalEvaluationIntent;
 import io.camunda.zeebe.protocol.record.intent.ConditionalSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.DecisionEvaluationIntent;
@@ -89,6 +90,7 @@ import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClockRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
+import io.camunda.zeebe.protocol.record.value.CommentRecordValue;
 import io.camunda.zeebe.protocol.record.value.CompensationSubscriptionRecordValue;
 import io.camunda.zeebe.protocol.record.value.ConditionalEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.ConditionalSubscriptionRecordValue;
@@ -554,6 +556,14 @@ public final class RecordingExporter implements Exporter {
 
   public static CaseRecordStream caseRecords(final CaseIntent intent) {
     return caseRecords().withIntent(intent);
+  }
+
+  public static CommentRecordStream commentRecords() {
+    return new CommentRecordStream(records(ValueType.COMMENT, CommentRecordValue.class));
+  }
+
+  public static CommentRecordStream commentRecords(final CommentIntent intent) {
+    return commentRecords().withIntent(intent);
   }
 
   public static TimerRecordStream timerRecords() {
