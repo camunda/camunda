@@ -86,8 +86,6 @@ public class ZeebeStageValidator implements ModelElementValidator<ZeebeStage> {
             "The stage marker 'zeebe:stage' is not allowed on a non-interrupting event sub-process");
       }
     }
-    // the case holds one state per stage; the inner instances of a multi-instance stage have no
-    // single state
     if (isMultiInstance(subProcess)) {
       validationResultCollector.addError(
           0, "The stage marker 'zeebe:stage' is not allowed on a multi-instance sub-process");
