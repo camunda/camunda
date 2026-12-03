@@ -64,6 +64,22 @@ public final class CamundaRdbmsTestApplication
 
   @Override
   public CamundaRdbmsTestApplication start() {
+    try {
+      return startDatabaseAndApplication();
+    } catch (final RuntimeException | Error e) {
+      // Shared test applications are not closed after a failed start, so a half-started database
+      // container would be re-entered on retry (e.g. JUnit reruns). Stop it so the retry starts
+      // from scratch.
+      try {
+        stopDatabaseContainer();
+      } catch (final RuntimeException | Error cleanupFailure) {
+        e.addSuppressed(cleanupFailure);
+      }
+      throw e;
+    }
+  }
+
+  private CamundaRdbmsTestApplication startDatabaseAndApplication() {
     if (databaseContainer != null) {
       LOGGER.info("Start database container '{}'...", databaseContainer.getContainerInfo());
       databaseContainer.start();
@@ -118,6 +134,13 @@ public final class CamundaRdbmsTestApplication
         LOGGER.info("Stop database container '{}'...", databaseContainer.getContainerInfo());
         databaseContainer.close();
       }
+    }
+  }
+
+  private void stopDatabaseContainer() {
+    if (databaseContainer != null) {
+      LOGGER.warn("Start failed, stopping database container '{}'...", databaseContainer);
+      databaseContainer.stop();
     }
   }
 
