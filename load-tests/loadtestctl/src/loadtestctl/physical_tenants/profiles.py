@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # owner: @camunda/reliability-testing
 """Derive the per-tenant traffic of the physical tenants load test.
 
@@ -27,25 +26,19 @@ never limit a tenant. The daily stress tests run 3 workers (the chart default) f
 storage, over gRPC and REST, and for 300 PI/s with Elasticsearch, so the default ratio of 0.4 per 100 PI/s
 keeps margin.
 
-Environment (set by the workflow):
-  TENANT_COUNT (including the default tenant), SATURATING_COUNT, SATURATING_MULTIPLIER,
-  QUIET_MULTIPLIER, WORKER_REPLICAS_PER_100_PI,
-  TENANT_WEIGHTS ("pt2=3,default=2" or empty), TENANT_OVERRIDES ("pt3=4,default=0.1" or empty),
-  TOTAL_RATE (0 disables), STORAGE (secondary storage type), PREFER_REST (true is REST, false
-  gRPC), CAPACITY_RATE (empty = the estimate for that storage and API), GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
-
-Writes the step outputs `profiles` (the physical_tenant_profiles make variable, one rate:replicas
-entry per tenant), `physical-tenant-count` (the N of pt1..ptN), `default-tenant-flags` (Helm flags of
-the default tenant), and a Markdown table, including the overload or within-capacity run type, to
-the step summary.
+The command writes the step outputs `profiles` (the physical_tenant_profiles make variable, one
+rate:replicas entry per tenant), `physical-tenant-count` (the N of pt1..ptN), `default-tenant-flags`
+(Helm flags of the default tenant), and a Markdown table, including the overload or within-capacity
+run type, to the step summary.
 """
 
-from __future__ import annotations
-
 import math
-import os
-import sys
 from dataclasses import dataclass
+from pathlib import Path
+
+import click
+
+from loadtestctl.options import option
 
 # PI/s per secondary storage used as the gRPC capacity on the default 4 CPU sizing. A 10 tenant gRPC run
 # reached 600 to 650 PI/s with a lot of backpressure, so this is closer to the saturation throughput than
@@ -118,7 +111,10 @@ def compute(
     if tenant_count < 0 or saturating_count < 0:
         raise InputError("tenant-count and saturating-tenant-count must not be negative")
     if saturating_count > tenant_count:
-        raise InputError(f"saturating-tenant-count ({saturating_count}) exceeds the number of physical tenants ({tenant_count}, which is tenant-count minus the default tenant)")
+        raise InputError(
+            f"saturating-tenant-count ({saturating_count}) exceeds the number of physical tenants "
+            f"({tenant_count}, which is tenant-count minus the default tenant)"
+        )
     if not all(math.isfinite(x) for x in (capacity, saturating_multiplier, quiet_multiplier, total_rate)):
         raise InputError("cluster-capacity-rate, the multipliers and total-rate must be finite numbers")
     if capacity < 1 or saturating_multiplier <= 0 or quiet_multiplier <= 0 or total_rate < 0:
@@ -154,8 +150,7 @@ def compute(
         remaining = int(total_rate) - pinned_sum
         if not free and pinned_sum != int(total_rate):
             raise InputError(
-                f"all tenants are pinned and offer {pinned_sum} PI/s, which differs from "
-                f"total-rate ({total_rate:g})"
+                f"all tenants are pinned and offer {pinned_sum} PI/s, which differs from total-rate ({total_rate:g})"
             )
         if free and remaining <= 0:
             raise InputError(
@@ -200,9 +195,7 @@ def workers(rate: int, per_100_pi: float) -> int:
 
 def render(tenants: list[Tenant], capacity: float, per_100_pi: float) -> tuple[str, str, bool, str]:
     rates = {t.name: whole_rate(t.rate) for t in tenants}
-    profiles = " ".join(
-        f"{rates[t.name]}:{workers(rates[t.name], per_100_pi)}" for t in tenants if t.name != "default"
-    )
+    profiles = " ".join(f"{rates[t.name]}:{workers(rates[t.name], per_100_pi)}" for t in tenants if t.name != "default")
     default_flags = (
         f"--set load-tester.starter.rate={rates['default']} "
         f"--set load-tester.workers.worker.replicas={workers(rates['default'], per_100_pi)}"
@@ -221,8 +214,10 @@ def render(tenants: list[Tenant], capacity: float, per_100_pi: float) -> tuple[s
         )
     lines += [
         "",
-        f"Total offered load: **{total} PI/s = {100 * total / capacity:.0f}% of the cluster capacity "
-        f"({capacity:g} PI/s)**.",
+        (
+            f"Total offered load: **{total} PI/s = {100 * total / capacity:.0f}% of the cluster capacity "
+            f"({capacity:g} PI/s)**."
+        ),
         "Run type: **overload** (the tenants together offer at least the cluster capacity)."
         if overload
         else "Run type: **within capacity** (the tenants together offer less than the cluster capacity).",
@@ -230,40 +225,194 @@ def render(tenants: list[Tenant], capacity: float, per_100_pi: float) -> tuple[s
     return profiles, default_flags, overload, "\n".join(lines)
 
 
-def main() -> int:
-    env = os.environ
+def summary_text(capacity: float, capacity_rate: str, rest: bool, table: str) -> str:
+    """The Markdown step summary, byte for byte what the workflow has always written."""
+    api = "REST" if rest else "gRPC"
+    source = "given" if capacity_rate.strip() else f"{api} estimate, not yet calibrated"
+    return f"## Physical tenants load\n\nCluster capacity: {capacity:g} PI/s ({source}).\n\n{table}\n"
+
+
+def result_lines(physical_tenant_count: int, tenant_profiles: str, default_flags: str) -> list[str]:
+    """The step outputs, byte for byte what the workflow has always written."""
+    return [
+        f"physical-tenant-count={physical_tenant_count}",
+        f"profiles={tenant_profiles}",
+        f"default-tenant-flags={default_flags}",
+    ]
+
+
+def write_result_file(result_file: Path | None, lines: list[str]) -> None:
+    if result_file is None:
+        for line in lines:
+            click.echo(line)
+        return
+    with result_file.open("a", encoding="utf-8") as out:
+        out.write("".join(f"{line}\n" for line in lines))
+
+
+def write_summary_file(summary_file: Path | None, text: str) -> None:
+    if summary_file is None:
+        click.echo(text, nl=False)
+        return
+    with summary_file.open("a", encoding="utf-8") as summary:
+        summary.write(text)
+
+
+PROFILES_HELP = "Derive the per-tenant traffic of the physical tenants load test."
+
+PROFILES_EPILOG = """\b
+Output:
+  The step outputs `physical-tenant-count`, `profiles` and `default-tenant-flags`, plus a Markdown
+  table with the role, weight, rate, offered load and workers of every tenant. They are appended to
+  --result-file and --summary-file, which default to $GITHUB_OUTPUT and $GITHUB_STEP_SUMMARY, so the
+  workflow needs no extra wiring. Without them, both are printed to stdout.
+
+\b
+Examples:
+  # The prepare job of the physical tenants workflow:
+  loadtestctl physical-tenants profiles
+
+\b
+  # Noisy neighbour next to quiet tenants, previewed locally:
+  loadtestctl physical-tenants profiles --tenant-count 10 --saturating-tenant-count 1 \\
+    --saturating-multiplier 3 --quiet-multiplier 0.85
+
+\b
+  # Reference run without a noisy neighbour, at a fixed total load:
+  loadtestctl physical-tenants profiles --saturating-tenant-count 0 --total-rate 300
+"""
+
+
+@click.command("profiles", help=PROFILES_HELP, epilog=PROFILES_EPILOG)
+@option(
+    "--tenant-count",
+    envvar="TENANT_COUNT",
+    type=click.IntRange(min=1),
+    default=10,
+    show_default=True,
+    help="Total number of tenants including the default tenant; the others are pt1..ptN. 1 runs the default "
+    "tenant only.",
+)
+@option(
+    "--saturating-tenant-count",
+    envvar="SATURATING_COUNT",
+    type=int,
+    default=1,
+    show_default=True,
+    help="How many tenants offer more than the cluster can process (pt1..ptS). 0 is the reference run without noise.",
+)
+@option(
+    "--saturating-multiplier",
+    envvar="SATURATING_MULTIPLIER",
+    type=float,
+    default=3.0,
+    show_default=True,
+    help="Load of each saturating tenant as a multiple of its allowance (2-5 in the user stories).",
+)
+@option(
+    "--quiet-multiplier",
+    envvar="QUIET_MULTIPLIER",
+    type=float,
+    default=0.85,
+    show_default=True,
+    help="Load of each quiet tenant, including the default tenant, as a multiple of its allowance.",
+)
+@option(
+    "--worker-replicas-per-100-pi",
+    envvar="WORKER_REPLICAS_PER_100_PI",
+    type=float,
+    default=0.4,
+    show_default=True,
+    help="Worker replicas per 100 PI/s of a tenant, scaled linearly and rounded up, at least one.",
+)
+@option(
+    "--tenant-weights",
+    envvar="TENANT_WEIGHTS",
+    default="",
+    help="Relative share of tenants, e.g. 'pt2=3,default=2'. Unlisted tenants have weight 1.",
+)
+@option(
+    "--tenant-overrides",
+    envvar="TENANT_OVERRIDES",
+    default="",
+    help="Fixed load of single tenants as a multiple of their allowance, e.g. 'pt3=4,pt5=0.5,default=0.1'. "
+    "Never rescaled.",
+)
+@option(
+    "--total-rate",
+    envvar="TOTAL_RATE",
+    type=float,
+    default=0.0,
+    show_default=True,
+    help="Keep the total load at this many PI/s by scaling the quiet tenants. 0 disables.",
+)
+@option(
+    "--secondary-storage-type",
+    envvar="STORAGE",
+    default="elasticsearch",
+    show_default=True,
+    help="Secondary storage shared by all tenants.",
+)
+@option(
+    "--cluster-capacity-rate",
+    envvar="CAPACITY_RATE",
+    default="",
+    help="Process instances/s the cluster sustains. Empty uses the uncalibrated estimate for Elasticsearch, "
+    "OpenSearch and PostgreSQL; other storages need a calibrated value.",
+)
+@option(
+    "--prefer-rest/--no-prefer-rest",
+    envvar="PREFER_REST",
+    default=True,
+    show_default=True,
+    help="REST (what customers use) or gRPC (isolates the engine from gateway overhead) load testers. The "
+    "capacity differs per API.",
+)
+@option(
+    "--result-file",
+    envvar="GITHUB_OUTPUT",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="File to append the step outputs to, usually $GITHUB_OUTPUT. Prints them to stdout if not given.",
+)
+@option(
+    "--summary-file",
+    envvar="GITHUB_STEP_SUMMARY",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="File to append the Markdown summary to, usually $GITHUB_STEP_SUMMARY. Prints it to stdout if not given.",
+)
+def profiles(
+    tenant_count: int,
+    saturating_tenant_count: int,
+    saturating_multiplier: float,
+    quiet_multiplier: float,
+    worker_replicas_per_100_pi: float,
+    tenant_weights: str,
+    tenant_overrides: str,
+    total_rate: float,
+    secondary_storage_type: str,
+    cluster_capacity_rate: str,
+    prefer_rest: bool,
+    result_file: Path | None,
+    summary_file: Path | None,
+) -> None:
     try:
-        total_tenants = int(env["TENANT_COUNT"])
-        if total_tenants < 1:
-            raise InputError("tenant-count includes the default tenant, so it must be at least 1")
-        physical_tenants = total_tenants - 1
-        prefer_rest = env.get("PREFER_REST", "true") == "true"
-        capacity = capacity_of(env["STORAGE"], env.get("CAPACITY_RATE", ""), prefer_rest)
+        physical_tenants = tenant_count - 1
+        capacity = capacity_of(secondary_storage_type, cluster_capacity_rate, prefer_rest)
         tenants = compute(
             tenant_count=physical_tenants,
-            saturating_count=int(env["SATURATING_COUNT"]),
+            saturating_count=saturating_tenant_count,
             capacity=capacity,
-            saturating_multiplier=float(env["SATURATING_MULTIPLIER"]),
-            quiet_multiplier=float(env["QUIET_MULTIPLIER"]),
-            weights=env.get("TENANT_WEIGHTS", ""),
-            overrides=env.get("TENANT_OVERRIDES", ""),
-            total_rate=float(env.get("TOTAL_RATE") or 0),
+            saturating_multiplier=saturating_multiplier,
+            quiet_multiplier=quiet_multiplier,
+            weights=tenant_weights,
+            overrides=tenant_overrides,
+            total_rate=total_rate,
         )
     except (InputError, ValueError) as error:
-        print(f"::error::{error}")
-        return 1
+        # Nothing is written, so a failed prepare job cannot deploy a stale or partial profile.
+        click.echo(f"::error::{error}", err=True)
+        raise click.exceptions.Exit(1) from error
 
-    profiles, default_flags, overload, table = render(tenants, capacity, float(env["WORKER_REPLICAS_PER_100_PI"]))
-    with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        out.write(f"physical-tenant-count={physical_tenants}\n")
-        out.write(f"profiles={profiles}\n")
-        out.write(f"default-tenant-flags={default_flags}\n")
-    with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        api = "REST" if prefer_rest else "gRPC"
-        source = "given" if env.get("CAPACITY_RATE", "").strip() else f"{api} estimate, not yet calibrated"
-        summary.write(f"## Physical tenants load\n\nCluster capacity: {capacity:g} PI/s ({source}).\n\n{table}\n")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    tenant_profiles, default_flags, _, table = render(tenants, capacity, worker_replicas_per_100_pi)
+    write_result_file(result_file, result_lines(physical_tenants, tenant_profiles, default_flags))
+    write_summary_file(summary_file, summary_text(capacity, cluster_capacity_rate, prefer_rest, table))

@@ -10,6 +10,7 @@ For background on goals and test variants, see the [reliability testing document
 |----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `setup/`       | Makefiles, shell scripts, and Helm values for deploying load tests ([README](setup/README.md))                                                                                              |
 | `load-tester/` | Java load test applications (starters and workers) ([README](load-tester/README.md))                                                                                                        |
+| `loadtestctl/` | CLI to verify tests, access deployments, and generate reports ([README](loadtestctl/README.md))                                                                                             |
 | `docs/`        | Additional documentation: [metrics](docs/metrics.md), [scripts](docs/scripts/README.md), [past failures](docs/failures/README.md), [new stable branch checklist](docs/new-stable-branch.md) |
 
 ## Quick Start

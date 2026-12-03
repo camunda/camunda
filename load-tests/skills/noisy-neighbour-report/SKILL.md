@@ -43,7 +43,7 @@ The tenants come from the load tester pods the setup creates (`starter-ptN-*`, `
 ## Run it
 
 ```bash
-python3 load-tests/skills/noisy-neighbour-report/scripts/tenant_report.py c8-my-test \
+./load-tests/loadtestctl/loadtestctl physical-tenants report c8-my-test \
   --duration 900 \
   --reference c8-my-test-reference \
   --output report.md --json report.json
@@ -64,7 +64,7 @@ Useful options:
 | `--skip-storage-visibility` | Explicitly mark data visibility not applicable in both runs, e.g. for an engine-only benchmark. Does not disable the export-queue check |
 | `--lag-seconds 5` | Limit for the time the exporter needs to clear its queue |
 
-Run the tests with `python3 -m unittest discover -s load-tests/skills/noisy-neighbour-report/tests`.
+For setup and command help, see the [loadtestctl README](../../loadtestctl/README.md#physical-tenants).
 
 ## Reading the report
 
@@ -102,8 +102,8 @@ Patterns:
 
 ## Metrics
 
-See [references/metrics.md](references/metrics.md) for every query, the metric each number comes from
-and the assumptions behind them.
+See the [noisy neighbour metrics reference](../../docs/noisy-neighbour-metrics.md) for the queries,
+metric sources, and assumptions.
 
 ## Gotchas
 

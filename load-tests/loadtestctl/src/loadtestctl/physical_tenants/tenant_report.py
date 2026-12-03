@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # owner: @camunda/reliability-testing
 """Per physical tenant report of a load test, for the noisy neighbour work.
 
@@ -12,35 +11,42 @@ Data comes from Prometheus (the load test one, see `loadtestctl prometheus`):
   * the broker metrics, which carry the `physicalTenant` label, for the export queue and the context.
 
 Usage:
-  tenant_report.py <namespace> [--duration 900] [--end <rfc3339|epoch>] [--reference <namespace>]
-                   [--saturating pt1,pt2] [--weights pt2=3] [--output report.md] [--json report.json]
+  loadtestctl physical-tenants report <namespace> [--duration 900] [--end <rfc3339|epoch>]
+      [--reference <namespace>] [--saturating pt1,pt2] [--weights pt2=3] [--output report.md]
+      [--json report.json]
 
 The Prometheus URL, user and password come from LOADTESTCTL_PROMETHEUS_URL, _USER and _PASSWORD, like the
 other loadtestctl commands, or from --prometheus-url.
 """
 
-from __future__ import annotations
-
-import argparse
-import base64
 import json
 import math
-import os
 import re
 import statistics
-import sys
 import time
-import urllib.parse
-import urllib.request
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict
+from dataclasses import dataclass
+from dataclasses import field
+from datetime import UTC
 from datetime import datetime
+from pathlib import Path
+from typing import Any
 
-QueryFn = Callable[[str, float | None], list[dict]]
+import click
+
+from loadtestctl.options import option
+from loadtestctl.options import prometheus_options
+from loadtestctl.report.errors import PrometheusError
+from loadtestctl.report.errors import ReportError
+from loadtestctl.report.prometheus import PrometheusClient
+
+QueryFn = Callable[[str, float | None], list[dict[str, Any]]]
 
 QUANTILES = (0.5, 0.9, 0.99, 0.999)
 SLO_QUANTILE = 0.99
 DEFAULT_SLO_SECONDS = 5.0
+DEFAULT_DURATION_SECONDS = 900
 BACKPRESSURE_ERRORS = ("resource_exhausted", "503", "429")
 NAMESPACE_RE = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
 # A tenant that offers at least this many times the median load of all tenants is the noisy one.
@@ -55,6 +61,9 @@ class InputError(ValueError):
 class LatencyTargets:
     response: float = DEFAULT_SLO_SECONDS
     availability: float | None = DEFAULT_SLO_SECONDS
+
+
+DEFAULT_LATENCY_TARGETS = LatencyTargets()
 
 
 @dataclass
@@ -172,7 +181,7 @@ def tenant_expr(inner: str, kind: str) -> str:
     )
 
 
-def sample_value(result: dict) -> float | None:
+def sample_value(result: dict[str, Any]) -> float | None:
     try:
         value = float(result["value"][1])
     except (KeyError, IndexError, TypeError, ValueError):
@@ -196,18 +205,22 @@ def parse_weights(raw: str, tenants: list[str]) -> dict[str, float]:
 
 
 def collect_client(
-    query: QueryFn, namespace: str, window_s: int, at: float | None, targets: LatencyTargets = LatencyTargets()
+    query: QueryFn,
+    namespace: str,
+    window_s: int,
+    at: float | None,
+    targets: LatencyTargets = DEFAULT_LATENCY_TARGETS,
 ) -> dict[str, Tenant]:
     """Per tenant load, outcome, latency and storage availability, as the load testers saw them."""
     sel = f'namespace="{check_namespace(namespace)}"'
     w = f"{window_s}s"
     tenants: dict[str, Tenant] = {}
 
-    def tenant(result: dict) -> Tenant:
+    def tenant(result: dict[str, Any]) -> Tenant:
         name = result["metric"].get("tenant") or "default"
         return tenants.setdefault(name, Tenant(name))
 
-    def by_tenant(inner: str, kind: str, by: str, func: str = "sum") -> list[dict]:
+    def by_tenant(inner: str, kind: str, by: str, func: str = "sum") -> list[dict[str, Any]]:
         return query(f"{func} by ({by}) ({tenant_expr(inner, kind)})", at)
 
     starter = f'{{{sel}, pod=~"starter-.*"}}'
@@ -251,7 +264,7 @@ def collect_client(
                 bounds[bound] = bounds.get(bound, 0.0) + v
         for name, bounds in buckets.items():
             t = tenants[name]
-            tail = getattr(t, f"{target}_tail")
+            tail: LatencyTail = getattr(t, f"{target}_tail")
             tail.sample_count = total = bounds.get(math.inf)
             if not total:
                 continue
@@ -310,7 +323,7 @@ def collect_export(query: QueryFn, namespace: str, window_s: int, at: float, ten
     )
     notes: list[str] = []
 
-    def apply(results: list[dict], attribute: str) -> int:
+    def apply(results: list[dict[str, Any]], attribute: str) -> int:
         count = 0
         for r in results:
             name = r["metric"].get("physicalTenant")
@@ -343,7 +356,7 @@ def collect_export(query: QueryFn, namespace: str, window_s: int, at: float, ten
     return notes
 
 
-def collect_context(query: QueryFn, namespace: str, window_s: int, at: float) -> dict:
+def collect_context(query: QueryFn, namespace: str, window_s: int, at: float) -> dict[str, Any]:
     """Cluster wide numbers that explain the per tenant ones: backpressure, CPU and throttling."""
     sel = f'namespace="{check_namespace(namespace)}"'
     w = f"{window_s}s"
@@ -397,16 +410,21 @@ class Verdict:
     unmeasured: dict[str, list[str]]
 
     def passing(self, criterion: str | None = None) -> list[str]:
-        return sorted(n for n, reasons in self.failing.items() if (not reasons if criterion is None else criterion not in reasons))
+        return sorted(
+            n for n, reasons in self.failing.items() if (not reasons if criterion is None else criterion not in reasons)
+        )
 
 
 def evaluate(
-    tenants: dict[str, Tenant], min_service: float, max_lag_seconds: float, targets: LatencyTargets = LatencyTargets()
+    tenants: dict[str, Tenant],
+    min_service: float,
+    max_lag_seconds: float,
+    targets: LatencyTargets = DEFAULT_LATENCY_TARGETS,
 ) -> Verdict:
     failing: dict[str, list[str]] = {}
     unmeasured: dict[str, list[str]] = {}
     for name, t in tenants.items():
-        checks = []
+        checks: list[tuple[str, float | None, float]] = []
         if t.role != "no load":
             checks.extend((("served", t.service_ratio, min_service), ("response", t.response_within, SLO_QUANTILE)))
             if targets.availability is not None:
@@ -462,9 +480,9 @@ def variance_table(tenants: list[Tenant], targets: LatencyTargets) -> dict[str, 
     return rows
 
 
-def interference(noisy: dict[str, Tenant], reference: dict[str, Tenant]) -> list[dict]:
+def interference(noisy: dict[str, Tenant], reference: dict[str, Tenant]) -> list[dict[str, Any]]:
     """How much worse each quiet tenant is than in the reference run (the same tenant, no noise)."""
-    rows = []
+    rows: list[dict[str, Any]] = []
     for name, t in sorted(noisy.items()):
         ref = reference.get(name)
         if ref is None or t.role != "quiet":
@@ -481,10 +499,14 @@ def interference(noisy: dict[str, Tenant], reference: dict[str, Tenant]) -> list
                 "served": ratio(t.service_ratio, ref.service_ratio),
                 "response_p99": ratio(t.response.get(0.99), ref.response.get(0.99)),
                 "response_p999": ratio(t.response.get(0.999), ref.response.get(0.999)),
-                "response_observed_max": ratio(t.response_tail.observed_max_seconds, ref.response_tail.observed_max_seconds),
+                "response_observed_max": ratio(
+                    t.response_tail.observed_max_seconds, ref.response_tail.observed_max_seconds
+                ),
                 "availability_p99": ratio(t.availability.get(0.99), ref.availability.get(0.99)),
                 "availability_p999": ratio(t.availability.get(0.999), ref.availability.get(0.999)),
-                "availability_observed_max": ratio(t.availability_tail.observed_max_seconds, ref.availability_tail.observed_max_seconds),
+                "availability_observed_max": ratio(
+                    t.availability_tail.observed_max_seconds, ref.availability_tail.observed_max_seconds
+                ),
                 "export_lag": ratio(t.export_lag_seconds, ref.export_lag_seconds),
                 "export_stalled": t.export_lag_seconds == math.inf,
             }
@@ -533,21 +555,26 @@ def export_throughput_section(ordered: list[Tenant]) -> list[str]:
     rated = [t for t in ordered if t.export_rate is not None]
     if not rated:
         return []
-    total = sum(t.export_rate for t in rated)
+    rates = [t.export_rate for t in rated if t.export_rate is not None]
+    total = sum(rates)
     out = [
         "## Export throughput",
         "",
-        "Positions exported per second, averaged over the window: the sum of the partitions of the tenant, "
-        "each at the speed of its slowest exporter. Every tenant has its own partitions, and a position is not "
-        "a record, so the numbers compare tenants but are not a count of records.",
+        (
+            "Positions exported per second, averaged over the window: the sum of the partitions of the tenant, "
+            "each at the speed of its slowest exporter. Every tenant has its own partitions, and a position is not "
+            "a record, so the numbers compare tenants but are not a count of records."
+        ),
         "",
         "| Tenant | Role | Export rate (/s) | Share of the total |",
         "| --- | --- | --- | --- |",
     ]
     for t in rated:
-        out.append(f"| {t.name} | {t.role} | {fmt(t.export_rate)} | {fmt(t.export_rate / total if total else None, '%')} |")
+        rate = t.export_rate
+        share = rate / total if rate is not None and total else None
+        out.append(f"| {t.name} | {t.role} | {fmt(rate)} | {fmt(share, '%')} |")
     out.append(f"| **All tenants** | | {fmt(total)} | 100% |")
-    stats = spread([t.export_rate for t in rated])
+    stats = spread(rates)
     if stats and len(rated) > 1:
         out += [
             "",
@@ -557,19 +584,47 @@ def export_throughput_section(ordered: list[Tenant]) -> list[str]:
     return out
 
 
+@dataclass(frozen=True)
+class ReportOptions:
+    """Everything the report needs, independent of how the command line was parsed."""
+
+    namespace: str
+    duration: int = DEFAULT_DURATION_SECONDS
+    end: float | str | None = None
+    reference: str | None = None
+    reference_end: float | str | None = None
+    saturating: str | None = None
+    weights: str = ""
+    min_service: float = 0.95
+    slo_seconds: float = DEFAULT_SLO_SECONDS
+    response_slo_seconds: float | None = None
+    storage_slo_seconds: float | None = None
+    skip_storage_visibility: bool = False
+    lag_seconds: float = 5.0
+    output: Path | None = None
+    json_path: Path | None = None
+
+
 def render(
     namespace: str,
     window: str,
     tenants: dict[str, Tenant],
     verdict: Verdict,
-    context: dict,
+    context: dict[str, Any],
     notes: list[str],
-    args: argparse.Namespace,
+    options: ReportOptions,
     targets: LatencyTargets,
     reference: list[Tenant],
-    comparison: list[dict],
+    comparison: list[dict[str, Any]],
 ) -> str:
-    ordered = sorted(tenants.values(), key=lambda t: (t.role != "saturating", t.name != "default", int(t.name[2:]) if t.name.startswith("pt") and t.name[2:].isdigit() else 0))
+    ordered = sorted(
+        tenants.values(),
+        key=lambda t: (
+            t.role != "saturating",
+            t.name != "default",
+            int(t.name[2:]) if t.name.startswith("pt") and t.name[2:].isdigit() else 0,
+        ),
+    )
     quiet = [t for t in ordered if t.role == "quiet"]
     n = len(ordered)
     total_offered = sum(t.offered for t in ordered)
@@ -579,14 +634,14 @@ def render(
 
     out += ["## Do the tenants get the service their own load asks for?", ""]
     labels = {
-        "served": f"served at least {args.min_service:.0%} of their load",
+        "served": f"served at least {options.min_service:.0%} of their load",
         "response": f"response latency p99 within {targets.response:g} s",
     }
     if targets.availability is not None:
         labels["availability"] = f"data in the secondary storage within {targets.availability:g} s (p99)"
     else:
         out.append("- Data visibility: not applicable (explicitly disabled).")
-    labels["export"] = f"export queue clears within {args.lag_seconds:g} s"
+    labels["export"] = f"export queue clears within {options.lag_seconds:g} s"
     for key, text in labels.items():
         # evaluate() does not check served/response/availability for tenants without load
         scope = set(tenants) if key == "export" else {name for name, t in tenants.items() if t.role != "no load"}
@@ -605,8 +660,8 @@ def render(
     if failing_quiet:
         out += ["Quiet tenants that missed a target or could not be measured:", ""]
         for name in failing_quiet:
-            missing = verdict.unmeasured.get(name, ())
-            reasons = [f"{key} (unmeasured)" if key in missing else key for key in verdict.failing[name]]
+            not_measured = verdict.unmeasured.get(name, ())
+            reasons = [f"{key} (unmeasured)" if key in not_measured else key for key in verdict.failing[name]]
             out.append(f"- `{name}`: {', '.join(reasons)}")
         out.append("")
 
@@ -624,14 +679,20 @@ def render(
             f"{fmt(t.rejected_ratio, '%')} | {fmt(t.skipped_ratio, '%')} | "
             f"{fmt(t.pending_avg, digits=0)} | {queue} | {fmt(t.export_lag_seconds, 's')} | {fmt(t.jobs_handled)} |"
         )
-    out += ["", "Served is the share of the offered load answered with success. Rejected is the share of answered requests that failed (backpressure is `resource exhausted` or HTTP 503/429). Skipped is load the starter could not even send. The export queue is records committed but not yet exported, with its change over the window in brackets.", ""]
+    out += [
+        "",
+        "Served is the share of the offered load answered with success. Rejected is the share of answered requests that failed (backpressure is `resource exhausted` or HTTP 503/429). Skipped is load the starter could not even send. The export queue is records committed but not yet exported, with its change over the window in brackets.",
+        "",
+    ]
 
     out += [
         "## Latency tails",
         "",
-        "Percentiles above the last finite histogram bucket are lower bounds (`>…`), not estimates. "
-        "Sample counts are extrapolated from counter increases. The observed max is the largest scraped rolling max, "
-        "not necessarily the exact maximum inside the report window. Response latency includes failed requests.",
+        (
+            "Percentiles above the last finite histogram bucket are lower bounds (`>…`), not estimates. "
+            "Sample counts are extrapolated from counter increases. The observed max is the largest scraped rolling max, "
+            "not necessarily the exact maximum inside the report window. Response latency includes failed requests."
+        ),
         "",
         *latency_rows(ordered, targets),
         "",
@@ -657,7 +718,12 @@ def render(
                 )
             out.append("")
 
-    out += ["## How the load is shared", "", "| Tenant | Offered share | Served share | Fair share (weight) |", "| --- | --- | --- | --- |"]
+    out += [
+        "## How the load is shared",
+        "",
+        "| Tenant | Offered share | Served share | Fair share (weight) |",
+        "| --- | --- | --- | --- |",
+    ]
     for t in ordered:
         out.append(
             f"| {t.name} | {fmt(t.offered / total_offered if total_offered else None, '%')} | "
@@ -666,11 +732,16 @@ def render(
     saturating = [t for t in ordered if t.role == "saturating"]
     if saturating and total_served:
         taken = sum(t.success for t in saturating) / total_served
-        out += ["", f"The saturating tenants take {taken:.0%} of the served load and offer {sum(t.offered for t in saturating) / total_offered:.0%} of it." if total_offered else ""]
+        out += [
+            "",
+            f"The saturating tenants take {taken:.0%} of the served load and offer {sum(t.offered for t in saturating) / total_offered:.0%} of it."
+            if total_offered
+            else "",
+        ]
     out.append("")
 
     out += ["## Variance between the quiet tenants", ""]
-    jain_served = jain([t.service_ratio for t in quiet if t.service_ratio is not None])
+    jain_served = jain([v for t in quiet if (v := t.service_ratio) is not None])
     if len(quiet) < 2:
         out += ["Fewer than two quiet tenants, so there is nothing to compare.", ""]
     else:
@@ -678,7 +749,7 @@ def render(
             f"Quiet tenants: {len(quiet)}. Jain's fairness index of their served ratio: {fmt(jain_served, digits=3)} (1 is perfectly even).",
             "",
             "| Metric | Tenants measured | Mean | Min | Max | Std dev | CV |",
-            "| --- | --- | --- | --- | --- | --- | --- |"
+            "| --- | --- | --- | --- | --- | --- | --- |",
         ]
         for name, s in variance_table(quiet, targets).items():
             if s is None:
@@ -691,7 +762,10 @@ def render(
             )
         stalled = [t.name for t in quiet if t.export_lag_seconds == math.inf]
         if stalled:
-            out += ["", f"Export stalled (a queue and no export) and left out of the export lag row: {', '.join(f'`{n}`' for n in stalled)}."]
+            out += [
+                "",
+                f"Export stalled (a queue and no export) and left out of the export lag row: {', '.join(f'`{n}`' for n in stalled)}.",
+            ]
         out += [
             "",
             "Missing or clipped percentile values are excluded. CV is the standard deviation divided by the mean.",
@@ -704,10 +778,12 @@ def render(
             metrics.append(("availability", "Data visibility"))
         columns = [f"{label} {stat}" for _, label in metrics for stat in ("p99", "p99.9", "observed max")]
         out += [
-            f"## Against the reference run `{args.reference}`",
+            f"## Against the reference run `{options.reference}`",
             "",
-            "Ratios for the same quiet tenants (noisy / reference). Served below 1 or latency and lag above 1 show "
-            "degradation. No ratio is reported for a clipped percentile.",
+            (
+                "Ratios for the same quiet tenants (noisy / reference). Served below 1 or latency and lag above 1 show "
+                "degradation. No ratio is reported for a clipped percentile."
+            ),
             "",
             "| Tenant | Served | " + " | ".join(columns) + " | Export lag |",
             "| " + " | ".join(["---"] * (len(columns) + 3)) + " |",
@@ -722,59 +798,63 @@ def render(
     out.append(f"- Requests dropped by backpressure: {fmt(context.get('dropped_ratio'), '%')}")
     cpu, throttled = context.get("cpu_cores", {}), context.get("throttled_ratio", {})
     for pod in sorted(set(cpu) | set(throttled)):
-        out.append(f"- `{pod}`: {fmt(cpu.get(pod), digits=2)} CPU cores, throttled {fmt(throttled.get(pod), '%')} of the time")
+        out.append(
+            f"- `{pod}`: {fmt(cpu.get(pod), digits=2)} CPU cores, throttled {fmt(throttled.get(pod), '%')} of the time"
+        )
     if notes:
         out += ["", "## Notes", ""] + [f"- {note}" for note in notes]
     return "\n".join(out) + "\n"
 
 
-def parse_time(raw: str | None) -> float:
+def local_time(epoch: float) -> datetime:
+    """The report window in the local time zone, as the operator reads the clock."""
+    return datetime.fromtimestamp(epoch, tz=UTC).astimezone()
+
+
+def parse_time(raw: str | float | None) -> float:
     if raw is None:
         return time.time()
+    if isinstance(raw, float | int):
+        return float(raw)
     try:
         return float(raw)
     except ValueError:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        return datetime.fromisoformat(raw).timestamp()
 
 
-def http_query(url: str, user: str | None, password: str | None) -> QueryFn:
-    def query(promql: str, at: float | None) -> list[dict]:
-        params = {"query": promql}
-        if at is not None:
-            params["time"] = f"{at:.3f}"
-        request = urllib.request.Request(f"{url.rstrip('/')}/api/v1/query?{urllib.parse.urlencode(params)}")
-        if user:
-            token = base64.b64encode(f"{user}:{password or ''}".encode()).decode()
-            request.add_header("Authorization", f"Basic {token}")
-        with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 (URL given by the user)
-            body = json.load(response)
-        if body.get("status") != "success":
-            raise RuntimeError(f"Prometheus error for {promql[:80]}: {body}")
-        return body["data"]["result"]
+def client_query(client: PrometheusClient) -> QueryFn:
+    """Adapt the shared Prometheus client to the report's per-call timestamp and raw sample shape."""
+
+    def query(promql: str, at: float | None) -> list[dict[str, Any]]:
+        response = client.query(promql, at=None if at is None else f"{at:.3f}")
+        return [{"metric": sample.metric, "value": [sample.timestamp, sample.value]} for sample in response.data.result]
 
     return query
 
 
-def build_report(query: QueryFn, args: argparse.Namespace) -> tuple[str, dict]:
-    end = parse_time(args.end)
-    window_s = args.duration
-    window = f"{datetime.fromtimestamp(end - window_s):%Y-%m-%d %H:%M} to {datetime.fromtimestamp(end):%H:%M} ({window_s // 60} min)"
-    if args.skip_storage_visibility and args.storage_slo_seconds is not None:
+def build_report(query: QueryFn, options: ReportOptions) -> tuple[str, dict[str, Any]]:
+    end = parse_time(options.end)
+    window_s = options.duration
+    window = f"{local_time(end - window_s):%Y-%m-%d %H:%M} to {local_time(end):%H:%M} ({window_s // 60} min)"
+    if options.skip_storage_visibility and options.storage_slo_seconds is not None:
         raise InputError("--storage-slo-seconds cannot be used with --skip-storage-visibility")
     targets = LatencyTargets(
-        args.response_slo_seconds or args.slo_seconds,
-        None if args.skip_storage_visibility else args.storage_slo_seconds or args.slo_seconds,
+        options.response_slo_seconds or options.slo_seconds,
+        None if options.skip_storage_visibility else options.storage_slo_seconds or options.slo_seconds,
     )
-    tenants = collect_client(query, args.namespace, window_s, end, targets)
+    tenants = collect_client(query, options.namespace, window_s, end, targets)
     if not tenants:
-        raise InputError(f"No load tester metrics found for namespace '{args.namespace}' in this window")
-    notes = collect_export(query, args.namespace, window_s, end, tenants)
-    weights = parse_weights(args.weights, list(tenants))
+        raise InputError(f"No load tester metrics found for namespace '{options.namespace}' in this window")
+    notes = collect_export(query, options.namespace, window_s, end, tenants)
+    weights = parse_weights(options.weights, list(tenants))
     for name, weight in weights.items():
         tenants[name].weight = weight
-    classify(tenants, [s.strip() for s in args.saturating.split(",") if s.strip()] if args.saturating else None)
-    verdict = evaluate(tenants, args.min_service, args.lag_seconds, targets)
-    context = collect_context(query, args.namespace, window_s, end)
+    classify(
+        tenants,
+        [s.strip() for s in options.saturating.split(",") if s.strip()] if options.saturating else None,
+    )
+    verdict = evaluate(tenants, options.min_service, options.lag_seconds, targets)
+    context = collect_context(query, options.namespace, window_s, end)
     for t in tenants.values():
         missing = verdict.unmeasured.get(t.name, ())
         for key, what, slo, tail in (
@@ -782,26 +862,41 @@ def build_report(query: QueryFn, args: argparse.Namespace) -> tuple[str, dict]:
             ("availability", "data visibility", targets.availability, t.availability_tail),
         ):
             if slo is not None and key in missing:
-                reason = "no histogram observations" if not tail.sample_count else "no histogram bucket ends at this bound"
+                reason = (
+                    "no histogram observations" if not tail.sample_count else "no histogram bucket ends at this bound"
+                )
                 notes.append(f"{what.capitalize()} for `{t.name}` was not measured against {slo:g} s ({reason}).")
         if t.export_lag_seconds is None:
             notes.append(f"Missing export queue or rate data for `{t.name}`: the export target cannot be measured.")
         if t.jobs_handled == 0 and t.jobs_activated == 0:
             notes.append(f"No worker job metrics for `{t.name}` (the client metrics may not be scraped).")
-    comparison: list[dict] = []
+    comparison: list[dict[str, Any]] = []
     matched_reference: list[Tenant] = []
-    if args.reference:
-        ref_end = parse_time(args.reference_end) if args.reference_end else end
-        reference = collect_client(query, args.reference, window_s, ref_end, targets)
-        collect_export(query, args.reference, window_s, ref_end, reference)
+    if options.reference:
+        ref_end = parse_time(options.reference_end) if options.reference_end is not None else end
+        reference = collect_client(query, options.reference, window_s, ref_end, targets)
+        collect_export(query, options.reference, window_s, ref_end, reference)
         comparison = interference(tenants, reference)
         matched_reference = [reference[row["tenant"]] for row in comparison]
-    markdown = render(args.namespace, window, tenants, verdict, context, sorted(set(notes)), args, targets, matched_reference, comparison)
+    markdown = render(
+        options.namespace,
+        window,
+        tenants,
+        verdict,
+        context,
+        sorted(set(notes)),
+        options,
+        targets,
+        matched_reference,
+        comparison,
+    )
     data = {
-        "namespace": args.namespace,
+        "namespace": options.namespace,
         "window_seconds": window_s,
         "latency_targets_seconds": asdict(targets),
-        "tenants": {n: {**asdict(t), "offered": t.offered, "service_ratio": t.service_ratio} for n, t in tenants.items()},
+        "tenants": {
+            n: {**asdict(t), "offered": t.offered, "service_ratio": t.service_ratio} for n, t in tenants.items()
+        },
         "failing": verdict.failing,
         "unmeasured": verdict.unmeasured,
         "context": context,
@@ -811,57 +906,168 @@ def build_report(query: QueryFn, args: argparse.Namespace) -> tuple[str, dict]:
     return markdown, data
 
 
-def positive_seconds(raw: str) -> float:
-    value = float(raw)
-    if not math.isfinite(value) or value <= 0:
-        raise argparse.ArgumentTypeError("expected a finite number of seconds greater than zero")
-    return value
+class PositiveSecondsType(click.ParamType[float, str | float]):
+    name = "seconds"
+
+    def convert(self, value: str | float, param: click.Parameter | None, ctx: click.Context | None) -> float:
+        try:
+            number = float(value)
+        except ValueError:
+            self.fail(f"'{value}' is not a number", param, ctx)
+        if not math.isfinite(number) or number <= 0:
+            self.fail("expected a finite number of seconds greater than zero", param, ctx)
+        return number
 
 
-def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("namespace")
-    p.add_argument("--duration", type=int, default=900, help="window length in seconds (default 900)")
-    p.add_argument("--end", help="end of the window, RFC3339 or epoch seconds (default now)")
-    p.add_argument("--reference", help="namespace of the run without a noisy tenant, to compare against")
-    p.add_argument("--reference-end", help="end of the reference window (default: same as --end)")
-    p.add_argument("--saturating", help="comma separated noisy tenants (default: detected by their load)")
-    p.add_argument("--weights", default="", help="relative shares, e.g. pt2=3,default=2")
-    p.add_argument("--min-service", type=float, default=0.95, help="served share that counts as served")
-    p.add_argument(
-        "--slo-seconds",
-        type=positive_seconds,
-        default=DEFAULT_SLO_SECONDS,
-        help="fallback p99 limit for both latency metrics (default 5 s)",
+class TimestampType(click.ParamType[float, str | float]):
+    name = "timestamp"
+
+    def convert(self, value: str | float, param: click.Parameter | None, ctx: click.Context | None) -> float:
+        if isinstance(value, float | int):
+            return float(value)
+        try:
+            return parse_time(value)
+        except ValueError:
+            self.fail(f"'{value}' is not an RFC3339 timestamp or epoch seconds", param, ctx)
+
+
+REPORT_HELP = "Per physical tenant report of a load test, for the noisy neighbour work."
+
+REPORT_EPILOG = '''\b
+Examples:
+
+\b
+  # The noisy run against the reference run, to a Markdown and a JSON file:
+  loadtestctl physical-tenants report c8-my-test --duration 900 \\
+    --reference c8-my-test-reference --output report.md --json report.json
+
+\b
+  # A finished run, with the window ending at a known time:
+  loadtestctl physical-tenants report c8-my-test --end 2026-12-03T12:00:00Z
+
+\b
+  # A remote Prometheus with basic auth:
+  LOADTESTCTL_PROMETHEUS_PASSWORD="$PROM_PASS" loadtestctl physical-tenants report c8-my-test \\
+    --prometheus-url https://ci-monitor.benchmark.camunda.cloud \\
+    --prometheus-user "$PROM_USER"'''
+
+
+@click.command("report", help=REPORT_HELP, epilog=REPORT_EPILOG)
+@click.argument("namespace")
+@option(
+    "-d",
+    "--duration",
+    "--duration-seconds",
+    type=click.IntRange(min=1),
+    default=DEFAULT_DURATION_SECONDS,
+    show_default=True,
+    help="Window length in seconds.",
+)
+@option(
+    "--end",
+    type=TimestampType(),
+    default=None,
+    show_default="now",
+    help="End of the window, RFC3339 or epoch seconds.",
+)
+@option("--reference", default=None, help="Namespace of the run without a noisy tenant, to compare against.")
+@option(
+    "--reference-end",
+    type=TimestampType(),
+    default=None,
+    show_default="--end",
+    help="End of the reference window.",
+)
+@option("--saturating", default=None, help="Comma separated noisy tenants (default: detected by their load).")
+@option("--weights", default="", help="Relative shares, e.g. pt2=3,default=2.")
+@option("--min-service", type=float, default=0.95, show_default=True, help="Served share that counts as served.")
+@option(
+    "--slo-seconds",
+    type=PositiveSecondsType(),
+    default=DEFAULT_SLO_SECONDS,
+    show_default=True,
+    help="Fallback p99 limit for both latency metrics.",
+)
+@option(
+    "--response-slo-seconds",
+    type=PositiveSecondsType(),
+    default=None,
+    help="Start-response p99 limit; must match a bucket bound.",
+)
+@option(
+    "--storage-slo-seconds",
+    type=PositiveSecondsType(),
+    default=None,
+    help="Data visibility p99 limit; must match a bucket bound.",
+)
+@option(
+    "--skip-storage-visibility",
+    is_flag=True,
+    help="Mark data visibility as not applicable in both runs.",
+)
+@option("--lag-seconds", type=float, default=5.0, show_default=True, help="Export queue limit, in seconds to clear.")
+@prometheus_options("Prometheus base URL.")
+@option(
+    "--output",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Write the Markdown report to this file.",
+)
+@option(
+    "--json",
+    "json_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Also write the numbers as JSON to this file.",
+)
+def report(
+    namespace: str,
+    duration: int,
+    end: float | None,
+    reference: str | None,
+    reference_end: float | None,
+    saturating: str | None,
+    weights: str,
+    min_service: float,
+    slo_seconds: float,
+    response_slo_seconds: float | None,
+    storage_slo_seconds: float | None,
+    skip_storage_visibility: bool,
+    lag_seconds: float,
+    prometheus_url: str,
+    prometheus_user: str,
+    prometheus_password: str,
+    output: Path | None,
+    json_path: Path | None,
+) -> None:
+    options = ReportOptions(
+        namespace=namespace,
+        duration=duration,
+        end=end,
+        reference=reference,
+        reference_end=reference_end,
+        saturating=saturating,
+        weights=weights,
+        min_service=min_service,
+        slo_seconds=slo_seconds,
+        response_slo_seconds=response_slo_seconds,
+        storage_slo_seconds=storage_slo_seconds,
+        skip_storage_visibility=skip_storage_visibility,
+        lag_seconds=lag_seconds,
+        output=output,
+        json_path=json_path,
     )
-    p.add_argument("--response-slo-seconds", type=positive_seconds, help="start-response p99 limit; must match a bucket bound")
-    p.add_argument("--storage-slo-seconds", type=positive_seconds, help="data visibility p99 limit; must match a bucket bound")
-    p.add_argument("--skip-storage-visibility", action="store_true", help="mark data visibility as not applicable in both runs")
-    p.add_argument("--lag-seconds", type=float, default=5.0, help="export queue limit, in seconds to clear")
-    p.add_argument("--prometheus-url", default=os.environ.get("LOADTESTCTL_PROMETHEUS_URL", "http://localhost:9090"))
-    p.add_argument("--output", help="write the Markdown report to this file")
-    p.add_argument("--json", dest="json_path", help="also write the numbers as JSON to this file")
-    return p
-
-
-def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
-    query = http_query(args.prometheus_url, os.environ.get("LOADTESTCTL_PROMETHEUS_USER"), os.environ.get("LOADTESTCTL_PROMETHEUS_PASSWORD"))
     try:
-        markdown, data = build_report(query, args)
-    except (InputError, RuntimeError, OSError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 1
-    if args.output:
-        with open(args.output, "w", encoding="utf-8") as file:
-            file.write(markdown)
-    else:
-        sys.stdout.write(markdown)
-    if args.json_path:
-        with open(args.json_path, "w", encoding="utf-8") as file:
-            json.dump(data, file, indent=2, default=str)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+        client = PrometheusClient(prometheus_url, prometheus_user, prometheus_password, time_anchor="", timeout=60)
+        markdown, data = build_report(client_query(client), options)
+    except (InputError, ReportError, PrometheusError, OSError) as error:
+        raise click.ClickException(str(error)) from error
+    try:
+        if output is not None:
+            output.write_text(markdown, encoding="utf-8")
+        else:
+            click.echo(markdown, nl=False)
+        if json_path is not None:
+            json_path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+    except OSError as error:
+        raise click.ClickException(f"Could not write the report: {error}") from error

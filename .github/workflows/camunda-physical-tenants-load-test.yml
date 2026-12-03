@@ -2,7 +2,7 @@
 #              epic): quiet tenants next to saturating tenants that exceed their allowance by a
 #              multiple, together offering more than the cluster can process, each tenant with its own starter and worker. The traffic of every
 #              tenant is a multiplier of its allowance (its weighted share of the cluster
-#              capacity), computed by .github/scripts/load-test-physical-tenant-profiles.py, and
+#              capacity), computed by `loadtestctl physical-tenants profiles`, and
 #              the deployment is delegated to camunda-load-test.yml. Use the same inputs on every
 #              solution to compare results. It runs the max scenario of the daily stress test.
 #              saturating-tenant-count 0 is the reference run
@@ -157,11 +157,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          # The profiles command of the workflow commit; the image ref below is a separate input.
+          sparse-checkout: load-tests/loadtestctl
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Compute profiles
         id: profiles
         env:
+          UV_NO_DEV: "1"
           TENANT_COUNT: ${{ inputs.tenant-count }}
           SATURATING_COUNT: ${{ inputs.saturating-tenant-count }}
           STORAGE: ${{ inputs.secondary-storage-type }}
@@ -173,7 +177,9 @@ jobs:
           TENANT_WEIGHTS: ${{ inputs.tenant-weights }}
           TENANT_OVERRIDES: ${{ inputs.tenant-overrides }}
           TOTAL_RATE: ${{ inputs.total-rate }}
-        run: python3 .github/scripts/load-test-physical-tenant-profiles.py
+        # Reads the env vars above; --result-file and --summary-file default to GITHUB_OUTPUT and
+        # GITHUB_STEP_SUMMARY.
+        run: load-tests/loadtestctl/loadtestctl physical-tenants profiles
 
       - name: Compose load tester flags
         id: flags

@@ -420,7 +420,8 @@ workflow builds these profiles from the cluster capacity: every tenant runs at a
 allowance (its weighted share of the capacity), and saturating tenants offer more than the whole
 cluster can process. It deploys the mixed scenario of the noisy neighbour epic. Run it with
 `saturating-tenant-count: 0` for the reference without a noisy neighbour, and with the same inputs for
-every build you compare. The job summary lists the rate of every tenant.
+every build you compare. The job summary lists the rate of every tenant. To preview the profiles
+without deploying, see [`loadtestctl physical-tenants profiles`](../loadtestctl/README.md#physical-tenants).
 
 Verify the tenants receive writes — for rdbms, table names fold to the RDBMS's default identifier
 case (e.g. Postgres lowercases unquoted identifiers):

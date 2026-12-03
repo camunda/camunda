@@ -62,6 +62,10 @@ last 30 s (the pool wait), export queues that grow, and a broker stuck in startu
 
 ## Size the workers and the offered load
 
+Preview the workflow's tenant rates and worker counts without deploying. See the
+[loadtestctl README](../../loadtestctl/README.md#physical-tenants) for the `physical-tenants profiles`
+command.
+
 - **Workers.** The daily stress tests run the chart default of 3 worker replicas (capacity 60, 10 threads,
   50 ms completion) for 650 PI/s without secondary storage, over gRPC and REST, and for 300 PI/s with
   Elasticsearch. So one replica carries well over 100 PI/s, and the workflow default of 0.4 replicas per
