@@ -942,34 +942,9 @@
         <artifactId>webapps-backup</artifactId>
         <version>${project.version}</version>
       </dependency>
-      <!-- Operate Modules -->
-      <dependency>
-        <groupId>io.camunda</groupId>
-        <artifactId>operate-webapp</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-
-      <dependency>
-        <groupId>io.camunda</groupId>
-        <artifactId>operate-webjar</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-
       <dependency>
         <groupId>io.camunda</groupId>
         <artifactId>webapp-data-generator</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-
-      <dependency>
-        <groupId>io.camunda</groupId>
-        <artifactId>operate-common</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-
-      <dependency>
-        <groupId>io.camunda</groupId>
-        <artifactId>operate-mvc-auth-commons</artifactId>
         <version>${project.version}</version>
       </dependency>
 

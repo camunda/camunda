@@ -147,8 +147,6 @@ private fun org.gradle.api.initialization.Settings.registerProject(
     project(name).projectDir = settingsDir.resolve(directory)
 }
 
-registerProject(":operate-common", "operate/common")
-
 registerProject(":zeebe-gateway-grpc", "zeebe/gateway-grpc")
 
 if (!quickly) {
@@ -280,8 +278,6 @@ registerProject(":zeebe-journal", "zeebe/journal")
 
 registerProject(":camunda-search-domain", "search/search-domain")
 
-registerProject(":operate-webapp", "operate/webapp")
-
 registerProject(":camunda-spring-boot-4-starter", "clients/camunda-spring-boot-4-starter")
 
 registerProject(":zeebe-gateway-rest", "zeebe/gateway-rest")
@@ -388,8 +384,6 @@ registerProject(
 )
 
 registerProject(":rdbms-exporter", "zeebe/exporters/rdbms-exporter")
-
-registerProject(":operate-webjar", "operate/client")
 
 registerProject(":webapp-webjar", "webapp/client")
 
