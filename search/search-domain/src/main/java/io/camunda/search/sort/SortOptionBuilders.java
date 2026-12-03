@@ -89,6 +89,10 @@ public final class SortOptionBuilders {
     return new CaseSort.Builder();
   }
 
+  public static CaseStageSort.Builder caseStage() {
+    return new CaseStageSort.Builder();
+  }
+
   public static DecisionDefinitionSort.Builder decisionDefinition() {
     return new DecisionDefinitionSort.Builder();
   }
@@ -168,6 +172,11 @@ public final class SortOptionBuilders {
 
   public static CaseSort caseSort(final Function<CaseSort.Builder, ObjectBuilder<CaseSort>> fn) {
     return fn.apply(caseSort()).build();
+  }
+
+  public static CaseStageSort caseStage(
+      final Function<CaseStageSort.Builder, ObjectBuilder<CaseStageSort>> fn) {
+    return fn.apply(caseStage()).build();
   }
 
   public static DecisionDefinitionSort decisionDefinition(
