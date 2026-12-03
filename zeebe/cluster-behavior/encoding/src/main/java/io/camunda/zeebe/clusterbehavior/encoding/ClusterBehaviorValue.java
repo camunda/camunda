@@ -74,8 +74,13 @@ public final class ClusterBehaviorValue extends UnpackedObject {
   }
 
   private SemanticVersion readBehaviorVersion() {
+    final var rawVersion = behaviorVersionProp.getValue();
+    if (rawVersion.capacity() == 0) {
+      // skips the parser, which does not cache a failed parse
+      return ClusterBehavior.UNKNOWN_VERSION;
+    }
     try {
-      return SemanticVersion.parse(bufferAsString(behaviorVersionProp.getValue()))
+      return SemanticVersion.parse(bufferAsString(rawVersion))
           .orElse(ClusterBehavior.UNKNOWN_VERSION);
     } catch (final NumberFormatException e) {
       // a number does not fit an int
