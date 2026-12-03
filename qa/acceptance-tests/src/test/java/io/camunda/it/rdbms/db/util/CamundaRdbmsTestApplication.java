@@ -67,9 +67,16 @@ public final class CamundaRdbmsTestApplication
     try {
       return startDatabaseAndApplication();
     } catch (final RuntimeException | Error e) {
-      // Shared test applications are not closed after a failed start, so a half-started database
-      // container would be re-entered on retry (e.g. JUnit reruns). Stop it so the retry starts
-      // from scratch.
+      // Shared test applications are not closed after a failed start, so a half-started
+      // application would be re-entered on retry (e.g. JUnit reruns): an active Spring context
+      // would make the retry skip startup, using a context connected to a stopped database, and a
+      // half-started database container would be reused. Stop both so the retry starts from
+      // scratch, and keep the original failure.
+      try {
+        super.stop();
+      } catch (final RuntimeException | Error cleanupFailure) {
+        e.addSuppressed(cleanupFailure);
+      }
       try {
         stopDatabaseContainer();
       } catch (final RuntimeException | Error cleanupFailure) {
