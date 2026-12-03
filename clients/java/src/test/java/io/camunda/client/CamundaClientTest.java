@@ -471,6 +471,7 @@ public final class CamundaClientTest {
 
     // when
     builder.connectTimeout(Duration.ZERO);
+    builder.build();
 
     // then
     assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ZERO);
