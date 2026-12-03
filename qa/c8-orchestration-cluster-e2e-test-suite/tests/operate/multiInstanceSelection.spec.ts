@@ -75,7 +75,8 @@ test.describe('Multi Instance Flow Node Selection', () => {
       // longer than the default 10s to settle under CI load.
       await expect(
         operateProcessInstancePage.getSelectedTreeItemsInHistory(
-          /multiInstanceProcess/,
+          'multiInstanceProcess',
+          true,
         ),
       ).toBeVisible({
         timeout: 30000,
@@ -83,17 +84,18 @@ test.describe('Multi Instance Flow Node Selection', () => {
     });
 
     await test.step('Unfold 2x Task B (Multi Instance)', async () => {
-      await operateProcessInstancePage.expandTreeItemInHistory(
-        /^task b \(multi instance\)$/i,
-      );
-      await operateProcessInstancePage.expandTreeItemInHistory(
-        /^task b \(multi instance\)$/i,
-      );
+      for (let i = 0; i < EXPANSIONS_COUNT; i++) {
+        await operateProcessInstancePage.expandTreeItemInHistory(
+          /^task b \(multi instance\)$/i,
+          undefined,
+          i,
+        );
+      }
     });
 
     await test.step('Verify 10x Task B visible', async () => {
       await expect(
-        operateProcessInstancePage.findTreeItemInHistory('Task B'),
+        operateProcessInstancePage.findTreeItemInHistory('Task B', true),
       ).toHaveCount(EXPANSIONS_COUNT * LOOP_CARDINALITY);
     });
   });
