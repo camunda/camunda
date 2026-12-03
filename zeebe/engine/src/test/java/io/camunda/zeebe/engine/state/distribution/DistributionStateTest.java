@@ -254,6 +254,19 @@ public final class DistributionStateTest {
   }
 
   @Test
+  public void shouldBeFinishedOnceRemoved() {
+    // given
+    distributionState.addCommandDistribution(1, createCommandDistributionRecord());
+    assertThat(distributionState.isFinished(1)).isFalse();
+
+    // when
+    distributionState.removeCommandDistribution(1);
+
+    // then
+    assertThat(distributionState.isFinished(1)).isTrue();
+  }
+
+  @Test
   public void shouldRemoveDistribution() {
     // given
     final var distributionRecord = createCommandDistributionRecord();
@@ -588,6 +601,53 @@ public final class DistributionStateTest {
     assertThat(firstHook).map(CommandDistributionHook::getCommandValue).contains(firstHookValue);
     assertThat(secondHook).isEmpty();
     assertThat(thirdHook).map(CommandDistributionHook::getCommandValue).contains(thirdHookValue);
+  }
+
+  @Test
+  public void shouldTrackPendingCompletionsPerPartition() {
+    // given
+    distributionState.addCommandDistribution(10L, createCommandDistributionRecord());
+    distributionState.addPendingCompletion(10L, 2);
+    distributionState.addPendingCompletion(10L, 3);
+
+    // when
+    distributionState.removePendingCompletion(10L, 2);
+
+    // then
+    assertThat(distributionState.hasPendingPartition(10L, 2)).isFalse();
+    assertThat(distributionState.hasPendingPartition(10L, 3)).isTrue();
+    assertThat(distributionState.hasPendingCompletion(10L)).isTrue();
+  }
+
+  @Test
+  public void shouldHaveNoPendingCompletionAfterRemovingTheLast() {
+    // given
+    distributionState.addCommandDistribution(10L, createCommandDistributionRecord());
+    distributionState.addCommandDistribution(11L, createCommandDistributionRecord());
+    distributionState.addPendingCompletion(10L, 2);
+    distributionState.addPendingCompletion(11L, 2);
+
+    // when
+    distributionState.removePendingCompletion(10L, 2);
+
+    // then
+    assertThat(distributionState.hasPendingCompletion(10L)).isFalse();
+    assertThat(distributionState.hasPendingCompletion(11L)).isTrue();
+  }
+
+  @Test
+  public void shouldHavePendingPartitionUntilAcknowledgedAndCompleted() {
+    // given
+    distributionState.addCommandDistribution(10L, createCommandDistributionRecord());
+
+    // when
+    distributionState.addPendingDistribution(10L, 2);
+    distributionState.addPendingCompletion(10L, 3);
+
+    // then
+    assertThat(distributionState.hasPendingPartition(10L, 2)).isTrue();
+    assertThat(distributionState.hasPendingPartition(10L, 3)).isTrue();
+    assertThat(distributionState.hasPendingPartition(10L, 4)).isFalse();
   }
 
   private static CommandDistributionHook hook(final ProcessDefinitionSuspensionRecord hookValue) {

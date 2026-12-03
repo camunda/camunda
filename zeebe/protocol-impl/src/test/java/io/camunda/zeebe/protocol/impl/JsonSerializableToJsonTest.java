@@ -2985,11 +2985,15 @@ final class JsonSerializableToJsonTest {
                   .setIntent(DeploymentIntent.CREATE)
                   .setCommandValue(deploymentRecord)
                   .setAuthInfo(AuthInfo.ofClaims(Map.of(AUTHORIZED_USERNAME, "foo")))
-                  .setStartTime(123L);
+                  .setStartTime(123L)
+                  .setDistributionKey(456L)
+                  .setCompletionDeferred(true);
             },
         """
                 {
                   "startTime": 123,
+                  "distributionKey": 456,
+                  "completionDeferred": true,
                   "partitionId": 1,
                   "queueId": "totally-random-queue-id",
                   "valueType": "DEPLOYMENT",
@@ -3033,6 +3037,8 @@ final class JsonSerializableToJsonTest {
         """
                 {
                   "startTime": -1,
+                  "distributionKey": -1,
+                  "completionDeferred": false,
                   "partitionId": 1,
                   "queueId": null,
                   "valueType": "NULL_VAL",

@@ -140,8 +140,9 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    *     the key identifying the entity that's being distributed. Please note that it must be unique
    *     for command distribution. Don't reuse the key to distribute another command. Don't reuse
    *     the key to distribute another command until the previous command distribution has been
-   *     completed. Additionally, the key determines the order in which the commands are distributed
-   *     if they are distributed ordered, i.e. a queue is specified.
+   *     completed. The key stays reserved until the distribution's COMPLETED, which can come after
+   *     its FINISHED. Additionally, the key determines the order in which the commands are
+   *     distributed if they are distributed ordered, i.e. a queue is specified.
    */
   public RequestBuilder withKey(final long distributionKey) {
     return new DistributionRequest(distributionKey);
@@ -390,13 +391,13 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   }
 
   public void onAcknowledgeDistribution(
-      final long distributionKey, final CommandDistributionRecord recordValue) {
-    final var partitionId = recordValue.getPartitionId();
+      final long distributionKey, final CommandDistributionRecord partitionRecord) {
+    final var partitionId = partitionRecord.getPartitionId();
     final var queueId = distributionState.getQueueIdForDistribution(distributionKey);
 
     // finish the distribution for the partition that acknowledged the distribution
     stateWriter.appendFollowUpEvent(
-        distributionKey, CommandDistributionIntent.ACKNOWLEDGED, recordValue);
+        distributionKey, CommandDistributionIntent.ACKNOWLEDGED, partitionRecord);
 
     getMetrics().removeInflightDistribution(partitionId, queueId.orElse(null));
     getMetrics().removePendingDistribution(partitionId, queueId.orElse(null));
@@ -409,8 +410,8 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       final var finishRecord =
           new CommandDistributionRecord()
               .setPartitionId(currentPartitionId)
-              .setValueType(recordValue.getValueType())
-              .setIntent(recordValue.getIntent());
+              .setValueType(partitionRecord.getValueType())
+              .setIntent(partitionRecord.getIntent());
       queueId.ifPresent(finishRecord::setQueueId);
 
       commandWriter.appendFollowUpCommand(
@@ -430,14 +431,59 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
         distributionKey, CommandDistributionIntent.FINISHED, distributionRecord);
     triggerHook(distributionKey, onAllAcknowledged);
 
+    // otherwise the last partition's COMPLETE_PARTITION completes it, see onCompleteDistribution
+    if (!distributionState.hasPendingCompletion(distributionKey)) {
+      completeDistribution(distributionKey, distributionRecord);
+    }
+
+    getMetrics().removeActiveDistribution();
+  }
+
+  /**
+   * Handles a partition's completion report (COMPLETE_PARTITION): it completed the work the
+   * distributed command started there. The caller ensures the partition's distribution or
+   * completion is still pending.
+   */
+  public void onCompleteDistribution(
+      final long distributionKey, final CommandDistributionRecord partitionRecord) {
+    if (distributionState.hasPendingDistribution(
+        distributionKey, partitionRecord.getPartitionId())) {
+      // the partition's COMPLETE_PARTITION overtook its deferred ACK: acknowledge it first
+      onAcknowledgeDistribution(
+          distributionKey,
+          new CommandDistributionRecord()
+              .setPartitionId(partitionRecord.getPartitionId())
+              .setValueType(partitionRecord.getValueType())
+              .setIntent(partitionRecord.getIntent())
+              .setCompletionDeferred(true));
+    }
+    stateWriter.appendFollowUpEvent(
+        distributionKey, CommandDistributionIntent.PARTITION_COMPLETED, partitionRecord);
+
+    // before FINISH is processed, onFinish completes the distribution instead
+    if (distributionState.isFinished(distributionKey)
+        && !distributionState.hasPendingCompletion(distributionKey)) {
+      completeDistribution(
+          distributionKey,
+          new CommandDistributionRecord()
+              .setPartitionId(currentPartitionId)
+              .setValueType(partitionRecord.getValueType())
+              .setIntent(partitionRecord.getIntent()));
+    }
+  }
+
+  /**
+   * Writes COMPLETED, exactly once: on FINISH if no partition's completion is pending anymore,
+   * otherwise on the last COMPLETE_PARTITION.
+   */
+  private void completeDistribution(
+      final long distributionKey, final CommandDistributionRecord completedRecord) {
     // read before COMPLETED, as it removes the hook
     final var onAllCompleted =
         distributionState.getHook(distributionKey, Trigger.ALL_COMPLETED).orElse(null);
     stateWriter.appendFollowUpEvent(
-        distributionKey, CommandDistributionIntent.COMPLETED, distributionRecord);
+        distributionKey, CommandDistributionIntent.COMPLETED, completedRecord);
     triggerHook(distributionKey, onAllCompleted);
-
-    getMetrics().removeActiveDistribution();
   }
 
   /** Triggers the given hook, if any: writes its command. */
