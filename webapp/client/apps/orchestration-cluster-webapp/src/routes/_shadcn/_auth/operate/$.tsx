@@ -6,12 +6,15 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {Stack} from '@carbon/react';
-import styled from 'styled-components';
+import {createFileRoute, notFound} from '@tanstack/react-router';
+import {operateRouteGuard} from '#/operate/shared/OperateRouteGuard/operateRouteGuard';
 
-const TimeInputStack = styled(Stack)`
-	width: 289px;
-	--cds-stack-gap: 1px;
-`;
+const Route = createFileRoute('/_shadcn/_auth/operate/$')({
+	...operateRouteGuard,
+	beforeLoad: async (ctx) => {
+		await operateRouteGuard.beforeLoad(ctx);
+		throw notFound();
+	},
+});
 
-export {TimeInputStack};
+export {Route};

@@ -78,7 +78,7 @@ const DiagramShell: React.FC<DefaultProps | WithEmptyMessageProps> = ({
 			{status === 'forbidden' && (
 				<DataLoadErrorAlert
 					className={messageClassName}
-					title={t('operate.decisionInstance.ds.forbidden.heading')}
+					title={t('operate.decisionInstance.forbidden.heading')}
 					description={t('operate.decisionInstance.forbidden.description')}
 				/>
 			)}
