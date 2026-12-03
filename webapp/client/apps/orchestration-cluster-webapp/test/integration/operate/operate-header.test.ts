@@ -106,6 +106,7 @@ test.describe('logout', () => {
 		const logoutNotification = operateDashboardPage.header.notifications.getByToastTitle('Log Out');
 		await expect(logoutNotification).toBeVisible();
 		await expect(logoutNotification).toContainText('You are being logged out...');
+		await expect(logoutNotification).toContainText('Just now');
 
 		await expect(page).toHaveURL('/operate/login');
 	});
@@ -130,5 +131,40 @@ test.describe('logout', () => {
 
 		await expect(operateDashboardPage.header.menu).toBeVisible();
 		await expect(operateDashboardPage.header.logoutMenuItem).toBeHidden();
+	});
+});
+
+test.describe('skip link', () => {
+	test('should move focus to the main content without leaving the page', async ({operateDashboardPage, page}) => {
+		await operateDashboardPage.goto();
+		await expect(page.getByRole('main')).toBeVisible();
+
+		await page.keyboard.press('Tab');
+		await expect(page.getByRole('link', {name: 'Skip to main content'})).toBeFocused();
+		await page.keyboard.press('Enter');
+
+		await expect(page.getByRole('main')).toBeFocused();
+		await expect(page).toHaveURL(/\/operate$/);
+	});
+
+	test('should move focus to the not found page content', async ({page}) => {
+		await page.goto('/operate/unknown-page');
+		await expect(page.getByRole('main')).toBeVisible();
+
+		await page.keyboard.press('Tab');
+		await expect(page.getByRole('link', {name: 'Skip to main content'})).toBeFocused();
+		await page.keyboard.press('Enter');
+
+		await expect(page.getByRole('main')).toBeFocused();
+		await expect(page).toHaveURL(/\/operate\/unknown-page$/);
+	});
+});
+
+test.describe('unknown route', () => {
+	test('should keep the Operate tab title on the not found page', async ({page}) => {
+		await page.goto('/operate/unknown-page');
+
+		await expect(page.getByRole('heading', {name: '404 - Page not found'})).toBeVisible();
+		await expect(page).toHaveTitle('Operate - Camunda');
 	});
 });

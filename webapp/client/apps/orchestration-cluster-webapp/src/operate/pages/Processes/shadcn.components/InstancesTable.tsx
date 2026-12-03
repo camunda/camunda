@@ -13,7 +13,7 @@ import {createLink, useNavigate} from '@tanstack/react-router';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {useMachine} from '@xstate/react';
 import {useTranslation} from 'react-i18next';
-import {Alert, Button, EmptyState as DSEmptyState, Link, Skeleton} from '@camunda/design-system';
+import {Alert, Button, EmptyState as DSEmptyState, Link, Skeleton, Text} from '@camunda/design-system';
 import {FunnelX, ShieldAlert, Workflow} from '@camunda/design-system/icons';
 import type {
 	BatchOperationItem,
@@ -111,6 +111,23 @@ function getOperationStatesByInstance(items: BatchOperationItem[]) {
 			OPERATION_STATE_ORDER.filter((state) => states.has(state)).join(', '),
 		]),
 	);
+}
+
+function getFailuresByInstance(items: BatchOperationItem[]) {
+	return items
+		.filter((item) => item.state === 'FAILED')
+		.reduce((failuresByInstance, item) => {
+			if (item.processInstanceKey === null) {
+				return failuresByInstance;
+			}
+			const errors = failuresByInstance.get(item.processInstanceKey) ?? [];
+			failuresByInstance.set(item.processInstanceKey, [...errors, item.errorMessage]);
+			return failuresByInstance;
+		}, new Map<string, (string | null)[]>());
+}
+
+function selectOperationItems({items}: {items: BatchOperationItem[]}) {
+	return {states: getOperationStatesByInstance(items), failures: getFailuresByInstance(items)};
 }
 
 function getActiveOperationsByInstance(items: BatchOperationItem[]) {
@@ -248,13 +265,13 @@ const InstancesTable: React.FC<Props> = ({
 		page: {limit: processInstanceKeys.length},
 	} satisfies QueryBatchOperationItemsRequestBody;
 	const {
-		data: operationStates,
+		data: operationItems,
 		isLoading: areOperationItemsLoading,
 		isError: isOperationItemsError,
 	} = useQuery({
 		...batchOperationItemsForInstancesQueryOptions(operationItemsRequestBody),
 		enabled: isOperationStateColumnVisible && processInstanceKeys.length > 0,
-		select: ({items}) => getOperationStatesByInstance(items),
+		select: selectOperationItems,
 		refetchInterval: (query) =>
 			query.state.data?.items.some(({state}) => state === 'ACTIVE') ? ACTIVE_ITEMS_REFETCH_INTERVAL_MS : false,
 	});
@@ -303,7 +320,7 @@ const InstancesTable: React.FC<Props> = ({
 								) : isOperationItemsError ? (
 									t('operate.shared.errorMessage.message')
 								) : (
-									(operationStates?.get(row.processInstanceKey) ?? '--')
+									(operationItems?.states.get(row.processInstanceKey) ?? '--')
 								),
 						},
 					]
@@ -408,7 +425,7 @@ const InstancesTable: React.FC<Props> = ({
 			isOperationStateColumnVisible,
 			areOperationItemsLoading,
 			isOperationItemsError,
-			operationStates,
+			operationItems,
 			hasVersionTags,
 			hasBusinessIds,
 			isTenantColumnVisible,
@@ -491,6 +508,21 @@ const InstancesTable: React.FC<Props> = ({
 				ariaLabel={t('operate.processes.instancesTable.tableLabel')}
 				isFetching={isRefreshing}
 				emptyState={emptyState}
+				expansion={
+					isOperationStateColumnVisible
+						? (row) => {
+								const failures = operationItems?.failures.get(row.processInstanceKey);
+								return failures === undefined ? null : (
+									<Text as="p" variant="body-sm" className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+										<strong>{t('operate.processes.instancesTable.failureDetails')}</strong>{' '}
+										{failures.map((error) => error ?? t('operate.processes.instancesTable.operationFailed')).join('\n')}
+									</Text>
+								);
+							}
+						: undefined
+				}
+				expandRowLabel={t('operate.processes.instancesTable.expandFailure')}
+				collapseRowLabel={t('operate.processes.instancesTable.collapseFailure')}
 				selectionType="checkbox"
 				selectAllLabel={t('operate.processes.toolbar.selectAll')}
 				selectRowLabel={(key) => t('operate.processes.toolbar.selectRow', {key})}

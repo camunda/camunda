@@ -54,7 +54,7 @@ test.beforeEach(({network}) => {
 
 test('should stage, undo, review, and discard modifications', async ({page, operatePreviewProcessInstancePage}) => {
 	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-	await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+	await page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`}).click();
 	const helper = page.getByRole('dialog', {name: 'Process Instance Modification Mode'});
 	await helper.getByRole('checkbox', {name: "Don't show this message next time"}).click();
 	await helper.getByRole('button', {name: 'Continue'}).click();
@@ -83,9 +83,9 @@ test('should stage, undo, review, and discard modifications', async ({page, oper
 		.getByRole('button', {name: 'Discard', exact: true})
 		.click();
 
-	await expect(page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`})).toBeVisible();
+	await expect(page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`})).toBeVisible();
 	await expect(review).not.toBeVisible();
-	await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+	await page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`}).click();
 	await expect(helper).not.toBeVisible();
 	await expect(review).toBeDisabled();
 });
@@ -97,7 +97,7 @@ test('should apply staged modifications and leave modification mode', async ({
 }) => {
 	network.use(mockModifyProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}));
 	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-	await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+	await page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`}).click();
 	await page
 		.getByRole('dialog', {name: 'Process Instance Modification Mode'})
 		.getByRole('button', {name: 'Continue'})
@@ -110,7 +110,7 @@ test('should apply staged modifications and leave modification mode', async ({
 
 	await expect(page.getByText('Modifications applied')).toBeVisible();
 	await expect(page.getByRole('button', {name: 'Review Modifications'})).not.toBeVisible();
-	await expect(page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`})).toBeVisible();
+	await expect(page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`})).toBeVisible();
 });
 
 test('should warn before leaving modification mode with staged modifications', async ({
@@ -118,7 +118,7 @@ test('should warn before leaving modification mode with staged modifications', a
 	operatePreviewProcessInstancePage,
 }) => {
 	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-	await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+	await page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`}).click();
 	await page
 		.getByRole('dialog', {name: 'Process Instance Modification Mode'})
 		.getByRole('button', {name: 'Continue'})
