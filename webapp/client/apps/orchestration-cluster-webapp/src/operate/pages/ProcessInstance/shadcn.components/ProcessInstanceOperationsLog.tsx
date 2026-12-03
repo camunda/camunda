@@ -152,13 +152,13 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 					icon={<MousePointerClick aria-hidden />}
 					heading={t(
 						hasMultipleInstances
-							? 'operate.processInstance.ds.operationsLog.multiInstanceHeading'
-							: 'operate.processInstance.ds.operationsLog.noInstancesHeading',
+							? 'operate.processInstance.operationsLog.multiInstanceHeading'
+							: 'operate.processInstance.operationsLog.noInstancesHeading',
 					)}
 					description={t(
 						hasMultipleInstances
 							? 'operate.processInstance.operationsLog.multiInstance'
-							: 'operate.processInstance.ds.operationsLog.noInstancesDescription',
+							: 'operate.processInstance.operationsLog.noInstancesDescription',
 					)}
 				/>
 			</CenteredContent>
@@ -188,16 +188,16 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 									size="sm"
 									headingLevel={3}
 									icon={<FunnelX aria-hidden />}
-									heading={t('operate.processInstance.ds.operationsLog.noMatchesHeading')}
-									description={t('operate.processInstance.ds.operationsLog.noMatchesDescription')}
+									heading={t('operate.processInstance.operationsLog.noMatchesHeading')}
+									description={t('operate.processInstance.operationsLog.noMatchesDescription')}
 								/>
 							) : (
 								<EmptyState
 									size="sm"
 									headingLevel={3}
 									icon={<ScrollText aria-hidden />}
-									heading={t('operate.processInstance.ds.operationsLog.emptyHeading')}
-									description={t('operate.processInstance.ds.operationsLog.emptyDescription')}
+									heading={t('operate.processInstance.operationsLog.emptyHeading')}
+									description={t('operate.processInstance.operationsLog.emptyDescription')}
 								/>
 							)
 						) : (

@@ -151,13 +151,13 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 							icon={<Search aria-hidden />}
 							heading={t(
 								hasSearchTerm
-									? 'operate.processInstance.ds.variables.noSearchResultsHeading'
-									: 'operate.processInstance.ds.variables.noDocumentsHeading',
+									? 'operate.processInstance.variables.noSearchResultsHeading'
+									: 'operate.processInstance.variables.noDocumentsHeading',
 							)}
 							description={t(
 								hasSearchTerm
-									? 'operate.processInstance.ds.variables.noSearchResultsDescription'
-									: 'operate.processInstance.ds.variables.noDocumentsDescription',
+									? 'operate.processInstance.variables.noSearchResultsDescription'
+									: 'operate.processInstance.variables.noDocumentsDescription',
 							)}
 						/>
 					</div>

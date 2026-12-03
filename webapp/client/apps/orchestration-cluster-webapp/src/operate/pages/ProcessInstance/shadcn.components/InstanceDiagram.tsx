@@ -304,7 +304,7 @@ const InstanceDiagram: React.FC = () => {
 					status,
 					emptyMessage: {
 						heading: t('operate.processInstance.diagram.noDiagram'),
-						description: t('operate.processInstance.ds.diagram.noDiagramDescription'),
+						description: t('operate.processInstance.diagram.noDiagramDescription'),
 						headingLevel: 2,
 					},
 				} as const)

@@ -90,13 +90,13 @@ const InputOutputMappings: React.FC<{type: MappingType; elementId: string}> = ({
 						icon={<ArrowRightLeft aria-hidden />}
 						heading={t(
 							isInput
-								? 'operate.processInstance.ds.mappings.noInputHeading'
-								: 'operate.processInstance.ds.mappings.noOutputHeading',
+								? 'operate.processInstance.mappings.noInputHeading'
+								: 'operate.processInstance.mappings.noOutputHeading',
 						)}
 						description={t(
 							isInput
-								? 'operate.processInstance.ds.mappings.noInputDescription'
-								: 'operate.processInstance.ds.mappings.noOutputDescription',
+								? 'operate.processInstance.mappings.noInputDescription'
+								: 'operate.processInstance.mappings.noOutputDescription',
 						)}
 					/>
 				</div>
