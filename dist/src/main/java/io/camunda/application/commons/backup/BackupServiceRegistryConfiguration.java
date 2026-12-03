@@ -47,6 +47,7 @@ import io.camunda.webapps.schema.descriptors.index.MappingRuleIndex;
 import io.camunda.webapps.schema.descriptors.index.MetadataIndex;
 import io.camunda.webapps.schema.descriptors.index.ProcessIndex;
 import io.camunda.webapps.schema.descriptors.index.RoleIndex;
+import io.camunda.webapps.schema.descriptors.index.StorageOrdinalIndex;
 import io.camunda.webapps.schema.descriptors.index.TenantIndex;
 import io.camunda.webapps.schema.descriptors.index.UserIndex;
 import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
@@ -213,7 +214,9 @@ public class BackupServiceRegistryConfiguration {
             // OPERATE
             new MetadataIndex(indexPrefix, isElasticsearch),
             // HISTORY DELETION
-            new HistoryDeletionIndex(indexPrefix, isElasticsearch));
+            new HistoryDeletionIndex(indexPrefix, isElasticsearch),
+            // STORAGE ORDINAL LIFECYCLE
+            new StorageOrdinalIndex(indexPrefix, isElasticsearch));
 
     final List<Prio2Backup> prio2 =
         List.of(
