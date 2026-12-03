@@ -306,7 +306,7 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
   public CompletableFuture<Void> moveDocumentsById(
       final String sourceIndexName,
       final String destinationIndexName,
-      final FilterByKeysQuery filter,
+      final FilterByKeysQuery<String> filter,
       final Executor executor) {
 
     return archiveByIdPipeline.moveBetweenIndexes(
@@ -341,7 +341,7 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
   @VisibleForTesting
   CompletableFuture<DocumentBatch<IdWithRouting, SearchAfter>> getArchiveDocIdsBatch(
       final String sourceIndexName,
-      final FilterByKeysQuery filter,
+      final FilterByKeysQuery<String> filter,
       final SearchAfter searchAfter,
       final int size) {
     final Query query = toQuery(filter);

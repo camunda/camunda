@@ -324,7 +324,7 @@ public final class ElasticsearchArchiverRepository extends ElasticsearchReposito
   @VisibleForTesting
   CompletableFuture<DocumentBatch<IdWithRouting, SearchAfter>> getArchiveDocIdsBatch(
       final String sourceIndexName,
-      final FilterByKeysQuery filter,
+      final FilterByKeysQuery<String> filter,
       final SearchAfter searchAfter,
       final int size) {
     final Query query = toQuery(filter);
