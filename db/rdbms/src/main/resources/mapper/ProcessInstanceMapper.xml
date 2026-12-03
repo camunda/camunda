@@ -608,7 +608,7 @@
   </delete>
 
   <!--
-    Special handling for PostgreSQL to delete using ctid or a specified primary key column.
+    Special handling for PostgreSQL to delete using the table's primary key column.
     This avoids issues with large IN clauses by using ANY with an array parameter.
     -->
   <delete id="deleteChildrenByRootProcessInstances" databaseId="postgresql">

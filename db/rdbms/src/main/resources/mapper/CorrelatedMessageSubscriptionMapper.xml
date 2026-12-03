@@ -217,4 +217,29 @@
     <bind name="primaryKeyColumn" value="''"/>
     <include refid="io.camunda.db.rdbms.sql.Commons.processInstanceHistoryDeletion"/>
   </delete>
+
+  <!--
+    Special handling for PostgreSQL: CORRELATED_MESSAGE_SUBSCRIPTION has a composite primary key (MESSAGE_KEY, SUBSCRIPTION_KEY),
+    so the generic Commons fragment (single key column) cannot be used. Delete by primary key in
+    batches, passing the keys as an array parameter to avoid large IN clauses.
+  -->
+  <delete id="deleteRootProcessInstanceRelatedData" databaseId="postgresql">
+    DELETE
+    FROM ${prefix}CORRELATED_MESSAGE_SUBSCRIPTION t1
+    USING (SELECT MESSAGE_KEY, SUBSCRIPTION_KEY
+    FROM ${prefix}CORRELATED_MESSAGE_SUBSCRIPTION
+    WHERE ROOT_PROCESS_INSTANCE_KEY = ANY(#{rootProcessInstanceKeys, jdbcType=ARRAY, typeHandler=io.camunda.db.rdbms.sql.typehandler.PostgresLongListToArrayTypeHandler})
+    LIMIT #{limit}) t2
+    WHERE t1.MESSAGE_KEY = t2.MESSAGE_KEY AND t1.SUBSCRIPTION_KEY = t2.SUBSCRIPTION_KEY
+  </delete>
+
+  <delete id="deleteProcessInstanceRelatedData" databaseId="postgresql">
+    DELETE
+    FROM ${prefix}CORRELATED_MESSAGE_SUBSCRIPTION t1
+    USING (SELECT MESSAGE_KEY, SUBSCRIPTION_KEY
+    FROM ${prefix}CORRELATED_MESSAGE_SUBSCRIPTION
+    WHERE PROCESS_INSTANCE_KEY = ANY(#{processInstanceKeys, jdbcType=ARRAY, typeHandler=io.camunda.db.rdbms.sql.typehandler.PostgresLongListToArrayTypeHandler})
+    LIMIT #{limit}) t2
+    WHERE t1.MESSAGE_KEY = t2.MESSAGE_KEY AND t1.SUBSCRIPTION_KEY = t2.SUBSCRIPTION_KEY
+  </delete>
 </mapper>

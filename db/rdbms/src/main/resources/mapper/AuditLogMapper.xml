@@ -569,7 +569,7 @@
     AND ROWNUM &lt;= #{limit}
   </update>
   <!--
-    Special handling for PostgreSQL to delete using ctid or a specified primary key column.
+    Special handling for PostgreSQL to delete using the table's primary key column.
     This avoids issues with large IN clauses by using ANY with an array parameter.
   -->
   <update id="updateUnsetAuditLogEntityHistoryCleanupDates" databaseId="postgresql">
@@ -680,7 +680,7 @@
   <delete id="deleteProcessDefinitionRelatedData" databaseId="postgresql">
     DELETE
     FROM ${prefix}AUDIT_LOG
-    WHERE ctid IN (SELECT ctid
+    WHERE AUDIT_LOG_KEY IN (SELECT AUDIT_LOG_KEY
     FROM ${prefix}AUDIT_LOG
     WHERE PROCESS_DEFINITION_KEY IN
     <foreach collection="processDefinitionKeys" item="key" open="(" separator=", " close=")">

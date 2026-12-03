@@ -508,7 +508,7 @@
     but use XMLTABLE to handle large lists of keys. Oracle has a natural limit of 1000 elements per IN clause.
   -->
   <sql id="historyCleanup" databaseId="postgresql">
-    <bind name="keyColumn" value="primaryKeyColumn != null &amp;&amp; primaryKeyColumn != '' ? primaryKeyColumn : 'ctid'"/>
+    <bind name="keyColumn" value="primaryKeyColumn"/>
     DELETE
     FROM ${prefix}${tableName} t1
     USING (SELECT ${keyColumn}
@@ -558,11 +558,11 @@
   </sql>
 
   <!--
-    Special handling for PostgreSQL to delete using ctid or a specified primary key column.
+    Special handling for PostgreSQL to delete using the table's primary key column (primaryKeyColumn is required).
     This avoids issues with large IN clauses by using ANY with an array parameter.
     -->
   <sql id="historyDeletionByKeys" databaseId="postgresql">
-    <bind name="keyColumn" value="primaryKeyColumn != null &amp;&amp; primaryKeyColumn != '' ? primaryKeyColumn : 'ctid'"/>
+    <bind name="keyColumn" value="primaryKeyColumn"/>
     DELETE
     FROM ${prefix}${tableName} t1
     USING (SELECT ${keyColumn}
