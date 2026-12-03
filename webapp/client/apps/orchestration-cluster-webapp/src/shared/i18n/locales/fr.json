@@ -1210,64 +1210,6 @@
 				"drainingDescriptionVersion": "Cette version de la définition de processus est programmée pour suppression et sera automatiquement supprimée une fois que toutes ses instances en cours seront terminées."
 			},
 			"processes": {
-				"ds": {
-					"filters": {
-						"searchByName": "Rechercher par nom de processus",
-						"selectVersion": "Sélectionner une version de processus",
-						"searchByElement": "Rechercher par élément de processus",
-						"batchOperationKey": "Clé d'opération par lot",
-						"endDateRange": "Plage de dates de fin",
-						"errorMessage": "Message d'erreur",
-						"finishedInstances": "Instances terminées",
-						"instancesStates": "États des instances",
-						"parentProcessInstanceKey": "Clé de l'instance de processus parente",
-						"processInstanceKey": "Clé(s) d'instance de processus",
-						"removeFilter": "Supprimer le filtre : {{label}}",
-						"runningInstances": "Instances en cours",
-						"startDateRange": "Plage de dates de début"
-					},
-					"instancesTable": {
-						"title": "Instances de processus",
-						"panelLabel": "Panneau des instances de processus",
-						"processInstanceKey": "Clé d'instance de processus",
-						"parentProcessInstanceKey": "Clé d'instance de processus parente",
-						"versionTag": "Étiquette de version",
-						"startDate": "Date de début",
-						"endDate": "Date de fin",
-						"operationState": "État de l'opération",
-						"operationStateLoading": "Chargement des états des opérations",
-						"emptyMessage": "Aucune instance ne correspond à ces filtres",
-						"emptyAdditionalInfo": "Pour voir des résultats, sélectionnez au moins un état d'instance",
-						"emptyFilteredDescription": "Modifiez ou effacez les filtres pour voir plus d’instances.",
-						"emptyNoStateHeading": "Sélectionnez un état d’instance",
-						"emptyDefaultHeading": "Aucune instance en cours pour le moment",
-						"emptyDefaultDescription": "Les instances apparaissent ici dès qu’un processus démarre. Pour voir les instances terminées, sélectionnez-les dans les filtres."
-					},
-					"toolbar": {
-						"selectAll": "Sélectionner toutes les instances",
-						"selected": "{{total}} instances sélectionnées",
-						"selected_other": "{{total}} instances sélectionnées",
-						"selected_one": "{{total}} instance sélectionnée"
-					},
-					"diagramPanel": {
-						"ariaLabel": "Panneau du diagramme",
-						"multipleTenantsSelected": "Le processus « {{name}} » existe dans plusieurs locataires",
-						"multipleVersionsSelected": "Plusieurs versions sont sélectionnées pour le processus « {{name}} »",
-						"noProcessSelected": "Sélectionnez un processus",
-						"selectProcessInFilters": "Pour voir un diagramme, sélectionnez un processus dans le panneau des filtres",
-						"selectSingleTenant": "Pour voir un diagramme, sélectionnez un seul locataire",
-						"selectSingleVersion": "Pour voir un diagramme, sélectionnez une seule version"
-					},
-					"diagramHeader": {
-						"copyButtonDescription": "ID du processus / Cliquer pour copier",
-						"copyButtonTitle": "Copier l'ID du processus : {{id}}"
-					},
-					"migration": {
-						"noElementsHeading": "Aucun élément à associer",
-						"noElementsDescription": "Le processus source ne contient aucun élément ni flux de séquence associable. Quittez la migration et sélectionnez un autre processus.",
-						"selectTargetDescription": "Choisissez une cible pour voir son diagramme et associer les éléments source."
-					}
-				},
 				"migration": {
 					"migrate": "Migrer",
 					"selectSource": "Pour démarrer la migration, choisissez d’abord un processus et une version.",
@@ -1326,7 +1268,10 @@
 					"summaryMapping": "Les éléments et flux de séquence listés ci-dessous seront mappés de la source à gauche vers la cible à droite.",
 					"confirmationTitle": "Confirmation de la migration",
 					"confirmationLabel": "Saisissez MIGRATE pour confirmer",
-					"confirmationInvalid": "La valeur doit correspondre à MIGRATE"
+					"confirmationInvalid": "La valeur doit correspondre à MIGRATE",
+					"noElementsHeading": "Aucun élément à associer",
+					"noElementsDescription": "Le processus source ne contient aucun élément ni flux de séquence associable. Quittez la migration et sélectionnez un autre processus.",
+					"selectTargetDescription": "Choisissez une cible pour voir son diagramme et associer les éléments source."
 				},
 				"batchModification": {
 					"frameTitle": "Mode de modification par lot",
@@ -1379,11 +1324,11 @@
 					"resume": "Reprendre",
 					"discard": "Abandonner",
 					"bulkActionsLabel": "Actions groupées",
-					"selectAll": "Sélectionner tous les éléments",
+					"selectAll": "Sélectionner toutes les instances",
 					"selectRow": "Sélectionner l’instance {{key}}",
-					"selected": "{{total}} éléments sélectionnés",
-					"selected_other": "{{total}} éléments sélectionnés",
-					"selected_one": "{{total}} élément sélectionné",
+					"selected": "{{total}} instances sélectionnées",
+					"selected_other": "{{total}} instances sélectionnées",
+					"selected_one": "{{total}} instance sélectionnée",
 					"heading": "Appliquer l’opération",
 					"apply": "Appliquer",
 					"confirm": "{{total}} instances sélectionnées pour l’opération « {{action}} ».",
@@ -1487,7 +1432,7 @@
 					"hasRetriesLeft": "Tâche échouée avec des tentatives restantes",
 					"startDateRange": "Plage de dates de début",
 					"endDateRange": "Plage de dates de fin",
-					"removeFilter": "Supprimer le filtre {{label}}",
+					"removeFilter": "Supprimer le filtre : {{label}}",
 					"startDatePopoverTitle": "Filtrer les instances par date de début",
 					"endDatePopoverTitle": "Filtrer les instances par date de fin"
 				},
@@ -1503,7 +1448,7 @@
 					"startDate": "Date de début",
 					"endDate": "Date de fin",
 					"operationState": "État de l'opération",
-					"operationStateLoading": "Chargement...",
+					"operationStateLoading": "Chargement des états des opérations",
 					"operationFailed": "Échec de l'opération",
 					"failureDetails": "Détails de l'échec",
 					"expandFailure": "Afficher les détails de l'échec pour l'instance {{key}}",
@@ -1522,11 +1467,15 @@
 					"viewInstance": "Afficher l'instance {{key}}",
 					"viewParentInstance": "Afficher l'instance parente {{key}}",
 					"none": "Aucune",
-					"emptyMessage": "Aucune instance ne correspond à ce jeu de filtres",
+					"emptyMessage": "Aucune instance ne correspond à ces filtres",
 					"emptyAdditionalInfo": "Pour voir des résultats, sélectionnez au moins un état d'instance",
 					"tableLabel": "Instances de processus",
 					"errorTitle": "Impossible de récupérer les données",
-					"errorDescription": "Une erreur s'est produite lors du chargement des instances. Réessayez."
+					"errorDescription": "Une erreur s'est produite lors du chargement des instances. Réessayez.",
+					"emptyFilteredDescription": "Modifiez ou effacez les filtres pour voir plus d’instances.",
+					"emptyNoStateHeading": "Sélectionnez un état d’instance",
+					"emptyDefaultHeading": "Aucune instance en cours pour le moment",
+					"emptyDefaultDescription": "Les instances apparaissent ici dès qu’un processus démarre. Pour voir les instances terminées, sélectionnez-les dans les filtres."
 				},
 				"diagramHeader": {
 					"title": "Processus",
@@ -1560,11 +1509,11 @@
 					"loadingMessage": "Suppression de la définition de processus en cours"
 				},
 				"diagramPanel": {
-					"multipleVersionsSelected": "Plusieurs versions sont sélectionnées pour le processus \"{{name}}\"",
+					"multipleVersionsSelected": "Plusieurs versions sont sélectionnées pour le processus « {{name}} »",
 					"selectSingleVersion": "Pour voir un diagramme, sélectionnez une seule version",
 					"multipleTenantsSelected": "Le processus « {{name}} » existe dans plusieurs locataires",
 					"selectSingleTenant": "Pour voir un diagramme, sélectionnez un seul locataire",
-					"noProcessSelected": "Aucun processus n'est sélectionné",
+					"noProcessSelected": "Sélectionnez un processus",
 					"selectProcessInFilters": "Pour voir un diagramme, sélectionnez un processus dans le panneau des filtres",
 					"processNotFoundTitle": "Le processus n'a pas pu être trouvé",
 					"ariaLabel": "Panneau du diagramme"
@@ -1578,7 +1527,7 @@
 				},
 				"diagramHeader": {
 					"title": "Décision",
-					"copyButtonDescription": "ID de décision / Cliquer pour copier"
+					"copyButtonDescription": "ID de décision / cliquer pour copier"
 				},
 				"diagramPanel": {
 					"multipleVersionsSelected": "Plusieurs versions sont sélectionnées pour la décision \"{{name}}\"",
@@ -1586,7 +1535,7 @@
 					"selectSingleVersion": "Pour voir une table de décision ou une expression littérale, sélectionnez une seule version",
 					"multipleTenantsSelected": "La décision \"{{name}}\" existe dans plusieurs locataires",
 					"selectSingleTenant": "Pour voir une table de décision ou une expression littérale, sélectionnez un seul locataire",
-					"noDecisionSelected": "Aucune décision n'est sélectionnée",
+					"noDecisionSelected": "Sélectionnez une décision",
 					"selectDecisionInFilters": "Pour voir une table de décision ou une expression littérale, sélectionnez une décision dans le panneau de filtres",
 					"decisionNotFoundTitle": "La décision n'a pas pu être trouvée"
 				},
@@ -1607,7 +1556,8 @@
 					"businessId": "ID métier",
 					"evaluationDateRange": "Plage de dates d'évaluation",
 					"evaluationDatePopoverTitle": "Filtrer les décisions par date d'évaluation",
-					"removeFilter": "Supprimer le filtre {{label}}"
+					"removeFilter": "Supprimer le filtre {{label}}",
+					"versionDisabledReason": "Sélectionnez d’abord une décision pour choisir une version"
 				},
 				"instancesTable": {
 					"title": "Instances de décision",
@@ -1645,10 +1595,12 @@
 					"deleteModalBodyTruncated": "{{count}}+ instances sélectionnées pour l'opération de suppression. Cela supprime définitivement les instances de décision sélectionnées et leur historique. Cette action est irréversible.",
 					"deleteSuccessTitle": "L'opération de lot « {{operationType}} » a été démarrée",
 					"deleteSuccessSubtitle": "Vous pouvez suivre son avancement dans la page Opérations par lot",
-					"deleteSuccessActionLabel": "Voir les détails de l'opération"
+					"deleteSuccessActionLabel": "Voir les détails de l'opération",
+					"instanceSelected": "{{count}} instance sélectionnée",
+					"instancesSelected": "{{count}} instances sélectionnées"
 				},
 				"definitionDeletion": {
-					"buttonTitle": "Supprimer la définition de décision \"{{name}} - Version {{version}}\"",
+					"buttonTitle": "Supprimer le DRD « {{name}} » et toutes les instances de décision",
 					"loadingMessage": "Suppression de la définition de décision en cours",
 					"title": "Supprimer le DRD",
 					"description": "Vous êtes sur le point de supprimer le DRD suivant :",
@@ -1659,50 +1611,8 @@
 					"documentation": "En savoir plus sur la suppression d'une définition de décision",
 					"details": "Détails du DRD",
 					"drdName": "Nom du DRD",
-					"successTitle": "Opération créée"
-				},
-				"ds": {
-					"diagramHeader": {
-						"copyButtonDescription": "ID de décision / cliquer pour copier"
-					},
-					"definitionDeletion": {
-						"buttonLabel": "Supprimer le DRD",
-						"buttonTitle": "Supprimer le DRD « {{name}} » et toutes les instances de décision",
-						"details": "Détails du DRD"
-					},
-					"diagramPanel": {
-						"multipleTenantsSelected": "La décision \"{{name}}\" existe dans plusieurs locataires",
-						"multipleVersionsSelected": "Plusieurs versions sont sélectionnées pour la décision \"{{name}}\"",
-						"ariaLabel": "Panneau de décision",
-						"noDecisionSelected": "Sélectionnez une décision",
-						"selectDecisionInFilters": "Pour voir une table de décision ou une expression littérale, sélectionnez une décision dans le panneau de filtres",
-						"selectSingleTenant": "Pour voir une table de décision ou une expression littérale, sélectionnez un seul locataire",
-						"selectSingleVersion": "Pour voir une table de décision ou une expression littérale, sélectionnez une seule version"
-					},
-					"filters": {
-						"decisionInstanceKey": "Clé(s) d'instance de décision",
-						"evaluationDateRange": "Plage de dates d'évaluation",
-						"instancesStates": "États des instances",
-						"processInstanceKey": "Clé d'instance de processus",
-						"removeFilter": "Supprimer le filtre {{label}}",
-						"searchByName": "Rechercher par nom de décision",
-						"selectVersion": "Sélectionner une version de décision",
-						"versionDisabledReason": "Sélectionnez d’abord une décision pour choisir une version"
-					},
-					"instancesTable": {
-						"decisionInstanceKey": "Clé d'instance de décision",
-						"emptyAdditionalInfo": "Pour voir des résultats, sélectionnez au moins un état d'instance",
-						"emptyMessage": "Aucune instance ne correspond à cet ensemble de filtres",
-						"evaluationDate": "Date d'évaluation",
-						"processInstanceKey": "Clé d'instance de processus",
-						"title": "Instances de décision"
-					},
-					"toolbar": {
-						"deleteSuccessSubtitle": "Vous pouvez suivre son avancement dans la page Opérations par lot",
-						"deleteSuccessActionLabel": "Voir les détails de l'opération",
-						"instanceSelected": "{{count}} instance sélectionnée",
-						"instancesSelected": "{{count}} instances sélectionnées"
-					}
+					"successTitle": "Opération créée",
+					"buttonLabel": "Supprimer le DRD"
 				}
 			},
 			"decisionInstance": {
@@ -1715,7 +1625,13 @@
 					"resize": "Redimensionner le panneau DRD",
 					"maximize": "Agrandir le panneau DRD",
 					"minimize": "Réduire le panneau DRD",
-					"close": "Fermer le panneau DRD"
+					"close": "Fermer le panneau DRD",
+					"zoomIn": "Zoom avant",
+					"zoomOut": "Zoom arrière",
+					"resetZoom": "Réinitialiser le zoom",
+					"unavailableTitle": "Aucun diagramme disponible",
+					"unavailableInfo": "Cette décision ne fait pas partie d'un diagramme des exigences de décision.",
+					"content": "Contenu du diagramme des exigences de décision"
 				},
 				"variablesPanel": {
 					"tabsLabel": "Onglets du panneau des variables",
@@ -1730,7 +1646,12 @@
 					"rule": "Règle",
 					"noInput": "Aucune entrée disponible car l'évaluation a échoué",
 					"noOutput": "Aucune sortie disponible car l'évaluation a échoué",
-					"noResult": "Aucun résultat disponible car l'évaluation a échoué"
+					"noResult": "Aucun résultat disponible car l'évaluation a échoué",
+					"loadingResult": "Chargement du résultat",
+					"noResultHeading": "Aucun résultat disponible",
+					"noInputHeading": "Aucune entrée disponible",
+					"noOutputHeading": "Aucune sortie disponible",
+					"evaluationFailedDescription": "L'évaluation a échoué. Consultez le message d'échec ci-dessus et la définition de décision."
 				},
 				"header": {
 					"decisionInstanceKeyColumn": "Clé d'instance de décision",
@@ -1746,107 +1667,18 @@
 					"openDrdButton": "Ouvrir le diagramme des exigences de décision"
 				},
 				"forbidden": {
-					"heading": "403 - Vous n'avez pas la permission de consulter ces informations",
+					"heading": "Vous n'avez pas la permission de consulter ces informations",
 					"description": "Contactez votre administrateur pour obtenir l'accès.",
 					"learnMoreLink": "En savoir plus sur les autorisations"
 				},
 				"panel": {
 					"label": "panneau de décision",
-					"unknownEvaluationFailure": "L'évaluation a échoué avec une erreur inconnue"
-				},
-				"ds": {
-					"title": "Instance de décision Operate",
-					"pageTitle": "Operate : Instance de décision {{decisionInstanceId}} de {{name}}",
-					"drd": {
-						"title": "Diagramme des exigences de décision",
-						"resize": "Redimensionner le panneau DRD",
-						"maximize": "Agrandir le panneau DRD",
-						"minimize": "Réduire le panneau DRD",
-						"close": "Fermer le panneau DRD",
-						"zoomIn": "Zoom avant",
-						"zoomOut": "Zoom arrière",
-						"resetZoom": "Réinitialiser le zoom",
-						"unavailableTitle": "Aucun diagramme disponible",
-						"unavailableInfo": "Cette décision ne fait pas partie d'un diagramme des exigences de décision.",
-						"content": "Contenu du diagramme des exigences de décision"
-					},
-					"header": {
-						"decisionInstanceKeyColumn": "Clé d'instance de décision",
-						"evaluationDateColumn": "Date d'évaluation",
-						"processInstanceColumn": "Clé d'instance de processus",
-						"openDrdButton": "Ouvrir le diagramme des exigences de décision"
-					},
-					"variablesPanel": {
-						"tabsLabel": "Onglets du panneau des variables",
-						"inputsAndOutputs": "Entrées et sorties",
-						"loadingResult": "Chargement du résultat",
-						"noResultHeading": "Aucun résultat disponible",
-						"noInputHeading": "Aucune entrée disponible",
-						"noOutputHeading": "Aucune sortie disponible",
-						"evaluationFailedDescription": "L'évaluation a échoué. Consultez le message d'échec ci-dessus et la définition de décision."
-					},
-					"forbidden": {
-						"heading": "Vous n'avez pas la permission de consulter ces informations"
-					},
-					"panel": {
-						"unknownEvaluationFailure": "L'évaluation a échoué pour une raison inconnue. Vérifiez les valeurs d'entrée et la définition de décision.",
-						"expandFailure": "Afficher le message complet",
-						"collapseFailure": "Réduire le message"
-					}
+					"unknownEvaluationFailure": "L'évaluation a échoué pour une raison inconnue. Vérifiez les valeurs d'entrée et la définition de décision.",
+					"expandFailure": "Afficher le message complet",
+					"collapseFailure": "Réduire le message"
 				}
 			},
 			"processInstance": {
-				"ds": {
-					"forbidden": {
-						"heading": "Vous n'avez pas la permission de consulter ces informations"
-					},
-					"incidents": {
-						"noMatchesHeading": "Aucun incident ne correspond à ces types d’erreur",
-						"noMatchesDescription": "Effacez le filtre de type d’erreur pour voir tous les incidents.",
-						"emptyHeading": "Aucun incident ouvert",
-						"emptyDescription": "Les incidents apparaissent ici lorsqu’un élément de cette instance échoue.",
-						"noElementIncidentsHeading": "Aucun incident sur cet élément",
-						"noElementIncidentsDescription": "Sélectionnez un autre élément ou effacez la sélection pour voir tous les incidents."
-					},
-					"operationsLog": {
-						"multiInstanceHeading": "Sélectionnez une seule instance d’élément",
-						"noInstancesHeading": "Cet élément ne s’est pas encore exécuté",
-						"noInstancesDescription": "Les opérations apparaissent ici dès que l’élément s’exécute. Sélectionnez un autre élément dans l’historique de l’instance.",
-						"emptyHeading": "Aucune opération pour le moment",
-						"emptyDescription": "Les opérations sur cette instance, comme les nouvelles tentatives ou les modifications de variables, apparaissent ici.",
-						"noMatchesHeading": "Aucune opération ne correspond à ces filtres",
-						"noMatchesDescription": "Modifiez le filtre de type d’opération ou de type d’entité pour voir plus d’opérations."
-					},
-					"listeners": {
-						"emptyAllHeading": "Aucun listener sur cet élément",
-						"emptyTaskHeading": "Aucun listener de tâche utilisateur sur cet élément",
-						"emptyExecutionHeading": "Aucun listener d'exécution sur cet élément",
-						"emptyDescription": "Sélectionnez un autre élément dans le diagramme pour voir ses listeners."
-					},
-					"variables": {
-						"emptyHeading": "Cet élément n'a pas de variables",
-						"emptyDescription": "Les variables apparaissent ici dès que l'élément les définit. Sélectionnez un autre élément pour voir ses variables.",
-						"multiInstanceDescription": "Pour voir les variables, sélectionnez une seule instance d'élément dans l'historique de l'instance.",
-						"noSearchResultsHeading": "Aucune variable ne correspond à votre recherche",
-						"noSearchResultsDescription": "Modifiez ou effacez le terme de recherche pour voir plus de variables.",
-						"noDocumentsHeading": "Aucune variable de document pour l'instant",
-						"noDocumentsDescription": "Les variables de document apparaissent ici dès que l'instance reçoit des documents."
-					},
-					"mappings": {
-						"noInputHeading": "Aucun mapping d'entrée défini",
-						"noInputDescription": "Définissez des mappings d'entrée pour cet élément dans le modèle de processus afin d'associer des variables à sa portée.",
-						"noOutputHeading": "Aucun mapping de sortie défini",
-						"noOutputDescription": "Définissez des mappings de sortie pour cet élément dans le modèle de processus afin d'exporter des variables hors de sa portée."
-					},
-					"details": {
-						"noElementHeading": "Aucun élément sélectionné",
-						"noElementDescription": "Sélectionnez un élément dans le diagramme pour voir ses détails.",
-						"multiInstanceDescription": "Pour voir les détails, sélectionnez une seule instance d'élément dans l'historique de l'instance."
-					},
-					"diagram": {
-						"noDiagramDescription": "La définition de processus ne contient aucun diagramme à afficher. Vérifiez le modèle dans Modeler."
-					}
-				},
 				"history": {
 					"title": "Historique de l’instance",
 					"tabs": "Onglets de l’instance de processus",
@@ -1909,7 +1741,8 @@
 					"moreAgents_one": "+ {{count}} autre agent actif",
 					"moreAgents_other": "+ {{count}} autres agents actifs",
 					"calledProcessError": "Impossible de trouver les instances appelées",
-					"calledDecisionError": "Impossible de trouver les instances de décision appelées"
+					"calledDecisionError": "Impossible de trouver les instances de décision appelées",
+					"noDiagramDescription": "La définition de processus ne contient aucun diagramme à afficher. Vérifiez le modèle dans Modeler."
 				},
 				"title": "Instance de processus Operate",
 				"operations": {
@@ -1954,7 +1787,7 @@
 					"none": "Aucune"
 				},
 				"forbidden": {
-					"heading": "403 - Vous n'avez pas la permission de consulter ces informations",
+					"heading": "Vous n'avez pas la permission de consulter ces informations",
 					"description": "Contactez votre administrateur pour obtenir l'accès.",
 					"learnMoreLink": "En savoir plus sur les autorisations"
 				},
@@ -1967,7 +1800,14 @@
 						"entityKey": "Clé d'entité",
 						"result": "Résultat"
 					},
-					"list": "Liste du journal des opérations"
+					"list": "Liste du journal des opérations",
+					"multiInstanceHeading": "Sélectionnez une seule instance d’élément",
+					"noInstancesHeading": "Cet élément ne s’est pas encore exécuté",
+					"noInstancesDescription": "Les opérations apparaissent ici dès que l’élément s’exécute. Sélectionnez un autre élément dans l’historique de l’instance.",
+					"emptyHeading": "Aucune opération pour le moment",
+					"emptyDescription": "Les opérations sur cette instance, comme les nouvelles tentatives ou les modifications de variables, apparaissent ici.",
+					"noMatchesHeading": "Aucune opération ne correspond à ces filtres",
+					"noMatchesDescription": "Modifiez le filtre de type d’opération ou de type d’entité pour voir plus d’opérations."
 				},
 				"variables": {
 					"search": "Rechercher des variables par nom",
@@ -2018,7 +1858,14 @@
 						"duplicateName": "Le nom doit être unique",
 						"invalidValue": "La valeur doit être au format JSON",
 						"emptyValue": "La valeur doit être renseignée"
-					}
+					},
+					"emptyHeading": "Cet élément n'a pas de variables",
+					"emptyDescription": "Les variables apparaissent ici dès que l'élément les définit. Sélectionnez un autre élément pour voir ses variables.",
+					"multiInstanceDescription": "Pour voir les variables, sélectionnez une seule instance d'élément dans l'historique de l'instance.",
+					"noSearchResultsHeading": "Aucune variable ne correspond à votre recherche",
+					"noSearchResultsDescription": "Modifiez ou effacez le terme de recherche pour voir plus de variables.",
+					"noDocumentsHeading": "Aucune variable de document pour l'instant",
+					"noDocumentsDescription": "Les variables de document apparaissent ici dès que l'instance reçoit des documents."
 				},
 				"details": {
 					"title": "Détails",
@@ -2143,7 +1990,10 @@
 						"cacheWriteTokens": "Écriture du cache : {{value}}",
 						"outputTokens": "Sortie : {{value}}",
 						"outputTokensWithReasoning": "{{output}} ({{value}} de raisonnement)"
-					}
+					},
+					"noElementHeading": "Aucun élément sélectionné",
+					"noElementDescription": "Sélectionnez un élément dans le diagramme pour voir ses détails.",
+					"multiInstanceDescription": "Pour voir les détails, sélectionnez une seule instance d'élément dans l'historique de l'instance."
 				},
 				"mappings": {
 					"inputTitle": "Les mappages d’entrée sont définis lors de la modélisation du diagramme.",
@@ -2157,7 +2007,11 @@
 					"localVariableName": "Nom de la variable locale",
 					"processVariableName": "Nom de la variable de processus",
 					"assignmentValue": "Valeur d’affectation de la variable",
-					"loading": "Chargement des affectations"
+					"loading": "Chargement des affectations",
+					"noInputHeading": "Aucun mapping d'entrée défini",
+					"noInputDescription": "Définissez des mappings d'entrée pour cet élément dans le modèle de processus afin d'associer des variables à sa portée.",
+					"noOutputHeading": "Aucun mapping de sortie défini",
+					"noOutputDescription": "Définissez des mappings de sortie pour cet élément dans le modèle de processus afin d'exporter des variables hors de sa portée."
 				},
 				"listeners": {
 					"filter": {
@@ -2175,7 +2029,11 @@
 					"emptyAll": "Cet élément n’a ni écouteur d’exécution ni écouteur de tâche utilisateur",
 					"emptyTask": "Cet élément n’a aucun écouteur de tâche utilisateur",
 					"emptyExecution": "Cet élément n’a aucun écouteur d’exécution",
-					"loading": "Chargement des listeners"
+					"loading": "Chargement des listeners",
+					"emptyAllHeading": "Aucun listener sur cet élément",
+					"emptyTaskHeading": "Aucun listener de tâche utilisateur sur cet élément",
+					"emptyExecutionHeading": "Aucun listener d'exécution sur cet élément",
+					"emptyDescription": "Sélectionnez un autre élément dans le diagramme pour voir ses listeners."
 				},
 				"modification": {
 					"pageHeading": "Operate Instance de processus - Mode de modification",
@@ -2307,7 +2165,13 @@
 						"RESOURCE_NOT_FOUND": "Ressource introuvable.",
 						"AD_HOC_SUB_PROCESS_NO_RETRIES": "Erreur du sous-processus ad hoc (plus aucune tentative).",
 						"SECRET_RESOLUTION_ERROR": "Erreur de résolution du secret."
-					}
+					},
+					"noMatchesHeading": "Aucun incident ne correspond à ces types d’erreur",
+					"noMatchesDescription": "Effacez le filtre de type d’erreur pour voir tous les incidents.",
+					"emptyHeading": "Aucun incident ouvert",
+					"emptyDescription": "Les incidents apparaissent ici lorsqu’un élément de cette instance échoue.",
+					"noElementIncidentsHeading": "Aucun incident sur cet élément",
+					"noElementIncidentsDescription": "Sélectionnez un autre élément ou effacez la sélection pour voir tous les incidents."
 				}
 			},
 			"operations": {
@@ -2333,8 +2197,8 @@
 				"emptyState": {
 					"noItemsTitle": "Aucune entrée dans le journal des opérations pour le moment",
 					"noItemsDescription": "Les opérations que vous effectuez dans l'interface ou via l'API apparaîtront ici.",
-					"noResultsTitle": "Aucun journal des opérations trouvé",
-					"noResultsDescription": "Essayez d'ajuster vos filtres ou revenez plus tard."
+					"noResultsTitle": "Aucune opération ne correspond à ces filtres",
+					"noResultsDescription": "Modifiez ou effacez les filtres pour voir plus d’opérations."
 				},
 				"filters": {
 					"tenant": "Tenant",
@@ -2401,12 +2265,6 @@
 				},
 				"notifications": {
 					"fetchFailed": "Impossible de récupérer les journaux d'audit"
-				},
-				"ds": {
-					"emptyState": {
-						"noResultsTitle": "Aucune opération ne correspond à ces filtres",
-						"noResultsDescription": "Modifiez ou effacez les filtres pour voir plus d’opérations."
-					}
 				}
 			},
 			"batchOperations": {
@@ -2438,10 +2296,8 @@
 				"pageSelectLabel_other": "Page sur {{count}} pages",
 				"pageText": "page {{page}}",
 				"pageOf": "Page {{page}} sur {{count}}",
-				"ds": {
-					"emptyHeading": "Aucune opération par lots pour le moment",
-					"emptyDescription": "Sélectionnez des instances sur la page Processus ou Décisions et appliquez une action pour lancer une opération par lots."
-				}
+				"emptyHeading": "Aucune opération par lots pour le moment",
+				"emptyDescription": "Sélectionnez des instances sur la page Processus ou Décisions et appliquez une action pour lancer une opération par lots."
 			},
 			"batchOperation": {
 				"title": "Opérations par lots",
@@ -2474,21 +2330,16 @@
 					"viewProcessInstance": "Voir l'instance de processus {{key}}",
 					"failureReason": "Raison de l'échec :",
 					"failureDetails": "Détails de l'échec",
-					"expandFailure": "Afficher les détails de l'échec pour l'élément {{key}}",
+					"expandFailure": "Afficher les détails de l'échec",
 					"emptyMessage": "Aucun élément trouvé",
 					"retryHint": "Les éléments ne sont peut-être plus à jour. Réessayez de les charger.",
 					"retry": "Réessayer",
-					"retrying": "Nouvelle tentative de chargement des éléments"
-				},
-				"ds": {
-					"itemsTable": {
-						"tableLabel": "Éléments de l'opération par lots",
-						"expandFailure": "Afficher les détails de l'échec",
-						"collapseFailure": "Masquer les détails de l'échec",
-						"itemStatusPrefix": "Statut de l'élément",
-						"emptyHeading": "Aucun élément pour le moment",
-						"emptyDescription": "Les éléments apparaissent ici au fur et à mesure que l’opération par lots les traite."
-					}
+					"retrying": "Nouvelle tentative de chargement des éléments",
+					"tableLabel": "Éléments de l'opération par lots",
+					"collapseFailure": "Masquer les détails de l'échec",
+					"itemStatusPrefix": "Statut de l'élément",
+					"emptyHeading": "Aucun élément pour le moment",
+					"emptyDescription": "Les éléments apparaissent ici au fur et à mesure que l’opération par lots les traite."
 				},
 				"actions": {
 					"suspend": "Suspendre",
@@ -2777,20 +2628,7 @@
 					"active_one": "{{count}} instance active",
 					"active_other": "{{count}} instances actives"
 				},
-				"sortableTable": {
-					"sortBy": "Trier par {{label}}"
-				},
-				"ds": {
-					"operations": {
-						"retryTitle": "Réessayer l'instance {{processInstanceKey}}",
-						"cancelTitle": "Annuler l'instance {{processInstanceKey}}",
-						"modifyTitle": "Modifier l'instance {{processInstanceKey}}",
-						"deleteTitle": "Supprimer l'instance {{processInstanceKey}}",
-						"suspendTitle": "Suspendre l'instance {{processInstanceKey}}",
-						"resumeTitle": "Reprendre l'instance {{processInstanceKey}}"
-					},
-					"clearFilters": "Effacer les filtres"
-				}
+				"clearFilters": "Effacer les filtres"
 			}
 		}
 	}

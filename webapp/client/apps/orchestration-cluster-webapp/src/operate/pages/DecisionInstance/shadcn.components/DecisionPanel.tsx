@@ -89,7 +89,7 @@ const DecisionPanel: React.FC<Props> = ({decisionEvaluationInstanceKey}) => {
 				<div className="relative shrink-0">
 					<Alert ref={failureAlertRef} data-testid="incident-banner" variant="destructive" className="rounded-none">
 						<AlertTitle className={cn('mb-0', isFailureCollapsible && 'mr-8', !isFailureExpanded && 'truncate')}>
-							{evaluationFailure ?? t('operate.decisionInstance.ds.panel.unknownEvaluationFailure')}
+							{evaluationFailure ?? t('operate.decisionInstance.panel.unknownEvaluationFailure')}
 						</AlertTitle>
 					</Alert>
 					{isFailureCollapsible && (
@@ -101,8 +101,8 @@ const DecisionPanel: React.FC<Props> = ({decisionEvaluationInstanceKey}) => {
 							aria-expanded={isFailureExpanded}
 							label={t(
 								isFailureExpanded
-									? 'operate.decisionInstance.ds.panel.collapseFailure'
-									: 'operate.decisionInstance.ds.panel.expandFailure',
+									? 'operate.decisionInstance.panel.collapseFailure'
+									: 'operate.decisionInstance.panel.expandFailure',
 							)}
 							icon={isFailureExpanded ? ChevronUp : ChevronDown}
 							onClick={() => setIsFailureExpanded((expanded) => !expanded)}

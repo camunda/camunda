@@ -26,8 +26,9 @@ import {
 	createQueryProcessDefinitionsResponse,
 } from '#/shared-test-modules/api-mocks/process-definitions';
 import {createQueryProcessInstancesResponse} from '#/shared-test-modules/api-mocks/process-instances';
-import {Notifications} from '#/shared/notifications/components/Notifications';
+import {Notifications} from '#/shared/notifications/shadcn.components/Notifications';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
+import {ThemeProvider} from '#/shared/theme/shadcn.components/ThemeProvider';
 import {ProcessOperations} from './ProcessOperations';
 
 const DEFINITION = createProcessDefinition({
@@ -69,10 +70,10 @@ function mockRunningInstancesCount(totalItems: number) {
 function renderOperations(definition: ProcessDefinition = DEFINITION) {
 	return renderWithRouter(
 		() => (
-			<>
+			<ThemeProvider>
 				<ProcessOperations definition={definition} />
 				<Notifications />
-			</>
+			</ThemeProvider>
 		),
 		{path: '/operate/processes', initialEntry: '/operate/processes?process=order-process&version=2'},
 	);

@@ -213,9 +213,9 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 						columns={columns}
 						rows={items}
 						rowKey={(row) => row.itemKey}
-						ariaLabel={t('operate.batchOperation.ds.itemsTable.tableLabel')}
-						expandRowLabel={t('operate.batchOperation.ds.itemsTable.expandFailure')}
-						collapseRowLabel={t('operate.batchOperation.ds.itemsTable.collapseFailure')}
+						ariaLabel={t('operate.batchOperation.itemsTable.tableLabel')}
+						expandRowLabel={t('operate.batchOperation.itemsTable.expandFailure')}
+						collapseRowLabel={t('operate.batchOperation.itemsTable.collapseFailure')}
 						expansion={(row) =>
 							row.errorMessage ? (
 								<p className="m-0 text-sm break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -236,8 +236,8 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 									size="sm"
 									headingLevel={3}
 									icon={<ListChecks aria-hidden />}
-									heading={t('operate.batchOperation.ds.itemsTable.emptyHeading')}
-									description={t('operate.batchOperation.ds.itemsTable.emptyDescription')}
+									heading={t('operate.batchOperation.itemsTable.emptyHeading')}
+									description={t('operate.batchOperation.itemsTable.emptyDescription')}
 								/>
 							)
 						}

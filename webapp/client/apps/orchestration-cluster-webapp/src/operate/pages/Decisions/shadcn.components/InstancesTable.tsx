@@ -98,7 +98,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 		},
 		{
 			key: 'decisionEvaluationInstanceKey',
-			label: t('operate.decisions.ds.instancesTable.decisionInstanceKey'),
+			label: t('operate.decisions.instancesTable.decisionInstanceKey'),
 			render: (row: DecisionInstance) => (
 				<DecisionInstanceLink
 					to="/operate/decisions/$decisionInstanceId"
@@ -140,12 +140,12 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 			sortKey: 'evaluationDate',
 			isDefault: true,
 			defaultOrder: 'DESC' as const,
-			label: t('operate.decisions.ds.instancesTable.evaluationDate'),
+			label: t('operate.decisions.instancesTable.evaluationDate'),
 			render: (row: DecisionInstance) => formatEvaluationDate(row.evaluationDate),
 		},
 		{
 			key: 'processInstanceKey',
-			label: t('operate.decisions.ds.instancesTable.processInstanceKey'),
+			label: t('operate.decisions.instancesTable.processInstanceKey'),
 			render: (row: DecisionInstance) =>
 				row.processInstanceKey && row.processInstanceKey !== '-1' ? (
 					<ProcessInstanceLink
@@ -167,15 +167,15 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 			<DataLoadErrorAlert onRetry={() => void refetch()} />
 		) : (
 			<>
-				<p>{t('operate.decisions.ds.instancesTable.emptyMessage')}</p>
-				{filter === undefined && <p>{t('operate.decisions.ds.instancesTable.emptyAdditionalInfo')}</p>}
+				<p>{t('operate.decisions.instancesTable.emptyMessage')}</p>
+				{filter === undefined && <p>{t('operate.decisions.instancesTable.emptyAdditionalInfo')}</p>}
 			</>
 		);
 
 	return (
 		<section className="flex h-full flex-col">
 			<PanelHeader
-				title={t('operate.decisions.ds.instancesTable.title')}
+				title={t('operate.decisions.instancesTable.title')}
 				count={totalCount}
 				hasMoreTotalItems={hasMoreTotalItems}
 			/>
