@@ -298,7 +298,7 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
   public CompletableFuture<Void> moveDocumentsById(
       final String sourceIndexName,
       final String destinationIndexName,
-      final FilterByKeysQuery filter,
+      final FilterByKeysQuery<String> filter,
       final Executor executor) {
     final ArchiveByIdTaskSupplier<FieldValue> taskSupplier =
         new ArchiveByIdTaskSupplier<>(
@@ -380,7 +380,7 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
   @VisibleForTesting
   CompletableFuture<ArchiveDocIdsBatch<FieldValue>> getArchiveDocIdsBatch(
       final String sourceIndexName,
-      final FilterByKeysQuery filter,
+      final FilterByKeysQuery<String> filter,
       final List<FieldValue> searchAfter,
       final int size) {
     final Query query = toQuery(filter);
