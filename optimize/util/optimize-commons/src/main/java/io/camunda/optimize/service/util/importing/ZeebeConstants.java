@@ -37,6 +37,7 @@ public final class ZeebeConstants {
 
   // flownode types
   public static final String FLOW_NODE_TYPE_USER_TASK = "userTask";
+  public static final String FLOW_NODE_TYPE_MANUAL_TASK = "manualTask";
   public static final String FLOW_NODE_TYPE_MI_BODY = "multiInstanceBody";
 
   private ZeebeConstants() {}
