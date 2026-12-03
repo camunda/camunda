@@ -111,6 +111,21 @@ describe('<DecisionFilters /> (design system)', () => {
 		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
 	});
 
+	it('should keep all versions selected for a decision that exists in several tenants', async ({worker}) => {
+		worker.use(
+			mockDefinitions([
+				createDecisionDefinition({decisionDefinitionId: 'invoice', name: 'Invoice', version: 1, tenantId: 'tenant-a'}),
+				createDecisionDefinition({decisionDefinitionId: 'invoice', name: 'Invoice', version: 1, tenantId: 'tenant-b'}),
+			]),
+		);
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=invoice`,
+		});
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
+	});
+
 	it('should keep all versions selected when navigating back to a single-version decision', async ({worker}) => {
 		worker.use(
 			mockDefinitions([
