@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="docs-wrapper plugin-docs plugin-id-adr docs-version-current docs-doc-page docs-doc-id-fork-camunda-7-model-apis" data-has-hydrated="false">
+<head>
+<meta charset="UTF-8">
+<meta name="generator" content="Docusaurus v3.10.2">
+<title data-rh="true">Fork Camunda 7 XML and DMN model APIs under their original coordinates | Camunda Platform</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://camunda.github.io/camunda/pr-preview/pr-69847/adr/fork-camunda-7-model-apis/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-adr-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-adr-current"><meta data-rh="true" property="og:title" content="Fork Camunda 7 XML and DMN model APIs under their original coordinates | Camunda Platform"><meta data-rh="true" name="description" content="DRI: Mustafa Dagher"><meta data-rh="true" property="og:description" content="DRI: Mustafa Dagher"><link data-rh="true" rel="icon" href="/camunda/pr-preview/pr-69847/img/black-C.png"><link data-rh="true" rel="canonical" href="https://camunda.github.io/camunda/pr-preview/pr-69847/adr/fork-camunda-7-model-apis/"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-69847/adr/fork-camunda-7-model-apis/" hreflang="en"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-69847/adr/fork-camunda-7-model-apis/" hreflang="x-default"><link rel="stylesheet" href="/camunda/pr-preview/pr-69847/assets/css/styles.44533d03.css">
+<script src="/camunda/pr-preview/pr-69847/assets/js/runtime~main.f903df4b.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-69847/assets/js/main.92b9da94.js" defer="defer"></script>
+</head>
+<body>
+<svg style="display: none;"><defs>
+<symbol id="theme-svg-external-link" viewBox="0 0 24 24"><path fill="currentColor" d="M21 13v10h-21v-19h12v2h-10v15h17v-8h2zm3-12h-10.988l4.035 4-6.977 7.07 2.828 2.828 6.977-7.07 4.125 4.172v-11z"/></symbol>
+</defs></svg>
+<script>!function(){var t=function(){try{return new URLSearchParams(window.location.search).get("docusaurus-theme")}catch(t){}}()||function(){try{return window.localStorage.getItem("theme")}catch(t){}}();document.documentElement.setAttribute("data-theme",t||"light"),document.documentElement.setAttribute("data-theme-choice",t||"light")}(),function(){try{const c=new URLSearchParams(window.location.search).entries();for(var[t,e]of c)if(t.startsWith("docusaurus-data-")){var a=t.replace("docusaurus-data-","data-");document.documentElement.setAttribute(a,e)}}catch(t){}}()</script><div id="__docusaurus"><link rel="preload" as="image" href="/camunda/pr-preview/pr-69847/img/black-C.png"><div role="region" aria-label="Skip to main content"><a class="skipToContent_fXgn" href="#__docusaurus_skipToContent_fallback">Skip to main content</a></div><nav aria-label="Main" class="theme-layout-navbar navbar navbar--fixed-top"><div class="navbar__inner"><div class="theme-layout-navbar-left navbar__items"><button aria-label="Toggle navigation bar" aria-expanded="false" class="navbar__toggle clean-btn" type="button"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="2" d="M4 7h22M4 15h22M4 23h22"></path></svg></button><a class="navbar__brand" href="/camunda/pr-preview/pr-69847/"><div class="navbar__logo"><img src="/camunda/pr-preview/pr-69847/img/black-C.png" alt="Camunda Logo" class="themedComponent_mlkZ themedComponent--light_NVdE"><img src="/camunda/pr-preview/pr-69847/img/black-C.png" alt="Camunda Logo" class="themedComponent_mlkZ themedComponent--dark_xIcU"></div><b class="navbar__title text--truncate">Camunda Platform</b></a></div><div class="theme-layout-navbar-right navbar__items navbar__items--right"><a href="https://github.com/camunda/camunda" target="_blank" rel="noopener noreferrer" class="navbar__item navbar__link">GitHub<svg width="13.5" height="13.5" aria-label="(opens in new tab)" class="iconExternalLink_nPIU"><use href="#theme-svg-external-link"></use></svg></a><div class="toggle_vylO colorModeToggle_DEke"><button class="clean-btn toggleButton_gllP toggleButtonDisabled_aARS" type="button" disabled="" title="system mode" aria-label="Switch between dark and light mode (currently system mode)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="toggleIcon_g3eP lightToggleIcon_pyhR"><path fill="currentColor" d="M12,9c1.65,0,3,1.35,3,3s-1.35,3-3,3s-3-1.35-3-3S10.35,9,12,9 M12,7c-2.76,0-5,2.24-5,5s2.24,5,5,5s5-2.24,5-5 S14.76,7,12,7L12,7z M2,13l2,0c0.55,0,1-0.45,1-1s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S1.45,13,2,13z M20,13l2,0c0.55,0,1-0.45,1-1 s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S19.45,13,20,13z M11,2v2c0,0.55,0.45,1,1,1s1-0.45,1-1V2c0-0.55-0.45-1-1-1S11,1.45,11,2z M11,20v2c0,0.55,0.45,1,1,1s1-0.45,1-1v-2c0-0.55-0.45-1-1-1C11.45,19,11,19.45,11,20z M5.99,4.58c-0.39-0.39-1.03-0.39-1.41,0 c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0s0.39-1.03,0-1.41L5.99,4.58z M18.36,16.95 c-0.39-0.39-1.03-0.39-1.41,0c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0c0.39-0.39,0.39-1.03,0-1.41 L18.36,16.95z M19.42,5.99c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06c-0.39,0.39-0.39,1.03,0,1.41 s1.03,0.39,1.41,0L19.42,5.99z M7.05,18.36c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06 c-0.39,0.39-0.39,1.03,0,1.41s1.03,0.39,1.41,0L7.05,18.36z"></path></svg><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="toggleIcon_g3eP darkToggleIcon_wfgR"><path fill="currentColor" d="M9.37,5.51C9.19,6.15,9.1,6.82,9.1,7.5c0,4.08,3.32,7.4,7.4,7.4c0.68,0,1.35-0.09,1.99-0.27C17.45,17.19,14.93,19,12,19 c-3.86,0-7-3.14-7-7C5,9.07,6.81,6.55,9.37,5.51z M12,3c-4.97,0-9,4.03-9,9s4.03,9,9,9s9-4.03,9-9c0-0.46-0.04-0.92-0.1-1.36 c-0.98,1.37-2.58,2.26-4.4,2.26c-2.98,0-5.4-2.42-5.4-5.4c0-1.81,0.89-3.42,2.26-4.4C12.92,3.04,12.46,3,12,3L12,3z"></path></svg><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="toggleIcon_g3eP systemToggleIcon_QzmC"><path fill="currentColor" d="m12 21c4.971 0 9-4.029 9-9s-4.029-9-9-9-9 4.029-9 9 4.029 9 9 9zm4.95-13.95c1.313 1.313 2.05 3.093 2.05 4.95s-0.738 3.637-2.05 4.95c-1.313 1.313-3.093 2.05-4.95 2.05v-14c1.857 0 3.637 0.737 4.95 2.05z"></path></svg></button></div><div class="navbarSearchContainer_Bca1"><div class="navbar__search"><span aria-label="expand searchbar" role="button" class="search-icon" tabindex="0"></span><input id="search_input_react" type="search" placeholder="Loading..." aria-label="Search" class="navbar__search-input search-bar" disabled=""></div></div></div></div><div role="presentation" class="navbar-sidebar__backdrop"></div></nav><div id="__docusaurus_skipToContent_fallback" class="theme-layout-main main-wrapper mainWrapper_z2l0"><div class="docsWrapper_hBAB"><button aria-label="Scroll back to top" class="clean-btn theme-back-to-top-button backToTopButton_sjWU" type="button"></button><div class="docRoot_UBD9"><main class="docMainContainer_TBSr docMainContainerEnhanced_lQrH"><div class="container padding-top--md padding-bottom--lg"><div class="row"><div class="col docItemCol_VOVn"><div class="docItemContainer_Djhp"><article><div class="tocCollapsible_ETCw theme-doc-toc-mobile tocMobile_ITEo"><button type="button" class="clean-btn tocCollapsibleButton_TO0P">On this page</button></div><div class="theme-doc-markdown markdown"><header><h1>Fork Camunda 7 XML and DMN model APIs under their original coordinates</h1></header>
+<p><strong>DRI</strong>: Mustafa Dagher</p>
+<p><strong>Owner</strong>: <code>@camunda/core-features</code></p>
+<p><strong>Status</strong>: Proposed</p>
+<p><strong>Purpose</strong>: Record why <code>camunda-xml-model</code> and <code>camunda-dmn-model</code> are forked into this monorepo
+under their original <code>org.camunda.bpm.model</code> coordinates, the compatibility rules that keep them
+safe for mixed Camunda 7 and Camunda 8 classpaths, and the conditions for exiting this state.</p>
+<p><strong>Audience</strong>: Engineers working on Zeebe, clients, Camunda Process Test, Optimize, migration
+tooling, and release engineering.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="context">Context<a href="#context" class="hash-link" aria-label="Direct link to Context" title="Direct link to Context" translate="no">​</a></h2>
+<p>Camunda 8 depends on <code>org.camunda.bpm.model:camunda-xml-model</code> and <code>camunda-dmn-model</code> across
+<code>zeebe-bpmn-model</code>, <code>zeebe-dmn</code>, <code>zeebe-workflow-engine</code>, <code>zeebe-exporter-common</code>,
+<code>camunda-client-java</code> (transitively), Camunda Process Test, and Optimize.</p>
+<p>Camunda 7 Community Edition reached end of life, its repository (<code>camunda/camunda-bpm-platform</code>) is
+archived, and <code>7.24.0</code> is the last release on Maven Central. Camunda 7 Enterprise Edition continues
+shipping <code>7.24.N-ee</code> from a private maintenance repository, but those artifacts are not on Maven
+Central and their XML/DMN model sources have not changed since <code>7.24.0</code>.</p>
+<p>Several concurrency and memory bugs remain unfixable without owning the model library code, even
+with the workaround lock in <code>BpmnModelInstanceImpl</code> (#66707):</p>
+<ul>
+<li class=""><strong>DMN thread-safety race</strong>: <code>DmnModelInstanceImpl</code> does not override <code>registerGenericType</code>, and
+<code>dmn-scala</code> parses through the shared static <code>Dmn.INSTANCE</code> builder.</li>
+<li class=""><strong>Unlocked reads</strong>: threads read shared plain <code>HashMap</code> instances in <code>ModelImpl</code> while another
+thread registers a new generic type.</li>
+<li class=""><strong>Unbounded reference-list growth</strong>: every newly registered unknown extension element rebuilds
+the model and appends duplicate references to existing lists.</li>
+<li class=""><strong><code>XmlQName</code> race and future CVEs</strong>: unsynchronized prefix caching in <code>XmlQName</code> and any future
+security vulnerability in the XML/DMN model code cannot be fixed upstream on Maven Central.</li>
+</ul>
+<p>At the same time, real applications combine Camunda 7 and Camunda 8 on a single classpath (for
+example, <code>data-migrator</code> in <code>camunda-7-to-8-migration-tooling</code>, which combines C7 <code>7.24.11-ee</code> and
+C8 <code>8.11.0-SNAPSHOT</code>). Because <code>org.camunda.bpm.model.xml.*</code> is exposed in <code>zeebe-bpmn-model</code>&#x27;s
+public API and <code>dmn-scala</code> compiles against <code>org.camunda.bpm.model.dmn.*</code>, the forked packages
+cannot be renamed without a breaking major-version change.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="decision">Decision<a href="#decision" class="hash-link" aria-label="Direct link to Decision" title="Direct link to Decision" translate="no">​</a></h2>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="d1-fork-into-zeebexml-model-and-zeebedmn-model-with-original-coordinates">D1. Fork into <code>zeebe/xml-model</code> and <code>zeebe/dmn-model</code> with original coordinates<a href="#d1-fork-into-zeebexml-model-and-zeebedmn-model-with-original-coordinates" class="hash-link" aria-label="Direct link to d1-fork-into-zeebexml-model-and-zeebedmn-model-with-original-coordinates" title="Direct link to d1-fork-into-zeebexml-model-and-zeebedmn-model-with-original-coordinates" translate="no">​</a></h3>
+<p>Fork <code>camunda-xml-model</code> and <code>camunda-dmn-model</code> from Camunda 7 <code>7.24.0</code> into <code>zeebe/xml-model</code> and
+<code>zeebe/dmn-model</code>, owned by <code>@camunda/core-features</code> (enforced via root <code>CODEOWNERS</code> and
+<code>.codeowners</code>).</p>
+<p>Publish both modules under their <strong>original Maven coordinates</strong>:</p>
+<ul>
+<li class=""><code>org.camunda.bpm.model:camunda-xml-model</code></li>
+<li class=""><code>org.camunda.bpm.model:camunda-dmn-model</code></li>
+</ul>
+<p>Version them with the Camunda 8 monorepo (<code>8.11.0-SNAPSHOT</code> / <code>8.11.0</code> onward). Because the group
+and artifact IDs match upstream, Maven and Gradle treat them as a single artifact in two versions
+and place exactly one jar on the classpath, eliminating duplicate-jar / split-package hazards.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="d2-omit-from-camunda-bom-manage-in-parentpomxml">D2. Omit from <code>camunda-bom</code>; manage in <code>parent/pom.xml</code><a href="#d2-omit-from-camunda-bom-manage-in-parentpomxml" class="hash-link" aria-label="Direct link to d2-omit-from-camunda-bom-manage-in-parentpomxml" title="Direct link to d2-omit-from-camunda-bom-manage-in-parentpomxml" translate="no">​</a></h3>
+<p>Do <strong>not</strong> list <code>camunda-xml-model</code> or <code>camunda-dmn-model</code> in <code>bom/pom.xml</code> (<code>camunda-bom</code>).
+Otherwise, a C7+C8 application importing both BOMs would get whichever BOM appears first. Without
+an entry in <code>camunda-bom</code>:</p>
+<ul>
+<li class=""><strong>Maven C7+C8 users</strong> keep C7&#x27;s BOM or direct dependency version (<code>7.24.N-ee</code>) via nearest-wins.</li>
+<li class=""><strong>Maven C8-only users</strong> resolve our <code>8.x</code> fork transitively through <code>zeebe-bpmn-model</code> or
+<code>zeebe-dmn</code>. (Users who explicitly pin <code>org.camunda.bpm.model:camunda-xml-model:7.24.0</code> will
+silently stay on the archived jar until they remove the pin; document this in release notes.)</li>
+<li class=""><strong>Gradle C7+C8 users</strong> get our <code>8.x</code> fork via Gradle&#x27;s highest-version-wins resolution
+(<code>8.11.0 &gt; 7.24.N-ee</code>), unless they force a C7 version (for example with <code>strictly</code>). Strict API
+compatibility (D3) keeps <code>8.x</code> safe for C7 callers; document this behavior in release notes.</li>
+</ul>
+<p>Manage both artifacts at <code>${project.version}</code> in <code>parent/pom.xml</code> for monorepo builds, and keep the
+<code>org.camunda.bpm.model:*</code> exclusion on <code>dmn-engine</code> in <code>parent/pom.xml</code> and
+<code>zeebe/dmn/build.gradle.kts</code> so <code>zeebe-dmn</code>&#x27;s flattened POM does not expose both <code>7.24.0</code> (via
+<code>dmn-engine</code>) and <code>8.x</code> to downstream Maven <code>dependencyConvergence</code> checks.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="d3-enforce-strict-7240-api-compatibility-via-revapi">D3. Enforce strict 7.24.0 API compatibility via RevAPI<a href="#d3-enforce-strict-7240-api-compatibility-via-revapi" class="hash-link" aria-label="Direct link to D3. Enforce strict 7.24.0 API compatibility via RevAPI" title="Direct link to D3. Enforce strict 7.24.0 API compatibility via RevAPI" translate="no">​</a></h3>
+<p>Because mixed C7+C8 builds may resolve either <code>7.24.x</code> or <code>8.x</code>, compatibility must hold in both
+directions: C7 callers must run on <code>8.x</code> without breaking, and C8 callers must never reference an
+API missing from <code>7.24.x</code>.</p>
+<p>Both modules run <code>revapi-maven-plugin</code> during <code>verify</code> with:</p>
+<ul>
+<li class=""><code>&lt;oldVersion&gt;7.24.0&lt;/oldVersion&gt;</code> set directly in plugin configuration (not
+<code>${backwards.compat.version}</code>, which the release workflow updates reactor-wide on minor
+releases).</li>
+<li class=""><code>&lt;failCriticality&gt;documented&lt;/failCriticality&gt;</code> so <strong>both</strong> breaking changes <strong>and</strong> public API
+additions fail the build.</li>
+<li class=""><code>revapi.versions</code> omitted from the pipeline so the <code>7.24.0 -&gt; 8.x</code> major version jump does not
+silence breaking changes.</li>
+<li class="">Provided-scoped test helpers (<code>org.camunda.bpm.model.xml.test.*</code>) excluded in
+<code>zeebe/xml-model/revapi.json</code> so test-helper maintenance (such as migrating to JUnit 5) is not
+blocked.</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="d4-freeze-policy-behavioral-compatibility-and-security-watch">D4. Freeze policy, behavioral compatibility, and security watch<a href="#d4-freeze-policy-behavioral-compatibility-and-security-watch" class="hash-link" aria-label="Direct link to D4. Freeze policy, behavioral compatibility, and security watch" title="Direct link to D4. Freeze policy, behavioral compatibility, and security watch" translate="no">​</a></h3>
+<ul>
+<li class=""><strong>XML vs DMN freeze policy</strong>: <code>camunda-xml-model</code> is effectively frozen to bug and security fixes
+only. <code>camunda-dmn-model</code> is frozen <em>for now</em> while published under <code>org.camunda.bpm.model</code> and
+while <code>dmn-scala</code> lives in an external repository; evolving it for DMN 1.6+ or custom properties
+requires resolving the <code>dmn-scala</code> dependency first (D5).</li>
+<li class=""><strong>Minimal diff</strong>: only bug and security fixes that callers cannot observe as API changes are
+allowed; avoid cleanup refactors so upstream fixes stay easy to port.</li>
+<li class=""><strong>Behavioral compatibility trade-off</strong>: RevAPI checks binary and source signatures, not runtime
+behavior. While both modules remain bug-fix-only, keeping the upstream C7 <code>7.24.0</code> unit test
+suites running alongside <code>data-migrator</code>&#x27;s CI against <code>8.11.0-SNAPSHOT</code> provides sufficient
+coverage without maintaining a dedicated classpath-order CI matrix. Revisit if <code>camunda-dmn-model</code>
+leaves bug-fix-only mode.</li>
+<li class=""><strong>Vulnerability scanner blind spot</strong>: publishing <code>org.camunda.bpm.model:*</code> at <code>8.11.0</code> creates a
+semver false negative in scanners like Snyk and Dependabot — an advisory for <code>&lt; 7.24.x</code> evaluates
+<code>8.11.0 &gt;= 7.24.x</code> as already fixed. Because <code>camunda-bpm-platform-maintenance</code> is managed
+externally (Camunda does not edit it directly), any C7 model security fixes are tracked through
+Camunda&#x27;s security advisory and vulnerability triage process and ported manually to this fork.</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="d5-exit-path-and-dmn-scala-prerequisite">D5. Exit path and <code>dmn-scala</code> prerequisite<a href="#d5-exit-path-and-dmn-scala-prerequisite" class="hash-link" aria-label="Direct link to d5-exit-path-and-dmn-scala-prerequisite" title="Direct link to d5-exit-path-and-dmn-scala-prerequisite" translate="no">​</a></h3>
+<p>The long-term exit is renaming the packages and coordinates to <code>io.camunda</code> in a future major
+release (tracked in <a href="https://github.com/camunda/camunda/issues/69868" target="_blank" rel="noopener noreferrer" class="">#69868</a>).</p>
+<p>Before either evolving the DMN model API (for example, DMN 1.6+ or custom properties) or renaming
+coordinates in <code>#69868</code>, move <code>dmn-scala</code> (and potentially <code>feel-scala</code>) into this monorepo so
+Camunda 8 and <code>dmn-scala</code> do not form a circular release dependency.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="alternatives-considered">Alternatives considered<a href="#alternatives-considered" class="hash-link" aria-label="Direct link to Alternatives considered" title="Direct link to Alternatives considered" translate="no">​</a></h2>
+<ul>
+<li class=""><strong>Publish under new <code>io.camunda</code> coordinates (<code>zeebe-xml-model</code> / <code>zeebe-dmn-model</code>)</strong>: keeps
+the <code>org.camunda.bpm.model.*</code> packages under different Maven coordinates, placing two copies of
+the same classes on C7+C8 classpaths (<code>data-migrator</code>) and requiring exclusions and runtime
+guardrails.</li>
+<li class=""><strong>Fork only for broker, exporters, and Optimize (fallback)</strong>: keeps <code>zeebe-bpmn-model</code>, clients,
+and CPT on <code>7.24.0</code>, but splits the monorepo across two classpaths where tests run against a
+different jar than production. Kept only as a fallback if publishing <code>org.camunda.bpm.model:*</code>
+from the monorepo is blocked by EngOps / Maven Central constraints.</li>
+<li class=""><strong>Do not fork</strong>: leaves the DMN race, unlocked reads, growing reference lists, <code>XmlQName</code> race,
+and future CVEs unfixable.</li>
+<li class=""><strong>Wait for a CVE</strong>: leaves known concurrency bugs unfixed and forces the same packaging decision
+under incident pressure.</li>
+<li class=""><strong>Separate repository</strong>: adds release ceremony and duplicates CI infrastructure without solving
+the coordinate or classpath problem.</li>
+</ul></div><footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><div class="col noPrint_WFHX"><a href="https://github.com/camunda/camunda/edit/main/docs/adr/001-fork-camunda-7-model-apis.md" target="_blank" rel="noopener noreferrer" class="theme-edit-this-page"><svg fill="currentColor" height="20" width="20" viewBox="0 0 40 40" class="iconEdit_Z9Sw" aria-hidden="true"><g><path d="m34.5 11.7l-3 3.1-6.3-6.3 3.1-3q0.5-0.5 1.2-0.5t1.1 0.5l3.9 3.9q0.5 0.4 0.5 1.1t-0.5 1.2z m-29.5 17.1l18.4-18.5 6.3 6.3-18.4 18.4h-6.3v-6.2z"></path></g></svg>Edit this page</a></div><div class="col lastUpdated_JAkA"></div></div></footer></article><nav class="docusaurus-mt-lg pagination-nav" aria-label="Docs pages"></nav></div></div><div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents table-of-contents__left-border"><li><a href="#context" class="table-of-contents__link toc-highlight">Context</a></li><li><a href="#decision" class="table-of-contents__link toc-highlight">Decision</a><ul><li><a href="#d1-fork-into-zeebexml-model-and-zeebedmn-model-with-original-coordinates" class="table-of-contents__link toc-highlight">D1. Fork into <code>zeebe/xml-model</code> and <code>zeebe/dmn-model</code> with original coordinates</a></li><li><a href="#d2-omit-from-camunda-bom-manage-in-parentpomxml" class="table-of-contents__link toc-highlight">D2. Omit from <code>camunda-bom</code>; manage in <code>parent/pom.xml</code></a></li><li><a href="#d3-enforce-strict-7240-api-compatibility-via-revapi" class="table-of-contents__link toc-highlight">D3. Enforce strict 7.24.0 API compatibility via RevAPI</a></li><li><a href="#d4-freeze-policy-behavioral-compatibility-and-security-watch" class="table-of-contents__link toc-highlight">D4. Freeze policy, behavioral compatibility, and security watch</a></li><li><a href="#d5-exit-path-and-dmn-scala-prerequisite" class="table-of-contents__link toc-highlight">D5. Exit path and <code>dmn-scala</code> prerequisite</a></li></ul></li><li><a href="#alternatives-considered" class="table-of-contents__link toc-highlight">Alternatives considered</a></li></ul></div></div></div></div></main></div></div></div><footer class="theme-layout-footer footer footer--dark"><div class="container container-fluid"><div class="footer__bottom text--center"><div class="footer__copyright">Copyright © 2026 Camunda.</div></div></div></footer></div>
+</body>
+</html>
