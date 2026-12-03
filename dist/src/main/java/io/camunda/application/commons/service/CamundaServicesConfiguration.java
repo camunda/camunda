@@ -41,6 +41,7 @@ import io.camunda.service.ClusterStatusServices;
 import io.camunda.service.ClusterTopologyServices;
 import io.camunda.service.ClusterUpgradeStatusServices;
 import io.camunda.service.ClusterVariableServices;
+import io.camunda.service.CommentServices;
 import io.camunda.service.ConditionalServices;
 import io.camunda.service.DecisionDefinitionServices;
 import io.camunda.service.DecisionInstanceServices;
@@ -310,6 +311,15 @@ public class CamundaServicesConfiguration {
                   .agentHistoryServices(
                       tenantId,
                       new AgentHistoryServices(
+                          tenantId,
+                          brokerClient,
+                          securityContextProvider,
+                          search,
+                          executor,
+                          converter))
+                  .commentServices(
+                      tenantId,
+                      new CommentServices(
                           tenantId,
                           brokerClient,
                           securityContextProvider,

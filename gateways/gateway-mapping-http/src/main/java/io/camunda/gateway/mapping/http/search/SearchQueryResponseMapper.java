@@ -60,6 +60,9 @@ import io.camunda.gateway.protocol.model.ClusterVariableResult;
 import io.camunda.gateway.protocol.model.ClusterVariableScopeEnum;
 import io.camunda.gateway.protocol.model.ClusterVariableSearchQueryResult;
 import io.camunda.gateway.protocol.model.ClusterVariableSearchResult;
+import io.camunda.gateway.protocol.model.CommentCreatorTypeEnum;
+import io.camunda.gateway.protocol.model.CommentResult;
+import io.camunda.gateway.protocol.model.CommentSearchQueryResult;
 import io.camunda.gateway.protocol.model.ConditionWaitStateDetails;
 import io.camunda.gateway.protocol.model.CorrelatedMessageSubscriptionResult;
 import io.camunda.gateway.protocol.model.CorrelatedMessageSubscriptionSearchQueryResult;
@@ -199,6 +202,7 @@ import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemEntity;
 import io.camunda.search.entities.ClusterVariableEntity;
 import io.camunda.search.entities.ClusterVariableKind;
 import io.camunda.search.entities.ClusterVariableScope;
+import io.camunda.search.entities.CommentEntity;
 import io.camunda.search.entities.ContentItem;
 import io.camunda.search.entities.CorrelatedMessageSubscriptionEntity;
 import io.camunda.search.entities.DecisionDefinitionEntity;
@@ -2409,6 +2413,36 @@ public final class SearchQueryResponseMapper {
         .provider(entity.provider())
         .limits(limits)
         .systemPrompt(systemPrompt)
+        .build();
+  }
+
+  public static CommentSearchQueryResult toCommentSearchQueryResponse(
+      final SearchQueryResult<CommentEntity> result) {
+    return CommentSearchQueryResult.Builder.create()
+        .page(toSearchQueryPageResponse(result))
+        .items(
+            ofNullable(result.items())
+                .map(
+                    items ->
+                        items.stream().map(SearchQueryResponseMapper::toCommentResult).toList())
+                .orElseGet(Collections::emptyList))
+        .build();
+  }
+
+  public static CommentResult toCommentResult(final CommentEntity comment) {
+    return CommentResult.Builder.create()
+        .commentKey(keyToString(comment.commentKey()))
+        .processInstanceKey(keyToString(comment.processInstanceKey()))
+        .processDefinitionKey(keyToString(comment.processDefinitionKey()))
+        .processDefinitionId(comment.processDefinitionId())
+        .tenantId(comment.tenantId())
+        .content(comment.content())
+        .creatorId(comment.creatorId())
+        .creatorType(
+            comment.creatorType() == null
+                ? null
+                : CommentCreatorTypeEnum.fromValue(comment.creatorType().name()))
+        .creationDate(formatDate(comment.creationDate()))
         .build();
   }
 

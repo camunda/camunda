@@ -191,6 +191,15 @@ components:
       allOf:
         - $ref: '#/components/schemas/LongKey'
 
+    CommentKey:
+      allOf:
+        - $ref: '#/components/schemas/LongKey'
+      description: System-generated key for a comment.
+      format: CommentKey
+      x-semantic-type: CommentKey
+      example: "2251799813690123"
+      type: string
+
     AuditLogKey:
       allOf:
         - $ref: '#/components/schemas/LongKey'

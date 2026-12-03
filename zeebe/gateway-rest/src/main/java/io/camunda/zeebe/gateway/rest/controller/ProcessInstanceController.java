@@ -10,10 +10,14 @@ package io.camunda.zeebe.gateway.rest.controller;
 import static io.camunda.zeebe.gateway.rest.mapper.RestErrorMapper.mapErrorToResponse;
 
 import io.camunda.gateway.mapping.http.ResponseMapper;
+import io.camunda.gateway.mapping.http.mapper.CommentMapper;
 import io.camunda.gateway.mapping.http.mapper.ProcessInstanceMapper;
 import io.camunda.gateway.mapping.http.search.SearchQueryRequestMapper;
 import io.camunda.gateway.mapping.http.search.SearchQueryResponseMapper;
 import io.camunda.gateway.protocol.model.CancelProcessInstanceRequest;
+import io.camunda.gateway.protocol.model.CommentCreationInstruction;
+import io.camunda.gateway.protocol.model.CommentSearchQuery;
+import io.camunda.gateway.protocol.model.CommentSearchQueryResult;
 import io.camunda.gateway.protocol.model.DeleteProcessInstanceRequest;
 import io.camunda.gateway.protocol.model.IncidentSearchQuery;
 import io.camunda.gateway.protocol.model.IncidentSearchQueryResult;
@@ -32,10 +36,12 @@ import io.camunda.gateway.protocol.model.ProcessInstanceSearchQueryResult;
 import io.camunda.gateway.protocol.model.ProcessInstanceSuspensionBatchOperationRequest;
 import io.camunda.gateway.protocol.model.ResumeProcessInstanceRequest;
 import io.camunda.gateway.protocol.model.SuspendProcessInstanceRequest;
+import io.camunda.search.query.CommentQuery;
 import io.camunda.search.query.IncidentQuery;
 import io.camunda.search.query.ProcessInstanceQuery;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.config.MultiTenancyConfiguration;
+import io.camunda.service.CommentServices.CommentCreateRequest;
 import io.camunda.service.ProcessInstanceServices.AssignProcessInstanceBusinessIdRequest;
 import io.camunda.service.ProcessInstanceServices.ProcessInstanceCancelRequest;
 import io.camunda.service.ProcessInstanceServices.ProcessInstanceCreateRequest;
@@ -154,6 +160,29 @@ public class ProcessInstanceController {
         .fold(
             RestErrorMapper::mapProblemToCompletedResponse,
             mapped -> assignProcessInstanceBusinessId(physicalTenantId, mapped));
+  }
+
+  @CamundaPostMapping(path = "/{processInstanceKey}/comments")
+  public CompletableFuture<ResponseEntity<Object>> createComment(
+      @PhysicalTenantId final String physicalTenantId,
+      @PathVariable final long processInstanceKey,
+      @RequestBody final CommentCreationInstruction request) {
+    return CommentMapper.toCreateComment(processInstanceKey, request)
+        .fold(
+            RestErrorMapper::mapProblemToCompletedResponse,
+            mapped -> createComment(physicalTenantId, mapped));
+  }
+
+  @RequiresSecondaryStorage
+  @CamundaPostMapping(path = "/{processInstanceKey}/comments/search")
+  public ResponseEntity<CommentSearchQueryResult> searchComments(
+      @PhysicalTenantId final String physicalTenantId,
+      @PathVariable final long processInstanceKey,
+      @RequestBody(required = false) final CommentSearchQuery request) {
+    return SearchQueryRequestMapper.toCommentQuery(request)
+        .fold(
+            RestErrorMapper::mapProblemToResponse,
+            query -> searchComments(physicalTenantId, processInstanceKey, query));
   }
 
   @CamundaPostMapping(path = "/{processInstanceKey}/modification")
@@ -419,6 +448,30 @@ public class ProcessInstanceController {
           processInstanceServices.searchIncidents(
               processInstanceKey, query, authenticationProvider.getCamundaAuthentication());
       return ResponseEntity.ok(SearchQueryResponseMapper.toIncidentSearchQueryResponse(result));
+    } catch (final Exception e) {
+      return mapErrorToResponse(e);
+    }
+  }
+
+  private CompletableFuture<ResponseEntity<Object>> createComment(
+      final String physicalTenantId, final CommentCreateRequest request) {
+    final var commentServices = serviceRegistry.commentServices(physicalTenantId);
+    return RequestExecutor.executeServiceMethod(
+        () ->
+            commentServices.createComment(
+                request, authenticationProvider.getCamundaAuthentication()),
+        CommentMapper::toCommentCreationResult,
+        HttpStatus.OK);
+  }
+
+  private ResponseEntity<CommentSearchQueryResult> searchComments(
+      final String physicalTenantId, final long processInstanceKey, final CommentQuery query) {
+    final var commentServices = serviceRegistry.commentServices(physicalTenantId);
+    try {
+      final var result =
+          commentServices.searchByProcessInstance(
+              processInstanceKey, query, authenticationProvider.getCamundaAuthentication());
+      return ResponseEntity.ok(SearchQueryResponseMapper.toCommentSearchQueryResponse(result));
     } catch (final Exception e) {
       return mapErrorToResponse(e);
     }

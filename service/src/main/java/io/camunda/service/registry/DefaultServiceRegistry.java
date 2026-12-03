@@ -24,6 +24,7 @@ import io.camunda.service.ClusterStatusServices;
 import io.camunda.service.ClusterTopologyServices;
 import io.camunda.service.ClusterUpgradeStatusServices;
 import io.camunda.service.ClusterVariableServices;
+import io.camunda.service.CommentServices;
 import io.camunda.service.ConditionalServices;
 import io.camunda.service.DecisionDefinitionServices;
 import io.camunda.service.DecisionInstanceServices;
@@ -79,6 +80,7 @@ public record DefaultServiceRegistry(
     Map<String, BatchOperationServices> batchOperationByTenant,
     Map<String, ClockServices> clockByTenant,
     Map<String, ClusterVariableServices> clusterVariableByTenant,
+    Map<String, CommentServices> commentByTenant,
     Map<String, ConditionalServices> conditionalByTenant,
     Map<String, DecisionDefinitionServices> decisionDefinitionByTenant,
     Map<String, DecisionInstanceServices> decisionInstanceByTenant,
@@ -143,6 +145,11 @@ public record DefaultServiceRegistry(
   @Override
   public AgentHistoryServices agentHistoryServices(final String physicalTenantId) {
     return byTenant(agentHistoryByTenant, physicalTenantId);
+  }
+
+  @Override
+  public CommentServices commentServices(final String physicalTenantId) {
+    return byTenant(commentByTenant, physicalTenantId);
   }
 
   @Override
@@ -436,6 +443,7 @@ public record DefaultServiceRegistry(
     private final Map<String, BatchOperationServices> batchOperationByTenant = new HashMap<>();
     private final Map<String, ClockServices> clockByTenant = new HashMap<>();
     private final Map<String, ClusterVariableServices> clusterVariableByTenant = new HashMap<>();
+    private final Map<String, CommentServices> commentByTenant = new HashMap<>();
     private final Map<String, ConditionalServices> conditionalByTenant = new HashMap<>();
     private final Map<String, DecisionDefinitionServices> decisionDefinitionByTenant =
         new HashMap<>();
@@ -495,6 +503,11 @@ public record DefaultServiceRegistry(
 
     public Builder agentHistoryServices(final String tenantId, final AgentHistoryServices service) {
       agentHistoryByTenant.put(tenantId, service);
+      return this;
+    }
+
+    public Builder commentServices(final String tenantId, final CommentServices service) {
+      commentByTenant.put(tenantId, service);
       return this;
     }
 
@@ -759,6 +772,7 @@ public record DefaultServiceRegistry(
           Map.copyOf(batchOperationByTenant),
           Map.copyOf(clockByTenant),
           Map.copyOf(clusterVariableByTenant),
+          Map.copyOf(commentByTenant),
           Map.copyOf(conditionalByTenant),
           Map.copyOf(decisionDefinitionByTenant),
           Map.copyOf(decisionInstanceByTenant),

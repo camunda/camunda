@@ -32,6 +32,7 @@ import io.camunda.search.query.AuthorizationQuery;
 import io.camunda.search.query.BatchOperationItemQuery;
 import io.camunda.search.query.BatchOperationQuery;
 import io.camunda.search.query.ClusterVariableQuery;
+import io.camunda.search.query.CommentQuery;
 import io.camunda.search.query.CorrelatedMessageSubscriptionQuery;
 import io.camunda.search.query.DecisionDefinitionQuery;
 import io.camunda.search.query.DecisionInstanceQuery;
@@ -310,6 +311,22 @@ public final class SearchQueryRequestMapper {
         SearchQueryFilterMapper.toAgentInstanceHistoryFilter(request.getFilter(), agentInstanceKey);
     return buildSearchQuery(
         filter, sort, page, SearchQueryBuilders::agentInstanceHistorySearchQuery);
+  }
+
+  public static Either<ProblemDetail, CommentQuery> toCommentQuery(
+      final @Nullable CommentSearchQuery request) {
+    if (request == null) {
+      return Either.right(SearchQueryBuilders.commentSearchQuery().build());
+    }
+
+    final var page = toSearchQueryPage(request.getPage());
+    final var sort =
+        SearchQuerySortRequestMapper.toSearchQuerySort(
+            SearchQuerySortRequestMapper.fromCommentSearchQuerySortRequest(request.getSort()),
+            SortOptionBuilders::comment,
+            SearchQuerySortRequestMapper::applyCommentSortField);
+    final var filter = SearchQueryFilterMapper.toCommentFilter(request.getFilter());
+    return buildSearchQuery(filter, sort, page, SearchQueryBuilders::commentSearchQuery);
   }
 
   public static Either<ProblemDetail, JobQuery> toJobQuery(final JobSearchQuery request) {

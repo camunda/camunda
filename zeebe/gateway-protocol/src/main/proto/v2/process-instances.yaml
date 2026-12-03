@@ -910,6 +910,107 @@ paths:
       x-added-in-version: "8.6"
       x-scope: physical-tenant
 
+  /process-instances/{processInstanceKey}/comments:
+    post:
+      x-eventually-consistent: false
+      tags:
+        - Process instance
+      operationId: createProcessInstanceComment
+      x-required-permissions:
+        - { resourceType: PROCESS_DEFINITION, permissionType: UPDATE_PROCESS_INSTANCE }
+      security:
+        - bearerAuth: []
+        - basicAuth: []
+      summary: Add a comment to a process instance
+      description: |
+        Adds a comment to an active process instance, for example a note that a case worker leaves
+        on a case. The creator of the comment is the authenticated user or client of the request.
+        Only active process instances can receive comments.
+      parameters:
+        - name: processInstanceKey
+          in: path
+          required: true
+          description: The key of the process instance to comment on.
+          schema:
+            $ref: 'keys.yaml#/components/schemas/ProcessInstanceKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentCreationInstruction'
+      responses:
+        "200":
+          description: The comment is added to the process instance.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentCreationResult'
+        "400":
+          $ref: 'common-responses.yaml#/components/responses/InvalidData'
+        "401":
+          $ref: 'common-responses.yaml#/components/responses/Unauthorized'
+        "403":
+          $ref: 'common-responses.yaml#/components/responses/Forbidden'
+        "404":
+          description: The process instance is not found or is not active.
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'problem-detail.yaml#/components/schemas/ProblemDetail'
+        "500":
+          $ref: 'common-responses.yaml#/components/responses/InternalServerError'
+        "503":
+          $ref: 'common-responses.yaml#/components/responses/ServiceUnavailable'
+      x-added-in-version: "8.11"
+      x-scope: physical-tenant
+
+  /process-instances/{processInstanceKey}/comments/search:
+    post:
+      x-eventually-consistent: true
+      tags:
+        - Process instance
+      operationId: searchProcessInstanceComments
+      x-required-permissions:
+        - { resourceType: PROCESS_DEFINITION, permissionType: READ_PROCESS_INSTANCE }
+      security:
+        - bearerAuth: []
+        - basicAuth: []
+      summary: Search process instance comments
+      description: |
+        Search for the comments of a process instance. The comments of completed and terminated
+        process instances stay searchable.
+      parameters:
+        - name: processInstanceKey
+          in: path
+          required: true
+          description: The key of the process instance.
+          schema:
+            $ref: 'keys.yaml#/components/schemas/ProcessInstanceKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentSearchQuery'
+      responses:
+        "200":
+          description: The comment search result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentSearchQueryResult'
+        "400":
+          $ref: 'common-responses.yaml#/components/responses/InvalidData'
+        "401":
+          $ref: 'common-responses.yaml#/components/responses/Unauthorized'
+        "403":
+          $ref: 'common-responses.yaml#/components/responses/Forbidden'
+        "500":
+          $ref: 'common-responses.yaml#/components/responses/InternalServerError'
+      x-added-in-version: "8.11"
+      x-scope: physical-tenant
+
   /process-instances/{processInstanceKey}/business-id-assignment:
     post:
       x-eventually-consistent: false
@@ -2096,6 +2197,148 @@ components:
           addedInVersion: "8.6"
         - propertyName: targetElementId
           addedInVersion: "8.6"
+
+    CommentCreationInstruction:
+      type: object
+      additionalProperties: false
+      description: The comment to add to a process instance.
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: The text of the comment.
+      required:
+        - content
+
+    CommentCreationResult:
+      type: object
+      description: The comment that was added.
+      required:
+        - commentKey
+        - processInstanceKey
+      properties:
+        commentKey:
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/CommentKey'
+          description: The key of the new comment.
+        processInstanceKey:
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/ProcessInstanceKey'
+          description: The key of the process instance the comment belongs to.
+
+    CommentSearchQuerySortRequest:
+      type: object
+      required:
+        - field
+      properties:
+        field:
+          description: The field to sort by.
+          type: string
+          enum:
+            - commentKey
+            - creationDate
+            - creatorId
+        order:
+          $ref: 'search-models.yaml#/components/schemas/SortOrderEnum'
+
+    CommentSearchQuery:
+      description: Comment search request.
+      type: object
+      additionalProperties: false
+      allOf:
+        - $ref: 'search-models.yaml#/components/schemas/SearchQueryRequest'
+      properties:
+        sort:
+          description: Sort field criteria.
+          type: array
+          items:
+            $ref: '#/components/schemas/CommentSearchQuerySortRequest'
+        filter:
+          description: The comment search filters.
+          allOf:
+            - $ref: '#/components/schemas/CommentFilter'
+
+    CommentFilter:
+      description: Comment search filter.
+      type: object
+      properties:
+        creatorId:
+          description: The username or client id that created the comment.
+          allOf:
+            - $ref: 'filters.yaml#/components/schemas/StringFilterProperty'
+        creationDate:
+          description: The creation date of the comment.
+          allOf:
+            - $ref: 'filters.yaml#/components/schemas/DateTimeFilterProperty'
+
+    CommentSearchQueryResult:
+      description: Comment search response.
+      type: object
+      required:
+        - items
+      allOf:
+        - $ref: 'search-models.yaml#/components/schemas/SearchQueryResponse'
+      properties:
+        items:
+          description: The matching comments.
+          type: array
+          items:
+            $ref: '#/components/schemas/CommentResult'
+
+    CommentResult:
+      description: A comment on a process instance.
+      type: object
+      required:
+        - commentKey
+        - processInstanceKey
+        - processDefinitionKey
+        - processDefinitionId
+        - tenantId
+        - content
+        - creatorId
+        - creatorType
+        - creationDate
+      properties:
+        commentKey:
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/CommentKey'
+          description: The key of the comment.
+        processInstanceKey:
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/ProcessInstanceKey'
+          description: The key of the process instance the comment belongs to.
+        processDefinitionKey:
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/ProcessDefinitionKey'
+          description: The key of the process definition of the process instance.
+        processDefinitionId:
+          $ref: 'identifiers.yaml#/components/schemas/ProcessDefinitionId'
+        tenantId:
+          $ref: 'identifiers.yaml#/components/schemas/TenantId'
+        content:
+          type: string
+          description: The text of the comment.
+        creatorId:
+          type: string
+          nullable: true
+          description: The username or client id that created the comment, or null if unknown.
+        creatorType:
+          allOf:
+            - $ref: '#/components/schemas/CommentCreatorTypeEnum'
+          nullable: true
+          description: Whether a user or a client created the comment, or null if unknown.
+        creationDate:
+          type: string
+          format: date-time
+          description: When the comment was created.
+
+    CommentCreatorTypeEnum:
+      type: string
+      description: The kind of creator of a comment.
+      enum:
+        - CLIENT
+        - USER
 
     ProcessInstanceBusinessIdAssignmentInstruction:
       type: object

@@ -66,6 +66,7 @@ import io.camunda.search.filter.AuditLogFilter;
 import io.camunda.search.filter.AuthorizationFilter;
 import io.camunda.search.filter.BatchOperationFilter;
 import io.camunda.search.filter.ClusterVariableFilter;
+import io.camunda.search.filter.CommentFilter;
 import io.camunda.search.filter.CorrelatedMessageSubscriptionFilter;
 import io.camunda.search.filter.DecisionDefinitionFilter;
 import io.camunda.search.filter.DecisionInstanceFilter;
@@ -1896,6 +1897,23 @@ public class SearchQueryFilterMapper {
           .ifPresent(builder::processDefinitionVersionTagOperations);
     }
 
+    return validationErrors.isEmpty()
+        ? Either.right(builder.build())
+        : Either.left(validationErrors);
+  }
+
+  static Either<List<String>, CommentFilter> toCommentFilter(
+      final io.camunda.gateway.protocol.model.@Nullable CommentFilter filter) {
+    final var builder = FilterBuilders.comment();
+    final List<String> validationErrors = new ArrayList<>();
+    if (filter != null) {
+      ofNullable(filter.getCreatorId())
+          .map(mapToStringOperations())
+          .ifPresent(builder::creatorIdOperations);
+      ofNullable(filter.getCreationDate())
+          .map(mapToOffsetDateTimeOperations("creationDate", validationErrors))
+          .ifPresent(builder::creationDateOperations);
+    }
     return validationErrors.isEmpty()
         ? Either.right(builder.build())
         : Either.left(validationErrors);

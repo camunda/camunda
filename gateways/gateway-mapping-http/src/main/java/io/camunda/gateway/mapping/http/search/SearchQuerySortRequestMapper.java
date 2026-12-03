@@ -19,6 +19,7 @@ import io.camunda.search.sort.AuthorizationSort;
 import io.camunda.search.sort.BatchOperationItemSort;
 import io.camunda.search.sort.BatchOperationSort;
 import io.camunda.search.sort.ClusterVariableSort;
+import io.camunda.search.sort.CommentSort;
 import io.camunda.search.sort.DecisionDefinitionSort;
 import io.camunda.search.sort.DecisionInstanceSort;
 import io.camunda.search.sort.DecisionRequirementsSort;
@@ -1147,6 +1148,27 @@ public class SearchQuerySortRequestMapper {
     }
 
     return Either.right(null);
+  }
+
+  static List<SearchQuerySortRequest<CommentSearchQuerySortRequest.FieldEnum>>
+      fromCommentSearchQuerySortRequest(final List<CommentSearchQuerySortRequest> requests) {
+    return requests.stream().map(r -> createFrom(r.getField(), r.getOrder())).toList();
+  }
+
+  static List<String> applyCommentSortField(
+      final CommentSearchQuerySortRequest.FieldEnum field, final CommentSort.Builder builder) {
+    final List<String> validationErrors = new ArrayList<>();
+    if (field == null) {
+      validationErrors.add(ERROR_SORT_FIELD_MUST_NOT_BE_NULL);
+    } else {
+      switch (field) {
+        case COMMENT_KEY -> builder.commentKey();
+        case CREATION_DATE -> builder.creationDate();
+        case CREATOR_ID -> builder.creatorId();
+        default -> validationErrors.add(ERROR_UNKNOWN_SORT_BY.formatted(field));
+      }
+    }
+    return validationErrors;
   }
 
   static List<SearchQuerySortRequest<AgentInstanceHistorySearchQuerySortRequest.FieldEnum>>

@@ -29,6 +29,7 @@ import io.camunda.search.entities.AuditLogEntity;
 import io.camunda.search.entities.AuthorizationEntity;
 import io.camunda.search.entities.BatchOperationEntity;
 import io.camunda.search.entities.ClusterVariableEntity;
+import io.camunda.search.entities.CommentEntity;
 import io.camunda.search.entities.DecisionDefinitionEntity;
 import io.camunda.search.entities.DecisionInstanceEntity;
 import io.camunda.search.entities.DecisionRequirementsEntity;
@@ -63,6 +64,9 @@ public abstract class Authorizations {
   public static final RequiredAuthorization<AgentInstanceHistoryEntity>
       AGENT_HISTORY_READ_AUTHORIZATION =
           RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance());
+
+  public static final RequiredAuthorization<CommentEntity> COMMENT_READ_AUTHORIZATION =
+      RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance());
 
   public static final RequiredAuthorization<AuthorizationEntity> AUTHORIZATION_READ_AUTHORIZATION =
       RequiredAuthorization.of(a -> a.authorization().read());
