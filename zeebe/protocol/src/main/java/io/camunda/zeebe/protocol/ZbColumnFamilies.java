@@ -482,7 +482,13 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
   HUB_EVENT(179, PARTITION_LOCAL),
 
   /** caseKey, elementId -> stage: the stages of the cases. */
-  CASE_STAGE(180, PARTITION_LOCAL);
+  CASE_STAGE(180, PARTITION_LOCAL),
+
+  /**
+   * distributionKey -> hooks: the commands that the distributing partition writes once a command
+   * distribution reaches a trigger. Removed when the distribution completed.
+   */
+  COMMAND_DISTRIBUTION_HOOKS(181, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

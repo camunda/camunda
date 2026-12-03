@@ -1050,7 +1050,12 @@ public final class EventAppliers implements EventApplier {
     final var distributionState = state.getDistributionState();
     register(
         CommandDistributionIntent.STARTED,
+        1,
         new CommandDistributionStartedApplier(distributionState));
+    register(
+        CommandDistributionIntent.STARTED,
+        2,
+        new CommandDistributionStartedV2Applier(distributionState));
     register(
         CommandDistributionIntent.DISTRIBUTING,
         1,
@@ -1066,6 +1071,10 @@ public final class EventAppliers implements EventApplier {
         CommandDistributionIntent.FINISHED,
         new CommandDistributionFinishedApplier(distributionState));
     register(
+        CommandDistributionIntent.FINISHED,
+        2,
+        new CommandDistributionFinishedV2Applier(distributionState));
+    register(
         CommandDistributionIntent.ENQUEUED,
         new CommandDistributionEnqueuedApplier(distributionState));
     register(
@@ -1074,7 +1083,9 @@ public final class EventAppliers implements EventApplier {
     register(
         CommandDistributionIntent.CONTINUED,
         new CommandDistributionContinuedApplier(distributionState));
-    register(CommandDistributionIntent.COMPLETED, NOOP_EVENT_APPLIER);
+    register(
+        CommandDistributionIntent.COMPLETED,
+        new CommandDistributionCompletedApplier(distributionState));
   }
 
   private void registerAuthorizationAppliers(final MutableProcessingState state) {
