@@ -54,7 +54,7 @@ test('should have no accessibility violations in modification mode with the drop
 	makeAxeBuilder,
 }) => {
 	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-	await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+	await page.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_ID}`}).click();
 	const helper = page.getByRole('dialog', {name: 'Process Instance Modification Mode'});
 	await expect(helper).toBeVisible();
 	expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
