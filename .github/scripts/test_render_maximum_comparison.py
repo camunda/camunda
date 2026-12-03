@@ -99,6 +99,36 @@ class TestRenderRow:
         assert "+13.5%" in row
         assert "✅ better" in row
 
+    def test_percentage_metric_is_compared_in_points(self):
+        # given: backpressure 4.26% vs 4.61%, +8% relative but only 0.35 points
+        query = {
+            "name": "backpressure-percent",
+            "description": "Backpressure",
+            "format": "percent",
+            "decimals": 2,
+            "unit": "%",
+            "higher_is_better": False,
+        }
+        base = {"a": {"backpressure-percent": 4.26}}
+        pr = {"a": {"backpressure-percent": 4.61}}
+        # when
+        row = rmc.render_row(query, base, pr)
+        # then
+        assert "+0.35 pp" in row
+        assert "within noise" in row
+        assert "%)" in row and "+8" not in row
+
+    def test_percentage_metric_above_one_point_is_flagged(self):
+        # given: backpressure 4% vs 6%, lower is better
+        query = {"name": "backpressure-percent", "description": "Backpressure", "format": "percent",
+                 "higher_is_better": False}
+        # when
+        row = rmc.render_row(query, {"a": {"backpressure-percent": 4.0}},
+                             {"a": {"backpressure-percent": 6.0}})
+        # then
+        assert "+2.00 pp" in row
+        assert "⚠️ worse" in row
+
     def test_missing_results_render_as_n_a(self):
         # given / when
         row = rmc.render_row(QUERY, {}, {})
