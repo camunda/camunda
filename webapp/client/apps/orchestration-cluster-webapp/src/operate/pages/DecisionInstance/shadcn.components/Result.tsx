@@ -25,7 +25,7 @@ const Result: React.FC<Props> = ({query}) => {
 			{query.isPending && (
 				<div data-testid="result-loading-spinner" role="status" aria-live="polite">
 					<LoaderCircle className="size-6 animate-spin" aria-hidden />
-					<span className="sr-only">{t('operate.decisionInstance.ds.variablesPanel.loadingResult')}</span>
+					<span className="sr-only">{t('operate.decisionInstance.variablesPanel.loadingResult')}</span>
 				</div>
 			)}
 			{query.isError && <DataLoadErrorAlert onRetry={() => void query.refetch()} />}
@@ -34,8 +34,8 @@ const Result: React.FC<Props> = ({query}) => {
 					size="sm"
 					headingLevel={3}
 					icon={<CircleAlert aria-hidden />}
-					heading={t('operate.decisionInstance.ds.variablesPanel.noResultHeading')}
-					description={t('operate.decisionInstance.ds.variablesPanel.evaluationFailedDescription')}
+					heading={t('operate.decisionInstance.variablesPanel.noResultHeading')}
+					description={t('operate.decisionInstance.variablesPanel.evaluationFailedDescription')}
 				/>
 			)}
 			{query.isSuccess && query.data.state !== 'FAILED' && (

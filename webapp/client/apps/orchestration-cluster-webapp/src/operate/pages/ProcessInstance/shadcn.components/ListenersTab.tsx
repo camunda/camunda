@@ -96,10 +96,10 @@ const ListenersTab: React.FC = () => {
 
 	const emptyHeading =
 		hasUserTaskSelected && activeOption === 'all'
-			? t('operate.processInstance.ds.listeners.emptyAllHeading')
+			? t('operate.processInstance.listeners.emptyAllHeading')
 			: hasUserTaskSelected && activeOption === 'task'
-				? t('operate.processInstance.ds.listeners.emptyTaskHeading')
-				: t('operate.processInstance.ds.listeners.emptyExecutionHeading');
+				? t('operate.processInstance.listeners.emptyTaskHeading')
+				: t('operate.processInstance.listeners.emptyExecutionHeading');
 
 	return (
 		<div className="relative flex h-full min-h-0 flex-col">
@@ -185,7 +185,7 @@ const ListenersTab: React.FC = () => {
 							headingLevel={3}
 							icon={<ListChecks aria-hidden />}
 							heading={emptyHeading}
-							description={t('operate.processInstance.ds.listeners.emptyDescription')}
+							description={t('operate.processInstance.listeners.emptyDescription')}
 						/>
 					</CenteredContent>
 				)}

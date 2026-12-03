@@ -32,7 +32,7 @@ const DrdPanel: React.FC<Props> = ({children}) => {
 				role="separator"
 				tabIndex={0}
 				aria-orientation="vertical"
-				aria-label={t('operate.decisionInstance.ds.drd.resize')}
+				aria-label={t('operate.decisionInstance.drd.resize')}
 				aria-controls="operate-decision-drd-panel"
 				aria-valuemin={minWidth}
 				aria-valuemax={maxWidth}

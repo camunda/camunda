@@ -16,14 +16,14 @@ function getHeaderColumns(
 ): HeaderColumn[] {
 	const {isMultiTenancyEnabled = false, hasBusinessId = false} = options;
 	return [
-		{name: t('operate.decisionInstance.ds.header.decisionInstanceKeyColumn'), skeletonWidth: '137px'},
+		{name: t('operate.decisionInstance.header.decisionInstanceKeyColumn'), skeletonWidth: '137px'},
 		{name: t('operate.decisionInstance.header.versionColumn'), skeletonWidth: '33px'},
 		...(hasBusinessId ? [{name: t('operate.decisionInstance.header.businessIdColumn'), skeletonWidth: '137px'}] : []),
 		...(isMultiTenancyEnabled
 			? [{name: t('operate.decisionInstance.header.tenantColumn'), skeletonWidth: '34px'}]
 			: []),
-		{name: t('operate.decisionInstance.ds.header.evaluationDateColumn'), skeletonWidth: '143px'},
-		{name: t('operate.decisionInstance.ds.header.processInstanceColumn'), skeletonWidth: '137px'},
+		{name: t('operate.decisionInstance.header.evaluationDateColumn'), skeletonWidth: '143px'},
+		{name: t('operate.decisionInstance.header.processInstanceColumn'), skeletonWidth: '137px'},
 	];
 }
 

@@ -47,9 +47,9 @@ const VariablesPanelTabs: React.FC<TabsProps> = ({inputsAndOutputs, result}) => 
 				className="flex min-h-0 grow flex-col gap-0"
 			>
 				<div className="flex h-12 min-h-12 items-center border-b border-border bg-[var(--neutral-background-subtle)] px-4">
-					<TabsList variant="line" aria-label={t('operate.decisionInstance.ds.variablesPanel.tabsLabel')}>
+					<TabsList variant="line" aria-label={t('operate.decisionInstance.variablesPanel.tabsLabel')}>
 						<TabsTrigger value={INPUTS_AND_OUTPUTS_TAB}>
-							{t('operate.decisionInstance.ds.variablesPanel.inputsAndOutputs')}
+							{t('operate.decisionInstance.variablesPanel.inputsAndOutputs')}
 						</TabsTrigger>
 						<TabsTrigger value={RESULT_TAB}>{t('operate.decisionInstance.variablesPanel.result')}</TabsTrigger>
 					</TabsList>
@@ -123,7 +123,7 @@ const VariablesPanelPending: React.FC = () => {
 				<div className="relative flex h-full items-center justify-center overflow-hidden">
 					<div data-testid="result-loading-spinner" role="status" aria-live="polite">
 						<LoaderCircle className="size-6 animate-spin" aria-hidden />
-						<span className="sr-only">{t('operate.decisionInstance.ds.variablesPanel.loadingResult')}</span>
+						<span className="sr-only">{t('operate.decisionInstance.variablesPanel.loadingResult')}</span>
 					</div>
 				</div>
 			}

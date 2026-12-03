@@ -61,8 +61,8 @@ const DecisionPanelBody: React.FC<Omit<Props, 'headerActions'>> = ({
 					<DiagramShell
 						status="empty"
 						emptyMessage={{
-							heading: t('operate.decisions.ds.diagramPanel.multipleVersionsSelected', {name: selectedDefinitionName}),
-							description: t('operate.decisions.ds.diagramPanel.selectSingleVersion'),
+							heading: t('operate.decisions.diagramPanel.multipleVersionsSelected', {name: selectedDefinitionName}),
+							description: t('operate.decisions.diagramPanel.selectSingleVersion'),
 						}}
 					/>
 				);
@@ -71,8 +71,8 @@ const DecisionPanelBody: React.FC<Omit<Props, 'headerActions'>> = ({
 					<DiagramShell
 						status="empty"
 						emptyMessage={{
-							heading: t('operate.decisions.ds.diagramPanel.multipleTenantsSelected', {name: selectedDefinitionName}),
-							description: t('operate.decisions.ds.diagramPanel.selectSingleTenant'),
+							heading: t('operate.decisions.diagramPanel.multipleTenantsSelected', {name: selectedDefinitionName}),
+							description: t('operate.decisions.diagramPanel.selectSingleTenant'),
 						}}
 					/>
 				);
@@ -81,8 +81,8 @@ const DecisionPanelBody: React.FC<Omit<Props, 'headerActions'>> = ({
 					<DiagramShell
 						status="empty"
 						emptyMessage={{
-							heading: t('operate.decisions.ds.diagramPanel.noDecisionSelected'),
-							description: t('operate.decisions.ds.diagramPanel.selectDecisionInFilters'),
+							heading: t('operate.decisions.diagramPanel.noDecisionSelected'),
+							description: t('operate.decisions.diagramPanel.selectDecisionInFilters'),
 						}}
 					/>
 				);
@@ -110,7 +110,7 @@ const DecisionPanel: React.FC<Props> = ({headerActions, ...bodyProps}) => {
 	const {t} = useTranslation();
 
 	return (
-		<section aria-label={t('operate.decisions.ds.diagramPanel.ariaLabel')} className="flex h-full flex-col">
+		<section aria-label={t('operate.decisions.diagramPanel.ariaLabel')} className="flex h-full flex-col">
 			<DecisionHeader decisionDefinitionSelection={bodyProps.decisionDefinitionSelection}>
 				{headerActions}
 			</DecisionHeader>

@@ -183,8 +183,8 @@ const ProcessFilters: React.FC<Props> = ({
 							options={processOptions}
 							value={selectedProcess?.id ?? ''}
 							disabled={lockedFilters.process || (isMultiTenancyEnabled && tenantId === undefined)}
-							placeholder={t('operate.processes.ds.filters.searchByName')}
-							searchPlaceholder={t('operate.processes.ds.filters.searchByName')}
+							placeholder={t('operate.processes.filters.searchByName')}
+							searchPlaceholder={t('operate.processes.filters.searchByName')}
 							onValueChange={selectProcess}
 						/>
 					</LockedField>
@@ -196,7 +196,7 @@ const ProcessFilters: React.FC<Props> = ({
 							onValueChange={selectVersion}
 						>
 							<SelectTrigger id="process-version-filter" size="sm" className="w-full">
-								<SelectValue placeholder={t('operate.processes.ds.filters.selectVersion')} />
+								<SelectValue placeholder={t('operate.processes.filters.selectVersion')} />
 							</SelectTrigger>
 							<SelectContent>
 								{versionNumbers.map((item) => (
@@ -219,8 +219,8 @@ const ProcessFilters: React.FC<Props> = ({
 							options={elementOptions}
 							value={selectedElement?.id ?? ''}
 							disabled={lockedFilters.elementId || isElementDisabled}
-							placeholder={t('operate.processes.ds.filters.searchByElement')}
-							searchPlaceholder={t('operate.processes.ds.filters.searchByElement')}
+							placeholder={t('operate.processes.filters.searchByElement')}
+							searchPlaceholder={t('operate.processes.filters.searchByElement')}
 							onValueChange={selectElement}
 						/>
 					</LockedField>
@@ -241,7 +241,7 @@ const ProcessFilters: React.FC<Props> = ({
 			</div>
 			<section className="flex flex-col gap-3">
 				<Heading as="h3" variant="heading-xs">
-					{t('operate.processes.ds.filters.instancesStates')}
+					{t('operate.processes.filters.instancesStates')}
 				</Heading>
 				<div className="flex flex-col gap-2">
 					<Label htmlFor="filter-running-instances" className="cursor-pointer font-normal">
@@ -260,7 +260,7 @@ const ProcessFilters: React.FC<Props> = ({
 								});
 							}}
 						/>
-						{t('operate.processes.ds.filters.runningInstances')}
+						{t('operate.processes.filters.runningInstances')}
 					</Label>
 					<div className="ml-6 flex flex-col gap-2">
 						<StateCheckbox
@@ -296,7 +296,7 @@ const ProcessFilters: React.FC<Props> = ({
 								});
 							}}
 						/>
-						{t('operate.processes.ds.filters.finishedInstances')}
+						{t('operate.processes.filters.finishedInstances')}
 					</Label>
 					<div className="ml-6 flex flex-col gap-2">
 						<StateCheckbox
