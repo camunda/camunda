@@ -210,21 +210,10 @@ public class RdbmsSchemaVersionStore {
     final var tableName = prefix + RdbmsTableNames.SCHEMA_VERSION;
 
     try (final var connection = dataSource.getConnection()) {
-      if (isNewer(readSchemaVersion(connection, prefix), stableVersion.get())) {
-        return;
-      }
       final var autoCommit = connection.getAutoCommit();
-      connection.setAutoCommit(false);
+      connection.setAutoCommit(true);
       try {
-        upsertSingleSchemaVersionRow(connection, tableName, stableVersion.get());
-        connection.commit();
-        LOG.debug(
-            "[RDBMS Schema] Updated schema version to {} for prefix '{}'.",
-            stableVersion.get(),
-            prefix);
-      } catch (final SQLException e) {
-        connection.rollback();
-        throw e;
+        recordUnlessNewer(connection, tableName, stableVersion.get());
       } finally {
         connection.setAutoCommit(autoCommit);
       }
@@ -369,28 +358,52 @@ public class RdbmsSchemaVersionStore {
         .orElse(false);
   }
 
-  private void upsertSingleSchemaVersionRow(
+  /**
+   * Records {@code stableVersion} unless a newer version is recorded. A node of another version can
+   * record its own version between the read and the write, so the write only applies to the version
+   * that was read, and a lost race reads again. Each statement commits on its own, so that the read
+   * after a lost race sees the winner's version.
+   */
+  private void recordUnlessNewer(
       final Connection connection, final String tableName, final String stableVersion)
       throws SQLException {
-    if (updateSchemaVersionById(connection, tableName, stableVersion) > 0) {
-      return;
-    }
-
-    try {
-      insertSchemaVersionById(connection, tableName, stableVersion);
-    } catch (final SQLException insertException) {
-      if (updateSchemaVersionById(connection, tableName, stableVersion) == 0) {
-        throw insertException;
+    while (true) {
+      final var recordedVersion = readSchemaVersion(connection, prefix);
+      if (isNewer(recordedVersion, stableVersion)) {
+        return;
+      }
+      if (recordedVersion != null) {
+        if (updateSchemaVersion(connection, tableName, recordedVersion, stableVersion) > 0) {
+          LOG.debug(
+              "[RDBMS Schema] Updated schema version to {} for prefix '{}'.",
+              stableVersion,
+              prefix);
+          return;
+        }
+        continue;
+      }
+      try {
+        insertSchemaVersionById(connection, tableName, stableVersion);
+        return;
+      } catch (final SQLException insertException) {
+        if (readSchemaVersion(connection, prefix) == null) {
+          throw insertException;
+        }
       }
     }
   }
 
-  private int updateSchemaVersionById(
-      final Connection connection, final String tableName, final String stableVersion)
+  private int updateSchemaVersion(
+      final Connection connection,
+      final String tableName,
+      final String recordedVersion,
+      final String stableVersion)
       throws SQLException {
     try (final var updateStmt =
-        connection.prepareStatement("UPDATE " + tableName + " SET VERSION = ? WHERE ID = 1")) {
+        connection.prepareStatement(
+            "UPDATE " + tableName + " SET VERSION = ? WHERE ID = 1 AND VERSION = ?")) {
       updateStmt.setString(1, stableVersion);
+      updateStmt.setString(2, recordedVersion);
       return updateStmt.executeUpdate();
     }
   }
