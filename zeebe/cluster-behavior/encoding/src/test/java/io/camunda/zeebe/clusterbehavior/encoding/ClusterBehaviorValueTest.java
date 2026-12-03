@@ -8,14 +8,17 @@
 package io.camunda.zeebe.clusterbehavior.encoding;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.msgpack.UnpackedObject;
 import io.camunda.zeebe.msgpack.property.ArrayProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
+import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.LongValue;
 import io.camunda.zeebe.util.SemanticVersion;
+import java.util.Arrays;
 import java.util.stream.IntStream;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
@@ -68,6 +71,48 @@ final class ClusterBehaviorValueTest {
     assertThat(decoded.behaviorVersion()).isEqualTo(ClusterBehavior.UNKNOWN_VERSION);
   }
 
+  @Test
+  void shouldIgnoreUnknownProperties() {
+    // given
+    final var bytes = write(new WireValue("8.12.3", true));
+
+    // when
+    final var decoded = wrap(bytes).toClusterBehavior();
+
+    // then
+    assertThat(decoded)
+        .isEqualTo(ClusterBehavior.ofOrdinals(VERSION, IntStream.range(0, 64).toArray()));
+    assertThat(decoded.behaviorVersion()).isEqualTo(VERSION);
+  }
+
+  @Test
+  void shouldFailToWrapAPropertyOfAnotherType() {
+    // given
+    final var bytes = write(new WrongTypeWireValue());
+
+    // when then
+    assertThatThrownBy(() -> wrap(bytes)).isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void shouldFailToWrapTruncatedBytes() {
+    // given
+    final var bytes = write(new WireValue("8.12.3", false));
+    final var truncated = Arrays.copyOf(bytes, bytes.length - 3);
+
+    // when then
+    assertThatThrownBy(() -> wrap(truncated)).isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void shouldFailToWrapAFirstUnsupportedCapabilityBeyondInt() {
+    // given
+    final var bytes = write(new TooLargeWireValue());
+
+    // when then
+    assertThatThrownBy(() -> wrap(bytes)).isInstanceOf(RuntimeException.class);
+  }
+
   private static byte[] write(final UnpackedObject value) {
     final byte[] bytes = new byte[value.getLength()];
     value.write(new UnsafeBuffer(bytes), 0);
@@ -83,13 +128,42 @@ final class ClusterBehaviorValueTest {
   /** Capabilities 0 to 63 with the given version string. */
   private static final class WireValue extends UnpackedObject {
     WireValue(final String version) {
-      super(3);
+      this(version, false);
+    }
+
+    WireValue(final String version, final boolean withUnknownProperty) {
+      super(withUnknownProperty ? 4 : 3);
       final var first = new IntegerProperty("firstUnsupportedCapability", 0);
       final var words = new ArrayProperty<>("capabilityBitmask", LongValue::new);
       final var versionProperty = new StringProperty("behaviorVersion", "");
       declareProperty(first).declareProperty(words).declareProperty(versionProperty);
       first.setValue(64);
       versionProperty.setValue(version);
+      if (withUnknownProperty) {
+        final var unknown = new IntegerProperty("addedLater", 0);
+        declareProperty(unknown);
+        unknown.setValue(7);
+      }
+    }
+  }
+
+  /** A string where {@code firstUnsupportedCapability} is an int. */
+  private static final class WrongTypeWireValue extends UnpackedObject {
+    WrongTypeWireValue() {
+      super(1);
+      final var first = new StringProperty("firstUnsupportedCapability", "");
+      declareProperty(first);
+      first.setValue("64");
+    }
+  }
+
+  /** A {@code firstUnsupportedCapability} that does not fit an int. */
+  private static final class TooLargeWireValue extends UnpackedObject {
+    TooLargeWireValue() {
+      super(1);
+      final var first = new LongProperty("firstUnsupportedCapability", 0);
+      declareProperty(first);
+      first.setValue(Integer.MAX_VALUE + 1L);
     }
   }
 }
