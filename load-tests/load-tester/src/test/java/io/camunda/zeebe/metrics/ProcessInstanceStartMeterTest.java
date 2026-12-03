@@ -769,6 +769,38 @@ class ProcessInstanceStartMeterTest {
   }
 
   @Test
+  void shouldCleanUpStaleInstancesWhenTheCheckerThrows() {
+    // given - the checker throws instead of returning a failed stage
+    final var clockNanos = new AtomicLong(TimeUnit.SECONDS.toNanos(1000));
+    processInstanceStartMeter =
+        new ProcessInstanceStartMeter(
+            clockNanos::get,
+            meterRegistry,
+            Executors.newScheduledThreadPool(1),
+            Duration.ofMillis(1),
+            (list) -> {
+              throw new IllegalStateException("expected");
+            });
+    processInstanceStartMeter.recordProcessInstanceStart(
+        Protocol.encodePartitionId(1, 1), clockNanos.get() - TimeUnit.SECONDS.toNanos(120));
+
+    // when
+    processInstanceStartMeter.start();
+
+    // then - the stale instance is still evicted and its latency recorded
+    await()
+        .ignoreExceptions()
+        .untilAsserted(
+            () ->
+                assertThat(
+                        meterRegistry
+                            .get(StarterLatencyMetricsDoc.DATA_AVAILABILITY_LATENCY.getName())
+                            .timer()
+                            .count())
+                    .isOne());
+  }
+
+  @Test
   void shouldCleanUpStaleInstancesWhenProcessingThrows() {
     // given - every response contains a null key, which makes processing throw
     final var clockNanos = new AtomicLong(TimeUnit.SECONDS.toNanos(1000));
