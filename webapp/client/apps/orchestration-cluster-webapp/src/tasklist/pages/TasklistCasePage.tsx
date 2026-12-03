@@ -12,6 +12,7 @@ import {CASE_HEADER_VARIABLE, getCaseHeader, getCaseTitle, getDocumentReferences
 import {Card, CardContent, CardHeader, CardTitle, PageLayout} from '@camunda/design-system';
 import type {CaseData} from '#/tasklist/modules/case-details/caseData';
 import {CaseActivityCard} from '#/tasklist/modules/case-details/components/CaseActivityCard';
+import {CaseCommentsCard} from '#/tasklist/modules/case-details/components/CaseCommentsCard';
 import {CaseDetailsCard} from '#/tasklist/modules/case-details/components/CaseDetailsCard';
 import {CaseDiagramCard} from '#/tasklist/modules/case-details/components/CaseDiagramCard';
 import {CaseDocumentsCard} from '#/tasklist/modules/case-details/components/CaseDocumentsCard';
@@ -97,6 +98,10 @@ const TasklistCasePage: React.FC<Props> = ({caseFormSchema, children, ...caseDat
 							elementInstances={elementInstances}
 							userTasks={userTasks}
 							documentVariableNames={documentVariableNames}
+						/>
+						<CaseCommentsCard
+							processInstanceKey={processInstance.processInstanceKey}
+							canAddComments={processInstance.state === 'ACTIVE'}
 						/>
 					</div>
 				</div>

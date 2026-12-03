@@ -652,6 +652,12 @@
 				"default": "./dist/8.11/cluster.js"
 			}
 		},
+		"./8.11/comment": {
+			"import": {
+				"types": "./dist/8.11/comment.d.ts",
+				"default": "./dist/8.11/comment.js"
+			}
+		},
 		"./8.11/decision-definition": {
 			"import": {
 				"types": "./dist/8.11/decision-definition.d.ts",

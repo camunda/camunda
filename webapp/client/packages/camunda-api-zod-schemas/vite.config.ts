@@ -133,6 +133,7 @@ export default defineConfig({
 				'8.11/batch-operation': resolve(__dirname, 'lib/8.11/batch-operation.ts'),
 				'8.11/clock': resolve(__dirname, 'lib/8.11/clock.ts'),
 				'8.11/cluster': resolve(__dirname, 'lib/8.11/cluster.ts'),
+				'8.11/comment': resolve(__dirname, 'lib/8.11/comment.ts'),
 				'8.11/decision-definition': resolve(__dirname, 'lib/8.11/decision-definition.ts'),
 				'8.11/decision-instance': resolve(__dirname, 'lib/8.11/decision-instance.ts'),
 				'8.11/decision-requirements': resolve(__dirname, 'lib/8.11/decision-requirements.ts'),

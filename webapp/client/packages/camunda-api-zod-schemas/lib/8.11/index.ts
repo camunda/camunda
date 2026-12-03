@@ -26,6 +26,7 @@ import {
 } from './batch-operation';
 import {pinClock, resetClock} from './clock';
 import {getTopology} from './cluster';
+import {createProcessInstanceComment, queryProcessInstanceComments} from './comment';
 import {
 	queryDecisionDefinitions,
 	getDecisionDefinition,
@@ -216,6 +217,8 @@ const endpoints = {
 	pinClock,
 	resetClock,
 	getTopology,
+	createProcessInstanceComment,
+	queryProcessInstanceComments,
 	queryDecisionDefinitions,
 	getDecisionDefinition,
 	getDecisionDefinitionXml,
@@ -550,6 +553,25 @@ export {
 	type BrokerInfo,
 	type GetTopologyResponseBody,
 } from './cluster';
+export {
+	COMMENT_CONTENT_MAX_LENGTH,
+	commentCreatorTypeSchema,
+	processInstanceCommentSchema,
+	commentFilterSchema,
+	commentSortFieldEnum,
+	createProcessInstanceCommentRequestBodySchema,
+	createProcessInstanceCommentResponseBodySchema,
+	queryProcessInstanceCommentsRequestBodySchema,
+	queryProcessInstanceCommentsResponseBodySchema,
+	type ProcessInstanceComment,
+	type CommentCreatorType,
+	type CommentFilter,
+	type CommentSortField,
+	type CreateProcessInstanceCommentRequestBody,
+	type CreateProcessInstanceCommentResponseBody,
+	type QueryProcessInstanceCommentsRequestBody,
+	type QueryProcessInstanceCommentsResponseBody,
+} from './comment';
 export {
 	decisionDefinitionSchema,
 	queryDecisionDefinitionsRequestBodySchema,

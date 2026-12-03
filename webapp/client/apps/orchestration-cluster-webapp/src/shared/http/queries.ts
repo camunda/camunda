@@ -27,6 +27,8 @@ import type {
 	GetAuditLogResponseBody,
 	QueryAuditLogsRequestBody,
 	QueryAuditLogsResponseBody,
+	QueryProcessInstanceCommentsRequestBody,
+	QueryProcessInstanceCommentsResponseBody,
 	Variable,
 	QueryDecisionDefinitionsRequestBody,
 	QueryDecisionDefinitionsResponseBody,
@@ -135,6 +137,8 @@ const queryKeys = {
 	getIncidentProcessInstanceStatisticsByError: (body: GetIncidentProcessInstanceStatisticsByErrorRequestBody) =>
 		['getIncidentProcessInstanceStatisticsByError', body] as const,
 	queryAuditLogs: (body: QueryAuditLogsRequestBody) => ['queryAuditLogs', body] as const,
+	queryProcessInstanceComments: (processInstanceKey: string, body: QueryProcessInstanceCommentsRequestBody) =>
+		['queryProcessInstanceComments', processInstanceKey, body] as const,
 	queryMappingRules: (body: QueryMappingRulesRequestBody) => ['queryMappingRules', body] as const,
 	mappingRule: (mappingRuleId: string) => ['mappingRule', mappingRuleId] as const,
 	users: (body: QueryUsersRequestBody) => ['users', body] as const,
@@ -638,6 +642,18 @@ const queries = {
 			queryKey: queryKeys.queryAuditLogs(body),
 			queryFn: async (): Promise<QueryAuditLogsResponseBody> => {
 				const {response, error} = await request(endpoints.queryAuditLogs(body));
+				if (error !== null) {
+					throw mapQueryError(error);
+				}
+				return response.json();
+			},
+		}),
+
+	queryProcessInstanceComments: (processInstanceKey: string, body: QueryProcessInstanceCommentsRequestBody) =>
+		queryOptions({
+			queryKey: queryKeys.queryProcessInstanceComments(processInstanceKey, body),
+			queryFn: async (): Promise<QueryProcessInstanceCommentsResponseBody> => {
+				const {response, error} = await request(endpoints.queryProcessInstanceComments(processInstanceKey, body));
 				if (error !== null) {
 					throw mapQueryError(error);
 				}

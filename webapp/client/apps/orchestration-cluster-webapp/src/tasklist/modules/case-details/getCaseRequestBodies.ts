@@ -11,12 +11,14 @@ import type {
 	QueryAuditLogsRequestBody,
 	QueryElementInstanceEffectiveVariablesRequestBody,
 	QueryElementInstancesRequestBody,
+	QueryProcessInstanceCommentsRequestBody,
 	QueryUserTasksRequestBody,
 	QueryVariablesRequestBody,
 } from '@camunda/camunda-api-zod-schemas/8.11';
 
 const MAX_ITEMS = 1000;
 const MAX_AUDIT_LOG_ITEMS = 100;
+const MAX_COMMENT_ITEMS = 100;
 const CASE_AUDIT_LOG_ENTITY_TYPES = [
 	'PROCESS_INSTANCE',
 	'USER_TASK',
@@ -87,8 +89,20 @@ function getCaseAuditLogsRequestBody(processInstanceKey: string): QueryAuditLogs
 	};
 }
 
+/** The latest comments of a case, newest first. */
+function getCaseCommentsRequestBody(): QueryProcessInstanceCommentsRequestBody {
+	return {
+		sort: [
+			{field: 'creationDate', order: 'DESC'},
+			{field: 'creatorId', order: 'ASC'},
+		],
+		page: {limit: MAX_COMMENT_ITEMS},
+	};
+}
+
 export {
 	getCaseAuditLogsRequestBody,
+	getCaseCommentsRequestBody,
 	getCaseElementInstancesRequestBody,
 	getCaseUserTasksRequestBody,
 	getCaseVariablesRequestBody,

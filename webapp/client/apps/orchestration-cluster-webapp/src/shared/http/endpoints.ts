@@ -50,6 +50,8 @@ import {
 	type CreateProcessInstanceRequestBody,
 	type QueryUserTaskAuditLogsRequestBody,
 	type QueryAuditLogsRequestBody,
+	type CreateProcessInstanceCommentRequestBody,
+	type QueryProcessInstanceCommentsRequestBody,
 	type QueryMessageSubscriptionsRequestBody,
 	type QueryJobsRequestBody,
 	type QueryElementInstanceInspectionRequestBody,
@@ -597,6 +599,22 @@ const endpoints = {
 		new Request(getFullURL(unifiedAPIEndpoints.queryProcessInstanceIncidents.getUrl({processInstanceKey})), {
 			...BASE_REQUEST_OPTIONS,
 			method: unifiedAPIEndpoints.queryProcessInstanceIncidents.method,
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
+	createProcessInstanceComment: (processInstanceKey: string, body: CreateProcessInstanceCommentRequestBody) =>
+		new Request(getFullURL(unifiedAPIEndpoints.createProcessInstanceComment.getUrl({processInstanceKey})), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.createProcessInstanceComment.method,
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
+	queryProcessInstanceComments: (processInstanceKey: string, body: QueryProcessInstanceCommentsRequestBody) =>
+		new Request(getFullURL(unifiedAPIEndpoints.queryProcessInstanceComments.getUrl({processInstanceKey})), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.queryProcessInstanceComments.method,
 			body: JSON.stringify(body),
 			headers: {'Content-Type': 'application/json'},
 		}),
