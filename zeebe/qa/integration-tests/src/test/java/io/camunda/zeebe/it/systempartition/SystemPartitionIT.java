@@ -8,6 +8,7 @@
 package io.camunda.zeebe.it.systempartition;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
@@ -41,16 +42,18 @@ import org.junit.jupiter.api.Timeout;
 // configuration of brokers that are down, so a test that cannot start one fails instead of hanging.
 @Timeout(value = 5, unit = TimeUnit.MINUTES)
 final class SystemPartitionIT {
-  private static final int BROKERS_COUNT = 3;
+  private static final int BROKERS_COUNT = 4;
+  // without zones, the voters are the largest odd number not above the replication factor
+  private static final int REPLICATION_FACTOR = 3;
 
-  // Every data partition has a single replica, so no data partition is replicated on every broker
-  // as the system partition is.
+  // No data partition is replicated on every broker as the system partition is, and the system
+  // partition has more members than voters: brokers 0 to 2 vote, broker 3 is a passive member.
   @TestZeebe
   private final TestCluster cluster =
       TestCluster.builder()
           .withBrokersCount(BROKERS_COUNT)
           .withPartitionsCount(BROKERS_COUNT)
-          .withReplicationFactor(1)
+          .withReplicationFactor(REPLICATION_FACTOR)
           .withEmbeddedGateway(true)
           .withBrokerConfig(
               broker ->
@@ -70,10 +73,12 @@ final class SystemPartitionIT {
             broker ->
                 assertThat(systemPartition(broker).getServer().getMembers())
                     .as("members of the system partition on broker %s", broker.nodeId())
-                    .allSatisfy(
-                        member -> assertThat(member.getType()).isEqualTo(RaftMember.Type.ACTIVE))
-                    .extracting(RaftMember::memberId)
-                    .containsExactlyInAnyOrderElementsOf(cluster.brokers().keySet()));
+                    .extracting(RaftMember::memberId, RaftMember::getType)
+                    .containsExactlyInAnyOrder(
+                        tuple(MemberId.from("0"), RaftMember.Type.ACTIVE),
+                        tuple(MemberId.from("1"), RaftMember.Type.ACTIVE),
+                        tuple(MemberId.from("2"), RaftMember.Type.ACTIVE),
+                        tuple(MemberId.from("3"), RaftMember.Type.PASSIVE)));
   }
 
   @Test
@@ -148,8 +153,8 @@ final class SystemPartitionIT {
     cluster.shutdown();
     final var broker = cluster.brokers().get(MemberId.from("0"));
 
-    // when
-    broker.start().await(TestHealthProbe.READY);
+    // when - not ready, as the data partitions of the broker have no quorum either
+    broker.start().await(TestHealthProbe.STARTED);
 
     // then the replica runs without a leader, as there is no quorum
     assertThat(systemPartition(broker).getRole()).isIn(Role.FOLLOWER, Role.CANDIDATE);
@@ -169,13 +174,14 @@ final class SystemPartitionIT {
   }
 
   private void awaitSystemPartitionLeader() {
-    Awaitility.await("the system partition has one leader and every other broker follows it")
+    Awaitility.await("the system partition has one leader, the other voters follow it")
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(
             () ->
                 assertThat(cluster.brokers().values())
                     .extracting(broker -> systemPartition(broker).getRole())
-                    .containsExactlyInAnyOrder(Role.LEADER, Role.FOLLOWER, Role.FOLLOWER));
+                    .containsExactlyInAnyOrder(
+                        Role.LEADER, Role.FOLLOWER, Role.FOLLOWER, Role.PASSIVE));
   }
 
   private Map<MemberId, Map<MemberId, RaftMember.Type>> membersByBroker() {
