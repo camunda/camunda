@@ -17,6 +17,7 @@ import io.camunda.tasklist.schema.indices.ProcessIndex;
 import io.camunda.tasklist.util.ConversionUtils;
 import io.camunda.tasklist.zeebeimport.common.ProcessDefinitionDeletionProcessor;
 import io.camunda.tasklist.zeebeimport.util.XMLUtil;
+import io.camunda.tasklist.zeebeimport.v870.processors.common.ProcessDefinitionDeletionTrigger;
 import io.camunda.tasklist.zeebeimport.v870.record.value.deployment.DeployedProcessImpl;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
@@ -44,8 +45,6 @@ public class ProcessZeebeRecordProcessorOpenSearch {
       LoggerFactory.getLogger(ProcessZeebeRecordProcessorOpenSearch.class);
 
   private static final Set<String> STATES_TO_PERSIST = Set.of(ProcessIntent.CREATED.name());
-
-  private static final Set<String> STATES_TO_DELETE = Set.of(ProcessIntent.DELETED.name());
 
   @Autowired
   @Qualifier("tasklistObjectMapper")
@@ -83,7 +82,7 @@ public class ProcessZeebeRecordProcessorOpenSearch {
       if (!exceptions.isEmpty()) {
         throw exceptions.get(0);
       }
-    } else if (STATES_TO_DELETE.contains(intentStr)) {
+    } else if (ProcessDefinitionDeletionTrigger.isTrigger(record)) {
       operations.addAll(
           processDefinitionDeletionProcessor.createProcessDefinitionDeleteRequests(
               processDefinitionKey,
