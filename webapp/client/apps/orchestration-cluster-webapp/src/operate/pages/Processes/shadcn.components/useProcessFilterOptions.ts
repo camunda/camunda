@@ -206,6 +206,19 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		return {kind: 'single-version', definition};
 	}, [matchingDefinitions, specificTenantId, version]);
 
+	const soleVersion =
+		version === undefined &&
+		processDefinitionSelection.kind === 'all-versions' &&
+		new Set(matchingDefinitions.map((definition) => definition.version)).size === 1
+			? matchingDefinitions[0]?.version
+			: undefined;
+	useEffect(() => {
+		if (soleVersion === undefined || areDefinitionsFetching || areDefinitionsPlaceholder) {
+			return;
+		}
+		void navigate({to: '.', search: (prev) => ({...prev, version: soleVersion}), replace: true});
+	}, [soleVersion, areDefinitionsFetching, areDefinitionsPlaceholder, navigate]);
+
 	// Elements are only selectable once a single, unambiguous definition version is chosen.
 	const selectedDefinitionKey =
 		processDefinitionSelection.kind === 'single-version'
