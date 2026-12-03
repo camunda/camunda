@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useMemo} from 'react';
+import {useEffect, useMemo, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {keepPreviousData, useQuery, useSuspenseQuery} from '@tanstack/react-query';
 import {useNavigate} from '@tanstack/react-router';
@@ -187,12 +187,22 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		new Set(matchingDefinitions.map((definition) => definition.version)).size === 1
 			? matchingDefinitions[0]?.version
 			: undefined;
+	const preselectedFor = useRef<string | undefined>(undefined);
 	useEffect(() => {
-		if (soleVersion === undefined || areDefinitionsFetching || areDefinitionsPlaceholder) {
+		if (version !== undefined) {
+			preselectedFor.current = process;
+		}
+		if (
+			soleVersion === undefined ||
+			areDefinitionsFetching ||
+			areDefinitionsPlaceholder ||
+			preselectedFor.current === process
+		) {
 			return;
 		}
+		preselectedFor.current = process;
 		void navigate({to: '.', search: (prev) => ({...prev, version: soleVersion}), replace: true});
-	}, [soleVersion, areDefinitionsFetching, areDefinitionsPlaceholder, navigate]);
+	}, [soleVersion, process, version, areDefinitionsFetching, areDefinitionsPlaceholder, navigate]);
 
 	// Elements are only selectable once a single, unambiguous definition version is chosen.
 	const selectedDefinitionKey =
