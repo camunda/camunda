@@ -75,7 +75,7 @@ class WorkerResultMetricsTest {
   }
 
   @Test
-  void shouldNotTagSuccessWithError() {
+  void shouldExportSuccessAndFailureSeriesOfTheSameMetric() {
     // given
     final var prometheus = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
     final var prometheusMetrics = new WorkerResultMetrics(prometheus, JOB_TYPE, pending);
@@ -87,7 +87,7 @@ class WorkerResultMetricsTest {
     // then
     assertThat(prometheus.scrape())
         .contains(
-            "worker_job_completions_total{job_type=\"benchmark-task\",outcome=\"success\"} 1.0")
+            "worker_job_completions_total{error=\"\",job_type=\"benchmark-task\",outcome=\"success\"} 1.0")
         .contains(
             "worker_job_completions_total{error=\"IllegalStateException\",job_type=\"benchmark-task\",outcome=\"failure\"} 1.0");
   }

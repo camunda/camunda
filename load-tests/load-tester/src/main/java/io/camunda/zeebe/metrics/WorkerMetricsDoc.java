@@ -60,7 +60,7 @@ public enum WorkerMetricsDoc implements ExtendedMeterDocumentation {
   /**
    * Total number of message publications attempted by the worker before completing a job, by their
    * {@code outcome}: {@code success} or {@code failure}. Failures also carry the {@code error}
-   * type, e.g. {@code http_503} or {@code TimeoutException}; successes have no {@code error} tag.
+   * type, e.g. {@code http_503} or {@code TimeoutException}; successes have an empty {@code error} tag.
    * Only counted when the worker is configured to send a message.
    */
   MESSAGE_PUBLICATIONS {
@@ -88,7 +88,7 @@ public enum WorkerMetricsDoc implements ExtendedMeterDocumentation {
   /**
    * Total number of answered job completion requests by their {@code outcome}: {@code success} or
    * {@code failure}. Failures also carry the {@code error} type, e.g. {@code http_503} or {@code
-   * grpc_unavailable}; successes have no {@code error} tag. Counted when the answer arrives, so
+   * grpc_unavailable}; successes have an empty {@code error} tag. Counted when the answer arrives, so
    * requests without an answer, or dropped because the response queue is full, are not included.
    */
   JOB_COMPLETIONS {

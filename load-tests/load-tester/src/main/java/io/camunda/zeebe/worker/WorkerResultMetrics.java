@@ -49,8 +49,8 @@ final class WorkerResultMetrics {
         .description(WorkerMetricsDoc.JOB_COMPLETIONS_PENDING.getDescription())
         .tag(WorkerMetricKeyNames.JOB_TYPE.asString(), jobType)
         .register(registry);
-    publicationSuccess = successCounter(WorkerMetricsDoc.MESSAGE_PUBLICATIONS);
-    completionSuccess = successCounter(WorkerMetricsDoc.JOB_COMPLETIONS);
+    publicationSuccess = counter(WorkerMetricsDoc.MESSAGE_PUBLICATIONS, "success", "");
+    completionSuccess = counter(WorkerMetricsDoc.JOB_COMPLETIONS, "success", "");
   }
 
   void recordMessagePublication() {
@@ -74,14 +74,11 @@ final class WorkerResultMetrics {
     trackingDropped.increment();
   }
 
-  private Counter successCounter(final WorkerMetricsDoc doc) {
-    return Counter.builder(doc.getName())
-        .description(doc.getDescription())
-        .tag(WorkerMetricKeyNames.JOB_TYPE.asString(), jobType)
-        .tag(ResultMetricKeyNames.OUTCOME.asString(), "success")
-        .register(registry);
-  }
-
+  /**
+   * Every series of a metric name carries the same tag keys, because the Prometheus registry of
+   * Micrometer 1.15 silently drops a meter whose tag keys differ from an earlier one. A success has
+   * an empty {@code error}, which Prometheus treats as an absent label.
+   */
   private Counter counter(final WorkerMetricsDoc doc, final String outcome, final String error) {
     return Counter.builder(doc.getName())
         .description(doc.getDescription())
