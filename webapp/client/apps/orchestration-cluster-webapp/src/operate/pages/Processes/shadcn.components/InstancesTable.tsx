@@ -13,7 +13,7 @@ import {createLink, useNavigate} from '@tanstack/react-router';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {useMachine} from '@xstate/react';
 import {useTranslation} from 'react-i18next';
-import {Alert, Button, EmptyState as DSEmptyState, Link, Skeleton} from '@camunda/design-system';
+import {Alert, Button, EmptyState as DSEmptyState, Link, Skeleton, type DataTableColumn} from '@camunda/design-system';
 import {FunnelX, ShieldAlert, Workflow} from '@camunda/design-system/icons';
 import type {
 	BatchOperationItem,
@@ -278,127 +278,127 @@ const InstancesTable: React.FC<Props> = ({
 	// End date is only meaningful once the list can contain finished instances.
 	const listHasFinishedInstances = search.canceled || search.completed;
 
-	const columns = useMemo(
+	const columns = useMemo<DataTableColumn<ProcessInstance>[]>(
 		() => [
 			{
-				key: 'processName',
-				sortKey: 'processDefinitionName',
-				label: t('operate.processes.instancesTable.name'),
-				render: (row: ProcessInstance) => (
+				id: 'processDefinitionName',
+				enableSorting: true,
+				header: t('operate.processes.instancesTable.name'),
+				cell: ({row}) => (
 					<div className="flex items-center gap-2">
-						<StateIcon state={getDisplayState(row)} size={20} />
-						<span className="sr-only">{t(STATE_LABEL_KEYS[getDisplayState(row)])}</span>
-						<span>{row.processDefinitionName ?? row.processDefinitionId}</span>
+						<StateIcon state={getDisplayState(row.original)} size={20} />
+						<span className="sr-only">{t(STATE_LABEL_KEYS[getDisplayState(row.original)])}</span>
+						<span>{row.original.processDefinitionName ?? row.original.processDefinitionId}</span>
 					</div>
 				),
 			},
 			...(isOperationStateColumnVisible
 				? [
 						{
-							key: 'instanceOperationState',
-							label: t('operate.processes.ds.instancesTable.operationState'),
-							render: (row: ProcessInstance) =>
+							id: 'instanceOperationState',
+							header: t('operate.processes.ds.instancesTable.operationState'),
+							cell: ({row}) =>
 								areOperationItemsLoading ? (
 									<Skeleton className="h-4 w-24" />
 								) : isOperationItemsError ? (
 									t('operate.shared.errorMessage.message')
 								) : (
-									(operationStates?.get(row.processInstanceKey) ?? '--')
+									(operationStates?.get(row.original.processInstanceKey) ?? '--')
 								),
-						},
+						} satisfies DataTableColumn<ProcessInstance>,
 					]
 				: []),
 			{
-				key: 'processInstanceKey',
-				sortKey: 'processInstanceKey',
-				label: t('operate.processes.ds.instancesTable.processInstanceKey'),
-				render: (row: ProcessInstance) => (
+				id: 'processInstanceKey',
+				enableSorting: true,
+				header: t('operate.processes.ds.instancesTable.processInstanceKey'),
+				cell: ({row}) => (
 					<InstanceLink
 						to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
-						params={{processInstanceId: row.processInstanceKey}}
-						title={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
-						aria-label={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
+						params={{processInstanceId: row.original.processInstanceKey}}
+						title={t('operate.processes.instancesTable.viewInstance', {key: row.original.processInstanceKey})}
+						aria-label={t('operate.processes.instancesTable.viewInstance', {key: row.original.processInstanceKey})}
 					>
-						{row.processInstanceKey}
+						{row.original.processInstanceKey}
 					</InstanceLink>
 				),
 			},
 			{
-				key: 'processVersion',
-				sortKey: 'processDefinitionVersion',
-				label: t('operate.processes.instancesTable.version'),
-				render: (row: ProcessInstance) => row.processDefinitionVersion,
+				id: 'processDefinitionVersion',
+				enableSorting: true,
+				header: t('operate.processes.instancesTable.version'),
+				cell: ({row}) => row.original.processDefinitionVersion,
 			},
 			...(hasVersionTags
 				? [
 						{
-							key: 'versionTag',
-							label: t('operate.processes.ds.instancesTable.versionTag'),
-							render: (row: ProcessInstance) => row.processDefinitionVersionTag ?? '--',
-						},
+							id: 'versionTag',
+							header: t('operate.processes.ds.instancesTable.versionTag'),
+							cell: ({row}) => row.original.processDefinitionVersionTag ?? '--',
+						} satisfies DataTableColumn<ProcessInstance>,
 					]
 				: []),
 			...(hasBusinessIds
 				? [
 						{
-							key: 'businessId',
-							sortKey: 'businessId',
-							label: t('operate.processes.instancesTable.businessId'),
-							render: (row: ProcessInstance) => row.businessId ?? '--',
-						},
+							id: 'businessId',
+							enableSorting: true,
+							header: t('operate.processes.instancesTable.businessId'),
+							cell: ({row}) => row.original.businessId ?? '--',
+						} satisfies DataTableColumn<ProcessInstance>,
 					]
 				: []),
 			...(isTenantColumnVisible
 				? [
 						{
-							key: 'tenant',
-							sortKey: 'tenantId',
-							label: t('operate.processes.instancesTable.tenant'),
-							render: (row: ProcessInstance) => row.tenantId,
-						},
+							id: 'tenantId',
+							enableSorting: true,
+							header: t('operate.processes.instancesTable.tenant'),
+							cell: ({row}) => row.original.tenantId,
+						} satisfies DataTableColumn<ProcessInstance>,
 					]
 				: []),
 			{
-				key: 'startDate',
-				sortKey: 'startDate',
-				isDefault: true,
-				defaultOrder: 'DESC' as const,
-				label: t('operate.processes.ds.instancesTable.startDate'),
-				render: (row: ProcessInstance) => formatTimestamp(row.startDate),
+				id: 'startDate',
+				enableSorting: true,
+				header: t('operate.processes.ds.instancesTable.startDate'),
+				cell: ({row}) => formatTimestamp(row.original.startDate),
 			},
 			{
-				key: 'endDate',
-				...(listHasFinishedInstances ? {sortKey: 'endDate'} : {}),
-				label: t('operate.processes.ds.instancesTable.endDate'),
-				render: (row: ProcessInstance) => formatTimestamp(row.endDate),
+				id: 'endDate',
+				enableSorting: listHasFinishedInstances,
+				header: t('operate.processes.ds.instancesTable.endDate'),
+				cell: ({row}) => formatTimestamp(row.original.endDate),
 			},
 			{
-				key: 'parentInstanceId',
-				sortKey: 'parentProcessInstanceKey',
-				label: t('operate.processes.ds.instancesTable.parentProcessInstanceKey'),
-				render: (row: ProcessInstance) =>
-					row.parentProcessInstanceKey ? (
+				id: 'parentProcessInstanceKey',
+				enableSorting: true,
+				header: t('operate.processes.ds.instancesTable.parentProcessInstanceKey'),
+				cell: ({row}) =>
+					row.original.parentProcessInstanceKey ? (
 						<InstanceLink
 							to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
-							params={{processInstanceId: row.parentProcessInstanceKey}}
-							title={t('operate.processes.instancesTable.viewParentInstance', {key: row.parentProcessInstanceKey})}
+							params={{processInstanceId: row.original.parentProcessInstanceKey}}
+							title={t('operate.processes.instancesTable.viewParentInstance', {
+								key: row.original.parentProcessInstanceKey,
+							})}
 							aria-label={t('operate.processes.instancesTable.viewParentInstance', {
-								key: row.parentProcessInstanceKey,
+								key: row.original.parentProcessInstanceKey,
 							})}
 						>
-							{row.parentProcessInstanceKey}
+							{row.original.parentProcessInstanceKey}
 						</InstanceLink>
 					) : (
 						t('operate.processes.instancesTable.none')
 					),
 			},
 			{
-				key: 'operations',
-				label: t('operate.processes.instancesTable.operations.header'),
-				render: (row: ProcessInstance) => (
+				id: 'operations',
+				header: t('operate.processes.instancesTable.operations.header'),
+				cell: ({row}) => (
 					<InstanceOperations
-						processInstance={row}
-						activeOperations={activeOperationsByInstance?.get(row.processInstanceKey) ?? []}
+						processInstance={row.original}
+						activeOperations={activeOperationsByInstance?.get(row.original.processInstanceKey) ?? []}
 					/>
 				),
 			},
@@ -489,6 +489,7 @@ const InstancesTable: React.FC<Props> = ({
 				rows={processInstances}
 				rowKey={(row) => row.processInstanceKey}
 				ariaLabel={t('operate.processes.instancesTable.tableLabel')}
+				defaultSort={{field: 'startDate', order: 'DESC'}}
 				isFetching={isRefreshing}
 				emptyState={emptyState}
 				selectionType="checkbox"
