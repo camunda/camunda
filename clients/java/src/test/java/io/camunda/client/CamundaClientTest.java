@@ -459,10 +459,20 @@ public final class CamundaClientTest {
   }
 
   @Test
-  public void shouldRejectNonPositiveConnectTimeout() {
+  public void shouldAcceptZeroConnectTimeout() {
+    // given
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+
+    // when
+    builder.connectTimeout(Duration.ZERO);
+
+    // then
+    assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ZERO);
+  }
+
+  @Test
+  public void shouldRejectNegativeConnectTimeout() {
     // when/then
-    assertThatThrownBy(() -> new CamundaClientBuilderImpl().connectTimeout(Duration.ZERO))
-        .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new CamundaClientBuilderImpl().connectTimeout(Duration.ofSeconds(-2)))
         .isInstanceOf(IllegalArgumentException.class);
   }
