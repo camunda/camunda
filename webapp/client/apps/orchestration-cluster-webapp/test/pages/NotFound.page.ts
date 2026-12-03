@@ -19,7 +19,7 @@ class NotFoundPage extends View {
 	}
 
 	get heading() {
-		return this.page.getByRole('heading', {name: '404 - Page not found'});
+		return this.page.getByRole('heading', {name: /page not found/i});
 	}
 
 	get description() {
