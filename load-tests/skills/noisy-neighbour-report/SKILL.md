@@ -43,7 +43,7 @@ The tenants come from the load tester pods the setup creates (`starter-ptN-*`, `
 ## Run it
 
 ```bash
-python3 .agents/skills/noisy-neighbour-report/scripts/tenant_report.py c8-my-test \
+python3 load-tests/skills/noisy-neighbour-report/scripts/tenant_report.py c8-my-test \
   --duration 900 \
   --reference c8-my-test-reference \
   --output report.md --json report.json
@@ -64,7 +64,7 @@ Useful options:
 | `--skip-storage-visibility` | Explicitly mark data visibility not applicable in both runs, e.g. for an engine-only benchmark. Does not disable the export-queue check |
 | `--lag-seconds 5` | Limit for the time the exporter needs to clear its queue |
 
-Run the tests with `python3 -m unittest discover -s .agents/skills/noisy-neighbour-report/tests`.
+Run the tests with `python3 -m unittest discover -s load-tests/skills/noisy-neighbour-report/tests`.
 
 ## Reading the report
 
