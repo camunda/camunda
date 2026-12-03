@@ -33,6 +33,14 @@ public final class PreflightChecks {
 
   private PreflightChecks() {}
 
+  /** Whether the server is older than 8.19, the first version that {@code migrate} supports. */
+  public static boolean isBelow819(final String version) {
+    final var parts = version.split("\\.");
+    final int major = Integer.parseInt(parts[0]);
+    final int minor = Integer.parseInt(parts[1]);
+    return major < 8 || (major == 8 && minor < 19);
+  }
+
   /**
    * @param currentShards active, initializing and unassigned shards of open indices
    * @param shardLimit {@code max_shards_per_node} times the non-frozen data nodes

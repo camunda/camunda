@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 final class PreflightChecksTest {
 
@@ -26,6 +28,20 @@ final class PreflightChecksTest {
       final String name, final boolean closed, final int shards, final Action action) {
     return new Classification(
         new IndexInfo(name, closed, false, false, 1, false, shards, 1), action, Group.OC);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "7.17.29,true",
+    "8.0.0,true",
+    "8.18.9,true",
+    "8.19.0,false",
+    "8.19.0-SNAPSHOT,false",
+    "8.19.23,false",
+    "9.0.0,false"
+  })
+  void shouldTellWhetherTheServerIsBelow819(final String version, final boolean below) {
+    assertThat(PreflightChecks.isBelow819(version)).isEqualTo(below);
   }
 
   @Test
