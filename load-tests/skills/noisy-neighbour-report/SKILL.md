@@ -115,8 +115,9 @@ and the assumptions behind them.
   include a request just before the window, or miss a spike that expired before a scrape.
 - **Calibrate the two latency limits separately.** Use repeated no-noise runs with the intended tenant
   count, API, and storage. Choose actual bucket boundaries and compare windows after warm-up.
-- **Backpressure is per partition, not per tenant.** Quiet tenants can be rejected because of a noisy
-  neighbour on the same partitions. That is what the report is meant to show.
+- **Backpressure is per partition.** Physical tenants have separate partitions, but they share broker
+  resources. Load from a noisy tenant can slow a quiet tenant's partitions on the same brokers,
+  causing those partitions to reject requests.
 - **The export queue is a position difference.** Committed minus exported position per partition, summed
   per tenant. Positions are not exactly records, so the lag in seconds is an estimate.
 - **Check the Notes section first.** It lists what could not be measured, for example a missing tenant
