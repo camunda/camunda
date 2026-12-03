@@ -3341,7 +3341,7 @@ jobs:
       - name: Install repository script test dependencies
         if: needs.detect-changes.outputs.scripts-changes == 'true'
         run: python3 -m pip install --quiet pytest -r .github/actions/read-db-versions/requirements.txt -r .github/scripts/oc-api-design-review/requirements.txt
-      # setup-uv has no download timeout; bound each attempt and alternate the download source.
+      # setup-uv has no download timeout; bound each attempt, then fall back to GitHub Releases.
       - name: Install load-test script test dependencies (attempt 1 of 3)
         id: setup-uv-attempt-1
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true'
@@ -3354,12 +3354,12 @@ jobs:
         timeout-minutes: 1
         continue-on-error: true
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          download-from-astral-mirror: false
       - name: Install load-test script test dependencies (attempt 3 of 3)
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' && steps.setup-uv-attempt-1.outcome != 'success' && steps.setup-uv-attempt-2.outcome != 'success'
         timeout-minutes: 1
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          download-from-astral-mirror: false
       - name: Run repository script unit tests
         if: needs.detect-changes.outputs.scripts-changes == 'true'
         run: pytest --verbose --color=yes --tb=short .github/scripts .github/actions/adjust-pom-for-license-analysis .github/actions/read-db-versions
