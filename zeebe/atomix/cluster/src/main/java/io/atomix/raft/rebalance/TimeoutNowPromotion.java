@@ -74,7 +74,10 @@ final class TimeoutNowPromotion implements TransferPhase {
 
   CompletableFuture<LeadershipTransferResult> start() {
     raft.checkThread();
-    if (!raft.getCluster().isMember(target)) {
+    final var targetMember = raft.getCluster().getMember(target);
+    if (!raft.getCluster().isMember(target)
+        || targetMember == null
+        || targetMember.getType() != RaftMember.Type.ACTIVE) {
       result.complete(LeadershipTransferResult.NOT_MEMBER);
       return result;
     }

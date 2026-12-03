@@ -549,6 +549,13 @@ public final class ReconfigurationHelper {
                   future.completeExceptionally(error);
                 } else if (response.status() == Status.ERROR) {
                   future.completeExceptionally(response.error().createException());
+                } else if (raftContext.getCluster().getLocalMember().getType()
+                    != RaftMember.Type.ACTIVE) {
+                  // demoted while the transfer was in flight: it must not campaign anymore
+                  raftContext.removeLeaderElectionListener(electionListener);
+                  future.completeExceptionally(
+                      new IllegalStateException(
+                          "Expected to anoint an ACTIVE member, but the local member was demoted"));
                 } else {
                   raftContext.transition(Role.CANDIDATE);
                 }

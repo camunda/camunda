@@ -19,6 +19,7 @@ import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.JoinRequest;
+import io.atomix.raft.protocol.LeadershipTransferInitiateRequest;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReconfigureRequest;
@@ -2268,6 +2269,42 @@ final class ReconfigurationTest {
     }
 
     @Test
+    void shouldKeepPassiveMemberPassiveOnStepDown(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var passive = servers.get(2);
+
+      // when
+      final var steppedDown = passive.stepDown();
+
+      // then
+      assertThat(steppedDown).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(passive.getRole()).isEqualTo(RaftServer.Role.PASSIVE);
+    }
+
+    @Test
+    void shouldNotBecomeCandidateWhileDemotedAndStillFollower(@TempDir final Path tmp) {
+      // given a follower whose demotion is appended: its type changed, its role still is FOLLOWER
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+      final var follower = servers.get(0) == leader ? servers.get(1) : servers.get(0);
+      final var context = follower.getContext();
+
+      // when a poll or a timeout-now would make it a candidate
+      CompletableFuture.runAsync(
+              () -> {
+                ((DefaultRaftMember) context.getCluster().getLocalMember())
+                    .update(Type.PASSIVE, Instant.now());
+                context.transition(RaftServer.Role.CANDIDATE);
+              },
+              context.getThreadContext())
+          .join();
+
+      // then
+      assertThat(follower.getRole()).isEqualTo(RaftServer.Role.FOLLOWER);
+    }
+
+    @Test
     void shouldRejectTransferToPassiveMember(@TempDir final Path tmp) {
       // given
       final var servers = startWithPassiveMember(tmp);
@@ -2290,6 +2327,35 @@ final class ReconfigurationTest {
                 assertThat(transferResponse.error().type())
                     .isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
               });
+      assertThat(leader.isLeader()).isTrue();
+    }
+
+    @Test
+    void shouldRejectCoordinatedTransferToPassiveMember(@TempDir final Path tmp) {
+      // given
+      final var servers = startWithPassiveMember(tmp);
+      final var leader = getLeaderServer(servers.subList(0, 2)).orElseThrow();
+
+      // when
+      final var response =
+          protocolFactory
+              .newServerProtocol(MemberId.from("test-client"))
+              .leadershipTransferInitiate(
+                  leader.cluster().getLocalMember().memberId(),
+                  LeadershipTransferInitiateRequest.builder()
+                      .withDesiredLeader(MemberId.from("3"))
+                      .withCoordinator(MemberId.from("coordinator"))
+                      .withCoordinatorConfigVersion(1)
+                      .withCorrelationId(1)
+                      .build());
+
+      // then
+      assertThat(response)
+          .succeedsWithin(Duration.ofSeconds(5))
+          .satisfies(
+              initiateResponse ->
+                  assertThat(initiateResponse.rejectionReason())
+                      .isEqualTo(LeadershipTransferResult.NOT_MEMBER));
       assertThat(leader.isLeader()).isTrue();
     }
 
