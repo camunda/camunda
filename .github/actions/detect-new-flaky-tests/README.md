@@ -437,13 +437,14 @@ If the gate flags a flaky test that is **not caused by your changes**:
 
 ## Secrets
 
-|      Secret       |                        Source                        |             Purpose              |
-|-------------------|------------------------------------------------------|----------------------------------|
-| `VAULT_ADDR`      | Repository secret                                    | Vault server URL                 |
-| `VAULT_ROLE_ID`   | Repository secret                                    | Vault AppRole auth               |
-| `VAULT_SECRET_ID` | Repository secret                                    | Vault AppRole auth               |
-| GCP SA key        | Vault (`secret/data/products/zeebe/ci/ci-analytics`) | BigQuery access                  |
-| `GITHUB_TOKEN`    | Auto                                                 | Comment read/write (state store) |
+|        Secret        |                        Source                        |             Purpose              |
+|----------------------|------------------------------------------------------|----------------------------------|
+| `VAULT_ADDR`         | Repository secret                                    | Vault server URL                 |
+| `VAULT_JWT_ROLE`     | Repository secret                                    | Vault JWT auth                   |
+| `VAULT_JWT_PATH`     | Repository secret                                    | Vault JWT auth                   |
+| `VAULT_JWT_AUDIENCE` | Repository secret                                    | Vault JWT auth                   |
+| GCP SA key           | Vault (`secret/data/products/zeebe/ci/ci-analytics`) | BigQuery access                  |
+| `GITHUB_TOKEN`       | Auto                                                 | Comment read/write (state store) |
 
 ## Running locally
 
