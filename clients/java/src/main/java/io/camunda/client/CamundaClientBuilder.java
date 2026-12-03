@@ -341,7 +341,8 @@ public interface CamundaClientBuilder {
    * tries every address a host name resolves to one after the other, and an address that does not
    * answer, for example the one of a deleted pod, blocks the request until this time has passed.
    * The default is 10 seconds. The same limit applies to the TLS handshake that follows. Zero
-   * disables the limit, so that only the timeout of the operating system applies. Does not apply to
+   * disables the limit of the connect and of the TLS handshake, so that only the timeout of the
+   * operating system applies to the connect and a handshake can wait forever. Does not apply to
    * gRPC.
    *
    * <p>Property: {@code camunda.client.connectTimeout} (milliseconds). Environment variable: {@code
