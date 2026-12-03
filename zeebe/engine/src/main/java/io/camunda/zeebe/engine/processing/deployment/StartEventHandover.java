@@ -103,7 +103,7 @@ public final class StartEventHandover {
     }
   }
 
-  public void cancelTimers(final DeployedProcess deployedProcess) {
+  private void cancelTimers(final DeployedProcess deployedProcess) {
     final var process = deployedProcess.getProcess();
     if (process.hasTimerStartEvent()) {
       timerInstanceState.forEachTimerForElementInstance(
@@ -116,7 +116,7 @@ public final class StartEventHandover {
     }
   }
 
-  public void createTimers(final DeployedProcess deployedProcess) {
+  private void createTimers(final DeployedProcess deployedProcess) {
     final var process = deployedProcess.getProcess();
     if (process.hasTimerStartEvent()) {
       process.getStartEvents().stream()
