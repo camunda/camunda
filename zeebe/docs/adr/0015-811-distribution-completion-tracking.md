@@ -92,7 +92,7 @@ is reached on every partition.
 - A command whose work outlives the processing of the distributed command itself (for example
   draining instances after a deletion) sets `completionDeferred = true` on its normal `ACKNOWLEDGE`.
 - When the work ends, the partition sends `COMPLETE` to the source: a distribution of its own,
-  retried until acknowledged, carrying the original distribution key in `distKey`.
+  retried until acknowledged, carrying the original distribution key in `distributionKey`.
 - The source's own share counts like any other partition.
 - The receiver-side API for processors to defer and report, and the source's own deferral, are the
   next step (Open questions).
@@ -263,7 +263,7 @@ happens, and orphan recovery (#64586), finish on it. Nothing is migrated.
   `ACKNOWLEDGED`, so queues advance and `FINISHED` is written as today. No intent is removed and no
   released applier changes.
 - New `CommandDistributionRecord` fields: `hooks` (`STARTED`; one list, each entry a trigger, an
-  intent and a value; not exported), `completionDeferred` (ACK), and `distKey` (`COMPLETE`: the
+  intent and a value; not exported), `completionDeferred` (ACK), and `distributionKey` (`COMPLETE`: the
   original distribution). Msgpack writes every declared field, so every distribution record grows
   by a few bytes, with or without a hook.
 - `COMPLETE` is distributed unordered with `forPartition`, as `DELETE_COMPLETE` and batch
