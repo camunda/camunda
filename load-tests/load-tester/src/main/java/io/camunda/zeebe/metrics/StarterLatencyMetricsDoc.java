@@ -241,9 +241,9 @@ public enum StarterLatencyMetricsDoc implements ExtendedMeterDocumentation {
 
   /**
    * The number of process instances that were removed from the awaiting list because they were not
-   * found within the maximum availability duration (the top latency bucket). These are still
-   * recorded in {@link #DATA_AVAILABILITY_LATENCY} so a plateau at the limit stays visible, but
-   * this counter separates true timeouts from instances that were genuinely found at the limit.
+   * found within the maximum availability duration (90 s). These are still recorded in {@link
+   * #DATA_AVAILABILITY_LATENCY} so a plateau at the limit stays visible, but this counter separates
+   * true timeouts from instances that were genuinely found at the limit.
    */
   DATA_AVAILABILITY_TIMED_OUT {
     private static final KeyName[] KEY_NAMES = new KeyName[] {StarterMetricKeyNames.PARTITION};
