@@ -23,6 +23,10 @@ _spec.loader.exec_module(rc)
 # Identical clusters at 900 PI/s spread by about +-5%. With the median of 3 clusters per side only
 # a change of roughly 10% or more is visible, so a smaller delta is reported as within noise.
 DETECTION_LIMIT_PERCENT = 10
+# A metric that is itself a percentage (backpressure) is compared in percentage points, a relative
+# change of a 4% share would turn half a point into 12%. One point matches the spread of identical
+# clusters seen so far (3.2% to 6.1% on one side), it is a first guess until measured on more runs.
+DETECTION_LIMIT_POINTS = 1.0
 # A cluster this far from the median of its own side is flagged, it may have had a failover or a
 # slow host and distorts the median less than the mean but is still worth a look.
 OUTLIER_PERCENT = 15
@@ -63,9 +67,22 @@ def outliers(runs: dict[str, dict], name: str) -> list[str]:
     return flagged
 
 
-def verdict(base: float | None, pr: float | None, higher_is_better: bool) -> str:
+def point_delta(pr: float | None, base: float | None) -> str:
+    """Difference of two percentages in percentage points, a relative change of a small share misleads."""
+    if pr is None or base is None:
+        return "n/a"
+    return f"{pr - base:+.2f} pp"
+
+
+def verdict(base: float | None, pr: float | None, higher_is_better: bool, in_points: bool = False) -> str:
     if base is None or pr is None:
         return "❔"
+    if in_points:
+        diff = pr - base
+        if abs(diff) < DETECTION_LIMIT_POINTS:
+            return "≈ within noise"
+        improved = diff > 0 if higher_is_better else diff < 0
+        return "✅ better" if improved else "⚠️ worse"
     if base == 0:
         if pr == 0:
             return "≈ within noise"
@@ -84,12 +101,14 @@ def render_row(q: dict, base_runs: dict[str, dict], pr_runs: dict[str, dict]) ->
     pr_vals = values(pr_runs, q["name"])
     base = median_or_none(base_vals)
     pr = median_or_none(pr_vals)
+    in_points = q.get("format") == "percent"
+    change = point_delta(pr, base) if in_points else rc.delta(pr, base)
     return (
         f"| {q['description']} "
         f"| {rc.format_value(base, q)} ({range_cell(base_vals, q)}) "
         f"| {rc.format_value(pr, q)} ({range_cell(pr_vals, q)}) "
-        f"| {rc.delta(pr, base)} "
-        f"| {verdict(base, pr, q.get('higher_is_better', False))} |"
+        f"| {change} "
+        f"| {verdict(base, pr, q.get('higher_is_better', False), in_points)} |"
     )
 
 
@@ -126,7 +145,8 @@ def render_body(ctx: dict) -> str:
         f"🔁 [Workflow run]({run_link})",
         "",
         f"_Identical clusters differ by about 5%, so only a difference of {DETECTION_LIMIT_PERCENT}% "
-        "or more is visible. A smaller change is reported as within noise, it may still be real._",
+        f"or more is visible ({DETECTION_LIMIT_POINTS:g} percentage point for backpressure). A smaller "
+        "change is reported as within noise, it may still be real._",
     ]
     return "\n".join(lines)
 
