@@ -122,7 +122,8 @@ class ExecutableProcessCaseTest {
                 subProcess ->
                     subProcess.name("Plain").embeddedSubProcess().startEvent().endEvent());
     processBuilder.eventSubProcess(
-        "b", stage -> stage.name("B").zeebeStage().startEvent().signal("stage-signal").endEvent());
+        "b",
+        stage -> stage.name("B").zeebeStage(true).startEvent().signal("stage-signal").endEvent());
     final BpmnModelInstance model =
         flow.adHocSubProcess(
                 "c",
