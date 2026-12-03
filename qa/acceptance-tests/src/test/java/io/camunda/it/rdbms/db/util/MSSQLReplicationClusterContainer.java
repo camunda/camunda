@@ -147,9 +147,13 @@ public final class MSSQLReplicationClusterContainer
   public void start() {
     LOG.info("Starting MSSQL replication cluster (primary + replica)");
     replicaStopped = false;
-    network = Network.newNetwork();
-    withNetwork(network);
-    replica.withNetwork(network);
+    // keep the current network if start() is called again without stop(): the containers stay
+    // attached to it, and stop() must close the network they actually use
+    if (network == null) {
+      network = Network.newNetwork();
+      withNetwork(network);
+      replica.withNetwork(network);
+    }
     try {
       super.start();
       waitForSqlServerReady(primaryMasterJdbcUrl());
