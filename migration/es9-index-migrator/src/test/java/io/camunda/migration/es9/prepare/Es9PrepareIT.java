@@ -167,7 +167,7 @@ final class Es9PrepareIT {
   void shouldReportGroupsWithWorkAndChangeNothing() throws Exception {
     // given
     restore(COPIED_OC, COPIED_OPTIMIZE, DELETED_OC, DELETED_OPTIMIZE);
-    final var before = indicesWithDocCounts();
+    final var before = indicesWithContent();
 
     // when
     final var result = prepare();
@@ -175,7 +175,7 @@ final class Es9PrepareIT {
     // then
     assertThat(result).isInstanceOf(ModeResult.Done.class);
     assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"oc\",\"optimize\"]}");
-    assertThat(indicesWithDocCounts()).isEqualTo(before);
+    assertThat(indicesWithContent()).isEqualTo(before);
   }
 
   @Test
@@ -473,6 +473,22 @@ final class Es9PrepareIT {
   }
 
   @Test
+  void shouldReportTheGroupOfACopyWithoutAnyMarker() throws Exception {
+    // given
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/es9-migration-tmp-optimize-foo",
+        "{}");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"optimize\"]}");
+  }
+
+  @Test
   void shouldIgnoreACopyWhoseMarkerIsMalformed() throws Exception {
     // given
     http(
@@ -601,17 +617,19 @@ final class Es9PrepareIT {
     return ((ModeResult.NeedsHumanUnclean) result).reason();
   }
 
-  private static Map<String, Long> indicesWithDocCounts() throws IOException {
-    final var counts = new TreeMap<String, Long>();
-    for (final var name :
+  /** Every index with its document count, mappings, settings and aliases. */
+  private static Map<String, String> indicesWithContent() throws IOException {
+    final var content = new TreeMap<String, String>();
+    for (final var entry :
         client
             .indices()
             .get(g -> g.index("*").expandWildcards(ExpandWildcard.All))
             .indices()
-            .keySet()) {
-      counts.put(name, client.count(c -> c.index(name)).count());
+            .entrySet()) {
+      final var name = entry.getKey();
+      content.put(name, client.count(c -> c.index(name)).count() + " " + entry.getValue());
     }
-    return counts;
+    return content;
   }
 
   private static void restore(final String... indices) throws Exception {
