@@ -112,6 +112,31 @@ describe('<Processes /> (design system)', () => {
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({process: 'order', version: 2});
 	});
 
+	it('should select the only version when a single-version process is opened without a version', async () => {
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: `${PATH}?process=order`});
+
+		await expect.poll(() => screen.router.state.location.search).toMatchObject({process: 'order', version: 2});
+	});
+
+	it('should keep all versions selected when a process with several versions is opened without a version', async ({
+		worker,
+	}) => {
+		worker.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [ORDER_V2, createProcessDefinition({processDefinitionId: 'order', name: 'Order', version: 1})],
+					}),
+				),
+			}),
+		);
+
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: `${PATH}?process=order`});
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
+		expect(screen.router.state.location.search).not.toHaveProperty('version');
+	});
+
 	it('should show only the Running states as checked by default', async () => {
 		const screen = await renderWithRouter(Harness, {
 			path: PATH,
