@@ -111,6 +111,29 @@ describe('<DecisionFilters /> (design system)', () => {
 		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
 	});
 
+	it('should keep all versions selected when navigating back to a single-version decision', async ({worker}) => {
+		worker.use(
+			mockDefinitions([
+				INVOICE_V2,
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 1}),
+			]),
+		);
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=invoice`,
+		});
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('2');
+
+		await userEvent.click(screen.getByLabelText('Version'));
+		await userEvent.click(screen.getByRole('option', {name: 'All versions'}));
+		await userEvent.click(screen.getByLabelText('Name'));
+		await userEvent.click(screen.getByRole('option', {name: 'Order'}));
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('1');
+		screen.router.history.back();
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
+	});
+
 	it('should write the selected decision to the URL', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
