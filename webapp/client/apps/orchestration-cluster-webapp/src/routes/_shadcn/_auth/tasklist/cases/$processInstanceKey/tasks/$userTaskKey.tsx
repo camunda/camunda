@@ -6,11 +6,12 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useCallback} from 'react';
+import {useCallback, useEffect} from 'react';
 import {createFileRoute, notFound, useNavigate} from '@tanstack/react-router';
 import {useSuspenseQuery} from '@tanstack/react-query';
 import {TasklistCaseTaskPage} from '#/tasklist/pages/TasklistCaseTaskPage';
 import {loadCaseTask} from '#/tasklist/modules/case-details/caseData';
+import {markCaseTaskOpened} from '#/tasklist/modules/case-details/openedCaseTasks';
 import {queries} from '#/shared/http/queries';
 
 export const Route = createFileRoute('/_shadcn/_auth/tasklist/cases/$processInstanceKey/tasks/$userTaskKey')({
@@ -34,6 +35,10 @@ export const Route = createFileRoute('/_shadcn/_auth/tasklist/cases/$processInst
 			() => navigate({to: '/tasklist/cases/$processInstanceKey', params: {processInstanceKey}}),
 			[navigate, processInstanceKey],
 		);
+
+		useEffect(() => {
+			markCaseTaskOpened(userTaskKey);
+		}, [userTaskKey]);
 
 		return (
 			<TasklistCaseTaskPage

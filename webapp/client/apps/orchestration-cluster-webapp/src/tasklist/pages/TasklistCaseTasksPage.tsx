@@ -6,17 +6,18 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useMemo} from 'react';
+import {useEffect, useMemo} from 'react';
 import type {CaseData} from '#/tasklist/modules/case-details/caseData';
 import {CaseWorkCard} from '#/tasklist/modules/case-details/components/CaseWorkCard';
 import {getCaseView} from '#/tasklist/modules/case-details/getCaseView';
+import {markCaseTaskOpened, wasCaseTaskOpened} from '#/tasklist/modules/case-details/openedCaseTasks';
 import {useCaseWork} from '#/tasklist/modules/case-details/useCaseWork';
 
 // Activities that create user tasks: the case worker opens the task after the activation.
 const ACTIVITIES_WITH_TASKS = new Set(['userTask', 'subProcess', 'adHocSubProcess']);
 
 type Props = CaseData & {
-	onOpenTask: (userTaskKey: string) => void;
+	onOpenTask: (userTaskKey: string, options?: {replace?: boolean}) => void;
 };
 
 const TasklistCaseTasksPage: React.FC<Props> = ({
@@ -34,6 +35,29 @@ const TasklistCaseTasksPage: React.FC<Props> = ({
 	);
 	const stageInstanceKey = currentStage?.elementInstanceKey ?? null;
 	const caseWork = useCaseWork({caseRef: processInstance, onOpenTask});
+	const [onlyTask] = work.tasks;
+	// A stage with a single open task opens it, so that the case worker does not have to pick it.
+	const autoOpenTaskKey =
+		processInstance.state === 'ACTIVE' &&
+		currentStage !== null &&
+		caseWork.status === 'idle' &&
+		work.tasks.length === 1 &&
+		onlyTask !== undefined &&
+		onlyTask.userTask !== null &&
+		!wasCaseTaskOpened(onlyTask.userTask.userTaskKey)
+			? onlyTask.userTask.userTaskKey
+			: null;
+
+	useEffect(() => {
+		if (autoOpenTaskKey !== null) {
+			markCaseTaskOpened(autoOpenTaskKey);
+			onOpenTask(autoOpenTaskKey, {replace: true});
+		}
+	}, [autoOpenTaskKey, onOpenTask]);
+
+	if (autoOpenTaskKey !== null) {
+		return null;
+	}
 
 	return (
 		<CaseWorkCard

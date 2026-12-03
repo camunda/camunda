@@ -20,10 +20,11 @@ export const Route = createFileRoute('/_shadcn/_auth/tasklist/cases/$processInst
 		const {variableNames} = caseRoute.useLoaderData();
 		const caseData = useCaseData(processInstanceKey, variableNames);
 		const openTask = useCallback(
-			(userTaskKey: string) =>
+			(userTaskKey: string, options?: {replace?: boolean}) =>
 				navigate({
 					to: '/tasklist/cases/$processInstanceKey/tasks/$userTaskKey',
 					params: {processInstanceKey, userTaskKey},
+					replace: options?.replace,
 				}),
 			[navigate, processInstanceKey],
 		);
