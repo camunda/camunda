@@ -27,6 +27,11 @@ import io.camunda.security.api.model.config.initialization.ConfiguredGroup;
 import io.camunda.security.api.model.config.initialization.ConfiguredRole;
 import io.camunda.security.api.model.config.initialization.InitializationConfiguration;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
+import io.camunda.security.validation.AuthorizationValidator;
+import io.camunda.security.validation.GroupValidator;
+import io.camunda.security.validation.IdentifierValidator;
+import io.camunda.security.validation.RoleValidator;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -65,6 +70,9 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   private final GroupRepository groupRepository;
   private final MappingRuleRepository mappingRuleRepository;
   private final AuthorizationRepository authorizationRepository;
+  private final RoleValidator roleValidator;
+  private final GroupValidator groupValidator;
+  private final AuthorizationValidator authorizationValidator;
 
   public CslAccessStoreInitializer(
       final CamundaSecurityLibraryProperties securityProperties,
@@ -77,12 +85,76 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
     this.groupRepository = groupRepository;
     this.mappingRuleRepository = mappingRuleRepository;
     this.authorizationRepository = authorizationRepository;
+    final IdentifierValidator identifierValidator =
+        new IdentifierValidator(
+            securityProperties.getCompiledIdValidationPattern(),
+            securityProperties.getCompiledGroupIdValidationPattern());
+    roleValidator = new RoleValidator(identifierValidator);
+    groupValidator = new GroupValidator(identifierValidator);
+    authorizationValidator = new AuthorizationValidator(identifierValidator);
   }
 
   @Override
   public void afterSingletonsInstantiated() {
+    validate(securityProperties.getInitialization());
     applyInitializationConfig(securityProperties.getInitialization());
     verifyAdminExists();
+  }
+
+  /**
+   * Applies the Orchestration Cluster's checks to what Optimize stores, before anything is written,
+   * so a configuration the Orchestration Cluster rejects is not partly seeded here.
+   */
+  private void validate(final InitializationConfiguration initialization) {
+    final List<String> violations = new ArrayList<>();
+    for (final ConfiguredRole role : initialization.getRoles()) {
+      violations.addAll(roleValidator.validate(role.roleId(), role.name()));
+      violations.addAll(validateMembers(role.users(), EntityType.USER));
+      violations.addAll(validateMembers(role.clients(), EntityType.CLIENT));
+      violations.addAll(validateMembers(role.groups(), EntityType.GROUP));
+      violations.addAll(validateMembers(role.mappingRules(), EntityType.MAPPING_RULE));
+    }
+    for (final ConfiguredGroup group : initialization.getGroups()) {
+      violations.addAll(groupValidator.validate(group.groupId(), group.name()));
+      violations.addAll(validateMembers(group.users(), EntityType.USER));
+      violations.addAll(validateMembers(group.clients(), EntityType.CLIENT));
+      violations.addAll(validateMembers(group.mappingRules(), EntityType.MAPPING_RULE));
+      violations.addAll(validateMembers(group.roles(), EntityType.ROLE));
+    }
+    // only the member kinds: like the Orchestration Cluster, default role member ids stay unchecked
+    initialization
+        .getDefaultRoles()
+        .getOrDefault(ADMIN_ROLE_ID, Map.of())
+        .keySet()
+        .forEach(CslAccessStoreInitializer::adminMemberType);
+    initialization.getAuthorizations().stream()
+        .filter(
+            authorization -> authorization.resourceType() == AuthorizationResourceType.COMPONENT)
+        .forEach(
+            authorization -> {
+              // Optimize's message first: CSL's suggests a property, which components lack
+              requireComponentResourceId(authorization);
+              violations.addAll(
+                  authorizationValidator.validate(
+                      authorization.ownerId(),
+                      authorization.ownerType(),
+                      authorization.resourceType(),
+                      authorization.resourceId(),
+                      authorization.resourcePropertyName(),
+                      authorization.permissions()));
+            });
+    if (!violations.isEmpty()) {
+      throw new OptimizeConfigurationException(
+          "Invalid camunda.security.initialization configuration: "
+              + String.join("; ", violations));
+    }
+  }
+
+  private List<String> validateMembers(
+      final Collection<String> memberIds, final EntityType memberType) {
+    return memberIds == null
+        ? List.of()
+        : roleValidator.validateMembers(List.copyOf(memberIds), memberType);
   }
 
   private void applyInitializationConfig(final InitializationConfiguration initialization) {
@@ -276,6 +348,16 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   }
 
   private static AuthorizationDto toAuthorization(final ConfiguredAuthorization configured) {
+    requireComponentResourceId(configured);
+    return initializedAuthorization(
+        configured.ownerType(),
+        configured.ownerId(),
+        configured.resourceType(),
+        configured.resourceId(),
+        Set.copyOf(configured.permissions()));
+  }
+
+  private static void requireComponentResourceId(final ConfiguredAuthorization configured) {
     if (configured.hasResourcePropertyName()) {
       throw new OptimizeConfigurationException(
           String.format(
@@ -291,12 +373,6 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
                   + ".authorizations: set resourceId to a component, or to * for every component.",
               configured.ownerType(), configured.ownerId()));
     }
-    return initializedAuthorization(
-        configured.ownerType(),
-        configured.ownerId(),
-        configured.resourceType(),
-        configured.resourceId(),
-        Set.copyOf(configured.permissions()));
   }
 
   /**

@@ -143,6 +143,10 @@
       <groupId>io.camunda</groupId>
       <artifactId>camunda-security-library-spring-boot-starter</artifactId>
     </dependency>
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>camunda-security-library-validation</artifactId>
+    </dependency>
 
     <!-- Spring -->
     <!-- Do not add versions: parent/pom.xml manages spring-framework-bom -->
