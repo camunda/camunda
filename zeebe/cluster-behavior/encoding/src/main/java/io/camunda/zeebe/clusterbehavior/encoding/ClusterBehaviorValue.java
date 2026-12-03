@@ -24,8 +24,9 @@ import io.camunda.zeebe.util.SemanticVersion;
  *
  * <p>The decoder trusts the data to be in the canonical form of {@link ClusterBehavior} and does
  * not validate it. Missing properties read as the empty set, unknown properties are ignored, and a
- * missing or unparsable behavior version reads as {@link ClusterBehavior#UNKNOWN_VERSION}.
- * Malformed data fails when wrapped, never as the empty set.
+ * missing or unparsable behavior version reads as {@link ClusterBehavior#UNKNOWN_VERSION}. Wrapping
+ * fails for data that the parser detects as malformed, such as a property of another type, but does
+ * not check that the whole input was consumed. Never treat a failure as the empty set.
  *
  * <p>Compare the {@link ClusterBehavior}s, not the bytes: equal sets can have different bytes.
  * Decoding and encoding again drops unknown properties, so do not do that to forward a value.
