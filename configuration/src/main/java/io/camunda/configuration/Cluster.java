@@ -20,6 +20,7 @@ import io.camunda.configuration.cluster.Network;
 import io.camunda.configuration.cluster.NodeIdProvider;
 import io.camunda.configuration.cluster.Partitioning;
 import io.camunda.configuration.cluster.Raft;
+import io.camunda.configuration.cluster.SystemPartition;
 import io.camunda.zeebe.broker.system.configuration.engine.GlobalListenersCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import java.util.Collections;
@@ -170,6 +171,12 @@ public class Cluster implements Cloneable {
 
   private boolean receiveOnLegacySubject = true;
 
+  /**
+   * Experimental configuration of the system partition, a Raft partition replicated on every broker
+   * and separate from the data partitions.
+   */
+  @NestedConfigurationProperty private SystemPartition systemPartition = new SystemPartition();
+
   public NodeIdProvider getNodeIdProvider() {
     return nodeIdProvider;
   }
@@ -301,6 +308,14 @@ public class Cluster implements Cloneable {
     this.gatewayId = gatewayId;
   }
 
+  public SystemPartition getSystemPartition() {
+    return systemPartition;
+  }
+
+  public void setSystemPartition(final SystemPartition systemPartition) {
+    this.systemPartition = systemPartition;
+  }
+
   public Raft getRaft() {
     return raft;
   }
@@ -402,6 +417,8 @@ public class Cluster implements Cloneable {
         + ", zone='"
         + zone
         + '\''
+        + ", systemPartition="
+        + systemPartition
         + '}';
   }
 

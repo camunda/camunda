@@ -575,6 +575,7 @@ public class BrokerBasedPropertiesOverride {
 
     populateFromMembership(override, camunda);
     populateFromRaftProperties(override, camunda);
+    populateFromSystemPartition(override, camunda);
     populateFromClusterMetadata(override, camunda);
     populateFromClusterNetwork(override, camunda);
 
@@ -650,6 +651,17 @@ public class BrokerBasedPropertiesOverride {
     membershipCfg.setSuspectProbes(membership.getSuspectProbes());
     membershipCfg.setFailureTimeout(membership.getFailureTimeout());
     membershipCfg.setSyncInterval(membership.getSyncInterval());
+  }
+
+  private static void populateFromSystemPartition(
+      final BrokerBasedProperties override, final Camunda camunda) {
+    final var systemPartition = camunda.getCluster().getSystemPartition();
+    final var systemPartitionCfg = override.getCluster().getSystemPartition();
+    systemPartitionCfg.setEnabled(systemPartition.isEnabled());
+    systemPartitionCfg.setLogSegmentSize(systemPartition.getLogSegmentSize());
+    systemPartitionCfg.setElectionTimeout(systemPartition.getElectionTimeout());
+    systemPartitionCfg.setHeartbeatInterval(systemPartition.getHeartbeatInterval());
+    systemPartitionCfg.setPriorityElectionEnabled(systemPartition.isPriorityElectionEnabled());
   }
 
   private static void populateFromRaftProperties(
