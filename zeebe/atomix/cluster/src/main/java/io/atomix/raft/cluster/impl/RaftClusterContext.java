@@ -38,6 +38,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -74,6 +75,31 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
   @Override
   public CompletableFuture<Void> bootstrap(final Collection<MemberId> cluster) {
+    // An untyped bootstrap makes every member a voter, the local member included even if it is not
+    // part of the given members.
+    final var members = new HashMap<MemberId, Type>();
+    cluster.forEach(member -> members.put(member, Type.ACTIVE));
+    members.put(localMember.memberId(), Type.ACTIVE);
+    return bootstrap(members);
+  }
+
+  @Override
+  public CompletableFuture<Void> bootstrap(final Map<MemberId, Type> cluster) {
+    if (cluster.keySet().stream().anyMatch(Objects::isNull)
+        || cluster.values().stream().anyMatch(Objects::isNull)) {
+      return invalidBootstrap(cluster, "no member id or type may be null");
+    }
+    if (!cluster.containsKey(localMember.memberId())) {
+      return invalidBootstrap(
+          cluster, "the local member %s must be one of them".formatted(localMember.memberId()));
+    }
+    if (!Set.of(Type.ACTIVE, Type.PASSIVE).containsAll(cluster.values())) {
+      return invalidBootstrap(cluster, "every member must be ACTIVE or PASSIVE");
+    }
+    if (!cluster.containsValue(Type.ACTIVE)) {
+      return invalidBootstrap(cluster, "at least one member must be ACTIVE");
+    }
+    final var members = Map.copyOf(cluster);
     final var bootstrapFuture = new CompletableFuture<Void>();
     raft.getThreadContext()
         .execute(
@@ -86,7 +112,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
               reloadStoredConfiguration();
               reloadConfigurationFromLog();
               if (configuration == null) {
-                createInitialConfig(cluster);
+                createInitialConfig(members);
               }
               raft.transition(localMember.getType());
               bootstrapFuture.complete(null);
@@ -128,25 +154,32 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     return configuration != null ? configuration.allMembers() : null;
   }
 
-  private void createInitialConfig(final Collection<MemberId> cluster) {
-    localMember.setType(Type.ACTIVE);
+  private void createInitialConfig(final Map<MemberId, Type> members) {
+    localMember.setType(members.get(localMember.memberId()));
 
-    // Create a set of active members.
-    final Set<RaftMember> activeMembers =
-        cluster.stream()
-            .filter(m -> !m.equals(localMember.memberId()))
-            .map(m -> new DefaultRaftMember(m, Type.ACTIVE, localMember.getLastUpdated()))
+    final Set<RaftMember> initialMembers =
+        members.entrySet().stream()
+            .map(
+                m ->
+                    m.getKey().equals(localMember.memberId())
+                        ? localMember
+                        : new DefaultRaftMember(
+                            m.getKey(), m.getValue(), localMember.getLastUpdated()))
             .collect(Collectors.toSet());
 
-    // Add the local member to the set of active members.
-    activeMembers.add(localMember);
-
     // Create a new configuration and store it on disk to ensure the cluster can fall back to the
-    // configuration.
+    // configuration. The types are part of the stored configuration, so a restart keeps them.
     final var initialConfiguration =
-        new Configuration(0, 0, localMember.getLastUpdated().toEpochMilli(), activeMembers);
+        new Configuration(0, 0, localMember.getLastUpdated().toEpochMilli(), initialMembers);
     configure(initialConfiguration);
     commitCurrentConfiguration();
+  }
+
+  private static CompletableFuture<Void> invalidBootstrap(
+      final Map<MemberId, Type> members, final String reason) {
+    return CompletableFuture.failedFuture(
+        new IllegalArgumentException(
+            "Cannot bootstrap with members %s: %s".formatted(members, reason)));
   }
 
   /** Returns the context for a given member. */
