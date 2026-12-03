@@ -9,6 +9,7 @@ package io.camunda.tasklist.zeebeimport;
 
 import static io.camunda.tasklist.util.TestCheck.PROCESS_IS_DEPLOYED_CHECK;
 import static io.camunda.tasklist.util.assertions.CustomAssertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,6 +30,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 public class ZeebeImportDeleteProcessIT extends TasklistZeebeIntegrationTest {
+
+  private static final int MAX_ATTEMPTS_TO_HIT_PARTITION = 10;
 
   @Autowired private WebApplicationContext context;
 
@@ -154,7 +157,7 @@ public class ZeebeImportDeleteProcessIT extends TasklistZeebeIntegrationTest {
 
   private void startInstanceOnlyOnPartition(
       final String bpmnProcessId, final String flowNodeBpmnId, final int partitionId) {
-    while (true) {
+    for (int attempt = 0; attempt < MAX_ATTEMPTS_TO_HIT_PARTITION; attempt++) {
       tester.startProcessInstance(bpmnProcessId).waitUntil().taskIsCreated(flowNodeBpmnId);
       if (Protocol.decodePartitionId(Long.parseLong(tester.getProcessInstanceId()))
           == partitionId) {
@@ -162,5 +165,8 @@ public class ZeebeImportDeleteProcessIT extends TasklistZeebeIntegrationTest {
       }
       tester.cancelProcessInstance().waitUntil().taskIsCanceled(flowNodeBpmnId);
     }
+    fail(
+        "Expected a process instance on partition %d within %d attempts",
+        partitionId, MAX_ATTEMPTS_TO_HIT_PARTITION);
   }
 }
