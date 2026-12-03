@@ -48,7 +48,6 @@ extensions.configure<SpotlessExtension> {
           "**/build/**",
           "**/.gradle/**",
           ".claude/worktrees/**",
-          "operate/client/**",
           "optimize/client/**",
           "webapp/client/**",
           ".github/instructions/**",
