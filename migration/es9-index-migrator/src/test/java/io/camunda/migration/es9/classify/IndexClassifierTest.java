@@ -14,6 +14,7 @@ import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 final class IndexClassifierTest {
@@ -240,5 +241,17 @@ final class IndexClassifierTest {
     assertThat(tasklist).isEqualTo(Group.OC);
     assertThat(zeebe).isEqualTo(Group.OC);
     assertThat(stray).isNull();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "ilm-history-5,true",
+    ".logs-deprecation.elasticsearch-default,true",
+    "ilm-history-5-000001,false",
+    "ilm-history-7,false",
+    "logs-app,false"
+  })
+  void shouldTellWhichStreamsMigrateDeletes(final String stream, final boolean deletable) {
+    assertThat(new IndexClassifier().isDeletableStream(stream)).isEqualTo(deletable);
   }
 }

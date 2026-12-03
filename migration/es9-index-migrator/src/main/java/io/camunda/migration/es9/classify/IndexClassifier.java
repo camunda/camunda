@@ -64,6 +64,11 @@ public final class IndexClassifier {
           "tasklist-task-8.8.0_",
           "tasklist-task-variable-8.3.0_");
 
+  /** Streams that {@code migrate} deletes; any other with a pre-8 backing index is unknown. */
+  private static final String DELETABLE_STREAM = "ilm-history-5";
+
+  private static final String DELETABLE_STREAM_PREFIX = ".logs-deprecation.";
+
   private static final String OPTIMIZE_PREFIX = "optimize-";
   private static final String OPTIMIZE_PROCESS_INSTANCE_PREFIX = "optimize-process-instance-";
   private static final String OPERATE_PREFIX = "operate-";
@@ -97,6 +102,10 @@ public final class IndexClassifier {
       return classifyOcName(index, name);
     }
     return new Classification(index, Action.BLOCKED, null);
+  }
+
+  public boolean isDeletableStream(final String name) {
+    return DELETABLE_STREAM.equals(name) || name.startsWith(DELETABLE_STREAM_PREFIX);
   }
 
   /** The group a migration of the named index belongs to, or null when no group owns the name. */
