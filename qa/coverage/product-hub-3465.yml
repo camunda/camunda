@@ -90,7 +90,7 @@ specs:
   # ---------------------------------------------------------------------------
   # Component — the variables list and the documents view
   # ---------------------------------------------------------------------------
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/ProcessInstance/ProcessInstanceVariables.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceVariables.test.tsx
     framework: vitest
     covers: >
       How a document reference variable renders in the variables list: which
@@ -131,7 +131,7 @@ specs:
           The QA issue's "Regression — ensure existing Variables tab behavior is
           unaffected" line, which it planned as part of a manual pass.
 
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/DocumentListModal.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/shadcn.components/DocumentListModal.test.tsx
     framework: vitest
     covers: >
       The document list modal — rows, per-row buttons, the exact and
@@ -161,7 +161,7 @@ specs:
         surface: component
         status: automated
 
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/PreviewDocumentButton.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/shadcn.components/PreviewDocumentButton.test.tsx
     framework: vitest
     covers: >
       The preview button and the preview modal for each previewable type,
@@ -181,7 +181,7 @@ specs:
         status: planned
         notes: The webapp's preview button emits no analytics event today.
 
-  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/DownloadDocumentButton.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/shadcn.components/DownloadDocumentButton.test.tsx
     framework: vitest
     covers: The download button — link, filename, disabled states.
     cases:
