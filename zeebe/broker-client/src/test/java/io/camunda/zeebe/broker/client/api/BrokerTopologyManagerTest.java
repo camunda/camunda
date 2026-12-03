@@ -1045,6 +1045,46 @@ final class BrokerTopologyManagerTest {
   }
 
   @Test
+  void shouldReportAnyBrokerRecoveringWhenOneOfThemIsRecovering() {
+    // given
+    topologyManager.onClusterConfigurationUpdated(
+        configureTenantWithMode(
+            Map.of(MemberId.from("1"), Mode.PROCESSING, MemberId.from("2"), Mode.RECOVERING)));
+    actorSchedulerRule.workUntilDone();
+
+    // when / then
+    assertThat(
+            topologyManager.isAnyRecovering(
+                "tenant1", List.of(BrokerMemberId.from(1), BrokerMemberId.from(2))))
+        .isTrue();
+  }
+
+  @Test
+  void shouldNotReportAnyBrokerRecoveringWhileTheyAreProcessing() {
+    // given -- another broker of the tenant is recovering, but it is not one of those asked about
+    topologyManager.onClusterConfigurationUpdated(
+        configureTenantWithMode(
+            Map.of(MemberId.from("1"), Mode.PROCESSING, MemberId.from("2"), Mode.RECOVERING)));
+    actorSchedulerRule.workUntilDone();
+
+    // when / then
+    assertThat(topologyManager.isAnyRecovering("tenant1", List.of(BrokerMemberId.from(1))))
+        .isFalse();
+  }
+
+  @Test
+  void shouldNotReportAnyBrokerRecoveringForBrokerOutsideTheTenant() {
+    // given
+    topologyManager.onClusterConfigurationUpdated(
+        configureTenantWithMode(Map.of(MemberId.from("1"), Mode.RECOVERING)));
+    actorSchedulerRule.workUntilDone();
+
+    // when / then -- broker 3 is not a member of the tenant, so its mode is unknown here
+    assertThat(topologyManager.isAnyRecovering("tenant1", List.of(BrokerMemberId.from(3))))
+        .isFalse();
+  }
+
+  @Test
   void shouldReportTenantWithoutBrokersAsRecoveringOrUnknown() {
     // given -- a configured group that carries no brokers at all
     final var configuration = configureTenantWithMode(Map.of());
