@@ -21,6 +21,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -207,8 +209,7 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
     LOG.debug(
         "Current instances awaiting {}, checking {}", pendingInstances.size(), batchKeys.size());
     final var startQueryTime = clock.getNanos();
-    availabilityChecker
-        .findAvailableInstances(batchKeys)
+    findAvailableInstances(batchKeys)
         .whenCompleteAsync(
             (availableInstances, error) -> {
               final var endQueryTime = clock.getNanos();
@@ -237,14 +238,16 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
                   LOG.error("Failed to process availability check response. Will retry...", e);
                 }
 
-                cleanUpStaleInstances();
-              } catch (final Exception e) {
-                LOG.error("Failed to clean up stale instances. Will retry...", e);
+                try {
+                  cleanUpStaleInstances();
+                } catch (final Exception e) {
+                  LOG.error("Failed to clean up stale instances. Will retry...", e);
+                }
               } finally {
                 if (checkAgainImmediately) {
-                  // every queried instance was available, so more are likely available beyond the
-                  // batch: don't wait for the interval. Otherwise (errors, data not yet
-                  // searchable, few confirmed) keep the interval to not hammer a struggling
+                  // the whole batch was available, so more are likely available beyond it: don't
+                  // wait for the interval. Otherwise (errors, processing failures, data not yet
+                  // searchable, not a full page) keep the interval to not hammer a struggling
                   // backend.
                   scheduleCheck(0);
                 } else {
@@ -253,6 +256,16 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
               }
             },
             piCheckExecutorService);
+  }
+
+  /** A checker that throws or returns null takes the same path as a failed check. */
+  private CompletionStage<List<Long>> findAvailableInstances(final List<Long> keys) {
+    try {
+      return Objects.requireNonNull(
+          availabilityChecker.findAvailableInstances(keys), "availability check returned null");
+    } catch (final Exception e) {
+      return CompletableFuture.failedFuture(e);
+    }
   }
 
   private void cleanUpStaleInstances() {
