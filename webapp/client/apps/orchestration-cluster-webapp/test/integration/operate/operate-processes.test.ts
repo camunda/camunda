@@ -150,6 +150,34 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 		await expect(panel.getByRole('heading', {name: 'Select a process'})).toBeHidden();
 	});
 
+	test('should download the BPMN XML with the selected process name and version', async ({
+		network,
+		operatePreviewProcessesPage,
+		page,
+	}) => {
+		network.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [createProcessDefinition({processDefinitionId: 'order', name: 'Order process', version: 1})],
+					}),
+				),
+			}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+		);
+		await operatePreviewProcessesPage.goto('?active=true&process=order&version=1');
+
+		const downloadEvent = page.waitForEvent('download');
+		await operatePreviewProcessesPage.diagramPanel.getByRole('button', {name: 'Download XML'}).click();
+		const download = await downloadEvent;
+
+		expect(download.suggestedFilename()).toBe('order-process_v1.bpmn');
+		expect(await download.failure()).toBeNull();
+	});
+
 	test('should show an error state in the table when the search fails and recover on try again', async ({
 		network,
 		operatePreviewProcessesPage,
