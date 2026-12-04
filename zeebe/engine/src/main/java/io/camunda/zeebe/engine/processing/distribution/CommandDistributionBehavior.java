@@ -74,6 +74,12 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       new CommandDistributionRecord();
   private final CommandDistributionRecord commandDistributionContinuation =
       new CommandDistributionRecord();
+  private final CommandDistributionRecord commandDistributionDeferral =
+      new CommandDistributionRecord();
+  private final CommandDistributionRecord commandDistributionCompletePartition =
+      new CommandDistributionRecord();
+  private final CommandDistributionRecord commandDistributionFinish =
+      new CommandDistributionRecord();
 
   private final DistributionMetrics distributionMetrics;
   private final Writers writers;
@@ -458,9 +464,10 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     for (final long distributionKey : distributionState.getDeferredDistributionKeys(deferral)) {
       stateWriter.appendFollowUpEvent(
           distributionKey, CommandDistributionIntent.DEFERRAL_COMPLETED, deferralRecord(deferral));
+      commandDistributionCompletePartition.reset();
       commandWriter.appendNewCommand(
           CommandDistributionIntent.COMPLETE_PARTITION,
-          new CommandDistributionRecord()
+          commandDistributionCompletePartition
               .setDistributionKey(distributionKey)
               .setPartitionId(currentPartitionId)
               .setValueType(valueType)
@@ -469,7 +476,8 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   }
 
   private CommandDistributionRecord deferralRecord(final Deferral deferral) {
-    return new CommandDistributionRecord()
+    commandDistributionDeferral.reset();
+    return commandDistributionDeferral
         .setPartitionId(currentPartitionId)
         .setValueType(deferral.valueType())
         .setIntent(deferral.intent())
@@ -544,10 +552,11 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       final ValueType valueType,
       final Intent intent,
       final @Nullable String queueId) {
+    commandDistributionFinish.reset();
     commandWriter.appendFollowUpCommand(
         distributionKey,
         CommandDistributionIntent.FINISH,
-        new CommandDistributionRecord()
+        commandDistributionFinish
             .setPartitionId(currentPartitionId)
             .setValueType(valueType)
             .setIntent(intent)
