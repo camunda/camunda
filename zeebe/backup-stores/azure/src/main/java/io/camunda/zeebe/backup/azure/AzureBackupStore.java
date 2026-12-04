@@ -30,6 +30,7 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.azure.AzureBackupStoreException.ConfigurationException;
 import io.camunda.zeebe.backup.azure.AzureBackupStoreException.ContainerDoesNotExist;
 import io.camunda.zeebe.backup.common.BackupImpl;
@@ -81,6 +82,7 @@ public final class AzureBackupStore implements BackupStore {
   private final ReentrantLock containerCreationLock = new ReentrantLock();
   private final FileSetManager fileSetManager;
   private final ManifestManager manifestManager;
+  private final AzureObjectStore objectStore;
   private final BlobContainerClient blobContainerClient;
   private volatile boolean containerCreated;
 
@@ -110,14 +112,26 @@ public final class AzureBackupStore implements BackupStore {
     containerCreated = !createContainer;
 
     final var blobBatchClient = new BlobBatchClientBuilder(client).buildClient();
+    final var transferConcurrencyLimit = new Semaphore(MAX_CONCURRENT_FILE_OPERATIONS);
     fileSetManager =
         new FileSetManager(
             blobContainerClient,
             blobBatchClient,
             createContainer,
             executor,
-            MAX_CONCURRENT_FILE_OPERATIONS);
+            transferConcurrencyLimit);
     manifestManager = new ManifestManager(blobContainerClient, createContainer, executor);
+    objectStore =
+        new AzureObjectStore(
+            blobContainerClient,
+            blobBatchClient,
+            transferConcurrencyLimit,
+            this::assureContainerCreated);
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore;
   }
 
   /**

@@ -29,6 +29,7 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
@@ -72,6 +73,7 @@ public final class GcsBackupStore implements BackupStore {
   private final Semaphore deleteConcurrencyLimit = new Semaphore(DELETE_PARALLELISM);
   private final ManifestManager manifestManager;
   private final FileSetManager fileSetManager;
+  private final GcsObjectStore objectStore;
   private final Storage client;
   private final BucketInfo bucketInfo;
   private final String basePath;
@@ -90,18 +92,22 @@ public final class GcsBackupStore implements BackupStore {
         Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("zeebe-backup-gcs-", 0).factory());
     manifestManager = new ManifestManager(client, bucketInfo, basePath, executor);
+    final var transferConcurrencyLimit = new Semaphore(config.maxConcurrentTransfers());
     fileSetManager =
         new FileSetManager(
-            client,
-            bucketInfo,
-            basePath,
-            executor,
-            config.maxConcurrentTransfers(),
-            config.bufferSize());
+            client, bucketInfo, basePath, executor, transferConcurrencyLimit, config.bufferSize());
+    objectStore =
+        new GcsObjectStore(
+            client, config.bucketName(), basePath, config.bufferSize(), transferConcurrencyLimit);
   }
 
   public static BackupStore of(final GcsBackupConfig config) {
     return new GcsBackupStore(config);
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore;
   }
 
   @Override
