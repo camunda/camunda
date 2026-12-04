@@ -9,6 +9,7 @@
 import i18n from 'i18next';
 import {afterEach, describe, expect} from 'vitest';
 import {render} from 'vitest-browser-react';
+import type {BatchOperationState} from '@camunda/camunda-api-zod-schemas/8.11';
 import {it} from '#/vitest-modules/test-extend';
 import {BatchStateIndicator} from './BatchStateIndicator';
 
@@ -30,10 +31,20 @@ describe('<BatchStateIndicator />', () => {
 	});
 
 	it('should fall back to the raw state for a state the client does not know', async () => {
-		const screen = await render(<BatchStateIndicator state={'ROLLED_BACK' as 'COMPLETED'} />);
+		const screen = await render(<BatchStateIndicator state={'ROLLED_BACK' as BatchOperationState} />);
 
 		await expect
 			.element(screen.getByRole('status', {name: 'Batch operation status: ROLLED_BACK'}))
 			.toHaveTextContent('ROLLED_BACK');
+	});
+
+	it('should follow a language change', async () => {
+		const screen = await render(<BatchStateIndicator state="COMPLETED" />);
+		await expect.element(screen.getByRole('status', {name: 'Batch operation status: Completed'})).toBeVisible();
+
+		await i18n.changeLanguage('de');
+
+		await expect.element(screen.getByRole('status', {name: 'Status des Stapelvorgangs: Abgeschlossen'})).toBeVisible();
+		await expect.element(screen.getByText('Abgeschlossen')).toBeVisible();
 	});
 });
