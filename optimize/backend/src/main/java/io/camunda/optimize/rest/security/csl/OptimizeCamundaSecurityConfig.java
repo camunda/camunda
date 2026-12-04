@@ -11,9 +11,9 @@ import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.CslManagementIdentityCondition;
 import io.camunda.optimize.service.security.access.StoreAuthorizationScopeAdapter;
 import io.camunda.optimize.service.security.access.StoreMembershipAdapter;
-import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
 import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import io.camunda.optimize.tomcat.CCSMRequestAdjustmentFilter;
 import io.camunda.security.api.context.CamundaAuthenticationConverter;
@@ -110,11 +110,7 @@ public class OptimizeCamundaSecurityConfig {
 
   /** Management Identity decides access, so no memberships are resolved here. */
   @Bean
-  @Conditional(CCSMCondition.class)
-  @ConditionalOnProperty(
-      name = CslAccessStoreCondition.MANAGEMENT_IDENTITY_ENABLED,
-      havingValue = "true",
-      matchIfMissing = true)
+  @Conditional(CslManagementIdentityCondition.class)
   public MembershipPort managementIdentityMembershipPort() {
     return new OptimizeMembershipAdapter();
   }
