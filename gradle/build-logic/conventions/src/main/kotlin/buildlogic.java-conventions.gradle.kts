@@ -128,7 +128,8 @@ if (!licenseSettings.skipExistingHeaders) {
   extensions.configure<SpotlessExtension> {
     format("license") {
       target("src/**/*.java")
-      licenseHeader(headerComment, "package |import |module |open module |@")
+      // Spotless prepends ^; group the alternatives so @ cannot match inside a header email.
+      licenseHeader(headerComment, "(?:package |import |module |open module |@)")
     }
   }
 }
