@@ -9,8 +9,12 @@ package io.camunda.optimize.service.db.repository.es;
 
 import static io.camunda.optimize.service.db.DatabaseConstants.AUTHORIZATION_INDEX_NAME;
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
+import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.and;
+import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.stringTerms;
+import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.term;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_TYPE;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_TYPE;
 
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
@@ -36,6 +40,7 @@ import io.camunda.optimize.service.util.configuration.condition.ElasticSearchCon
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -104,6 +109,16 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
                                 f -> f.term(t -> t.field(RESOURCE_TYPE).value(resourceType.name())))
                             .should(ownerQueries)
                             .minimumShouldMatch("1"))));
+  }
+
+  @Override
+  public List<AuthorizationDto> getByResourceIds(
+      final AuthorizationResourceType resourceType, final Collection<String> resourceIds) {
+    if (resourceIds.isEmpty()) {
+      return List.of();
+    }
+    return search(
+        and(term(RESOURCE_TYPE, resourceType.name()), stringTerms(RESOURCE_ID, resourceIds)));
   }
 
   private static Query ownedBy(final AuthorizationOwnerType ownerType, final Set<String> ownerIds) {

@@ -16,6 +16,7 @@ import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.stringTerms;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.term;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_TYPE;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_ID;
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_TYPE;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
@@ -24,6 +25,7 @@ import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -86,6 +88,16 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
       return List.of();
     }
     return search(and(term(RESOURCE_TYPE, resourceType.name()), or(ownerQueries)));
+  }
+
+  @Override
+  public List<AuthorizationDto> getByResourceIds(
+      final AuthorizationResourceType resourceType, final Collection<String> resourceIds) {
+    if (resourceIds.isEmpty()) {
+      return List.of();
+    }
+    return search(
+        and(term(RESOURCE_TYPE, resourceType.name()), stringTerms(RESOURCE_ID, resourceIds)));
   }
 
   private List<AuthorizationDto> search(final Query query) {
