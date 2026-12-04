@@ -81,7 +81,8 @@ public class CamundaClientProperties {
    * not answer, for example the one of a deleted pod, blocks a request until this time has passed.
    * The same limit applies to the TLS handshake that follows. Zero disables the limit of the
    * connect and of the TLS handshake, so that only the timeout of the operating system applies to
-   * the connect and a handshake can wait forever. Does not apply to gRPC.
+   * the connect and a handshake can wait forever. Must not be negative or longer than 1 hour. Does
+   * not apply to gRPC.
    */
   private Duration connectTimeout = DEFAULT_CONNECT_TIMEOUT;
 
