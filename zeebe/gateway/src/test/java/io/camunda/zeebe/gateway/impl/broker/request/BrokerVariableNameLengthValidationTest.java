@@ -106,7 +106,25 @@ final class BrokerVariableNameLengthValidationTest {
                             .isInstanceOf(InvalidVariableRequestException.class)
                             .hasMessageContaining(
                                 "Expected variable names to be no longer than 6 bytes in UTF-8")
-                            .hasMessageContaining("found one with 8 bytes")));
+                            .hasMessageContaining("found 'éééé' with 8 bytes")));
+  }
+
+  @Test
+  void shouldReportTruncatedNameForVeryLongVariableName() {
+    // given - the reported part is 50 characters, the rest must not appear in the message
+    final var reported = "a".repeat(50);
+    final var variableName = reported + "b".repeat(8_000);
+
+    // when/then
+    assertThatThrownBy(
+            () ->
+                new BrokerCreateProcessInstanceRequest(LENGTH_LIMITS)
+                    .setVariables(asMsgPack(variableName, 1)))
+        .isInstanceOf(InvalidVariableRequestException.class)
+        .hasMessageContaining("found '" + reported + "…' with length 8050")
+        .hasMessageNotContaining("bb")
+        .message()
+        .hasSizeLessThan(200);
   }
 
   @TestFactory
