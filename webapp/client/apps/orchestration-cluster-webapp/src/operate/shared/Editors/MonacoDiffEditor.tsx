@@ -20,13 +20,23 @@ type Props = {
 	height?: string;
 	width?: string;
 	theme?: EditorTheme;
+	isInlineViewAllowed?: boolean;
 };
 
 const MonacoDiffEditor = observer(
-	({originalValue, modifiedValue, height = '90vh', width = '100%', theme = 'stock'}: Props) => {
+	({
+		originalValue,
+		modifiedValue,
+		height = '90vh',
+		width = '100%',
+		theme = 'stock',
+		isInlineViewAllowed = true,
+	}: Props) => {
 		const dsColorMode = useResolvedTheme(themeStore.selectedTheme);
 		const colorMode = theme === 'ds' ? dsColorMode : themeStore.actualTheme;
-		const mounted = useRef<{diffEditor: editor.IStandaloneDiffEditor; model: editor.IDiffEditorModel} | null>(null);
+		const mounted = useRef<{diffEditor: editor.IStandaloneDiffEditor; viewModel: editor.IDiffEditorViewModel} | null>(
+			null,
+		);
 		const [monaco, setMonaco] = useState<Monaco | null>(null);
 		const wrapperRef = useRef<HTMLElement>(null);
 
@@ -35,12 +45,15 @@ const MonacoDiffEditor = observer(
 				if (mounted.current === null) {
 					return;
 				}
-				const {diffEditor, model} = mounted.current;
+				const {diffEditor, viewModel} = mounted.current;
 				if (diffEditor.getModel() !== null) {
 					diffEditor.setModel(null);
 				}
-				model.original.dispose();
-				model.modified.dispose();
+				void viewModel.waitForDiff().then(() => {
+					viewModel.dispose();
+					viewModel.model.original.dispose();
+					viewModel.model.modified.dispose();
+				});
 			},
 			[],
 		);
@@ -75,12 +88,17 @@ const MonacoDiffEditor = observer(
 					disableMonospaceOptimizations: true,
 					readOnly: true,
 					renderOverviewRuler: false,
+					useInlineViewWhenSpaceIsLimited: isInlineViewAllowed,
 				}}
 				keepCurrentOriginalModel
 				keepCurrentModifiedModel
 				onMount={(diffEditor, monaco) => {
 					const model = diffEditor.getModel();
-					mounted.current = model === null ? null : {diffEditor, model};
+					const viewModel = model === null ? null : diffEditor.createViewModel(model);
+					if (viewModel !== null) {
+						diffEditor.setModel(viewModel);
+					}
+					mounted.current = viewModel === null ? null : {diffEditor, viewModel};
 					setMonaco(monaco);
 				}}
 			/>

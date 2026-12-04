@@ -106,7 +106,7 @@ import {
 	queryVariablesByUserTask,
 	updateUserTask,
 } from './user-task';
-import {getVariable, queryVariables} from './variable';
+import {getVariable, queryVariables, getVariableHistoryItem, queryVariableHistory} from './variable';
 import {queryJobs, activateJobs, failJob, throwJobError, completeJob, updateJob} from './job';
 import {
 	getProcessDefinition,
@@ -276,6 +276,8 @@ const endpoints = {
 	createProcessInstance,
 	getVariable,
 	queryVariables,
+	getVariableHistoryItem,
+	queryVariableHistory,
 	queryJobs,
 	activateJobs,
 	failJob,
@@ -871,9 +873,21 @@ export {
 	variableSchema,
 	queryVariablesRequestBodySchema,
 	queryVariablesResponseBodySchema,
+	variableHistoryItemSchema,
+	getVariableHistoryItemResponseBodySchema,
+	queryVariableHistoryRequestBodySchema,
+	queryVariableHistoryResponseBodySchema,
+	variableHistorySortFieldEnum,
 	type Variable,
 	type QueryVariablesResponseBody,
 	type QueryVariablesRequestBody,
+	type VariableHistoryItem,
+	type GetVariableHistoryItemResponseBody,
+	type QueryVariableHistoryRequestBody,
+	type QueryVariableHistoryResponseBody,
+	type VariableHistoryOperationType,
+	type VariableHistoryVariableOperationType,
+	type VariableHistoryActorType,
 } from './variable';
 export {
 	processDefinitionStatisticSchema,
@@ -1071,6 +1085,7 @@ export {
 	deploymentConfigurationSchema,
 	authenticationConfigurationSchema,
 	cloudConfigurationSchema,
+	variableHistoryConfigurationSchema,
 	systemConfigurationSchema,
 	getSystemConfigurationResponseBodySchema,
 	type JobMetricsConfiguration,
@@ -1078,6 +1093,7 @@ export {
 	type DeploymentConfiguration,
 	type AuthenticationConfiguration,
 	type CloudConfiguration,
+	type VariableHistoryConfiguration,
 	type SystemConfiguration,
 	type GetSystemConfigurationResponseBody,
 } from './system-configuration';
