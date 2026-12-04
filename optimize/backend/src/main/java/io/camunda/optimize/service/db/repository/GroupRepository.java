@@ -31,6 +31,15 @@ public interface GroupRepository {
    */
   void upsert(GroupDto group);
 
+  /**
+   * Inserts the group only if none with the same id exists, atomically, so of two concurrent
+   * callers exactly one succeeds. A new group starts without members, even if a deleted group with
+   * the same id left some behind.
+   *
+   * @return whether the group was inserted
+   */
+  boolean insertIfAbsent(GroupDto group);
+
   /** Deletes the group and all its members; a no-op when the group does not exist. */
   void delete(String groupId);
 

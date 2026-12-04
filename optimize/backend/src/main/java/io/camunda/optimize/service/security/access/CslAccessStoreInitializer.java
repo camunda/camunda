@@ -214,10 +214,8 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
    * in the Orchestration Cluster, where that relation is only kept on the role side.
    */
   private void initializeGroup(final ConfiguredGroup group) {
-    if (groupRepository.get(group.groupId()).isEmpty()) {
-      // check-then-write like roles: creating a group first clears members left under its id
-      groupRepository.upsert(new GroupDto(group.groupId(), group.name(), group.description()));
-    }
+    groupRepository.insertIfAbsent(
+        new GroupDto(group.groupId(), group.name(), group.description()));
     addGroupMembers(group.groupId(), EntityType.USER, group.users());
     addGroupMembers(group.groupId(), EntityType.CLIENT, group.clients());
     addGroupMembers(group.groupId(), EntityType.MAPPING_RULE, group.mappingRules());

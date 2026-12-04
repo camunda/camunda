@@ -19,6 +19,8 @@ import static io.camunda.optimize.service.db.schema.index.GroupIndex.JOIN_PARENT
 import static io.camunda.optimize.service.db.schema.index.GroupIndex.MEMBER_ID;
 import static io.camunda.optimize.service.db.schema.index.GroupIndex.MEMBER_TYPE;
 
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.Refresh;
 import co.elastic.clients.elasticsearch._types.Time;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
@@ -46,6 +48,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -97,21 +100,45 @@ public class GroupRepositoryES implements GroupRepository {
   @Override
   public void upsert(final GroupDto group) {
     if (get(group.groupId()).isEmpty()) {
-      // an addMember racing a delete of this id can leave members behind; a new group must not
-      // inherit them, so abort rather than skip an orphan written during the cleanup
-      taskRepositoryES.tryDeleteByQueryRequest(
-          membersOf(group.groupId()),
-          "orphaned members of group " + group.groupId(),
-          true,
-          true,
-          GROUP_INDEX_NAME);
+      deleteOrphanedMembers(group.groupId());
     }
+    index(group, OpType.Index);
+  }
+
+  @Override
+  public boolean insertIfAbsent(final GroupDto group) {
+    if (get(group.groupId()).isPresent()) {
+      return false;
+    }
+    deleteOrphanedMembers(group.groupId());
+    try {
+      index(group, OpType.Create);
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.CONFLICT.value()) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * An addMember racing a delete of this id can leave members behind; a new group must not inherit
+   * them, so abort rather than skip an orphan written during the cleanup.
+   */
+  private void deleteOrphanedMembers(final String groupId) {
+    taskRepositoryES.tryDeleteByQueryRequest(
+        membersOf(groupId), "orphaned members of group " + groupId, true, true, GROUP_INDEX_NAME);
+  }
+
+  private void index(final GroupDto group, final OpType opType) {
     try {
       esClient.index(
           OptimizeIndexRequestBuilderES.of(
               b ->
                   b.optimizeIndex(esClient, GROUP_INDEX_NAME)
                       .id(GroupDto.documentId(group.groupId()))
+                      .opType(opType)
                       .refresh(Refresh.True)
                       .document(group.toDocument())));
     } catch (final IOException e) {

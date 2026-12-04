@@ -132,6 +132,16 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public boolean insertIfAbsent(final GroupDto group) {
+      if (groups.containsKey(group.groupId())) {
+        return false;
+      }
+      members.remove(group.groupId());
+      groups.put(group.groupId(), group);
+      return true;
+    }
+
+    @Override
     public void delete(final String groupId) {
       groups.remove(groupId);
       members.remove(groupId);
