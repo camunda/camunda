@@ -81,7 +81,7 @@ import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.SegmentInfo;
-import io.camunda.zeebe.journal.StickySyncFailure;
+import io.camunda.zeebe.journal.StickyFlushFailure;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.util.CheckedRunnable;
@@ -178,7 +178,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   // set as soon as a write to the data directory may not have reached the disk, from any thread;
   // from then on, the server answers no request and changes to no role but inactive
-  private final StickySyncFailure syncFailure;
+  private final StickyFlushFailure flushFailure;
   // whether failOnStorageFailure failed the server; only accessed on the Raft thread
   private boolean failedOnStorageFailure;
 
@@ -206,7 +206,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     this.membershipService = checkNotNull(membershipService, "membershipService cannot be null");
     this.protocol = checkNotNull(protocol, "protocol cannot be null");
     this.storage = checkNotNull(storage, "storage cannot be null");
-    syncFailure = storage.syncFailure();
+    flushFailure = storage.flushFailure();
     random = randomFactory.get();
     this.partitionId = partitionId;
     this.meterRegistry = checkNotNull(meterRegistry, "meterRegistry cannot be null");
@@ -311,7 +311,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
     // Set last: a write that fails while this server is created fails its creation instead. A
     // failure recorded meanwhile without failing it, e.g. in the background, is reported at once.
-    syncFailure.setListener(ignored -> threadContext.execute(this::failOnStorageFailure));
+    flushFailure.setListener(ignored -> threadContext.execute(this::failOnStorageFailure));
   }
 
   private ThreadContext createThreadContext(
@@ -341,7 +341,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   }
 
   private void onUncaughtException(final Throwable error) {
-    if (syncFailure.get() != null) {
+    if (flushFailure.get() != null) {
       // the server failed, or is about to, because a write may not have reached the disk; the
       // exception most likely stems from that
       LOGGER.warn("An uncaught exception occurred after a storage failure", error);
@@ -354,9 +354,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   /**
    * Called when data this server relies on may not be on disk anymore, but not by a failed sync of
-   * the journal or the meta store, which record theirs in the {@link RaftStorage#syncFailure() sync
-   * failure} of the partition: e.g. a follower that reset its log for a snapshot it then failed to
-   * commit.
+   * the journal or the meta store, which record theirs in the {@link RaftStorage#flushFailure()
+   * flush failure} of the partition: e.g. a follower that reset its log for a snapshot it then
+   * failed to commit.
    *
    * <p>From the moment it returns, this server answers no request and changes to no role but
    * inactive (see {@link #handleRequestOnContext} and {@link #transition(Role)}): every
@@ -366,7 +366,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * reject every write after a failed one.
    */
   public void onStorageFailure(final Throwable cause) {
-    syncFailure.record(cause);
+    flushFailure.record(cause);
   }
 
   /**
@@ -389,7 +389,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     final var failure =
         new UnrecoverableException(
             "Failed to persist data: data written since the last successful sync may not be on disk, so this replica must be recovered manually",
-            syncFailure.get());
+            flushFailure.get());
     LOGGER.error("Failed to persist data, transition to inactive role", failure);
     failServer(failure);
   }
@@ -511,7 +511,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   }
 
   private Either<RaftError, Void> shouldAcceptRequest(final RaftRequest request) {
-    if (syncFailure.get() != null) {
+    if (flushFailure.get() != null) {
       return Either.left(
           new RaftError(
               RaftError.Type.UNAVAILABLE,
@@ -811,11 +811,11 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       return;
     }
 
-    if (syncFailure.get() != null && role != Role.INACTIVE) {
+    if (flushFailure.get() != null && role != Role.INACTIVE) {
       LOGGER.warn(
           "Expected to transition to {}, but this server failed to persist data and becomes inactive",
           role,
-          syncFailure.get());
+          flushFailure.get());
       return;
     }
 

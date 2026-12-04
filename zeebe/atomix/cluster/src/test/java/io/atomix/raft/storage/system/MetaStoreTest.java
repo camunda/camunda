@@ -373,13 +373,13 @@ class MetaStoreTest {
 
       // then
       assertThat(thrown).isInstanceOf(StorageException.class).hasCause(error);
-      assertThat(storage.syncFailure().get()).isSameAs(thrown);
+      assertThat(storage.flushFailure().get()).isSameAs(thrown);
     }
 
     @Test
     void shouldFailWritesAfterAnotherSyncOfThePartitionFailed() {
       // given - e.g. flushing the journal failed
-      storage.syncFailure().record(new IOException("Input/output error"));
+      storage.flushFailure().record(new IOException("Input/output error"));
 
       // when
       final var thrown = catchThrowable(() -> metaStore.storeTerm(2L));

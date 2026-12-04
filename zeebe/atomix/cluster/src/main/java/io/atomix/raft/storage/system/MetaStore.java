@@ -26,7 +26,7 @@ import io.atomix.raft.storage.StorageException;
 import io.atomix.raft.storage.serializer.MetaEncoder;
 import io.atomix.raft.storage.serializer.MetaStoreSerializer;
 import io.camunda.zeebe.journal.JournalMetaStore;
-import io.camunda.zeebe.journal.StickySyncFailure;
+import io.camunda.zeebe.journal.StickyFlushFailure;
 import io.camunda.zeebe.journal.fs.PosixFs;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -61,7 +61,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   private volatile long commitIndex;
 
   // the first failed sync of the partition's data, after which every write fails; see writeToFile
-  private final StickySyncFailure syncFailure;
+  private final StickyFlushFailure flushFailure;
 
   public MetaStore(final RaftStorage storage, final MeterRegistry meterRegistry)
       throws IOException {
@@ -77,7 +77,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     }
 
     metrics = new MetaStoreMetrics(String.valueOf(storage.partitionId()), meterRegistry);
-    syncFailure = storage.syncFailure();
+    flushFailure = storage.flushFailure();
 
     // Note that for raft safety, irrespective of the storage level, <term, vote> metadata is always
     // persisted on disk.
@@ -327,7 +327,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    * written since is treated as persisted.
    */
   private void writeToFile(final ByteBuffer buffer, final FileChannel file, final boolean force) {
-    final var previousFailure = syncFailure.get();
+    final var previousFailure = flushFailure.get();
     if (previousFailure != null) {
       throw new StorageException(
           "Expected to write to the meta store, but a previous sync failed", previousFailure);
@@ -337,7 +337,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
       write(buffer, file, force);
     } catch (final IOException e) {
       final var failure = new StorageException("Failed to write to the meta store", e);
-      syncFailure.record(failure);
+      flushFailure.record(failure);
       throw failure;
     }
   }

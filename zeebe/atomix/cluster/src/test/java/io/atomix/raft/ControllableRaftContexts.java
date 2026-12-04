@@ -311,7 +311,7 @@ public final class ControllableRaftContexts {
                   (DeterministicSingleThreadContext)
                       DeterministicSingleThreadContext.createContext(memberId));
       context.setUncaughtExceptionHandler(
-          uncaughtExceptionHandler, () -> storages.get(memberId).syncFailure().get() != null);
+          uncaughtExceptionHandler, () -> storages.get(memberId).flushFailure().get() != null);
       return context;
     };
   }
@@ -537,7 +537,7 @@ public final class ControllableRaftContexts {
         if (failing.get()) {
           // like the journal, which records a failed flush before throwing it
           final var failure = new FlushException(new IOException("Injected flush failure"));
-          storages.get(memberId).syncFailure().record(failure);
+          storages.get(memberId).flushFailure().record(failure);
           throw failure;
         }
         journal.flush();

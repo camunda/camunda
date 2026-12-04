@@ -312,7 +312,7 @@ class RaftLogTest {
                 .withDirectory(directory)
                 .withName("test")
                 .withMetaStore(metaStore)
-                .withSyncFailure(storage.syncFailure())
+                .withFlushFailure(storage.flushFailure())
                 .withFlusher(
                     new DelayedFlusher(
                         new SingleThreadContext("delayed-flush"), Duration.ofMillis(1)))
@@ -338,7 +338,7 @@ class RaftLogTest {
         closing.join();
 
         // then - the flush completes instead of being interrupted, which would fail the journal
-        assertThat(storage.syncFailure().get()).isNull();
+        assertThat(storage.flushFailure().get()).isNull();
         assertThat(metaStore.loadLastFlushedIndex()).isEqualTo(appended.index());
       }
     }

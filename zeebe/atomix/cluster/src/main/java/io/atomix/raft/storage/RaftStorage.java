@@ -25,7 +25,7 @@ import io.atomix.raft.storage.log.RaftLogFlusher;
 import io.atomix.raft.storage.system.MetaStore;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.atomix.utils.concurrent.ThreadContextFactory;
-import io.camunda.zeebe.journal.StickySyncFailure;
+import io.camunda.zeebe.journal.StickyFlushFailure;
 import io.camunda.zeebe.journal.file.SegmentAllocator;
 import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
@@ -72,7 +72,7 @@ public final class RaftStorage {
   private final Duration slowFlushThreshold;
   private final MeterRegistry meterRegistry;
   private final RaftLogFlusher.Factory flusherFactory;
-  private final StickySyncFailure syncFailure = new StickySyncFailure();
+  private final StickyFlushFailure flushFailure = new StickyFlushFailure();
 
   private RaftStorage(
       final String prefix,
@@ -207,7 +207,7 @@ public final class RaftStorage {
         .withSegmentAllocator(segmentAllocator)
         .withSlowFlushThreshold(slowFlushThreshold)
         .withMetaStore(metaStore)
-        .withSyncFailure(syncFailure)
+        .withFlushFailure(flushFailure)
         .withFlusher(flusherFactory.createFlusher(threadFactory))
         .build();
   }
@@ -216,8 +216,8 @@ public final class RaftStorage {
    * Returns the first failed sync of this partition's data, shared by its log and its meta store:
    * after it, none of them can persist anything anymore.
    */
-  public StickySyncFailure syncFailure() {
-    return syncFailure;
+  public StickyFlushFailure flushFailure() {
+    return flushFailure;
   }
 
   @Override

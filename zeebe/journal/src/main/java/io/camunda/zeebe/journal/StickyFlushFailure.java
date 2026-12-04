@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  * <p>Only the first failure is kept. The listener learns of it exactly once: on the thread that
  * records it, or on the thread that sets the listener if the failure was recorded before.
  */
-public final class StickySyncFailure {
+public final class StickyFlushFailure {
   private volatile @Nullable Throwable failure;
   private Consumer<Throwable> listener = ignored -> {};
 

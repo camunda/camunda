@@ -27,7 +27,7 @@ import io.camunda.zeebe.journal.JournalMetaStore;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.SegmentInfo;
-import io.camunda.zeebe.journal.StickySyncFailure;
+import io.camunda.zeebe.journal.StickyFlushFailure;
 import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -55,7 +55,7 @@ public final class SegmentedJournal implements Journal {
   private final SegmentsManager segments;
   private final JournalMetaStore metaStore;
   // the first failed sync, after which no flush may succeed anymore; see flush()
-  private final StickySyncFailure syncFailure;
+  private final StickyFlushFailure flushFailure;
   private final ReentrantLock flushLock = new ReentrantLock();
 
   SegmentedJournal(
@@ -63,12 +63,12 @@ public final class SegmentedJournal implements Journal {
       final SegmentsManager segments,
       final JournalMetrics journalMetrics,
       final JournalMetaStore metaStore,
-      final StickySyncFailure syncFailure) {
+      final StickyFlushFailure flushFailure) {
     this.journalMetrics = Objects.requireNonNull(journalMetrics, "must specify journal metrics");
     this.journalIndex = Objects.requireNonNull(journalIndex, "must specify a journal index");
     this.segments = Objects.requireNonNull(segments, "must specify a journal segments manager");
     this.metaStore = Objects.requireNonNull(metaStore, "must specify a journal meta store");
-    this.syncFailure = Objects.requireNonNull(syncFailure, "must specify a sync failure");
+    this.flushFailure = Objects.requireNonNull(flushFailure, "must specify a flush failure");
     this.segments.open();
     writer = new SegmentedJournalWriter(segments, metaStore, journalMetrics);
   }
@@ -90,11 +90,11 @@ public final class SegmentedJournal implements Journal {
   @Override
   public JournalRecord append(final long asqn, final BufferWriter recordDataWriter) {
     assertOpen();
-    assertNoSyncFailure();
+    assertNoFlushFailure();
     try (final var ignored = journalMetrics.observeAppendLatency()) {
       return writer.append(asqn, recordDataWriter);
     } catch (final SyncFailed e) {
-      syncFailure.record(e);
+      flushFailure.record(e);
       throw e;
     }
   }
@@ -102,11 +102,11 @@ public final class SegmentedJournal implements Journal {
   @Override
   public void append(final JournalRecord record) {
     assertOpen();
-    assertNoSyncFailure();
+    assertNoFlushFailure();
     try (final var ignored = journalMetrics.observeAppendLatency()) {
       writer.append(record);
     } catch (final SyncFailed e) {
-      syncFailure.record(e);
+      flushFailure.record(e);
       throw e;
     }
   }
@@ -114,11 +114,11 @@ public final class SegmentedJournal implements Journal {
   @Override
   public JournalRecord append(final long checksum, final byte[] serializedRecord) {
     assertOpen();
-    assertNoSyncFailure();
+    assertNoFlushFailure();
     try (final var ignored = journalMetrics.observeAppendLatency()) {
       return writer.append(checksum, serializedRecord);
     } catch (final SyncFailed e) {
-      syncFailure.record(e);
+      flushFailure.record(e);
       throw e;
     }
   }
@@ -130,11 +130,11 @@ public final class SegmentedJournal implements Journal {
           final var stamp = rwlock.writeLock();
           try {
             // checked under the lock, as a delayed flush may fail while this waits for it
-            assertNoSyncFailure();
+            assertNoFlushFailure();
             writer.deleteAfter(indexExclusive, hasConcurrentReaderPast(indexExclusive));
             readers.forEach(reader -> reader.onTruncatedAfter(indexExclusive));
           } catch (final SyncFailed e) {
-            syncFailure.record(e);
+            flushFailure.record(e);
             throw e;
           } finally {
             rwlock.unlockWrite(stamp);
@@ -148,7 +148,7 @@ public final class SegmentedJournal implements Journal {
     try {
       // deleting segments syncs the directory, which a failed sync may have left clean; the
       // deletion runs in the background, and records its own failure
-      assertNoSyncFailure();
+      assertNoFlushFailure();
       return segments.deleteUntil(index);
     } finally {
       rwlock.unlockWrite(stamp);
@@ -160,7 +160,7 @@ public final class SegmentedJournal implements Journal {
     final var stamp = rwlock.writeLock();
     try {
       // checked under the lock, as a delayed flush may fail while this waits for it
-      assertNoSyncFailure();
+      assertNoFlushFailure();
       journalIndex.clear();
       writer.reset(nextIndex);
     } catch (final RuntimeException e) {
@@ -168,7 +168,7 @@ public final class SegmentedJournal implements Journal {
       final long lastIndex = writer.getLastIndex();
       readers.forEach(reader -> reader.onTruncatedAfter(lastIndex));
       if (e instanceof SyncFailed) {
-        syncFailure.record(e);
+        flushFailure.record(e);
       }
       throw e;
     } finally {
@@ -234,7 +234,7 @@ public final class SegmentedJournal implements Journal {
   }
 
   private void flushUnderReadLock() throws FlushException {
-    final var previousFailure = syncFailure.get();
+    final var previousFailure = flushFailure.get();
     if (previousFailure != null) {
       throw new FlushException(
           "Expected to flush the journal, but a previous sync or deletion failed; records written since the last successful flush may not be on disk",
@@ -270,13 +270,13 @@ public final class SegmentedJournal implements Journal {
     }
 
     if (failure != null) {
-      syncFailure.record(failure);
+      flushFailure.record(failure);
       throw failure;
     }
   }
 
-  private void assertNoSyncFailure() {
-    final var previousFailure = syncFailure.get();
+  private void assertNoFlushFailure() {
+    final var previousFailure = flushFailure.get();
     if (previousFailure != null) {
       throw new SyncFailed(
           "Expected to write to the journal, but a previous sync or deletion failed; nothing written can be persisted anymore",

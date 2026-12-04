@@ -16,7 +16,7 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalMetaStore;
-import io.camunda.zeebe.journal.StickySyncFailure;
+import io.camunda.zeebe.journal.StickyFlushFailure;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -243,7 +243,7 @@ final class SegmentedJournalWriterTest {
     sortedMap.put(2L, new TestSegment(30, false));
 
     final var segments = Mockito.mock(SegmentsManager.class);
-    when(segments.syncFailure()).thenReturn(new StickySyncFailure());
+    when(segments.flushFailure()).thenReturn(new StickyFlushFailure());
     final var segment = Mockito.mock(Segment.class);
     when(segment.index()).thenReturn(1L);
     when(segments.getLastSegment()).thenReturn(segment);
@@ -269,7 +269,7 @@ final class SegmentedJournalWriterTest {
     sortedMap.put(2L, new TestSegment(30, error));
 
     final var segments = Mockito.mock(SegmentsManager.class);
-    when(segments.syncFailure()).thenReturn(new StickySyncFailure());
+    when(segments.flushFailure()).thenReturn(new StickyFlushFailure());
     final var segment = Mockito.mock(Segment.class);
     when(segment.index()).thenReturn(1L);
     when(segments.getLastSegment()).thenReturn(segment);
@@ -390,7 +390,7 @@ final class SegmentedJournalWriterTest {
   private SegmentedJournal journalWithSegments(
       final SortedMap<Long, FlushableSegment> flushableSegments, final JournalMetaStore metaStore) {
     final var segments = Mockito.mock(SegmentsManager.class);
-    when(segments.syncFailure()).thenReturn(new StickySyncFailure());
+    when(segments.flushFailure()).thenReturn(new StickyFlushFailure());
     final var segment = Mockito.mock(Segment.class);
     when(segment.index()).thenReturn(1L);
     when(segment.writer()).thenReturn(Mockito.mock(SegmentWriter.class));
@@ -402,6 +402,6 @@ final class SegmentedJournalWriterTest {
         segments,
         journalFactory.metrics(),
         metaStore,
-        new StickySyncFailure());
+        new StickyFlushFailure());
   }
 }

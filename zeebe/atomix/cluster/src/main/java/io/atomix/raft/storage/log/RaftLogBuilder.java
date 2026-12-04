@@ -20,7 +20,7 @@ import io.atomix.raft.storage.log.RaftLogFlusher.DirectFlusher;
 import io.atomix.raft.storage.log.RaftLogFlusher.Factory;
 import io.camunda.zeebe.journal.Journal;
 import io.camunda.zeebe.journal.JournalMetaStore;
-import io.camunda.zeebe.journal.StickySyncFailure;
+import io.camunda.zeebe.journal.StickyFlushFailure;
 import io.camunda.zeebe.journal.file.SegmentAllocator;
 import io.camunda.zeebe.journal.file.SegmentedJournal;
 import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
@@ -167,12 +167,12 @@ public class RaftLogBuilder implements io.atomix.utils.Builder<RaftLog> {
   }
 
   /**
-   * @param syncFailure where the journal records its first failed sync, see {@link
-   *     SegmentedJournalBuilder#withSyncFailure(StickySyncFailure)}
+   * @param flushFailure where the journal records its first failed sync, see {@link
+   *     SegmentedJournalBuilder#withFlushFailure(StickyFlushFailure)}
    * @return this builder for chaining
    */
-  public RaftLogBuilder withSyncFailure(final StickySyncFailure syncFailure) {
-    journalBuilder.withSyncFailure(syncFailure);
+  public RaftLogBuilder withFlushFailure(final StickyFlushFailure flushFailure) {
+    journalBuilder.withFlushFailure(flushFailure);
     return this;
   }
 

@@ -15,7 +15,7 @@ import io.camunda.zeebe.journal.JournalException;
 import io.camunda.zeebe.journal.JournalException.OutOfDiskSpace;
 import io.camunda.zeebe.journal.JournalException.SyncFailed;
 import io.camunda.zeebe.journal.JournalMetaStore;
-import io.camunda.zeebe.journal.StickySyncFailure;
+import io.camunda.zeebe.journal.StickyFlushFailure;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -69,7 +69,7 @@ final class SegmentsManager implements AutoCloseable {
   private final JournalMetaStore metaStore;
   private final Executor deletionExecutor;
   private final Supplier<ExecutorService> preparationExecutors;
-  private final StickySyncFailure syncFailure;
+  private final StickyFlushFailure flushFailure;
   private @Nullable ExecutorService bgIoExecutor;
 
   private volatile @Nullable Segment currentSegment;
@@ -84,7 +84,7 @@ final class SegmentsManager implements AutoCloseable {
       final JournalMetaStore metaStore,
       final Executor deletionExecutor,
       final Supplier<ExecutorService> preparationExecutors,
-      final StickySyncFailure syncFailure) {
+      final StickyFlushFailure flushFailure) {
     this.name = checkNotNull(name, "name cannot be null");
     this.journalIndex = journalIndex;
     this.maxSegmentSize = maxSegmentSize;
@@ -94,7 +94,7 @@ final class SegmentsManager implements AutoCloseable {
     this.metaStore = metaStore;
     this.deletionExecutor = deletionExecutor;
     this.preparationExecutors = preparationExecutors;
-    this.syncFailure = syncFailure;
+    this.flushFailure = flushFailure;
   }
 
   @Override
@@ -140,8 +140,8 @@ final class SegmentsManager implements AutoCloseable {
     currentSegment = null;
   }
 
-  StickySyncFailure syncFailure() {
-    return syncFailure;
+  StickyFlushFailure flushFailure() {
+    return flushFailure;
   }
 
   @Nullable Segment getCurrentSegment() {
@@ -304,7 +304,7 @@ final class SegmentsManager implements AutoCloseable {
   }
 
   private void deleteQueuedSegments() {
-    final var previousFailure = syncFailure.get();
+    final var previousFailure = flushFailure.get();
     if (previousFailure != null) {
       // deleting another segment would sync the same directory again, which may succeed without
       // persisting the rename that failed to sync; this also stops compactions queued before the
@@ -320,7 +320,7 @@ final class SegmentsManager implements AutoCloseable {
         journalMetrics.observeSegmentDeletion(segment::delete);
       } catch (final SyncFailed e) {
         // the deletion runs in the background, where nothing else would notice the failure
-        syncFailure.record(e);
+        flushFailure.record(e);
         throw e;
       }
       segmentsToDelete.remove();
@@ -550,7 +550,7 @@ final class SegmentsManager implements AutoCloseable {
     } catch (final SyncFailed e) {
       // nothing requests the prepared segment until the current one is full, so record the
       // failure now instead of letting writes continue until then
-      syncFailure.record(e);
+      flushFailure.record(e);
       throw e;
     }
   }

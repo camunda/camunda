@@ -159,7 +159,7 @@ class SegmentedJournalTest {
 
     // then - only a failed sync stops the journal
     assertThat(flushFailure).isNull();
-    assertThat(segments.syncFailure().get()).isNull();
+    assertThat(segments.flushFailure().get()).isNull();
   }
 
   @Test
@@ -447,7 +447,7 @@ class SegmentedJournalTest {
     // the first record in the second segment starts preparing the third one
     journal.append(journalFactory.entry());
     Awaitility.await("next segment failed to sync")
-        .until(() -> segments.syncFailure().get() != null);
+        .until(() -> segments.flushFailure().get() != null);
     return segments;
   }
 

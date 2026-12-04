@@ -21,7 +21,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static java.util.Objects.requireNonNull;
 
 import io.camunda.zeebe.journal.JournalMetaStore;
-import io.camunda.zeebe.journal.StickySyncFailure;
+import io.camunda.zeebe.journal.StickyFlushFailure;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
 import java.nio.file.Path;
@@ -64,7 +64,7 @@ public class SegmentedJournalBuilder {
   private final MeterRegistry meterRegistry;
   private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
   private Duration slowFlushThreshold = DEFAULT_SLOW_FLUSH_THRESHOLD;
-  private StickySyncFailure syncFailure = new StickySyncFailure();
+  private StickyFlushFailure flushFailure = new StickyFlushFailure();
 
   SegmentedJournalBuilder(final MeterRegistry meterRegistry) {
     this.meterRegistry = meterRegistry;
@@ -208,13 +208,13 @@ public class SegmentedJournalBuilder {
   }
 
   /**
-   * @param syncFailure where the journal records its first failed sync, and checks for one before
+   * @param flushFailure where the journal records its first failed sync, and checks for one before
    *     every write; shared with the other data of the partition, so that a failed sync of any of
    *     it stops the journal too
    * @return this builder for chaining
    */
-  public SegmentedJournalBuilder withSyncFailure(final StickySyncFailure syncFailure) {
-    this.syncFailure = requireNonNull(syncFailure, "must specify a sync failure");
+  public SegmentedJournalBuilder withFlushFailure(final StickyFlushFailure flushFailure) {
+    this.flushFailure = requireNonNull(flushFailure, "must specify a flush failure");
     return this;
   }
 
@@ -235,9 +235,9 @@ public class SegmentedJournalBuilder {
             metaStore,
             SEGMENT_DELETION_EXECUTOR,
             () -> SegmentsManager.newBackgroundIoExecutor(journalName),
-            syncFailure);
+            flushFailure);
 
     return new SegmentedJournal(
-        journalIndex, segmentsManager, journalMetrics, metaStore, syncFailure);
+        journalIndex, segmentsManager, journalMetrics, metaStore, flushFailure);
   }
 }
