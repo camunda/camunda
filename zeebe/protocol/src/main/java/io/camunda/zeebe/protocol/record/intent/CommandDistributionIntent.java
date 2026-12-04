@@ -37,7 +37,7 @@ public enum CommandDistributionIntent implements Intent {
    * partition reported {@link #COMPLETE_PARTITION}.
    */
   COMPLETED(10),
-  /** A partition reports that it completed the work it deferred on acknowledging the command. */
+  /** A partition reports that it completed the work it deferred for the distributed command. */
   COMPLETE_PARTITION(11),
   /** A partition completed the work of a distributed command; see {@link #COMPLETE_PARTITION}. */
   PARTITION_COMPLETED(12),

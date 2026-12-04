@@ -64,7 +64,7 @@
     <bpmn:startEvent id="Event_0cqiga2" name="Command to distribute received">
       <bpmn:outgoing>Flow_0ktgumz</bpmn:outgoing>
     </bpmn:startEvent>
-    <bpmn:exclusiveGateway id="Gateway_18mcnlr" name="Cluster has multiple partitions?">
+    <bpmn:exclusiveGateway id="Gateway_18mcnlr" name="Receivers or own deferral?">
       <bpmn:incoming>Flow_0ktgumz</bpmn:incoming>
       <bpmn:outgoing>Flow_0j7pi62</bpmn:outgoing>
       <bpmn:outgoing>Flow_10bg635</bpmn:outgoing>
@@ -171,6 +171,14 @@ This keeps doubling until we reach a maximum of a 5 minute interval between retr
     <bpmn:textAnnotation id="TextAnnotation_0qwn2dd">
       <bpmn:text>Deletes the record metadata and the record value from the state</bpmn:text>
     </bpmn:textAnnotation>
+    <bpmn:textAnnotation id="TextAnnotation_DistributingDefer">
+      <bpmn:text>If its own work is left, the processor calls deferCompletion(referenceKey) on the builder: COMPLETION_DEFERRED follows STARTED and makes this partition a pending completion. Without receivers, FINISH follows right away.</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="Association_DistributingDefer" sourceRef="Event_0cqiga2" targetRef="TextAnnotation_DistributingDefer" />
+    <bpmn:textAnnotation id="TextAnnotation_OwnCompletion">
+      <bpmn:text>Includes this partition if it deferred its own work: its completeCommand(valueType, intent, referenceKey) writes COMPLETE_PARTITION, processed here without distributing or acknowledging it</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="Association_OwnCompletion" sourceRef="Activity_ForEachDeferring" targetRef="TextAnnotation_OwnCompletion" />
     <bpmn:association id="Association_0qhjuz0" sourceRef="Activity_1rt2724" targetRef="TextAnnotation_1jcsow8" />
     <bpmn:association id="Association_1p09pcl" sourceRef="Activity_07c9of7" targetRef="TextAnnotation_0qwn2dd" />
     <bpmn:textAnnotation id="TextAnnotation_Completed">
@@ -338,6 +346,22 @@ The key of this command is generated on the distributing partition. As the parti
         <di:waypoint x="2380" y="280" />
         <di:waypoint x="2422" y="280" />
       </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="TextAnnotation_DistributingDefer_di" bpmnElement="TextAnnotation_DistributingDefer">
+        <dc:Bounds x="185" y="58" width="225" height="112" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Association_DistributingDefer_di" bpmnElement="Association_DistributingDefer">
+        <di:waypoint x="265" y="264" />
+        <di:waypoint x="290" y="170" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="TextAnnotation_OwnCompletion_di" bpmnElement="TextAnnotation_OwnCompletion">
+        <dc:Bounds x="2200" y="600" width="270" height="85" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Association_OwnCompletion_di" bpmnElement="Association_OwnCompletion">
+        <di:waypoint x="2300" y="560" />
+        <di:waypoint x="2300" y="600" />
+      </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="Event_0cqiga2_di" bpmnElement="Event_0cqiga2">
         <dc:Bounds x="242" y="262" width="36" height="36" />
         <bpmndi:BPMNLabel>
@@ -347,7 +371,7 @@ The key of this command is generated on the distributing partition. As the parti
       <bpmndi:BPMNShape id="Gateway_18mcnlr_di" bpmnElement="Gateway_18mcnlr" isMarkerVisible="true">
         <dc:Bounds x="345" y="255" width="50" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="342" y="205" width="56" height="40" />
+          <dc:Bounds x="327" y="205" width="86" height="40" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_1rb8g0s_di" bpmnElement="Event_1rb8g0s">

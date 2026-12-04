@@ -491,8 +491,9 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
   COMMAND_DISTRIBUTION_HOOKS(181, PARTITION_LOCAL),
 
   /**
-   * [distributionKey | partitionId] -> nil: the partitions that acknowledged a command distribution
-   * but have not yet completed the work it started there. Removed when the partition completed.
+   * [distributionKey | partitionId] -> nil: the partitions that deferred completing the work a
+   * command distribution started there, on acknowledging it or, for the distributing partition, on
+   * distributing it. Removed when the partition completed.
    */
   COMMAND_DISTRIBUTION_PENDING_COMPLETION(182, PARTITION_LOCAL),
 

@@ -84,6 +84,14 @@ calls `completeCommand(valueType, intent, referenceKey)`, which completes every 
 deferred for that work. `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED` track the deferral on the
 deferring partition.
 
+The distributing partition defers on the builder, with `.deferCompletion(referenceKey)` before
+`distribute(...)`, and completes with the same `completeCommand`. `COMPLETION_DEFERRED` follows
+`STARTED` right away, so `COMPLETED` can never precede `STARTED`. Its share uses a pending completion
+and `COMPLETE_PARTITION` like any receiver's; it processes its own `COMPLETE_PARTITION` directly,
+without distributing or acknowledging it, so every partition's share closes with
+`PARTITION_COMPLETED`. If there is nothing to distribute, for example in a one-partition cluster,
+`STARTED` is followed by `FINISH` right away, and `COMPLETED` waits for the completion.
+
 ### The `CommandDistributionRecord`
 
 The diagram shows the flow of commands and events. What it doesn't highlight is the record that
@@ -96,10 +104,11 @@ The `CommandDistributionRecord` is relatively simple. It contains the following 
 The value of the partition id depends on the `CommandDistributionIntent`:
 
 - `STARTED`, `FINISHED` and `COMPLETED`: The partition id is equal to the distributing partition
-- `ENQUEUED`, `DISTRIBUTING`, `ACKNOWLEDGE`, `ACKNOWLEDGED`, `COMPLETE_PARTITION` and
-  `PARTITION_COMPLETED`: The partition id is equal to the partition that the command is distributed to.
-- `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED`: The partition id is equal to the deferring
-  partition.
+- `ENQUEUED`, `DISTRIBUTING`, `ACKNOWLEDGE` and `ACKNOWLEDGED`: The partition id is equal to the
+  partition that the command is distributed to.
+- `COMPLETION_DEFERRED`, `DEFERRAL_COMPLETED`, `COMPLETE_PARTITION` and `PARTITION_COMPLETED`: The
+  partition id is equal to the partition that deferred and completes its work, a receiver or the
+  distributing partition itself.
 
 #### Queue id
 
@@ -129,7 +138,10 @@ command fan out. The distributing partition writes the hook command, keyed by th
 right after `FINISHED` (all acknowledged) or `COMPLETED` (all completed). `STARTED` stores
 each hook per distribution and trigger, and the hook is removed when its trigger fires. In a
 one-partition cluster nothing is distributed, and the hooks fire right away, as follow-ups of the
-caller's command that inherit its follow-up metadata.
+caller's command that inherit its follow-up metadata. If the distributing partition deferred its
+completion, the distribution is started even without receivers: the `onAllAcknowledged` hook fires
+after `FINISHED`, once all receivers acknowledged, or on the `FINISH` written right after `STARTED`
+when there are none; the `onAllCompleted` hook waits for the completion.
 
 #### Completion deferred
 
@@ -161,8 +173,8 @@ without any error.
 
 Contract for features that defer:
 
-- Only a distributed command can defer; deferring while processing a new command throws an
-  `IllegalStateException`.
+- `deferCompletion(command, referenceKey)` only accepts a distributed command and throws an
+  `IllegalStateException` for a new one; the distributing partition defers on the builder instead.
 - The receiver must process a redistributed command idempotently and may only defer work that
   processing this command started. Deferring on a retry after an earlier plain `ACKNOWLEDGE` lets
   the distribution complete before that work: the late `ACKNOWLEDGE` and `COMPLETE_PARTITION` are
