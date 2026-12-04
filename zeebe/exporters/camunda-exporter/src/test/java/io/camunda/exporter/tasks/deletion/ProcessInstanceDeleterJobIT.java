@@ -18,8 +18,11 @@ import io.camunda.exporter.tasks.BackgroundTaskIT;
 import io.camunda.search.test.utils.SearchClientAdapter;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
+import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.entities.ExporterEntity;
+import io.camunda.webapps.schema.entities.cases.CaseEntity;
+import io.camunda.webapps.schema.entities.cases.CaseStageEntity;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -254,6 +257,46 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
           verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance);
           for (final var child : childEntities) {
             verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance, child);
+          }
+        });
+  }
+
+  @TestTemplate
+  void shouldDeleteCaseAndItsStageChildren(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+          final var caseTemplate = resourceProvider.getIndexTemplateDescriptor(CaseTemplate.class);
+
+          final ProcessInstanceForListViewEntity processInstance =
+              processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL1);
+          final CaseEntity caseEntity = caseEntity(processInstance);
+          final List<CaseStageEntity> stages =
+              List.of(caseStageEntity(caseEntity), caseStageEntity(caseEntity));
+
+          store(listViewTemplate, STORAGE_ORDINAL1, client, processInstance);
+          store(caseTemplate, STORAGE_ORDINAL1, client, caseEntity);
+          for (final var stage : stages) {
+            store(caseTemplate, STORAGE_ORDINAL1, client, caseEntity, stage);
+          }
+
+          client.refresh(testPrefix);
+
+          // when
+          final var deleted = job.execute();
+
+          // then
+          assertThat(deleted).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+
+          // the stages are routed to the shard of their case, so they are looked up there
+          verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance);
+          verifyDeleted(caseTemplate, STORAGE_ORDINAL1, client, caseEntity);
+          for (final var stage : stages) {
+            verifyDeleted(caseTemplate, STORAGE_ORDINAL1, client, caseEntity, stage);
           }
         });
   }
