@@ -11,16 +11,16 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 
-/** The work a partition deferred completing for a distributed command. */
-public record Deferral(ValueType valueType, Intent intent, String referenceKey) {
+/** The work of a distributed command, identified by its command and the feature's reference key. */
+public record DistributionReference(ValueType valueType, Intent intent, String referenceKey) {
 
-  public static Deferral of(
+  public static DistributionReference of(
       final ValueType valueType, final Intent intent, final long referenceKey) {
-    return new Deferral(valueType, intent, Long.toString(referenceKey));
+    return new DistributionReference(valueType, intent, Long.toString(referenceKey));
   }
 
-  /** Returns the deferral of the given distributed command's work. */
-  public static Deferral of(final TypedRecord<?> command, final long referenceKey) {
+  /** Returns the reference of the given distributed command's work. */
+  public static DistributionReference of(final TypedRecord<?> command, final long referenceKey) {
     return of(command.getValueType(), command.getIntent(), referenceKey);
   }
 
@@ -32,7 +32,7 @@ public record Deferral(ValueType valueType, Intent intent, String referenceKey) 
    * RocksDB key of {@code COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID} and as the value of {@code
    * COMMAND_DISTRIBUTION_DEFERRED_BY_DISTRIBUTION_KEY}, and replayed state depends on it. A new
    * format no longer finds deferrals written with the old one: their distributions never complete.
-   * Changing it requires a state migration. {@code DeferralTest} pins the format.
+   * Changing it requires a state migration. {@code DistributionReferenceTest} pins the format.
    */
   public String toId() {
     return valueType.value() + ":" + intent.value() + ":" + referenceKey;

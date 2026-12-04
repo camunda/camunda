@@ -526,7 +526,8 @@ public final class DistributionStateTest {
     final var suspend123 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "123");
     final var resume12 = suspension(ProcessDefinitionSuspensionIntent.RESUME, "12");
     // SUSPEND and BROADCAST share the intent number 0
-    final var broadcast12 = new Deferral(ValueType.SIGNAL, SignalIntent.BROADCAST, "12");
+    final var broadcast12 =
+        new DistributionReference(ValueType.SIGNAL, SignalIntent.BROADCAST, "12");
     distributionState.addDeferral(1L, suspend12);
     distributionState.addDeferral(2L, suspend123);
     distributionState.addDeferral(3L, resume12);
@@ -558,9 +559,9 @@ public final class DistributionStateTest {
     assertThat(distributionState.getDeferredDistributionKeys(deferral)).containsExactly(1L);
   }
 
-  private static Deferral suspension(
+  private static DistributionReference suspension(
       final ProcessDefinitionSuspensionIntent intent, final String referenceKey) {
-    return new Deferral(ValueType.PROCESS_DEFINITION_SUSPENSION, intent, referenceKey);
+    return new DistributionReference(ValueType.PROCESS_DEFINITION_SUSPENSION, intent, referenceKey);
   }
 
   private CommandDistributionRecord createContinuationCommand(

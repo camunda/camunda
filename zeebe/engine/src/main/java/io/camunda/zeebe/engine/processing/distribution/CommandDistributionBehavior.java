@@ -13,8 +13,8 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.SideEffectWrit
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
-import io.camunda.zeebe.engine.state.distribution.Deferral;
 import io.camunda.zeebe.engine.state.distribution.DistributionQueue;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.immutable.DistributionState;
 import io.camunda.zeebe.engine.state.immutable.DistributionState.PendingDistributionVisitor;
 import io.camunda.zeebe.engine.state.routing.RoutingInfo;
@@ -190,7 +190,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       final AuthInfo authInfo,
       final Set<Integer> partitions,
       final Hooks hooks,
-      final @Nullable Deferral ownDeferral) {
+      final @Nullable DistributionReference ownDeferral) {
     final var receivers = receivingPartitions(partitions);
     if (receivers.isEmpty() && ownDeferral == null) {
       // neither another partition nor this one has work left, so all of them are done already
@@ -394,12 +394,12 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * rejected as not found.
    *
    * @param command the command that was distributed
-   * @param deferral the work this partition defers completing, see {@link Deferral#of(TypedRecord,
-   *     long)}, or null to not defer
+   * @param deferral the work this partition defers completing, see {@link
+   *     DistributionReference#of(TypedRecord, long)}, or null to not defer
    * @throws IllegalStateException if a deferral is given but the command is not a distributed one
    */
   public <T extends UnifiedRecordValue> void acknowledgeCommand(
-      final TypedRecord<T> command, final @Nullable Deferral deferral) {
+      final TypedRecord<T> command, final @Nullable DistributionReference deferral) {
     final long distributionKey = command.getKey();
     if (deferral != null) {
       if (!command.isCommandDistributed()) {
@@ -434,9 +434,10 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
   /**
    * Records the deferral unless the distribution is already deferred; a different deferral id is
-   * logged and ignored, see {@link #acknowledgeCommand(TypedRecord, Deferral)} for the trade-off.
+   * logged and ignored, see {@link #acknowledgeCommand(TypedRecord, DistributionReference)} for the
+   * trade-off.
    */
-  private void defer(final long distributionKey, final Deferral deferral) {
+  private void defer(final long distributionKey, final DistributionReference deferral) {
     final var existingDeferralId = distributionState.getDeferralId(distributionKey);
     if (existingDeferralId.isEmpty()) {
       stateWriter.appendFollowUpEvent(
@@ -456,9 +457,9 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
   /**
    * Completes the work with the given reference key that this partition deferred for distributions
-   * of the given command, see {@link #acknowledgeCommand(TypedRecord, Deferral)}: for each such
-   * distribution, the distributing partition can write COMPLETED. Does nothing if no such work is
-   * deferred.
+   * of the given command, see {@link #acknowledgeCommand(TypedRecord, DistributionReference)}: for
+   * each such distribution, the distributing partition can write COMPLETED. Does nothing if no such
+   * work is deferred.
    *
    * <p><b>Every feature that defers MUST eventually call this for the deferred work</b>, also when
    * the work fails or is cancelled. Otherwise the distribution never completes, its onAllCompleted
@@ -474,7 +475,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    */
   public void completeCommand(
       final ValueType valueType, final Intent intent, final long referenceKey) {
-    final var deferral = Deferral.of(valueType, intent, referenceKey);
+    final var deferral = DistributionReference.of(valueType, intent, referenceKey);
     for (final long distributionKey : distributionState.getDeferredDistributionKeys(deferral)) {
       stateWriter.appendFollowUpEvent(
           distributionKey, CommandDistributionIntent.DEFERRAL_COMPLETED, deferralRecord(deferral));
@@ -489,7 +490,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     }
   }
 
-  private CommandDistributionRecord deferralRecord(final Deferral deferral) {
+  private CommandDistributionRecord deferralRecord(final DistributionReference deferral) {
     commandDistributionDeferral.reset();
     return commandDistributionDeferral
         .setPartitionId(currentPartitionId)
@@ -825,8 +826,11 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       return this;
     }
 
-    private @Nullable Deferral ownDeferral(final ValueType valueType, final Intent intent) {
-      return ownReferenceKey == null ? null : Deferral.of(valueType, intent, ownReferenceKey);
+    private @Nullable DistributionReference ownDeferral(
+        final ValueType valueType, final Intent intent) {
+      return ownReferenceKey == null
+          ? null
+          : DistributionReference.of(valueType, intent, ownReferenceKey);
     }
 
     private static CommandDistributionHook hook(
