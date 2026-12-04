@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.client.CamundaClientConfiguration;
 import io.camunda.client.CredentialsProvider;
+import io.camunda.client.impl.ConnectTimeouts;
 import io.camunda.client.impl.NoopCredentialsProvider;
 import io.camunda.client.impl.util.AddressUtil;
 import io.camunda.client.impl.util.VersionUtil;
@@ -158,7 +159,9 @@ public class HttpClientFactory {
     // httpclient5 waits up to 3 minutes per resolved address, so an address that does not answer,
     // like the one of a deleted pod, would block a request, and a job worker's poll, for minutes.
     // The response timeout and the response deadline only start once the connection exists.
-    final Timeout connectTimeout = Timeout.of(config.getConnectTimeout());
+    final Duration configuredConnectTimeout = config.getConnectTimeout();
+    ConnectTimeouts.validate(configuredConnectTimeout);
+    final Timeout connectTimeout = Timeout.of(configuredConnectTimeout);
     final PoolingAsyncClientConnectionManager connectionManager =
         PoolingAsyncClientConnectionManagerBuilder.create()
             .setTlsStrategy(tlsStrategy)
