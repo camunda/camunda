@@ -95,16 +95,6 @@ on:
         type: boolean
         required: false
         default: false
-      physical-tenant-profiles:
-        description: 'Per-tenant traffic profiles for pt1..ptN: space-separated <starter-rate>:<worker-replicas> entries, the i-th applying to pt<i> (e.g. "150:6 50:3 5:1"). Tenants without an entry use the scenario defaults.'
-        type: string
-        required: false
-        default: ""
-      use-pgbouncer:
-        description: 'Route PostgreSQL traffic through a PgBouncer pooler (only with secondary-storage-type postgresql)'
-        type: boolean
-        required: false
-        default: false
       enable-optimize-report-metrics:
         description: 'Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
         type: boolean
