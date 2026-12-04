@@ -14,6 +14,7 @@ import com.azure.core.util.Configuration;
 import com.azure.core.util.HttpClientOptions;
 import com.azure.security.keyvault.secrets.SecretClient;
 import com.azure.security.keyvault.secrets.SecretClientBuilder;
+import io.camunda.secretstore.SecretListEntry;
 import io.camunda.secretstore.SecretResolutionResult;
 import io.camunda.secretstore.SecretStore;
 import io.camunda.secretstore.SecretStoreUnavailableException;
@@ -45,9 +46,18 @@ import org.jspecify.annotations.Nullable;
  * one-by-one mode, or the container secret once per call in container mode. In one-by-one mode,
  * {@link #list} pages through the vault's secret properties, never a value, listing every secret
  * under the path prefix whatever its state; in container mode it reads the container secret once
- * and lists its top-level field names. The store keeps no cache: the registry wraps it in {@link
- * io.camunda.secretstore.CachingSecretStore} and, with a {@code max-concurrency} above 1, {@link
- * io.camunda.secretstore.ConcurrentSecretStore}, which fans a request out one name per call.
+ * and lists its top-level field names. {@link #listEntries} lists the same secrets, each with its
+ * state by the rule and clock resolution refuses a secret by: disabled wins over expired, which
+ * wins over not active yet. A state says whether the vault's current properties refuse the secret,
+ * not that its value resolves: a secret with an empty value, or in container mode a field whose
+ * value is not a string, is listed as active and still fails to resolve. In container mode every
+ * field has the container secret's state; a disabled or empty container secret lists no fields at
+ * all, as Key Vault does not return a disabled secret's value and an empty one has no fields, so
+ * container mode never lists a field as disabled. The store keeps no cache: the registry wraps it
+ * in {@link io.camunda.secretstore.CachingSecretStore} and, with a {@code max-concurrency} above 1,
+ * {@link io.camunda.secretstore.ConcurrentSecretStore}, which fans a request out one name per call.
+ * Listing bypasses that cache, so a value cached before its secret was disabled or expired can keep
+ * resolving after a listing reports that state, until a read from the vault refuses it.
  *
  * <p>Each read of the vault is bounded by {@code callTimeout}, retries included, and a listing is
  * bounded as a whole, every page included: it runs on the credential executor, and the caller stops
@@ -115,16 +125,23 @@ public final class AzureKeyVaultSecretStore implements SecretStore {
   private final SecretClient client;
   private final ExecutorService credentialExecutor;
   private final SignInMonitor signInMonitor;
+  private final InstantSource clock;
 
+  /**
+   * @param clock what a listed secret's expiry and activation dates are compared with; the same as
+   *     the resolver's, so listing and resolution agree on a secret's state
+   */
   AzureKeyVaultSecretStore(
       final AzureSecretResolver resolver,
       final SecretClient client,
       final ExecutorService credentialExecutor,
-      final SignInMonitor signInMonitor) {
+      final SignInMonitor signInMonitor,
+      final InstantSource clock) {
     this.resolver = resolver;
     this.client = client;
     this.credentialExecutor = credentialExecutor;
     this.signInMonitor = signInMonitor;
+    this.clock = clock;
   }
 
   /**
@@ -211,7 +228,8 @@ public final class AzureKeyVaultSecretStore implements SecretStore {
               resolver(config, client, clock, storeDescription, callTimeout),
               client,
               credentialExecutor,
-              signInMonitor);
+              signInMonitor,
+              clock);
     } catch (final RuntimeException e) {
       signInMonitor.close();
       credentialExecutor.shutdownNow();
@@ -285,7 +303,7 @@ public final class AzureKeyVaultSecretStore implements SecretStore {
         .buildClient();
   }
 
-  /** The client {@link #resolve} and {@link #list} read the vault with. */
+  /** The client {@link #resolve}, {@link #list} and {@link #listEntries} read the vault with. */
   SecretClient client() {
     return client;
   }
@@ -300,12 +318,21 @@ public final class AzureKeyVaultSecretStore implements SecretStore {
     return resolver.resolve(names);
   }
 
-  // TODO(camunda/camunda#68643): override listEntries() so disabled, expired and not-yet-active
-  // secrets are not reported as ACTIVE by SecretStore's default
   @Override
   public List<String> list() {
     requireOpen("list its secrets");
-    return resolver.list();
+    return resolver.listSecrets().stream().map(ListedSecret::name).toList();
+  }
+
+  @Override
+  public List<SecretListEntry> listEntries() {
+    requireOpen("list its secrets");
+    final var listed = resolver.listSecrets();
+    // one instant for the whole listing, so it never mixes states read at different times
+    final var now = clock.instant();
+    return listed.stream()
+        .map(secret -> new SecretListEntry(secret.name(), secret.status(now)))
+        .toList();
   }
 
   private void requireOpen(final String what) {
