@@ -17,7 +17,9 @@ package io.camunda.zeebe.model.bpmn.validation.zeebe;
 
 import io.camunda.zeebe.model.bpmn.impl.ZeebeConstants;
 import io.camunda.zeebe.model.bpmn.instance.ExtensionElements;
+import io.camunda.zeebe.model.bpmn.instance.MultiInstanceLoopCharacteristics;
 import io.camunda.zeebe.model.bpmn.instance.Process;
+import io.camunda.zeebe.model.bpmn.instance.StartEvent;
 import io.camunda.zeebe.model.bpmn.instance.SubProcess;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCase;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeStage;
@@ -68,7 +70,35 @@ public class ZeebeStageValidator implements ModelElementValidator<ZeebeStage> {
       validationResultCollector.addError(
           0,
           "The stage marker 'zeebe:stage' is only allowed in a process that is marked as a case with 'zeebe:case'");
+      return;
     }
+
+    final SubProcess subProcess = (SubProcess) owner;
+    if (subProcess.triggeredByEvent()) {
+      if (!element.isAlternative()) {
+        validationResultCollector.addError(
+            0,
+            "The stage marker 'zeebe:stage' on an event sub-process must set 'alternative' to 'true'");
+      }
+      if (hasNonInterruptingStartEvent(subProcess)) {
+        validationResultCollector.addError(
+            0,
+            "The stage marker 'zeebe:stage' is not allowed on a non-interrupting event sub-process");
+      }
+    }
+    if (isMultiInstance(subProcess)) {
+      validationResultCollector.addError(
+          0, "The stage marker 'zeebe:stage' is not allowed on a multi-instance sub-process");
+    }
+  }
+
+  private static boolean hasNonInterruptingStartEvent(final SubProcess subProcess) {
+    return subProcess.getChildElementsByType(StartEvent.class).stream()
+        .anyMatch(startEvent -> !startEvent.isInterrupting());
+  }
+
+  private static boolean isMultiInstance(final SubProcess subProcess) {
+    return subProcess.getLoopCharacteristics() instanceof MultiInstanceLoopCharacteristics;
   }
 
   /** The element the marker applies to: the owner of the extension elements it sits in. */
