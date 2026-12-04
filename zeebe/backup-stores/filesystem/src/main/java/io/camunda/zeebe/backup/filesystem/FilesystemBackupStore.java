@@ -22,6 +22,7 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
@@ -61,6 +62,7 @@ public final class FilesystemBackupStore implements BackupStore {
   private final ExecutorService executor;
   private final FileSetManager fileSetManager;
   private final ManifestManager manifestManager;
+  private final FilesystemObjectStore objectStore;
   private final FilesystemBackupConfig config;
   private final Path rangesDir;
   private final Path metadataBaseDir;
@@ -91,6 +93,12 @@ public final class FilesystemBackupStore implements BackupStore {
 
     fileSetManager = new FileSetManager(contentsDir);
     manifestManager = new ManifestManager(manifestsDir);
+    objectStore = new FilesystemObjectStore(Path.of(config.basePath()));
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore;
   }
 
   @Override
