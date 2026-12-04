@@ -8,10 +8,13 @@
 package io.camunda.optimize.service.security.access;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
+import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.security.api.model.authz.EntityType;
@@ -76,6 +79,67 @@ final class InMemoryAccessStore {
 
     @Override
     public Set<String> getRoleIdsOfMembers(
+        final EntityType memberType, final Collection<String> memberIds) {
+      return members.entrySet().stream()
+          .filter(
+              entry ->
+                  entry.getValue().stream()
+                      .anyMatch(
+                          member ->
+                              member.memberType() == memberType
+                                  && memberIds.contains(member.memberId())))
+          .map(Map.Entry::getKey)
+          .collect(Collectors.toSet());
+    }
+  }
+
+  static final class InMemoryGroups implements GroupRepository {
+
+    private final Map<String, GroupDto> groups = new HashMap<>();
+    private final Map<String, List<GroupMemberDto>> members = new HashMap<>();
+
+    @Override
+    public Optional<GroupDto> get(final String groupId) {
+      return Optional.ofNullable(groups.get(groupId));
+    }
+
+    @Override
+    public List<GroupDto> getAll() {
+      return List.copyOf(groups.values());
+    }
+
+    @Override
+    public void upsert(final GroupDto group) {
+      groups.put(group.groupId(), group);
+    }
+
+    @Override
+    public void delete(final String groupId) {
+      groups.remove(groupId);
+      members.remove(groupId);
+    }
+
+    @Override
+    public List<GroupMemberDto> getMembers(final String groupId) {
+      return List.copyOf(members.getOrDefault(groupId, List.of()));
+    }
+
+    @Override
+    public void addMember(final String groupId, final GroupMemberDto member) {
+      final List<GroupMemberDto> groupMembers =
+          members.computeIfAbsent(groupId, ignored -> new ArrayList<>());
+      if (!groupMembers.contains(member)) {
+        groupMembers.add(member);
+      }
+    }
+
+    @Override
+    public void removeMember(final String groupId, final GroupMemberDto member) {
+      members.getOrDefault(groupId, new ArrayList<>()).remove(member);
+    }
+
+    @Override
+    public Set<String> getGroupIdsOfMembers(
         final EntityType memberType, final Collection<String> memberIds) {
       return members.entrySet().stream()
           .filter(

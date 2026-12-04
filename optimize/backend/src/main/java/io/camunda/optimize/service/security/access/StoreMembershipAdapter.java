@@ -8,6 +8,7 @@
 package io.camunda.optimize.service.security.access;
 
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
+import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.security.api.model.authz.EntityType;
@@ -25,21 +26,24 @@ import java.util.Set;
  * Resolves who a principal is from Optimize's access store: the mapping rules its token matches,
  * its groups and its roles. CSL then looks up the grants of the principal and all of these.
  *
- * <p>Groups come from the token's groups claim when CSL has one configured; without it a principal
- * has no groups, as Optimize stores none yet. Tenants stay empty until Optimize stores tenant
- * memberships.
+ * <p>Groups come from the token's groups claim when CSL has one configured, and from the stored
+ * groups otherwise, never from both, as in the Orchestration Cluster. Tenants stay empty until
+ * Optimize stores tenant memberships.
  */
 public final class StoreMembershipAdapter implements MembershipPort {
 
   private final MappingRuleRepository mappingRuleRepository;
+  private final GroupRepository groupRepository;
   private final RoleRepository roleRepository;
   private final OidcGroupsExtractor groupsExtractor;
 
   public StoreMembershipAdapter(
       final MappingRuleRepository mappingRuleRepository,
+      final GroupRepository groupRepository,
       final RoleRepository roleRepository,
       final CamundaSecurityLibraryProperties securityProperties) {
     this.mappingRuleRepository = mappingRuleRepository;
+    this.groupRepository = groupRepository;
     this.roleRepository = roleRepository;
     final var oidc = securityProperties.getAuthentication().getOidc();
     groupsExtractor =
@@ -59,20 +63,27 @@ public final class StoreMembershipAdapter implements MembershipPort {
 
   @Override
   public List<String> groupIds(final MembershipQuery query) {
-    if (groupsExtractor == null || query.tokenClaims() == null) {
-      return List.of();
+    if (groupsExtractor != null) {
+      return query.tokenClaims() == null ? List.of() : groupsExtractor.extract(query.tokenClaims());
     }
-    return groupsExtractor.extract(query.tokenClaims());
+    final Set<String> groupIds = new HashSet<>();
+    if (query.principalId() != null) {
+      groupIds.addAll(
+          groupRepository.getGroupIdsOfMembers(principalType(query), List.of(query.principalId())));
+    }
+    groupIds.addAll(
+        groupRepository.getGroupIdsOfMembers(
+            EntityType.MAPPING_RULE,
+            Objects.requireNonNullElse(query.resolvedMappingRuleIds(), List.of())));
+    return List.copyOf(groupIds);
   }
 
   @Override
   public List<String> roleIds(final MembershipQuery query) {
     final Set<String> roleIds = new HashSet<>();
     if (query.principalId() != null) {
-      final EntityType principalType =
-          query.principalType() == PrincipalType.CLIENT ? EntityType.CLIENT : EntityType.USER;
       roleIds.addAll(
-          roleRepository.getRoleIdsOfMembers(principalType, List.of(query.principalId())));
+          roleRepository.getRoleIdsOfMembers(principalType(query), List.of(query.principalId())));
     }
     roleIds.addAll(
         roleRepository.getRoleIdsOfMembers(
@@ -87,5 +98,9 @@ public final class StoreMembershipAdapter implements MembershipPort {
   @Override
   public List<String> tenantIds(final MembershipQuery query) {
     return List.of();
+  }
+
+  private static EntityType principalType(final MembershipQuery query) {
+    return query.principalType() == PrincipalType.CLIENT ? EntityType.CLIENT : EntityType.USER;
   }
 }

@@ -9,13 +9,15 @@ package io.camunda.optimize.service.db.repository.es;
 
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 import static io.camunda.optimize.service.db.DatabaseConstants.ROLE_INDEX_NAME;
+import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.and;
+import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.stringTerms;
+import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.term;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.JOIN;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.JOIN_CHILD;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.JOIN_PARENT;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.MEMBER_ID;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.MEMBER_TYPE;
 
-import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.Refresh;
 import co.elastic.clients.elasticsearch._types.Time;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
@@ -178,29 +180,9 @@ public class RoleRepositoryES implements RoleRepository {
     if (memberIds.isEmpty()) {
       return Set.of();
     }
-    final List<FieldValue> ids = memberIds.stream().map(FieldValue::of).toList();
-    final Query query =
-        Query.of(
-            q ->
-                q.hasChild(
-                    h ->
-                        h.type(JOIN_CHILD)
-                            .query(
-                                c ->
-                                    c.bool(
-                                        b ->
-                                            b.filter(
-                                                    f ->
-                                                        f.term(
-                                                            t ->
-                                                                t.field(MEMBER_TYPE)
-                                                                    .value(memberType.name())))
-                                                .filter(
-                                                    f ->
-                                                        f.terms(
-                                                            t ->
-                                                                t.field(MEMBER_ID)
-                                                                    .terms(v -> v.value(ids))))))));
+    final Query membersQuery =
+        and(term(MEMBER_TYPE, memberType.name()), stringTerms(MEMBER_ID, memberIds));
+    final Query query = Query.of(q -> q.hasChild(h -> h.type(JOIN_CHILD).query(membersQuery)));
     return searchAll(query, "roles of " + memberType + " members").stream()
         .map(RoleDto::fromDocument)
         .map(RoleDto::roleId)

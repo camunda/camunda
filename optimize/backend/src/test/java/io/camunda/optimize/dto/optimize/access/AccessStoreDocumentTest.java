@@ -57,6 +57,31 @@ class AccessStoreDocumentTest {
   }
 
   @Test
+  void shouldIdentifyGroupsAndMembersLikeTheOrchestrationCluster() {
+    // given
+    final GroupMemberDto member = new GroupMemberDto(EntityType.MAPPING_RULE, "finance");
+
+    // when / then
+    assertThat(GroupDto.documentId("finance-team")).isEqualTo("group-finance-team");
+    assertThat(member.documentId("analysts")).isEqualTo("member-analysts-mapping_rule-finance");
+  }
+
+  @Test
+  void shouldMarkGroupsAsJoinParentsAndMembersAsChildren() {
+    // when
+    final Map<String, Object> group = new GroupDto("finance", "Finance", null).toDocument();
+    final Map<String, Object> member =
+        new GroupMemberDto(EntityType.USER, "demo").toDocument("finance");
+
+    // then
+    assertThat(group).containsEntry("join", Map.of("name", "group"));
+    assertThat(member)
+        .containsEntry("join", Map.of("name", "member", "parent", "group-finance"))
+        .containsEntry("memberType", "USER")
+        .containsEntry("memberId", "demo");
+  }
+
+  @Test
   void shouldReadBackTheAuthorizationItStores() {
     // given
     final AuthorizationDto authorization =

@@ -32,6 +32,7 @@ import io.camunda.optimize.service.db.os.schema.index.DashboardIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.DashboardShareIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.DecisionDefinitionIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.ExternalProcessVariableIndexOS;
+import io.camunda.optimize.service.db.os.schema.index.GroupIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.InstantPreviewDashboardMetadataIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.JobRegistryIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.MappingRuleIndexOS;
@@ -575,6 +576,7 @@ public class OpenSearchSchemaManager
         new WebSessionIndexOS(),
         new TenantIndexOS(),
         new RoleIndexOS(),
+        new GroupIndexOS(),
         new MappingRuleIndexOS(),
         new AuthorizationIndexOS(),
         new TimestampBasedImportIndexOS(),

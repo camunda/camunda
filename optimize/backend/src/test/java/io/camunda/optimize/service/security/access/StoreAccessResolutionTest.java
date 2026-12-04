@@ -9,10 +9,13 @@ package io.camunda.optimize.service.security.access;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryAuthorizations;
+import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryGroups;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryMappingRules;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryRoles;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -34,6 +37,7 @@ class StoreAccessResolutionTest {
   private static final String OPTIMIZE_ADMIN = "optimize-admin";
 
   private final InMemoryRoles roles = new InMemoryRoles();
+  private final InMemoryGroups groups = new InMemoryGroups();
   private final InMemoryMappingRules mappingRules = new InMemoryMappingRules();
   private final InMemoryAuthorizations authorizations = new InMemoryAuthorizations();
 
@@ -82,6 +86,51 @@ class StoreAccessResolutionTest {
                 Map.of("sub", "demo", "groups", List.of("finance")),
                 OPTIMIZE))
         .isEmpty();
+  }
+
+  @Test
+  void shouldResolveAGrantOnAStoredGroupWithoutAGroupsClaimConfigured() {
+    // given a stored group with a user and a mapping rule as members
+    groups.upsert(new GroupDto("finance", "Finance", null));
+    groups.addMember("finance", new GroupMemberDto(EntityType.USER, "demo"));
+    groups.addMember("finance", new GroupMemberDto(EntityType.MAPPING_RULE, "finance-team"));
+    mappingRules.upsert(new MappingRuleDto("finance-team", "department", "finance", "Finance"));
+    grant(AuthorizationOwnerType.GROUP, "finance", OPTIMIZE);
+    final var withoutGroupsClaim = new CamundaSecurityLibraryProperties();
+
+    // when / then the grant reaches the member user and the members of the mapping rule
+    assertThat(permissions(withoutGroupsClaim, Map.of("sub", "demo"), OPTIMIZE))
+        .containsExactly(PermissionType.ACCESS);
+    assertThat(
+            permissions(
+                withoutGroupsClaim, Map.of("sub", "other", "department", "finance"), OPTIMIZE))
+        .containsExactly(PermissionType.ACCESS);
+    assertThat(permissions(withoutGroupsClaim, Map.of("sub", "other"), OPTIMIZE)).isEmpty();
+  }
+
+  @Test
+  void shouldIgnoreStoredGroupsWithAGroupsClaimConfigured() {
+    // given
+    groups.upsert(new GroupDto("finance", "Finance", null));
+    groups.addMember("finance", new GroupMemberDto(EntityType.USER, "demo"));
+    grant(AuthorizationOwnerType.GROUP, "finance", OPTIMIZE);
+
+    // when / then the token is the only source of groups
+    assertThat(permissions(withGroupsClaim(), Map.of("sub", "demo"), OPTIMIZE)).isEmpty();
+  }
+
+  @Test
+  void shouldResolveAGrantOnARoleOfAStoredGroup() {
+    // given
+    groups.upsert(new GroupDto("finance", "Finance", null));
+    groups.addMember("finance", new GroupMemberDto(EntityType.USER, "demo"));
+    roles.upsert(new RoleDto("analysts", "Analysts", null));
+    roles.addMember("analysts", new RoleMemberDto(EntityType.GROUP, "finance"));
+    grant(AuthorizationOwnerType.ROLE, "analysts", OPTIMIZE);
+
+    // when / then
+    assertThat(permissions(new CamundaSecurityLibraryProperties(), Map.of("sub", "demo"), OPTIMIZE))
+        .containsExactly(PermissionType.ACCESS);
   }
 
   @Test
@@ -150,7 +199,7 @@ class StoreAccessResolutionTest {
       final CamundaSecurityLibraryProperties properties,
       final Map<String, Object> claims,
       final String component) {
-    final var membership = new StoreMembershipAdapter(mappingRules, roles, properties);
+    final var membership = new StoreMembershipAdapter(mappingRules, groups, roles, properties);
     final var authentication =
         new LazyTokenClaimsConverter("sub", "client_id", false, membership).convert(claims);
     return new AuthorizationChecker(new StoreAuthorizationScopeAdapter(authorizations))
