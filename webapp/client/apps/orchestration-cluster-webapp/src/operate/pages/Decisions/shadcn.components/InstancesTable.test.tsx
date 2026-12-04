@@ -10,6 +10,8 @@ import {useState} from 'react';
 import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {HttpResponse} from 'msw';
+import {useSearch} from '@tanstack/react-router';
+import {z} from 'zod';
 import {Toaster, toast} from '@camunda/design-system';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
@@ -294,5 +296,62 @@ describe('<InstancesTable /> (shadcn)', () => {
 
 		await expect.element(screen.getByText('--')).toBeVisible();
 		await expect.element(screen.getByRole('link', {name: /view process instance/i})).not.toBeInTheDocument();
+	});
+
+	describe('sorting', () => {
+		const UrlSyncedInstancesTable: React.FC = () => {
+			const sort = useSearch({strict: false, select: (search) => search.sort});
+			return (
+				<SizedContainer>
+					<InstancesTable search={{...BASE_SEARCH, sort}} />
+					<output data-testid="sort-param">{sort}</output>
+				</SizedContainer>
+			);
+		};
+
+		it.for([
+			{header: 'Name', field: 'decisionDefinitionName'},
+			{header: 'Decision instance key', field: 'decisionEvaluationInstanceKey'},
+			{header: 'Version', field: 'decisionDefinitionVersion'},
+			{header: 'Tenant', field: 'tenantId'},
+			{header: 'Process instance key', field: 'processInstanceKey'},
+		])('should sort by $field when the $header header is clicked', async ({header, field}, {worker}) => {
+			sessionStorage.setItem(
+				'clientConfig',
+				JSON.stringify(
+					createSystemConfiguration({
+						deployment: {
+							isMultiTenancyEnabled: true,
+							isTenantsApiEnabled: false,
+							isWaitStatesEnabled: true,
+							maxRequestSize: 0,
+						},
+					}),
+				),
+			);
+			worker.use(mockInstances([createDecisionInstance({decisionEvaluationInstanceKey: '1'})]));
+			const screen = await renderWithRouter(UrlSyncedInstancesTable, {path: DECISIONS_LIST_PATH});
+			await expect.element(screen.getByRole('link', {name: '1', exact: true})).toBeVisible();
+
+			worker.use(
+				mockQueryDecisionInstancesEndpoint({
+					schema: z.object({sort: z.tuple([z.object({field: z.literal(field), order: z.literal('DESC')})])}),
+					successResponse: HttpResponse.json(
+						createQueryDecisionInstancesResponse({
+							items: [createDecisionInstance({decisionEvaluationInstanceKey: '2'})],
+						}),
+					),
+					failureResponse: HttpResponse.json(
+						createQueryDecisionInstancesResponse({
+							items: [createDecisionInstance({decisionEvaluationInstanceKey: '3'})],
+						}),
+					),
+				}),
+			);
+			await userEvent.click(screen.getByRole('button', {name: header, exact: true}));
+
+			await expect.element(screen.getByTestId('sort-param')).toHaveTextContent(`${field}+DESC`);
+			await expect.element(screen.getByRole('link', {name: '2', exact: true})).toBeVisible();
+		});
 	});
 });

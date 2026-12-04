@@ -80,6 +80,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 		() => [
 			{
 				id: 'decisionDefinitionName',
+				enableSorting: true,
 				header: t('operate.decisions.instancesTable.name'),
 				cell: ({row}) => (
 					<div className="flex items-center gap-2">
@@ -99,6 +100,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 			},
 			{
 				id: 'decisionEvaluationInstanceKey',
+				enableSorting: true,
 				header: t('operate.decisions.ds.instancesTable.decisionInstanceKey'),
 				cell: ({row}) => (
 					<DecisionInstanceLink
@@ -114,6 +116,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 			},
 			{
 				id: 'decisionDefinitionVersion',
+				enableSorting: true,
 				header: t('operate.decisions.instancesTable.version'),
 				cell: ({row}) => row.original.decisionDefinitionVersion,
 			},
@@ -131,6 +134,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 				? [
 						{
 							id: 'tenantId',
+							enableSorting: true,
 							header: t('operate.decisions.instancesTable.tenant'),
 							cell: ({row}) => row.original.tenantId,
 						} satisfies DataTableColumn<DecisionInstance>,
@@ -144,6 +148,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 			},
 			{
 				id: 'processInstanceKey',
+				enableSorting: true,
 				header: t('operate.decisions.ds.instancesTable.processInstanceKey'),
 				cell: ({row}) =>
 					row.original.processInstanceKey && row.original.processInstanceKey !== '-1' ? (
