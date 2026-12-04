@@ -335,4 +335,35 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 			.toBeVisible();
 		await expect.element(screen.getByRole('combobox', {name: /Operation type/})).not.toBeInTheDocument();
 	});
+
+	it('should show an error message when the selected element instance cannot be fetched', async ({worker}) => {
+		worker.use(
+			mockGetElementInstanceEndpoint({
+				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+			}),
+		);
+		const screen = await renderOperationsLog('?elementId=user-task&elementInstanceKey=2251799813685299');
+
+		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
+		await expect.element(screen.getByRole('combobox', {name: /Operation type/})).not.toBeInTheDocument();
+	});
+
+	it('should show an empty message for an element that has no instances', async ({worker}) => {
+		worker.use(
+			mockQueryElementInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryElementInstancesResponse([], 0)),
+			}),
+		);
+		const screen = await renderOperationsLog('?elementId=user-task');
+
+		await expect.element(screen.getByText('This element has not run yet')).toBeVisible();
+		await expect.element(screen.getByRole('combobox', {name: /Operation type/})).not.toBeInTheDocument();
+	});
+
+	it('should show an empty message for a placeholder instance', async () => {
+		const screen = await renderOperationsLog('?elementId=user-task&elementInstanceKey=1&isPlaceholder=true');
+
+		await expect.element(screen.getByText('This element has not run yet')).toBeVisible();
+		await expect.element(screen.getByRole('combobox', {name: /Operation type/})).not.toBeInTheDocument();
+	});
 });
