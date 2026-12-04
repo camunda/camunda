@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.processing.distribution;
 
+import io.camunda.zeebe.engine.Loggers;
 import io.camunda.zeebe.engine.metrics.DistributionMetrics;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.SideEffectWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
@@ -37,6 +38,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
 
 /**
  * The network communication between the partitions is unreliable. To allow communication between
@@ -51,6 +53,8 @@ import org.jspecify.annotations.Nullable;
  *     generalized_distribution.md</a>
  */
 public final class CommandDistributionBehavior implements StreamProcessorLifecycleAware {
+
+  private static final Logger LOG = Loggers.ENGINE_PROCESSING_LOGGER;
 
   private final DistributionState distributionState;
   private final TypedCommandWriter commandWriter;
@@ -369,6 +373,11 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * deferred. Deferring the same work again does nothing. The distributing partition defers with
    * {@link DistributionRequestBuilder#deferCompletion} instead.
    *
+   * <p>If the distribution's completion is already deferred for other work, this logs an error,
+   * keeps the existing deferral and still acknowledges, so the distribution is not blocked. The
+   * trade-off: the distribution, and its onAllCompleted hook, completes once the existing
+   * deferral's work is completed, regardless of the newly given work.
+   *
    * <p>The receiver must process a redistributed command idempotently and may only defer work that
    * processing this command started. Deferring on a retry after an earlier plain acknowledgement
    * lets the distribution complete before that work: the late acknowledgement and completion are
@@ -377,8 +386,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * @param command the command that was distributed
    * @param deferral the work this partition defers completing, see {@link Deferral#of(TypedRecord,
    *     long)}, or null to not defer
-   * @throws IllegalStateException if a deferral is given but the command is not a distributed one,
-   *     or if the distribution's completion is already deferred for other work
+   * @throws IllegalStateException if a deferral is given but the command is not a distributed one
    */
   public <T extends UnifiedRecordValue> void acknowledgeCommand(
       final TypedRecord<T> command, final @Nullable Deferral deferral) {
@@ -420,9 +428,13 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       stateWriter.appendFollowUpEvent(
           distributionKey, CommandDistributionIntent.COMPLETION_DEFERRED, deferralRecord(deferral));
     } else if (!existingDeferralId.get().equals(deferral.toId())) {
-      throw new IllegalStateException(
-          "Expected to defer completing distribution %d with id '%s', but it is already deferred with id '%s'"
-              .formatted(distributionKey, deferral.toId(), existingDeferralId.get()));
+      // Throwing would leave a distributed command unacknowledged: its sender would retry forever
+      // and block the queue. Keeping the existing deferral lets the distribution complete with it.
+      LOG.error(
+          "Expected to defer completing distribution {} with id '{}', but it is already deferred with id '{}'. Keeping the existing deferral, so the distribution completes once that work is completed.",
+          distributionKey,
+          deferral.toId(),
+          existingDeferralId.get());
     }
   }
 

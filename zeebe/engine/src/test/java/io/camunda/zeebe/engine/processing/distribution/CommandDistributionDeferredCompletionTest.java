@@ -501,20 +501,47 @@ final class CommandDistributionDeferredCompletionTest {
   }
 
   @Test
-  void shouldRejectDeferringOtherWorkForTheSameDistribution() {
+  void shouldKeepTheExistingDeferralAndStillAcknowledgeWhenDeferringOtherWork() {
     // given
     final var receiver = new Partition(state, 2, PARTITION_COUNT);
     final var key = keyGenerator.nextKey();
     receiver.acknowledgeDeferred(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
 
     // when
-    final ThrowingCallable deferOtherWork =
-        () ->
-            receiver.acknowledgeDeferred(
-                key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY + 1);
+    receiver.acknowledgeDeferred(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY + 1);
 
-    // then
-    assertThatThrownBy(deferOtherWork).isInstanceOf(IllegalStateException.class);
+    // then both commands are acknowledged as deferred, so the sender stops retrying
+    receiver.resultBuilder.flushPostCommitTasks();
+    final var acknowledgements = ArgumentCaptor.forClass(UnifiedRecordValue.class);
+    verify(commandSender, times(2))
+        .sendCommand(
+            eq(1),
+            eq(ValueType.COMMAND_DISTRIBUTION),
+            eq(CommandDistributionIntent.ACKNOWLEDGE),
+            eq(key),
+            acknowledgements.capture());
+    assertThat(acknowledgements.getAllValues())
+        .extracting(ack -> ((CommandDistributionRecord) ack).isCompletionDeferred())
+        .containsExactly(true, true);
+    assertThat(receiver.records())
+        .extracting(Record::getIntent)
+        .containsExactly(CommandDistributionIntent.COMPLETION_DEFERRED);
+
+    // and completing the ignored work does nothing
+    receiver.behavior.completeCommand(
+        ValueType.PROCESS_DEFINITION_SUSPENSION,
+        ProcessDefinitionSuspensionIntent.SUSPEND,
+        REFERENCE_KEY + 1);
+    assertThat(receiver.records())
+        .extracting(Record::getIntent)
+        .containsExactly(CommandDistributionIntent.COMPLETION_DEFERRED);
+
+    // and the distribution completes with the existing deferral's work
+    receiver.completeSuspension();
+    assertThat(receiver.records())
+        .filteredOn(record -> record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION)
+        .extracting(record -> ((CommandDistributionRecord) record.getValue()).getDistributionKey())
+        .containsExactly(key);
   }
 
   @Test

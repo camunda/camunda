@@ -164,8 +164,11 @@ Duplicate reference keys are expected, not an error:
   first deletion is still running.
 - Deferring the same work again for the same distribution, e.g. when a retried distribution is
   processed twice, does nothing.
-- Deferring other work for a distribution that already deferred work throws an
-  `IllegalStateException`.
+- Deferring other work for a distribution that already deferred work logs an error and keeps the
+  existing deferral; the command is still acknowledged. Throwing instead would leave the
+  distributed command unacknowledged, so its sender would retry it forever and block its queue.
+  The trade-off: the distribution and its `onAllCompleted` hook complete once the existing
+  deferral's work is completed, not the newly given work.
 - The same reference key for a different command (value type or intent) is different work.
 
 The reference key must therefore identify the work uniquely for its command: if unrelated work
