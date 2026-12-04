@@ -2987,13 +2987,15 @@ final class JsonSerializableToJsonTest {
                   .setAuthInfo(AuthInfo.ofClaims(Map.of(AUTHORIZED_USERNAME, "foo")))
                   .setStartTime(123L)
                   .setDistributionKey(456L)
-                  .setCompletionDeferred(true);
+                  .setCompletionDeferred(true)
+                  .setReferenceKey("789");
             },
         """
                 {
                   "startTime": 123,
                   "distributionKey": 456,
                   "completionDeferred": true,
+                  "referenceKey": "789",
                   "partitionId": 1,
                   "queueId": "totally-random-queue-id",
                   "valueType": "DEPLOYMENT",
@@ -3039,6 +3041,7 @@ final class JsonSerializableToJsonTest {
                   "startTime": -1,
                   "distributionKey": -1,
                   "completionDeferred": false,
+                  "referenceKey": "",
                   "partitionId": 1,
                   "queueId": null,
                   "valueType": "NULL_VAL",

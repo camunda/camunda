@@ -8,12 +8,17 @@
 package io.camunda.zeebe.engine.processing.distribution;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.metrics.DistributionMetrics;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.AtomicKeyGenerator;
@@ -39,26 +44,30 @@ import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.stream.api.InterPartitionCommandSender;
 import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock;
+import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 
 /**
  * Runs distributions whose receiving partitions defer their completion against the real
- * distribution state and event appliers, driving the distribution processors on the distributing
- * partition 1: acknowledge, finish, and complete.
+ * distribution state and event appliers. It drives the distribution processors on the distributing
+ * partition 1 (acknowledge, finish, and complete) and the deferral API on the receiving partitions.
  */
 @ExtendWith(ProcessingStateExtension.class)
 final class CommandDistributionDeferredCompletionTest {
 
   private static final int PARTITION_COUNT = 3;
+  private static final long REFERENCE_KEY = 123L;
 
   /* Injected from {@link ProcessingStateExtension} */
   private MutableProcessingState state;
@@ -72,7 +81,7 @@ final class CommandDistributionDeferredCompletionTest {
 
   @BeforeEach
   void setUp() {
-    partition = new Partition(state);
+    partition = new Partition(state, 1, PARTITION_COUNT);
   }
 
   @ParameterizedTest
@@ -174,6 +183,45 @@ final class CommandDistributionDeferredCompletionTest {
   }
 
   @Test
+  void shouldCompleteOnlyOnceTheScalingPartitionIsBootstrappedAndCompleted() {
+    // given partition 3 is scaling up when the distribution starts
+    state.getRoutingState().initializeRoutingInfo(2);
+    state.getRoutingState().setDesiredPartitions(Set.of(1, 2, 3), 1L);
+    final var redistributionScheduler =
+        new CommandRedistributionScheduler(
+            partition.behavior, partition.routingInfo, new EngineConfiguration());
+    final var key = partition.distributeWithOnAllCompletedHook();
+    partition.acknowledge(key, 2, false);
+    partition.processFinish();
+    partition.resultBuilder.flushPostCommitTasks();
+    redistributionScheduler.runRetryCycle();
+    redistributionScheduler.runRetryCycle();
+    verify(commandSender, never())
+        .sendCommand(
+            eq(3), eq(ValueType.DEPLOYMENT), eq(DeploymentIntent.CREATE), eq(key), any(), any());
+    assertThat(partition.records())
+        .noneMatch(isEvent(key, CommandDistributionIntent.FINISHED))
+        .noneMatch(isEvent(key, CommandDistributionIntent.COMPLETED));
+
+    // when partition 3 is bootstrapped, gets the command, and acknowledges it as deferred
+    state.getRoutingState().activatePartition(3);
+    redistributionScheduler.runRetryCycle();
+    redistributionScheduler.runRetryCycle();
+    verify(commandSender)
+        .sendCommand(
+            eq(3), eq(ValueType.DEPLOYMENT), eq(DeploymentIntent.CREATE), eq(key), any(), any());
+    partition.acknowledge(key, 3, true);
+    partition.processFinish();
+
+    // then
+    assertThat(partition.records())
+        .anyMatch(isEvent(key, CommandDistributionIntent.FINISHED))
+        .noneMatch(isEvent(key, CommandDistributionIntent.COMPLETED));
+    partition.complete(key, 3);
+    assertCompletedOnce(partition.records(), key);
+  }
+
+  @Test
   void shouldRejectButAcknowledgeDuplicateComplete() {
     // given
     final var key = partition.distributeWithOnAllCompletedHook();
@@ -198,6 +246,146 @@ final class CommandDistributionDeferredCompletionTest {
             eq(CommandDistributionIntent.ACKNOWLEDGE),
             eq(completeKey),
             any());
+  }
+
+  @Test
+  void shouldDoNothingWhenCompletingWithoutDeferral() {
+    // given
+    final var receiver = new Partition(state, 2, PARTITION_COUNT);
+
+    // when
+    receiver.completeSuspension();
+
+    // then
+    assertThat(receiver.records()).isEmpty();
+  }
+
+  @Test
+  void shouldRejectDeferringANewCommand() {
+    // given
+    final var receiver = new Partition(state, 2, PARTITION_COUNT);
+    final var newCommand =
+        new MockTypedRecord<>(
+            Protocol.encodePartitionId(2, 1),
+            new RecordMetadata()
+                .recordType(RecordType.COMMAND)
+                .valueType(ValueType.PROCESS_DEFINITION_SUSPENSION)
+                .intent(ProcessDefinitionSuspensionIntent.SUSPEND),
+            new ProcessDefinitionSuspensionRecord());
+
+    // when
+    final ThrowingCallable deferNewCommand =
+        () -> receiver.behavior.deferCompletion(newCommand, REFERENCE_KEY);
+
+    // then
+    assertThatThrownBy(deferNewCommand).isInstanceOf(IllegalStateException.class);
+    assertThat(receiver.records()).isEmpty();
+  }
+
+  @Test
+  void shouldDeferCompletionOnce() {
+    // given
+    final var receiver = new Partition(state, 2, PARTITION_COUNT);
+    final var key = keyGenerator.nextKey();
+    receiver.deferCompletion(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+
+    // when
+    receiver.deferCompletion(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+
+    // then
+    assertThat(receiver.records())
+        .extracting(Record::getIntent)
+        .containsExactly(CommandDistributionIntent.COMPLETION_DEFERRED);
+  }
+
+  @Test
+  void shouldRejectDeferringOtherWorkForTheSameDistribution() {
+    // given
+    final var receiver = new Partition(state, 2, PARTITION_COUNT);
+    final var key = keyGenerator.nextKey();
+    receiver.deferCompletion(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+
+    // when
+    final ThrowingCallable deferOtherWork =
+        () ->
+            receiver.deferCompletion(
+                key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY + 1);
+
+    // then
+    assertThatThrownBy(deferOtherWork).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void shouldAcknowledgeAsDeferredUntilCompleted() {
+    // given partition 2 deferred completing a distributed command and acknowledged it
+    final var receiver = new Partition(state, 2, PARTITION_COUNT);
+    final var key = keyGenerator.nextKey();
+    receiver.deferCompletion(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+    receiver.behavior.acknowledgeCommand(
+        suspensionCommand(key, ProcessDefinitionSuspensionIntent.SUSPEND));
+
+    // when the retried command is acknowledged again, before and after completing the work
+    receiver.behavior.acknowledgeCommand(
+        suspensionCommand(key, ProcessDefinitionSuspensionIntent.SUSPEND));
+    receiver.completeSuspension();
+    receiver.behavior.acknowledgeCommand(
+        suspensionCommand(key, ProcessDefinitionSuspensionIntent.SUSPEND));
+
+    // then
+    receiver.resultBuilder.flushPostCommitTasks();
+    final var acknowledgements = ArgumentCaptor.forClass(UnifiedRecordValue.class);
+    verify(commandSender, times(3))
+        .sendCommand(
+            eq(1),
+            eq(ValueType.COMMAND_DISTRIBUTION),
+            eq(CommandDistributionIntent.ACKNOWLEDGE),
+            eq(key),
+            acknowledgements.capture());
+    assertThat(acknowledgements.getAllValues())
+        .extracting(ack -> ((CommandDistributionRecord) ack).isCompletionDeferred())
+        .containsExactly(true, true, false);
+  }
+
+  @Test
+  void shouldCompleteEveryDistributionDeferredForTheSameWork() {
+    // given
+    final var receiver = new Partition(state, 2, PARTITION_COUNT);
+    final var firstSuspend = keyGenerator.nextKey();
+    final var secondSuspend = keyGenerator.nextKey();
+    final var resume = keyGenerator.nextKey();
+    final var otherEntitySuspend = keyGenerator.nextKey();
+    receiver.deferCompletion(
+        firstSuspend, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+    receiver.deferCompletion(
+        secondSuspend, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+    receiver.deferCompletion(resume, ProcessDefinitionSuspensionIntent.RESUME, REFERENCE_KEY);
+    receiver.deferCompletion(
+        otherEntitySuspend, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY + 1);
+
+    // when
+    receiver.completeSuspension();
+
+    // then
+    assertThat(receiver.records())
+        .filteredOn(record -> record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION)
+        .extracting(record -> ((CommandDistributionRecord) record.getValue()).getDistributionKey())
+        .containsExactlyInAnyOrder(firstSuspend, secondSuspend);
+    final var distributionState = state.getDistributionState();
+    assertThat(distributionState.hasDeferral(firstSuspend)).isFalse();
+    assertThat(distributionState.hasDeferral(secondSuspend)).isFalse();
+    assertThat(distributionState.hasDeferral(resume)).isTrue();
+    assertThat(distributionState.hasDeferral(otherEntitySuspend)).isTrue();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static TypedRecord<ProcessDefinitionSuspensionRecord> suspensionCommand(
+      final long key, final ProcessDefinitionSuspensionIntent intent) {
+    final TypedRecord<ProcessDefinitionSuspensionRecord> command = mock(TypedRecord.class);
+    when(command.getKey()).thenReturn(key);
+    when(command.getValueType()).thenReturn(ValueType.PROCESS_DEFINITION_SUSPENSION);
+    when(command.getIntent()).thenReturn(intent);
+    when(command.isCommandDistributed()).thenReturn(true);
+    return command;
   }
 
   private static Stream<Set<Integer>> deferringPartitions() {
@@ -227,28 +415,33 @@ final class CommandDistributionDeferredCompletionTest {
   }
 
   /**
-   * The distributing partition 1: its processors write to one result. FINISH is processed when the
-   * test says so, as it is appended to the end of the log.
+   * A partition, by default the distributing partition 1: its processors write to one result.
+   * FINISH is processed when the test says so, as it is appended to the end of the log.
    */
   private final class Partition {
     private final FakeProcessingResultBuilder<UnifiedRecordValue> resultBuilder =
         new FakeProcessingResultBuilder<>();
+    private final RoutingInfo routingInfo;
     private final CommandDistributionBehavior behavior;
     private final CommandDistributionAcknowledgeProcessor acknowledgeProcessor;
     private final CommandDistributionFinishProcessor finishProcessor;
     private final CommandDistributionCompletePartitionProcessor completeProcessor;
     private int processedRecords;
 
-    private Partition(final MutableProcessingState state) {
+    private Partition(
+        final MutableProcessingState state, final int partitionId, final int partitionCount) {
       final var writers =
           new Writers(() -> resultBuilder, new EventAppliers().registerEventAppliers(state));
       writers.setKeyValidator(keyGenerator);
+      routingInfo =
+          RoutingInfo.dynamic(
+              state.getRoutingState(), RoutingInfo.forStaticPartitions(partitionCount));
       behavior =
           new CommandDistributionBehavior(
               state.getDistributionState(),
               writers,
-              1,
-              RoutingInfo.forStaticPartitions(PARTITION_COUNT),
+              partitionId,
+              routingInfo,
               commandSender,
               mock(DistributionMetrics.class),
               mock(ControllableStreamClock.class));
@@ -257,7 +450,8 @@ final class CommandDistributionDeferredCompletionTest {
               behavior, state.getDistributionState(), writers);
       finishProcessor = new CommandDistributionFinishProcessor(behavior);
       completeProcessor =
-          new CommandDistributionCompletePartitionProcessor(behavior, keyGenerator, writers, 1);
+          new CommandDistributionCompletePartitionProcessor(
+              behavior, keyGenerator, writers, partitionId);
     }
 
     private List<Record<UnifiedRecordValue>> records() {
@@ -306,6 +500,18 @@ final class CommandDistributionDeferredCompletionTest {
       completeProcessor.processDistributedCommand(
           command(completeKey, CommandDistributionIntent.COMPLETE_PARTITION, completeRecord));
       return completeKey;
+    }
+
+    private void completeSuspension() {
+      behavior.completeCommand(
+          ValueType.PROCESS_DEFINITION_SUSPENSION,
+          ProcessDefinitionSuspensionIntent.SUSPEND,
+          REFERENCE_KEY);
+    }
+
+    private void deferCompletion(
+        final long key, final ProcessDefinitionSuspensionIntent intent, final long referenceKey) {
+      behavior.deferCompletion(suspensionCommand(key, intent), referenceKey);
     }
 
     private void processFinish() {

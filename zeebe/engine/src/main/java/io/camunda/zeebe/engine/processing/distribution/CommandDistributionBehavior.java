@@ -12,6 +12,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.SideEffectWrit
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
+import io.camunda.zeebe.engine.state.distribution.Deferral;
 import io.camunda.zeebe.engine.state.distribution.DistributionQueue;
 import io.camunda.zeebe.engine.state.immutable.DistributionState;
 import io.camunda.zeebe.engine.state.immutable.DistributionState.PendingDistributionVisitor;
@@ -324,7 +325,9 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   }
 
   /**
-   * Acknowledges that a command was distributed to another partition successfully.
+   * Acknowledges that a command was distributed to another partition successfully. If this
+   * partition deferred completing the command's work, see {@link #deferCompletion}, the
+   * acknowledgement says so; call deferCompletion before acknowledgeCommand.
    *
    * @param command the command that was distributed
    */
@@ -336,7 +339,8 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
         new CommandDistributionRecord()
             .setPartitionId(currentPartitionId)
             .setValueType(command.getValueType())
-            .setIntent(command.getIntent());
+            .setIntent(command.getIntent())
+            .setCompletionDeferred(distributionState.hasDeferral(distributionKey));
 
     final int receiverPartitionId = Protocol.decodePartitionId(distributionKey);
     sideEffectWriter.appendSideEffect(
@@ -350,6 +354,81 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
         });
 
     getMetrics().sentAcknowledgeDistribution(receiverPartitionId);
+  }
+
+  /**
+   * Defers completing the work that the distributed command starts on this partition: the
+   * distributing partition writes COMPLETED only after this partition completed it with {@link
+   * #completeCommand}. Call it while processing the distributed command, before {@link
+   * #acknowledgeCommand}. Deferring the same work again does nothing.
+   *
+   * <p>The receiver must process a redistributed command idempotently and may only defer work that
+   * processing this command started. Deferring on a retry after an earlier plain acknowledgement
+   * lets the distribution complete before that work: the late acknowledgement and completion are
+   * rejected as not found.
+   *
+   * @param referenceKey the feature's identifier of the deferred work; the same reference key for
+   *     the same command means the same work
+   * @throws IllegalStateException if the command is not a distributed one, or if the distribution's
+   *     completion is already deferred for other work
+   */
+  public <T extends UnifiedRecordValue> void deferCompletion(
+      final TypedRecord<T> command, final long referenceKey) {
+    if (!command.isCommandDistributed()) {
+      throw new IllegalStateException(
+          "Expected to defer completing a distributed command, but command %d with intent %s %s was not distributed"
+              .formatted(command.getKey(), command.getValueType(), command.getIntent()));
+    }
+    defer(command.getKey(), Deferral.of(command, referenceKey));
+  }
+
+  private void defer(final long distributionKey, final Deferral deferral) {
+    final var existingKey = distributionState.getDeferralKey(distributionKey);
+    if (existingKey.isEmpty()) {
+      stateWriter.appendFollowUpEvent(
+          distributionKey, CommandDistributionIntent.COMPLETION_DEFERRED, deferralRecord(deferral));
+    } else if (!existingKey.get().equals(deferral.toKey())) {
+      throw new IllegalStateException(
+          "Expected to defer completing distribution %d with key '%s', but it is already deferred with key '%s'"
+              .formatted(distributionKey, deferral.toKey(), existingKey.get()));
+    }
+  }
+
+  /**
+   * Completes the work with the given reference key that this partition deferred for distributions
+   * of the given command, see {@link #deferCompletion}: for each such distribution, the
+   * distributing partition can write COMPLETED. Does nothing if no such work is deferred.
+   *
+   * <p>Writes one command per waiting distribution in this processing step, so features should keep
+   * the number of distributions waiting on the same work small, e.g. by rejecting re-requests while
+   * the work is open.
+   *
+   * @param valueType the value type of the distributed command
+   * @param intent the intent of the distributed command
+   * @param referenceKey the feature's identifier of the deferred work
+   */
+  public void completeCommand(
+      final ValueType valueType, final Intent intent, final long referenceKey) {
+    final var deferral = Deferral.of(valueType, intent, referenceKey);
+    for (final long distributionKey : distributionState.getDeferredDistributionKeys(deferral)) {
+      stateWriter.appendFollowUpEvent(
+          distributionKey, CommandDistributionIntent.DEFERRAL_COMPLETED, deferralRecord(deferral));
+      commandWriter.appendNewCommand(
+          CommandDistributionIntent.COMPLETE_PARTITION,
+          new CommandDistributionRecord()
+              .setDistributionKey(distributionKey)
+              .setPartitionId(currentPartitionId)
+              .setValueType(valueType)
+              .setIntent(intent));
+    }
+  }
+
+  private CommandDistributionRecord deferralRecord(final Deferral deferral) {
+    return new CommandDistributionRecord()
+        .setPartitionId(currentPartitionId)
+        .setValueType(deferral.valueType())
+        .setIntent(deferral.intent())
+        .setReferenceKey(deferral.referenceKey());
   }
 
   private <T extends UnifiedRecordValue> void requestContinuation(

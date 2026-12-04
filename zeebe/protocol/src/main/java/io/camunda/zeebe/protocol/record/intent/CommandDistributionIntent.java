@@ -40,7 +40,14 @@ public enum CommandDistributionIntent implements Intent {
   /** A partition reports that it completed the work it deferred on acknowledging the command. */
   COMPLETE_PARTITION(11),
   /** A partition completed the work of a distributed command; see {@link #COMPLETE_PARTITION}. */
-  PARTITION_COMPLETED(12);
+  PARTITION_COMPLETED(12),
+  /**
+   * This partition completes the work of the distributed command later; see {@link
+   * #DEFERRAL_COMPLETED}.
+   */
+  COMPLETION_DEFERRED(13),
+  /** This partition completed the work it deferred with {@link #COMPLETION_DEFERRED}. */
+  DEFERRAL_COMPLETED(14);
 
   private final short value;
 
@@ -65,6 +72,8 @@ public enum CommandDistributionIntent implements Intent {
       case CONTINUED:
       case COMPLETED:
       case PARTITION_COMPLETED:
+      case COMPLETION_DEFERRED:
+      case DEFERRAL_COMPLETED:
         return true;
       default:
         return false;
@@ -99,6 +108,10 @@ public enum CommandDistributionIntent implements Intent {
         return COMPLETE_PARTITION;
       case 12:
         return PARTITION_COMPLETED;
+      case 13:
+        return COMPLETION_DEFERRED;
+      case 14:
+        return DEFERRAL_COMPLETED;
       default:
         return Intent.UNKNOWN;
     }

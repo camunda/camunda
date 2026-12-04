@@ -7,11 +7,13 @@
  */
 package io.camunda.zeebe.engine.state.immutable;
 
+import io.camunda.zeebe.engine.state.distribution.Deferral;
 import io.camunda.zeebe.engine.state.distribution.DistributionMetadata;
 import io.camunda.zeebe.engine.state.distribution.PersistedCommandDistribution;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
+import java.util.List;
 import java.util.Optional;
 
 public interface DistributionState {
@@ -145,6 +147,18 @@ public interface DistributionState {
    * Whether the partition has not acknowledged the distribution yet or its completion is pending.
    */
   boolean hasPendingPartition(long distributionKey, int partition);
+
+  /** Returns whether this partition deferred completing the work of the given distribution. */
+  boolean hasDeferral(long distributionKey);
+
+  /**
+   * Returns the stored key of the deferral of the given distribution, if any, see {@link
+   * Deferral#toKey}.
+   */
+  Optional<String> getDeferralKey(long distributionKey);
+
+  /** Returns the keys of the distributions whose given work this partition deferred completing. */
+  List<Long> getDeferredDistributionKeys(Deferral deferral);
 
   /**
    * Returns whether there are any queued distributions for the given queue.

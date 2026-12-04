@@ -519,6 +519,36 @@ public final class DistributionStateTest {
     assertThat(found).containsExactly(1L, 3L);
   }
 
+  @Test
+  public void shouldFindDeferralsOnlyByExactDeferralKey() {
+    // given
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final var suspend123 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "123");
+    final var resume12 = suspension(ProcessDefinitionSuspensionIntent.RESUME, "12");
+    // SUSPEND and BROADCAST share the intent number 0
+    final var broadcast12 = new Deferral(ValueType.SIGNAL, SignalIntent.BROADCAST, "12");
+    distributionState.addDeferral(1L, suspend12);
+    distributionState.addDeferral(2L, suspend123);
+    distributionState.addDeferral(3L, resume12);
+    distributionState.addDeferral(4L, broadcast12);
+
+    // when
+    final var deferredFor12 = distributionState.getDeferredDistributionKeys(suspend12);
+    final var deferredFor123 = distributionState.getDeferredDistributionKeys(suspend123);
+    final var deferredForBroadcast12 = distributionState.getDeferredDistributionKeys(broadcast12);
+
+    // then
+    assertThat(deferredFor12).containsExactly(1L);
+    assertThat(deferredFor123).containsExactly(2L);
+    assertThat(deferredForBroadcast12).containsExactly(4L);
+    assertThat(distributionState.getDeferralKey(3L)).contains(resume12.toKey());
+  }
+
+  private static Deferral suspension(
+      final ProcessDefinitionSuspensionIntent intent, final String referenceKey) {
+    return new Deferral(ValueType.PROCESS_DEFINITION_SUSPENSION, intent, referenceKey);
+  }
+
   private CommandDistributionRecord createContinuationCommand(
       final String queueName, final String id) {
     return new CommandDistributionRecord()

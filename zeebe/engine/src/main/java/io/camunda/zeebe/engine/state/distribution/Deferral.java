@@ -1,0 +1,34 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.engine.state.distribution;
+
+import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.Intent;
+import io.camunda.zeebe.stream.api.records.TypedRecord;
+
+/** The work a partition deferred completing for a distributed command. */
+public record Deferral(ValueType valueType, Intent intent, String referenceKey) {
+
+  public static Deferral of(
+      final ValueType valueType, final Intent intent, final long referenceKey) {
+    return new Deferral(valueType, intent, Long.toString(referenceKey));
+  }
+
+  /** Returns the deferral of the given distributed command's work. */
+  public static Deferral of(final TypedRecord<?> command, final long referenceKey) {
+    return of(command.getValueType(), command.getIntent(), referenceKey);
+  }
+
+  /**
+   * Returns the work's key in the deferral column families, built from protocol numbers so that
+   * renaming an enum cannot orphan a deferral.
+   */
+  public String toKey() {
+    return valueType.value() + ":" + intent.value() + ":" + referenceKey;
+  }
+}

@@ -77,6 +77,13 @@ single-partition distribution of its own that names the `distributionKey`. Each
 `COMPLETE_PARTITION` that overtakes the acknowledgement first acknowledges as deferred, then
 completes.
 
+A receiving processor defers where the work starts, with `deferCompletion(command, referenceKey)`
+before `acknowledgeCommand(command)`; the acknowledgement then carries `completionDeferred`, also
+when a retried distribution is acknowledged again while the work is open. Once the work is done, it
+calls `completeCommand(valueType, intent, referenceKey)`, which completes every distribution
+deferred for that work. `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED` track the deferral on the
+deferring partition.
+
 ### The `CommandDistributionRecord`
 
 The diagram shows the flow of commands and events. What it doesn't highlight is the record that
@@ -91,6 +98,8 @@ The value of the partition id depends on the `CommandDistributionIntent`:
 - `STARTED`, `FINISHED` and `COMPLETED`: The partition id is equal to the distributing partition
 - `ENQUEUED`, `DISTRIBUTING`, `ACKNOWLEDGE`, `ACKNOWLEDGED`, `COMPLETE_PARTITION` and
   `PARTITION_COMPLETED`: The partition id is equal to the partition that the command is distributed to.
+- `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED`: The partition id is equal to the deferring
+  partition.
 
 #### Queue id
 
@@ -129,6 +138,39 @@ partition completes the command's work later and reports it with `COMPLETE_PARTI
 distributing partition that predates the flag ignores it, which is safe, as no hook on it waits
 for `COMPLETED`.
 
+#### Reference key
+
+Set on `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED`: the feature's identifier of the work; the
+same reference key for the same command means the same work. For example, deleting a process
+definition uses its `processDefinitionKey`.
+
+Duplicate reference keys are expected, not an error:
+
+- Distributions of the same command that defer the same reference key wait on the same work:
+  `completeCommand` completes all of them, e.g. deleting a process definition again while its
+  first deletion is still running.
+- Deferring the same work again for the same distribution, e.g. when a retried distribution is
+  processed twice, does nothing.
+- Deferring other work for a distribution that already deferred work throws an
+  `IllegalStateException`.
+- The same reference key for a different command (value type or intent) is different work.
+
+The reference key must therefore identify the work uniquely for its command: if unrelated work
+shares a key, completing one also completes the distributions waiting on the other, early and
+without any error.
+
+Contract for features that defer:
+
+- Only a distributed command can defer; deferring while processing a new command throws an
+  `IllegalStateException`.
+- The receiver must process a redistributed command idempotently and may only defer work that
+  processing this command started. Deferring on a retry after an earlier plain `ACKNOWLEDGE` lets
+  the distribution complete before that work: the late `ACKNOWLEDGE` and `COMPLETE_PARTITION` are
+  rejected as `NOT_FOUND`.
+- `completeCommand` writes one `COMPLETE_PARTITION` per distribution waiting on the work, all in
+  one processing step. Keep the number of distributions waiting on the same work small, e.g. by
+  rejecting re-requests while the work is open.
+
 ### Example
 
 Partition 1 distributes a command to partitions 2 and 3, with an `onAllAcknowledged` and an
@@ -153,6 +195,20 @@ sequenceDiagram
 
 Without a deferring partition, processing `FINISH` writes `FINISHED`, the `onAllAcknowledged` hook
 command, `COMPLETED` and the `onAllCompleted` hook command at once.
+
+### Partition scaling
+
+- The receivers are fixed at `STARTED`, from `routingInfo.desiredPartitions()`. A partition added
+  later never takes part, so `COMPLETED` covers only the partitions that existed at `STARTED`.
+- A new partition starts from partition 1's snapshot with global state only, without
+  partition-local state: no distribution or deferral rows, no instances. A feature whose effect the
+  new partition inherits through the snapshot must make it consistent at bootstrap, as process
+  deletion does for draining definitions in `ScaleMarkPartitionBootstrappedProcessor`.
+- A distribution started during scaling also targets the scaling partition. Sending to it is held
+  until it is bootstrapped, so `FINISHED` and `COMPLETED` wait for the bootstrap.
+- A new partition may get the effect twice, through the snapshot and the retried command, so
+  receivers must be idempotent. While its deferred work is open, a re-acknowledged retry still
+  carries `completionDeferred`.
 
 ### Ordered distribution
 
