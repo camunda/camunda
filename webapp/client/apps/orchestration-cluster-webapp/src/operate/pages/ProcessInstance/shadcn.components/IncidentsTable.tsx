@@ -320,7 +320,7 @@ const IncidentsTable: React.FC<Props> = ({
 						<dd className="m-0 text-sm">{incident.jobKey ?? t('operate.processInstance.header.none')}</dd>
 					</ExpansionField>
 					<ExpansionField label={t('operate.processInstance.incidents.errorMessage')}>
-						<dd className="m-0 flex items-start gap-2 text-sm">
+						<dd className="m-0 flex flex-col items-start gap-2 text-sm">
 							<FullErrorMessage incident={incident} />
 						</dd>
 					</ExpansionField>
