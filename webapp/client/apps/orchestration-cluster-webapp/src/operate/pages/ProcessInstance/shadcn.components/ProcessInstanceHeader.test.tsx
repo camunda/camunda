@@ -15,18 +15,33 @@ import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
 	mockGetProcessDefinitionXmlEndpoint,
 	mockGetProcessInstanceWaitStateStatisticsEndpoint,
+	mockQueryProcessDefinitionsEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
+import {
+	createProcessDefinition,
+	createQueryProcessDefinitionsResponse,
+} from '#/shared-test-modules/api-mocks/process-definitions';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {processInstanceHeaderHandlers} from '#/shared-test-modules/process-instance-header-handlers';
 import {getStateLocally, storeStateLocally} from '#/shared/browser-storage/local-storage';
+import {drainingProcessDefinitionsQuery} from '#/operate/pages/Dashboard/InstancesByProcess/instancesByProcess.queries';
 import {ProcessInstanceContext} from '../useProcessInstancePage';
 import {ProcessInstanceHeader} from './ProcessInstanceHeader';
 
 const PROCESS_INSTANCE_ID = '2251799813685249';
 const PROCESS_XML_WITH_CALL_ACTIVITY =
 	'<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="my-process"><callActivity id="call-activity" /></process></definitions>';
+
+const drainingDefinitionHandler = (overrides: Parameters<typeof createProcessDefinition>[0]) =>
+	mockQueryProcessDefinitionsEndpoint({
+		successResponse: HttpResponse.json(
+			createQueryProcessDefinitionsResponse({
+				items: [createProcessDefinition({...overrides, state: 'DRAINING'})],
+			}),
+		),
+	});
 
 function renderHeader(instance: ReturnType<typeof createProcessInstance>) {
 	return renderWithRouter(
@@ -133,5 +148,49 @@ describe('<ProcessInstanceHeader /> (DS)', () => {
 			isProcessesFiltersCollapsed: false,
 			isProcessInstanceOperationsCollapsed: true,
 		});
+	});
+	it('should show the draining tag when this version of the process is draining', async ({worker}) => {
+		const instance = createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, processDefinitionKey: 'key-this'});
+		worker.use(
+			drainingDefinitionHandler({processDefinitionKey: 'key-this'}),
+			...processInstanceHeaderHandlers(instance),
+		);
+
+		const screen = await renderHeader(instance);
+
+		await expect.element(screen.getByTestId('draining-tag')).toBeVisible();
+	});
+
+	it('should not show the draining tag when another version of the process is draining', async ({worker}) => {
+		const instance = createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, processDefinitionKey: 'key-this'});
+		worker.use(
+			drainingDefinitionHandler({
+				processDefinitionKey: 'key-other',
+				processDefinitionId: instance.processDefinitionId,
+				version: instance.processDefinitionVersion + 1,
+			}),
+			...processInstanceHeaderHandlers(instance),
+		);
+
+		const screen = await renderHeader(instance);
+
+		await expect.element(screen.getByRole('table')).toBeVisible();
+		await expect
+			.poll(
+				() =>
+					screen.router.options.context.queryClient.getQueryState(drainingProcessDefinitionsQuery().queryKey)?.status,
+			)
+			.toBe('success');
+		await expect.element(screen.getByTestId('draining-tag')).not.toBeInTheDocument();
+	});
+
+	it('should show none instead of a called instances link when the process has no call activity', async ({worker}) => {
+		const instance = createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID});
+		worker.use(...processInstanceHeaderHandlers(instance));
+
+		const screen = await renderHeader(instance);
+
+		await expect.element(screen.getByText('None', {exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'View all called instances'})).not.toBeInTheDocument();
 	});
 });
