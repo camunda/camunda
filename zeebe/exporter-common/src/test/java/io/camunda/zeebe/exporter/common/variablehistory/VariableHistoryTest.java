@@ -51,6 +51,7 @@ class VariableHistoryTest {
       EnumSet.of(
           VariableOperationType.INPUT_MAPPING,
           VariableOperationType.OUTPUT_MAPPING,
+          VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING,
           VariableOperationType.SCRIPT_RESULT,
           VariableOperationType.DECISION_RESULT,
           VariableOperationType.CALL_ACTIVITY_INPUT,
@@ -192,6 +193,40 @@ class VariableHistoryTest {
 
       // then
       assertThat(actor).isEqualTo(new Actor(AuditLogActorType.UNKNOWN, null, null));
+    }
+
+    @Test
+    void shouldAttributeTheLocalValuesOfAUserTaskCompletionToTheUser() {
+      // given the engine sets the user's values on the task, under the request of the user
+      final var record =
+          variable(
+              VariableIntent.CREATED,
+              VariableOperationType.USER_TASK_COMPLETION_LOCAL,
+              USER_IDENTITY,
+              null);
+
+      // when
+      final var actor = VariableHistory.actorOf(record);
+
+      // then
+      assertThat(actor).isEqualTo(new Actor(AuditLogActorType.USER, "demo", null));
+    }
+
+    @Test
+    void shouldAttributeTheOutputMappingOfAUserTaskCompletionToTheEngine() {
+      // given the engine maps the user's values, under the request of the user
+      final var record =
+          variable(
+              VariableIntent.CREATED,
+              VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING,
+              USER_IDENTITY,
+              null);
+
+      // when
+      final var actor = VariableHistory.actorOf(record);
+
+      // then
+      assertThat(actor).isEqualTo(new Actor(AuditLogActorType.ENGINE, null, null));
     }
 
     @Test

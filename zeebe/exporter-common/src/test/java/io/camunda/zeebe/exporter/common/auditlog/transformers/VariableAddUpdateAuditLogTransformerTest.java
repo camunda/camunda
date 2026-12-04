@@ -52,6 +52,33 @@ class VariableAddUpdateAuditLogTransformerTest {
   }
 
   @Test
+  void shouldSupportVariableRecordWithUserTaskCompletionOutputMappingSource() {
+    // given the mapped results of a native user task, which the audit log records as before
+    final var record =
+        variableRecord(
+            VariableIntent.UPDATED,
+            new VariableSourceRecord()
+                .setType(VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING));
+
+    // then
+    assertThat(transformer.supports(record)).isTrue();
+    assertThat(AuditLogInfo.of(record).category())
+        .isEqualTo(AuditLogOperationCategory.DEPLOYED_RESOURCES);
+  }
+
+  @Test
+  void shouldNotSupportVariableRecordWithUserTaskCompletionLocalSource() {
+    // given the user's values on the task itself, which the audit log never recorded
+    final var record =
+        variableRecord(
+            VariableIntent.CREATED,
+            new VariableSourceRecord().setType(VariableOperationType.USER_TASK_COMPLETION_LOCAL));
+
+    // then
+    assertThat(transformer.supports(record)).isFalse();
+  }
+
+  @Test
   void shouldNotSupportVariableRecordWithUnknownSource() {
     // given
     final var record =

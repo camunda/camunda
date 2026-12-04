@@ -55,6 +55,7 @@ public final class VariableHistory {
     return switch (record.getValue().getSource().getType()) {
       case INPUT_MAPPING,
           OUTPUT_MAPPING,
+          USER_TASK_COMPLETION_OUTPUT_MAPPING,
           SCRIPT_RESULT,
           DECISION_RESULT,
           CALL_ACTIVITY_INPUT,
@@ -72,6 +73,7 @@ public final class VariableHistory {
       case UNKNOWN, MESSAGE_CORRELATION -> Actor.of(AuditLogActor.UNKNOWN, null);
       case API,
           USER_TASK_COMPLETION,
+          USER_TASK_COMPLETION_LOCAL,
           PROCESS_INSTANCE_CREATION,
           PROCESS_INSTANCE_MODIFICATION,
           JOB_COMPLETION,
