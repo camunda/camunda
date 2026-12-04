@@ -42,11 +42,7 @@ import {MigrationView} from './MigrationView';
 import {ENABLE_PROCESS_MIGRATION} from '#/shared/feature-flags';
 import {getInstanceMigration} from './instanceMigration';
 import {useDiagramXml} from './useDiagramXml';
-import {
-	latestDefinitionsQuery,
-	selectedDefinitionsQuery,
-	suspendedDefinitionsQuery,
-} from '#/operate/shared/queries/processDefinitions.queries';
+import {latestDefinitionsQuery, selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
 import type {BatchModificationScope} from './useBatchModificationStatistics';
 import {setVariableConditions, useVariableConditions} from './VariablesFilter/variableFilterStore';
 import {getInlineCondition} from './VariablesFilter/variableConditions';
@@ -58,7 +54,6 @@ type FiltersFormValues = OptionalFilterValues & VariableFieldValues & {tenantId?
 type Props = {
 	process?: string;
 	version?: number;
-	suspendedDefinitions?: boolean;
 	elementId?: string;
 	incidentErrorHashCode?: number;
 	active: boolean;
@@ -89,7 +84,6 @@ function areUrlFilterValuesEqual(previous: Record<string, unknown> = {}, next: R
 const Processes: React.FC<Props> = ({
 	process,
 	version,
-	suspendedDefinitions,
 	elementId,
 	active,
 	incidents,
@@ -115,10 +109,6 @@ const Processes: React.FC<Props> = ({
 	const specificTenantId = isSpecificTenant(tenantId) ? tenantId : undefined;
 	const isMultiTenancyEnabled = getClientConfig().deployment.isMultiTenancyEnabled;
 	const {data} = useSuspenseQuery(latestDefinitionsQuery(specificTenantId));
-	const {data: suspendedData} = useQuery({
-		...suspendedDefinitionsQuery(specificTenantId),
-		enabled: Boolean(suspendedDefinitions),
-	});
 	const {data: tenantsById} = useQuery({
 		...queries.getCurrentUser(),
 		select: ({tenants}) => Object.fromEntries(tenants.map(({tenantId, name}) => [tenantId, name])),
@@ -218,14 +208,7 @@ const Processes: React.FC<Props> = ({
 				version: definition.version,
 			};
 		};
-		const highestVersionItems = new Map<string, ProcessItem>();
-		for (const item of (suspendedDefinitions ? (suspendedData ?? []) : data).map(toItem)) {
-			const known = highestVersionItems.get(item.id);
-			if (known === undefined || item.version > known.version) {
-				highestVersionItems.set(item.id, item);
-			}
-		}
-		const items = [...highestVersionItems.values()].sort((a, b) => a.label.localeCompare(b.label));
+		const items = data.map(toItem).sort((a, b) => a.label.localeCompare(b.label));
 		const selected = isDefinitionsReady
 			? selectedDefinitions?.find(
 					(definition) =>
@@ -237,17 +220,7 @@ const Processes: React.FC<Props> = ({
 			items.push(toItem(selected));
 		}
 		return items;
-	}, [
-		data,
-		suspendedData,
-		suspendedDefinitions,
-		isDefinitionsReady,
-		isMultiTenancyEnabled,
-		process,
-		selectedDefinitions,
-		specificTenantId,
-		tenantsById,
-	]);
+	}, [data, isDefinitionsReady, isMultiTenancyEnabled, process, selectedDefinitions, specificTenantId, tenantsById]);
 
 	const matchingDefinitions = useMemo(
 		() =>
@@ -265,15 +238,9 @@ const Processes: React.FC<Props> = ({
 		if (!isDefinitionsReady || matchingDefinitions.length === 0) {
 			return [];
 		}
-		const versions = [
-			...new Set(
-				matchingDefinitions
-					.filter((definition) => !suspendedDefinitions || definition.state === 'SUSPENDED')
-					.map((def) => def.version),
-			),
-		].sort((a, b) => b - a);
+		const versions = [...new Set(matchingDefinitions.map((def) => def.version))].sort((a, b) => b - a);
 		return versions.length > 1 || version === undefined ? ['all', ...versions] : versions;
-	}, [isDefinitionsReady, matchingDefinitions, suspendedDefinitions, version]);
+	}, [isDefinitionsReady, matchingDefinitions, version]);
 
 	const selectedProcess = useMemo<ProcessItem | null>(() => {
 		const candidates = processItems.filter(
@@ -415,7 +382,6 @@ const Processes: React.FC<Props> = ({
 		!canceled &&
 		!process &&
 		version === undefined &&
-		!suspendedDefinitions &&
 		elementId === undefined &&
 		!hasOptionalFilters &&
 		!hasVariableFilter &&
@@ -500,22 +466,6 @@ const Processes: React.FC<Props> = ({
 									<div>
 										<Title>{t('operate.processes.filters.processSection')}</Title>
 										<Stack gap={5}>
-											<Checkbox
-												id="suspended-definitions-filter"
-												labelText={t('operate.processes.filters.suspendedDefinitionsOnly')}
-												checked={Boolean(suspendedDefinitions)}
-												disabled={mode !== 'list'}
-												onChange={(_, {checked}) => {
-													void navigate({
-														to: '.',
-														search: (prev) => ({
-															...prev,
-															suspendedDefinitions: checked || undefined,
-															...(checked ? {process: undefined, version: undefined, elementId: undefined} : {}),
-														}),
-													});
-												}}
-											/>
 											<ComboBox
 												id="process-name-filter"
 												titleText={t('operate.processes.filters.name')}

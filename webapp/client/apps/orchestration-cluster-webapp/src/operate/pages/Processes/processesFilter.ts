@@ -27,7 +27,6 @@ type ProcessInstancesSortField = ProcessInstancesSort[number]['field'];
 type ProcessesSearch = {
 	process?: string;
 	version?: number;
-	suspendedDefinitions?: boolean;
 	elementId?: string;
 	tenantId?: string;
 	processInstanceKey?: string;
@@ -67,7 +66,6 @@ const processesSearchSchema = z
 			.union([z.number().int().positive(), z.literal('all')])
 			.optional()
 			.catch(undefined),
-		suspendedDefinitions: z.boolean().optional(),
 		elementId: z.string().optional(),
 		tenantId: z.string().optional(),
 		processInstanceKey: z.string().optional(),

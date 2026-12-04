@@ -1464,7 +1464,6 @@
 					"allVersions": "Alle Versionen",
 					"suspendedVersion": "{{version}} (Ausgesetzt)",
 					"latestActiveVersion": "{{version}} (Neueste aktive)",
-					"suspendedDefinitionsOnly": "Nur ausgesetzte Definitionen",
 					"element": "Element",
 					"searchByElement": "Nach Prozesselement suchen",
 					"retryElementLoad": "Elemente erneut laden",

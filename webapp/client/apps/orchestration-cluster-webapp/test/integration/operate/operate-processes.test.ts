@@ -458,56 +458,6 @@ test.describe('Operate processes page', () => {
 		});
 	});
 
-	test('should list only processes with suspended versions when filtering by suspended definitions', async ({
-		network,
-		page,
-		operateProcessesPage,
-	}) => {
-		const suspended = createProcessDefinition({
-			name: 'Order Process',
-			processDefinitionId: 'order-process',
-			processDefinitionKey: '2251799813685279',
-			version: 2,
-			state: 'SUSPENDED',
-		});
-		network.use(
-			mockQueryProcessDefinitionsEndpoint({
-				schema: z.object({filter: z.object({state: z.literal('SUSPENDED')})}),
-				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [suspended]})),
-				failureResponse: HttpResponse.json(
-					createQueryProcessDefinitionsResponse({
-						items: [
-							suspended,
-							createProcessDefinition({
-								name: 'Payment Process',
-								processDefinitionId: 'payment-process',
-								processDefinitionKey: '2251799813685999',
-							}),
-						],
-					}),
-				),
-			}),
-			mockQueryProcessInstancesEndpoint({successResponse: HttpResponse.json(createQueryProcessInstancesResponse())}),
-			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
-			mockGetProcessDefinitionStatisticsEndpoint({
-				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
-			}),
-		);
-		await operateProcessesPage.goto('?active=true');
-
-		await page.getByText('Suspended definitions only', {exact: true}).click();
-		await operateProcessesPage.processCombobox.click();
-		await expect(page.getByRole('option', {name: 'Order Process'})).toBeVisible();
-		await expect(page.getByRole('option', {name: 'Payment Process'})).toBeHidden();
-		await page.getByRole('option', {name: 'Order Process'}).click();
-
-		await expect(operateProcessesPage.versionCombobox).toContainText('2 (Suspended)');
-		const search = new URL(page.url()).searchParams;
-		expect(search.get('suspendedDefinitions')).toBe('true');
-		expect(search.get('process')).toBe('order-process');
-		expect(search.get('version')).toBe('2');
-	});
-
 	test('should cancel all matching instances and discard selection after acceptance', async ({
 		network,
 		page,

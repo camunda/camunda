@@ -52,16 +52,7 @@ const ALL_VERSIONS = 'all';
 
 type Props = Pick<
 	ProcessesSearch,
-	| 'process'
-	| 'version'
-	| 'suspendedDefinitions'
-	| 'elementId'
-	| 'tenantId'
-	| 'active'
-	| 'incidents'
-	| 'suspended'
-	| 'completed'
-	| 'canceled'
+	'process' | 'version' | 'elementId' | 'tenantId' | 'active' | 'incidents' | 'suspended' | 'completed' | 'canceled'
 > & {
 	options: ProcessFilterOptions;
 	isLocked?: boolean;
@@ -110,7 +101,6 @@ const StateCheckbox: React.FC<StateCheckboxProps> = ({id, label, checked, icon, 
 const ProcessFilters: React.FC<Props> = ({
 	process,
 	version,
-	suspendedDefinitions,
 	elementId,
 	tenantId,
 	options,
@@ -184,24 +174,6 @@ const ProcessFilters: React.FC<Props> = ({
 					<Heading as="h3" variant="heading-xs">
 						{t('operate.processes.filters.processSection')}
 					</Heading>
-					<Label htmlFor="suspended-definitions-filter" className="cursor-pointer font-normal">
-						<Checkbox
-							id="suspended-definitions-filter"
-							checked={Boolean(suspendedDefinitions)}
-							disabled={isLocked}
-							onCheckedChange={(checked) => {
-								void navigate({
-									to: '.',
-									search: (prev) => ({
-										...prev,
-										suspendedDefinitions: checked === true || undefined,
-										...(checked === true ? {process: undefined, version: undefined, elementId: undefined} : {}),
-									}),
-								});
-							}}
-						/>
-						{t('operate.processes.filters.suspendedDefinitionsOnly')}
-					</Label>
 					<LockedField lockedTitle={lockedTitle}>
 						<Label htmlFor="process-name-filter">{t('operate.processes.filters.name')}</Label>
 						<Combobox

@@ -15,11 +15,7 @@ import {queries} from '#/shared/http/queries';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {getClientConfig} from '#/shared/config/getClientConfig';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
-import {
-	latestDefinitionsQuery,
-	selectedDefinitionsQuery,
-	suspendedDefinitionsQuery,
-} from '#/operate/shared/queries/processDefinitions.queries';
+import {latestDefinitionsQuery, selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
 import {useDiagramXml} from '../useDiagramXml';
 import {getLatestActiveVersion} from '../ProcessOperations/getLatestActiveVersion';
 import type {ProcessDefinitionSelection} from './processDefinitionSelection';
@@ -27,7 +23,6 @@ import type {ProcessDefinitionSelection} from './processDefinitionSelection';
 type Params = {
 	process?: string;
 	version?: number;
-	suspendedDefinitions?: boolean;
 	elementId?: string;
 	tenantId?: string;
 };
@@ -41,16 +36,12 @@ type ProcessItem = {
 	version: number;
 };
 
-function useProcessFilterOptions({process, version, suspendedDefinitions, elementId, tenantId}: Params) {
+function useProcessFilterOptions({process, version, elementId, tenantId}: Params) {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const specificTenantId = isSpecificTenant(tenantId) ? tenantId : undefined;
 	const isMultiTenancyEnabled = getClientConfig().deployment.isMultiTenancyEnabled;
 	const {data} = useSuspenseQuery(latestDefinitionsQuery(specificTenantId));
-	const {data: suspendedData} = useQuery({
-		...suspendedDefinitionsQuery(specificTenantId),
-		enabled: Boolean(suspendedDefinitions),
-	});
 	const {data: tenantsById} = useQuery({
 		...queries.getCurrentUser(),
 		select: ({tenants}) => Object.fromEntries(tenants.map(({tenantId, name}) => [tenantId, name])),
@@ -94,14 +85,7 @@ function useProcessFilterOptions({process, version, suspendedDefinitions, elemen
 				version: definition.version,
 			};
 		};
-		const highestVersionItems = new Map<string, ProcessItem>();
-		for (const item of (suspendedDefinitions ? (suspendedData ?? []) : data).map(toItem)) {
-			const known = highestVersionItems.get(item.id);
-			if (known === undefined || item.version > known.version) {
-				highestVersionItems.set(item.id, item);
-			}
-		}
-		const items = [...highestVersionItems.values()].sort((a, b) => a.label.localeCompare(b.label));
+		const items = data.map(toItem).sort((a, b) => a.label.localeCompare(b.label));
 		const selected = areDefinitionsReady
 			? selectedDefinitions?.find(
 					(definition) =>
@@ -113,17 +97,7 @@ function useProcessFilterOptions({process, version, suspendedDefinitions, elemen
 			items.push(toItem(selected));
 		}
 		return items;
-	}, [
-		data,
-		suspendedData,
-		suspendedDefinitions,
-		areDefinitionsReady,
-		isMultiTenancyEnabled,
-		process,
-		selectedDefinitions,
-		specificTenantId,
-		tenantsById,
-	]);
+	}, [data, areDefinitionsReady, isMultiTenancyEnabled, process, selectedDefinitions, specificTenantId, tenantsById]);
 
 	const matchingDefinitions = useMemo(
 		() =>
@@ -141,15 +115,9 @@ function useProcessFilterOptions({process, version, suspendedDefinitions, elemen
 		if (!areDefinitionsReady || matchingDefinitions.length === 0) {
 			return [];
 		}
-		const versions = [
-			...new Set(
-				matchingDefinitions
-					.filter((definition) => !suspendedDefinitions || definition.state === 'SUSPENDED')
-					.map((def) => def.version),
-			),
-		].sort((a, b) => b - a);
+		const versions = [...new Set(matchingDefinitions.map((def) => def.version))].sort((a, b) => b - a);
 		return versions.length > 1 || version === undefined ? ['all', ...versions] : versions;
-	}, [areDefinitionsReady, matchingDefinitions, suspendedDefinitions, version]);
+	}, [areDefinitionsReady, matchingDefinitions, version]);
 
 	const latestActiveVersion = useMemo(() => {
 		const latest = getLatestActiveVersion(matchingDefinitions);

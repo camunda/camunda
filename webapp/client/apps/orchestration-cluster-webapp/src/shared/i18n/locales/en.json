@@ -1476,7 +1476,6 @@
 					"allVersions": "All versions",
 					"suspendedVersion": "{{version}} (Suspended)",
 					"latestActiveVersion": "{{version}} (Latest active)",
-					"suspendedDefinitionsOnly": "Suspended definitions only",
 					"element": "Element",
 					"searchByElement": "Search by Process Element",
 					"retryElementLoad": "Retry loading elements",
