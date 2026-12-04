@@ -1,5 +1,6 @@
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.spring-configuration-metadata-conventions")
 }
 

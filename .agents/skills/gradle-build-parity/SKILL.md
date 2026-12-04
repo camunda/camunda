@@ -260,10 +260,14 @@ The current Gradle test-task contract mirrors Maven's split on the shared `src/t
 - Maven **Failsafe** (integration tests) ↔ Gradle **`it`**
 - Gradle **`check`** depends on **`it`**
 
-`test` excludes the standard IT class-name patterns (`IT*`, `*IT`, `*ITCase`); `it` includes
-those patterns. Do **not** reintroduce a custom `ut` task or make `test` an empty lifecycle task
-that just depends on other test tasks — that breaks native Gradle test filtering such as
-`test --tests ...`.
+Modules with integration tests opt in with `buildlogic.integration-test-conventions` (or
+`buildlogic.integration-test-module-conventions` for IT-only modules). In opted-in modules, `test`
+excludes the standard IT class-name patterns (`IT*`, `*IT`, `*ITCase`) and `it` includes them unless
+the module overrides the patterns. Modules that have not opted in fail `verifyIntegrationTestOptIn`
+(wired into `testClasses`) when their test source set contains IT-named classes, so the split cannot
+drift silently from Maven's per-module Failsafe routing. Do **not** reintroduce a custom `ut` task or make `test` an
+empty lifecycle task that just depends on other test tasks — that breaks native Gradle test
+filtering such as `test --tests ...`.
 
 Optimize's owner-aligned suite tasks follow the same naming shift:
 

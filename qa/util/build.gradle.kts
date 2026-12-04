@@ -1,4 +1,10 @@
-plugins { id("buildlogic.server-conventions") }
+// qa/pom.xml skips Surefire and runs every test class through Failsafe, so `test` is a no-op here
+// and all tests (including MultiDbConfiguratorFlakeReproIT) run under `it`. Do not route them
+// through `test`; that would put an IT in the Surefire equivalent.
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-module-conventions")
+}
 
 dependencies {
   implementation(project(":camunda-authentication"))
@@ -63,21 +69,4 @@ configurations.named("testRuntimeClasspath") {
   exclude(group = "org.springframework.boot", module = "spring-boot-starter-logging")
   exclude(group = "org.apache.logging.log4j", module = "log4j-to-slf4j")
   exclude(group = "ch.qos.logback", module = "logback-classic")
-}
-
-tasks.named<Test>("test") {
-  testClassesDirs = files()
-  classpath = files()
-}
-
-tasks.named<Test>("it") {
-  include(
-    "**/IT*.class",
-    "**/*IT.class",
-    "**/*ITCase.class",
-    "**/Test*.class",
-    "**/*Test.class",
-    "**/*Tests.class",
-    "**/*TestCase.class",
-  )
 }

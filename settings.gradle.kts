@@ -83,20 +83,13 @@ rootPomVersion.let { versionFromMaven ->
     }
 }
 
-// Aggregator projects do not apply the Java conventions and therefore do not have the lifecycle
-// tasks used by the shared CI commands. Register local placeholders after each project has been
-// configured instead of mutating subprojects from the root project.
+// Aggregator projects do not apply the Java conventions but shared CI commands may invoke `test`.
+// Register a local placeholder instead of mutating subprojects from the root project.
 gradle.lifecycle.afterProject {
     if ("test" !in tasks.names) {
         tasks.register("test") {
             group = "verification"
             description = "No-op placeholder (module has no unit tests)"
-        }
-    }
-    if ("it" !in tasks.names) {
-        tasks.register("it") {
-            group = "verification"
-            description = "No-op placeholder (module has no integration tests)"
         }
     }
 }

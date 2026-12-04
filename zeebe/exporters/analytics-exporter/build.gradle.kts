@@ -3,6 +3,7 @@ import org.gradle.api.artifacts.VersionCatalogsExtension
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("com.gradleup.shadow")
 }
 

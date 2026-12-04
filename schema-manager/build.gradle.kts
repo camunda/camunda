@@ -4,6 +4,7 @@ import buildlogic.projectVersionToken
 plugins {
   id("buildlogic.server-conventions")
   id("buildlogic.docker-image-test-conventions")
+  id("buildlogic.integration-test-conventions")
 }
 
 tasks.named<ProcessResources>("processTestResources") {

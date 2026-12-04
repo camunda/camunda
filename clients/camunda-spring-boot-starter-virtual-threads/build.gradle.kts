@@ -4,6 +4,7 @@ import buildlogic.micrometerOptionalDependencies
 plugins {
   id("buildlogic.client-conventions")
   id("buildlogic.spring-configuration-metadata-conventions")
+  id("buildlogic.integration-test-conventions")
 }
 
 publishing {

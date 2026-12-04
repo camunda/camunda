@@ -176,19 +176,6 @@ val failsafeTimeout =
 
 tasks.named<Test>("it") {
   timeout.set(failsafeTimeout)
-
-  // Match the Maven QA parent's Failsafe include patterns exactly.
-  setIncludes(
-    setOf(
-      "**/IT*.class",
-      "**/*IT.class",
-      "**/*ITCase.class",
-      "**/Test*.class",
-      "**/*Test.class",
-      "**/*Tests.class",
-      "**/*TestCase.class",
-    )
-  )
   junitPlatformOptions.excludeTags(*rootExcludedTags)
 }
 
