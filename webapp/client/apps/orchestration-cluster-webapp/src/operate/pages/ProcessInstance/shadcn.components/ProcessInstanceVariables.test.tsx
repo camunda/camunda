@@ -96,7 +96,7 @@ function renderVariables(
 	});
 }
 
-function renderVariablesWithModificationReducer() {
+function renderVariablesWithModificationReducer(search = '') {
 	function Variables() {
 		const routeSearch = useRouterState({select: (state) => state.location.search});
 		const [state, dispatch] = useReducer(modificationReducer, initialModificationState);
@@ -130,7 +130,7 @@ function renderVariablesWithModificationReducer() {
 
 	return renderWithRouter(Variables, {
 		path: '/operate/processes/$processInstanceId/variables',
-		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables`,
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/variables${search}`,
 	});
 }
 
@@ -729,6 +729,26 @@ describe('<ProcessInstanceVariables />', () => {
 					.toBeVisible();
 			});
 
+			it('should stage a new variable in a planned scope', async ({worker}) => {
+				worker.use(
+					mockQueryElementInstancesEndpoint({
+						successResponse: HttpResponse.json(createQueryElementInstancesResponse()),
+					}),
+					mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+				);
+				const screen = await renderVariablesWithModificationReducer('?elementId=task_1');
+				await userEvent.click(screen.getByRole('button', {name: 'Start modification'}));
+
+				await userEvent.click(screen.getByRole('button', {name: 'Add Variable'}));
+				await fillVariable(screen, 'foo', '1');
+
+				await userEvent.click(screen.getByRole('button', {name: 'Review Modifications'}));
+				const dialog = screen.getByRole('dialog', {name: 'Apply Modifications'});
+				const stagedRow = dialog.getByRole('row').filter({hasText: 'foo: 1'});
+				await expect.element(stagedRow).toBeVisible();
+				await expect.element(stagedRow.getByRole('cell', {name: 'task_1'})).toBeVisible();
+			});
+
 			it('should remove the staged variable when deleting its fields', async ({worker}) => {
 				const screen = await startAddingVariable(worker);
 				await fillVariable(screen, 'foo', '1');
@@ -941,5 +961,33 @@ describe('<ProcessInstanceVariables />', () => {
 			await expect.element(dialog).not.toBeInTheDocument();
 			await expect.element(variableRow(screen, 'invoice')).toBeVisible();
 		});
+	});
+
+	it('should stage an edit of an existing variable and undo it', async ({worker}) => {
+		worker.use(
+			mockQueryVariablesEndpoint({
+				successResponse: variablesResponse([createVariable({name: 'amount', value: '100'})]),
+			}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+		);
+		const screen = await renderVariablesWithModificationReducer();
+		await userEvent.click(screen.getByRole('button', {name: 'Start modification'}));
+
+		const row = variableRow(screen, 'amount');
+		await userEvent.click(row.getByText('100', {exact: true}));
+		await expect.element(row.getByRole('textbox')).toHaveFocus();
+		await userEvent.keyboard('{End}1');
+		await userEvent.tab();
+
+		await userEvent.click(screen.getByRole('button', {name: 'Review Modifications'}));
+		const dialog = screen.getByRole('dialog', {name: 'Apply Modifications'});
+		await expect.element(dialog.getByRole('row').filter({hasText: 'amount: 1001'})).toBeVisible();
+		await userEvent.keyboard('{Escape}');
+
+		await userEvent.click(screen.getByRole('button', {name: 'Undo'}));
+
+		await userEvent.click(screen.getByRole('button', {name: 'Review Modifications'}));
+		await expect.element(dialog.getByText('No planned variable modifications')).toBeVisible();
+		await expect.element(dialog.getByRole('row').filter({hasText: 'amount'})).not.toBeInTheDocument();
 	});
 });
