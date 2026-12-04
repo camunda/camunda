@@ -116,6 +116,8 @@ jobs:
 
     - uses: ./.github/actions/build-zeebe
       id: build-camunda
+      env:
+        VITE_ENABLE_VARIABLE_HISTORY: 'true'
       with:
         maven-extra-args: -Dskip.fe.build=false
 

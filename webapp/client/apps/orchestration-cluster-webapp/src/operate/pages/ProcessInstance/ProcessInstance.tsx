@@ -28,6 +28,7 @@ import {useModificationController} from './useProcessInstanceModification';
 import {useModificationLeaveBlocker} from './useModificationLeaveBlocker';
 import {ProcessInstanceHelperModal} from './ProcessInstanceHelperModal';
 import {useProcessInstance} from './processInstance.queries';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {
 	getProcessInstanceTabPath,
 	hasProcessInstanceSelection,
@@ -99,7 +100,8 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 			search.elementId !== undefined &&
 			diagram?.businessObjects[search.elementId]?.$type === 'bpmn:CallActivity';
 		previousSelection.current = {processInstanceId, hasSelection, elementId: search.elementId};
-		if (!isModificationModeEnabled && (isFirstSelection || isSwitchingToCallActivity)) {
+		const isVariableHistoryOpen = ENABLE_VARIABLE_HISTORY && search.variableHistory !== undefined;
+		if (!isModificationModeEnabled && !isVariableHistoryOpen && (isFirstSelection || isSwitchingToCallActivity)) {
 			void navigate({
 				to: getProcessInstanceTabPath(processInstance.hasIncident ? 'incidents' : 'details'),
 				params: {processInstanceId},

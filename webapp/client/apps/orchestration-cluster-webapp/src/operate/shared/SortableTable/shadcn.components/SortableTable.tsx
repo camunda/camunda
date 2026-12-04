@@ -25,6 +25,7 @@ type Column<TRow> = {
 	sortKey?: string;
 	isDefault?: boolean;
 	defaultOrder?: QuerySortOrder;
+	className?: string;
 	render: (row: TRow) => React.ReactNode;
 };
 
@@ -81,6 +82,8 @@ type BaseProps<TRow> = {
 	onVerticalScrollStartReach?: () => void;
 	onVerticalScrollEndReach?: () => void;
 	onRowClick?: (row: TRow) => void;
+	before?: React.ReactNode;
+	after?: React.ReactNode;
 	'data-testid'?: string;
 };
 
@@ -118,13 +121,17 @@ function getDataTableOverrides({
 	isEmpty,
 	hasSelectionColumn,
 	hasScrollHandlers,
+	hasSlots,
 }: {
 	isEmpty: boolean;
 	hasSelectionColumn: boolean;
 	hasScrollHandlers: boolean;
+	hasSlots: boolean;
 }) {
 	return cn(
-		hasScrollHandlers && 'h-full',
+		hasScrollHandlers && !hasSlots && 'h-full',
+		hasSlots &&
+			'[&_[data-slot=table-container]]:overflow-visible [&_[data-slot=table-header]]:sticky [&_[data-slot=table-header]]:top-0 [&_[data-slot=table-header]]:z-10',
 		// data-table > div, table-container, table: stretch the empty state to the panel height;
 		// table-header tr: keep the header row at 40px while stretched
 		isEmpty &&
@@ -174,10 +181,13 @@ function SortableTable<TRow>(props: Props<TRow>) {
 		onVerticalScrollStartReach,
 		onVerticalScrollEndReach,
 		onRowClick,
+		before,
+		after,
 		'data-testid': dataTestId,
 	} = props;
 	const selection = props.selectionType === 'checkbox' ? props : undefined;
 	const hasScrollHandlers = onVerticalScrollStartReach !== undefined || onVerticalScrollEndReach !== undefined;
+	const hasSlots = before !== undefined || after !== undefined;
 
 	const navigate = useNavigate();
 	const search = useSearch({strict: false}) as {sort?: string};
@@ -220,7 +230,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 	// eslint-disable-next-line react-hooks/refs
 	columnsRef.current = columns;
 	const columnsSignature = columns
-		.map((column) => [column.key, column.sortKey ?? '', column.label].join('\u0000'))
+		.map((column) => [column.key, column.sortKey ?? '', column.label, column.className ?? ''].join('\u0000'))
 		.join('\u0001');
 
 	const isInitialLoad = isFetching && rows.length === 0;
@@ -232,10 +242,18 @@ function SortableTable<TRow>(props: Props<TRow>) {
 		() =>
 			columns.map((column, columnIndex) => ({
 				id: column.sortKey ?? `col-${column.key}`,
-				header: isCompactLoad ? '' : column.label,
+				header: isCompactLoad
+					? ''
+					: column.className === undefined
+						? column.label
+						: () => <span className={cn('block', column.className)}>{column.label}</span>,
 				enableSorting: column.sortKey !== undefined && !isCompactLoad,
 				accessorFn: column.sortKey !== undefined ? () => null : undefined,
-				cell: (info) => columnsRef.current[columnIndex]?.render(info.row.original),
+				cell: (info) => {
+					const current = columnsRef.current[columnIndex];
+					const content = current?.render(info.row.original);
+					return current?.className === undefined ? content : <div className={current.className}>{content}</div>;
+				},
 			})),
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[columnsSignature, isCompactLoad],
@@ -339,6 +357,64 @@ function SortableTable<TRow>(props: Props<TRow>) {
 		);
 	}
 
+	const table = (
+		<div
+			ref={tableRootRef}
+			onClickCapture={hasSelectionColumn ? trackCheckboxClick : undefined}
+			className={cn(
+				getDataTableOverrides({isEmpty: rows.length === 0, hasSelectionColumn, hasScrollHandlers, hasSlots}),
+			)}
+			data-testid={dataTestId}
+		>
+			{/* oxlint-disable-next-line camunda-ds/prefer-link-props -- row click selects the row, it does not navigate */}
+			<DataTable<TRow>
+				columns={dataColumns}
+				data={rows}
+				getRowId={rowKey}
+				borderless={borderless}
+				fillHeight={!hasSlots && (hasScrollHandlers || rows.length === 0)}
+				aria-label={ariaLabel}
+				size={DS_TABLE_SIZE[size]}
+				emptyState={emptyState}
+				loading={isInitialLoad}
+				loadingRowCount={isCompactLoad ? loadingRowCount : undefined}
+				infiniteScroll={
+					hasScrollHandlers
+						? {
+								root: hasSlots ? 'window' : 'self',
+								hasPreviousPage: onVerticalScrollStartReach !== undefined && hasPreviousPage,
+								hasNextPage: onVerticalScrollEndReach !== undefined && hasNextPage,
+								isFetchingPreviousPage,
+								isFetchingNextPage,
+								onLoadPrevious: onVerticalScrollStartReach,
+								onLoadNext: onVerticalScrollEndReach,
+							}
+						: undefined
+				}
+				rowSelection={
+					selectedRowIds === undefined ? undefined : {selectedRowIds, onSelectedRowsChange: handleSelectedRowsChange}
+				}
+				selectAllRowsLabel={selection?.selectAllLabel}
+				getRowSelectionLabel={selection === undefined ? undefined : (row) => selection.selectRowLabel(rowKey(row))}
+				batchActions={batchActions}
+				batchActionsLabel={selection?.batchActionsLabel}
+				batchActionsCancelLabel={selection?.batchActionsCancelLabel}
+				selectionCountLabel={selection?.selectionCountLabel}
+				getSelectedRows={selection === undefined ? undefined : getSelectedRows}
+				onRowClick={onRowClick}
+				expansion={expansion}
+				getRowCanExpand={expansion === undefined ? undefined : (row) => expansion(row) != null}
+				expandRowLabel={expandRowLabel}
+				collapseRowLabel={collapseRowLabel}
+				sorting={
+					hasSortableColumns && !isCompactLoad
+						? {manual: true, sortState, onSortingChange: handleSortingChange}
+						: undefined
+				}
+			/>
+		</div>
+	);
+
 	return (
 		<div className={cn('relative', hasScrollHandlers && 'h-full min-h-0 flex-1', className)}>
 			{isFetching && !isInitialLoad && (
@@ -348,59 +424,15 @@ function SortableTable<TRow>(props: Props<TRow>) {
 					data-testid={dataTestId !== undefined ? `${dataTestId}-loading-overlay` : undefined}
 				/>
 			)}
-			<div
-				ref={tableRootRef}
-				onClickCapture={hasSelectionColumn ? trackCheckboxClick : undefined}
-				className={cn(getDataTableOverrides({isEmpty: rows.length === 0, hasSelectionColumn, hasScrollHandlers}))}
-				data-testid={dataTestId}
-			>
-				{/* oxlint-disable-next-line camunda-ds/prefer-link-props -- row click selects the row, it does not navigate */}
-				<DataTable<TRow>
-					columns={dataColumns}
-					data={rows}
-					getRowId={rowKey}
-					borderless={borderless}
-					fillHeight={hasScrollHandlers || rows.length === 0}
-					aria-label={ariaLabel}
-					size={DS_TABLE_SIZE[size]}
-					emptyState={emptyState}
-					loading={isInitialLoad}
-					loadingRowCount={isCompactLoad ? loadingRowCount : undefined}
-					infiniteScroll={
-						hasScrollHandlers
-							? {
-									root: 'self',
-									hasPreviousPage: onVerticalScrollStartReach !== undefined && hasPreviousPage,
-									hasNextPage: onVerticalScrollEndReach !== undefined && hasNextPage,
-									isFetchingPreviousPage,
-									isFetchingNextPage,
-									onLoadPrevious: onVerticalScrollStartReach,
-									onLoadNext: onVerticalScrollEndReach,
-								}
-							: undefined
-					}
-					rowSelection={
-						selectedRowIds === undefined ? undefined : {selectedRowIds, onSelectedRowsChange: handleSelectedRowsChange}
-					}
-					selectAllRowsLabel={selection?.selectAllLabel}
-					getRowSelectionLabel={selection === undefined ? undefined : (row) => selection.selectRowLabel(rowKey(row))}
-					batchActions={batchActions}
-					batchActionsLabel={selection?.batchActionsLabel}
-					batchActionsCancelLabel={selection?.batchActionsCancelLabel}
-					selectionCountLabel={selection?.selectionCountLabel}
-					getSelectedRows={selection === undefined ? undefined : getSelectedRows}
-					onRowClick={onRowClick}
-					expansion={expansion}
-					getRowCanExpand={expansion === undefined ? undefined : (row) => expansion(row) != null}
-					expandRowLabel={expandRowLabel}
-					collapseRowLabel={collapseRowLabel}
-					sorting={
-						hasSortableColumns && !isCompactLoad
-							? {manual: true, sortState, onSortingChange: handleSortingChange}
-							: undefined
-					}
-				/>
-			</div>
+			{hasSlots ? (
+				<div className="h-full min-h-0 overflow-auto">
+					{before}
+					{table}
+					{after}
+				</div>
+			) : (
+				table
+			)}
 		</div>
 	);
 }

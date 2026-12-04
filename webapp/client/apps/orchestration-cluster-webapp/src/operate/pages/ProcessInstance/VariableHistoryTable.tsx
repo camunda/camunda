@@ -1,0 +1,186 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+
+import {Fragment, useRef} from 'react';
+import {useTranslation} from 'react-i18next';
+import {
+	DataTable,
+	InlineNotification,
+	Table,
+	TableBody,
+	TableCell,
+	TableContainer,
+	TableExpandHeader,
+	TableExpandRow,
+	TableExpandedRow,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from '@carbon/react';
+import type {BusinessObjects} from 'bpmn-js/lib/NavigatedViewer';
+import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
+import {ColumnHeader} from '#/operate/shared/SortableTable/ColumnHeader';
+import {InfiniteScroller} from '#/operate/shared/InfiniteScroller/InfiniteScroller';
+import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
+import {getVariableHistoryActor} from './getVariableHistoryActor';
+import {getVariableOperationLabel} from './getVariableOperationLabel';
+import {isValueUnavailable} from './isValueUnavailable';
+import {VariableHistoryStep} from './VariableHistoryStep';
+import {VariableHistoryEntryDetails} from './VariableHistoryEntryDetails';
+import {GapMarker, ScrollContainer, SecondaryLine, TwoLines, ValuePreview} from './variableHistory.styled';
+
+type Props = {
+	variableName: string;
+	items: VariableHistoryItem[];
+	order: QuerySortOrder;
+	hasGap: boolean;
+	unrecordedSourcesMessage: string | null;
+	businessObjects?: BusinessObjects;
+	resolveElementName: (elementId: string) => string;
+	onVerticalScrollEndReach: () => void;
+};
+
+const VariableHistoryTable: React.FC<Props> = ({
+	variableName,
+	items,
+	order,
+	hasGap,
+	unrecordedSourcesMessage,
+	businessObjects,
+	resolveElementName,
+	onVerticalScrollEndReach,
+}) => {
+	const {t} = useTranslation();
+	const scrollableContainerRef = useRef<HTMLDivElement | null>(null);
+	const headers = [
+		{key: 'step', header: t('operate.processInstance.variableHistory.columns.step')},
+		{key: 'actor', header: t('operate.processInstance.variableHistory.columns.actor')},
+		{key: 'how', header: t('operate.processInstance.variableHistory.columns.how')},
+		{key: 'value', header: t('operate.processInstance.variableHistory.columns.value')},
+		{key: 'time', header: t('operate.processInstance.variableHistory.columns.time'), sortKey: 'variableHistoryItemKey'},
+	];
+	const itemsByKey = new Map(items.map((item) => [item.variableHistoryItemKey, item]));
+	const rows = items.map((item) => {
+		const actor = getVariableHistoryActor(item, {t, getElementName: resolveElementName});
+		const valueUnavailable = isValueUnavailable(item.value);
+		const [date, time] = formatTimestamp(item.timestamp).split(' ');
+		return {
+			id: item.variableHistoryItemKey,
+			step: (
+				<VariableHistoryStep
+					elementId={item.elementId}
+					elementInstanceKey={item.elementInstanceKey}
+					businessObjects={businessObjects}
+					resolveElementName={resolveElementName}
+				/>
+			),
+			actor: (
+				<TwoLines>
+					<span>{actor.name}</span>
+					{actor.typeLabel !== actor.name && <SecondaryLine>{actor.typeLabel}</SecondaryLine>}
+				</TwoLines>
+			),
+			how: getVariableOperationLabel(t, item.variableOperationType),
+			value: (
+				<ValuePreview $isUnavailable={valueUnavailable}>
+					{valueUnavailable ? t('operate.processInstance.variableHistory.valueUnavailable') : item.value}
+				</ValuePreview>
+			),
+			time: (
+				<TwoLines>
+					<span>{date}</span>
+					<SecondaryLine>{time}</SecondaryLine>
+				</TwoLines>
+			),
+		};
+	});
+	const gapMarker = hasGap ? (
+		<GapMarker>
+			<InlineNotification
+				kind="info"
+				lowContrast
+				hideCloseButton
+				title={t('operate.processInstance.variableHistory.gapHeading')}
+				subtitle={unrecordedSourcesMessage ?? undefined}
+			/>
+		</GapMarker>
+	) : null;
+
+	return (
+		<ScrollContainer ref={scrollableContainerRef}>
+			{order === 'ASC' && gapMarker}
+			<DataTable rows={rows} headers={headers} size="sm">
+				{({rows, getTableProps, getRowProps, getExpandHeaderProps}) => (
+					<TableContainer>
+						<Table
+							{...getTableProps()}
+							isSortable
+							aria-label={t('operate.processInstance.variableHistory.list', {name: variableName})}
+						>
+							<TableHead>
+								<TableRow>
+									<TableExpandHeader
+										{...getExpandHeaderProps()}
+										aria-label={t('operate.processInstance.variableHistory.expandRow')}
+									/>
+									{headers.map(({key, header, sortKey}) =>
+										sortKey === undefined ? (
+											<TableHeader key={key} isSortable={false}>
+												{header}
+											</TableHeader>
+										) : (
+											<ColumnHeader key={key} sortKey={sortKey} label={header} isDefault defaultOrder="DESC" />
+										),
+									)}
+								</TableRow>
+							</TableHead>
+							<InfiniteScroller
+								onVerticalScrollEndReach={onVerticalScrollEndReach}
+								scrollableContainerRef={scrollableContainerRef}
+							>
+								<TableBody>
+									{rows.map((row) => {
+										const item = itemsByKey.get(row.id);
+										if (item === undefined) {
+											return null;
+										}
+										const {key, ...rowProps} = getRowProps({row});
+										const label = t(
+											rowProps.isExpanded
+												? 'operate.processInstance.variableHistory.collapseRow'
+												: 'operate.processInstance.variableHistory.expandRow',
+										);
+										return (
+											<Fragment key={key}>
+												<TableExpandRow {...rowProps} aria-label={label} expandIconDescription={label}>
+													{row.cells.map((cell) => (
+														<TableCell key={cell.id} data-column-key={cell.info.header}>
+															{cell.value}
+														</TableCell>
+													))}
+												</TableExpandRow>
+												{rowProps.isExpanded && (
+													<TableExpandedRow colSpan={headers.length + 1}>
+														<VariableHistoryEntryDetails item={item} resolveElementName={resolveElementName} />
+													</TableExpandedRow>
+												)}
+											</Fragment>
+										);
+									})}
+								</TableBody>
+							</InfiniteScroller>
+						</Table>
+					</TableContainer>
+				)}
+			</DataTable>
+			{order === 'DESC' && gapMarker}
+		</ScrollContainer>
+	);
+};
+
+export {VariableHistoryTable};

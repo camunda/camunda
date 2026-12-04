@@ -1,0 +1,15 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+
+.bpmn-viewer-theme .op-history-preview .djs-visual {
+	filter: drop-shadow(0 0 3px var(--info-action-default));
+}
+
+.bpmn-viewer-theme .op-history-preview .djs-visual > :first-child {
+	stroke-dasharray: 6 3;
+}

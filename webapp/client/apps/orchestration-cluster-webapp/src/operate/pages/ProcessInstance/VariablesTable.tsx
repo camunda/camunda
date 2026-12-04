@@ -37,6 +37,9 @@ import {parseDocumentVariable} from './parseDocumentVariable';
 import {DocumentValueCell} from './DocumentValueCell';
 import {ViewDocumentListButton} from './ViewDocumentListButton';
 import {VariablesError} from './VariablesError';
+import {VariableHistoryButton} from './VariableHistoryButton';
+import {useVariableHistoryFocusFallback} from './useVariableHistoryFocusFallback';
+import {useVariableHistoryContext} from './useVariableHistoryContext';
 import type {NewVariableFormValues, VariableFormValues} from './variableFormValues';
 import {
 	DimmableResults,
@@ -60,6 +63,9 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {canQuery, isVariableModificationAllowed} = useVariableScope();
 	const canEditVariables = useCanEditVariables();
+	const {isEnabled: isVariableHistoryEnabled} = useVariableHistoryContext();
+	const showHistoryButton = isVariableHistoryEnabled && !isModificationModeEnabled;
+	const operationsWidth = showHistoryButton ? '152px' : '120px';
 	const [searchValue, setSearchValue] = useState('');
 	const [showDocumentsOnly, setShowDocumentsOnly] = useState(false);
 	const debouncedSearchValue = useDebouncedValue(searchValue, SEARCH_DEBOUNCE_MS);
@@ -75,6 +81,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 		placeholderData: keepPreviousData,
 		refetchOnMount: false,
 	});
+	const searchRef = useVariableHistoryFocusFallback(!isLoading && data !== undefined && !isPlaceholderData);
 	const pages = useMemo(
 		() =>
 			(data?.pages ?? []).map((page) =>
@@ -108,6 +115,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 				<FilterSwitcherContainer>
 					<VariablesSearch>
 						<Search
+							ref={searchRef}
 							size="sm"
 							labelText={t('operate.processInstance.variables.search')}
 							placeholder={t('operate.processInstance.variables.search')}
@@ -165,7 +173,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 								cellContent: (
 									<span className="cds--visually-hidden">{t('operate.processInstance.operations.actions')}</span>
 								),
-								width: '120px',
+								width: operationsWidth,
 							},
 						]}
 						onVerticalScrollEndReach={() => {
@@ -198,7 +206,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 																}}
 															/>
 														),
-														width: '120px',
+														width: operationsWidth,
 													},
 												],
 											}))}
@@ -276,6 +284,9 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 													variableName={name}
 												/>
 											)}
+											{showHistoryButton && initialValues?.name !== name && (
+												<VariableHistoryButton variableKey={variableKey} variableName={name} />
+											)}
 											{documentResult === null &&
 												canEditRow &&
 												(initialValues?.name === name ? (
@@ -298,7 +309,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 												))}
 										</Operations>
 									),
-									width: '120px',
+									width: operationsWidth,
 								},
 							],
 						}))}

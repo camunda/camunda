@@ -248,6 +248,11 @@ camunda-platform:
         elasticsearch:
           # ECK Service name (templates/elasticsearch.yml), not the old Bitnami "elasticsearch".
           url: http://elasticsearch-es-http:9200
+    env:
+    - name: CAMUNDA_DATA_AUDITLOG_CLIENT_CATEGORIES_0
+      value: DEPLOYED_RESOURCES
+    - name: CAMUNDA_DATA_AUDITLOG_ENGINE_CATEGORIES_0
+      value: DEPLOYED_RESOURCES
     resources:
       limits:
         cpu: "1"
