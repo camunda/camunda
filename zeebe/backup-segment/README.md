@@ -116,6 +116,52 @@ interpreting v1 offsets or checksums.
   extent to the original v1 fields (`16` bytes / `28` total bytes), so additive SBE fixed fields
   never break older or rebuilt v1 readers.
 
+## Reader and writer API (`BackupSegment`, `BackupSegmentWriter`)
+
+- `BackupSegmentWriter.open(OutputStream, LogId, UUID[, Options])` — streams entries into zstd
+  frames without buffering uncompressed frames on heap; any I/O failure is terminal so `finish()`
+  can never emit a footer overstating coverage.
+  - `writer.append(BackupSegmentEntryView)` — appends an entry, including a view reused by a cursor
+    (for rollups), without copying it.
+  - `writer.append(DirectBuffer serializedRecord)` — appends a serialized journal `RecordData`
+    message, on-heap or off-heap, after verifying its length bounds and layout, without copying it.
+- `BackupSegment.open(long objectSize, RangeFetcher)` — fetches and verifies footer + metadata (in
+  one range request when metadata plus the 79-byte footer fit within 16 KiB, or two otherwise) and
+  binds the fetcher to the returned `BackupSegment`. Validates tail `formatVersion` only, allowing
+  tail-only readers to inspect segments with newer `bodyFormatVersion` values:
+  - `segment.openFrame(int frameIndex)` — validates `bodyFormatVersion`, fetches one compressed zstd
+    frame into memory, verifies single-frame compressed bounds and the v1 zstd content-checksum
+    flag, and streams its entries.
+  - `segment.openEntriesFrom(long afterPosition)` — validates `bodyFormatVersion` and lazily fetches
+    frames one at a time starting at the last frame with `firstPosition <= afterPosition + 1` (a
+    frame starting at `afterPosition + 1` already holds the next record), returning an empty cursor
+    with zero body fetches when `footer().positions()` is present and `last <= afterPosition`
+    (segments without application records return their whole body).
+  - `segment.bodyRangeFrom(long afterPosition)` — returns the compressed byte range from the frame
+    `openEntriesFrom(afterPosition)` starts at to the end of the body, or empty when
+    `footer().positions()` is present and `last <= afterPosition` (segments without application
+    records return their whole body), so callers can stream all remaining frames through
+    `segment.openEntries(InputStream, long)` with one ranged object-store request instead of one
+    request per frame. Works on tail metadata alone regardless of `bodyFormatVersion`.
+  - `segment.openEntries(InputStream[, long length])` / `segment.readAll(InputStream)` — validates
+    `bodyFormatVersion` and streams (or eagerly reads) this segment's body or a ranged suffix.
+- `BackupSegmentFooter.decode(byte[] tail)` — decodes and verifies the 79-byte footer from a tail
+  slice (checking tail `formatVersion` only).
+- `BackupSegment.openEntries(InputStream, BackupSegmentFooter)` (or `(InputStream, long bodyLength,
+  int bodyFormatVersion)`) — constant-memory pull cursor streaming a `.seg` body frame-by-frame
+  after checking `bodyFormatVersion`, without closing the caller's stream (enforcing zstd
+  content-checksum flags and entry-per-frame boundaries identically to `openFrame`).
+- `BackupSegment.readAll(InputStream, BackupSegmentFooter)` — eager convenience method copying all
+  entries from a body into an in-memory `List`.
+- `BackupSegmentEntryCursor.next()` — returns a `BackupSegmentEntryView` that is reused across
+  entries and valid until the next `next()` or `close()`; entries are decoded in place in a 128 KiB
+  slab, so iterating allocates nothing per entry. Call `view.copy()` to retain an entry. Each zstd
+  frame's XXH64 content checksum is verified only when that frame finishes decompressing, and
+  `close()` does not drain or verify an unexhausted frame; consumers that need verified data before
+  side effects must exhaust the cursor/frame (staging copies if needed) or use `readAll()`.
+- `BackupSegmentEntryCursor.records()` — adapts any full or ranged entry cursor into a
+  `RawLogRecordCursor<IOException>` that plugs directly into `LogRecordReader.open(...)`.
+
 ## Object-store key layout (`LogId`, `BackupSegmentKey`)
 
 ```text
