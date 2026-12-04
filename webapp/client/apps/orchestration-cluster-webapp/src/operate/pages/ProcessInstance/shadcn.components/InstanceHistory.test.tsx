@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {useState} from 'react';
 import {afterEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
@@ -29,6 +30,7 @@ import {
 import {ProcessInstancePageProvider} from '../ProcessInstancePageProvider';
 import {processInstanceSearchSchema} from '../processInstanceSearch';
 import {useRouterState} from '@tanstack/react-router';
+import {createModificationState} from '../modifications/mocks';
 import {InstanceHistory} from './InstanceHistory';
 
 const instance = createProcessInstance({processDefinitionName: 'Order process'});
@@ -53,6 +55,22 @@ const nested = createElementInstance({
 	elementName: 'Nested task',
 	hasIncident: true,
 });
+const otherProcessInstanceId = '2251799813800999';
+const pagedItems = Array.from({length: 150}, (_, index) =>
+	createElementInstance({
+		elementId: `task-${index}`,
+		elementInstanceKey: String(2251799813900000 + index),
+		elementName: `Task ${index}`,
+	}),
+);
+const otherPagedItems = Array.from({length: 150}, (_, index) =>
+	createElementInstance({
+		processInstanceKey: otherProcessInstanceId,
+		elementId: `other-task-${index}`,
+		elementInstanceKey: String(2251799813910000 + index),
+		elementName: `Other task ${index}`,
+	}),
+);
 
 afterEach(async () => {
 	await cleanup();
@@ -69,6 +87,43 @@ function Harness() {
 		>
 			<InstanceHistory />
 		</ProcessInstancePageProvider>
+	);
+}
+
+function ModificationHarness() {
+	const search = useRouterState({select: (state) => state.location.search});
+	return (
+		<ProcessInstancePageProvider
+			processInstanceId={instance.processInstanceKey}
+			processInstance={instance}
+			search={processInstanceSearchSchema.parse(search)}
+			modification={{state: createModificationState([]), isModificationModeEnabled: true, dispatch: () => {}}}
+		>
+			<InstanceHistory />
+		</ProcessInstancePageProvider>
+	);
+}
+
+function SwitchingHarness() {
+	const search = useRouterState({select: (state) => state.location.search});
+	const [processInstanceId, setProcessInstanceId] = useState(instance.processInstanceKey);
+	return (
+		<div style={{height: '320px'}} className="flex flex-col">
+			<ProcessInstancePageProvider
+				processInstanceId={processInstanceId}
+				processInstance={createProcessInstance({
+					processInstanceKey: processInstanceId,
+					processDefinitionName: 'Order process',
+					state: processInstanceId === instance.processInstanceKey ? 'COMPLETED' : 'ACTIVE',
+				})}
+				search={processInstanceSearchSchema.parse(search)}
+			>
+				<InstanceHistory />
+				<button type="button" onClick={() => setProcessInstanceId(otherProcessInstanceId)}>
+					Open other instance
+				</button>
+			</ProcessInstancePageProvider>
+		</div>
 	);
 }
 
@@ -104,6 +159,34 @@ function renderHistory(
 	return renderWithRouter(Harness, {
 		path,
 		initialEntry: `/operate/processes/${instance.processInstanceKey}/variables${query}`,
+	});
+}
+
+function renderSwitchingPagedHistory(worker: SetupWorker) {
+	worker.use(
+		mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+		mockQueryBatchOperationItemsEndpoint({successResponse: HttpResponse.json(createQueryElementInstancesResponse())}),
+		mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(pagedItems[0])}),
+		mockQueryElementInstancesEndpoint({
+			schema: z.object({
+				filter: z.object({elementInstanceScopeKey: z.literal(instance.processInstanceKey)}),
+				page: z.object({from: z.literal(0)}),
+			}),
+			successResponse: HttpResponse.json(createQueryElementInstancesResponse(pagedItems.slice(50, 150), 150)),
+			failureResponse: HttpResponse.json(createQueryElementInstancesResponse()),
+		}),
+		mockQueryElementInstancesEndpoint({
+			schema: z.object({
+				filter: z.object({elementInstanceScopeKey: z.literal(otherProcessInstanceId)}),
+				page: z.object({from: z.literal(0)}),
+			}),
+			successResponse: HttpResponse.json(createQueryElementInstancesResponse(otherPagedItems.slice(0, 100), 150)),
+			failureResponse: HttpResponse.json(createQueryElementInstancesResponse()),
+		}),
+	);
+	return renderWithRouter(SwitchingHarness, {
+		path,
+		initialEntry: `/operate/processes/${instance.processInstanceKey}/variables`,
 	});
 }
 
@@ -206,6 +289,7 @@ describe('InstanceHistory (design system)', () => {
 
 		await expect.element(screen.getByRole('radio', {name: 'Incidents'})).toBeChecked();
 		await expect.element(screen.getByText('1 matching element')).toBeVisible();
+		await expect.element(screen.getByText('1 matching element')).toHaveAttribute('aria-live', 'polite');
 	});
 
 	it('should show a forbidden message when the history is not accessible', async ({worker}) => {
@@ -282,5 +366,53 @@ describe('InstanceHistory (design system)', () => {
 
 		await expect.element(screen.getByText('1 matching element')).toBeVisible();
 		await expect.element(screen.getByRole('treeitem', {name: /Nested task/})).toBeVisible();
+	});
+
+	it('should start the next instance from the top after paging', async ({worker}) => {
+		const screen = await renderSwitchingPagedHistory(worker);
+		await expect.element(screen.getByRole('treeitem', {name: /Task 149$/})).toBeInTheDocument();
+		await expect.element(screen.getByRole('treeitem', {name: /Task 0$/})).not.toBeInTheDocument();
+
+		await userEvent.hover(screen.getByRole('button', {name: 'Open other instance'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Open other instance'}));
+
+		await expect.element(screen.getByRole('treeitem', {name: /Order process/})).toBeVisible();
+		await expect.element(screen.getByRole('treeitem', {name: /Task 149$/})).not.toBeInTheDocument();
+	});
+
+	it.for([
+		{query: '?elementSearch=missing', heading: 'No matching elements'},
+		{query: '?elementStatus=active', heading: 'No active elements'},
+		{query: '?elementStatus=incidents', heading: 'No elements with incidents'},
+	])('should announce empty results for "$heading"', async ({query, heading}, {worker}) => {
+		const screen = await renderHistory(worker, {
+			query,
+			handlers: [
+				mockQueryElementInstancesEndpoint({
+					successResponse: HttpResponse.json(createQueryElementInstancesResponse([])),
+				}),
+			],
+		});
+
+		await expect.element(screen.getByText('0 matching elements')).toHaveAttribute('aria-live', 'polite');
+		await expect.element(screen.getByText(heading)).toBeVisible();
+	});
+
+	it('should hide the search, sort, and display controls in modification mode', async ({worker}) => {
+		worker.use(
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: HttpResponse.json(createQueryElementInstancesResponse())}),
+			scopedElementInstances(instance.processInstanceKey, [leaf]),
+		);
+		const screen = await renderWithRouter(ModificationHarness, {
+			path,
+			initialEntry: `/operate/processes/${instance.processInstanceKey}/variables?elementSearch=nested&elementStatus=incidents`,
+		});
+
+		await expect.element(screen.getByRole('treeitem', {name: /Leaf task/})).toBeVisible();
+		await expect.element(screen.getByText('1 matching element')).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('searchbox', {name: 'Search instance history'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('switch', {name: 'End date'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'Latest first'})).not.toBeInTheDocument();
 	});
 });
