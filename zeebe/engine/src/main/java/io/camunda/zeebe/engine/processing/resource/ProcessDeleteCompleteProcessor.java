@@ -23,11 +23,13 @@ import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 
 /**
- * Aggregates per-partition drain reports on the deployment partition. Each report clears the
- * reporting partition ({@link ProcessIntent#DELETE_COMPLETED}); once none remain, the definition is
- * marked gone cluster-wide ({@link ProcessIntent#FULLY_DELETED}) and its history is deleted if the
- * deletion asked for it. Physical removal already happened locally on each partition (see {@code
- * BpmnProcessDeletionBehavior}).
+ * Serves only deletions that started before deletions tracked their drains through the deletion's
+ * command distribution (see {@link ProcessFullyDeleteProcessor}), i.e. that left pending-deletion
+ * entries. Aggregates per-partition drain reports on the deployment partition. Each report clears
+ * the reporting partition ({@link ProcessIntent#DELETE_COMPLETED}); once none remain, the
+ * definition is marked gone cluster-wide ({@link ProcessIntent#FULLY_DELETED}) and its history is
+ * deleted if the deletion asked for it. Physical removal already happened locally on each partition
+ * (see {@code BpmnProcessDeletionBehavior}).
  */
 @ExcludeAuthorizationCheck
 public final class ProcessDeleteCompleteProcessor

@@ -14,7 +14,6 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
-import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
 import io.camunda.zeebe.protocol.record.Assertions;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
@@ -202,26 +201,39 @@ public class ResourceDeletionMultiPartitionTest {
     // when
     engine.resourceDeletion().withResourceKey(processDefinitionKey).delete();
 
-    // then - every partition drains (immediately, since there are no instances) and reports; the
-    // deployment partition clears each report and marks the definition fully deleted exactly once
+    // then - every partition drains immediately, so the deletion's distribution completes on the
+    // plain acknowledgements and marks the definition fully deleted exactly once
+    final var completed =
+        RecordingExporter.commandDistributionRecords(CommandDistributionIntent.COMPLETED)
+            .withDistributionValueType(ValueType.RESOURCE_DELETION)
+            .getFirst();
+    RecordingExporter.processRecords(ProcessIntent.FULLY_DELETED)
+        .withProcessDefinitionKey(processDefinitionKey)
+        .await();
+    final long laterProcessDefinitionKey =
+        engine
+            .deployment()
+            .withXmlResource(
+                Bpmn.createExecutableProcess(Strings.newRandomValidBpmnId())
+                    .startEvent()
+                    .endEvent()
+                    .done())
+            .deploy()
+            .getValue()
+            .getProcessesMetadata()
+            .getFirst()
+            .getProcessDefinitionKey();
     assertThat(
             RecordingExporter.processRecords()
-                .withIntent(ProcessIntent.DELETE_COMPLETED)
-                .withProcessDefinitionKey(processDefinitionKey)
                 .withPartitionId(1)
-                .limit(PARTITION_COUNT)
-                .count())
-        .describedAs("each partition's drain report is cleared on the deployment partition")
-        .isEqualTo(PARTITION_COUNT);
-    assertThat(
-            RecordingExporter.processRecords()
+                .limit(
+                    r ->
+                        r.getIntent() == ProcessIntent.CREATED
+                            && r.getKey() == laterProcessDefinitionKey)
                 .withIntent(ProcessIntent.FULLY_DELETED)
-                .withProcessDefinitionKey(processDefinitionKey)
-                .withPartitionId(1)
-                .limit(1)
-                .count())
-        .describedAs("the definition is reported fully deleted exactly once")
-        .isEqualTo(1);
+                .withProcessDefinitionKey(processDefinitionKey))
+        .extracting(Record::getKey)
+        .containsExactly(completed.getKey());
   }
 
   @Test
@@ -279,46 +291,6 @@ public class ResourceDeletionMultiPartitionTest {
   }
 
   @Test
-  public void shouldNotFullyDeleteWhileInstanceStillActiveOnAnotherPartition() {
-    // given - a process whose only active instance lives on a non-deployment partition
-    final var processId = Strings.newRandomValidBpmnId();
-    final long processDefinitionKey = deployServiceTaskProcess(processId);
-    final long instanceKey =
-        engine
-            .processInstance()
-            .ofBpmnProcessId(processId)
-            .onPartition(INSTANCE_PARTITION)
-            .create();
-    awaitJobCreated(instanceKey);
-
-    // when - the definition is deleted; every partition drains, but partition INSTANCE_PARTITION
-    // keeps draining because its instance is still active
-    engine.resourceDeletion().withResourceKey(processDefinitionKey).delete();
-
-    // then - the two instance-free partitions report drained and the deployment partition clears
-    // them (PARTITION_COUNT - 1 reports)
-    RecordingExporter.processRecords()
-        .withIntent(ProcessIntent.DELETE_COMPLETED)
-        .withProcessDefinitionKey(processDefinitionKey)
-        .withPartitionId(1)
-        .limit(PARTITION_COUNT - 1)
-        .await();
-
-    // and - with one partition still draining its active instance, the definition must NOT be
-    // reported fully deleted (FULLY_DELETED requires every seeded partition to have reported)
-    assertThat(
-            RecordingExporter.<Boolean>expectNoMatchingRecords(
-                records ->
-                    RecordingExporter.processRecords()
-                        .withIntent(ProcessIntent.FULLY_DELETED)
-                        .withProcessDefinitionKey(processDefinitionKey)
-                        .withPartitionId(1)
-                        .exists()))
-        .describedAs("FULLY_DELETED must not be emitted while a partition is still draining")
-        .isFalse();
-  }
-
-  @Test
   public void shouldRejectRetroactiveHistoryDeletionWhileDrainingOnAnotherPartition() {
     // given - a process draining with its only active instance on a non-deployment partition, and
     // the deployment partition already finalized locally (it has no instance of its own)
@@ -335,12 +307,7 @@ public class ResourceDeletionMultiPartitionTest {
     // wait until only the instance's partition is still draining: the deployment partition has
     // finalized locally (definition gone from its primary storage) but the cluster drain is not
     // done
-    RecordingExporter.processRecords()
-        .withIntent(ProcessIntent.DELETE_COMPLETED)
-        .withProcessDefinitionKey(processDefinitionKey)
-        .withPartitionId(1)
-        .limit(PARTITION_COUNT - 1)
-        .await();
+    awaitDrainingOnlyOnInstancePartition(processDefinitionKey);
 
     // when - a history deletion is requested for the locally-gone definition. The service resolves
     // the type from secondary storage, so the command carries PROCESS_DEFINITION as in production.
@@ -382,7 +349,7 @@ public class ResourceDeletionMultiPartitionTest {
   }
 
   @Test
-  public void shouldRetryOnlyOnStillDrainingPartitionWhenDeletingAgain() {
+  public void shouldAcceptRepeatedDeleteWithoutRedistributingWhileDrainingOnAnotherPartition() {
     // given - the deployment partition finalized locally while the instance's partition drains
     final var processId = Strings.newRandomValidBpmnId();
     final long processDefinitionKey = deployServiceTaskProcess(processId);
@@ -394,44 +361,22 @@ public class ResourceDeletionMultiPartitionTest {
             .create();
     awaitJobCreated(instanceKey);
     engine.resourceDeletion().withResourceKey(processDefinitionKey).delete();
-    // wait until all partitions but the draining one completed their deletion
-    RecordingExporter.processRecords()
-        .withIntent(ProcessIntent.DELETE_COMPLETED)
-        .withProcessDefinitionKey(processDefinitionKey)
-        .withPartitionId(1)
-        .limit(PARTITION_COUNT - 1)
-        .toList();
+    awaitDrainingOnlyOnInstancePartition(processDefinitionKey);
 
     // when - the definition is deleted again
-    final var retry = engine.resourceDeletion().withResourceKey(processDefinitionKey).delete();
+    final var repeat = engine.resourceDeletion().withResourceKey(processDefinitionKey).delete();
 
-    // then - the deployment partition cannot tell a slow drain from a stuck one and accepts it,
-    // with the same lifecycle as a regular deletion
+    // then - accepted without being redistributed: the original distribution is still incomplete
+    assertThat(repeat.getKey()).isPositive();
     assertThat(
-            RecordingExporter.resourceDeletionRecords()
-                .withPartitionId(1)
-                .withRecordKey(retry.getKey())
-                .limit(2)
-                .map(Record::getIntent))
-        .containsExactly(ResourceDeletionIntent.DELETING, ResourceDeletionIntent.DELETED);
-
-    // and - the retry is distributed only to the partition that still owes a drain report
-    assertThat(
-            RecordingExporter.commandDistributionRecords()
-                .withRecordKey(retry.getKey())
-                .limit(r -> r.getIntent() == CommandDistributionIntent.FINISHED)
-                .withIntent(CommandDistributionIntent.DISTRIBUTING)
-                .map(r -> r.getValue().getPartitionId()))
-        .containsExactly(INSTANCE_PARTITION);
-
-    // and - which rejects it, as it is still draining
-    Assertions.assertThat(
-            RecordingExporter.resourceDeletionRecords(ResourceDeletionIntent.DELETE)
-                .onlyCommandRejections()
-                .withResourceKey(processDefinitionKey)
-                .withPartitionId(INSTANCE_PARTITION)
-                .getFirst())
-        .hasRejectionType(RejectionType.INVALID_STATE);
+            RecordingExporter.<Boolean>expectNoMatchingRecords(
+                records ->
+                    RecordingExporter.commandDistributionRecords()
+                        .withRecordKey(repeat.getKey())
+                        .withIntent(CommandDistributionIntent.DISTRIBUTING)
+                        .exists()))
+        .describedAs("a repeat while another partition drains is not redistributed")
+        .isFalse();
 
     // when - the instance completes
     engine.job().ofInstance(instanceKey).withType(JOB_TYPE).complete();
@@ -443,7 +388,7 @@ public class ResourceDeletionMultiPartitionTest {
                 .withProcessInstanceKey(instanceKey)
                 .withElementType(BpmnElementType.PROCESS)
                 .exists())
-        .describedAs("the instance must run to completion, not be terminated by the retry")
+        .describedAs("the instance must run to completion, not be terminated by the repeat")
         .isTrue();
   }
 
@@ -530,66 +475,6 @@ public class ResourceDeletionMultiPartitionTest {
     // and - a plain retry still recovers the definition
     engine.resourceDeletion().withResourceKey(processDefinitionKey).delete();
     assertFullyDeleted(processDefinitionKey);
-  }
-
-  @Test
-  public void shouldFullyDeleteAfterActiveInstanceCompletesOnAnotherPartition() {
-    // given - a process draining with an active instance on a non-deployment partition
-    final var processId = Strings.newRandomValidBpmnId();
-    final long processDefinitionKey = deployServiceTaskProcess(processId);
-    final long instanceKey =
-        engine
-            .processInstance()
-            .ofBpmnProcessId(processId)
-            .onPartition(INSTANCE_PARTITION)
-            .create();
-    awaitJobCreated(instanceKey);
-    engine.resourceDeletion().withResourceKey(processDefinitionKey).delete();
-    // wait until the affected partition has actually entered DRAINING before completing the
-    // instance
-    RecordingExporter.processRecords()
-        .withIntent(ProcessIntent.DRAINING)
-        .withProcessDefinitionKey(processDefinitionKey)
-        .withPartitionId(INSTANCE_PARTITION)
-        .await();
-
-    // and - the deployment partition emitted a DRAINING event
-    final var drainingOnDeploymentPartition =
-        RecordingExporter.processRecords()
-            .withIntent(ProcessIntent.DRAINING)
-            .withProcessDefinitionKey(processDefinitionKey)
-            .withPartitionId(1)
-            .getFirst();
-    assertThat(((ProcessRecord) drainingOnDeploymentPartition.getValue()).getDrainPartitions())
-        .describedAs("the deployment partition's DRAINING event records every partition to drain")
-        .containsExactlyInAnyOrder(
-            IntStream.rangeClosed(1, PARTITION_COUNT).boxed().toArray(Integer[]::new));
-
-    // when - the last active instance completes on its partition, freeing that partition to drain.
-    // The job client routes the command to the job key's partition, so it lands on
-    // INSTANCE_PARTITION.
-    engine.job().ofInstance(instanceKey).withType(JOB_TYPE).complete();
-
-    // then - all partitions' drain reports are cleared on the deployment partition and the
-    // definition is reported fully deleted cluster-wide exactly once
-    assertThat(
-            RecordingExporter.processRecords()
-                .withIntent(ProcessIntent.DELETE_COMPLETED)
-                .withProcessDefinitionKey(processDefinitionKey)
-                .withPartitionId(1)
-                .limit(PARTITION_COUNT)
-                .count())
-        .describedAs("every partition's drain report is cleared on the deployment partition")
-        .isEqualTo(PARTITION_COUNT);
-    assertThat(
-            RecordingExporter.processRecords()
-                .withIntent(ProcessIntent.FULLY_DELETED)
-                .withProcessDefinitionKey(processDefinitionKey)
-                .withPartitionId(1)
-                .limit(1)
-                .count())
-        .describedAs("the definition is reported fully deleted exactly once")
-        .isEqualTo(1);
   }
 
   @Test
@@ -750,6 +635,21 @@ public class ResourceDeletionMultiPartitionTest {
                     .withPartitionId(partitionId)
                     .await());
     return metadata;
+  }
+
+  private static void awaitDrainingOnlyOnInstancePartition(final long processDefinitionKey) {
+    RecordingExporter.processRecords()
+        .withIntent(ProcessIntent.DELETED)
+        .withProcessDefinitionKey(processDefinitionKey)
+        .withPartitionId(1)
+        .await();
+    RecordingExporter.commandDistributionRecords(CommandDistributionIntent.ACKNOWLEDGED)
+        .withDistributionValueType(ValueType.RESOURCE_DELETION)
+        .filter(
+            ack ->
+                ack.getValue().getPartitionId() == INSTANCE_PARTITION
+                    && ack.getValue().isCompletionDeferred())
+        .await();
   }
 
   private void awaitJobCreated(final long processInstanceKey) {

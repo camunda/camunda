@@ -26,7 +26,9 @@ public enum ProcessIntent implements Intent {
   FULLY_DELETED((short) 6),
 
   SUSPENDED((short) 7),
-  RESUMED((short) 8);
+  RESUMED((short) 8),
+
+  FULLY_DELETE((short) 9);
 
   private final short value;
 
@@ -58,6 +60,8 @@ public enum ProcessIntent implements Intent {
         return SUSPENDED;
       case 8:
         return RESUMED;
+      case 9:
+        return FULLY_DELETE;
       default:
         return UNKNOWN;
     }
@@ -70,6 +74,6 @@ public enum ProcessIntent implements Intent {
 
   @Override
   public boolean isEvent() {
-    return this != DELETE_COMPLETE;
+    return this != DELETE_COMPLETE && this != FULLY_DELETE;
   }
 }
