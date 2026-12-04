@@ -1054,7 +1054,8 @@
                     "dueDate",
                     "priority",
                     "name",
-                    "businessId"
+                    "businessId",
+                    "displayName"
                   ],
                   "description": "The field to sort by."
                 },

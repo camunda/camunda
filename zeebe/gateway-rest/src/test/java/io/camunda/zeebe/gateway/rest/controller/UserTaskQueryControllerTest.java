@@ -69,6 +69,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "processInstanceKey": "1",
                         "rootProcessInstanceKey": "37",
                         "businessId": "biz-77",
+                        "displayName": null,
                         "processDefinitionKey": "2",
                         "processName": "ProcessName",
                         "elementInstanceKey": "3",
@@ -294,6 +295,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "processInstanceKey": "1",
                         "rootProcessInstanceKey": "37",
                         "businessId": "biz-77",
+                        "displayName": null,
                         "processDefinitionKey": "2",
                         "processName": "ProcessName",
                         "elementInstanceKey": "3",
@@ -997,7 +999,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                           "type": "about:blank",
                           "title": "Bad Request",
                           "status": 400,
-                          "detail": "Unexpected value 'unknownField' for enum field 'field'. Use any of the following values: [creationDate, completionDate, followUpDate, dueDate, priority, name, businessId]",
+                          "detail": "Unexpected value 'unknownField' for enum field 'field'. Use any of the following values: [creationDate, completionDate, followUpDate, dueDate, priority, name, businessId, displayName]",
                           "instance": "%s"
                         }""",
             USER_TASKS_SEARCH_URL);
