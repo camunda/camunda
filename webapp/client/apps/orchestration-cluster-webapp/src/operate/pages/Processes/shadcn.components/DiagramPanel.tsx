@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import kebabCase from 'lodash/kebabCase';
 import {useContext, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {BusinessObjects} from 'bpmn-js/lib/NavigatedViewer';
@@ -223,6 +224,14 @@ const DiagramPanel: React.FC<Props> = ({
 					<Diagram
 						key={selectedDefinitionKey}
 						xml={diagramData.xml}
+						download={
+							processDefinitionSelection.kind === 'single-version'
+								? {
+										xml: diagramData.xml,
+										filename: `${kebabCase(processDefinitionSelection.definition.name || processDefinitionSelection.definition.processDefinitionId)}_v${processDefinitionSelection.definition.version}.bpmn`,
+									}
+								: undefined
+						}
 						selectedElementIds={
 							isModificationMode
 								? [elementId, selectedTargetElementId].filter((id): id is string => id !== undefined)
