@@ -108,6 +108,25 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		await expect(page).toHaveURL(new RegExp(`/operate/processes/${PROCESS_INSTANCE_ID}/variables$`));
 	});
 
+	test('should render the requested process instance when opening the legacy instances URL', async ({
+		network,
+		operatePreviewProcessInstancePage,
+		page,
+	}) => {
+		const legacyInstance = createProcessInstance({processInstanceKey: '2251799813685999'});
+		network.use(
+			...processInstanceHeaderHandlers(legacyInstance),
+			mockGetProcessInstanceEndpoint({successResponse: HttpResponse.json(legacyInstance)}),
+		);
+
+		await page.goto(`/operate/instances/${legacyInstance.processInstanceKey}`);
+
+		await expect(page).toHaveURL(new RegExp(`/operate/processes/${legacyInstance.processInstanceKey}/variables$`));
+		await expect(operatePreviewProcessInstancePage.headerText(legacyInstance.processInstanceKey)).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.diagram).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.variablesTab).toBeVisible();
+	});
+
 	test('should download the BPMN of the instance as a named file', async ({
 		operatePreviewProcessInstancePage,
 		page,

@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {useState} from 'react';
 import {afterEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
@@ -29,6 +30,7 @@ import {
 import {ProcessInstancePageProvider} from '../ProcessInstancePageProvider';
 import {processInstanceSearchSchema} from '../processInstanceSearch';
 import {useRouterState} from '@tanstack/react-router';
+import {createModificationState} from '../modifications/mocks';
 import {InstanceHistory} from './InstanceHistory';
 
 const instance = createProcessInstance({processDefinitionName: 'Order process'});
@@ -69,6 +71,58 @@ function Harness() {
 		>
 			<InstanceHistory />
 		</ProcessInstancePageProvider>
+	);
+}
+
+const otherInstance = createProcessInstance({processInstanceKey: '2251799813800200', state: 'COMPLETED'});
+const pagedInstance = createProcessInstance({processInstanceKey: '2251799813800300', state: 'COMPLETED'});
+const pagedElements = Array.from({length: 150}, (_, index) =>
+	createElementInstance({
+		elementId: `paged-${index}`,
+		elementInstanceKey: String(2251799813810000 + index),
+		elementName: `Paged task ${index}`,
+		state: 'COMPLETED',
+	}),
+);
+const otherElement = createElementInstance({
+	elementId: 'other',
+	elementInstanceKey: '2251799813800201',
+	elementName: 'Other task',
+	state: 'COMPLETED',
+});
+
+function ModificationHarness() {
+	const search = useRouterState({select: (state) => state.location.search});
+	return (
+		<ProcessInstancePageProvider
+			processInstanceId={instance.processInstanceKey}
+			processInstance={instance}
+			search={processInstanceSearchSchema.parse(search)}
+			modification={{state: createModificationState([]), isModificationModeEnabled: true, dispatch: () => {}}}
+		>
+			<InstanceHistory />
+		</ProcessInstancePageProvider>
+	);
+}
+
+function SwitchingHarness() {
+	const search = useRouterState({select: (state) => state.location.search});
+	const [current, setCurrent] = useState(pagedInstance);
+	return (
+		<>
+			<button type="button" onClick={() => setCurrent(otherInstance)}>
+				Open other instance
+			</button>
+			<div style={{height: '300px'}} className="flex flex-col">
+				<ProcessInstancePageProvider
+					processInstanceId={current.processInstanceKey}
+					processInstance={current}
+					search={processInstanceSearchSchema.parse(search)}
+				>
+					<InstanceHistory />
+				</ProcessInstancePageProvider>
+			</div>
+		</>
 	);
 }
 
@@ -282,5 +336,89 @@ describe('InstanceHistory (design system)', () => {
 
 		await expect.element(screen.getByText('1 matching element')).toBeVisible();
 		await expect.element(screen.getByRole('treeitem', {name: /Nested task/})).toBeVisible();
+	});
+
+	it('should keep the typed search in the URL and drop it again when it is cleared', async ({worker}) => {
+		const screen = await renderHistory(worker);
+		await expect.element(screen.getByRole('treeitem', {name: /Leaf task/})).toBeVisible();
+
+		await userEvent.fill(screen.getByRole('searchbox', {name: 'Search instance history'}), 'nested');
+
+		await expect.poll(() => screen.router.state.location.search).toMatchObject({elementSearch: 'nested'});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Clear search', exact: true}));
+
+		await expect.poll(() => screen.router.state.location.search).not.toHaveProperty('elementSearch');
+		await expect.element(screen.getByRole('treeitem', {name: /Leaf task/})).toBeVisible();
+	});
+
+	it('should announce the matching element count politely', async ({worker}) => {
+		const screen = await renderHistory(worker, {query: '?elementStatus=incidents'});
+
+		await expect.element(screen.getByText('1 matching element')).toHaveAttribute('aria-live', 'polite');
+	});
+
+	it('should announce an empty result and explain that nothing matches', async ({worker}) => {
+		const screen = await renderHistory(worker, {
+			query: '?elementSearch=missing',
+			handlers: [
+				mockQueryElementInstancesEndpoint({
+					successResponse: HttpResponse.json(createQueryElementInstancesResponse([])),
+				}),
+			],
+		});
+
+		await expect.element(screen.getByText('0 matching elements')).toHaveAttribute('aria-live', 'polite');
+		await expect.element(screen.getByText('No matching elements')).toBeVisible();
+	});
+
+	it('should hide the search, sort, and display controls in modification mode', async ({worker}) => {
+		worker.use(
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: HttpResponse.json(createQueryElementInstancesResponse())}),
+			scopedElementInstances(instance.processInstanceKey, [leaf]),
+		);
+		const screen = await renderWithRouter(ModificationHarness, {
+			path,
+			initialEntry: `/operate/processes/${instance.processInstanceKey}/variables`,
+		});
+
+		await expect.element(screen.getByRole('treeitem', {name: /Leaf task/})).toBeVisible();
+		await expect.element(screen.getByRole('searchbox', {name: 'Search instance history'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('switch', {name: 'End date'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'Latest first'})).not.toBeInTheDocument();
+	});
+
+	it('should start the next instance from the top of its history after paging the previous one', async ({worker}) => {
+		const pagedResponse = (items: ElementInstance[]) =>
+			HttpResponse.json(createQueryElementInstancesResponse(items, pagedElements.length));
+		worker.use(
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: HttpResponse.json(createQueryElementInstancesResponse())}),
+			mockQueryElementInstancesEndpoint({successResponse: pagedResponse(pagedElements.slice(0, 100))}),
+		);
+		const screen = await renderWithRouter(SwitchingHarness, {
+			path,
+			initialEntry: `/operate/processes/${pagedInstance.processInstanceKey}/variables`,
+		});
+		await expect.element(screen.getByRole('treeitem', {name: /Paged task 0$/})).toBeVisible();
+		worker.use(mockQueryElementInstancesEndpoint({successResponse: pagedResponse(pagedElements.slice(50, 150))}));
+		screen.getByRole('treeitem', {name: 'Loading more elements'}).element().scrollIntoView();
+		await expect.element(screen.getByRole('treeitem', {name: /Paged task 149$/})).toBeInTheDocument();
+		worker.use(
+			mockQueryElementInstancesEndpoint({
+				schema: z.object({
+					filter: z.object({elementInstanceScopeKey: z.literal(otherInstance.processInstanceKey)}),
+					page: z.object({from: z.literal(0)}),
+				}),
+				successResponse: HttpResponse.json(createQueryElementInstancesResponse([otherElement])),
+				failureResponse: HttpResponse.json(createQueryElementInstancesResponse([])),
+			}),
+		);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Open other instance'}));
+
+		await expect.element(screen.getByRole('treeitem', {name: /Other task/})).toBeVisible();
+		await expect.element(screen.getByRole('treeitem', {name: /Paged task/})).not.toBeInTheDocument();
 	});
 });
