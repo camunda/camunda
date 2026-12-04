@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.processing.processdefinition;
 
+import io.camunda.zeebe.engine.metrics.SuspensionMetrics;
 import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
@@ -47,6 +48,7 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
   private final TypedResponseWriter responseWriter;
+  private final SuspensionMetrics suspensionMetrics;
 
   public ProcessDefinitionSuspensionSuspendProcessor(
       final ProcessingState processingState,
@@ -55,7 +57,8 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final CommandDistributionBehavior commandDistributionBehavior,
-      final StartEventHandover startEventHandover) {
+      final StartEventHandover startEventHandover,
+      final SuspensionMetrics suspensionMetrics) {
     behavior =
         new ProcessDefinitionSuspensionBehavior(
             processingState,
@@ -68,6 +71,7 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
     this.keyGenerator = keyGenerator;
     stateWriter = writers.state();
     responseWriter = writers.response();
+    this.suspensionMetrics = suspensionMetrics;
   }
 
   @Override
@@ -80,15 +84,16 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
 
     final var value = command.getValue();
     final long key = keyGenerator.nextKey();
-    final boolean hasStateChanges =
+    final int changedVersions =
         behavior.withStartEventHandover(value, () -> suspendVersions(value, resolved.get()));
 
     stateWriter.appendFollowUpEvent(key, ProcessDefinitionSuspensionIntent.SUSPENDED, value);
-    if (hasStateChanges) {
+    if (changedVersions > 0) {
       behavior.distribute(key, command);
     }
     responseWriter.writeAcceptedResponseOnCommand(
         key, ProcessDefinitionSuspensionIntent.SUSPENDED, value, command);
+    suspensionMetrics.definitionsSuspended(changedVersions);
   }
 
   /** Suspends the versions the deployment partition suspended, as decided there (see ADR 0015). */
@@ -121,10 +126,10 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
     return processingError;
   }
 
-  /** Returns whether any version changed. */
-  private boolean suspendVersions(
+  /** Returns the number of versions that changed. */
+  private int suspendVersions(
       final ProcessDefinitionSuspensionRecord value, final Iterator<DeployedProcess> versions) {
-    boolean hasStateChanges = false;
+    int changedVersions = 0;
     while (versions.hasNext()) {
       final var process = versions.next();
       final var outcome = outcomeOf(process);
@@ -133,10 +138,10 @@ public final class ProcessDefinitionSuspensionSuspendProcessor
       if (outcome == ProcessDefinitionSuspensionOutcome.SUSPENDED) {
         stateWriter.appendFollowUpEvent(
             keyGenerator.nextKey(), ProcessIntent.SUSPENDED, process.toProcessRecord());
-        hasStateChanges = true;
+        changedVersions++;
       }
     }
-    return hasStateChanges;
+    return changedVersions;
   }
 
   private ProcessDefinitionSuspensionOutcome outcomeOf(final DeployedProcess process) {

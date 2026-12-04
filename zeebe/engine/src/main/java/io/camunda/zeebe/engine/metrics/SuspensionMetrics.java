@@ -36,6 +36,8 @@ public final class SuspensionMetrics implements StreamProcessorLifecycleAware {
   private final Counter jobResumedCounter;
   private final Counter userTaskSuspendedCounter;
   private final Counter userTaskResumedCounter;
+  private final Counter definitionSuspendedCounter;
+  private final Counter definitionResumedCounter;
   private final Counter commandBufferedCounter;
   private final Counter commandDrainedCounter;
   private final Counter commandDroppedCounter;
@@ -78,6 +80,16 @@ public final class SuspensionMetrics implements StreamProcessorLifecycleAware {
         registerCounter(
             meterRegistry,
             SuspensionMetricsDoc.USER_TASK_SUSPENSION_EVENTS,
+            SuspensionAction.RESUMED);
+    definitionSuspendedCounter =
+        registerCounter(
+            meterRegistry,
+            SuspensionMetricsDoc.PROCESS_DEFINITION_SUSPENSION_EVENTS,
+            SuspensionAction.SUSPENDED);
+    definitionResumedCounter =
+        registerCounter(
+            meterRegistry,
+            SuspensionMetricsDoc.PROCESS_DEFINITION_SUSPENSION_EVENTS,
             SuspensionAction.RESUMED);
     commandBufferedCounter =
         registerCounter(
@@ -126,6 +138,14 @@ public final class SuspensionMetrics implements StreamProcessorLifecycleAware {
 
   public void userTaskResumed() {
     userTaskResumedCounter.increment();
+  }
+
+  public void definitionsSuspended(final int count) {
+    definitionSuspendedCounter.increment(count);
+  }
+
+  public void definitionsResumed(final int count) {
+    definitionResumedCounter.increment(count);
   }
 
   public void commandBuffered() {
