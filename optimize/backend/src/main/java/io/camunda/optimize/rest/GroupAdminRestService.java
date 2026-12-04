@@ -1,0 +1,94 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.rest;
+
+import static io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor.ADMIN_PATH;
+
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor;
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.GroupAdminService;
+import io.camunda.security.api.model.authz.EntityType;
+import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Manages the groups of Optimize's access store and their members.
+ *
+ * <p>Every call requires {@code optimize-admin}, enforced by {@link
+ * OptimizeAdminAccessInterceptor}. Not documented until the store becomes the default.
+ */
+@RestController
+@Conditional(CslAccessStoreCondition.class)
+@ConditionalOnExpression("'${camunda.security.authentication.oidc.groups-claim:}'.isBlank()")
+@RequestMapping(ADMIN_PATH + "/groups")
+public class GroupAdminRestService {
+
+  private final GroupAdminService service;
+
+  public GroupAdminRestService(final GroupAdminService service) {
+    this.service = service;
+  }
+
+  @GetMapping
+  public List<GroupDto> getGroups() {
+    return service.getGroups();
+  }
+
+  @GetMapping("/{groupId}")
+  public GroupDto getGroup(@PathVariable final String groupId) {
+    return service.getGroup(groupId);
+  }
+
+  @PostMapping
+  @ResponseStatus(HttpStatus.CREATED)
+  public GroupDto createGroup(@RequestBody final GroupDto group) {
+    return service.createGroup(group);
+  }
+
+  @DeleteMapping("/{groupId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteGroup(@PathVariable final String groupId) {
+    service.deleteGroup(groupId);
+  }
+
+  @GetMapping("/{groupId}/members")
+  public List<GroupMemberDto> getMembers(@PathVariable final String groupId) {
+    return service.getMembers(groupId);
+  }
+
+  @PutMapping("/{groupId}/members/{memberType}/{memberId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void addMember(
+      @PathVariable final String groupId,
+      @PathVariable final EntityType memberType,
+      @PathVariable final String memberId) {
+    service.addMember(groupId, memberType, memberId);
+  }
+
+  @DeleteMapping("/{groupId}/members/{memberType}/{memberId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void removeMember(
+      @PathVariable final String groupId,
+      @PathVariable final EntityType memberType,
+      @PathVariable final String memberId) {
+    service.removeMember(groupId, memberType, memberId);
+  }
+}

@@ -1,0 +1,109 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.service.security.access;
+
+import static io.camunda.optimize.service.security.access.AccessAdminValidation.requireMember;
+
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.rest.exceptions.NotFoundException;
+import io.camunda.optimize.service.db.repository.GroupRepository;
+import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
+import io.camunda.security.api.model.authz.AuthorizationOwnerType;
+import io.camunda.security.api.model.authz.EntityType;
+import java.util.List;
+import java.util.Set;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.stereotype.Component;
+
+/**
+ * Manages the groups of Optimize's access store and their members. Deleting a group also deletes
+ * its members, the authorizations it owns and its role memberships.
+ */
+@Component
+@Conditional(CslAccessStoreCondition.class)
+@ConditionalOnExpression("'${camunda.security.authentication.oidc.groups-claim:}'.isBlank()")
+public class GroupAdminService {
+
+  private static final Set<EntityType> MEMBER_TYPES =
+      Set.of(EntityType.USER, EntityType.CLIENT, EntityType.MAPPING_RULE);
+
+  private final GroupRepository groupRepository;
+  private final RoleRepository roleRepository;
+  private final AuthorizationAdminService authorizationAdminService;
+  private final OptimizeAdminHolders adminHolders;
+  private final AccessIdentifierValidator idValidator;
+
+  public GroupAdminService(
+      final GroupRepository groupRepository,
+      final RoleRepository roleRepository,
+      final AuthorizationAdminService authorizationAdminService,
+      final OptimizeAdminHolders adminHolders,
+      final AccessIdentifierValidator idValidator) {
+    this.groupRepository = groupRepository;
+    this.idValidator = idValidator;
+    this.roleRepository = roleRepository;
+    this.authorizationAdminService = authorizationAdminService;
+    this.adminHolders = adminHolders;
+  }
+
+  public List<GroupDto> getGroups() {
+    return groupRepository.getAll();
+  }
+
+  public GroupDto getGroup(final String groupId) {
+    return groupRepository
+        .get(groupId)
+        .orElseThrow(() -> new NotFoundException("Group '" + groupId + "' does not exist"));
+  }
+
+  public GroupDto createGroup(final GroupDto group) {
+    idValidator.requireValidId(group.groupId(), "groupId");
+    if (!groupRepository.insertIfAbsent(group)) {
+      throw new OptimizeConflictException("Group '" + group.groupId() + "' already exists");
+    }
+    return group;
+  }
+
+  /**
+   * Deletes the group, its members, the authorizations it owns and its role memberships. Rejected
+   * when it is the last way to an {@code optimize-admin} holder.
+   */
+  public void deleteGroup(final String groupId) {
+    getGroup(groupId);
+    adminHolders.requireOtherHolderWhenDeleting(EntityType.GROUP, groupId);
+    authorizationAdminService.deleteAllOf(AuthorizationOwnerType.GROUP, groupId);
+    roleRepository
+        .getRoleIdsOfMembers(EntityType.GROUP, List.of(groupId))
+        .forEach(
+            roleId ->
+                roleRepository.removeMember(roleId, new RoleMemberDto(EntityType.GROUP, groupId)));
+    groupRepository.delete(groupId);
+  }
+
+  public List<GroupMemberDto> getMembers(final String groupId) {
+    getGroup(groupId);
+    return groupRepository.getMembers(groupId);
+  }
+
+  public void addMember(final String groupId, final EntityType type, final String memberId) {
+    getGroup(groupId);
+    requireMember(type, memberId, MEMBER_TYPES);
+    groupRepository.addMember(groupId, new GroupMemberDto(type, memberId));
+  }
+
+  public void removeMember(final String groupId, final EntityType type, final String memberId) {
+    getGroup(groupId);
+    requireMember(type, memberId, MEMBER_TYPES);
+    adminHolders.requireOtherHolderWhenRemovingMember(EntityType.GROUP, groupId, type, memberId);
+    groupRepository.removeMember(groupId, new GroupMemberDto(type, memberId));
+  }
+}

@@ -1,0 +1,66 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.rest;
+
+import static io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor.ADMIN_PATH;
+
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
+import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor;
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
+import java.util.List;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Manages the mapping rules of Optimize's access store.
+ *
+ * <p>Every call requires {@code optimize-admin}, enforced by {@link
+ * OptimizeAdminAccessInterceptor}. Not documented until the store becomes the default.
+ */
+@RestController
+@Conditional(CslAccessStoreCondition.class)
+@RequestMapping(ADMIN_PATH + "/mapping-rules")
+public class MappingRuleAdminRestService {
+
+  private final MappingRuleAdminService service;
+
+  public MappingRuleAdminRestService(final MappingRuleAdminService service) {
+    this.service = service;
+  }
+
+  @GetMapping
+  public List<MappingRuleDto> getMappingRules() {
+    return service.getMappingRules();
+  }
+
+  @GetMapping("/{mappingRuleId}")
+  public MappingRuleDto getMappingRule(@PathVariable final String mappingRuleId) {
+    return service.getMappingRule(mappingRuleId);
+  }
+
+  @PostMapping
+  @ResponseStatus(HttpStatus.CREATED)
+  public MappingRuleDto createMappingRule(@RequestBody final MappingRuleDto mappingRule) {
+    return service.createMappingRule(mappingRule);
+  }
+
+  @DeleteMapping("/{mappingRuleId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteMappingRule(@PathVariable final String mappingRuleId) {
+    service.deleteMappingRule(mappingRuleId);
+  }
+}
