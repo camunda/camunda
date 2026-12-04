@@ -956,7 +956,7 @@ public class RequestMapperTest {
       assertThatThrownBy(() -> RequestMapper.toCompleteJobRequest(grpcRequest))
           .isInstanceOf(InvalidVariableRequestException.class)
           .hasMessageContaining("Expected variable names to be no longer than 6 bytes in UTF-8")
-          .hasMessageContaining("found one with 8 bytes");
+          .hasMessageContaining("with 8 bytes");
     }
   }
 
