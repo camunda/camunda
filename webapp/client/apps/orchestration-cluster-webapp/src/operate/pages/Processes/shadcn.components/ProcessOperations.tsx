@@ -11,6 +11,7 @@ import {useTranslation} from 'react-i18next';
 import {useIsMutating, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from '@tanstack/react-router';
 import {Badge, Link, Spinner, Tooltip, TooltipContent, TooltipTrigger} from '@camunda/design-system';
+import {CirclePause} from '@camunda/design-system/icons';
 import type {ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {DrainingTag} from '#/operate/components/DrainingTag/shadcn.components/DrainingTag';
 import {DangerButton} from '#/operate/shared/OperationItem/shadcn.components/DangerButton';
@@ -112,7 +113,8 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 						{isSuspended && (
 							<Tooltip>
 								<TooltipTrigger asChild>
-									<Badge variant="neutral" tabIndex={0}>
+									<Badge variant="warning" tabIndex={0}>
+										<CirclePause data-icon="inline-start" aria-hidden="true" />
 										{t('operate.processes.definitionSuspension.suspended')}
 									</Badge>
 								</TooltipTrigger>
