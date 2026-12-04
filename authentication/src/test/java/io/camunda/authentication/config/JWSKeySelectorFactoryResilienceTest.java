@@ -1,0 +1,560 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.authentication.config;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.awaitility.Awaitility.await;
+
+import com.github.tomakehurst.wiremock.http.Fault;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.KeyUse;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.jwk.source.JWKSetUnavailableException;
+import com.nimbusds.jose.proc.JWSKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jose.util.JSONObjectUtils;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+
+/**
+ * Behaviour of the JWKS source a {@link JWSKeySelectorFactory} builds when the identity provider is
+ * slow or down. Every test uses its own endpoint path, because the WireMock server is shared.
+ */
+@ExtendWith(OutputCaptureExtension.class)
+final class JWSKeySelectorFactoryResilienceTest {
+
+  @RegisterExtension
+  static WireMockExtension wireMock =
+      WireMockExtension.newInstance().configureStaticDsl(true).build();
+
+  private static final Duration AWAIT = Duration.ofSeconds(10);
+
+  private static RSAKey key;
+  private static RSAKey otherKey;
+
+  @BeforeAll
+  static void generateKeys() throws JOSEException {
+    key = newKey("kid-1");
+    otherKey = newKey("kid-2");
+  }
+
+  @Test
+  void shouldExposeTheDocumentedTimeoutsAndCacheBounds() {
+    // given
+    final var factory = new JWSKeySelectorFactory();
+
+    // then
+    assertThat(factory.getHttpConnectTimeoutMillis()).isEqualTo(3_000);
+    assertThat(factory.getHttpReadTimeoutMillis()).isEqualTo(3_000);
+    assertThat(factory.getCacheTimeToLiveMillis()).isEqualTo(5 * 60 * 1000);
+    assertThat(factory.getCacheRefreshTimeoutMillis()).isEqualTo(15_000);
+    assertThat(factory.getRefreshAheadTimeMillis()).isEqualTo(30_000);
+  }
+
+  @Test
+  void shouldRefreshTheCachedJwkSetInTheBackgroundWithoutAnyFurtherRequests() throws Exception {
+    // given a warm cache that is about to expire
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector = shortLivedFactory().createJWSKeySelector(url(path));
+    warmUp(selector, key);
+    final var fetchesWhenWarm = requestCount(path);
+
+    // when no request arrives
+
+    // then the source fetches again on its own
+    await()
+        .atMost(AWAIT)
+        .untilAsserted(() -> assertThat(requestCount(path)).isGreaterThan(fetchesWhenWarm));
+  }
+
+  @Test
+  void shouldScheduleTheBackgroundRefreshForEverySourceOfACompositeSelector() throws Exception {
+    // given
+    final var primary = uniquePath();
+    final var additional = uniquePath();
+    stubJwks(primary, key);
+    stubJwks(additional, otherKey);
+    final var selector =
+        shortLivedFactory().createJWSKeySelector(url(primary), List.of(url(additional)));
+
+    // when the composite has queried both sources once
+    warmUp(selector, otherKey);
+    final var primaryWhenWarm = requestCount(primary);
+    final var additionalWhenWarm = requestCount(additional);
+
+    // then each source refreshes in the background
+    await()
+        .atMost(AWAIT)
+        .untilAsserted(
+            () -> {
+              assertThat(requestCount(primary)).isGreaterThan(primaryWhenWarm);
+              assertThat(requestCount(additional)).isGreaterThan(additionalWhenWarm);
+            });
+  }
+
+  @Test
+  void shouldKeepServingFromTheWarmCacheWhileTheBackgroundRefreshIsStuck() throws Exception {
+    // given a warm cache whose background refresh starts after about a second
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector =
+        timingFactory(30_000, 1_000, 28_000, 3_000).createJWSKeySelector(url(path));
+    select(selector, key);
+
+    // when the endpoint then stops answering and the refresh starts
+    wireMock.stubFor(
+        get(urlEqualTo(path)).willReturn(aResponse().withStatus(200).withFixedDelay(20_000)));
+    await().atMost(AWAIT).untilAsserted(() -> assertThat(requestCount(path)).isGreaterThan(1));
+
+    // then a request is answered from the cache at once, without waiting for the stuck refresh
+    final var started = System.nanoTime();
+    assertThat(select(selector, key)).isNotEmpty();
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
+  }
+
+  @Test
+  void shouldApplyTheConfiguredHttpReadTimeoutToTheJwksFetch() {
+    // given an endpoint slower than the configured read timeout
+    final var path = uniquePath();
+    wireMock.stubFor(
+        get(urlEqualTo(path)).willReturn(aResponse().withStatus(200).withFixedDelay(5_000)));
+    final var selector = timingFactory(60_000, 5_000, 1_000, 300).createJWSKeySelector(url(path));
+
+    // when
+    final var started = System.nanoTime();
+    final var failure = catchKeySelection(selector);
+
+    // then the fetch gave up at the configured 300ms, well before the 3s default
+    assertThat(failure).isInstanceOf(JWKSetUnavailableException.class);
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+  }
+
+  @Test
+  void shouldForceAFreshFetchWhenTheKidIsUnknownEvenWithinTheTtl() throws Exception {
+    // given a warm cache without kid-2
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(url(path));
+    select(selector, key);
+
+    // when the provider rotates to a key the cache does not know
+    stubJwks(path, otherKey);
+
+    // then the unknown kid is looked up with a fresh fetch, not served from the stale cache
+    assertThat(select(selector, otherKey)).isNotEmpty();
+    assertThat(requestCount(path)).isEqualTo(2);
+  }
+
+  @Test
+  void shouldRunTheSharedRefreshSchedulerOnADaemonThread() throws Exception {
+    // given a source whose first fetch succeeded, which is when Nimbus schedules the refresh and
+    // the scheduler starts its thread
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(url(path));
+
+    // when
+    select(selector, key);
+
+    // then a host JVM can still exit
+    await()
+        .atMost(AWAIT)
+        .untilAsserted(
+            () ->
+                assertThat(
+                        Thread.getAllStackTraces().keySet().stream()
+                            .filter(
+                                t ->
+                                    t.getName()
+                                        .equals(
+                                            JWSKeySelectorFactory.REFRESH_SCHEDULER_THREAD_NAME))
+                            .toList())
+                    .hasSize(1)
+                    .allMatch(Thread::isDaemon));
+  }
+
+  @Test
+  void shouldRunTheBackgroundFetchesOnDaemonThreads() throws Exception {
+    // when
+    final var fetchThread =
+        JWSKeySelectorFactory.REFRESH_FETCH_EXECUTOR.submit(Thread::currentThread).get();
+
+    // then
+    assertThat(fetchThread.isDaemon()).isTrue();
+    assertThat(fetchThread.isVirtual()).isTrue();
+    assertThat(fetchThread.getName())
+        .startsWith(JWSKeySelectorFactory.REFRESH_FETCH_THREAD_NAME_PREFIX);
+  }
+
+  @Test
+  void shouldKeepServingConcurrentRequestsFromTheWarmCacheWhileTheEndpointIsDown()
+      throws Exception {
+    // given a warm cache whose background refresh starts after about a second
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector =
+        timingFactory(30_000, 1_000, 28_000, 3_000).createJWSKeySelector(url(path));
+    select(selector, key);
+
+    // when the endpoint then fails, and the background refresh has run into it
+    wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+    await().atMost(AWAIT).untilAsserted(() -> assertThat(requestCount(path)).isGreaterThan(1));
+
+    // then concurrent requests are all served from the cache until it expires
+    final var requests =
+        IntStream.range(0, 8)
+            .mapToObj(
+                i ->
+                    CompletableFuture.supplyAsync(
+                        () -> {
+                          try {
+                            return select(selector, key);
+                          } catch (final Exception e) {
+                            throw new IllegalStateException(e);
+                          }
+                        }))
+            .toList();
+    assertThat(requests).allSatisfy(request -> assertThat(request.join()).isNotEmpty());
+  }
+
+  @Test
+  void shouldVerifyConcurrentlyWhileTheFirstJwksFetchIsStillInFlight() throws Exception {
+    // given a cold cache and an endpoint that holds its answer for 2s, below the 3s read timeout,
+    // so every caller hits the cache miss while the first fetch is still in flight
+    final var path = uniquePath();
+    wireMock.stubFor(
+        get(urlEqualTo(path))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(jwksBody(key))
+                    .withFixedDelay(2_000)));
+    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(url(path));
+    final var threadCount = 20;
+    final var executor = Executors.newFixedThreadPool(threadCount);
+    try {
+      // when 20 threads ask for the key at the same time
+      final var start = new CountDownLatch(1);
+      final List<Future<Integer>> futures =
+          IntStream.range(0, threadCount)
+              .mapToObj(
+                  i ->
+                      executor.submit(
+                          () -> {
+                            start.await();
+                            return select(selector, key).size();
+                          }))
+              .toList();
+      start.countDown();
+
+      // and the endpoint has the first fetch, while every caller still waits on it
+      await().atMost(AWAIT).until(() -> requestCount(path) >= 1);
+      assertThat(futures).noneMatch(Future::isDone);
+
+      // then every thread gets the key, and the endpoint is hit once, or at most twice when a
+      // thread loses the lock race just as the first result lands; never once per thread
+      for (final var future : futures) {
+        assertThat(future.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+      }
+      assertThat(requestCount(path)).isLessThanOrEqualTo(2);
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
+  void shouldFailInsteadOfServingStaleKeysOnceTheCacheHasExpiredAndTheIdpIsDown() throws Exception {
+    // given a warm cache with a short staleness bound
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector = shortLivedFactory().createJWSKeySelector(url(path));
+    warmUp(selector, key);
+
+    // when the identity provider goes down
+    wireMock.stubFor(
+        get(urlEqualTo(path)).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+    // then once the cache has expired, a request forces a fresh fetch that fails, instead of
+    // being served the stale keys
+    await()
+        .atMost(AWAIT)
+        .untilAsserted(
+            () ->
+                assertThatThrownBy(() -> select(selector, key))
+                    .isInstanceOf(JWKSetUnavailableException.class));
+  }
+
+  @Test
+  void shouldRejectAnOverrideWhoseRefreshMarginReachesTheTtl() {
+    // given a margin of exactly the TTL, which Nimbus accepts and then never schedules
+    final var factory = timingFactory(5_000, 1_000, 4_000, 1_000);
+
+    // when // then
+    assertThatThrownBy(() -> factory.createJWSKeySelector(url(uniquePath())))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must be less than the cache time-to-live");
+  }
+
+  @Test
+  void shouldNotQuoteTheCredentialsOfAMalformedJwkSetUriInTheError() {
+    // when // then
+    assertThatThrownBy(
+            () -> new JWSKeySelectorFactory().createJWSKeySelector("http://u:s3cret@idp.test/a b"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageNotContaining("s3cret")
+        .hasNoCause();
+  }
+
+  @Test
+  void shouldWarnOnceWithTheRedactedJwkSetUriWhenARequestCannotFetchTheKeys(
+      final CapturedOutput output) {
+    // given an endpoint that answers 500, addressed with credentials and a query
+    final var path = uniquePath();
+    wireMock.stubFor(get(urlEqualTo(path + "?t=s3cret")).willReturn(aResponse().withStatus(500)));
+    final var uri = "http://u:s3cret@localhost:" + wireMock.getPort() + path + "?t=s3cret";
+    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(uri);
+
+    // when two requests fail
+    catchKeySelection(selector);
+    catchKeySelection(selector);
+
+    // then one WARN names the endpoint without the secrets, and carries no stack trace
+    final var warnings = warningsFor(output, path);
+    assertThat(warnings).hasSize(1);
+    assertThat(warnings.getFirst())
+        .contains("http://…@localhost:" + wireMock.getPort() + path + "…")
+        .contains("JWKSetRetrievalException")
+        .doesNotContain("s3cret");
+    assertThat(output.getAll()).doesNotContain("s3cret").doesNotContain("\tat ");
+  }
+
+  @Test
+  void shouldWarnAboutTheFailedSourceWhenAnAdditionalSourceStillSuppliesTheKey(
+      final CapturedOutput output) throws Exception {
+    // given a primary JWKS endpoint that fails and an additional one that serves the key
+    final var primary = uniquePath();
+    final var additional = uniquePath();
+    wireMock.stubFor(get(urlEqualTo(primary)).willReturn(aResponse().withStatus(500)));
+    stubJwks(additional, key);
+    final var selector =
+        new JWSKeySelectorFactory().createJWSKeySelector(url(primary), List.of(url(additional)));
+
+    // when
+    final var keys = select(selector, key);
+
+    // then the token is still verifiable, and one WARN names the failed primary only
+    assertThat(keys).isNotEmpty();
+    assertThat(warningsFor(output, primary)).hasSize(1);
+    assertThat(warningsFor(output, additional)).isEmpty();
+  }
+
+  @Test
+  void shouldWarnWithTheRedactedJwkSetUriWhenABackgroundRefreshFails(final CapturedOutput output)
+      throws Exception {
+    // given a warm cache that refreshes in the background
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var uri = "http://u:s3cret@localhost:" + wireMock.getPort() + path;
+    final var selector = shortLivedFactory().createJWSKeySelector(uri);
+    warmUp(selector, key);
+
+    // when the endpoint starts failing
+    wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+
+    // then the failed refresh is logged with the endpoint, without credentials
+    await()
+        .atMost(AWAIT)
+        .untilAsserted(
+            () ->
+                assertThat(output.getAll())
+                    .contains(
+                        "Background refresh of the JWK Set at 'http://…@localhost:"
+                            + wireMock.getPort()
+                            + path
+                            + "'"));
+    assertThat(output.getAll()).doesNotContain("s3cret").doesNotContain("\tat ");
+  }
+
+  @Test
+  void shouldWarnOnceWhenRepeatedBackgroundRefreshesFail(final CapturedOutput output)
+      throws Exception {
+    // given a warm cache with a long refresh-ahead window, and an endpoint that starts failing
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector = timingFactory(4_000, 400, 3_000, 400).createJWSKeySelector(url(path));
+    warmUp(selector, key);
+    wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+    await().atMost(AWAIT).until(() -> !backgroundWarningsFor(output, path).isEmpty());
+
+    // when requests inside the refresh-ahead window retry the refresh three more times
+    for (int i = 0; i < 3; i++) {
+      final var fetches = requestCount(path);
+      await()
+          .atMost(AWAIT)
+          .until(
+              () -> {
+                select(selector, key);
+                return requestCount(path) > fetches;
+              });
+    }
+
+    // then the endpoint is still warned about only once
+    await()
+        .during(Duration.ofMillis(500))
+        .atMost(AWAIT)
+        .untilAsserted(() -> assertThat(backgroundWarningsFor(output, path)).hasSize(1));
+  }
+
+  @Test
+  void shouldStillWarnWhenRequestsStartFailingAfterABackgroundRefreshWarning(
+      final CapturedOutput output) throws Exception {
+    // given a warm cache whose background refresh has already warned about the failing endpoint
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var selector = shortLivedFactory().createJWSKeySelector(url(path));
+    warmUp(selector, key);
+    wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+    await().atMost(AWAIT).until(() -> !backgroundWarningsFor(output, path).isEmpty());
+
+    // when the cache expires and a request fails
+    await().atMost(AWAIT).until(() -> catchKeySelection(selector) != null);
+
+    // then the failing request is warned about too, within the same minute
+    assertThat(warningsFor(output, path)).hasSize(1);
+  }
+
+  private static List<String> backgroundWarningsFor(
+      final CapturedOutput output, final String path) {
+    return output
+        .getAll()
+        .lines()
+        .filter(line -> line.contains("Background refresh of the JWK Set") && line.contains(path))
+        .toList();
+  }
+
+  /** The WARN lines about this test's own endpoint, so output from elsewhere cannot count. */
+  private static List<String> warningsFor(final CapturedOutput output, final String path) {
+    return output
+        .getAll()
+        .lines()
+        .filter(line -> line.contains("could not be retrieved") && line.contains(path))
+        .toList();
+  }
+
+  private static JWSKeySelectorFactory shortLivedFactory() {
+    return timingFactory(1_500, 400, 600, 400);
+  }
+
+  /**
+   * A factory with the given time-to-live, refresh timeout, refresh-ahead time and read timeout.
+   */
+  private static JWSKeySelectorFactory timingFactory(
+      final long timeToLive, final long refreshTimeout, final long refreshAhead, final int read) {
+    return new JWSKeySelectorFactory() {
+      @Override
+      protected long getCacheTimeToLiveMillis() {
+        return timeToLive;
+      }
+
+      @Override
+      protected long getCacheRefreshTimeoutMillis() {
+        return refreshTimeout;
+      }
+
+      @Override
+      protected long getRefreshAheadTimeMillis() {
+        return refreshAhead;
+      }
+
+      @Override
+      protected int getHttpReadTimeoutMillis() {
+        return read;
+      }
+    };
+  }
+
+  /**
+   * Loads the keys for the first time. The short timeouts of {@link #shortLivedFactory()} are meant
+   * for the behaviour under test, not for the cold first request to WireMock, which can exceed them
+   * on a loaded runner, so this retries until a fetch succeeds.
+   */
+  private static void warmUp(final JWSKeySelector<SecurityContext> selector, final RSAKey signer) {
+    await().atMost(AWAIT).ignoreExceptions().until(() -> !select(selector, signer).isEmpty());
+  }
+
+  private static List<?> select(final JWSKeySelector<SecurityContext> selector, final RSAKey signer)
+      throws Exception {
+    final var header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signer.getKeyID()).build();
+    return selector.selectJWSKeys(header, null);
+  }
+
+  private static Throwable catchKeySelection(final JWSKeySelector<SecurityContext> selector) {
+    return catchThrowable(() -> select(selector, key));
+  }
+
+  private static RSAKey newKey(final String kid) throws JOSEException {
+    return new RSAKeyGenerator(2048)
+        .keyID(kid)
+        .keyUse(KeyUse.SIGNATURE)
+        .algorithm(JWSAlgorithm.RS256)
+        .generate();
+  }
+
+  private static String jwksBody(final RSAKey signer) {
+    return JSONObjectUtils.toJSONString(new JWKSet(signer.toPublicJWK()).toJSONObject());
+  }
+
+  private static void stubJwks(final String path, final RSAKey signer) {
+    final var body = jwksBody(signer);
+    wireMock.stubFor(
+        get(urlEqualTo(path))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(body)));
+  }
+
+  private static int requestCount(final String path) {
+    return wireMock.findAll(getRequestedFor(urlEqualTo(path))).size();
+  }
+
+  private static String uniquePath() {
+    return "/" + UUID.randomUUID() + "/jwks.json";
+  }
+
+  private static String url(final String path) {
+    return "http://localhost:" + wireMock.getPort() + path;
+  }
+}

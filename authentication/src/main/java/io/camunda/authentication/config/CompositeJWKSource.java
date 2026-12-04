@@ -20,9 +20,10 @@ import org.slf4j.LoggerFactory;
  * A composite {@link JWKSource} that delegates to multiple underlying JWK sources, returning keys
  * from the first source that produces a non-empty result.
  *
- * <p>Sources are tried in order. If a source throws a {@link KeySourceException}, it is logged and
- * the next source is attempted. If all sources return empty or fail, the last exception is rethrown
- * (or an empty list is returned if no exceptions occurred).
+ * <p>Sources are tried in order. A source that throws a {@link KeySourceException} is logged at
+ * debug level, with exception types only, and the next source is tried; {@link
+ * JwksFailureLoggingSource} reports the outage at warn level. If all sources return empty or fail,
+ * the last exception is rethrown, or an empty list is returned if none failed.
  *
  * <p>This class is thread-safe: the source list is immutable and each delegate {@link JWKSource} is
  * responsible for its own internal thread safety.
@@ -43,14 +44,20 @@ public class CompositeJWKSource<C extends SecurityContext> implements JWKSource<
   public List<JWK> get(final JWKSelector jwkSelector, final C context) throws KeySourceException {
     KeySourceException lastException = null;
 
-    for (final JWKSource<C> source : sources) {
+    for (int i = 0; i < sources.size(); i++) {
+      final JWKSource<C> source = sources.get(i);
       try {
         final List<JWK> keys = source.get(jwkSelector, context);
         if (keys != null && !keys.isEmpty()) {
           return keys;
         }
       } catch (final KeySourceException e) {
-        LOG.warn("JWK source [{}] failed, trying next source", source, e);
+        final var reason = FailureDescription.describe(e);
+        if (i < sources.size() - 1) {
+          LOG.debug("JWK source [{}] failed ({}), trying next source", source, reason);
+        } else {
+          LOG.debug("JWK source [{}] failed ({}); no further sources to try", source, reason);
+        }
         lastException = e;
       }
     }
