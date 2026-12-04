@@ -25,6 +25,26 @@ describe('getVisibleProcessInstanceTabs history tab', () => {
 	});
 });
 
+describe('getVisibleProcessInstanceTabs selection tabs', () => {
+	it.for([
+		{hasSelection: true, mappings: true, details: true},
+		{hasSelection: false, mappings: false, details: false},
+	])(
+		'should set mappings and details visibility to $mappings and $details when hasSelection is $hasSelection',
+		({hasSelection, mappings, details}) => {
+			const tabs = getVisibleProcessInstanceTabs({
+				hasIncidentsTab: false,
+				hasSelection,
+				isProcessLevelWaiting: false,
+			});
+
+			expect(tabs.includes('input-mappings')).toBe(mappings);
+			expect(tabs.includes('output-mappings')).toBe(mappings);
+			expect(tabs.includes('details')).toBe(details);
+		},
+	);
+});
+
 describe('getHiddenTabRedirect', () => {
 	const noExtras = getVisibleProcessInstanceTabs({
 		hasIncidentsTab: false,
@@ -71,6 +91,28 @@ describe('getHiddenTabRedirect', () => {
 				isWaitStateLoading: false,
 			},
 			expected: 'details',
+		},
+		{
+			name: 'a hidden input mappings tab without a selection',
+			input: {
+				activeTab: 'input-mappings',
+				visibleTabs: noExtras,
+				hasSelection: false,
+				isProcessLevelWaiting: false,
+				isWaitStateLoading: false,
+			},
+			expected: 'variables',
+		},
+		{
+			name: 'a hidden details tab without a selection',
+			input: {
+				activeTab: 'details',
+				visibleTabs: noExtras,
+				hasSelection: false,
+				isProcessLevelWaiting: false,
+				isWaitStateLoading: false,
+			},
+			expected: 'variables',
 		},
 		{
 			name: 'a hidden history tab with an incident',

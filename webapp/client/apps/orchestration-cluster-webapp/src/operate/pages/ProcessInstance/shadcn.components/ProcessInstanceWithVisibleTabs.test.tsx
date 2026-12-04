@@ -368,6 +368,81 @@ describe('<ProcessInstanceWithVisibleTabs /> (design system)', () => {
 		await expect.element(screen.getByRole('tab', {name: 'Incidents'})).not.toBeInTheDocument();
 	});
 
+	it('should keep the incidents tab for a selected element whose incident is in a child instance', async ({worker}) => {
+		worker.use(
+			noWaitStates,
+			mockQueryElementInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryElementInstancesResponse([createElementInstance({elementId: 'task', hasIncident: true})]),
+				),
+			}),
+			mockQueryElementInstanceIncidentsEndpoint({
+				once: true,
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [createIncident()],
+						page: {totalItems: 2, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+			mockQueryElementInstanceIncidentsEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [],
+						page: {totalItems: 0, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+			mockQueryProcessInstanceIncidentsEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [createIncident()],
+						page: {totalItems: 5, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+		);
+		const screen = await renderShell({activeTab: 'incidents', hasIncident: true, search: {elementId: 'task'}});
+
+		await expect.element(screen.getByRole('tab', {name: 'Incidents 2', exact: true})).toBeVisible();
+		await expect
+			.element(screen.getByRole('tab', {name: 'Incidents 2', exact: true}), {timeout: 7000})
+			.not.toBeInTheDocument();
+		await expect.element(screen.getByRole('tab', {name: 'Incidents'})).toBeVisible();
+		await expect.element(screen.getByRole('tab', {name: 'Details'})).toBeVisible();
+		await expect.element(screen.getByText('Tab content')).toBeVisible();
+	});
+
+	it('should show the selected element incident count in the incidents tab label', async ({worker}) => {
+		worker.use(
+			noWaitStates,
+			mockQueryElementInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryElementInstancesResponse([createElementInstance({elementId: 'task', hasIncident: true})]),
+				),
+			}),
+			mockQueryElementInstanceIncidentsEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [createIncident()],
+						page: {totalItems: 2, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+			mockQueryProcessInstanceIncidentsEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [createIncident()],
+						page: {totalItems: 5, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+		);
+		const screen = await renderShell({hasIncident: true, search: {elementId: 'task'}});
+
+		await expect.element(screen.getByRole('tab', {name: 'Incidents 2', exact: true})).toBeVisible();
+	});
+
 	it('should redirect a hidden incidents tab to variables without rendering its content', async ({worker}) => {
 		worker.use(noWaitStates);
 		const screen = await renderShell({activeTab: 'incidents'});
