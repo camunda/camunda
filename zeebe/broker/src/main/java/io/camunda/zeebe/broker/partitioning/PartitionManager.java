@@ -104,6 +104,7 @@ public interface PartitionManager {
         brokerStartupContext.getBrokerClient(),
         brokerStartupContext.getRocksDbResources(),
         brokerStartupContext.getBackupReadRateLimiter(),
+        brokerStartupContext.getBackupCompressionLimiter(),
         physicalTenantContext.securityConfig(),
         brokerStartupContext.getSearchClientsProxy(),
         physicalTenantContext.authorizationConverter(),
