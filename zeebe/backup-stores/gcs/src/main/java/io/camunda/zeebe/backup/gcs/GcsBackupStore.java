@@ -29,9 +29,12 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import io.camunda.zeebe.backup.common.Manifest;
 import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.backup.common.SemaphoreLeasedScheduler;
@@ -41,6 +44,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -72,6 +76,9 @@ public final class GcsBackupStore implements BackupStore {
   private final Semaphore deleteConcurrencyLimit = new Semaphore(DELETE_PARALLELISM);
   private final ManifestManager manifestManager;
   private final FileSetManager fileSetManager;
+  private final Semaphore transferConcurrencyLimit;
+  private final ObjectStore rawObjectStore;
+  private final ObjectStore objectStore;
   private final Storage client;
   private final BucketInfo bucketInfo;
   private final String basePath;
@@ -90,18 +97,35 @@ public final class GcsBackupStore implements BackupStore {
         Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("zeebe-backup-gcs-", 0).factory());
     manifestManager = new ManifestManager(client, bucketInfo, basePath, executor);
+    transferConcurrencyLimit = new Semaphore(config.maxConcurrentTransfers(), true);
     fileSetManager =
         new FileSetManager(
+            client, bucketInfo, basePath, executor, transferConcurrencyLimit, config.bufferSize());
+    rawObjectStore =
+        new GcsObjectStore(
             client,
-            bucketInfo,
-            basePath,
-            executor,
-            config.maxConcurrentTransfers(),
-            config.bufferSize());
+            config.bucketName(),
+            basePath + STREAMING_DIRECTORY_NAME + "/",
+            config.bufferSize(),
+            config.retry());
+    objectStore =
+        ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit).wrap(rawObjectStore);
   }
 
   public static BackupStore of(final GcsBackupConfig config) {
     return new GcsBackupStore(config);
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore;
+  }
+
+  @Override
+  public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    Objects.requireNonNull(innerLayer, "innerLayer");
+    return ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit)
+        .wrap(innerLayer.wrap(rawObjectStore));
   }
 
   @Override
