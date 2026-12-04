@@ -46,10 +46,6 @@ env:
   IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
   TEST_OWNER: "@camunda/reliability-testing"
 
-  BUILD_OPTIMIZE: ${{ inputs.build-optimize }}
-  NAME: ${{ inputs.name }}
-  ORCHESTRATION_TAG: ${{ inputs.orchestration-tag }}
-
 defaults:
   run:
     shell: bash
@@ -71,6 +67,8 @@ jobs:
       - name: Get image tag
         id: image-tag
         if: ${{ inputs.orchestration-tag == '' }}
+        env:
+          NAME: ${{ inputs.name }}
         run: |
           image_tag="${NAME}-$(git rev-parse --short HEAD)"
           echo "image-tag=${image_tag}" >> "$GITHUB_OUTPUT"
@@ -85,8 +83,6 @@ jobs:
     permissions:
       contents: 'read'
       id-token: 'write'
-    env:
-      CALCULATED_IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,7 +121,7 @@ jobs:
       - uses: ./.github/actions/build-frontend
         name: Build Optimize Frontend
         id: build-optimize-fe
-        if: ${{ inputs.build-frontend && env.BUILD_OPTIMIZE == 'true' }}
+        if: ${{ inputs.build-frontend && inputs.build-optimize }}
         with:
           directory: ./optimize/client
           package-manager: yarn
@@ -133,24 +129,24 @@ jobs:
         name: Build Camunda Platform
         id: build-camunda
         with:
-          maven-extra-args: -PskipFrontendBuild ${{ env.BUILD_OPTIMIZE == 'true' && '-Pinclude-optimize' || '-P\!include-optimize' }}
+          maven-extra-args: -PskipFrontendBuild ${{ inputs.build-optimize && '-Pinclude-optimize' || '-P\!include-optimize' }}
       - uses: ./.github/actions/build-platform-docker
         name: Build Camunda Docker Image
         with:
           repository: ${{ env.IMAGE_REPOSITORY }}/camunda
           revision: ${{ inputs.ref }}
           push: true
-          version: ${{ env.CALCULATED_IMAGE_TAG }}
+          version: ${{ needs.calculate-image-tag.outputs.image-tag }}
           distball: ${{ steps.build-camunda.outputs.distball }}
           dockerfile: camunda.Dockerfile
       - uses: ./.github/actions/build-platform-docker
         name: Build Optimize Docker Image
-        if: ${{ env.BUILD_OPTIMIZE == 'true' }}
+        if: ${{ inputs.build-optimize }}
         with:
           repository: ${{ env.IMAGE_REPOSITORY }}/optimize
           revision: ${{ inputs.ref }}
           push: true
-          version: ${{ env.CALCULATED_IMAGE_TAG }}
+          version: ${{ needs.calculate-image-tag.outputs.image-tag }}
           distball: optimize-distro/target/camunda-optimize-*.tar.gz
           dockerfile: optimize.Dockerfile
       - name: Observe build status
