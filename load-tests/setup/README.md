@@ -423,6 +423,11 @@ cluster can process. It deploys the mixed scenario of the noisy neighbour epic. 
 every build you compare. The job summary lists the rate of every tenant. To preview the profiles
 without deploying, see [`loadtestctl physical-tenants profiles`](../loadtestctl/README.md#physical-tenants).
 
+Set `tenant-count` to change the total number of tenants, including the default tenant. The default
+is 10. Set `broker-count` to change the number of brokers from 3. For fewer than 3 brokers, set
+`orchestration.replicationFactor` in `platform-helm-values` to no more than the broker count. For a
+single-tenant run, set both `tenant-count: 1` and `saturating-tenant-count: 0`.
+
 Verify the tenants receive writes — for rdbms, table names fold to the RDBMS's default identifier
 case (e.g. Postgres lowercases unquoted identifiers):
 
@@ -436,6 +441,19 @@ UNION ALL SELECT 'pt1', COUNT(*) FROM pt1_process_instance;"
 For elasticsearch/opensearch, check indices named `default-*`/`pt1-*` etc. instead.
 
 This will deploy the full Camunda Platform (including `orchestration cluster`, `elasticsearch`, `optimize`, `connectors`, `identity` and `keycloak`) and load test applications (e.g. `starter` and `worker`).
+
+##### Broker memory for physical tenants
+
+The physical-tenants workflow's `broker-memory` input sets both the request and limit per broker.
+It defaults to `12Gi` for the 10-tenant scenario and its reference runs. Extra
+`platform-helm-values` are applied afterward. Manual `make install` runs retain the `4Gi` baseline;
+use `additional_platform_configuration` to override both memory values together.
+
+For a custom topology, budget at least 320 MiB of container memory per partition on the busiest
+broker. This gives RocksDB its 32 MiB minimum per partition when its budget is 10% of container
+memory. With 10 tenants, 3 partitions per tenant, replication factor 3, and 3 brokers, each broker
+hosts 30 partitions and needs about 9.4 GiB before headroom. Check the target node pool's
+allocatable memory before increasing the request.
 
 ##### Sizing for extra tenants (elasticsearch/opensearch)
 

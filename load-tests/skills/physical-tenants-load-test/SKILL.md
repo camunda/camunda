@@ -21,27 +21,13 @@ Not here:
 - The per tenant interference report → `noisy-neighbour-report` skill
 - Scenario definitions and scheduling → `load-tests/README.md`
 
-## Size the broker memory before deploying
+## Broker memory
 
-Every physical tenant (`pt1..ptN`) has its own partitions, so a broker hosts
-`tenant-count × partitionCount × replicationFactor / clusterSize` partitions. The broker refuses to
-start when RocksDB gets less than 32 MiB (33554432 bytes) per partition, and the default 4Gi limit
-is too small for many tenants. Check this before every physical tenants deploy:
-
-1. Count the partitions per broker. The setup defaults are `partitionCount=3`, `replicationFactor=3`,
-   `clusterSize=3`, so 10 tenants (the default tenant plus 9) give 30 partitions per broker.
-2. Require at least 320 MiB of container memory per partition, since the RocksDB budget is about 10% of
-   the memory (observed: 4Gi over 30 partitions gave 14316557 bytes per partition, and 10% of 4Gi / 30
-   is exactly that). 30 partitions need about 9.4Gi, so round up with margin, for example 12Gi.
-3. Pass the memory with the same value for request and limit (the pods are Guaranteed), via the
-   `platform-helm-values` workflow input or `--platform-helm-values` of the installer:
-
-   ```
-   --set orchestration.resources.requests.memory=12Gi --set orchestration.resources.limits.memory=12Gi
-   ```
-
-If the brokers crash-loop anyway, the cause is in their log:
-`Expected the allocated memory for RocksDB per partition to be at least 33554432 bytes`.
+- The [physical-tenants workflow](../../../.github/workflows/camunda-physical-tenants-load-test.yml)
+  sets both the request and limit via `broker-memory` (`12Gi` by default). Keep it the same across
+  runs you compare.
+- If RocksDB reports insufficient memory per partition or you're deploying manually, see
+  [broker memory sizing](../../setup/README.md#broker-memory-for-physical-tenants).
 
 ## Size the PostgreSQL connections before deploying
 

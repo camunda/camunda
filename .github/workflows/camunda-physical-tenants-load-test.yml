@@ -90,8 +90,18 @@ on:
         type: boolean
         default: false
         required: false
+      broker-count:
+        description: 'Number of brokers (for fewer than 3, also set orchestration.replicationFactor in platform-helm-values)'
+        type: number
+        default: 3
+        required: false
+      broker-memory:
+        description: 'Memory request and limit per broker (Kubernetes quantity, e.g. 12Gi)'
+        type: string
+        default: '12Gi'
+        required: false
       platform-helm-values:
-        description: 'Extra Helm values for the Camunda chart, e.g. broker/partition count or resources (--set orchestration.clusterSize=3)'
+        description: 'Extra Helm values for the Camunda chart, applied after broker-count and broker-memory (e.g. --set orchestration.partitionCount=4)'
         type: string
         default: ""
         required: false
@@ -230,7 +240,13 @@ jobs:
       physical-tenant-count: ${{ fromJSON(needs.prepare.outputs.physical-tenant-count) }}
       physical-tenant-profiles: ${{ needs.prepare.outputs.profiles }}
       load-test-load: ${{ needs.prepare.outputs.load-test-load }}
-      platform-helm-values: ${{ inputs.platform-helm-values }}
+      # CUSTOMIZATION: 10 tenants with 3 partitions each need about 9.4Gi per broker for RocksDB.
+      # Keep the same memory in reference runs, and let explicit --set flags override topology and memory.
+      platform-helm-values: >-
+        --set orchestration.clusterSize=${{ inputs.broker-count }}
+        --set orchestration.resources.requests.memory=${{ inputs.broker-memory }}
+        --set orchestration.resources.limits.memory=${{ inputs.broker-memory }}
+        ${{ inputs.platform-helm-values }}
       stable-vms: ${{ inputs.stable-vms }}
       # Optimize is not part of the measurement and would add load of its own.
       enable-optimize: false
