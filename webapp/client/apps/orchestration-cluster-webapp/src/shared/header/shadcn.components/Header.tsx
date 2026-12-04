@@ -24,6 +24,7 @@ import {HeaderBadges} from './HeaderBadges';
 import {HelpMenu} from './HelpMenu';
 import {useCallback, useMemo} from 'react';
 
+const SKIP_TO_CONTENT_TARGET_ID = 'main-content';
 const SIDEBAR_COLLAPSED_WIDTH = '3.5rem';
 const SIDEBAR_EXPANDED_WIDTH = '12.25rem';
 
@@ -77,6 +78,12 @@ const Header: React.FC<Props> = ({children, currentApp, initialSaasToken}) => {
 		});
 		setTimeout(authenticationStore.handleLogout, 1000);
 	}, [t]);
+	const handleSkipToContent = useCallback((event: React.MouseEvent<HTMLElement>) => {
+		if (event.target instanceof Element && event.target.closest(`a[href="#${SKIP_TO_CONTENT_TARGET_ID}"]`) !== null) {
+			event.preventDefault();
+			document.getElementById(SKIP_TO_CONTENT_TARGET_ID)?.focus();
+		}
+	}, []);
 	const handleCookiePreferences = useMemo(
 		() =>
 			window.Osano?.cm !== undefined
@@ -96,7 +103,8 @@ const Header: React.FC<Props> = ({children, currentApp, initialSaasToken}) => {
 			>
 				<div className="h-dvh overflow-hidden bg-background text-neutral-foreground-strong">
 					<AppHeader
-						skipToContentTargetId="main-content"
+						skipToContentTargetId={SKIP_TO_CONTENT_TARGET_ID}
+						onClick={handleSkipToContent}
 						logo={
 							<Link aria-label={t('loginLogoLabel')} className="flex items-center" to={homeRoute}>
 								<CamundaLogo />
