@@ -805,10 +805,7 @@ public final class CamundaClientBuilderImpl
 
   @Override
   public CamundaClientBuilder connectTimeout(final Duration connectTimeout) {
-    if (connectTimeout.isNegative()) {
-      throw new IllegalArgumentException("The connect timeout must not be negative.");
-    }
-
+    ConnectTimeouts.validate(connectTimeout);
     this.connectTimeout = connectTimeout;
     return this;
   }
@@ -1069,7 +1066,13 @@ public final class CamundaClientBuilderImpl
     setIfNotNull(properties, MTLS_TRUSTSTORE_PATH, configuration.getMtlsTruststorePath());
     setIfNotNull(properties, MTLS_TRUSTSTORE_PASSWORD, configuration.getMtlsTruststorePassword());
     setDurationMillis(properties, KEEP_ALIVE, configuration.getKeepAlive());
-    setDurationMillis(properties, CONNECT_TIMEOUT, configuration.getConnectTimeout());
+    final Duration connectTimeout = configuration.getConnectTimeout();
+    if (connectTimeout != null) {
+      // before toMillis(), which throws an ArithmeticException without the guidance for a huge
+      // value
+      ConnectTimeouts.validate(connectTimeout);
+    }
+    setDurationMillis(properties, CONNECT_TIMEOUT, connectTimeout);
     setIfNotNull(properties, OVERRIDE_AUTHORITY, configuration.getOverrideAuthority());
     setIfNotNull(properties, MAX_MESSAGE_SIZE, configuration.getMaxMessageSize());
     setIfNotNull(properties, MAX_METADATA_SIZE, configuration.getMaxMetadataSize());

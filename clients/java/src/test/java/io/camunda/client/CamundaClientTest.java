@@ -55,6 +55,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -78,6 +79,7 @@ import java.io.FileNotFoundException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -93,6 +95,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.AdditionalAnswers;
 
 @ExtendWith(EnvironmentExtension.class)
 public final class CamundaClientTest {
@@ -482,6 +485,89 @@ public final class CamundaClientTest {
     // when/then
     assertThatThrownBy(() -> new CamundaClientBuilderImpl().connectTimeout(Duration.ofSeconds(-2)))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  public void shouldAcceptMaximumConnectTimeout() {
+    // given
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+
+    // when
+    builder.connectTimeout(Duration.ofHours(1));
+    builder.build().close();
+
+    // then
+    assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ofHours(1));
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutAboveMaximum() {
+    // when/then
+    assertThatThrownBy(
+            () -> new CamundaClientBuilderImpl().connectTimeout(Duration.ofHours(1).plusMillis(1)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("1 hour")
+        .hasMessageContaining("Duration.ZERO");
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutOfLongMaxMillis() {
+    // when/then
+    assertThatThrownBy(
+            () -> new CamundaClientBuilderImpl().connectTimeout(Duration.ofMillis(Long.MAX_VALUE)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not exceed 1 hour");
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutOfForever() {
+    // when/then
+    assertThatThrownBy(
+            () -> new CamundaClientBuilderImpl().connectTimeout(ChronoUnit.FOREVER.getDuration()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not exceed 1 hour");
+  }
+
+  @Test
+  public void shouldRejectForeverConnectTimeoutOfConfigurationWithClearMessage() {
+    // given a configuration whose duration does not fit into milliseconds
+    final CamundaClientConfiguration configuration =
+        mock(CamundaClientConfiguration.class, AdditionalAnswers.delegatesTo(builderConfig()));
+    doReturn(ChronoUnit.FOREVER.getDuration()).when(configuration).getConnectTimeout();
+
+    // when/then the message names the limit and Duration.ZERO
+    assertThatThrownBy(() -> CamundaClient.newClientBuilder().withConfiguration(configuration))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Duration.ZERO");
+  }
+
+  private static CamundaClientConfiguration builderConfig() {
+    return new CamundaClientBuilderImpl();
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutAboveMaximumFromEnvVar() {
+    // given
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+    Environment.system().put(CONNECT_TIMEOUT_VAR, String.valueOf(Long.MAX_VALUE));
+
+    // when/then
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not exceed 1 hour");
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutAboveMaximumFromProperty() {
+    // given
+    final Properties properties = new Properties();
+    properties.setProperty(CONNECT_TIMEOUT, String.valueOf(Long.MAX_VALUE));
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+
+    // when/then
+    assertThatThrownBy(() -> builder.withProperties(properties))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not exceed 1 hour");
   }
 
   @Test
