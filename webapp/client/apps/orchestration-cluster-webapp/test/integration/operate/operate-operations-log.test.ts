@@ -89,6 +89,20 @@ test('should render the audit logs', async ({page, operateOperationsLogPage}) =>
 	await expect(page.getByRole('heading', {name: 'Operations Log - 2 results'})).toBeVisible();
 });
 
+test('should write the actor filter to the URL and enable resetting filters', async ({
+	page,
+	operateOperationsLogPage,
+}) => {
+	await operateOperationsLogPage.goto();
+	const resetButton = page.getByRole('button', {name: 'Reset filters'});
+	await expect(resetButton).toBeDisabled();
+
+	await page.getByRole('textbox', {name: 'Actor'}).fill('demo');
+
+	await expect(page).toHaveURL(/[?&]actorId=demo(&|$)/);
+	await expect(resetButton).toBeEnabled();
+});
+
 test('should keep keyboard focus on a row control across the background refresh', async ({
 	network,
 	page,

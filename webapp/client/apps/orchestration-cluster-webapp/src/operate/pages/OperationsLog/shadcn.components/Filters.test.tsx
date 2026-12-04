@@ -8,9 +8,15 @@
 
 import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
-import {HttpResponse} from 'msw';
+import {http, HttpResponse} from 'msw';
 import {z} from 'zod';
 import {useSearch} from '@tanstack/react-router';
+import {
+	endpoints,
+	queryAuditLogsRequestBodySchema,
+	queryProcessDefinitionsRequestBodySchema,
+	type QueryProcessDefinitionsRequestBody,
+} from '@camunda/camunda-api-zod-schemas/8.11';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
@@ -592,6 +598,83 @@ describe('Operations Log saved filters', () => {
 
 		await expect.element(processField).toHaveTextContent('Shipment');
 		await expect.element(screen.getByRole('combobox', {name: 'Version'})).toHaveTextContent('5');
+	});
+
+	it('should stop after a capped-count lookup returns its final empty page', async ({worker}) => {
+		const requests: QueryProcessDefinitionsRequestBody[] = [];
+		worker.use(
+			http.post(endpoints.queryProcessDefinitions.getUrl(), async ({request}) => {
+				requests.push(queryProcessDefinitionsRequestBodySchema.parse(await request.clone().json()));
+			}),
+			mockQueryProcessDefinitionsEndpoint({
+				schema: z.looseObject({page: z.looseObject({after: z.literal('end')})}),
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({items: [], page: {totalItems: 10000, hasMoreTotalItems: true}}),
+				),
+				failureResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [A_VERSION_1],
+						page: {totalItems: 10000, hasMoreTotalItems: true, endCursor: 'end'},
+					}),
+				),
+			}),
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser())}),
+			mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
+			mockAuditLogsFilteredBy(z.object({processDefinitionKey: z.literal('key-A-1')})),
+		);
+
+		const screen = await renderPage('?tenantId=%3Ctenant-A%3E&process=invoice&version=1');
+
+		await expect.element(screen.getByText('No operations match these filters')).toBeVisible();
+		await expect.element(screen.getByRole('combobox', {name: 'Version'})).toBeEnabled();
+		const lookups = requests.filter((body) => body.filter?.processDefinitionId);
+		expect(lookups.filter((body) => body.filter?.version === 1)).toHaveLength(2);
+		expect(lookups.filter((body) => body.filter?.version === undefined)).toHaveLength(2);
+	});
+
+	it('should restore tenant, definition and version across navigation history', async ({worker}) => {
+		worker.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [A_VERSION_1, B_VERSION_2]})),
+			}),
+			mockCurrentUserEndpoint({successResponse: TWO_TENANTS_USER}),
+			mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
+			http.post(endpoints.queryAuditLogs.getUrl(), async ({request}) => {
+				const {filter} = queryAuditLogsRequestBodySchema.parse(await request.json());
+				return HttpResponse.json(
+					createQueryAuditLogsResponse({
+						items: [createAuditLog({actorId: `${filter?.tenantId}|${filter?.processDefinitionKey}`})],
+					}),
+				);
+			}),
+		);
+
+		const screen = await renderPage('?tenantId=%3Ctenant-A%3E&process=invoice&version=1');
+		const nameField = screen.getByRole('combobox', {name: 'Name'});
+		await expect.element(nameField).toHaveTextContent('Invoice A');
+		await expect.element(screen.getByText('<tenant-A>|key-A-1')).toBeVisible();
+
+		await screen.router.navigate({
+			to: '/operate/operations-log',
+			search: {tenantId: TENANT_B, process: 'invoice', version: 2},
+		});
+		await expect.element(nameField).toHaveTextContent('Invoice B');
+		await expect.element(screen.getByText('<tenant-B>|key-B-2')).toBeVisible();
+		await expect.element(screen.getByText('<tenant-A>|key-A-1')).not.toBeInTheDocument();
+
+		screen.router.history.back();
+		await expect.element(nameField).toHaveTextContent('Invoice A');
+		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toMatchTextContent('Tenant A');
+		await expect.element(screen.getByRole('combobox', {name: 'Version'})).toHaveTextContent('1');
+		await expect.element(screen.getByText('<tenant-A>|key-A-1')).toBeVisible();
+		await expect.element(screen.getByText('<tenant-B>|key-B-2')).not.toBeInTheDocument();
+
+		screen.router.history.forward();
+		await expect.element(nameField).toHaveTextContent('Invoice B');
+		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toMatchTextContent('Tenant B');
+		await expect.element(screen.getByRole('combobox', {name: 'Version'})).toHaveTextContent('2');
+		await expect.element(screen.getByText('<tenant-B>|key-B-2')).toBeVisible();
+		await expect.element(screen.getByText('<tenant-A>|key-A-1')).not.toBeInTheDocument();
 	});
 
 	it('should not show audit rows while a selected definition is loading', async ({worker}) => {
