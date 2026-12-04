@@ -86,13 +86,15 @@ final class JWSKeySelectorFactoryResilienceTest {
     final var path = uniquePath();
     stubJwks(path, key);
     final var selector = shortLivedFactory().createJWSKeySelector(url(path));
-    select(selector, key);
-    assertThat(requestCount(path)).isEqualTo(1);
+    warmUp(selector, key);
+    final var fetchesWhenWarm = requestCount(path);
 
     // when no request arrives
 
     // then the source fetches again on its own
-    await().atMost(AWAIT).untilAsserted(() -> assertThat(requestCount(path)).isGreaterThan(1));
+    await()
+        .atMost(AWAIT)
+        .untilAsserted(() -> assertThat(requestCount(path)).isGreaterThan(fetchesWhenWarm));
   }
 
   @Test
@@ -106,15 +108,17 @@ final class JWSKeySelectorFactoryResilienceTest {
         shortLivedFactory().createJWSKeySelector(url(primary), List.of(url(additional)));
 
     // when the composite has queried both sources once
-    select(selector, otherKey);
+    warmUp(selector, otherKey);
+    final var primaryWhenWarm = requestCount(primary);
+    final var additionalWhenWarm = requestCount(additional);
 
     // then each source refreshes in the background
     await()
         .atMost(AWAIT)
         .untilAsserted(
             () -> {
-              assertThat(requestCount(primary)).isGreaterThan(1);
-              assertThat(requestCount(additional)).isGreaterThan(1);
+              assertThat(requestCount(primary)).isGreaterThan(primaryWhenWarm);
+              assertThat(requestCount(additional)).isGreaterThan(additionalWhenWarm);
             });
   }
 
@@ -295,7 +299,7 @@ final class JWSKeySelectorFactoryResilienceTest {
     final var path = uniquePath();
     stubJwks(path, key);
     final var selector = shortLivedFactory().createJWSKeySelector(url(path));
-    assertThat(select(selector, key)).isNotEmpty();
+    warmUp(selector, key);
 
     // when the identity provider goes down
     wireMock.stubFor(
@@ -383,7 +387,7 @@ final class JWSKeySelectorFactoryResilienceTest {
     stubJwks(path, key);
     final var uri = "http://u:s3cret@localhost:" + wireMock.getPort() + path;
     final var selector = shortLivedFactory().createJWSKeySelector(uri);
-    select(selector, key);
+    warmUp(selector, key);
 
     // when the endpoint starts failing
     wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
@@ -409,7 +413,7 @@ final class JWSKeySelectorFactoryResilienceTest {
     final var path = uniquePath();
     stubJwks(path, key);
     final var selector = timingFactory(4_000, 400, 3_000, 400).createJWSKeySelector(url(path));
-    select(selector, key);
+    warmUp(selector, key);
     wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
     await().atMost(AWAIT).until(() -> !backgroundWarningsFor(output, path).isEmpty());
 
@@ -439,7 +443,7 @@ final class JWSKeySelectorFactoryResilienceTest {
     final var path = uniquePath();
     stubJwks(path, key);
     final var selector = shortLivedFactory().createJWSKeySelector(url(path));
-    select(selector, key);
+    warmUp(selector, key);
     wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
     await().atMost(AWAIT).until(() -> !backgroundWarningsFor(output, path).isEmpty());
 
@@ -498,6 +502,15 @@ final class JWSKeySelectorFactoryResilienceTest {
         return read;
       }
     };
+  }
+
+  /**
+   * Loads the keys for the first time. The short timeouts of {@link #shortLivedFactory()} are meant
+   * for the behaviour under test, not for the cold first request to WireMock, which can exceed them
+   * on a loaded runner, so this retries until a fetch succeeds.
+   */
+  private static void warmUp(final JWSKeySelector<SecurityContext> selector, final RSAKey signer) {
+    await().atMost(AWAIT).ignoreExceptions().until(() -> !select(selector, signer).isEmpty());
   }
 
   private static List<?> select(final JWSKeySelector<SecurityContext> selector, final RSAKey signer)
