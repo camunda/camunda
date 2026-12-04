@@ -10,6 +10,7 @@ package io.camunda.optimize.service.db.repository;
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,6 +32,13 @@ public interface AuthorizationRepository {
    */
   List<AuthorizationDto> getByOwners(
       AuthorizationResourceType resourceType, Map<AuthorizationOwnerType, Set<String>> owners);
+
+  /**
+   * The authorizations on {@code resourceType} for any of the given resource ids, such as the
+   * grants of one component. Empty when no id is given.
+   */
+  List<AuthorizationDto> getByResourceIds(
+      AuthorizationResourceType resourceType, Collection<String> resourceIds);
 
   /** Inserts the authorization, or replaces it when one with the same id exists. */
   void upsert(AuthorizationDto authorization);

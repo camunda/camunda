@@ -212,6 +212,15 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public List<AuthorizationDto> getByResourceIds(
+        final AuthorizationResourceType resourceType, final Collection<String> resourceIds) {
+      return authorizations.values().stream()
+          .filter(grant -> grant.resourceType() == resourceType)
+          .filter(grant -> resourceIds.contains(grant.resourceId()))
+          .toList();
+    }
+
+    @Override
     public void upsert(final AuthorizationDto authorization) {
       authorizations.put(authorization.id(), authorization);
     }
