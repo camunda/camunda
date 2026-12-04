@@ -11,13 +11,23 @@ import io.camunda.zeebe.dynamic.config.state.ChangePlan;
 import io.camunda.zeebe.dynamic.config.state.ClusterChangePlan.CompletedOperation;
 import io.camunda.zeebe.dynamic.config.state.ClusterChangePlan.Status;
 import io.camunda.zeebe.dynamic.config.state.ClusterConfigurationChangeOperation;
+<<<<<<< HEAD:zeebe/dynamic-config/src/main/java/io/camunda/zeebe/dynamic/config/api/RestoreStatus.java
+=======
+import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
+import io.camunda.zeebe.dynamic.config.state.DependencyChangePlan;
+import io.camunda.zeebe.dynamic.config.state.DependencyChangePlan.CompletedOperation;
+import io.camunda.zeebe.dynamic.config.state.DependencyChangePlan.Status;
+>>>>>>> 0df590db (fix: report the restore's cluster change id in the restore status):zeebe/dynamic-config/api/src/main/java/io/camunda/zeebe/dynamic/config/api/RestoreStatus.java
 import io.camunda.zeebe.dynamic.config.state.Mode;
-import io.camunda.zeebe.dynamic.config.state.PartitionGroupConfiguration;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.AwaitModeChangeOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.ModeChangeOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionPreRestoreOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionRestoreOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.UpdateIncarnationNumberOperation;
+import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan;
+import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.Global;
+import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.Groups;
+import io.camunda.zeebe.dynamic.config.state.PhasedChangeState;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,28 +46,66 @@ import org.jspecify.annotations.Nullable;
  * final {@link UpdateIncarnationNumberOperation} - whose completed operations already include a
  * {@link PartitionRestoreOperation} or {@link PartitionPreRestoreOperation}. There is at most one
  * restore in flight at any time.
+ *
+ * <p>{@code changeId} is the id of the cluster change ({@link PhasedChangePlan}) that runs the
+ * restore, the id the restore request returned. It is not the id of the partition group's {@code
+ * plan}, which is derived from the group's version and means nothing outside of it.
  */
+<<<<<<< HEAD:zeebe/dynamic-config/src/main/java/io/camunda/zeebe/dynamic/config/api/RestoreStatus.java
 @NullMarked
 public record RestoreStatus(ChangePlan plan, List<BrokerRestoreStatus> brokers) {
 
   /** Derives {@code brokers} from the plan once, rather than recomputing it on every access. */
   public RestoreStatus(final ChangePlan plan) {
     this(plan, mapBrokers(plan));
+=======
+public record RestoreStatus(
+    long changeId, DependencyChangePlan plan, List<BrokerRestoreStatus> brokers) {
+
+  /** Derives {@code brokers} from the plan once, rather than recomputing it on every access. */
+  public RestoreStatus(final long changeId, final DependencyChangePlan plan) {
+    this(changeId, plan, mapBrokers(plan));
+>>>>>>> 0df590db (fix: report the restore's cluster change id in the restore status):zeebe/dynamic-config/api/src/main/java/io/camunda/zeebe/dynamic/config/api/RestoreStatus.java
   }
 
-  public static Optional<RestoreStatus> of(final PartitionGroupConfiguration configuration) {
-    return configuration
+  /**
+   * Returns the restore in progress on the given partition group, if any. Empty if the group does
+   * not exist, or if no pending cluster change covers the group's restore plan.
+   */
+  public static Optional<RestoreStatus> of(
+      final CurrentClusterConfiguration configuration, final String partitionGroupId) {
+    final var group = configuration.partitionGroup(partitionGroupId);
+    if (group == null) {
+      return Optional.empty();
+    }
+    return group
         .pendingChanges()
         .filter(RestoreStatus::isRestoreInProgress)
-        .map(RestoreStatus::new);
+        .flatMap(
+            plan ->
+                owningChangeId(configuration.phasedChangeState(), partitionGroupId)
+                    .map(changeId -> new RestoreStatus(changeId, plan)));
+  }
+
+  /**
+   * Pending cluster changes never overlap in scope, so at most one of them covers the group: the
+   * one whose phase started the group's plan.
+   */
+  private static Optional<Long> owningChangeId(
+      final PhasedChangeState phasedChangeState, final String partitionGroupId) {
+    return phasedChangeState.pending().values().stream()
+        .filter(
+            change ->
+                switch (change.scope()) {
+                  case final Global ignored -> true;
+                  case final Groups groups -> groups.groupIds().contains(partitionGroupId);
+                })
+        .map(PhasedChangePlan::id)
+        .findFirst();
   }
 
   public Status status() {
     return plan.status();
-  }
-
-  public long changeId() {
-    return plan.id();
   }
 
   public @Nullable Instant startedAt() {
