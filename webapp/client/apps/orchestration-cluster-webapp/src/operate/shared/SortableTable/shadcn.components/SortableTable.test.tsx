@@ -11,6 +11,7 @@ import {describe, expect, vi} from 'vitest';
 import {render} from 'vitest-browser-react';
 import {userEvent} from 'vitest/browser';
 import {createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider} from '@tanstack/react-router';
+import type {DataTableColumn} from '@camunda/design-system';
 import {it} from '#/vitest-modules/test-extend';
 import {SortableTable} from './SortableTable';
 
@@ -21,9 +22,9 @@ const ROWS: Row[] = [
 	{id: 'row-2', name: 'Shipping process'},
 ];
 
-const COLUMNS: React.ComponentProps<typeof SortableTable<Row>>['columns'] = [
-	{key: 'name', label: 'Name', sortKey: 'name', isDefault: true, defaultOrder: 'ASC', render: (row) => row.name},
-	{key: 'id', label: 'Id', render: (row) => row.id},
+const COLUMNS: DataTableColumn<Row>[] = [
+	{id: 'name', header: 'Name', enableSorting: true, cell: ({row}) => row.original.name},
+	{id: 'id', header: 'Id', cell: ({row}) => row.original.id},
 ];
 
 type DistributivePartial<T> = T extends unknown ? Partial<T> : never;
@@ -32,6 +33,7 @@ type RenderOverrides = DistributivePartial<React.ComponentProps<typeof SortableT
 async function renderTable(overrides: RenderOverrides = {}, {initialEntry = '/'}: {initialEntry?: string} = {}) {
 	const props = {
 		columns: COLUMNS,
+		defaultSort: {field: 'name', order: 'ASC' as const},
 		rows: ROWS,
 		rowKey: (row: Row) => row.id,
 		ariaLabel: 'Process instances',
@@ -39,15 +41,18 @@ async function renderTable(overrides: RenderOverrides = {}, {initialEntry = '/'}
 		...overrides,
 	} as React.ComponentProps<typeof SortableTable<Row>>;
 	let setRowsState: ((rows: Row[]) => void) | undefined;
+	let setColumnsState: ((columns: DataTableColumn<Row>[]) => void) | undefined;
 	let setIsFetchingState: ((isFetching: boolean) => void) | undefined;
 	let setIsFetchingPreviousPageState: ((isFetchingPreviousPage: boolean) => void) | undefined;
 	let setIsFetchingNextPageState: ((isFetchingNextPage: boolean) => void) | undefined;
 	function TestRouteComponent() {
+		const [columns, setColumns] = useState(props.columns);
 		const [rows, setRows] = useState(props.rows);
 		const [isFetching, setIsFetching] = useState(props.isFetching);
 		const [isFetchingPreviousPage, setIsFetchingPreviousPage] = useState(props.isFetchingPreviousPage);
 		const [isFetchingNextPage, setIsFetchingNextPage] = useState(props.isFetchingNextPage);
 		useEffect(() => {
+			setColumnsState = setColumns;
 			setRowsState = setRows;
 			setIsFetchingState = setIsFetching;
 			setIsFetchingPreviousPageState = setIsFetchingPreviousPage;
@@ -56,6 +61,7 @@ async function renderTable(overrides: RenderOverrides = {}, {initialEntry = '/'}
 		return (
 			<SortableTable<Row>
 				{...props}
+				columns={columns}
 				rows={rows}
 				isFetching={isFetching}
 				isFetchingPreviousPage={isFetchingPreviousPage}
@@ -83,6 +89,10 @@ async function renderTable(overrides: RenderOverrides = {}, {initialEntry = '/'}
 		setRowsState?.(rows);
 	}
 
+	function setColumns(columns: DataTableColumn<Row>[]) {
+		setColumnsState?.(columns);
+	}
+
 	function setIsFetchingPreviousPage(isFetchingPreviousPage: boolean) {
 		setIsFetchingPreviousPageState?.(isFetchingPreviousPage);
 	}
@@ -95,7 +105,7 @@ async function renderTable(overrides: RenderOverrides = {}, {initialEntry = '/'}
 		setIsFetchingState?.(isFetching);
 	}
 
-	return {...screen, router, setRows, setIsFetchingPreviousPage, setIsFetchingNextPage, setIsFetching};
+	return {...screen, router, setRows, setColumns, setIsFetchingPreviousPage, setIsFetchingNextPage, setIsFetching};
 }
 
 describe('<SortableTable />', () => {
@@ -225,14 +235,14 @@ describe('<SortableTable />', () => {
 		expect(onSort).toHaveBeenCalledWith('name', 'DESC');
 	});
 
-	it('should start a non-default sortable column at its own default order on first click', async () => {
+	it('should start a non-default sortable column descending on first click', async () => {
 		// given
 		const onSort = vi.fn();
 		const columns: RenderOverrides['columns'] = [
-			{key: 'name', label: 'Name', sortKey: 'name', isDefault: true, defaultOrder: 'ASC', render: (row) => row.name},
-			{key: 'id', label: 'Id', sortKey: 'id', defaultOrder: 'DESC', render: (row) => row.id},
+			{id: 'name', header: 'Name', enableSorting: true, cell: ({row}) => row.original.name},
+			{id: 'id', header: 'Id', enableSorting: true, cell: ({row}) => row.original.id},
 		];
-		const screen = await renderTable({columns, onSort});
+		const screen = await renderTable({columns, defaultSort: {field: 'name', order: 'ASC'}, onSort});
 
 		// when
 		await userEvent.click(screen.getByRole('button', {name: 'Id'}));
@@ -253,14 +263,37 @@ describe('<SortableTable />', () => {
 	it('should reflect the URL sort param for a non-default column', async () => {
 		// given / when
 		const columns: RenderOverrides['columns'] = [
-			{key: 'name', label: 'Name', sortKey: 'name', isDefault: true, render: (row) => row.name},
-			{key: 'id', label: 'Id', sortKey: 'id', render: (row) => row.id},
+			{id: 'name', header: 'Name', enableSorting: true, cell: ({row}) => row.original.name},
+			{id: 'id', header: 'Id', enableSorting: true, cell: ({row}) => row.original.id},
 		];
-		const screen = await renderTable({columns}, {initialEntry: '/?sort=id%2BASC'});
+		const screen = await renderTable(
+			{columns, defaultSort: {field: 'name', order: 'DESC'}},
+			{initialEntry: '/?sort=id%2BASC'},
+		);
 
 		// then
 		await expect.element(screen.getByRole('cell', {name: 'Id'})).toHaveAttribute('aria-sort', 'ascending');
 		await expect.element(screen.getByRole('cell', {name: 'Name'})).toHaveAttribute('aria-sort', 'none');
+	});
+
+	it('should keep a focused cell control when parent rerenders with the same columns', async () => {
+		// given
+		const columns: RenderOverrides['columns'] = [
+			{id: 'name', header: 'Name', cell: ({row}) => <button type="button">{row.original.name}</button>},
+		];
+		const screen = await renderTable({columns});
+		const rowButton = screen.getByRole('button', {name: 'Order process'});
+
+		await userEvent.click(rowButton);
+		await expect.element(rowButton).toHaveFocus();
+
+		// when
+		screen.setColumns([
+			{id: 'name', header: 'Name', cell: ({row}) => <button type="button">{row.original.name}</button>},
+		]);
+
+		// then
+		await expect.element(screen.getByRole('button', {name: 'Order process'})).toHaveFocus();
 	});
 
 	describe('row selection', () => {

@@ -6,30 +6,16 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useLayoutEffect, useMemo, useRef} from 'react';
-import {useNavigate, useSearch} from '@tanstack/react-router';
-import {z} from 'zod';
-import {DataTable, type DataTableColumn, type SortingConfig} from '@camunda/design-system';
+import {useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {DataTable, type DataTableColumn} from '@camunda/design-system';
 import type {QuerySortOrder} from '@camunda/camunda-api-zod-schemas/8.11';
 import {cn} from '#/shared/cn';
-import {createSortSearchParamSchema} from '#/shared/sortSearchParam';
-
-type SortingState = NonNullable<SortingConfig['sortState']>;
-
-const sortSearchParamSchema = createSortSearchParamSchema(z.string());
+import {getColumnKey} from './getColumnKey';
+import {type DefaultSort, useUrlSort} from './useUrlSort';
 type TableSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
-type Column<TRow> = {
-	key: string;
-	label: string;
-	sortKey?: string;
-	isDefault?: boolean;
-	defaultOrder?: QuerySortOrder;
-	render: (row: TRow) => React.ReactNode;
-};
-
 type BaseProps<TRow> = {
-	columns: Column<TRow>[];
+	columns: DataTableColumn<TRow>[];
 	rows: TRow[];
 	rowKey: (row: TRow) => string;
 	/**
@@ -73,6 +59,7 @@ type BaseProps<TRow> = {
 	 */
 	className?: string;
 	borderless?: boolean;
+	defaultSort?: DefaultSort;
 	onSort?: (sortKey: string, order: QuerySortOrder) => void;
 	/** Content shown below a row once its expand toggle is opened; return `null` for rows without details. */
 	expansion?: (row: TRow) => React.ReactNode;
@@ -112,6 +99,17 @@ type BatchAction = {
 };
 
 type Props<TRow> = BaseProps<TRow> & ({selectionType?: undefined} | SelectionProps);
+type DataTableCellRenderer<TRow> = Extract<DataTableColumn<TRow>['cell'], (props: never) => React.ReactNode>;
+type DataTableCellContext<TRow> = Parameters<DataTableCellRenderer<TRow>>[0];
+
+function isCellRenderer<TRow>(cell: DataTableColumn<TRow>['cell']): cell is DataTableCellRenderer<TRow> {
+	return typeof cell === 'function';
+}
+
+function getColumnId<TRow>(column: DataTableColumn<TRow>, columnIndex: number) {
+	const columnKey = getColumnKey(column);
+	return column.enableSorting === true ? (columnKey ?? `col-${columnIndex}`) : `col-${columnKey ?? columnIndex}`;
+}
 
 // Overrides that depend on DS DataTable internals (`data-slot` hooks). Remove once the DS exposes props.
 function getDataTableOverrides({
@@ -167,6 +165,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 		hideHeaderWhenEmpty = false,
 		className,
 		borderless,
+		defaultSort,
 		onSort,
 		expansion,
 		expandRowLabel,
@@ -179,67 +178,43 @@ function SortableTable<TRow>(props: Props<TRow>) {
 	const selection = props.selectionType === 'checkbox' ? props : undefined;
 	const hasScrollHandlers = onVerticalScrollStartReach !== undefined || onVerticalScrollEndReach !== undefined;
 
-	const navigate = useNavigate();
-	const search = useSearch({strict: false}) as {sort?: string};
-	const {field: currentSortKey, order: currentSortOrder} = useMemo(
-		() => sortSearchParamSchema.safeParse(search.sort).data ?? {field: '', order: undefined},
-		[search.sort],
-	);
-
-	const defaultColumn = columns.find((column) => column.isDefault);
-	const activeColumn =
-		currentSortKey === '' ? defaultColumn : columns.find((column) => column.sortKey === currentSortKey);
-	const activeOrder: QuerySortOrder =
-		(currentSortKey === activeColumn?.sortKey ? currentSortOrder : undefined) ?? activeColumn?.defaultOrder ?? 'DESC';
-	const sortState: SortingState =
-		activeColumn?.sortKey !== undefined ? [{id: activeColumn.sortKey, desc: activeOrder === 'DESC'}] : [];
-	const hasSortableColumns = columns.some((column) => column.sortKey !== undefined);
-
-	const handleSortingChange = (next: SortingState) => {
-		const clickedKey = next[0]?.id ?? sortState[0]?.id;
-		const clickedColumn = columns.find((column) => column.sortKey === clickedKey);
-
-		if (clickedColumn?.sortKey === undefined) {
-			return;
-		}
-
-		const isActive = clickedColumn.sortKey === activeColumn?.sortKey;
-		const order: QuerySortOrder = isActive
-			? activeOrder === 'ASC'
-				? 'DESC'
-				: 'ASC'
-			: (clickedColumn.defaultOrder ?? 'DESC');
-
-		onSort?.(clickedColumn.sortKey, order);
-		void navigate({to: '.', search: (prev) => ({...prev, sort: `${clickedColumn.sortKey}+${order}`})});
-	};
-
 	const hasSelectionColumn = selection !== undefined;
-
-	const columnsRef = useRef(columns);
-	// eslint-disable-next-line react-hooks/refs
-	columnsRef.current = columns;
-	const columnsSignature = columns
-		.map((column) => [column.key, column.sortKey ?? '', column.label].join('\u0000'))
-		.join('\u0001');
 
 	const isInitialLoad = isFetching && rows.length === 0;
 	const isCompactLoad = isInitialLoad && loadingRowCount !== undefined;
+	const [cellById] = useState(() => new Map<string, DataTableColumn<TRow>['cell']>());
+	const [stableCellById] = useState(() => new Map<string, DataTableCellRenderer<TRow>>());
 
-	// `cell` is rendered by the DS as a component, so a new function per render would remount every cell
-	// (dropping focus and closing tooltips) on each refetch. Keep it stable and read the latest render from the ref.
-	const dataColumns: DataTableColumn<TRow>[] = useMemo(
-		() =>
-			columns.map((column, columnIndex) => ({
-				id: column.sortKey ?? `col-${column.key}`,
-				header: isCompactLoad ? '' : column.label,
-				enableSorting: column.sortKey !== undefined && !isCompactLoad,
-				accessorFn: column.sortKey !== undefined ? () => null : undefined,
-				cell: (info) => columnsRef.current[columnIndex]?.render(info.row.original),
-			})),
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[columnsSignature, isCompactLoad],
-	);
+	const dataColumns: DataTableColumn<TRow>[] = useMemo(() => {
+		const createStableCell = (columnId: string) => {
+			const stableCell = (info: DataTableCellContext<TRow>) => {
+				const currentCell = cellById.get(columnId);
+				return isCellRenderer(currentCell) ? currentCell(info) : (currentCell ?? info.getValue());
+			};
+			stableCellById.set(columnId, stableCell);
+			return stableCell;
+		};
+
+		const applyTableOverrides = (column: DataTableColumn<TRow>, columnIndex: number) => {
+			const columnId = getColumnId(column, columnIndex);
+			const sortableColumn =
+				column.enableSorting === true && !('accessorFn' in column) && !('accessorKey' in column)
+					? {...column, accessorFn: () => null}
+					: column;
+			const tableColumn = isCompactLoad ? {...sortableColumn, header: '', enableSorting: false} : sortableColumn;
+			cellById.set(columnId, column.cell);
+			const stableCell = stableCellById.get(columnId) ?? createStableCell(columnId);
+
+			return {
+				...tableColumn,
+				id: columnId,
+				cell: stableCell,
+			};
+		};
+
+		return columns.map(applyTableOverrides);
+	}, [columns, isCompactLoad, cellById, stableCellById]);
+	const {hasSortableColumns, sortState, handleSortingChange} = useUrlSort({columns: dataColumns, defaultSort, onSort});
 
 	const loadedRowIds = useMemo(() => rows.map(rowKey), [rows, rowKey]);
 	const checkIsRowSelected = selection?.checkIsRowSelected;
