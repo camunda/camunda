@@ -18,6 +18,7 @@ package io.camunda.client.impl;
 public final class CamundaClientEnvironmentVariables {
   public static final String CA_CERTIFICATE_VAR = "CAMUNDA_CA_CERTIFICATE_PATH";
   public static final String KEEP_ALIVE_VAR = "CAMUNDA_KEEP_ALIVE";
+  public static final String CONNECT_TIMEOUT_VAR = "CAMUNDA_CONNECT_TIMEOUT";
   public static final String OVERRIDE_AUTHORITY_VAR = "CAMUNDA_OVERRIDE_AUTHORITY";
   public static final String CAMUNDA_CLIENT_WORKER_STREAM_ENABLED =
       "CAMUNDA_CLIENT_WORKER_STREAM_ENABLED";

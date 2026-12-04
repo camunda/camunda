@@ -155,6 +155,10 @@ public class HttpClientFactory {
             .setSslContext(createSslContext())
             .setHostnameVerifier(hostnameVerifier)
             .build();
+    // httpclient5 waits up to 3 minutes per resolved address, so an address that does not answer,
+    // like the one of a deleted pod, would block a request, and a job worker's poll, for minutes.
+    // The response timeout and the response deadline only start once the connection exists.
+    final Timeout connectTimeout = Timeout.of(config.getConnectTimeout());
     final PoolingAsyncClientConnectionManager connectionManager =
         PoolingAsyncClientConnectionManagerBuilder.create()
             .setTlsStrategy(tlsStrategy)
@@ -165,7 +169,10 @@ public class HttpClientFactory {
             .setMessageMultiplexing(false)
             .setMaxConnPerRoute(config.getMaxHttpConnections())
             .setDefaultConnectionConfig(
-                ConnectionConfig.custom().setTimeToLive(connectionTimeToLive).build())
+                ConnectionConfig.custom()
+                    .setConnectTimeout(connectTimeout)
+                    .setTimeToLive(connectionTimeToLive)
+                    .build())
             .build();
     return connectionManager;
   }
