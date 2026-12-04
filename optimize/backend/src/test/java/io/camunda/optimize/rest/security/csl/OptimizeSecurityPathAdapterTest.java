@@ -40,7 +40,8 @@ class OptimizeSecurityPathAdapterTest {
   void shouldClaimTheInternalApiSoBearerTokensWorkAlongsideTheSession() {
     assertThat(pathAdapter.apiPaths())
         .contains("/api/public/**", "/api/ingestion/variable")
-        .contains("/api/dashboard/**", "/api/report/**", "/api/collection/**", "/api/entities/**");
+        .contains("/api/dashboard/**", "/api/report/**", "/api/collection/**", "/api/entities/**")
+        .contains("/api/admin/**");
   }
 
   @Test
