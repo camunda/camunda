@@ -36,6 +36,10 @@ function getMappingRuleIdError(meta: FieldMetaState<string>): string | undefined
 	return meta.touched ? meta.error : undefined;
 }
 
+function keepInputFocusOnPress(event: React.MouseEvent) {
+	event.preventDefault();
+}
+
 type Props = {
 	isOpen: boolean;
 	idPattern: string | null | undefined;
@@ -99,6 +103,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 										size="icon-sm"
 										className="absolute top-2 right-2"
 										aria-label={t('admin.mappingRules.cancelButton')}
+										onMouseDown={keepInputFocusOnPress}
 										onClick={onClose}
 									>
 										<X aria-hidden />
@@ -177,13 +182,13 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 									</form>
 								</DialogBody>
 								<DialogFooter>
-									<Button type="button" variant="secondary" onClick={onClose}>
+									<Button type="button" variant="secondary" onMouseDown={keepInputFocusOnPress} onClick={onClose}>
 										{t('admin.mappingRules.cancelButton')}
 									</Button>
 									<Button
 										type="button"
 										loading={create.isPending}
-										onMouseDown={(event) => event.preventDefault()}
+										onMouseDown={keepInputFocusOnPress}
 										onClick={form.submit}
 									>
 										{t('admin.mappingRules.createButton')}
