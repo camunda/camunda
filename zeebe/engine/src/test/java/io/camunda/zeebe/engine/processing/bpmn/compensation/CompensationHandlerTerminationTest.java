@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.model.bpmn.builder.BoundaryEventBuilder;
 import io.camunda.zeebe.model.bpmn.builder.ProcessBuilder;
 import io.camunda.zeebe.model.bpmn.builder.ServiceTaskBuilder;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
@@ -40,6 +41,7 @@ public class CompensationHandlerTerminationTest {
 
   private static final String PROCESS_ID = "compensation-process";
   private static final String PARENT_PROCESS_ID = "parent-process";
+  private static final String UNDO_PROCESS_ID = "undo-process";
   private static final String CANCEL_LISTENER_TYPE = "cancel-listener";
 
   /** The task "A" with the compensation handler "Undo-A". Both are modeled in the same scope. */
@@ -221,7 +223,122 @@ public class CompensationHandlerTerminationTest {
         PROCESS_ID);
   }
 
+  // Case G: the handler is another kind of activity, modeled in a completed subprocess
+
+  @Test
+  public void shouldTerminateMultiInstanceHandlerOfCompletedSubprocessOnCancel() {
+    assertCancelTerminatesInstance(
+        handlerInCompletedSubprocess(CompensationHandlerTerminationTest::multiInstanceTaskHandler),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "throw",
+        PROCESS_ID);
+  }
+
+  @Test
+  public void shouldTerminateSubprocessHandlerOfCompletedSubprocessOnCancel() {
+    assertCancelTerminatesInstance(
+        handlerInCompletedSubprocess(CompensationHandlerTerminationTest::subprocessHandler),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "Undo-A-subprocess",
+        "throw",
+        PROCESS_ID);
+  }
+
+  @Test
+  public void shouldTerminateMultiInstanceSubprocessHandlerOfCompletedSubprocessOnCancel() {
+    assertCancelTerminatesInstance(
+        handlerInCompletedSubprocess(
+            CompensationHandlerTerminationTest::multiInstanceSubprocessHandler),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "Undo-A-subprocess",
+        "throw",
+        PROCESS_ID);
+  }
+
+  @Test
+  public void shouldTerminateCallActivityHandlerOfCompletedSubprocessOnCancel() {
+    // the handler calls this process
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(UNDO_PROCESS_ID)
+                .startEvent()
+                .serviceTask("Undo-A", task -> task.zeebeJobType("Undo-A"))
+                .endEvent()
+                .done())
+        .deploy();
+
+    assertCancelTerminatesInstance(
+        handlerInCompletedSubprocess(CompensationHandlerTerminationTest::callActivityHandler),
+        processInstanceKey -> {
+          completeJob(processInstanceKey, "A");
+          RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+              .withProcessInstanceKey(processInstanceKey)
+              .withElementId("Undo-A-call")
+              .getFirst();
+        },
+        "Undo-A-call",
+        "throw",
+        PROCESS_ID);
+  }
+
   // Models and preparation steps
+
+  /**
+   * The task "A" is modeled with the given handler in a subprocess that completes before "throw".
+   */
+  private static BpmnModelInstance handlerInCompletedSubprocess(
+      final Consumer<BoundaryEventBuilder> handler) {
+    return Bpmn.createExecutableProcess(PROCESS_ID)
+        .startEvent()
+        .subProcess(
+            "subprocess",
+            subprocess ->
+                subprocess
+                    .embeddedSubProcess()
+                    .startEvent()
+                    .serviceTask(
+                        "A", task -> task.zeebeJobType("A").boundaryEvent().compensation(handler))
+                    .endEvent())
+        .endEvent("throw", e -> e.compensateEventDefinition().compensateEventDefinitionDone())
+        .done();
+  }
+
+  private static void multiInstanceTaskHandler(final BoundaryEventBuilder handler) {
+    handler
+        .serviceTask("Undo-A")
+        .zeebeJobType("Undo-A")
+        .multiInstance()
+        .zeebeInputCollectionExpression("[1]");
+  }
+
+  private static void subprocessHandler(final BoundaryEventBuilder handler) {
+    handler
+        .subProcess("Undo-A-subprocess")
+        .embeddedSubProcess()
+        .startEvent()
+        .serviceTask("Undo-A")
+        .zeebeJobType("Undo-A")
+        .endEvent();
+  }
+
+  private static void multiInstanceSubprocessHandler(final BoundaryEventBuilder handler) {
+    handler
+        .subProcess("Undo-A-subprocess")
+        .multiInstance(m -> m.zeebeInputCollectionExpression("[1]"))
+        .embeddedSubProcess()
+        .startEvent()
+        .serviceTask("Undo-A")
+        .zeebeJobType("Undo-A")
+        .endEvent();
+  }
+
+  private static void callActivityHandler(final BoundaryEventBuilder handler) {
+    handler.callActivity("Undo-A-call").zeebeProcessId(UNDO_PROCESS_ID);
+  }
 
   private static BpmnModelInstance handlerInCompletedSubprocess() {
     return Bpmn.createExecutableProcess(PROCESS_ID)
