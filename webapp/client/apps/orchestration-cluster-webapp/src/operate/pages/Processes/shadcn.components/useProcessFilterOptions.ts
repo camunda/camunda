@@ -118,6 +118,20 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		return versions.length > 1 || version === undefined ? ['all', ...versions] : versions;
 	}, [areDefinitionsReady, matchingDefinitions, version]);
 
+	const deletedVersions = useMemo(
+		() =>
+			new Set(
+				versionNumbers.filter(
+					(item): item is number =>
+						item !== 'all' &&
+						matchingDefinitions
+							.filter((definition) => definition.version === item)
+							.every((definition) => definition.state === 'DELETED'),
+				),
+			),
+		[versionNumbers, matchingDefinitions],
+	);
+
 	const selectedProcess = useMemo<ProcessItem | null>(() => {
 		const candidates = processItems.filter(
 			(item) =>
@@ -275,6 +289,7 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		processItems,
 		selectedProcess,
 		versionNumbers,
+		deletedVersions,
 		processDefinitionSelection,
 		areDefinitionsReady,
 		areDefinitionsLoading,
