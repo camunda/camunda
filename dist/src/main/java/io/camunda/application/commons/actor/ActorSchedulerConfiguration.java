@@ -11,6 +11,7 @@ import io.camunda.application.commons.actor.ActorIdleStrategyConfiguration.IdleS
 import io.camunda.application.commons.configuration.ActorPoolSizing;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.TenantScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
 import io.camunda.zeebe.util.VisibleForTesting;
@@ -101,24 +102,26 @@ public final class ActorSchedulerConfiguration {
           // no floor like the shared pool has: a tenant pool only runs the actors of its own
           // partitions, so one replica needs one thread
           final int defaultThreadCount = actorPoolSizing.tenantDefaultCount(physicalTenantId);
-          return newScheduler(schedulerConfiguration.schedulerPrefix())
-              .setSchedulerName(
-                  String.format(
-                      "%s-%s-%s",
-                      schedulerConfiguration.schedulerPrefix(),
-                      schedulerConfiguration.nodeId(),
-                      physicalTenantId))
-              .setCpuBoundActorThreadCount(
-                  Objects.requireNonNullElse(
-                      tenantActorPool.getCpuThreadCount(), defaultThreadCount))
-              .setIoBoundActorThreadCount(
-                  Objects.requireNonNullElse(
-                      tenantActorPool.getIoThreadCount(), defaultThreadCount))
-              .setActorThreadFactory(
-                  new DefaultActorThreadFactory(
-                      physicalTenantId + "-",
-                      new ThreadGroup(tenantThreadGroups, "physical-tenant-" + physicalTenantId)))
-              .build();
+          final var group =
+              new ThreadGroup(tenantThreadGroups, "physical-tenant-" + physicalTenantId);
+          final var tenantScheduler =
+              newScheduler(schedulerConfiguration.schedulerPrefix())
+                  .setSchedulerName(
+                      String.format(
+                          "%s-%s-%s",
+                          schedulerConfiguration.schedulerPrefix(),
+                          schedulerConfiguration.nodeId(),
+                          physicalTenantId))
+                  .setCpuBoundActorThreadCount(
+                      Objects.requireNonNullElse(
+                          tenantActorPool.getCpuThreadCount(), defaultThreadCount))
+                  .setIoBoundActorThreadCount(
+                      Objects.requireNonNullElse(
+                          tenantActorPool.getIoThreadCount(), defaultThreadCount))
+                  .setActorThreadFactory(
+                      new DefaultActorThreadFactory(physicalTenantId + "-", group))
+                  .build();
+          return new TenantScheduler(tenantScheduler, group);
         });
   }
 
