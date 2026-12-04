@@ -97,11 +97,7 @@ test('should apply staged modifications and leave modification mode', async ({
 }) => {
 	network.use(mockModifyProcessInstanceEndpoint({successResponse: new HttpResponse(null, {status: 204})}));
 	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-	await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
-	await page
-		.getByRole('dialog', {name: 'Process Instance Modification Mode'})
-		.getByRole('button', {name: 'Continue'})
-		.click();
+	await operatePreviewProcessInstancePage.enterModificationMode(PROCESS_INSTANCE_ID);
 	await operatePreviewProcessInstancePage.diagramElement('task-1').click();
 	await page.getByRole('button', {name: 'Add single element instance'}).click();
 
@@ -118,11 +114,7 @@ test('should warn before leaving modification mode with staged modifications', a
 	operatePreviewProcessInstancePage,
 }) => {
 	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
-	await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
-	await page
-		.getByRole('dialog', {name: 'Process Instance Modification Mode'})
-		.getByRole('button', {name: 'Continue'})
-		.click();
+	await operatePreviewProcessInstancePage.enterModificationMode(PROCESS_INSTANCE_ID);
 	await operatePreviewProcessInstancePage.diagramElement('task-1').click();
 	await page.getByRole('button', {name: 'Add single element instance'}).click();
 
@@ -131,4 +123,56 @@ test('should warn before leaving modification mode with staged modifications', a
 	await expect(page.getByRole('alertdialog')).toBeVisible();
 	await page.getByRole('alertdialog').getByRole('button', {name: 'Stay'}).click();
 	await expect(page.getByRole('button', {name: 'Review Modifications'})).toBeVisible();
+});
+
+test('should keep modification mode without a prompt when switching tabs inside the instance', async ({
+	page,
+	operatePreviewProcessInstancePage,
+}) => {
+	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+	await operatePreviewProcessInstancePage.enterModificationMode(PROCESS_INSTANCE_ID);
+	await operatePreviewProcessInstancePage.diagramElement('task-1').click();
+	await page.getByRole('button', {name: 'Add single element instance'}).click();
+	await expect(page.getByText('Last added modification: Add "Review invoice"')).toBeVisible();
+
+	await operatePreviewProcessInstancePage.tab('Listeners').click();
+
+	await expect(operatePreviewProcessInstancePage.tab('Listeners')).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByText('Last added modification: Add "Review invoice"')).toBeVisible();
+	await expect(page.getByRole('alertdialog')).not.toBeVisible();
+	await expect(page.getByRole('button', {name: 'Review Modifications'})).toBeVisible();
+});
+
+test('should leave modification mode on confirmation and not restore it when returning to the instance', async ({
+	page,
+	operatePreviewProcessInstancePage,
+}) => {
+	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+	await operatePreviewProcessInstancePage.enterModificationMode(PROCESS_INSTANCE_ID);
+	await operatePreviewProcessInstancePage.diagramElement('task-1').click();
+	await page.getByRole('button', {name: 'Add single element instance'}).click();
+
+	await page.getByRole('link', {name: 'Processes', exact: true}).click();
+	await page.getByRole('alertdialog').getByRole('button', {name: 'Leave'}).click();
+
+	await expect(page).toHaveURL(/\/operate\/processes(\?|$)/);
+	await expect(page.getByRole('region', {name: 'Process instance diagram'})).not.toBeVisible();
+	await page.goBack();
+	await expect(page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`})).toBeVisible();
+	await expect(page.getByRole('button', {name: 'Review Modifications'})).not.toBeVisible();
+});
+
+test('should skip the modification helper dialog when the legacy shared state hides it', async ({
+	page,
+	operatePreviewProcessInstancePage,
+}) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sharedState', JSON.stringify({hideModificationHelperModal: true}));
+	});
+	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+
+	await page.getByRole('button', {name: `Modify Instance ${PROCESS_INSTANCE_ID}`}).click();
+
+	await expect(page.getByRole('button', {name: 'Review Modifications'})).toBeVisible();
+	await expect(page.getByRole('dialog', {name: 'Process Instance Modification Mode'})).not.toBeVisible();
 });
