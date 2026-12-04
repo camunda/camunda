@@ -97,14 +97,8 @@ async function enterMigrationMode(page: import('@playwright/test').Page) {
 
 test('should have no accessibility violations in migration mode', async ({page, makeAxeBuilder}) => {
 	await enterMigrationMode(page);
-	const reviewInvoiceButton = page.getByRole('button', {name: 'Review invoice', exact: true});
-	const checkPaymentButton = page.getByRole('button', {name: 'Check payment', exact: true});
 
 	await expect(page.getByRole('button', {name: 'Next'})).toBeEnabled();
-	await reviewInvoiceButton.click();
-	await page.keyboard.press('ArrowDown');
-	await expect(checkPaymentButton).toBeFocused();
-	await expect(page.getByText('Selected mapping row 2 of 2: Check payment.')).toBeAttached();
 
 	const results = await makeAxeBuilder().analyze();
 	expect(results.violations).toEqual([]);

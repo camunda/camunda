@@ -114,14 +114,11 @@ const MigrationMappingTable: React.FC<Props> = ({
 	}, [isTargetSelected, sourceElements, targetElements, mapping]);
 	const focusedRowId = useMemo(() => {
 		const rowIds = rows.map(({sourceElement}) => sourceElement.id);
-		const selectedRowId = rowIds.find((id) => selectedSourceElementIds?.includes(id));
-		if (selectedRowId !== undefined) {
-			return selectedRowId;
-		}
-		if (focusedSourceElementId !== undefined && rowIds.includes(focusedSourceElementId)) {
+		const isFocusedRowCurrent = focusedSourceElementId !== undefined && rowIds.includes(focusedSourceElementId);
+		if (isFocusedRowCurrent) {
 			return focusedSourceElementId;
 		}
-		return rowIds[0];
+		return rowIds.find((id) => selectedSourceElementIds?.includes(id)) ?? rowIds[0];
 	}, [rows, focusedSourceElementId, selectedSourceElementIds]);
 	const focusRow = (sourceElementId: string) => {
 		setFocusedSourceElementId(sourceElementId);

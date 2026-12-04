@@ -318,6 +318,60 @@ describe('<Processes /> migration mode (design system)', () => {
 		await expect.element(screen.getByText('Selected mapping row 1 of 2: Review invoice.')).toBeInTheDocument();
 	});
 
+	it('should keep the focused row as the tab stop when several rows map to the same target', async ({worker}) => {
+		mockPage(worker);
+		worker.use(
+			mockGetProcessDefinitionXmlByKeyEndpoint({
+				xmlByKey: {
+					'source-key': MIGRATION_SOURCE_BPMN_XML.replace(
+						'<bpmn:serviceTask id="check-payment"',
+						'<bpmn:userTask id="check-payment"',
+					).replace('</bpmn:serviceTask>', '</bpmn:userTask>'),
+					'latest-key': BPMN_XML,
+				},
+			}),
+		);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const reviewInvoiceTarget = screen.getByRole('combobox', {name: 'Target element for Review invoice'});
+		const checkPaymentTarget = screen.getByRole('combobox', {name: 'Target element for Check payment'});
+
+		await userEvent.click(checkPaymentTarget);
+		await userEvent.click(screen.getByRole('option', {name: 'Review invoice'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Review invoice', exact: true}));
+		await userEvent.keyboard('{ArrowDown}');
+		await userEvent.tab();
+
+		await expect.element(reviewInvoiceTarget).toHaveTextContent('Review invoice');
+		await expect.element(checkPaymentTarget).toHaveFocus();
+	});
+
+	it('should keep the focused row as the tab stop when focus moves to another row target', async ({worker}) => {
+		mockPage(worker);
+		worker.use(
+			mockGetProcessDefinitionXmlByKeyEndpoint({
+				xmlByKey: {
+					'source-key': MIGRATION_SOURCE_BPMN_XML.replace(
+						'<bpmn:serviceTask id="check-payment"',
+						'<bpmn:userTask id="check-payment"',
+					).replace('</bpmn:serviceTask>', '</bpmn:userTask>'),
+					'latest-key': BPMN_XML,
+				},
+			}),
+		);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const checkPaymentButton = screen.getByRole('button', {name: 'Check payment', exact: true});
+		const checkPaymentTarget = screen.getByRole('combobox', {name: 'Target element for Check payment'});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Review invoice', exact: true}));
+		await userEvent.click(checkPaymentTarget);
+		await userEvent.keyboard('{Escape}');
+		await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+
+		await expect.element(checkPaymentButton).toHaveFocus();
+	});
+
 	it('should focus the selected row target select, open it with keyboard, and change it', async ({worker}) => {
 		mockPage(worker);
 		const screen = await renderPage();
