@@ -176,6 +176,10 @@
 /.tool-versions @camunda/reliability-testing
 /load-tests/ @camunda/reliability-testing
 
+# Physical tenants load testing skills, owned by Distributed Systems until the epic is done
+/load-tests/skills/physical-tenants-load-test/ @camunda/zeebe-distributed-platform
+/load-tests/skills/noisy-neighbour-report/ @camunda/zeebe-distributed-platform
+
 #################
 ## Agentic AI  ##
 #################
