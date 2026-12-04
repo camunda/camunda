@@ -16,9 +16,11 @@ public final class VariableNameLengthValidator {
 
   public static final int DEFAULT_MAX_NAME_FIELD_LENGTH = 32 * 1024;
   private static final String VARIABLE_NAME_LENGTH_EXCEEDED_ERROR_MESSAGE =
-      "Expected variable names to be no longer than %d characters, but found one with length %d.";
+      "Expected variable names to be no longer than %d characters, but found '%s' with length %d.";
   private static final String VARIABLE_NAME_BYTES_EXCEEDED_ERROR_MESSAGE =
-      "Expected variable names to be no longer than %d bytes in UTF-8, but found one with %d bytes.";
+      "Expected variable names to be no longer than %d bytes in UTF-8, but found '%s' with %d bytes.";
+  // Keeps error responses and logs small, since a name can be thousands of characters long.
+  private static final int MAX_REPORTED_NAME_LENGTH = 50;
   private static final String INVALID_VARIABLES_MSGPACK_ERROR_MESSAGE =
       "Expected variables to be valid msgpack, but it could not be read: '%s'";
 
@@ -49,14 +51,21 @@ public final class VariableNameLengthValidator {
       if (variableName.length() > limits.maxLength()) {
         throw new InvalidVariableRequestException(
             VARIABLE_NAME_LENGTH_EXCEEDED_ERROR_MESSAGE.formatted(
-                limits.maxLength(), variableName.length()));
+                limits.maxLength(), truncate(variableName), variableName.length()));
       }
       final int bytes = variableName.getBytes(StandardCharsets.UTF_8).length;
       if (bytes > limits.maxBytes()) {
         throw new InvalidVariableRequestException(
-            VARIABLE_NAME_BYTES_EXCEEDED_ERROR_MESSAGE.formatted(limits.maxBytes(), bytes));
+            VARIABLE_NAME_BYTES_EXCEEDED_ERROR_MESSAGE.formatted(
+                limits.maxBytes(), truncate(variableName), bytes));
       }
     }
+  }
+
+  private static String truncate(final String variableName) {
+    return variableName.length() <= MAX_REPORTED_NAME_LENGTH
+        ? variableName
+        : variableName.substring(0, MAX_REPORTED_NAME_LENGTH) + "…";
   }
 
   private static boolean isEmpty(final DirectBuffer variablesBuffer) {
