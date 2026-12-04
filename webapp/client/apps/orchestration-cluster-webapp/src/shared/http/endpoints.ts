@@ -57,6 +57,8 @@ import {
 	type DecisionInstance,
 	type Variable,
 	type QueryVariablesRequestBody,
+	type QueryVariableHistoryRequestBody,
+	type VariableHistoryItem,
 	type ProcessInstance,
 	type MappingRule,
 	type CreateMappingRuleRequestBody,
@@ -772,6 +774,21 @@ const endpoints = {
 		new Request(getFullURL(unifiedAPIEndpoints.getVariable.getUrl({variableKey})), {
 			...BASE_REQUEST_OPTIONS,
 			method: unifiedAPIEndpoints.getVariable.method,
+			headers: {'Content-Type': 'application/json'},
+		}),
+
+	queryVariableHistory: ({truncateValues, ...body}: QueryVariableHistoryRequestBody & {truncateValues?: boolean}) =>
+		new Request(getFullURL(unifiedAPIEndpoints.queryVariableHistory.getUrl({truncateValues})), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.queryVariableHistory.method,
+			body: JSON.stringify(body),
+			headers: {'Content-Type': 'application/json'},
+		}),
+
+	getVariableHistoryItem: ({variableHistoryItemKey}: Pick<VariableHistoryItem, 'variableHistoryItemKey'>) =>
+		new Request(getFullURL(unifiedAPIEndpoints.getVariableHistoryItem.getUrl({variableHistoryItemKey})), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.getVariableHistoryItem.method,
 			headers: {'Content-Type': 'application/json'},
 		}),
 
