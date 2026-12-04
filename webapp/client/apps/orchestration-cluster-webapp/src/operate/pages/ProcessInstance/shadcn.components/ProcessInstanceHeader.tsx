@@ -22,9 +22,14 @@ import {useDiagramXml} from '#/operate/pages/Processes/useDiagramXml';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {hasCalledProcessInstances} from '#/operate/shared/utils/elements';
 import {getProcessDefinitionName} from '#/operate/shared/utils/processInstance';
+import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
 import {getWaitStateLabel} from '#/operate/shared/utils/waitStates';
 import {useMatchMedia} from '#/operate/shared/useMatchMedia';
-import {processInstanceIncidentsCountQuery, useProcessInstanceWaitStateStatistics} from '../processInstance.queries';
+import {
+	isProcessInstanceWaitStateStatisticsEnabled,
+	processInstanceIncidentsCountQuery,
+	useProcessInstanceWaitStateStatistics,
+} from '../processInstance.queries';
 import {useProcessInstancePage} from '../useProcessInstancePage';
 import {COLLAPSED_LAYOUT_QUERY} from './collapsedLayoutQuery';
 import {ProcessInstanceHeaderSkeleton} from './ProcessInstanceHeaderSkeleton';
@@ -51,7 +56,11 @@ const ProcessInstanceHeader: React.FC<Props> = ({operations}) => {
 	} = instance;
 	const processDefinitionName = getProcessDefinitionName(instance);
 	const isReducedLayout = useMatchMedia(COLLAPSED_LAYOUT_QUERY);
-	const {data: waitStateStatistics, isError: isWaitStateError} = useProcessInstanceWaitStateStatistics(instance);
+	const {
+		data: waitStateStatistics,
+		isError: isWaitStateError,
+		refetch: refetchWaitStates,
+	} = useProcessInstanceWaitStateStatistics(instance);
 	const waitingCount = isWaitStateError
 		? 0
 		: (waitStateStatistics?.find(({elementId}) => elementId === processDefinitionId)?.waitingCount ?? 0);
@@ -179,26 +188,35 @@ const ProcessInstanceHeader: React.FC<Props> = ({operations}) => {
 	}
 
 	return (
-		<InstanceHeader
-			instanceName={processDefinitionName}
-			state={state === 'SUSPENDED' ? state : hasIncident ? 'INCIDENT' : state}
-			incidentsCount={incidentsCount}
-			nameSubtitle={getWaitStateLabel(waitingCount)}
-			headerColumns={columns.map(({name}) => name)}
-			bodyColumns={columns}
-			additionalContent={
-				<div className="flex items-center gap-2">
-					{isDraining && (
-						<DrainingTag
-							label={t('operate.dashboard.draining')}
-							description={t('operate.dashboard.drainingDescriptionVersion')}
-							align="bottom-right"
-						/>
-					)}
-					{operations}
-				</div>
-			}
-		/>
+		<>
+			<InstanceHeader
+				instanceName={processDefinitionName}
+				state={state === 'SUSPENDED' ? state : hasIncident ? 'INCIDENT' : state}
+				incidentsCount={incidentsCount}
+				nameSubtitle={getWaitStateLabel(waitingCount)}
+				headerColumns={columns.map(({name}) => name)}
+				bodyColumns={columns}
+				additionalContent={
+					<div className="flex items-center gap-2">
+						{isDraining && (
+							<DrainingTag
+								label={t('operate.dashboard.draining')}
+								description={t('operate.dashboard.drainingDescriptionVersion')}
+								align="bottom-right"
+							/>
+						)}
+						{operations}
+					</div>
+				}
+			/>
+			{isWaitStateError && isProcessInstanceWaitStateStatisticsEnabled(instance) && (
+				<DataLoadErrorAlert
+					className="px-4 py-2"
+					title={t('operate.processInstance.header.waitStatesError')}
+					onRetry={() => void refetchWaitStates()}
+				/>
+			)}
+		</>
 	);
 };
 

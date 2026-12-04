@@ -1948,7 +1948,8 @@
 					"versionLinkTitleWithTenant": "Ver instancias del proceso \"{{name}} versión {{version}}\" - {{tenant}}",
 					"viewCalledInstances": "Ver todo",
 					"viewCalledInstancesTitle": "Ver todas las instancias llamadas",
-					"none": "Ninguna"
+					"none": "Ninguna",
+					"waitStatesError": "No se pudo cargar el estado de espera"
 				},
 				"forbidden": {
 					"heading": "403 - No tiene permiso para ver esta información",

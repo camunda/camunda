@@ -1960,7 +1960,8 @@
 					"versionLinkTitleWithTenant": "View process \"{{name}} version {{version}}\" instances - {{tenant}}",
 					"viewCalledInstances": "View All",
 					"viewCalledInstancesTitle": "View all called instances",
-					"none": "None"
+					"none": "None",
+					"waitStatesError": "Could not load waiting status"
 				},
 				"forbidden": {
 					"heading": "403 - You do not have permission to view this information",

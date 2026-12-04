@@ -1948,7 +1948,8 @@
 					"versionLinkTitleWithTenant": "Instanzen von Prozess \"{{name}} Version {{version}}\" anzeigen - {{tenant}}",
 					"viewCalledInstances": "Alle anzeigen",
 					"viewCalledInstancesTitle": "Alle aufgerufenen Instanzen anzeigen",
-					"none": "Keine"
+					"none": "Keine",
+					"waitStatesError": "Wartestatus konnte nicht geladen werden"
 				},
 				"forbidden": {
 					"heading": "403 - Sie haben keine Berechtigung, diese Informationen anzuzeigen",

@@ -10,10 +10,11 @@ import {test, expect} from '#/pw-modules/test-extend';
 import {HttpResponse} from 'msw';
 import {
 	mockGetProcessInstanceCallHierarchyEndpoint,
+	mockGetProcessInstanceWaitStateStatisticsEndpoint,
 	mockQueryProcessInstanceIncidentsEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 import {createIncident} from '#/shared-test-modules/api-mocks/incidents';
-import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
+import {createPaginatedResponse, createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createCallHierarchy} from '#/shared-test-modules/api-mocks/call-hierarchy';
 import {processInstanceHeaderHandlers} from '#/shared-test-modules/process-instance-header-handlers';
@@ -139,5 +140,24 @@ test('should match the header snapshot with the collapsed operations menu open',
 	await operatePreviewProcessInstancePage.actionsButton.click();
 
 	await expect(operatePreviewProcessInstancePage.menuItem(/Cancel/)).toBeVisible();
+	await expect(page).toHaveScreenshot();
+});
+
+test('should match the header snapshot with an inline error when wait-state statistics fail', async ({
+	network,
+	operatePreviewProcessInstancePage,
+	page,
+}) => {
+	network.use(...processInstanceHeaderHandlers(createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID})));
+	network.use(
+		mockGetProcessInstanceWaitStateStatisticsEndpoint({
+			successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+		}),
+	);
+
+	await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/variables');
+
+	await expect(page.getByText('Could not load waiting status')).toBeVisible({timeout: 20_000});
+	await expect(operatePreviewProcessInstancePage.headerText('My Process')).toBeVisible();
 	await expect(page).toHaveScreenshot();
 });
