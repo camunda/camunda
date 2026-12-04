@@ -1009,6 +1009,9 @@ class AzureKeyVaultSecretStoreTest {
     assertThatThrownBy(store::list)
         .isInstanceOf(SecretStoreUnavailableException.class)
         .hasMessage("Azure Key Vault store is closed: cannot list its secrets");
+    assertThatThrownBy(store::listEntries)
+        .isInstanceOf(SecretStoreUnavailableException.class)
+        .hasMessage("Azure Key Vault store is closed: cannot list its secrets");
   }
 
   @Test

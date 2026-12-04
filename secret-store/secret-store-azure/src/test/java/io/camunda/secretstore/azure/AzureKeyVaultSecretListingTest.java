@@ -13,7 +13,11 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.azure.core.credential.AccessToken;
 import com.azure.security.keyvault.secrets.SecretClientBuilder;
+import io.camunda.secretstore.SecretErrorCode;
+import io.camunda.secretstore.SecretListEntry;
+import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretResolutionResult.Resolved;
+import io.camunda.secretstore.SecretStatus;
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -117,6 +121,84 @@ class AzureKeyVaultSecretListingTest {
 
       // then
       assertThat(names).containsExactlyInAnyOrder("active", "disabled", "expired", "inactive");
+    }
+  }
+
+  @Test
+  void shouldListEachSecretWithItsState() {
+    // given
+    final var http =
+        signedIn()
+            .putSecret("camunda-active", "active-value")
+            .putDisabledSecret("camunda-disabled")
+            .putDisabledSecret("camunda-disabled-expired", NOW.minusSeconds(60))
+            .putSecret("camunda-expired", "expired-value", null, NOW)
+            .putSecret("camunda-inactive", "inactive-value", NOW.plusSeconds(1), null);
+    try (final var store = store(config("camunda-", Duration.ofSeconds(30)), http)) {
+
+      // when
+      final var entries = store.listEntries();
+
+      // then
+      assertThat(entries)
+          .containsExactlyInAnyOrder(
+              new SecretListEntry("active", SecretStatus.ACTIVE),
+              new SecretListEntry("disabled", SecretStatus.DISABLED),
+              new SecretListEntry("disabled-expired", SecretStatus.DISABLED),
+              new SecretListEntry("expired", SecretStatus.EXPIRED),
+              new SecretListEntry("inactive", SecretStatus.NOT_YET_ACTIVE));
+    }
+  }
+
+  @Test
+  void shouldListTheSameSecretsWithAndWithoutTheirStates() {
+    // given
+    final var http =
+        signedIn()
+            .putSecret("camunda-active", "active-value")
+            .putDisabledSecret("camunda-disabled")
+            .putSecret("other", "other-value");
+    try (final var store = store(config("camunda-", Duration.ofSeconds(30)), http)) {
+
+      // when
+      final var names = store.list();
+      final var entries = store.listEntries();
+
+      // then
+      assertThat(entries).extracting(SecretListEntry::name).containsExactlyElementsOf(names);
+    }
+  }
+
+  @Test
+  void shouldResolveOnlyTheSecretsListedAsActive() {
+    // given
+    final var http =
+        signedIn()
+            .putSecret("camunda-active", "active-value")
+            .putDisabledSecret("camunda-disabled")
+            .putSecret("camunda-expired", "expired-value", null, NOW)
+            .putSecret("camunda-inactive", "inactive-value", NOW.plusSeconds(1), null);
+    try (final var store = store(config("camunda-", Duration.ofSeconds(30)), http)) {
+      final var entries = store.listEntries();
+
+      // when
+      final var results = store.resolve(Set.of("active", "disabled", "expired", "inactive"));
+
+      // then — listing and resolution apply the same rule with the same clock
+      assertThat(entries)
+          .filteredOn(entry -> entry.status() == SecretStatus.ACTIVE)
+          .extracting(SecretListEntry::name)
+          .containsExactly("active");
+      assertThat(results).containsEntry("active", new Resolved("active-value"));
+      assertThat(results)
+          .extractingByKeys("disabled", "expired", "inactive")
+          .allSatisfy(
+              result ->
+                  assertThat(result)
+                      .isInstanceOfSatisfying(
+                          Failed.class,
+                          failed ->
+                              assertThat(failed.code()).isEqualTo(SecretErrorCode.NOT_FOUND)));
     }
   }
 

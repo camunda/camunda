@@ -32,10 +32,14 @@ interface AzureSecretResolver {
   Map<String, SecretResolutionResult> resolve(Set<String> names);
 
   /**
+   * Every secret this mode lists, with the properties its {@link SecretStates state} derives from.
+   * The store's {@link AzureKeyVaultSecretStore#list} and {@link
+   * AzureKeyVaultSecretStore#listEntries} both derive from it, so they name the same secrets.
+   *
    * @throws SecretStoreUnavailableException if the vault cannot be accessed or its content is
    *     malformed
    */
-  List<String> list();
+  List<ListedSecret> listSecrets();
 
   /**
    * How many names one {@link #resolve} call covers. {@code 1} for a resolver issuing one request

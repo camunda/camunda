@@ -192,8 +192,13 @@ final class StubAzureHttpClient implements HttpClient {
 
   /** Stores a disabled secret, which Key Vault refuses to read with 403. */
   StubAzureHttpClient putDisabledSecret(final String name) {
+    return putDisabledSecret(name, null);
+  }
+
+  /** Like {@link #putDisabledSecret(String)}, with the expiry date Key Vault stores. */
+  StubAzureHttpClient putDisabledSecret(final String name, final @Nullable Instant expiresOn) {
     secrets.put(
-        name.toLowerCase(Locale.ROOT), new StoredSecret(name, "", null, null, false, false));
+        name.toLowerCase(Locale.ROOT), new StoredSecret(name, "", null, expiresOn, false, false));
     holdingSecrets = true;
     return this;
   }
