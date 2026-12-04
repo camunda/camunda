@@ -29,7 +29,9 @@ const REDIRECT_PATHS = {
 function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop: boolean) {
 	const navigate = useNavigate();
 	const {processInstanceId, processInstance} = useProcessInstancePage();
-	const {hasSelection, resolvedElementInstance} = useProcessInstanceElementSelection();
+	const {hasSelection, resolvedElementInstance, selectedElementId} = useProcessInstanceElementSelection();
+	const {isModificationModeEnabled} = useProcessInstanceModification();
+	const {data: diagram, isPending: isDiagramPending} = useDiagramXml(processInstance.processDefinitionKey);
 	const {data: waitStateStatistics, isError: isWaitStateError} = useProcessInstanceWaitStateStatistics(processInstance);
 	const incidentsCount = useSelectionIncidentsCount(processInstance);
 	const isProcessLevelWaiting = hasProcessLevelWaitState(waitStateStatistics, processInstance.processDefinitionId);
@@ -66,9 +68,6 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 		}
 	}, [redirectTarget, navigate, processInstanceId]);
 
-	const {selectedElementId} = useProcessInstanceElementSelection();
-	const {isModificationModeEnabled} = useProcessInstanceModification();
-	const {data: diagram, isPending: isDiagramPending} = useDiagramXml(processInstance.processDefinitionKey);
 	const previousSelection = useRef({processInstanceId, hasSelection, elementId: selectedElementId});
 	useEffect(() => {
 		const previous = previousSelection.current;
@@ -85,7 +84,7 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 		const isSwitchingToCallActivity =
 			hasSwitchedElement && diagram?.businessObjects[selectedElementId]?.$type === 'bpmn:CallActivity';
 		previousSelection.current = {processInstanceId, hasSelection, elementId: selectedElementId};
-		const shouldOpenTab = (isFirstSelection && (isDesktop || activeTab === 'history')) || isSwitchingToCallActivity;
+		const shouldOpenTab = isFirstSelection || isSwitchingToCallActivity;
 		if (shouldOpenTab && !isModificationModeEnabled) {
 			void navigate({
 				to: REDIRECT_PATHS[processInstance.hasIncident ? 'incidents' : 'details'],
@@ -98,9 +97,7 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 	}, [
 		hasSelection,
 		selectedElementId,
-		activeTab,
-		isDesktop,
-		processInstance.hasIncident,
+		hasIncidentsTab,
 		diagram,
 		isDiagramPending,
 		isModificationModeEnabled,
