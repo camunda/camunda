@@ -20,10 +20,9 @@ name: C8 Component - Scoped Run
 # every iteration.
 #
 # THE INSTANCE MUST BE PINNED alongside the title filter. vite.config.ts splits
-# the app into six browser instances, and they are not interchangeable: the
-# carbon ones exclude `**/shadcn.components/**` and load a different setup
-# file. Running a shadcn component test under `operate:carbon` selects nothing
-# and exits 0. `scripts/component-suite-run.mjs` in the cross-component
+# the app into one browser instance per pod, and they are not interchangeable:
+# each includes only its pod's tests. Running an Operate test under `tasklist`
+# selects nothing and exits 0. `scripts/component-suite-run.mjs` in the cross-component
 # repository resolves the right one from the spec path by reading
 # vite.config.ts, so it follows a rename on its own.
 #
@@ -50,10 +49,8 @@ on:
         type: choice
         options:
           - admin
-          - operate:carbon
           - operate:shadcn
           - tasklist
-          - shared:carbon
           - shared:shadcn
       branch:
         description: "Branch to test"
