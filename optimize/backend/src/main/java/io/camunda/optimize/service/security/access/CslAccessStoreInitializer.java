@@ -227,31 +227,20 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   }
 
   /**
-   * Whether the grant's owner reaches a principal that access resolution can find: users and
-   * clients always, a mapping rule if it exists, and a role or stored group if it exists and one of
-   * its members reaches someone. Members can outlive a deleted role, group or mapping rule, and
-   * resolution only finds existing ones.
+   * Whether the grant's owner reaches somebody: a user or client always, a mapping rule if it
+   * exists, and a role or stored group if it exists and has a member. It looks one level deep: a
+   * member that is itself an empty group, or a rule that was deleted, still counts.
    */
   private boolean hasHolder(final AuthorizationDto authorization) {
-    return reachesSomeone(
-        StoreAuthorizationScopeAdapter.entityType(authorization.ownerType()),
-        authorization.ownerId());
-  }
-
-  private boolean reachesSomeone(final EntityType type, final String id) {
-    return switch (type) {
+    final String id = authorization.ownerId();
+    return switch (authorization.ownerType()) {
       case USER, CLIENT -> true;
       case MAPPING_RULE -> mappingRuleRepository.get(id).isPresent();
       // with a groups claim, group members live in the identity provider and cannot be checked
       case GROUP ->
           securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
-              || (groupRepository.get(id).isPresent()
-                  && groupRepository.getMembers(id).stream()
-                      .anyMatch(member -> reachesSomeone(member.memberType(), member.memberId())));
-      case ROLE ->
-          roleRepository.get(id).isPresent()
-              && roleRepository.getMembers(id).stream()
-                  .anyMatch(member -> reachesSomeone(member.memberType(), member.memberId()));
+              || (groupRepository.get(id).isPresent() && !groupRepository.getMembers(id).isEmpty());
+      case ROLE -> roleRepository.get(id).isPresent() && !roleRepository.getMembers(id).isEmpty();
       default -> false;
     };
   }

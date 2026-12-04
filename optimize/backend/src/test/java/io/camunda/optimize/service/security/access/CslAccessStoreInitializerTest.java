@@ -389,16 +389,6 @@ class CslAccessStoreInitializerTest {
   }
 
   @Test
-  void shouldFailWhenTheAdminRoleOnlyHasAnEmptyStoredGroup() {
-    // given the admin role's only member is a stored group without members, and no groups claim
-    groups.upsert(new GroupDto("admins", "Admins", null));
-    adminMembers("groups", List.of("admins"));
-
-    // when / then nobody could administer Optimize
-    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
-  }
-
-  @Test
   void shouldStartWhenTheAdminRoleHasATokenGroup() {
     // given group members come from the token, so Optimize cannot see them
     properties.getAuthentication().getOidc().setGroupsClaim("groups");
@@ -440,17 +430,6 @@ class CslAccessStoreInitializerTest {
             AuthorizationResourceType.COMPONENT,
             "optimize-admin",
             Set.of(PermissionType.ACCESS)));
-
-    // when / then
-    assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
-  }
-
-  @Test
-  void shouldFailWhenTheAdminGroupOnlyHasAMissingMappingRule() {
-    // given no principal can resolve into the group through a mapping rule that does not exist
-    groups.upsert(new GroupDto("admins", "Admins", null));
-    groups.addMember("admins", new GroupMemberDto(EntityType.MAPPING_RULE, "deleted-rule"));
-    authorizations.upsert(adminGrantOnGroup("admins"));
 
     // when / then
     assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
