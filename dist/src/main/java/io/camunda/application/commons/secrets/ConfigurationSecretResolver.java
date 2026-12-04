@@ -34,7 +34,7 @@ final class ConfigurationSecretResolver {
    * Replaces every reference in the given configuration with its value. A property that is only
    * read from the root configuration is resolved from the default tenant's store, like the root.
    *
-   * @return the reference behind each property that is read from the tenant and held one
+   * @return the references that were resolved in properties read from this tenant, by property
    * @throws IllegalStateException naming the tenant, the property and the reference (but not the
    *     value) when a reference can't be resolved
    */
