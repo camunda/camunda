@@ -60,6 +60,14 @@ const DiagramCanvas = styled.div`
 		cursor: wait;
 	}
 
+	.op-history-preview .djs-visual {
+		filter: drop-shadow(0 0 3px var(--cds-focus));
+
+		> :first-child {
+			stroke-dasharray: 6 3;
+		}
+	}
+
 	.op-selected .djs-visual {
 		rect,
 		circle,

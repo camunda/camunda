@@ -24,6 +24,9 @@ const processInstanceSearchSchema = processInstanceSelectionSchema
 		tenantId: z.coerce.string().optional(),
 		elementSearch: z.coerce.string().optional(),
 		elementStatus: elementStatusSchema.optional().catch(undefined),
+		variableHistory: z.coerce.string().optional(),
+		historyElementId: z.coerce.string().optional(),
+		historyElementInstanceKey: z.coerce.string().optional(),
 	})
 	.loose();
 
@@ -45,8 +48,18 @@ function validateProcessInstanceRouteSearch(
 		tenantId?: string;
 		elementSearch?: string;
 		elementStatus?: string;
+		variableHistory?: string;
+		historyElementId?: string;
+		historyElementInstanceKey?: string;
 	},
-): ProcessInstanceSelection & {tenantId?: string; elementSearch?: string; elementStatus?: ElementStatusFilter} {
+): ProcessInstanceSelection & {
+	tenantId?: string;
+	elementSearch?: string;
+	elementStatus?: ElementStatusFilter;
+	variableHistory?: string;
+	historyElementId?: string;
+	historyElementInstanceKey?: string;
+} {
 	return processInstanceSearchSchema.parse(search);
 }
 

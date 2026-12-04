@@ -31,6 +31,8 @@ import {useInstanceDiagramOverlays} from '../useInstanceDiagramOverlays';
 import {useProcessInstanceModification} from '../useProcessInstanceModification';
 import {useInstanceDiagramModification} from '../useInstanceDiagramModification';
 import {InstanceHistoryContext} from '../useInstanceHistory';
+import {VariableHistoryContext} from '../useVariableHistoryContext';
+import './variableHistoryPreview.css';
 import {InstanceDiagramOverlays} from './InstanceDiagramOverlays';
 import {anchorStateOverlaysToCorners} from '#/operate/shared/StateOverlay/shadcn.components/anchorStateOverlaysToCorners';
 import {ModificationDropdown} from './ModificationDropdown';
@@ -38,6 +40,7 @@ import {ModificationDropdown} from './ModificationDropdown';
 const InstanceDiagram: React.FC = () => {
 	const {processInstanceId, processInstance, selection} = useProcessInstancePage();
 	const history = useContext(InstanceHistoryContext);
+	const historyPreviewElementId = useContext(VariableHistoryContext)?.previewElementId ?? null;
 	const isExecutionCountVisible = history?.executionCount ?? false;
 	const {t} = useTranslation();
 	const {
@@ -111,8 +114,11 @@ const InstanceDiagram: React.FC = () => {
 		if (pendingDrillDownElementId) {
 			drilldownElements.push([pendingDrillDownElementId, 'op-drilldown-loading']);
 		}
+		if (historyPreviewElementId !== null) {
+			drilldownElements.push([historyPreviewElementId, 'op-history-preview']);
+		}
 		return drilldownElements;
-	}, [diagram, isModificationModeEnabled, pendingDrillDownElementId]);
+	}, [diagram, isModificationModeEnabled, pendingDrillDownElementId, historyPreviewElementId]);
 
 	const clearSelection = useCallback(
 		(shouldClear?: (elementId?: string) => boolean) => {

@@ -18,16 +18,25 @@ import {variablesQuery} from './variables.queries';
 import {VariablesError} from './VariablesError';
 import {VariablesForm} from './VariablesForm';
 import {Content, EmptyMessageContainer} from './variables.styled';
+import {useVariableHistoryContext} from './useVariableHistoryContext';
+import {VariableHistory} from './VariableHistory';
 
 const ProcessInstanceVariables: React.FC = () => {
 	const {t} = useTranslation();
-	const {processInstanceId} = useProcessInstancePage();
+	const {processInstanceId, search} = useProcessInstancePage();
+	const {isEnabled: isVariableHistoryEnabled} = useVariableHistoryContext();
 	const {isFetchingElementError} = useProcessInstanceElementSelection();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery} = useVariableScope();
 	const {data, error, isError, isLoading} = useInfiniteQuery(
 		variablesQuery({processInstanceKey: processInstanceId, scopeKey: canQuery ? scopeKey : null}),
 	);
+	const variableHistoryKey = search.variableHistory;
+
+	if (isVariableHistoryEnabled && variableHistoryKey !== undefined && !isModificationModeEnabled) {
+		return <VariableHistory key={variableHistoryKey} variableKey={variableHistoryKey} />;
+	}
+
 	const emptyMessage = (
 		<EmptyMessageContainer>
 			<EmptyMessage message={t('operate.processInstance.variables.empty')} />
