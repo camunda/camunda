@@ -1,0 +1,169 @@
+/*
+ * Copyright © 2017 camunda services GmbH (info@camunda.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.camunda.zeebe.model.bpmn.validation.zeebe;
+
+import io.camunda.zeebe.model.bpmn.instance.BoundaryEvent;
+import io.camunda.zeebe.model.bpmn.instance.ExtensionElements;
+import io.camunda.zeebe.model.bpmn.instance.FlowNode;
+import io.camunda.zeebe.model.bpmn.instance.IntermediateCatchEvent;
+import io.camunda.zeebe.model.bpmn.instance.IntermediateThrowEvent;
+import io.camunda.zeebe.model.bpmn.instance.LinkEventDefinition;
+import io.camunda.zeebe.model.bpmn.instance.Process;
+import io.camunda.zeebe.model.bpmn.instance.SequenceFlow;
+import io.camunda.zeebe.model.bpmn.instance.StartEvent;
+import io.camunda.zeebe.model.bpmn.instance.SubProcess;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCase;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeStage;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.camunda.bpm.model.xml.instance.ModelElementInstance;
+import org.camunda.bpm.model.xml.validation.ModelElementValidator;
+import org.camunda.bpm.model.xml.validation.ValidationResultCollector;
+
+/**
+ * Rejects a case that has no way through from start to end without entering an alternative stage.
+ *
+ * <p>The walk follows the top-level flow from the start events and stops at every stage marked with
+ * {@code alternative="true"}. Everything else is passed through: tasks, gateways, events and
+ * sub-processes without a stage marker. A path may leave an element through its sequence flows or
+ * through an attached boundary event, and a link throw event continues at its link catch event. A
+ * path ends at an element without outgoing sequence flows; a boundary event only adds a detour.
+ * Each element is visited once, so loops end the walk. Event sub-process stages are not part of the
+ * flow and do not take part.
+ */
+public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> {
+
+  @Override
+  public Class<ZeebeCase> getElementType() {
+    return ZeebeCase.class;
+  }
+
+  @Override
+  public void validate(
+      final ZeebeCase element, final ValidationResultCollector validationResultCollector) {
+    // a case marker that is not on a process is reported by its own validator
+    final ModelElementInstance parent = element.getParentElement();
+    final ModelElementInstance owner = parent == null ? null : parent.getParentElement();
+    if (!(parent instanceof ExtensionElements) || !(owner instanceof Process)) {
+      return;
+    }
+    final Process process = (Process) owner;
+
+    final Collection<StartEvent> startEvents = process.getChildElementsByType(StartEvent.class);
+    final boolean hasAlternativeStage =
+        process.getChildElementsByType(SubProcess.class).stream()
+            .anyMatch(ZeebeCasePathValidator::isAlternativeStage);
+    // without a start event the process is invalid for other reasons, and without an alternative
+    // stage nothing can block the path
+    if (startEvents.isEmpty() || !hasAlternativeStage) {
+      return;
+    }
+
+    if (!hasPathThroughNonAlternativeStages(process, startEvents)) {
+      validationResultCollector.addError(
+          0,
+          String.format(
+              "The case in process '%s' must have at least one path from a start event to an end that passes only through stages that are not alternative, but every path passes through a stage with 'alternative' set to 'true'",
+              process.getId()));
+    }
+  }
+
+  private static boolean hasPathThroughNonAlternativeStages(
+      final Process process, final Collection<StartEvent> startEvents) {
+    final Set<FlowNode> visited = new HashSet<>(startEvents);
+    final Deque<FlowNode> pending = new ArrayDeque<>(startEvents);
+
+    while (!pending.isEmpty()) {
+      final FlowNode node = pending.pop();
+      if (isAlternativeStage(node)) {
+        continue;
+      }
+
+      final List<FlowNode> continuation = getContinuation(process, node);
+      if (continuation.isEmpty()) {
+        return true;
+      }
+      for (final FlowNode nextNode : continuation) {
+        if (visited.add(nextNode)) {
+          pending.push(nextNode);
+        }
+      }
+      for (final FlowNode detour : getBoundaryEventTargets(process, node)) {
+        if (visited.add(detour)) {
+          pending.push(detour);
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The nodes a token continues at when the node completes: the targets of its outgoing sequence
+   * flows, or the matching link catch events of a link throw event. Empty if the node ends the
+   * path.
+   */
+  private static List<FlowNode> getContinuation(final Process process, final FlowNode node) {
+    final List<FlowNode> next = new ArrayList<>();
+    node.getOutgoing().stream().map(SequenceFlow::getTarget).forEach(next::add);
+
+    if (node instanceof IntermediateThrowEvent) {
+      ((IntermediateThrowEvent) node)
+          .getEventDefinitions().stream()
+              .filter(LinkEventDefinition.class::isInstance)
+              .map(definition -> ((LinkEventDefinition) definition).getName())
+              .forEach(name -> next.addAll(getLinkCatchEvents(process, name)));
+    }
+    return next;
+  }
+
+  /** The targets of the sequence flows of the boundary events attached to the node. */
+  private static List<FlowNode> getBoundaryEventTargets(
+      final Process process, final FlowNode node) {
+    return process.getChildElementsByType(BoundaryEvent.class).stream()
+        .filter(boundaryEvent -> boundaryEvent.getAttachedTo() == node)
+        .flatMap(boundaryEvent -> boundaryEvent.getOutgoing().stream())
+        .map(SequenceFlow::getTarget)
+        .collect(Collectors.toList());
+  }
+
+  private static List<IntermediateCatchEvent> getLinkCatchEvents(
+      final Process process, final String linkName) {
+    return process.getChildElementsByType(IntermediateCatchEvent.class).stream()
+        .filter(
+            catchEvent ->
+                catchEvent.getEventDefinitions().stream()
+                    .anyMatch(
+                        definition ->
+                            definition instanceof LinkEventDefinition
+                                && linkName != null
+                                && linkName.equals(((LinkEventDefinition) definition).getName())))
+        .collect(Collectors.toList());
+  }
+
+  private static boolean isAlternativeStage(final FlowNode node) {
+    final ExtensionElements extensionElements = node.getExtensionElements();
+    return node instanceof SubProcess
+        && extensionElements != null
+        && extensionElements.getElementsQuery().filterByType(ZeebeStage.class).list().stream()
+            .anyMatch(ZeebeStage::isAlternative);
+  }
+}
