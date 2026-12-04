@@ -88,6 +88,10 @@ final class AzureBackupStoreCredentialExecutorTest {
     final var containerClient = mock(BlobContainerClient.class);
     when(client.getBlobContainerClient(anyString())).thenReturn(containerClient);
     when(containerClient.exists()).thenReturn(true);
+    when(containerClient.getHttpPipeline()).thenReturn(mock(HttpPipeline.class));
+    when(containerClient.getBlobContainerUrl())
+        .thenReturn("https://test.blob.core.windows.net/container");
+    when(containerClient.getServiceVersion()).thenReturn(BlobServiceVersion.getLatest());
     when(client.getHttpPipeline()).thenReturn(mock(HttpPipeline.class));
     when(client.getAccountUrl()).thenReturn("https://test.blob.core.windows.net");
     when(client.getServiceVersion()).thenReturn(BlobServiceVersion.getLatest());

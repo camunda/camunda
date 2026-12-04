@@ -128,6 +128,45 @@ public class AzureBackupStoreContainerCredentialsIT {
     assertStoreCanUploadAndFetchStatus(backup, store);
   }
 
+  @Test
+  void shouldDeleteObjectPrefixWithServiceSasToken() {
+    // given
+    final BlobServiceClient blobServiceClient =
+        new BlobServiceClientBuilder()
+            .connectionString(AZURITE_CONTAINER.externalConnectionString())
+            .buildClient();
+    final BlobContainerClient containerClient =
+        blobServiceClient.getBlobContainerClient(containerName);
+    blobServiceClient.createBlobContainer(containerName);
+    final var sasPermission =
+        new BlobContainerSasPermission()
+            .setReadPermission(true)
+            .setWritePermission(true)
+            .setDeletePermission(true)
+            .setListPermission(true);
+    final var serviceSasToken =
+        containerClient.generateSas(
+            new BlobServiceSasSignatureValues(OffsetDateTime.now().plusMinutes(5), sasPermission)
+                .setStartTime(OffsetDateTime.now().minusMinutes(5)));
+    final var store =
+        new AzureBackupStore(
+            new AzureBackupConfig.Builder()
+                .withEndpoint(containerClient.getAccountUrl())
+                .withContainerName(containerName)
+                .withSasToken(new SasTokenConfig(serviceSasToken, SasTokenType.SERVICE))
+                .withCreateContainer(false)
+                .build());
+    store.objectStore().put("prefix/a", new byte[] {1});
+    store.objectStore().put("prefix/b", new byte[] {2});
+
+    // when
+    store.objectStore().deletePrefix("prefix/");
+
+    // then
+    assertThat(store.objectStore().list("prefix/", null, 10)).isEmpty();
+    store.closeAsync().join();
+  }
+
   public String createAccountSAS(final BlobServiceClient blobServiceClient) {
     final OffsetDateTime expiryTime = OffsetDateTime.now().plusMinutes(5);
 
