@@ -12,9 +12,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.classify.IndexClassifier;
+import io.camunda.migration.es9.command.ModeResult;
+import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.Retrier;
+import io.camunda.migration.es9.migrate.MigrateExecutor.CleanupResult;
 import io.camunda.migration.es9.model.Group;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -137,6 +140,22 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
   }
 
   @Test
+  void shouldNeedAnUncleanHumanWhenAnUnknownStreamHasAPre8BackingIndex() throws Exception {
+    // given
+    restore(ILM_STREAM, UNKNOWN_STREAM);
+
+    // when
+    final var result = executor().run(Group.OPTIMIZE);
+
+    // then
+    assertThat(result)
+        .isEqualTo(
+            new ModeResult.NeedsHumanUnclean(
+                ReasonCode.UNKNOWN_INDEX.with("data stream " + UNKNOWN_STREAM)));
+    assertThat(streams()).containsExactly(UNKNOWN_STREAM);
+  }
+
+  @Test
   void shouldNotTreatADeleteOfAGoneIndexOrStreamAsAnError() throws Exception {
     // given
     final var deleter = new IndexDeleter(client, new Retrier());
@@ -149,7 +168,7 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
     assertThat(existing()).isEmpty();
   }
 
-  private static MigrateExecutor.Cleanup cleanup(final Group group) throws IOException {
+  private static CleanupResult cleanup(final Group group) throws IOException {
     final var executor = executor();
     return executor.cleanup(group, executor.classify());
   }

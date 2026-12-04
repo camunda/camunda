@@ -11,6 +11,7 @@ import io.camunda.migration.es9.classify.IndexClassifier;
 import io.camunda.migration.es9.classify.IndexClassifier.Action;
 import io.camunda.migration.es9.classify.IndexClassifier.Classification;
 import io.camunda.migration.es9.command.ModeResult;
+import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.model.Group;
@@ -45,7 +46,12 @@ public final class MigrateExecutor {
 
   public ModeResult run(final Group group) throws IOException {
     final var classified = classify();
-    cleanup(group, classified);
+    final var cleanupResult = cleanup(group, classified);
+    if (!cleanupResult.unknownStreams().isEmpty()) {
+      final var streams = String.join(", ", cleanupResult.unknownStreams());
+      return new ModeResult.NeedsHumanUnclean(
+          ReasonCode.UNKNOWN_INDEX.with("data stream " + streams));
+    }
     return new ModeResult.Done();
   }
 
@@ -58,7 +64,8 @@ public final class MigrateExecutor {
    * optimize group, the old data streams. Only pre-8 indices are ever listed, so a post-8 index is
    * never touched, and nothing is deleted that the classifier does not mark.
    */
-  Cleanup cleanup(final Group group, final List<Classification> classified) throws IOException {
+  CleanupResult cleanup(final Group group, final List<Classification> classified)
+      throws IOException {
     final var indices = new ArrayList<String>();
     for (final var c : classified) {
       if (c.action() == Action.DELETE && c.group() == group) {
@@ -80,7 +87,7 @@ public final class MigrateExecutor {
           deleter.deleteDataStream(stream);
           streams.add(stream);
         } else {
-          LOG.warn("data stream {} has a pre-8 backing index and no rule covers it", stream);
+          LOG.error("data stream {} has a pre-8 backing index and no rule covers it", stream);
           unknownStreams.add(stream);
         }
       }
@@ -91,9 +98,9 @@ public final class MigrateExecutor {
         indices,
         streams,
         unknownStreams);
-    return new Cleanup(indices, streams, unknownStreams);
+    return new CleanupResult(indices, streams, unknownStreams);
   }
 
   /** What {@link #cleanup} did: names it deleted and the streams it left alone as unknown. */
-  record Cleanup(List<String> indices, List<String> streams, Set<String> unknownStreams) {}
+  record CleanupResult(List<String> indices, List<String> streams, Set<String> unknownStreams) {}
 }
