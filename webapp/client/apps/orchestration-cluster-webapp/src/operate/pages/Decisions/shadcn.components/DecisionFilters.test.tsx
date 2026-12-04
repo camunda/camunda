@@ -227,6 +227,28 @@ describe('<DecisionFilters /> (design system)', () => {
 			.toEqual({decisionDefinitionId: 'order', decisionDefinitionVersion: 5, tenantId: 'tenant-b'});
 	});
 
+	it('should switch to the version of the chosen tenant entry when the URL has no tenant', async ({worker}) => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(MULTI_TENANCY_CONFIG));
+		worker.use(
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser({tenants: TENANTS}))}),
+			mockDefinitions([
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3, tenantId: 'tenant-a'}),
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 5, tenantId: 'tenant-b'}),
+			]),
+		);
+		const screen = await renderWithRouter(TenantHarness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=order&decisionDefinitionVersion=3`,
+		});
+
+		await userEvent.click(screen.getByLabelText('Name'));
+		await userEvent.click(screen.getByRole('option', {name: 'Order - Tenant B'}));
+
+		await expect
+			.poll(() => screen.router.state.location.search)
+			.toMatchObject({decisionDefinitionId: 'order', decisionDefinitionVersion: 5, tenantId: 'tenant-b'});
+	});
+
 	it('should not add the tenant to the URL or the label when multi tenancy is disabled', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
