@@ -25,6 +25,7 @@ import type {AuditLog, AuditLogEntityType} from '@camunda/camunda-api-zod-schema
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 import {cn} from '#/shared/cn';
+import {getClientConfig} from '#/shared/config/getClientConfig';
 import {AiAgentIcon} from '#/operate/shared/OperationsLogDetailsModal/AiAgentIcon';
 import {McpIcon} from '#/operate/shared/OperationsLogDetailsModal/McpIcon';
 import {
@@ -88,7 +89,7 @@ function renderEntityKey(
 	auditLog: AuditLog,
 	entityKeyData: ReturnType<typeof mapToCellEntityKeyData>,
 ): React.ReactNode {
-	if (auditLog.entityType === 'USER_TASK') {
+	if (auditLog.entityType === 'USER_TASK' && getClientConfig().components.active.includes('tasklist')) {
 		return (
 			<EntityLink
 				to="/tasklist/$userTaskKey"

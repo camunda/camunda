@@ -6,10 +6,11 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {createAuditLog} from '#/shared-test-modules/api-mocks/audit-logs';
+import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {CellEntityKey} from './CellEntityKey';
 
 function renderEntityKey(item: ReturnType<typeof createAuditLog>, tenantId?: string) {
@@ -20,6 +21,17 @@ function renderEntityKey(item: ReturnType<typeof createAuditLog>, tenantId?: str
 }
 
 describe('<CellEntityKey /> (design system)', () => {
+	beforeEach(() => {
+		sessionStorage.setItem(
+			'clientConfig',
+			JSON.stringify(createSystemConfiguration({components: {active: ['tasklist']}})),
+		);
+	});
+
+	afterEach(() => {
+		sessionStorage.clear();
+	});
+
 	it.for([
 		{
 			entityType: 'USER_TASK',
@@ -75,5 +87,14 @@ describe('<CellEntityKey /> (design system)', () => {
 		await expect
 			.element(screen.getByRole('link', {name: 'View process instance 2251799813685280'}))
 			.toHaveAttribute('href', '/operate/processes/2251799813685280?tenantId=tenant-a');
+	});
+
+	it('should render the user task key as plain text when Tasklist is not active', async () => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(createSystemConfiguration({components: {active: []}})));
+
+		const screen = await renderEntityKey(createAuditLog({entityType: 'USER_TASK', entityKey: '2251799813685279'}));
+
+		await expect.element(screen.getByText('2251799813685279')).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'View user task 2251799813685279'})).not.toBeInTheDocument();
 	});
 });

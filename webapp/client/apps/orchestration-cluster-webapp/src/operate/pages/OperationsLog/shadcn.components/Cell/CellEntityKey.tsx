@@ -11,6 +11,7 @@ import {createLink} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@camunda/design-system';
 import type {AuditLog} from '@camunda/camunda-api-zod-schemas/8.11/audit-log';
+import {getClientConfig} from '#/shared/config/getClientConfig';
 import {mapToCellEntityKeyData} from '#/operate/shared/OperationsLogDetailsModal/operationsLogUtils';
 
 type Props = {
@@ -27,7 +28,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 	const {linkLabel, label, name} = mapToCellEntityKeyData(t, item, processDefinitionName, decisionDefinitionName);
 
 	const renderKey = () => {
-		if (item.entityType === 'USER_TASK') {
+		if (item.entityType === 'USER_TASK' && getClientConfig().components.active.includes('tasklist')) {
 			return (
 				<EntityLink
 					to="/tasklist/$userTaskKey"
