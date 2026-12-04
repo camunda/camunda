@@ -8,14 +8,17 @@
 
 import {useState} from 'react';
 import {afterEach, beforeEach, describe, expect} from 'vitest';
+import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
-import {HttpResponse} from 'msw';
+import {HttpResponse, http} from 'msw';
 import {useRouterState} from '@tanstack/react-router';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
 	mockGetProcessDefinitionXmlEndpoint,
+	mockGetProcessInstanceStatisticsEndpoint,
 	mockGetProcessInstanceWaitStateStatisticsEndpoint,
+	mockQueryBatchOperationItemsEndpoint,
 	mockQueryElementInstancesEndpoint,
 	mockQueryElementInstanceIncidentsEndpoint,
 	mockQueryProcessInstanceIncidentsEndpoint,
@@ -31,8 +34,11 @@ import {storeSessionState} from '#/shared/browser-storage/session-storage';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {ProcessInstancePageProvider} from '../ProcessInstancePageProvider';
 import {processInstanceSearchSchema} from '../processInstanceSearch';
-import {initialModificationState} from '../modifications/modificationReducer';
+import {isModificationModeEnabled} from '../modifications/modificationSelectors';
+import {initialModificationState, modificationReducer} from '../modifications/modificationReducer';
+import {InstanceHistory} from './InstanceHistory';
 import {ProcessInstanceWithVisibleTabs} from './ProcessInstanceWithVisibleTabs';
+import {getProcessInstanceTabFromPath} from './processInstanceTabs';
 
 const PROCESS_INSTANCE_ID = '2251799813685280';
 
@@ -45,10 +51,6 @@ const DIAGRAM_XML = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/
 
 beforeEach(() => {
 	storeSessionState('clientConfig', createSystemConfiguration());
-});
-
-it.beforeEach(({worker}) => {
-	worker.use(mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(DIAGRAM_XML)}));
 });
 
 afterEach(async () => {
@@ -108,8 +110,15 @@ const SelectionShell: React.FC<{
 	hasIncident?: boolean;
 	isDesktop?: boolean;
 	isModificationModeEnabled?: boolean;
-}> = ({hasIncident = false, isDesktop = true, isModificationModeEnabled = false}) => {
-	const search = useRouterState({select: (state) => state.location.search});
+	activeTab?: React.ComponentProps<typeof ProcessInstanceWithVisibleTabs>['activeTab'];
+}> = ({hasIncident = false, isDesktop = true, isModificationModeEnabled: isModificationModeOn = false, activeTab}) => {
+	const {pathname, search} = useRouterState({
+		select: (state) => ({pathname: state.location.pathname, search: state.location.search}),
+	});
+	const modificationState = isModificationModeOn
+		? modificationReducer(initialModificationState, {type: 'enableModificationMode'})
+		: initialModificationState;
+	const selectedTab = activeTab ?? getProcessInstanceTabFromPath(pathname);
 
 	return (
 		<div style={{height: '400px'}} className="flex flex-col">
@@ -117,9 +126,20 @@ const SelectionShell: React.FC<{
 				processInstanceId={PROCESS_INSTANCE_ID}
 				processInstance={createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, hasIncident})}
 				search={processInstanceSearchSchema.parse(search)}
-				modification={{state: initialModificationState, isModificationModeEnabled, dispatch: () => {}}}
+				modification={{
+					state: modificationState,
+					isModificationModeEnabled: isModificationModeEnabled(modificationState),
+					dispatch: () => {},
+				}}
 			>
-				<ProcessInstanceWithVisibleTabs activeTab="variables" isDesktop={isDesktop} header={<p>Header</p>} />
+				<ProcessInstanceWithVisibleTabs
+					activeTab={selectedTab}
+					isDesktop={isDesktop}
+					historyPanel={isDesktop ? <InstanceHistory /> : undefined}
+					header={<p>Header</p>}
+				>
+					{selectedTab === 'history' ? <InstanceHistory /> : <p>Tab content</p>}
+				</ProcessInstanceWithVisibleTabs>
 			</ProcessInstancePageProvider>
 		</div>
 	);
@@ -127,35 +147,78 @@ const SelectionShell: React.FC<{
 
 const PROCESS_PATH = `/operate/processes/${PROCESS_INSTANCE_ID}`;
 
-const renderSelectionShell = (props: React.ComponentProps<typeof SelectionShell>, search = '') =>
+const renderSelectionShell = (
+	props: React.ComponentProps<typeof SelectionShell>,
+	{search = '', tab = 'variables'}: {search?: string; tab?: string} = {},
+) =>
 	renderWithRouter(() => <SelectionShell {...props} />, {
-		path: '/operate/processes/$processInstanceId',
-		initialEntry: `${PROCESS_PATH}${search}`,
+		path: '/operate/processes/$processInstanceId/$',
+		initialEntry: `${PROCESS_PATH}/${tab}${search}`,
 	});
 
-const diagramQueryStatus = (screen: Awaited<ReturnType<typeof renderSelectionShell>>) =>
-	screen.queryClient.getQueryState(['processDefinitionDiagram', createProcessInstance().processDefinitionKey])?.status;
+const historyElements = [
+	createElementInstance({
+		elementId: 'task_1',
+		elementInstanceKey: '2251799813685281',
+		elementName: 'Task 1',
+		hasIncident: true,
+	}),
+	createElementInstance({elementId: 'task_2', elementInstanceKey: '2251799813685282', elementName: 'Task 2'}),
+	createElementInstance({
+		elementId: 'call_1',
+		elementInstanceKey: '2251799813685283',
+		elementName: 'Call activity',
+	}),
+];
 
 const selectionHandlers = [
 	noWaitStates,
 	mockQueryElementInstancesEndpoint({
-		successResponse: HttpResponse.json(createQueryElementInstancesResponse([])),
+		successResponse: HttpResponse.json(createQueryElementInstancesResponse(historyElements)),
 	}),
-	mockQueryProcessInstanceIncidentsEndpoint({successResponse: HttpResponse.json(createPaginatedResponse())}),
+	http.get('*/v2/element-instances/:elementInstanceKey', ({params}: {params: Record<string, string>}) => {
+		const matched = historyElements.find((element) => element.elementInstanceKey === String(params.elementInstanceKey));
+		return matched === undefined ? new HttpResponse(null, {status: 404}) : HttpResponse.json(matched);
+	}),
+	mockGetProcessInstanceStatisticsEndpoint({
+		successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
+	}),
+	mockQueryBatchOperationItemsEndpoint({
+		successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
+	}),
+	mockQueryElementInstanceIncidentsEndpoint({
+		successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
+	}),
+	mockQueryProcessInstanceIncidentsEndpoint({
+		successResponse: HttpResponse.json(
+			createPaginatedResponse({
+				items: [createIncident()],
+				page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+			}),
+		),
+	}),
 ] as const;
 
+const expectSelectedTab = async (screen: Awaited<ReturnType<typeof renderSelectionShell>>, name: string | RegExp) => {
+	await expect.element(screen.getByRole('tab', {name})).toHaveAttribute('aria-selected', 'true');
+};
+
 describe('<ProcessInstanceWithVisibleTabs /> element selection tab redirect', () => {
+	it.beforeEach(({worker}) => {
+		worker.use(mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(DIAGRAM_XML)}));
+	});
+
 	it('should open the incidents tab on desktop when the first element is selected and the instance has an incident', async ({
 		worker,
 	}) => {
 		worker.use(...selectionHandlers);
 		const screen = await renderSelectionShell({hasIncident: true});
+		const taskItem = screen.getByRole('treeitem', {name: /Task 1/});
+		await expect.element(taskItem).toBeVisible();
 
-		await screen.router.navigate({href: `${PROCESS_PATH}?elementId=task_1`});
+		await userEvent.click(taskItem);
 
-		await expect
-			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/incidents`);
+		await expectSelectedTab(screen, /^Incidents/);
 	});
 
 	it('should open the details tab on desktop when the first element is selected and the instance has no incident', async ({
@@ -163,63 +226,64 @@ describe('<ProcessInstanceWithVisibleTabs /> element selection tab redirect', ()
 	}) => {
 		worker.use(...selectionHandlers);
 		const screen = await renderSelectionShell({});
+		const taskItem = screen.getByRole('treeitem', {name: /Task 2/});
+		await expect.element(taskItem).toBeVisible();
 
-		await screen.router.navigate({href: `${PROCESS_PATH}?elementId=task_1`});
+		await userEvent.click(taskItem);
 
-		await expect
-			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/details`);
+		await expectSelectedTab(screen, 'Details');
 	});
 
-	it('should open the details tab on desktop when switching to a call activity', async ({worker}) => {
+	it('should open the details tab when switching to a call activity', async ({worker}) => {
 		worker.use(...selectionHandlers);
-		const screen = await renderSelectionShell({}, '?elementId=task_1');
-		await expect.poll(() => diagramQueryStatus(screen)).toBe('success');
+		const screen = await renderSelectionShell({}, {search: '?elementId=task_2'});
+		const callActivityItem = screen.getByRole('treeitem', {name: /Call activity/});
+		await expect.element(callActivityItem).toBeVisible();
 
-		await screen.router.navigate({href: `${PROCESS_PATH}?elementId=call_1`});
+		await userEvent.click(callActivityItem);
 
-		await expect
-			.poll(() => screen.router.state.location.pathname)
-			.toBe(`/operate/processes/${PROCESS_INSTANCE_ID}/details`);
+		await expectSelectedTab(screen, 'Details');
 	});
 
 	it('should not switch tabs when switching to a regular element', async ({worker}) => {
 		worker.use(...selectionHandlers);
-		const screen = await renderSelectionShell({}, '?elementId=call_1');
-		await expect.poll(() => diagramQueryStatus(screen)).toBe('success');
+		const screen = await renderSelectionShell({}, {search: '?elementId=call_1'});
+		const taskItem = screen.getByRole('treeitem', {name: /Task 1/});
+		await expect.element(taskItem).toBeVisible();
 
-		await screen.router.navigate({href: `${PROCESS_PATH}?elementId=task_1`});
+		await userEvent.click(taskItem);
 
-		await expect.poll(() => screen.router.state.location.search).toEqual({elementId: 'task_1'});
-		expect(screen.router.state.location.pathname).toBe(PROCESS_PATH);
+		await expectSelectedTab(screen, 'Variables');
 	});
 
-	it('should open the details tab for a call activity selected before the diagram finished loading', async ({
-		worker,
-	}) => {
-		worker.use(
-			...selectionHandlers,
-			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(DIAGRAM_XML), delay: 300}),
-		);
-		const screen = await renderSelectionShell({}, '?elementId=task_1');
+	it('should open the details tab on mobile when switching to a call activity', async ({worker}) => {
+		worker.use(...selectionHandlers);
+		const screen = await renderSelectionShell({isDesktop: false}, {tab: 'history', search: '?elementId=task_1'});
+		const callActivityItem = screen.getByRole('treeitem', {name: /Call activity/});
+		await expect.element(callActivityItem).toBeVisible();
 
-		await screen.router.navigate({href: `${PROCESS_PATH}?elementId=call_1`});
+		await userEvent.click(callActivityItem);
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe(`${PROCESS_PATH}/details`);
+		await expectSelectedTab(screen, 'Details');
 	});
 
 	it('should not switch tabs in modification mode', async ({worker}) => {
 		worker.use(...selectionHandlers);
 		const screen = await renderSelectionShell({hasIncident: true, isModificationModeEnabled: true});
+		const taskItem = screen.getByRole('treeitem', {name: /Task 1/});
+		await expect.element(taskItem).toBeVisible();
 
-		await screen.router.navigate({href: `${PROCESS_PATH}?elementId=task_1`});
+		await userEvent.click(taskItem);
 
-		await expect.poll(() => screen.router.state.location.search).toEqual({elementId: 'task_1'});
-		expect(screen.router.state.location.pathname).toBe(PROCESS_PATH);
+		await expectSelectedTab(screen, 'Variables');
 	});
 });
 
 describe('<ProcessInstanceWithVisibleTabs /> (design system)', () => {
+	it.beforeEach(({worker}) => {
+		worker.use(mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(DIAGRAM_XML)}));
+	});
+
 	it('should hide the incidents tab once the process instance has no incidents anymore', async ({worker}) => {
 		worker.use(
 			noWaitStates,
