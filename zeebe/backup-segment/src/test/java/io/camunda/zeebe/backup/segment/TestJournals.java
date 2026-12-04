@@ -34,6 +34,7 @@ import java.util.UUID;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
 
 /** Builds deterministic journal entries holding real Raft entries and log stream records. */
 final class TestJournals {
@@ -264,6 +265,13 @@ final class TestJournals {
     final var bytes = new byte[length];
     buffer.getBytes(0, bytes);
     return bytes;
+  }
+
+  /** Copies the next entry of {@code cursor}, or returns {@code null} if none remains. */
+  static @Nullable BackupSegmentEntry nextCopy(final BackupSegmentEntryCursor cursor)
+      throws IOException {
+    final var entry = cursor.next();
+    return entry == null ? null : entry.copy();
   }
 
   static byte[] bytes(final DirectBuffer buffer) {
