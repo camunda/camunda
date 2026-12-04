@@ -1951,7 +1951,8 @@
 					"versionLinkTitleWithTenant": "Afficher les instances du processus \"{{name}} version {{version}}\" - {{tenant}}",
 					"viewCalledInstances": "Tout afficher",
 					"viewCalledInstancesTitle": "Afficher toutes les instances appelées",
-					"none": "Aucune"
+					"none": "Aucune",
+					"waitStatesError": "Impossible de charger l'état d'attente"
 				},
 				"forbidden": {
 					"heading": "403 - Vous n'avez pas la permission de consulter ces informations",
