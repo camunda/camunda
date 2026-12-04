@@ -70,6 +70,17 @@ public class HttpJobHandlerConfiguration {
     return handler;
   }
 
+  @Bean
+  public JobActivationsEndpoint jobActivationsEndpoint(
+      final ActivateJobsHandler<JobActivationResult> activateJobsHandler) {
+    if (activateJobsHandler instanceof final LongPollingActivateJobsHandler<?> longPollingHandler) {
+      return new JobActivationsEndpoint(
+          () -> longPollingHandler.cancelAllRequests().toCompletableFuture());
+    }
+    // without long polling, requests are never parked, so there is nothing to cancel
+    return new JobActivationsEndpoint(() -> CompletableFuture.completedFuture(0));
+  }
+
   private ActivateJobsHandler<JobActivationResult> buildActivateJobsHandler(
       final BrokerClient brokerClient) {
     if (config.longPolling().isEnabled()) {
