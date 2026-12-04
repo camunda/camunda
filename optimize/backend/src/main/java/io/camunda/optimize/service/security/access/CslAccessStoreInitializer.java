@@ -59,7 +59,6 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   static final String ADMIN_ROLE_ID = "admin";
 
   private static final Logger LOG = LoggerFactory.getLogger(CslAccessStoreInitializer.class);
-  private static final String WILDCARD = "*";
 
   private final CamundaSecurityLibraryProperties securityProperties;
   private final RoleRepository roleRepository;
@@ -257,13 +256,17 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   }
 
   private void verifyAdminExists() {
-    final boolean adminExists =
-        authorizationRepository.getAll().stream()
-            .filter(CslAccessStoreInitializer::grantsOptimizeAdmin)
-            .anyMatch(this::hasHolder);
-    if (!adminExists) {
+    final var holders =
+        new OptimizeAdminHolders(
+            authorizationRepository,
+            roleRepository,
+            groupRepository,
+            mappingRuleRepository,
+            securityProperties);
+    if (!holders.existAtLeastOneAdmin()) {
       throw new OptimizeConfigurationException(
-          "Nobody holds optimize-admin in Optimize's access store, so nobody could grant access."
+          "Nobody holds both optimize and optimize-admin in Optimize's access store, so nobody could"
+              + " grant access."
               + " Configure an admin, for example with"
               + " camunda.security.initialization.defaultRoles.admin.users, or keep Management"
               + " Identity with "
@@ -271,32 +274,6 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
               + "=true.");
     }
     LOG.info("Optimize's access store has an optimize-admin holder.");
-  }
-
-  private static boolean grantsOptimizeAdmin(final AuthorizationDto authorization) {
-    return authorization.resourceType() == AuthorizationResourceType.COMPONENT
-        && authorization.permissionTypes().contains(PermissionType.ACCESS)
-        && (WILDCARD.equals(authorization.resourceId())
-            || OPTIMIZE_ADMIN_COMPONENT.equals(authorization.resourceId()));
-  }
-
-  /**
-   * Whether the grant's owner reaches somebody: a user or client always, a mapping rule if it
-   * exists, and a role or stored group if it exists and has a member. It looks one level deep: a
-   * member that is itself an empty group, or a rule that was deleted, still counts.
-   */
-  private boolean hasHolder(final AuthorizationDto authorization) {
-    final String id = authorization.ownerId();
-    return switch (authorization.ownerType()) {
-      case USER, CLIENT -> true;
-      case MAPPING_RULE -> mappingRuleRepository.get(id).isPresent();
-      // with a groups claim, group members live in the identity provider and cannot be checked
-      case GROUP ->
-          securityProperties.getAuthentication().getOidc().isGroupsClaimConfigured()
-              || (groupRepository.get(id).isPresent() && !groupRepository.getMembers(id).isEmpty());
-      case ROLE -> roleRepository.get(id).isPresent() && !roleRepository.getMembers(id).isEmpty();
-      default -> false;
-    };
   }
 
   /**
