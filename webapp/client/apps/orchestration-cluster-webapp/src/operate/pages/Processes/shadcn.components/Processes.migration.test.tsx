@@ -237,4 +237,130 @@ describe('<Processes /> migration mode (design system)', () => {
 		await expect.element(target).toHaveTextContent('Not mapped');
 		await expect.element(elementButton).toHaveAttribute('aria-pressed', 'false');
 	});
+
+	it('should preserve toggle selection when clicking rows', async ({worker}) => {
+		mockPage(worker);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const reviewInvoiceButton = screen.getByRole('button', {name: 'Review invoice', exact: true});
+
+		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'false');
+		await userEvent.click(reviewInvoiceButton);
+		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'true');
+		await userEvent.click(reviewInvoiceButton);
+		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'false');
+	});
+
+	it('should make the first visible row the tab stop after filtering', async ({worker}) => {
+		mockPage(worker);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const checkPaymentButton = screen.getByRole('button', {name: 'Check payment', exact: true});
+
+		await expect.element(checkPaymentButton).toHaveAttribute('aria-pressed', 'false');
+		await userEvent.click(screen.getByRole('switch', {name: 'Show only not mapped'}));
+		await userEvent.tab();
+		await expect.element(checkPaymentButton).toHaveFocus();
+		await expect.element(checkPaymentButton).toHaveAttribute('aria-pressed', 'false');
+	});
+
+	it('should expose embedded-form warning as button accessible description', async ({worker}) => {
+		mockPage(worker);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const reviewInvoiceButton = screen.getByRole('button', {name: 'Review invoice', exact: true});
+
+		await expect
+			.element(reviewInvoiceButton)
+			.toHaveAccessibleDescription(
+				'Embedded form in this user task will be replaced by the form defined in the target element.',
+			);
+	});
+
+	it('should keep the first row selected when pressing ArrowUp on it', async ({worker}) => {
+		mockPage(worker);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const reviewInvoiceButton = screen.getByRole('button', {name: 'Review invoice', exact: true});
+
+		await userEvent.click(reviewInvoiceButton);
+		await userEvent.keyboard('{ArrowUp}');
+
+		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(reviewInvoiceButton).toHaveFocus();
+	});
+
+	it.for(['{ArrowDown}', '{End}'])('should select the last row with %s', async (key, {worker}) => {
+		mockPage(worker);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const checkPaymentButton = screen.getByRole('button', {name: 'Check payment', exact: true});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Review invoice', exact: true}));
+		await userEvent.keyboard(key);
+
+		await expect.element(checkPaymentButton).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(checkPaymentButton).toHaveFocus();
+		await expect.element(screen.getByText('Selected mapping row 2 of 2: Check payment.')).toBeInTheDocument();
+	});
+
+	it.for(['{ArrowUp}', '{Home}'])('should select the first row with %s', async (key, {worker}) => {
+		mockPage(worker);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const reviewInvoiceButton = screen.getByRole('button', {name: 'Review invoice', exact: true});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Check payment', exact: true}));
+		await userEvent.keyboard(key);
+
+		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(reviewInvoiceButton).toHaveFocus();
+		await expect.element(screen.getByText('Selected mapping row 1 of 2: Review invoice.')).toBeInTheDocument();
+	});
+
+	it('should keep the focused row as the tab stop when several rows map to the same target', async ({worker}) => {
+		mockPage(worker);
+		worker.use(
+			mockGetProcessDefinitionXmlByKeyEndpoint({
+				xmlByKey: {
+					'source-key': MIGRATION_SOURCE_BPMN_XML.replace(
+						'<bpmn:serviceTask id="check-payment"',
+						'<bpmn:userTask id="check-payment"',
+					).replace('</bpmn:serviceTask>', '</bpmn:userTask>'),
+					'latest-key': BPMN_XML,
+				},
+			}),
+		);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const reviewInvoiceTarget = screen.getByRole('combobox', {name: 'Target element for Review invoice'});
+		const checkPaymentTarget = screen.getByRole('combobox', {name: 'Target element for Check payment'});
+
+		await userEvent.click(checkPaymentTarget);
+		await userEvent.click(screen.getByRole('option', {name: 'Review invoice'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Review invoice', exact: true}));
+		await userEvent.keyboard('{ArrowDown}');
+		await userEvent.tab();
+
+		await expect.element(reviewInvoiceTarget).toHaveTextContent('Review invoice');
+		await expect.element(checkPaymentTarget).toHaveFocus();
+	});
+
+	it('should focus the selected row target select, open it with keyboard, and change it', async ({worker}) => {
+		mockPage(worker);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const sourceElementButton = screen.getByRole('button', {name: 'Review invoice', exact: true});
+		const targetSelect = screen.getByRole('combobox', {name: 'Target element for Review invoice'});
+		const notMappedOption = screen.getByRole('option', {name: 'Not mapped'});
+
+		await userEvent.click(sourceElementButton);
+		await userEvent.tab();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(notMappedOption).toBeVisible();
+		await userEvent.click(notMappedOption);
+
+		await expect.element(targetSelect).toHaveFocus();
+		await expect.element(targetSelect).toHaveTextContent('Not mapped');
+	});
 });
