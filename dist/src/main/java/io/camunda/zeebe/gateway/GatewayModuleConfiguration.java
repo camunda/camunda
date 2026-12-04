@@ -103,8 +103,7 @@ public class GatewayModuleConfiguration {
             passwordEncoder,
             meterRegistry,
             VariableNameLimits.of(
-                gatewayRestConfiguration.getMaxNameFieldLength(),
-                storageType.isElasticSearch() || storageType.isOpenSearch()),
+                gatewayRestConfiguration.getMaxNameFieldLength(), storageType.isDocumentBased()),
             serviceRegistry,
             scopedJwtDecoderFactory,
             scopedOidcClaimsProviderFactory,

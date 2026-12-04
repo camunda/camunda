@@ -89,7 +89,7 @@ public class BrokerEmbeddedGatewayConfiguration {
             meterRegistry,
             VariableNameLimits.of(
                 brokerCfg.getExperimental().getEngine().getValidators().getMaxNameFieldLength(),
-                storageType.isElasticSearch() || storageType.isOpenSearch()),
+                storageType.isDocumentBased()),
             serviceRegistry,
             scopedJwtDecoderFactory,
             scopedOidcClaimsProviderFactory,

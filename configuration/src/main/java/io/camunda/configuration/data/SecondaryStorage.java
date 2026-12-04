@@ -147,5 +147,9 @@ public class SecondaryStorage {
     public boolean isRdbms() {
       return this == rdbms;
     }
+
+    public boolean isDocumentBased() {
+      return isElasticSearch() || isOpenSearch();
+    }
   }
 }
