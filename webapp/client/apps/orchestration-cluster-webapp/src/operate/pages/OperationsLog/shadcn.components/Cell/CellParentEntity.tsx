@@ -41,10 +41,10 @@ const CellParentEntity: React.FC<Props> = ({item, processDefinitionName}) => {
 					<em>{processDefinitionName}</em>
 				</div>
 			) : (
-				'-'
+				'--'
 			);
 		default:
-			return '-';
+			return '--';
 	}
 };
 

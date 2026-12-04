@@ -50,7 +50,7 @@ const CellActor: React.FC<Props> = ({item}) => {
 			: spaceAndCapitalize(actor);
 
 	if (!item.actorId) {
-		return '-';
+		return '--';
 	}
 
 	return (
