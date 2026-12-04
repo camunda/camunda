@@ -82,6 +82,65 @@ def test_should_query_prometheus_with_urlencoded_query_and_headers() -> None:
     assert request.get_header("Authorization") == "Basic dXNlcjpwYXNz"
 
 
+def test_should_use_the_per_call_timestamp_over_the_time_anchor() -> None:
+    seen_urls: list[str] = []
+
+    def fake_urlopen(request: Request, timeout: int) -> FakeHttpResponse:
+        seen_urls.append(request.full_url)
+        return FakeHttpResponse('{"status":"success","data":{"resultType":"vector","result":[]}}')
+
+    with mock.patch.object(prometheus, "urlopen", side_effect=fake_urlopen):
+        client = PrometheusClient("https://prometheus.example", "", "", "2026-09-07T18:00:00Z")
+
+        client.query("up", at="1000000.000")
+        client.query("up")
+
+    assert "time=1000000.000" in seen_urls[0]
+    assert "time=2026-09-07T18%3A00%3A00Z" in seen_urls[1]
+
+
+def test_should_omit_the_time_without_a_time_anchor() -> None:
+    seen_urls: list[str] = []
+
+    def fake_urlopen(request: Request, timeout: int) -> FakeHttpResponse:
+        seen_urls.append(request.full_url)
+        return FakeHttpResponse('{"status":"success","data":{"resultType":"vector","result":[]}}')
+
+    with mock.patch.object(prometheus, "urlopen", side_effect=fake_urlopen):
+        client = PrometheusClient("https://prometheus.example", "", "", "")
+
+        client.query("up")
+
+    assert "time=" not in seen_urls[0]
+
+
+def test_should_use_the_configured_query_timeout() -> None:
+    seen_timeouts: list[int] = []
+
+    def fake_urlopen(request: Request, timeout: int) -> FakeHttpResponse:
+        seen_timeouts.append(timeout)
+        return FakeHttpResponse('{"status":"success","data":{"resultType":"vector","result":[]}}')
+
+    with mock.patch.object(prometheus, "urlopen", side_effect=fake_urlopen):
+        client = PrometheusClient("https://prometheus.example", "", "", "", timeout=60)
+
+        client.query("up")
+
+    assert seen_timeouts == [60]
+
+
+def test_should_report_a_status_error_without_data_as_prometheus_error() -> None:
+    with mock.patch.object(
+        prometheus,
+        "urlopen",
+        return_value=FakeHttpResponse('{"status":"error","errorType":"bad_data","error":"invalid parameter"}'),
+    ):
+        client = PrometheusClient("https://prometheus.example", "", "", "")
+
+        with pytest.raises(PrometheusError, match="bad_data: invalid parameter"):
+            client.query("up")
+
+
 def test_should_report_http_errors_from_prometheus() -> None:
     with mock.patch.object(
         prometheus,
