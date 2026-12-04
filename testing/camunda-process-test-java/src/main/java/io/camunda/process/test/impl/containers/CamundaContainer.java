@@ -68,6 +68,10 @@ public class CamundaContainer extends GenericContainer<CamundaContainer> {
             ContainerRuntimeEnvs.CAMUNDA_ENV_CAMUNDA_SECURITY_AUTHENTICATION_UNPROTECTED_API,
             "true")
         .withEnv(ContainerRuntimeEnvs.CAMUNDA_ENV_CAMUNDA_SECURITY_AUTHORIZATIONS_ENABLED, "false")
+        // CPT cancels the long-polling job activations of closed job workers after each test case
+        .withEnv(
+            ContainerRuntimeEnvs.CAMUNDA_ENV_MANAGEMENT_ENDPOINT_JOBACTIVATIONS_ACCESS,
+            "unrestricted")
         .withH2()
         .addExposedPorts(
             ContainerRuntimePorts.CAMUNDA_GATEWAY_API,

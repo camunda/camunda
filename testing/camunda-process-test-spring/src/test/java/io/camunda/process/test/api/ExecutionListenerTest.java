@@ -25,6 +25,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,6 +52,7 @@ import io.camunda.process.test.impl.proxy.CamundaClientProxy;
 import io.camunda.process.test.impl.proxy.CamundaProcessTestContextProxy;
 import io.camunda.process.test.impl.proxy.TestCaseRunnerProxy;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRemoteRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
 import io.camunda.process.test.impl.testresult.ProcessTestResult;
@@ -67,6 +69,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
@@ -531,6 +535,69 @@ public class ExecutionListenerTest {
 
     // then
     verify(camundaManagementClient, never()).purgeCluster();
+  }
+
+  @ParameterizedTest
+  @EnumSource(DataDeletionMode.class)
+  void shouldCancelPendingJobActivationsAfterClosingClients(final DataDeletionMode dataDeletionMode)
+      throws Exception {
+    // given
+    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
+        new CamundaProcessTestRuntimeConfiguration();
+    runtimeConfiguration.setDataDeletionMode(dataDeletionMode);
+    when(applicationContext.getBean(CamundaProcessTestRuntimeConfiguration.class))
+        .thenReturn(runtimeConfiguration);
+
+    final CamundaProcessTestExecutionListener listener =
+        new CamundaProcessTestExecutionListener(
+            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+    // when
+    listener.beforeTestClass(testContext);
+    listener.beforeTestMethod(testContext);
+
+    setClientMocks(listener);
+    listener.afterTestMethod(testContext);
+
+    // then
+    final InOrder inOrder =
+        inOrder(applicationContext, camundaManagementClient, camundaClockClient, cleanupStrategy);
+    inOrder.verify(applicationContext).publishEvent(any(CamundaClientClosingSpringEvent.class));
+    inOrder.verify(camundaManagementClient).cancelPendingJobActivations();
+    inOrder.verify(camundaClockClient).resetTime();
+    inOrder.verify(cleanupStrategy).cleanup(any(), any(), any());
+  }
+
+  @Test
+  void shouldNotCancelPendingJobActivationsForRemoteRuntime() throws Exception {
+    // given
+    final CamundaProcessTestRemoteRuntime remoteRuntime =
+        mock(CamundaProcessTestRemoteRuntime.class);
+    when(remoteRuntime.getCamundaGrpcApiAddress()).thenReturn(GRPC_API_ADDRESS);
+    when(remoteRuntime.getCamundaRestApiAddress()).thenReturn(REST_API_ADDRESS);
+    when(remoteRuntime.getCamundaClientBuilderFactory())
+        .thenReturn(
+            () ->
+                CamundaClient.newClientBuilder()
+                    .grpcAddress(GRPC_API_ADDRESS)
+                    .restAddress(REST_API_ADDRESS));
+    reset(camundaContainerRuntime);
+    when(camundaRuntimeBuilder.build()).thenReturn(remoteRuntime);
+
+    final CamundaProcessTestExecutionListener listener =
+        new CamundaProcessTestExecutionListener(
+            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+    // when
+    listener.beforeTestClass(testContext);
+    listener.beforeTestMethod(testContext);
+
+    setClientMocks(listener);
+    listener.afterTestMethod(testContext);
+
+    // then
+    verify(camundaManagementClient, never()).cancelPendingJobActivations();
+    verify(cleanupStrategy).cleanup(any(), any(), any());
   }
 
   @AfterEach

@@ -125,18 +125,37 @@ public final class InFlightLongPollingActivateJobsRequestsState<T> {
 
   /**
    * Fails all pending and active requests with the given error, then clears all tracking state.
-   * Used when the cluster is purged and all in-flight requests must be cancelled.
+   * Used when all in-flight requests must be cancelled, e.g. when the cluster is purged. Requests
+   * which already sent jobs to the client are completed instead, so these jobs are not lost.
+   *
+   * @return the number of requests which were still open and are failed now
    */
-  public void failAllRequests(final Throwable error) {
+  public int failAllRequests(final Throwable error) {
+    int failedRequests = 0;
     for (final var request : pendingRequests) {
-      request.onError(error);
+      failedRequests += failRequest(request, error);
     }
     for (final var request : activeRequests) {
-      request.onError(error);
+      failedRequests += failRequest(request, error);
     }
     pendingRequests.clear();
     activeRequests.clear();
     activeRequestsToBeRepeated.clear();
     updatePendingMetrics();
+    return failedRequests;
+  }
+
+  private static int failRequest(
+      final InflightActivateJobsRequest<?> request, final Throwable error) {
+    if (!request.isOpen()) {
+      return 0;
+    }
+    if (request.hasSentJobs()) {
+      // complete instead, so the client receives the jobs which are already activated for it
+      request.complete();
+    } else {
+      request.onError(error);
+    }
+    return 1;
   }
 }

@@ -40,6 +40,7 @@ import io.camunda.process.test.impl.proxy.CamundaClientProxy;
 import io.camunda.process.test.impl.proxy.CamundaProcessTestContextProxy;
 import io.camunda.process.test.impl.proxy.TestCaseRunnerProxy;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRemoteRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.impl.runtime.CamundaSpringProcessTestRuntimeBuilder;
@@ -271,6 +272,12 @@ public class CamundaProcessTestExecutionListener implements TestExecutionListene
     applicationContext.publishEvent(new CamundaClientClosingSpringEvent(this, client));
 
     closeCreatedClients();
+    // the gateway may not detect that the closed job workers' long-polling requests are gone.
+    // Only the managed runtime opts in to the endpoint: a remote runtime may be shared with
+    // workers of other applications, which would be disrupted.
+    if (!(runtime instanceof CamundaProcessTestRemoteRuntime)) {
+      camundaManagementClient.cancelPendingJobActivations();
+    }
 
     // clean up proxies
     applicationContext.getBean(CamundaClientProxy.class).removeDelegate();

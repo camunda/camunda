@@ -30,6 +30,7 @@ public class InflightActivateJobsRequest<T> {
   private boolean isTimedOut;
   private boolean isCompleted;
   private boolean isAborted;
+  private boolean hasSentJobs;
 
   public InflightActivateJobsRequest(
       final long requestId,
@@ -82,6 +83,15 @@ public class InflightActivateJobsRequest<T> {
   }
 
   /**
+   * Returns whether jobs were already sent to the client. Some protocols (e.g. REST) buffer these
+   * jobs until the request completes, so failing such a request would drop jobs which are already
+   * activated.
+   */
+  public boolean hasSentJobs() {
+    return hasSentJobs;
+  }
+
+  /**
    * Sends activated jobs to the respective client.
    *
    * @param activatedJobs to send back to the client
@@ -98,6 +108,7 @@ public class InflightActivateJobsRequest<T> {
     if (isOpen()) {
       try {
         responseObserver.onNext(activatedJobs);
+        hasSentJobs = true;
         return Either.right(true);
       } catch (final Exception e) {
         LOG.warn("Failed to send response to client.", e);
