@@ -432,14 +432,20 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     getMetrics().sentAcknowledgeDistribution(receiverPartitionId);
   }
 
+  /**
+   * Records the deferral unless the distribution is already deferred; a different deferral id is
+   * logged and ignored, see {@link #acknowledgeCommand(TypedRecord, Deferral)} for the trade-off.
+   */
   private void defer(final long distributionKey, final Deferral deferral) {
     final var existingDeferralId = distributionState.getDeferralId(distributionKey);
     if (existingDeferralId.isEmpty()) {
       stateWriter.appendFollowUpEvent(
           distributionKey, CommandDistributionIntent.COMPLETION_DEFERRED, deferralRecord(deferral));
-    } else if (!existingDeferralId.get().equals(deferral.toId())) {
-      // Throwing would leave a distributed command unacknowledged: its sender would retry forever
-      // and block the queue. Keeping the existing deferral lets the distribution complete with it.
+      return;
+    }
+
+    final var isOtherWork = !existingDeferralId.get().equals(deferral.toId());
+    if (isOtherWork) {
       LOG.error(
           "Expected to defer completing distribution {} with id '{}', but it is already deferred with id '{}'. Keeping the existing deferral, so the distribution completes once that work is completed.",
           distributionKey,
