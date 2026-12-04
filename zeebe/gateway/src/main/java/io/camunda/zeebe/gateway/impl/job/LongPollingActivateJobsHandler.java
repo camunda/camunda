@@ -22,6 +22,8 @@ import io.camunda.zeebe.gateway.metrics.LongPollingMetrics;
 import io.camunda.zeebe.gateway.metrics.LongPollingMetricsFactory;
 import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.scheduler.ScheduledTimer;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
@@ -42,6 +44,8 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
       "Expected to activate jobs of type '%s', but no jobs available and at least one broker returned 'RESOURCE_EXHAUSTED'. Please try again later.";
   private static final String PURGE_ERROR_MSG =
       "Cluster was purged; pending job activation requests have been cancelled. Please retry.";
+  private static final String CANCEL_ERROR_MSG =
+      "Pending job activation requests have been cancelled through the management API. Please retry.";
 
   private final RoundRobinActivateJobsHandler<T> activateJobsHandler;
   private final BrokerClient brokerClient;
@@ -56,7 +60,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   private final LongPollingMetricsFactory metricsFactory;
   private final Map<String, LongPollingMetrics> metricsByPhysicalTenant = new ConcurrentHashMap<>();
 
-  private ActorControl actor;
+  private volatile ActorControl actor;
 
   private final Function<String, Exception> resourceExhaustedExceptionProvider;
 
@@ -137,16 +141,46 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
     if (actor == null) {
       return;
     }
-    actor.run(this::failAllOpenRequests);
+    actor.run(
+        () -> {
+          LOG.info(
+              "Cluster purge detected, cancelling all pending job activation requests across {} job types",
+              jobTypeState.size());
+          failAllOpenRequests(PURGE_ERROR_MSG);
+        });
   }
 
-  private void failAllOpenRequests() {
-    final var error = new RuntimeException(PURGE_ERROR_MSG);
-    LOG.info(
-        "Cluster purge detected, cancelling all pending job activation requests across {} job types",
-        jobTypeState.size());
-    jobTypeState.forEach((type, state) -> state.failAllRequests(error));
+  /**
+   * Fails all pending and active long-poll requests, so that requests of clients which are gone
+   * can't activate jobs anymore. The gateway can't detect reliably that a REST client went away
+   * (e.g. behind a proxy), so callers which know that clients were closed, like test runtimes
+   * between test cases, use this to release their requests. Clients which are still connected
+   * receive an error and can retry.
+   *
+   * @return a future completed with the number of cancelled requests, once they are cancelled
+   */
+  public ActorFuture<Integer> cancelAllRequests() {
+    if (actor == null) {
+      return CompletableActorFuture.completed(0);
+    }
+    return actor.call(
+        () -> {
+          final int cancelledRequests = failAllOpenRequests(CANCEL_ERROR_MSG);
+          LOG.info(
+              "Cancelled {} pending and active job activation requests through the management API",
+              cancelledRequests);
+          return cancelledRequests;
+        });
+  }
+
+  private int failAllOpenRequests(final String errorMessage) {
+    final var error = new RuntimeException(errorMessage);
+    int failedRequests = 0;
+    for (final var state : jobTypeState.values()) {
+      failedRequests += state.failAllRequests(error);
+    }
     jobTypeState.clear();
+    return failedRequests;
   }
 
   /***
@@ -322,8 +356,9 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
       return;
     }
 
-    if (request.isCanceled()) {
-      // already cancelled, nothing to do here
+    if (!request.isOpen()) {
+      // already cancelled by the client, or failed or completed by the gateway (e.g. through
+      // cancelAllRequests); resubmitting it would track a request nobody waits for anymore
       return;
     }
 
@@ -422,7 +457,9 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
       LOG.trace("Unblocking ActivateJobsRequest {}", nextPending.getRequest());
       internalActivateJobsRetry(nextPending);
     } else if (!state.hasActiveRequests()) {
-      jobTypeState.remove(key);
+      // the state may have been replaced in the meantime, e.g. after cancelAllRequests; only
+      // remove the state this callback belongs to
+      jobTypeState.remove(key, state);
     }
   }
 

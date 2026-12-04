@@ -9,6 +9,7 @@ package io.camunda.zeebe.gateway.impl.job;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -62,6 +63,49 @@ final class InFlightLongPollingActivateJobsRequestsStateTest {
 
     assertThat(state.hasActiveRequests()).isFalse();
     assertThat(state.getNextPendingRequest()).isNull();
+  }
+
+  @Test
+  void shouldReturnNumberOfFailedOpenRequests() {
+    // given
+    final var openPending = mockOpenRequest();
+    final var openActive = mockOpenRequest();
+    final var closedPending = mockClosedRequest();
+    state.enqueueRequest(openPending);
+    state.enqueueRequest(closedPending);
+    state.addActiveRequest(openActive);
+    final var error = new RuntimeException("cancelled");
+
+    // when
+    final int failedRequests = state.failAllRequests(error);
+
+    // then
+    assertThat(failedRequests).isEqualTo(2);
+    verify(closedPending, never()).onError(error);
+  }
+
+  @Test
+  void shouldCompleteRequestsWhichAlreadySentJobs() {
+    // given
+    final var request = mockOpenRequest();
+    when(request.hasSentJobs()).thenReturn(true);
+    state.addActiveRequest(request);
+    final var error = new RuntimeException("cancelled");
+
+    // when
+    final int failedRequests = state.failAllRequests(error);
+
+    // then
+    assertThat(failedRequests).isOne();
+    verify(request).complete();
+    verify(request, never()).onError(error);
+  }
+
+  @SuppressWarnings("unchecked")
+  private InflightActivateJobsRequest<Object> mockClosedRequest() {
+    final var request = mock(InflightActivateJobsRequest.class);
+    when(request.isOpen()).thenReturn(false);
+    return request;
   }
 
   @SuppressWarnings("unchecked")
