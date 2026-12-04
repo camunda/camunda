@@ -108,6 +108,7 @@ const InlineJsonEditor = ({
 					)}
 				>
 					<RichTextEditor
+						id={id}
 						value={displayValue}
 						isInvalid={!!fieldError}
 						autoFocus={autoFocus}
