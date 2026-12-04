@@ -24,6 +24,7 @@ import {
 	getIncidentsByErrorRefetchInterval,
 	incidentsByErrorInfiniteQuery,
 } from '#/operate/pages/Dashboard/IncidentsByError/incidentsByError.queries';
+import {truncateErrorMessage} from '#/operate/pages/Dashboard/truncateErrorMessage';
 import {IncidentsByErrorDefinitions} from './IncidentsByErrorDefinitions';
 
 const IncidentsByError: React.FC = () => {
@@ -59,7 +60,7 @@ const IncidentsByError: React.FC = () => {
 					<Link
 						to={OPERATE_PROCESSES_BASE}
 						search={{
-							errorMessage: item.errorMessage,
+							errorMessage: truncateErrorMessage(item.errorMessage),
 							incidentErrorHashCode: item.errorHashCode,
 							incidents: true,
 							active: false,
