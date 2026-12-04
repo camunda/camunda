@@ -229,7 +229,31 @@ describe('<Processes /> multi tenancy (design system)', () => {
 
 		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toHaveTextContent('Tenant A');
 		await expect.element(screen.getByText('No instances match these filters')).toBeVisible();
-		await expect.poll(() => screen.router.state.location.search).toMatchObject({incidentErrorHashCode: -481});
+	});
+
+	it('should keep the tenant and incident hash through navigation history', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
+			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
+			mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
+		);
+
+		const screen = await renderProcessesPage({
+			tenantId: '<tenant-A>',
+			errorMessage: 'Connection timeout',
+			incidentErrorHashCode: '-481',
+			active: 'true',
+		});
+		const getHash = () => (screen.router.state.location.search as Record<string, unknown>).incidentErrorHashCode;
+		await expect.poll(getHash).toBe(-481);
+
+		screen.router.history.push(`${PATH}?tenantId=%3Ctenant-A%3E&active=true`);
+		await expect.poll(getHash).toBeUndefined();
+		screen.router.history.back();
+		await expect.poll(getHash).toBe(-481);
+		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toHaveTextContent('Tenant A');
+		screen.router.history.forward();
+		await expect.poll(getHash).toBeUndefined();
 	});
 
 	const definitionsInTwoTenants = (tenantAVersion: number) =>
