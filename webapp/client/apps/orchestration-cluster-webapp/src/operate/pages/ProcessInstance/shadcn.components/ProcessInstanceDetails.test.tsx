@@ -9,6 +9,7 @@
 import {afterEach, describe, expect} from 'vitest';
 import {cleanup} from 'vitest-browser-react';
 import {http, HttpResponse} from 'msw';
+import type {SetupWorker} from 'msw/browser';
 import {z} from 'zod';
 import {useRouterState} from '@tanstack/react-router';
 import {endpoints, type ElementInstance} from '@camunda/camunda-api-zod-schemas/8.11';
@@ -80,10 +81,25 @@ afterEach(async () => {
 	sessionStorage.clear();
 });
 
-function renderDetails(search = '') {
+type RenderOptions = {
+	activeComponents?: ('operate' | 'tasklist')[];
+	multiTenancy?: {isEnabled: boolean; tenantId: string};
+};
+
+function renderDetails(
+	search = '',
+	{
+		activeComponents = ['operate', 'tasklist'],
+		multiTenancy = {isEnabled: false, tenantId: '<default>'},
+	}: RenderOptions = {},
+) {
+	const configuration = createSystemConfiguration({components: {active: activeComponents}});
 	sessionStorage.setItem(
 		'clientConfig',
-		JSON.stringify(createSystemConfiguration({components: {active: ['operate', 'tasklist']}})),
+		JSON.stringify({
+			...configuration,
+			deployment: {...configuration.deployment, isMultiTenancyEnabled: multiTenancy.isEnabled},
+		}),
 	);
 
 	function Details() {
@@ -92,7 +108,11 @@ function renderDetails(search = '') {
 			<div style={{height: '600px', display: 'flex', flexDirection: 'column'}}>
 				<ProcessInstancePageProvider
 					processInstanceId={PROCESS_INSTANCE_ID}
-					processInstance={createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, state: 'ACTIVE'})}
+					processInstance={createProcessInstance({
+						processInstanceKey: PROCESS_INSTANCE_ID,
+						state: 'ACTIVE',
+						tenantId: multiTenancy.tenantId,
+					})}
 					search={processInstanceSearchSchema.parse(routeSearch)}
 				>
 					<ProcessInstanceDetails />
@@ -223,6 +243,19 @@ describe('<ProcessInstanceDetails /> (design system)', () => {
 		await expect.element(screen.getByRole('link', {name: 'View Child instance 2251799813685777'})).toBeVisible();
 	});
 
+	it('should show none when a call activity has not called a process instance', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessInstancesResponse()),
+			}),
+			...handlers(instanceOf('call-activity', 'CALL_ACTIVITY')),
+		);
+		const screen = await renderDetails(selected('call-activity'));
+
+		await expect.element(screen.getByText('None', {exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: /View .* instance/})).not.toBeInTheDocument();
+	});
+
 	it('should link to the decision instance evaluated by a business rule task', async ({worker}) => {
 		worker.use(
 			mockQueryDecisionInstancesEndpoint({
@@ -235,6 +268,19 @@ describe('<ProcessInstanceDetails /> (design system)', () => {
 		const link = screen.getByRole('link', {name: 'View Invoice Classification instance 123567'});
 		await expect.element(link).toBeVisible();
 		await expect.element(link).toHaveAttribute('href', '/operate/decisions/123567');
+	});
+
+	it('should show "-" when no decision instance was evaluated', async ({worker}) => {
+		worker.use(
+			mockQueryDecisionInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryDecisionInstancesResponse()),
+			}),
+			...handlers(instanceOf('rule-task', 'BUSINESS_RULE_TASK')),
+		);
+		const screen = await renderDetails(selected('rule-task'));
+
+		await expect.element(screen.getByText('-', {exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: /View .* instance/})).not.toBeInTheDocument();
 	});
 
 	it('should show an error instead of the empty message when the element instance fails to load', async ({worker}) => {
@@ -410,5 +456,125 @@ describe('<ProcessInstanceDetails /> (design system)', () => {
 		await expect.element(screen.getByRole('row', {name: 'Message Name payment-received'})).toBeVisible();
 		await expect.element(screen.getByRole('row', {name: 'Correlation Key order-1'})).toBeVisible();
 		await expect.element(screen.getByRole('row', {name: 'Subscription State CREATED'})).toBeVisible();
+	});
+
+	async function renderSeveralCalledInstances(worker: SetupWorker, isMultiTenancyEnabled: boolean) {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2251799813685777'})],
+						page: {totalItems: 3},
+					}),
+				),
+			}),
+			...handlers(instanceOf('call-activity', 'CALL_ACTIVITY')),
+		);
+		const screen = await renderDetails(selected('call-activity'), {
+			multiTenancy: {isEnabled: isMultiTenancyEnabled, tenantId: 'tenant-a'},
+		});
+		return screen.getByRole('link', {name: 'View all called process instances'});
+	}
+
+	it.for([
+		{isMultiTenancyEnabled: true, hasTenantId: true},
+		{isMultiTenancyEnabled: false, hasTenantId: false},
+	])(
+		'should scope the called instances list correctly when multi-tenancy is $isMultiTenancyEnabled',
+		async ({isMultiTenancyEnabled, hasTenantId}, {worker}) => {
+			const link = await renderSeveralCalledInstances(worker, isMultiTenancyEnabled);
+
+			await expect.element(link).toHaveTextContent('View all (3)');
+			await expect
+				.element(link)
+				.toHaveAttribute('href', expect.stringContaining(`parentProcessInstanceKey=%22${PROCESS_INSTANCE_ID}%22`));
+			await expect
+				.element(link)
+				.toHaveAttribute(
+					'href',
+					hasTenantId ? expect.stringContaining('tenantId=tenant-a') : expect.not.stringContaining('tenantId'),
+				);
+		},
+	);
+
+	it('should fall back to the definition id when the called process has no name', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [
+							createProcessInstance({
+								processInstanceKey: '2251799813685777',
+								processDefinitionName: null,
+								processDefinitionId: 'child-process',
+							}),
+						],
+					}),
+				),
+			}),
+			...handlers(instanceOf('call-activity', 'CALL_ACTIVITY')),
+		);
+		const screen = await renderDetails(selected('call-activity'));
+
+		await expect
+			.element(screen.getByRole('link', {name: 'View child-process instance 2251799813685777'}))
+			.toBeVisible();
+	});
+
+	it('should not link to Tasklist when Tasklist is not active', async ({worker}) => {
+		worker.use(
+			mockQueryUserTasksEndpoint({
+				successResponse: HttpResponse.json(createQueryUserTasksResponse({items: [createUserTask({assignee: 'demo'})]})),
+			}),
+			...handlers(instanceOf('camunda-task', 'USER_TASK')),
+		);
+		const screen = await renderDetails(selected('camunda-task'), {activeComponents: ['operate']});
+
+		await expect.element(screen.getByRole('row', {name: 'Assignee demo'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'Open Tasklist'})).not.toBeInTheDocument();
+	});
+
+	it('should stop showing the wait state once the element instance completes', async ({worker}) => {
+		worker.use(
+			mockGetElementInstanceEndpoint({
+				successResponse: HttpResponse.json(
+					createElementInstance({
+						elementInstanceKey: ELEMENT_INSTANCE_KEY,
+						elementId: 'service-task',
+						type: 'SERVICE_TASK',
+						state: 'ACTIVE',
+					}),
+				),
+				once: true,
+			}),
+			mockGetElementInstanceEndpoint({
+				successResponse: HttpResponse.json(
+					createElementInstance({
+						elementInstanceKey: ELEMENT_INSTANCE_KEY,
+						elementId: 'service-task',
+						type: 'SERVICE_TASK',
+						state: 'COMPLETED',
+					}),
+				),
+			}),
+			mockQueryElementInstanceInspectionEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryElementInstanceInspectionResponse([
+						createElementInstanceInspection({elementInstanceKey: ELEMENT_INSTANCE_KEY}),
+					]),
+				),
+			}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+			mockQueryJobsEndpoint({successResponse: HttpResponse.json(createQueryJobsResponse())}),
+			mockQueryAgentInstancesEndpoint({
+				successResponse: HttpResponse.json(createPaginatedResponse()),
+			}),
+		);
+		const screen = await renderDetails(selected('service-task'));
+		await expect.element(screen.getByText('Waiting for message: payment-received')).toBeVisible();
+
+		await expect
+			.poll(() => screen.getByText('Waiting for message: payment-received').query(), {timeout: 7000})
+			.toBe(null);
 	});
 });
