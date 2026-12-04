@@ -25,10 +25,10 @@ import org.jspecify.annotations.NullMarked;
 /**
  * Retries a call to Elasticsearch that failed for a reason that may pass: the connection broke, the
  * cluster is overloaded (429) or unavailable (502, 503, 504). Other statuses are not retried. A 503
- * that is permanent, such as one from a red index, is retried briefly and then reported by the
- * caller. Failures that cannot pass, such as an untrusted certificate or an unknown host, are not
- * retried either. Only reads and idempotent calls may go through it: a write that timed out may
- * have been applied.
+ * that is permanent, such as one from a red index, is retried until its attempts run out and then
+ * reported by the caller. Failures that cannot pass, such as an untrusted certificate or an unknown
+ * host, are not retried either. Only reads and idempotent calls may go through it: a write that
+ * timed out may have been applied.
  */
 @NullMarked
 public final class Retrier {
@@ -73,26 +73,31 @@ public final class Retrier {
     };
   }
 
+  /**
+   * Four calls, so three waits: about 5, 15 and 45 seconds, each randomised by up to half and
+   * capped at 20. The waits add up to at most 47.5 seconds, so a restarting Elasticsearch gets
+   * about that long to come back before the call gives up.
+   */
   private static final class Defaults extends RetryConfiguration {
 
     @Override
     protected int defaultMaxRetries() {
-      return 3;
+      return 4;
     }
 
     @Override
     protected Duration defaultMinRetryDelay() {
-      return Duration.ofSeconds(1);
+      return Duration.ofSeconds(5);
     }
 
     @Override
     protected Duration defaultMaxRetryDelay() {
-      return Duration.ofMinutes(1);
+      return Duration.ofSeconds(20);
     }
 
     @Override
     protected double defaultRetryDelayMultiplier() {
-      return 2.0;
+      return 3.0;
     }
   }
 }
