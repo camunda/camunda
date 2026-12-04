@@ -36,4 +36,14 @@ describe('<BatchStateIndicator />', () => {
 			.element(screen.getByRole('status', {name: 'Batch operation status: ROLLED_BACK'}))
 			.toHaveTextContent('ROLLED_BACK');
 	});
+
+	it('should follow a language change', async () => {
+		const screen = await render(<BatchStateIndicator state="COMPLETED" />);
+		await expect.element(screen.getByRole('status', {name: 'Batch operation status: Completed'})).toBeVisible();
+
+		await i18n.changeLanguage('de');
+
+		await expect.element(screen.getByRole('status', {name: 'Status des Stapelvorgangs: Abgeschlossen'})).toBeVisible();
+		await expect.element(screen.getByText('Abgeschlossen')).toBeVisible();
+	});
 });
