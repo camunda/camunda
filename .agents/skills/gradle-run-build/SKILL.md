@@ -68,6 +68,7 @@ IT classes: same filter on the `it` task.
 - `-Ptest.max.forks=N`: test JVM forks. Keep the default `1`: forks of one task share a port
   range and can hit bind failures. Update this once per-worker port isolation is merged.
 - `-Ptest.jvm.maxheap=6g` (default `2g`), `-Pparallel.tests`, `-Pjunit.thread.count=N`.
+- `-Pjacoco`: JaCoCo coverage for `test` only, report in `build/reports/jacoco/test/`. Off by default.
 - `-PincludeSlowTests`, `-PincludePerformanceTests`, `-PincludeStraceTests`,
   `-PincludeRandomTests`.
 - Build and configuration caches are on. Check `UP-TO-DATE` / `FROM-CACHE` with `--info`.

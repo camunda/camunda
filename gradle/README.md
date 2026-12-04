@@ -105,6 +105,8 @@ apply the documented policy for transitive patch-version differences.
   `-Ptest.jvm.maxheap=6g`. The default is `2g`; without it Gradle forks test workers with `512m`.
   A module whose suite needs more sets `maxHeapSize` under the same guard, so this property still
   overrides it.
+- `-Pjacoco` enables JaCoCo coverage for `test`; the `jacocoTestReport` finalizer writes XML/HTML to
+  `build/reports/jacoco/test/`. `it` is not instrumented. Off by default.
 - `-PincludeSlowTests` includes tests normally excluded as slow.
 - `-PincludePerformanceTests` includes performance-tagged tests.
 - `-PincludeStraceTests` includes strace-tagged tests.

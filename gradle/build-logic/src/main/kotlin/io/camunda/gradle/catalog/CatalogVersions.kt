@@ -157,6 +157,8 @@ internal fun VersionCatalogBuilder.catalogVersions(
   version("pitest", pomVersion("plugin.version.pitest"))
   version("pitest-junit5-plugin", pomVersion("version.pitest-junit5-plugin"))
   version("pitest-descartes", pomVersion("version.descartes"))
+  // JaCoCo coverage, applied by buildlogic.jacoco-conventions when -Pjacoco is set
+  version("jacoco", pomVersion("plugin.version.jacoco"))
   version("objenesis", pomVersion("version.objenesis"))
   version("okio-jvm", pomVersion("version.okio-jvm"))
   version("opentelemetry", pomVersion("version.opentelemetry"))
