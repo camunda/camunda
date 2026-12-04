@@ -11,12 +11,14 @@ import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -26,6 +28,9 @@ import static org.mockito.Mockito.withSettings;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.camunda.configuration.Camunda;
+import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
+import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.management.backups.BackupInfo;
 import io.camunda.management.backups.BackupTenantInfo;
 import io.camunda.management.backups.BackupType;
@@ -1578,6 +1583,56 @@ final class BackupEndpointTest {
           .asString()
           .contains("Affected physical tenant(s): [tenantb]");
       verifyNoInteractions(apiA, apiB);
+    }
+
+    @Test
+    void shouldAllowCallerChosenBackupIdOnDocumentStoreWithContinuousBackups() {
+      // given — continuous backups on Elasticsearch/OpenSearch still require caller-chosen IDs
+      final var esTenant = new Camunda();
+      esTenant.getData().getSecondaryStorage().setType(SecondaryStorageType.elasticsearch);
+      esTenant.getData().getPrimaryStorage().getBackup().setContinuous(true);
+      final var osTenant = new Camunda();
+      osTenant.getData().getSecondaryStorage().setType(SecondaryStorageType.opensearch);
+      osTenant.getData().getPrimaryStorage().getBackup().setContinuous(true);
+      final var tenants = new LinkedHashMap<String, Camunda>();
+      tenants.put(TENANT_A, esTenant);
+      tenants.put(TENANT_B, osTenant);
+      final var resolver = mock(PhysicalTenantResolver.class);
+      when(resolver.getAll()).thenReturn(tenants);
+      final var brokerClient = mock(io.camunda.zeebe.broker.client.api.BrokerClient.class);
+      final var endpoint = new BackupEndpoint(brokerClient, resolver);
+
+      // when / then — omitting backupId is rejected (endpoint expects caller-chosen IDs)
+      final var omittedResponse = endpoint.take();
+      assertThat(omittedResponse.getStatus()).isEqualTo(400);
+      assertThat(omittedResponse.getBody())
+          .asInstanceOf(InstanceOfAssertFactories.type(Error.class))
+          .extracting(Error::getMessage)
+          .asString()
+          .contains("backupId must be provided");
+      verify(brokerClient, never()).sendRequest(any());
+    }
+
+    @Test
+    void shouldRejectCallerChosenBackupIdOnRdbmsWithContinuousBackups() {
+      // given — RDBMS with continuous backups auto-generates IDs and rejects explicit IDs
+      final var rdbmsTenant = new Camunda();
+      rdbmsTenant.getData().getSecondaryStorage().setType(SecondaryStorageType.rdbms);
+      rdbmsTenant.getData().getPrimaryStorage().getBackup().setContinuous(true);
+      final var resolver = mock(PhysicalTenantResolver.class);
+      when(resolver.getAll()).thenReturn(Map.of(DEFAULT_PHYSICAL_TENANT_ID, rdbmsTenant));
+      final var brokerClient = mock(io.camunda.zeebe.broker.client.api.BrokerClient.class);
+      final var endpoint = new BackupEndpoint(brokerClient, resolver);
+
+      // when / then
+      final var explicitResponse = endpoint.take(42L);
+      assertThat(explicitResponse.getStatus()).isEqualTo(400);
+      assertThat(explicitResponse.getBody())
+          .asInstanceOf(InstanceOfAssertFactories.type(Error.class))
+          .extracting(Error::getMessage)
+          .asString()
+          .contains("Cannot take backup with predetermined backupId");
+      verify(brokerClient, never()).sendRequest(any());
     }
 
     @Test

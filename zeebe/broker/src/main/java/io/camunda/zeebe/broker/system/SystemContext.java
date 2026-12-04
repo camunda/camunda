@@ -747,16 +747,30 @@ public final class SystemContext {
 
   private void validateBackupSchedulerConfig(
       final String tenantId, final BackupCfg backupSchedulerCfg) {
+    final var logUploadInterval = backupSchedulerCfg.getLogUploadInterval();
+    if (logUploadInterval != null) {
+      if (!logUploadInterval.isPositive()) {
+        throw new IllegalArgumentException(
+            tenantScopedMessage(
+                tenantId,
+                "camunda.data.primary-storage.backup.log-upload-interval must be positive."));
+      }
+      if (!backupSchedulerCfg.isContinuous()) {
+        throw new IllegalArgumentException(
+            tenantScopedMessage(
+                tenantId,
+                "camunda.data.primary-storage.backup.log-upload-interval requires "
+                    + "camunda.data.primary-storage.backup.continuous to be set to true."));
+      }
+    }
+
     if (!backupSchedulerCfg.isContinuous() || !backupSchedulerCfg.isRequired()) {
       return;
     }
 
-    // will throw IllegalArgumentException if schedule is invalid
-    final var schedule = backupSchedulerCfg.getSchedule();
-    if (backupSchedulerCfg.isRequired() && schedule instanceof NoneSchedule) {
-      throw new IllegalArgumentException(
-          tenantScopedMessage(tenantId, "Backup schedule is mandatory, none provided."));
-    }
+    // will throw IllegalArgumentException if schedule is invalid; whether a schedule is mandatory
+    // depends on the secondary storage and is validated by the unified configuration
+    backupSchedulerCfg.getSchedule();
     // will throw IllegalArgumentException if schedule is invalid
     Objects.requireNonNull(backupSchedulerCfg.getRetention().getCleanupSchedule());
     final var retentionSchedule = backupSchedulerCfg.getRetention().getCleanupSchedule();

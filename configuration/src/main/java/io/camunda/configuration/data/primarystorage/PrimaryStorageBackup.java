@@ -9,10 +9,12 @@ package io.camunda.configuration.data.primarystorage;
 
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.UnifiedConfigurationHelper.BackwardsCompatibilityMode;
+import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.data.primarystorage.backup.Azure;
 import io.camunda.configuration.data.primarystorage.backup.Filesystem;
 import io.camunda.configuration.data.primarystorage.backup.Gcs;
 import io.camunda.configuration.data.primarystorage.backup.S3;
+import io.camunda.zeebe.backup.schedule.Schedule;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupSchedulerRetentionCfg;
 import java.time.Duration;
 import java.util.Set;
@@ -28,6 +30,9 @@ public class PrimaryStorageBackup implements Cloneable {
 
   private static final Set<String> LEGACY_CONTINUOUS_BACKUPS_PROPERTIES =
       Set.of("zeebe.broker.experimental.continuousBackups");
+
+  private static final Set<String> LEGACY_LOG_UPLOAD_INTERVAL_PROPERTIES =
+      Set.of("zeebe.broker.data.backup.logUploadInterval");
 
   /**
    * Set the backup store type. Supported values are [NONE, S3, GCS, AZURE, FILESYSTEM]. Default
@@ -51,6 +56,14 @@ public class PrimaryStorageBackup implements Cloneable {
   private boolean continuous = false;
   private String schedule;
   private Duration checkpointInterval;
+
+  /**
+   * How often the leader uploads committed Raft log entries to the backup store between backups.
+   * Requires {@code camunda.data.primary-storage.backup.continuous} to be {@code true}. When unset,
+   * log segments are not uploaded continuously between backups.
+   */
+  private @Nullable Duration logUploadInterval;
+
   private long offset;
   private @Nullable Duration readTimeout;
   private @Nullable Duration writeTimeout;
@@ -166,6 +179,38 @@ public class PrimaryStorageBackup implements Cloneable {
 
   public void setCheckpointInterval(final Duration checkpointInterval) {
     this.checkpointInterval = checkpointInterval;
+  }
+
+  public @Nullable Duration getLogUploadInterval() {
+    // a per-tenant override is bound into this instance, but the legacy fallback only consults the
+    // root key of the global environment, so a bound value must win over the legacy property
+    if (logUploadInterval != null) {
+      return logUploadInterval;
+    }
+    return UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
+        PREFIX + ".log-upload-interval",
+        logUploadInterval,
+        Duration.class,
+        BackwardsCompatibilityMode.SUPPORTED,
+        LEGACY_LOG_UPLOAD_INTERVAL_PROPERTIES);
+  }
+
+  public void setLogUploadInterval(final @Nullable Duration logUploadInterval) {
+    this.logUploadInterval = logUploadInterval;
+  }
+
+  /**
+   * Whether the cluster generates backup IDs itself (callers must omit them). Document-based
+   * secondary storages (Elasticsearch and OpenSearch) keep caller-chosen IDs, even with continuous
+   * backups enabled, because index snapshots are coordinated with the same ID by the operator.
+   */
+  public boolean generatesBackupIds(final SecondaryStorageType secondaryStorageType) {
+    if (secondaryStorageType.isElasticSearch() || secondaryStorageType.isOpenSearch()) {
+      return false;
+    }
+    return isContinuous()
+        || !(Schedule.parseSchedule(getSchedule()) instanceof Schedule.NoneSchedule)
+        || (getCheckpointInterval() != null && !getCheckpointInterval().isZero());
   }
 
   public long getOffset() {

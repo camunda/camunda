@@ -53,6 +53,7 @@ data.primary-storage.backup.gcs.host
 data.primary-storage.backup.gcs.max-concurrent-transfers
 data.primary-storage.backup.gcs.retry.max-attempts
 data.primary-storage.backup.gcs.retry.total-timeout
+data.primary-storage.backup.log-upload-interval
 data.primary-storage.backup.offset
 data.primary-storage.backup.read-timeout
 data.primary-storage.backup.required

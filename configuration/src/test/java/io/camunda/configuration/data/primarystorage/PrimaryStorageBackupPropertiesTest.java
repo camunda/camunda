@@ -17,6 +17,7 @@ import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.beans.BrokerBasedProperties;
+import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.backup.schedule.Schedule.CronSchedule;
 import io.camunda.zeebe.backup.schedule.Schedule.IntervalSchedule;
@@ -27,6 +28,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
@@ -388,19 +390,7 @@ public class PrimaryStorageBackupPropertiesTest {
   @Nested
   class ContinuousBackupsStartupCompatibility {
 
-    @Test
-    void shouldFailToStartWithElasticsearchAndContinuousBackups() {
-
-      // given
-      final Map<String, Object> properties =
-          Map.of(
-              "camunda.data.primary-storage.backup.continuous",
-              "true",
-              "camunda.data.primary-storage.backup.schedule",
-              "PT1H",
-              "camunda.data.secondary-storage.type",
-              "elasticsearch");
-
+    private static SpringApplication brokerApp(final Map<String, Object> properties) {
       final var app =
           new SpringApplication(
               UnifiedConfiguration.class,
@@ -408,165 +398,619 @@ public class PrimaryStorageBackupPropertiesTest {
               UnifiedConfigurationHelper.class);
       app.setAdditionalProfiles("broker");
       app.setDefaultProperties(properties);
-
-      // when/then - application startup should fail
-      assertThatThrownBy(app::run)
-          .hasRootCauseInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining(
-              "Continuous backups are not compatible with secondary storage: `elasticsearch`. Please disable continuous backups");
+      return app;
     }
 
-    @Test
-    void shouldFailToStartWithOpensearchAndContinuousBackups() {
-
-      // given
-      final Map<String, Object> properties =
-          Map.of(
-              "camunda.data.primary-storage.backup.continuous",
-              "true",
-              "camunda.data.primary-storage.backup.schedule",
-              "PT1H",
-              "camunda.data.secondary-storage.type",
-              "opensearch");
-
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldStartWithDocumentStoreAndContinuousBackups(final String secondaryStorageType) {
       final var app =
-          new SpringApplication(
-              UnifiedConfiguration.class,
-              BrokerBasedPropertiesOverride.class,
-              UnifiedConfigurationHelper.class);
-      app.setAdditionalProfiles("broker");
-      app.setDefaultProperties(properties);
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType));
 
-      // when/then - application startup should fail
-      assertThatThrownBy(app::run)
-          .hasRootCauseInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining(
-              "Continuous backups are not compatible with secondary storage: `opensearch`. Please disable continuous backups");
+      assertThatCode(app::run).doesNotThrowAnyException();
     }
 
-    @Test
-    void shouldNotStartIfScheduleIsProvided() {
-
-      // given
-      final Map<String, Object> properties =
-          Map.of(
-              "camunda.data.primary-storage.backup.schedule",
-              "PT1H",
-              "camunda.data.secondary-storage.type",
-              "opensearch");
-
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldStartWithDocumentStoreAndLogUploadIntervalAndRetention(
+        final String secondaryStorageType) {
       final var app =
-          new SpringApplication(
-              UnifiedConfiguration.class,
-              BrokerBasedPropertiesOverride.class,
-              UnifiedConfigurationHelper.class);
-      app.setAdditionalProfiles("broker");
-      app.setDefaultProperties(properties);
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.primary-storage.backup.log-upload-interval",
+                  "PT1M",
+                  "camunda.data.primary-storage.backup.retention.window",
+                  "P7D",
+                  "camunda.data.primary-storage.backup.retention.cleanup-schedule",
+                  "PT1H",
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType));
 
-      // when/then - application startup should succeed
-      assertThatThrownBy(app::run)
-          .hasRootCauseInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining(
-              "Continuous backups are not compatible with secondary storage: `opensearch`. Please disable continuous backups");
+      assertThatCode(app::run).doesNotThrowAnyException();
     }
 
-    @Test
-    void shouldStartOnNoneSchedule() {
-
-      // given
-      final Map<String, Object> properties =
-          Map.of(
-              "camunda.data.primary-storage.backup.schedule",
-              "none",
-              "camunda.data.secondary-storage.type",
-              "opensearch");
-
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldFailToStartWithDocumentStoreAndSchedule(final String secondaryStorageType) {
       final var app =
-          new SpringApplication(
-              UnifiedConfiguration.class,
-              BrokerBasedPropertiesOverride.class,
-              UnifiedConfigurationHelper.class);
-      app.setAdditionalProfiles("broker");
-      app.setDefaultProperties(properties);
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.primary-storage.backup.schedule",
+                  "PT1H",
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType));
 
-      // when/then - application startup should succeed
+      assertThatThrownBy(app::run)
+          .hasRootCauseInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.schedule")
+          .hasMessageContaining(secondaryStorageType);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldFailToStartWithDocumentStoreAndScheduleWithoutContinuous(
+        final String secondaryStorageType) {
+      final var app =
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.schedule",
+                  "PT1H",
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType));
+
+      assertThatThrownBy(app::run)
+          .hasRootCauseInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.schedule")
+          .hasMessageContaining(secondaryStorageType);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldFailToStartWithDocumentStoreAndCheckpointInterval(
+        final String secondaryStorageType) {
+      final var app =
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.primary-storage.backup.checkpoint-interval",
+                  "PT2M",
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType));
+
+      assertThatThrownBy(app::run)
+          .hasRootCauseInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.checkpoint-interval")
+          .hasMessageContaining(secondaryStorageType);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldStartOnNoneScheduleAndZeroCheckpointInterval(final String secondaryStorageType) {
+      final var app =
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.schedule",
+                  "none",
+                  "camunda.data.primary-storage.backup.checkpoint-interval",
+                  "PT0S",
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType));
+
+      assertThatCode(app::run).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldStartWithDocumentStoreAndRequiredContinuousBackupsWithoutSchedule(
+        final String secondaryStorageType) {
+      final var app =
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.primary-storage.backup.required",
+                  "true",
+                  "camunda.data.primary-storage.backup.store",
+                  "FILESYSTEM",
+                  "camunda.data.primary-storage.backup.filesystem.base-path",
+                  "/tmp/backups",
+                  "camunda.data.primary-storage.backup.retention.cleanup-schedule",
+                  "PT1H",
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType));
+
+      assertThatCode(app::run).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"rdbms", "none"})
+    void shouldFailToStartWithRequiredContinuousBackupsWithoutSchedule(
+        final String secondaryStorageType) {
+      final var app =
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.primary-storage.backup.required",
+                  "true",
+                  "camunda.data.primary-storage.backup.store",
+                  "FILESYSTEM",
+                  "camunda.data.primary-storage.backup.filesystem.base-path",
+                  "/tmp/backups",
+                  "camunda.data.primary-storage.backup.retention.cleanup-schedule",
+                  "PT1H",
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType));
+
+      assertThatThrownBy(app::run)
+          .hasRootCauseInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("Backup schedule is mandatory")
+          .hasMessageContaining("camunda.data.primary-storage.backup.schedule");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"rdbms", "none"})
+    void shouldStartWithRequiredContinuousBackupsAndSchedule(final String secondaryStorageType) {
+      final var app =
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.primary-storage.backup.required",
+                  "true",
+                  "camunda.data.primary-storage.backup.store",
+                  "FILESYSTEM",
+                  "camunda.data.primary-storage.backup.filesystem.base-path",
+                  "/tmp/backups",
+                  "camunda.data.primary-storage.backup.schedule",
+                  "PT1H",
+                  "camunda.data.primary-storage.backup.retention.cleanup-schedule",
+                  "PT1H",
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType));
+
       assertThatCode(app::run).doesNotThrowAnyException();
     }
 
     @Test
-    void shouldStartIfContinuousBackupsEnabled() {
-
-      // given
-      final Map<String, Object> properties =
-          Map.of(
-              "camunda.data.primary-storage.backup.continuous",
-              "true",
-              "camunda.data.secondary-storage.type",
-              "opensearch");
-
-      final var app =
-          new SpringApplication(
-              UnifiedConfiguration.class,
-              BrokerBasedPropertiesOverride.class,
-              UnifiedConfigurationHelper.class);
-      app.setAdditionalProfiles("broker");
-      app.setDefaultProperties(properties);
-
-      // when/then - application startup should succeed
-      assertThatThrownBy(app::run)
-          .hasRootCauseInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining(
-              "Continuous backups are not compatible with secondary storage: `opensearch`. Please disable continuous backups");
-    }
-
-    @Test
     void shouldStartOnRdbms() {
-
-      // given
-      final Map<String, Object> properties =
-          Map.of(
-              "camunda.data.primary-storage.backup.continuous",
-              "true",
-              "camunda.data.primary-storage.backup.schedule",
-              "PT1H",
-              "camunda.data.secondary-storage.type",
-              "rdbms");
-
       final var app =
-          new SpringApplication(
-              UnifiedConfiguration.class,
-              BrokerBasedPropertiesOverride.class,
-              UnifiedConfigurationHelper.class);
-      app.setAdditionalProfiles("broker");
-      app.setDefaultProperties(properties);
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.primary-storage.backup.schedule",
+                  "PT1H",
+                  "camunda.data.primary-storage.backup.log-upload-interval",
+                  "PT1M",
+                  "camunda.data.secondary-storage.type",
+                  "rdbms"));
 
-      // when/then - application startup should succeed
       assertThatCode(app::run).doesNotThrowAnyException();
     }
 
     @Test
     void shouldStartOnNoDb() {
-
-      // given
-      final Map<String, Object> properties =
-          Map.of(
-              "camunda.data.primary-storage.backup.continuous",
-              "true",
-              "camunda.data.primary-storage.backup.schedule",
-              "PT1H",
-              "camunda.data.secondary-storage.type",
-              "none");
-
       final var app =
-          new SpringApplication(
-              UnifiedConfiguration.class,
-              BrokerBasedPropertiesOverride.class,
-              UnifiedConfigurationHelper.class);
-      app.setAdditionalProfiles("broker");
-      app.setDefaultProperties(properties);
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.primary-storage.backup.schedule",
+                  "PT1H",
+                  "camunda.data.primary-storage.backup.log-upload-interval",
+                  "PT1M",
+                  "camunda.data.secondary-storage.type",
+                  "none"));
 
-      // when/then - application startup should succeed
       assertThatCode(app::run).doesNotThrowAnyException();
+    }
+
+    @Test
+    void shouldFailToStartWhenLogUploadIntervalSetWithoutContinuous() {
+      final var app =
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.log-upload-interval",
+                  "PT1M",
+                  "camunda.data.secondary-storage.type",
+                  "rdbms"));
+
+      assertThatThrownBy(app::run)
+          .hasRootCauseInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+          .hasMessageContaining("camunda.data.primary-storage.backup.continuous");
+    }
+
+    @Test
+    void shouldFailToStartWhenLegacyLogUploadIntervalSetWithoutContinuous() {
+      final var app =
+          brokerApp(
+              Map.of(
+                  "zeebe.broker.data.backup.logUploadInterval",
+                  "PT1M",
+                  "camunda.data.secondary-storage.type",
+                  "rdbms"));
+
+      assertThatThrownBy(app::run)
+          .hasRootCauseInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+          .hasMessageContaining("camunda.data.primary-storage.backup.continuous");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0s", "-10s"})
+    void shouldFailToStartWithNonPositiveLogUploadInterval(final String interval) {
+      final var app =
+          brokerApp(
+              Map.of(
+                  "camunda.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.data.primary-storage.backup.log-upload-interval",
+                  interval,
+                  "camunda.data.secondary-storage.type",
+                  "rdbms"));
+
+      assertThatThrownBy(app::run)
+          .hasRootCauseInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+          .hasMessageContaining("must be positive");
+    }
+  }
+
+  @Nested
+  class DefaultLogUploadIntervalConfiguration {
+    final BackupCfg backupCfg;
+
+    DefaultLogUploadIntervalConfiguration(@Autowired final BrokerBasedProperties brokerCfg) {
+      backupCfg = brokerCfg.getData().getBackup();
+    }
+
+    @Test
+    void shouldLeaveLogUploadIntervalUnsetByDefault() {
+      assertThat(backupCfg.getLogUploadInterval()).isNull();
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        "camunda.data.secondary-storage.type=elasticsearch",
+        "camunda.data.primary-storage.backup.continuous=true",
+        "camunda.data.primary-storage.backup.log-upload-interval=PT30S"
+      })
+  class UnifiedLogUploadIntervalConfiguration {
+    final BackupCfg backupCfg;
+
+    UnifiedLogUploadIntervalConfiguration(@Autowired final BrokerBasedProperties brokerCfg) {
+      backupCfg = brokerCfg.getData().getBackup();
+    }
+
+    @Test
+    void shouldBindLogUploadInterval() {
+      assertThat(backupCfg.getLogUploadInterval()).isEqualTo(Duration.ofSeconds(30));
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        "camunda.data.secondary-storage.type=elasticsearch",
+        "camunda.data.primary-storage.backup.continuous=true",
+        "zeebe.broker.data.backup.logUploadInterval=PT45S"
+      })
+  class LegacyLogUploadIntervalConfiguration {
+    final BackupCfg backupCfg;
+
+    LegacyLogUploadIntervalConfiguration(@Autowired final BrokerBasedProperties brokerCfg) {
+      backupCfg = brokerCfg.getData().getBackup();
+    }
+
+    @Test
+    void shouldBindLegacyLogUploadIntervalAlias() {
+      assertThat(backupCfg.getLogUploadInterval()).isEqualTo(Duration.ofSeconds(45));
+    }
+  }
+
+  @Nested
+  class PerTenantDocumentStoreValidation {
+
+    private Camunda resolveTenantA(final Map<String, Object> properties) {
+      final var environment = new MockEnvironment();
+      environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
+      UnifiedConfigurationHelper.setCustomEnvironment(environment);
+      try {
+        return resolveTenantA(environment);
+      } finally {
+        UnifiedConfigurationHelper.setCustomEnvironment(null);
+      }
+    }
+
+    /**
+     * Converts tenant A while the environment is still installed, so that legacy fallbacks resolve
+     * against the root keys of the global environment as they do at broker startup.
+     */
+    private BrokerBasedProperties convertTenantAWithLegacyFallback(
+        final Map<String, Object> properties) {
+      final var environment = new MockEnvironment();
+      environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
+      UnifiedConfigurationHelper.setCustomEnvironment(environment);
+      try {
+        return BrokerBasedPropertiesOverride.convert(resolveTenantA(environment));
+      } finally {
+        UnifiedConfigurationHelper.setCustomEnvironment(null);
+      }
+    }
+
+    private static Camunda resolveTenantA(final MockEnvironment environment) {
+      final var root = new Camunda();
+      Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(root));
+      return PhysicalTenantResolver.of(environment, root).forPhysicalTenant("tenanta");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldAllowContinuousLogUploadAndRetentionOnPerTenantDocumentStore(
+        final String secondaryStorageType) {
+      final var tenant =
+          resolveTenantA(
+              Map.of(
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType,
+                  "camunda.physical-tenants.tenanta.data.secondary-storage."
+                      + secondaryStorageType
+                      + ".index-prefix",
+                  "tenanta",
+                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                  "tenanta-admin",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.log-upload-interval",
+                  "PT1M",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.retention.window",
+                  "P7D",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.retention.cleanup-schedule",
+                  "PT1H"));
+
+      assertThatCode(() -> BrokerBasedPropertiesOverride.convert(tenant))
+          .doesNotThrowAnyException();
+      final var converted = BrokerBasedPropertiesOverride.convert(tenant);
+      assertThat(converted.getData().getBackup().isContinuous()).isTrue();
+      assertThat(converted.getData().getBackup().getLogUploadInterval())
+          .isEqualTo(Duration.ofMinutes(1));
+      assertThat(converted.getData().getBackup().getRetention().getWindow())
+          .isEqualTo(Duration.ofDays(7));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldRejectScheduleOnPerTenantDocumentStore(final String secondaryStorageType) {
+      final var tenant =
+          resolveTenantA(
+              Map.of(
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType,
+                  "camunda.physical-tenants.tenanta.data.secondary-storage."
+                      + secondaryStorageType
+                      + ".index-prefix",
+                  "tenanta",
+                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                  "tenanta-admin",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.schedule",
+                  "PT1H"));
+
+      assertThatThrownBy(() -> BrokerBasedPropertiesOverride.convert(tenant))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.schedule")
+          .hasMessageContaining(secondaryStorageType);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldRejectCheckpointIntervalOnPerTenantDocumentStore(final String secondaryStorageType) {
+      final var tenant =
+          resolveTenantA(
+              Map.of(
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType,
+                  "camunda.physical-tenants.tenanta.data.secondary-storage."
+                      + secondaryStorageType
+                      + ".index-prefix",
+                  "tenanta",
+                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                  "tenanta-admin",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.checkpoint-interval",
+                  "PT2M"));
+
+      assertThatThrownBy(() -> BrokerBasedPropertiesOverride.convert(tenant))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.checkpoint-interval")
+          .hasMessageContaining(secondaryStorageType);
+    }
+
+    @Test
+    void shouldRejectPerTenantLogUploadIntervalWithoutContinuous() {
+      final var tenant =
+          resolveTenantA(
+              Map.of(
+                  "camunda.data.secondary-storage.type",
+                  "elasticsearch",
+                  "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                  "tenanta",
+                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                  "tenanta-admin",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.log-upload-interval",
+                  "PT1M"));
+
+      assertThatThrownBy(() -> BrokerBasedPropertiesOverride.convert(tenant))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+          .hasMessageContaining("camunda.data.primary-storage.backup.continuous");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"elasticsearch", "opensearch"})
+    void shouldAllowRequiredContinuousBackupsWithoutScheduleOnPerTenantDocumentStore(
+        final String secondaryStorageType) {
+      final var tenant =
+          resolveTenantA(
+              Map.of(
+                  "camunda.data.secondary-storage.type",
+                  secondaryStorageType,
+                  "camunda.physical-tenants.tenanta.data.secondary-storage."
+                      + secondaryStorageType
+                      + ".index-prefix",
+                  "tenanta",
+                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                  "tenanta-admin",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.required",
+                  "true",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.retention.cleanup-schedule",
+                  "PT1H"));
+
+      final var converted = BrokerBasedPropertiesOverride.convert(tenant);
+
+      assertThat(converted.getData().getBackup().isContinuous()).isTrue();
+      assertThat(converted.getData().getBackup().isRequired()).isTrue();
+      assertThat(converted.getData().getBackup().getSchedule()).isInstanceOf(NoneSchedule.class);
+    }
+
+    @Test
+    void shouldRequireScheduleForPerTenantRequiredContinuousBackupsWithoutDocumentStore() {
+      final var tenant =
+          resolveTenantA(
+              Map.of(
+                  "camunda.data.secondary-storage.type",
+                  "none",
+                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                  "tenanta-admin",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.required",
+                  "true",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.retention.cleanup-schedule",
+                  "PT1H"));
+
+      assertThatThrownBy(() -> BrokerBasedPropertiesOverride.convert(tenant))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("Backup schedule is mandatory")
+          .hasMessageContaining("camunda.data.primary-storage.backup.schedule");
+    }
+
+    @Test
+    void shouldPreferPerTenantLogUploadIntervalOverRootLegacyProperty() {
+      final var converted =
+          convertTenantAWithLegacyFallback(
+              Map.of(
+                  "camunda.data.secondary-storage.type",
+                  "elasticsearch",
+                  "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                  "tenanta",
+                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                  "tenanta-admin",
+                  "zeebe.broker.data.backup.logUploadInterval",
+                  "PT1M",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.continuous",
+                  "true",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.log-upload-interval",
+                  "PT30S"));
+
+      assertThat(converted.getData().getBackup().getLogUploadInterval())
+          .isEqualTo(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void shouldFallBackToRootLegacyLogUploadIntervalWithoutPerTenantOverride() {
+      final var converted =
+          convertTenantAWithLegacyFallback(
+              Map.of(
+                  "camunda.data.secondary-storage.type",
+                  "elasticsearch",
+                  "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                  "tenanta",
+                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                  "tenanta-admin",
+                  "zeebe.broker.data.backup.logUploadInterval",
+                  "PT1M",
+                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.continuous",
+                  "true"));
+
+      assertThat(converted.getData().getBackup().getLogUploadInterval())
+          .isEqualTo(Duration.ofMinutes(1));
+    }
+
+    @Test
+    void shouldRejectNonPositivePerTenantLogUploadIntervalDespiteRootLegacyProperty() {
+      assertThatThrownBy(
+              () ->
+                  convertTenantAWithLegacyFallback(
+                      Map.of(
+                          "camunda.data.secondary-storage.type",
+                          "elasticsearch",
+                          "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                          "tenanta",
+                          "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                          "tenanta-admin",
+                          "zeebe.broker.data.backup.logUploadInterval",
+                          "PT1M",
+                          "camunda.physical-tenants.tenanta.data.primary-storage.backup.continuous",
+                          "true",
+                          "camunda.physical-tenants.tenanta.data.primary-storage.backup.log-upload-interval",
+                          "PT0S")))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+          .hasMessageContaining("must be positive");
+    }
+  }
+
+  @Nested
+  class BackupIdGenerationRules {
+
+    @ParameterizedTest
+    @EnumSource(
+        value = SecondaryStorageType.class,
+        names = {"elasticsearch", "opensearch"})
+    void shouldKeepCallerChosenBackupIdsOnDocumentStoresEvenWhenContinuous(
+        final SecondaryStorageType secondaryStorageType) {
+      final var backup = new PrimaryStorageBackup();
+      backup.setContinuous(true);
+      backup.setLogUploadInterval(Duration.ofMinutes(1));
+
+      assertThat(backup.generatesBackupIds(secondaryStorageType)).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = SecondaryStorageType.class,
+        names = {"rdbms", "none"})
+    void shouldGenerateBackupIdsOnNonDocumentStoresWhenContinuousOrScheduled(
+        final SecondaryStorageType secondaryStorageType) {
+      final var manual = new PrimaryStorageBackup();
+      assertThat(manual.generatesBackupIds(secondaryStorageType)).isFalse();
+
+      final var continuous = new PrimaryStorageBackup();
+      continuous.setContinuous(true);
+      assertThat(continuous.generatesBackupIds(secondaryStorageType)).isTrue();
+
+      final var scheduled = new PrimaryStorageBackup();
+      scheduled.setSchedule("PT1H");
+      assertThat(scheduled.generatesBackupIds(secondaryStorageType)).isTrue();
+
+      final var checkpointed = new PrimaryStorageBackup();
+      checkpointed.setCheckpointInterval(Duration.ofMinutes(5));
+      assertThat(checkpointed.generatesBackupIds(secondaryStorageType)).isTrue();
     }
   }
 
