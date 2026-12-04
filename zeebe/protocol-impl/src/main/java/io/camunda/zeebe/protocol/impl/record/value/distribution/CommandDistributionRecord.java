@@ -133,7 +133,8 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
   private final BooleanProperty completionDeferredProperty =
       new BooleanProperty(COMPLETION_DEFERRED_KEY, false);
 
-  // only set on COMPLETION_DEFERRED and DEFERRAL_COMPLETED
+  // only set on STARTED of a distribution with a reference, COMPLETION_DEFERRED and
+  // DEFERRAL_COMPLETED
   private final StringProperty referenceKeyProperty = new StringProperty(REFERENCE_KEY_KEY, "");
 
   public CommandDistributionRecord() {

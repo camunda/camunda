@@ -56,6 +56,17 @@ public interface MutableDistributionState extends DistributionState {
   /** Removes the deferral of the given distribution, if it has one. */
   void removeDeferral(long distributionKey);
 
+  /** Adds that this partition started the given distribution with the given reference. */
+  void addReference(long distributionKey, DistributionReference reference);
+
+  /**
+   * Removes what this partition keeps of a distribution until it completed: its onAllCompleted hook
+   * and its reference, if it has them.
+   *
+   * @param distributionKey the key of the completed distribution
+   */
+  void removeCompletedDistribution(long distributionKey);
+
   /**
    * Removes the hook of a distribution for the given trigger, if it has one.
    *

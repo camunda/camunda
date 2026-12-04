@@ -559,6 +559,26 @@ public final class DistributionStateTest {
     assertThat(distributionState.getDeferredDistributionKeys(deferral)).containsExactly(1L);
   }
 
+  @Test
+  void shouldFindIncompleteDistributionUntilItCompleted() {
+    // given
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final var resume12 = suspension(ProcessDefinitionSuspensionIntent.RESUME, "12");
+    distributionState.addReference(1L, suspend12);
+    distributionState.addReference(2L, suspend12);
+
+    // when
+    distributionState.removeCompletedDistribution(1L);
+    final var incompleteWhileOneRemains = distributionState.findIncompleteDistribution(suspend12);
+    distributionState.removeCompletedDistribution(2L);
+    distributionState.removeCompletedDistribution(3L);
+
+    // then
+    assertThat(incompleteWhileOneRemains).contains(2L);
+    assertThat(distributionState.findIncompleteDistribution(suspend12)).isEmpty();
+    assertThat(distributionState.findIncompleteDistribution(resume12)).isEmpty();
+  }
+
   private static DistributionReference suspension(
       final ProcessDefinitionSuspensionIntent intent, final String referenceKey) {
     return new DistributionReference(ValueType.PROCESS_DEFINITION_SUSPENSION, intent, referenceKey);

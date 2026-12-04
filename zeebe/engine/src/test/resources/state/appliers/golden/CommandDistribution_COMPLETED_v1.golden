@@ -9,7 +9,6 @@ package io.camunda.zeebe.engine.state.appliers;
 
 import io.camunda.zeebe.engine.state.TypedEventApplier;
 import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
-import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 
@@ -24,6 +23,6 @@ public final class CommandDistributionCompletedApplier
 
   @Override
   public void applyState(final long key, final CommandDistributionRecord value) {
-    distributionState.removeHook(key, Trigger.ALL_COMPLETED);
+    distributionState.removeCompletedDistribution(key);
   }
 }

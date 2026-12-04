@@ -78,6 +78,19 @@ public class DbDistributionState implements MutableDistributionState {
    */
   private final ColumnFamily<DbLong, DbString> deferredByDistributionKeyColumnFamily;
 
+  /**
+   * [reference id | distribution key] => [DbNil]: findIncompleteDistribution knows only the
+   * reference, so it finds an incomplete distribution of it by that prefix.
+   */
+  private final ColumnFamily<DbCompositeKey<DbString, DbLong>, DbNil>
+      referencedByReferenceIdColumnFamily;
+
+  private final DbString referenceId;
+  private final DbCompositeKey<DbString, DbLong> referenceIdDistributionKey;
+
+  /** [distribution key] => [reference id]: COMPLETED knows only the distribution. */
+  private final ColumnFamily<DbLong, DbString> referencedByDistributionKeyColumnFamily;
+
   /** [distribution key | partition id] => [DistributionMetadata] */
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DistributionMetadata>
       distributionMetadataColumnFamily;
@@ -154,6 +167,21 @@ public class DbDistributionState implements MutableDistributionState {
     deferredByDistributionKeyColumnFamily =
         zeebeDb.createColumnFamily(
             ZbColumnFamilies.COMMAND_DISTRIBUTION_DEFERRED_BY_DISTRIBUTION_KEY,
+            transactionContext,
+            distributionKey,
+            new DbString());
+
+    referenceId = new DbString();
+    referenceIdDistributionKey = new DbCompositeKey<>(referenceId, distributionKey);
+    referencedByReferenceIdColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_REFERENCED_BY_REFERENCE_ID,
+            transactionContext,
+            referenceIdDistributionKey,
+            DbNil.INSTANCE);
+    referencedByDistributionKeyColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_REFERENCED_BY_DISTRIBUTION_KEY,
             transactionContext,
             distributionKey,
             new DbString());
@@ -498,6 +526,45 @@ public class DbDistributionState implements MutableDistributionState {
     deferralId.wrapBuffer(storedDeferralId.getBuffer());
     deferredByDeferralIdColumnFamily.deleteExisting(deferralIdDistributionKey);
     deferredByDistributionKeyColumnFamily.deleteExisting(this.distributionKey);
+  }
+
+  @Override
+  public void addReference(final long distributionKey, final DistributionReference reference) {
+    referenceId.wrapString(reference.toId());
+    this.distributionKey.wrapLong(distributionKey);
+    referencedByReferenceIdColumnFamily.insert(referenceIdDistributionKey, DbNil.INSTANCE);
+    referencedByDistributionKeyColumnFamily.insert(this.distributionKey, referenceId);
+  }
+
+  @Override
+  public void removeCompletedDistribution(final long distributionKey) {
+    removeHook(distributionKey, Trigger.ALL_COMPLETED);
+    removeReference(distributionKey);
+  }
+
+  private void removeReference(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    // most distributions have no reference: a delete would still write a tombstone, so check first
+    final var storedReferenceId = referencedByDistributionKeyColumnFamily.get(this.distributionKey);
+    if (storedReferenceId == null) {
+      return;
+    }
+    referenceId.wrapBuffer(storedReferenceId.getBuffer());
+    referencedByReferenceIdColumnFamily.deleteExisting(referenceIdDistributionKey);
+    referencedByDistributionKeyColumnFamily.deleteExisting(this.distributionKey);
+  }
+
+  @Override
+  public Optional<Long> findIncompleteDistribution(final DistributionReference reference) {
+    referenceId.wrapString(reference.toId());
+    final var found = new MutableLong(-1);
+    referencedByReferenceIdColumnFamily.whileEqualPrefix(
+        referenceId,
+        key -> {
+          found.set(key.second().getValue());
+          return false;
+        });
+    return found.get() < 0 ? Optional.empty() : Optional.of(found.get());
   }
 
   @Override

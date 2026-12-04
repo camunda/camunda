@@ -161,6 +161,12 @@ public interface DistributionState {
   List<Long> getDeferredDistributionKeys(DistributionReference deferral);
 
   /**
+   * Returns the key of a distribution with the given reference that this partition started and that
+   * has not completed yet, if any.
+   */
+  Optional<Long> findIncompleteDistribution(DistributionReference reference);
+
+  /**
    * Returns whether there are any queued distributions for the given queue.
    *
    * @param queue the queue to look up
