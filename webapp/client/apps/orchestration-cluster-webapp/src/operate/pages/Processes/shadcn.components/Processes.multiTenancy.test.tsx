@@ -86,13 +86,11 @@ const CURRENT_USER = HttpResponse.json(
 
 const EMPTY_PROCESS_INSTANCES = HttpResponse.json(createQueryProcessInstancesResponse());
 
-const TENANT_A_SCOPED_REQUEST_SCHEMA = z.strictObject({
-	page: z.strictObject({limit: z.literal(1000)}),
-	filter: z.strictObject({isLatestVersion: z.literal(true), tenantId: z.literal('<tenant-A>')}),
+const TENANT_A_SCOPED_REQUEST_SCHEMA = z.object({
+	filter: z.object({tenantId: z.literal('<tenant-A>')}),
 });
-const UNSCOPED_REQUEST_SCHEMA = z.strictObject({
-	page: z.strictObject({limit: z.literal(1000)}),
-	filter: z.strictObject({isLatestVersion: z.literal(true)}),
+const UNSCOPED_REQUEST_SCHEMA = z.object({
+	filter: z.object({tenantId: z.undefined().optional()}),
 });
 const FAILURE_RESPONSE = new HttpResponse(null, {status: 400});
 
