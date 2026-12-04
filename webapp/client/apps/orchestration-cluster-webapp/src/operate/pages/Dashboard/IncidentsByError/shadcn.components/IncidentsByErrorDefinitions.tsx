@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {truncateErrorMessage} from '#/operate/pages/Dashboard/truncateErrorMessage';
 import {useEffect, useLayoutEffect, useRef} from 'react';
 import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useSuspenseQuery} from '@tanstack/react-query';
@@ -98,7 +99,7 @@ const IncidentsByErrorDefinitions: React.FC<Props> = ({errorHashCode, errorMessa
 							search={{
 								process: item.processDefinitionId,
 								version: item.processDefinitionVersion,
-								errorMessage,
+								errorMessage: truncateErrorMessage(errorMessage),
 								incidentErrorHashCode: errorHashCode,
 								tenantId,
 								incidents: true,

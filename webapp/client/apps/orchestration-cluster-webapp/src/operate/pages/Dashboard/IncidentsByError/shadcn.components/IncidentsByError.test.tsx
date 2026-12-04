@@ -32,6 +32,8 @@ const REQUEST_SCHEMA = z.object({
 		from: z.number().optional(),
 	}),
 });
+const LONG_ERROR_MESSAGE = `${'word '.repeat(25)}tail that exceeds the limit`;
+const TRUNCATED_ERROR_MESSAGE = 'word+'.repeat(19) + 'word';
 const FAILURE_RESPONSE = new HttpResponse(null, {status: 400});
 const ERROR_RESPONSE = new HttpResponse(null, {status: 500});
 
@@ -156,6 +158,69 @@ describe('<IncidentsByError />', () => {
 		await expect
 			.element(screen.getByTestId('incident-byError').getByRole('link').nth(1))
 			.toHaveAttribute('href', expect.stringContaining('errorMessage=Connection+timeout&incidentErrorHashCode=0'));
+	});
+
+	it('should truncate long error messages to 100 characters in drill-down links', async ({worker}) => {
+		worker.use(
+			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [
+							createIncidentProcessInstanceStatisticsByError({errorMessage: LONG_ERROR_MESSAGE, errorHashCode: 7}),
+						],
+						page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+		);
+
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+
+		await expect
+			.element(screen.getByTestId('incident-byError').getByRole('link'))
+			.toHaveAttribute(
+				'href',
+				expect.stringContaining(`errorMessage=${TRUNCATED_ERROR_MESSAGE}&incidentErrorHashCode=7`),
+			);
+	});
+
+	it('should truncate long error messages in expanded process links', async ({worker}) => {
+		worker.use(
+			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [
+							createIncidentProcessInstanceStatisticsByError({errorMessage: LONG_ERROR_MESSAGE, errorHashCode: 7}),
+						],
+						page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [
+							createIncidentProcessInstanceStatisticsByDefinition({
+								processDefinitionId: 'orders',
+								processDefinitionName: 'Orders',
+								processDefinitionVersion: 2,
+							}),
+						],
+						page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+		);
+
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+
+		await expect
+			.element(screen.getByRole('link', {name: /Orders/}))
+			.toHaveAttribute(
+				'href',
+				expect.stringContaining(`errorMessage=${TRUNCATED_ERROR_MESSAGE}&incidentErrorHashCode=7`),
+			);
 	});
 
 	it('should preserve incident hash and tenant for expanded process links', async ({worker}) => {
