@@ -7,8 +7,6 @@
  */
 package io.camunda.optimize.service.security.access;
 
-import static io.camunda.optimize.service.security.access.AccessAdminValidation.requireMember;
-
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
@@ -36,15 +34,15 @@ public class RoleAdminService {
   private final RoleRepository roleRepository;
   private final AuthorizationAdminService authorizationAdminService;
   private final OptimizeAdminHolders adminHolders;
-  private final AccessIdentifierValidator idValidator;
+  private final AccessAdminValidation validation;
 
   public RoleAdminService(
       final RoleRepository roleRepository,
       final AuthorizationAdminService authorizationAdminService,
       final OptimizeAdminHolders adminHolders,
-      final AccessIdentifierValidator idValidator) {
+      final AccessAdminValidation validation) {
     this.roleRepository = roleRepository;
-    this.idValidator = idValidator;
+    this.validation = validation;
     this.authorizationAdminService = authorizationAdminService;
     this.adminHolders = adminHolders;
   }
@@ -60,7 +58,7 @@ public class RoleAdminService {
   }
 
   public RoleDto createRole(final RoleDto role) {
-    idValidator.requireValidId(role.roleId(), "roleId");
+    validation.requireValidId(role.roleId(), "roleId");
     if (!roleRepository.insertIfAbsent(role)) {
       throw new OptimizeConflictException("Role '" + role.roleId() + "' already exists");
     }
@@ -85,13 +83,13 @@ public class RoleAdminService {
 
   public void addMember(final String roleId, final EntityType type, final String memberId) {
     getRole(roleId);
-    requireMember(type, memberId, MEMBER_TYPES);
+    validation.requireMember(type, memberId, MEMBER_TYPES);
     roleRepository.addMember(roleId, new RoleMemberDto(type, memberId));
   }
 
   public void removeMember(final String roleId, final EntityType type, final String memberId) {
     getRole(roleId);
-    requireMember(type, memberId, MEMBER_TYPES);
+    validation.requireMember(type, memberId, MEMBER_TYPES);
     adminHolders.requireOtherHolderWhenRemovingMember(EntityType.ROLE, roleId, type, memberId);
     roleRepository.removeMember(roleId, new RoleMemberDto(type, memberId));
   }

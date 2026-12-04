@@ -36,7 +36,13 @@ class AuthorizationAdminServiceTest {
       new OptimizeAdminHolders(authorizations, roles, groups, mappingRules, properties);
   private final AuthorizationAdminService service =
       new AuthorizationAdminService(
-          authorizations, roles, groups, mappingRules, adminHolders, properties);
+          authorizations,
+          roles,
+          groups,
+          mappingRules,
+          adminHolders,
+          properties,
+          new AccessAdminValidation(properties));
 
   @Test
   void shouldGrantAndRevokeAccessToAUser() {
@@ -97,6 +103,13 @@ class AuthorizationAdminServiceTest {
     assertThatThrownBy(() -> service.grant(AuthorizationOwnerType.UNSPECIFIED, "a", "optimize"))
         .isInstanceOf(BadRequestException.class);
     assertThatThrownBy(() -> service.grant(AuthorizationOwnerType.TENANT, "a", "optimize"))
+        .isInstanceOf(BadRequestException.class);
+  }
+
+  @Test
+  void shouldRejectAnOwnerIdThatTheIdPatternDoesNotAllow() {
+    // when / then
+    assertThatThrownBy(() -> service.grant(AuthorizationOwnerType.USER, "a/b", "optimize"))
         .isInstanceOf(BadRequestException.class);
   }
 
@@ -285,8 +298,18 @@ class AuthorizationAdminServiceTest {
 
   @Test
   void shouldGiveAGrantAnIdThatIsSafeInAPath() {
-    // given a group from a groups claim, whose id holds slashes
+    // given a group from a groups claim, whose id holds slashes; the claim is read when the
+    // validation is built, as it is bound before the beans exist
     properties.getAuthentication().getOidc().setGroupsClaim("groups");
+    final var service =
+        new AuthorizationAdminService(
+            authorizations,
+            roles,
+            groups,
+            mappingRules,
+            adminHolders,
+            properties,
+            new AccessAdminValidation(properties));
 
     // when
     final var grant = service.grant(AuthorizationOwnerType.GROUP, "/finance/admins", "optimize");

@@ -38,13 +38,24 @@ class RoleAdminServiceTest {
           groups,
           mappingRules,
           adminHolders,
-          new CamundaSecurityLibraryProperties());
+          new CamundaSecurityLibraryProperties(),
+          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
   private final RoleAdminService service =
       new RoleAdminService(
           roles,
           authorizationService,
           adminHolders,
-          new AccessIdentifierValidator(new CamundaSecurityLibraryProperties()));
+          new AccessAdminValidation(new CamundaSecurityLibraryProperties()));
+
+  @Test
+  void shouldRejectAMemberIdThatTheIdPatternDoesNotAllow() {
+    // given
+    service.createRole(new RoleDto("ops", "Ops", null));
+
+    // when / then
+    assertThatThrownBy(() -> service.addMember("ops", EntityType.USER, "a/b"))
+        .isInstanceOf(BadRequestException.class);
+  }
 
   @Test
   void shouldRejectCreatingARoleTwice() {

@@ -10,7 +10,6 @@ package io.camunda.optimize.rest;
 import static io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor.ADMIN_PATH;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
-import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor;
 import io.camunda.optimize.service.security.access.AuthorizationAdminService;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
@@ -26,13 +25,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * Grants and revokes ACCESS on the {@code optimize} and {@code optimize-admin} components while
- * Optimize's access store decides access.
- *
- * <p>Every call requires {@code optimize-admin}, enforced by {@link
- * OptimizeAdminAccessInterceptor}. Not documented until the store becomes the default.
- */
 @RestController
 @Conditional(CslAccessStoreCondition.class)
 @RequestMapping(ADMIN_PATH + "/authorizations")
@@ -49,10 +41,6 @@ public class AuthorizationAdminRestService {
     return service.getAuthorizations();
   }
 
-  /**
-   * The owner is in the body, not in the path: the id of a group from a groups claim can hold a
-   * slash, which a path segment cannot carry.
-   */
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
   public AuthorizationDto grant(@RequestBody final GrantRequest request) {

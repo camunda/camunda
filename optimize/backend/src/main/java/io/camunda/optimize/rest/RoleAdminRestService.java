@@ -11,7 +11,6 @@ import static io.camunda.optimize.rest.security.csl.OptimizeAdminAccessIntercept
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessInterceptor;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.security.api.model.authz.EntityType;
@@ -28,12 +27,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * Manages the roles of Optimize's access store and their members.
- *
- * <p>Every call requires {@code optimize-admin}, enforced by {@link
- * OptimizeAdminAccessInterceptor}. Not documented until the store becomes the default.
- */
 @RestController
 @Conditional(CslAccessStoreCondition.class)
 @RequestMapping(ADMIN_PATH + "/roles")

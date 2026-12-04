@@ -7,7 +7,6 @@
  */
 package io.camunda.optimize.service.security.access;
 
-import static io.camunda.optimize.service.security.access.AccessAdminValidation.requireId;
 import static io.camunda.optimize.service.security.access.CslAccessStoreInitializer.OPTIMIZE_ADMIN_COMPONENT;
 import static io.camunda.optimize.service.security.access.CslAccessStoreInitializer.OPTIMIZE_COMPONENT;
 
@@ -53,6 +52,7 @@ public class AuthorizationAdminService {
   private final MappingRuleRepository mappingRuleRepository;
   private final OptimizeAdminHolders adminHolders;
   private final CamundaSecurityLibraryProperties securityProperties;
+  private final AccessAdminValidation validation;
 
   public AuthorizationAdminService(
       final AuthorizationRepository authorizationRepository,
@@ -60,13 +60,15 @@ public class AuthorizationAdminService {
       final GroupRepository groupRepository,
       final MappingRuleRepository mappingRuleRepository,
       final OptimizeAdminHolders adminHolders,
-      final CamundaSecurityLibraryProperties securityProperties) {
+      final CamundaSecurityLibraryProperties securityProperties,
+      final AccessAdminValidation validation) {
     this.authorizationRepository = authorizationRepository;
     this.roleRepository = roleRepository;
     this.groupRepository = groupRepository;
     this.mappingRuleRepository = mappingRuleRepository;
     this.adminHolders = adminHolders;
     this.securityProperties = securityProperties;
+    this.validation = validation;
   }
 
   public List<AuthorizationDto> getAuthorizations() {
@@ -113,12 +115,12 @@ public class AuthorizationAdminService {
         .forEach(a -> authorizationRepository.delete(a.id()));
   }
 
-  private static void validate(
+  private void validate(
       final AuthorizationOwnerType ownerType, final String ownerId, final String component) {
     if (ownerType == null || !OWNER_TYPES.contains(ownerType)) {
       throw new BadRequestException("Owner type must be one of " + OWNER_TYPES);
     }
-    requireId(ownerId, "ownerId");
+    validation.requireOwnerId(ownerType, ownerId);
     if (component == null || !COMPONENTS.contains(component)) {
       throw new BadRequestException("Component must be one of " + COMPONENTS);
     }
