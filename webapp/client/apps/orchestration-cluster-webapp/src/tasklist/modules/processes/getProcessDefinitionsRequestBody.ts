@@ -23,6 +23,7 @@ function getProcessDefinitionsRequestBody(
 			processDefinitionId: search.search === undefined ? undefined : {$like: `*${search.search}*`},
 			hasStartForm: search.hasStartForm === undefined ? undefined : search.hasStartForm === 'yes',
 			isLatestVersion: true,
+			state: 'ACTIVE',
 		},
 		page: {limit: PROCESS_DEFINITIONS_PAGE_SIZE},
 	};
