@@ -717,11 +717,12 @@
       "task details page",
       "task completion with select form"
     ],
-    "last_action": "not_reproduced",
-    "last_reason": "baseline passed all 20 runs; the nightly flake did not reproduce",
-    "last_run": "https://github.com/camunda/camunda/actions/runs/46233271388",
-    "updated_at": "2026-11-29T06:39:18Z",
-    "cooldown_until": "2026-12-02T06:39:18Z"
+    "last_action": "open_pr",
+    "last_reason": "iter1 100% vs baseline 95% (+5pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/47281052865",
+    "updated_at": "2026-12-04T07:08:48Z",
+    "cooldown_until": "2026-12-18T07:08:48Z",
+    "pr": "https://github.com/camunda/camunda/pull/72308"
   },
   "faa43122": {
     "version": "main",
