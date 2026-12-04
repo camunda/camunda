@@ -32,7 +32,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        checksum/saas-credentials: c263c60158c453d88e49dc1dc587753ff804969e2a9248bfcbbf6af1875e8b64
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -184,7 +184,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        checksum/saas-credentials: c263c60158c453d88e49dc1dc587753ff804969e2a9248bfcbbf6af1875e8b64
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -330,7 +330,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        checksum/saas-credentials: c263c60158c453d88e49dc1dc587753ff804969e2a9248bfcbbf6af1875e8b64
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -484,7 +484,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        checksum/saas-credentials: c263c60158c453d88e49dc1dc587753ff804969e2a9248bfcbbf6af1875e8b64
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -630,7 +630,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        checksum/saas-credentials: c263c60158c453d88e49dc1dc587753ff804969e2a9248bfcbbf6af1875e8b64
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -776,7 +776,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        checksum/saas-credentials: c263c60158c453d88e49dc1dc587753ff804969e2a9248bfcbbf6af1875e8b64
     spec:
       imagePullSecrets:
         - name: harbor-registry

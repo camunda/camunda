@@ -1,12 +1,12 @@
 dependencies:
 - name: camunda-load-tests
   repository: https://camunda.github.io/camunda-load-tests-helm/
-  version: 0.1.19
+  version: 0.2.0
 - name: prometheus-elasticsearch-exporter
   repository: oci://ghcr.io/prometheus-community/charts
   version: 7.4.0
 - name: opensearch
   repository: https://opensearch-project.github.io/helm-charts/
   version: 3.11.0
-digest: sha256:460824239d9ce95d00922e11698773ba7bf09a30623f68786161453c94c0f47e
-generated: "2026-12-02T13:35:40.320442563Z"
+digest: sha256:eaabe595af883ae5b13e925958c96bd9c5d6d46f389c3bbb63a1dd44a96c5d8a
+generated: "2026-12-04T09:22:18.262827852+01:00"
