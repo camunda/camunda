@@ -11,13 +11,15 @@ import {afterEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {useSearch} from '@tanstack/react-router';
 import {HttpResponse} from 'msw';
+import {Form} from 'react-final-form';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
-import {mockQueryDecisionDefinitionsEndpoint} from '#/shared-test-modules/mock-handlers';
+import {mockCurrentUserEndpoint, mockQueryDecisionDefinitionsEndpoint} from '#/shared-test-modules/mock-handlers';
 import {
 	createDecisionDefinition,
 	createQueryDecisionDefinitionsResponse,
 } from '#/shared-test-modules/api-mocks/decision-definitions';
+import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {validateDecisionsSearch} from '../decisionsSearch';
 import {DecisionFilters} from './DecisionFilters';
@@ -39,11 +41,21 @@ const Harness = () => {
 	);
 };
 
+const TenantHarness = () => <Form onSubmit={() => {}}>{() => <Harness />}</Form>;
+
 function mockDefinitions(items: ReturnType<typeof createDecisionDefinition>[]) {
 	return mockQueryDecisionDefinitionsEndpoint({
 		successResponse: HttpResponse.json(createQueryDecisionDefinitionsResponse({items})),
 	});
 }
+
+const MULTI_TENANCY_CONFIG = createSystemConfiguration({
+	deployment: {isMultiTenancyEnabled: true, isTenantsApiEnabled: true, isWaitStatesEnabled: true, maxRequestSize: 0},
+});
+const TENANTS = [
+	{tenantId: 'tenant-a', name: 'Tenant A', description: null},
+	{tenantId: 'tenant-b', name: 'Tenant B', description: null},
+];
 
 const INVOICE_V1 = createDecisionDefinition({decisionDefinitionId: 'invoice', name: 'Invoice', version: 1});
 const INVOICE_V2 = createDecisionDefinition({decisionDefinitionId: 'invoice', name: 'Invoice', version: 2});
@@ -194,25 +206,99 @@ describe('<DecisionFilters /> (design system)', () => {
 			.toMatchObject({decisionDefinitionId: 'order', decisionDefinitionVersion: 3});
 	});
 
-	it('should keep all versions when the same decision has different latest versions across tenants', async ({
+	it('should select the version of the chosen tenant entry when tenants have different latest versions', async ({
 		worker,
 	}) => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(MULTI_TENANCY_CONFIG));
 		worker.use(
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser({tenants: TENANTS}))}),
 			mockDefinitions([
-				INVOICE_V1,
 				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3, tenantId: 'tenant-a'}),
 				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 5, tenantId: 'tenant-b'}),
 			]),
 		);
-		const screen = await renderWithRouter(Harness, {
+		const screen = await renderWithRouter(TenantHarness, {path: PATH, initialEntry: PATH});
+
+		await userEvent.click(screen.getByLabelText('Name'));
+		await userEvent.click(screen.getByRole('option', {name: 'Order - Tenant B'}));
+
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order');
+		await expect.element(screen.getByLabelText('Name')).not.toHaveTextContent('Tenant B');
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('5');
+	});
+
+	it('should switch to the version of the chosen tenant entry when the URL has no tenant', async ({worker}) => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(MULTI_TENANCY_CONFIG));
+		worker.use(
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser({tenants: TENANTS}))}),
+			mockDefinitions([
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3, tenantId: 'tenant-a'}),
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 5, tenantId: 'tenant-b'}),
+			]),
+		);
+		const screen = await renderWithRouter(TenantHarness, {
 			path: PATH,
-			initialEntry: `${PATH}?decisionDefinitionId=invoice&decisionDefinitionVersion=1`,
+			initialEntry: `${PATH}?decisionDefinitionId=order&decisionDefinitionVersion=3`,
 		});
 
 		await userEvent.click(screen.getByLabelText('Name'));
-		await userEvent.click(screen.getByRole('option', {name: 'Order'}));
+		await userEvent.click(screen.getByRole('option', {name: 'Order - Tenant B'}));
 
-		await expect.poll(() => screen.router.state.location.search).toEqual({decisionDefinitionId: 'order'});
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order');
+		await expect.element(screen.getByLabelText('Name')).not.toHaveTextContent('Tenant B');
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('5');
+	});
+
+	it('should clear both the decision and the version when the unscoped fallback entry is deselected', async ({
+		worker,
+	}) => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(MULTI_TENANCY_CONFIG));
+		worker.use(
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser({tenants: TENANTS}))}),
+			mockDefinitions([
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3, tenantId: 'tenant-a'}),
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 5, tenantId: 'tenant-b'}),
+			]),
+		);
+		const screen = await renderWithRouter(TenantHarness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=order&decisionDefinitionVersion=3&tenantId=all`,
+		});
+
+		await userEvent.click(screen.getByLabelText('Name'));
+		await userEvent.click(screen.getByRole('option', {name: 'order', exact: true}));
+
+		await expect.element(screen.getByLabelText('Name')).not.toHaveTextContent('order');
+		await expect.element(screen.getByText('Select a decision first to choose a version', {exact: true})).toBeVisible();
+	});
+
+	it('should label the entry with the plain name when multi tenancy is disabled', async () => {
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+
+		await userEvent.click(screen.getByLabelText('Name'));
+		await userEvent.click(screen.getByRole('option', {name: 'Invoice', exact: true}));
+
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Invoice');
+	});
+
+	it('should list one labelled entry per tenant with all tenants and plain names with a selected tenant', async ({
+		worker,
+	}) => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(MULTI_TENANCY_CONFIG));
+		worker.use(
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser({tenants: TENANTS}))}),
+			mockDefinitions([
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3, tenantId: 'tenant-a'}),
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 5, tenantId: 'tenant-b'}),
+			]),
+		);
+		const allTenants = await renderWithRouter(TenantHarness, {path: PATH, initialEntry: `${PATH}?tenantId=all`});
+
+		await userEvent.click(allTenants.getByLabelText('Name'));
+
+		await expect.element(allTenants.getByRole('option', {name: 'Order - Tenant A'})).toBeVisible();
+		await expect.element(allTenants.getByRole('option', {name: 'Order - Tenant B'})).toBeVisible();
+		await expect.element(allTenants.getByRole('option', {name: 'Order', exact: true})).not.toBeInTheDocument();
 	});
 
 	it('should list versions newest first, including a selected version missing from the loaded definitions', async ({

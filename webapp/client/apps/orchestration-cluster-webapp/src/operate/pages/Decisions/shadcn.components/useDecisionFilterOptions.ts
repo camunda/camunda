@@ -9,6 +9,9 @@
 import {useEffect, useMemo, useRef} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {useNavigate} from '@tanstack/react-router';
+import type {DecisionDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
+import {queries} from '#/shared/http/queries';
+import {getClientConfig} from '#/shared/config/getClientConfig';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {decisionDefinitionSelectionOptions, decisionDefinitionsOptions} from '../decisions.queries';
 import {useDecisionDefinitionVersions} from '../useDecisionDefinitionVersions';
@@ -19,10 +22,19 @@ type Params = {
 	tenantId?: string;
 };
 
-type DecisionOption = {value: string; label: string};
+const KEY_SEPARATOR = '##';
+
+type DecisionOption = {
+	value: string;
+	label: string;
+	decisionDefinitionId: string;
+	tenantId?: string;
+	version?: number;
+};
 
 function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersion, tenantId}: Params) {
 	const navigate = useNavigate();
+	const isMultiTenancyEnabled = getClientConfig().deployment.isMultiTenancyEnabled;
 	const specificTenantId = isSpecificTenant(tenantId) ? tenantId : undefined;
 	const definitionsQuery = useQuery(decisionDefinitionsOptions(specificTenantId));
 	const selectionQuery = useQuery({
@@ -40,18 +52,63 @@ function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersi
 		[definitionsQuery.data, selectionQuery.data, versionsQuery.data],
 	);
 
+	const {data: tenantNames} = useQuery({
+		...queries.getCurrentUser(),
+		select: ({tenants}) => Object.fromEntries(tenants.map(({tenantId: id, name}) => [id, name])),
+		enabled: isMultiTenancyEnabled,
+	});
+	const showTenantInLabel = isMultiTenancyEnabled && specificTenantId === undefined;
+
 	const decisionOptions = useMemo<DecisionOption[]>(() => {
+		const toOption = ({decisionDefinitionId: id, name, tenantId: definitionTenantId}: DecisionDefinition) => {
+			const displayName = name ?? id;
+			return {
+				value: isMultiTenancyEnabled ? `${id}${KEY_SEPARATOR}${definitionTenantId}` : id,
+				label: showTenantInLabel
+					? `${displayName} - ${tenantNames?.[definitionTenantId] ?? definitionTenantId}`
+					: displayName,
+				decisionDefinitionId: id,
+				tenantId: isMultiTenancyEnabled ? definitionTenantId : undefined,
+			};
+		};
 		const options = new Map<string, DecisionOption>();
-		for (const {decisionDefinitionId: id, name} of definitions) {
-			if (!options.has(id)) {
-				options.set(id, {value: id, label: name ?? id});
+		for (const definition of definitionsQuery.data ?? []) {
+			const option = toOption(definition);
+			if (!options.has(option.value)) {
+				options.set(option.value, {...option, version: definition.version});
 			}
 		}
-		if (decisionDefinitionId !== undefined && !options.has(decisionDefinitionId)) {
-			options.set(decisionDefinitionId, {value: decisionDefinitionId, label: decisionDefinitionId});
+		for (const definition of [...(selectionQuery.data?.items ?? []), ...(versionsQuery.data ?? [])]) {
+			const option = toOption(definition);
+			if (!options.has(option.value)) {
+				options.set(option.value, option);
+			}
 		}
 		return [...options.values()];
-	}, [definitions, decisionDefinitionId]);
+	}, [
+		definitionsQuery.data,
+		selectionQuery.data,
+		versionsQuery.data,
+		isMultiTenancyEnabled,
+		showTenantInLabel,
+		tenantNames,
+	]);
+
+	const selectedValue = useMemo(() => {
+		if (decisionDefinitionId === undefined) {
+			return '';
+		}
+		return isMultiTenancyEnabled && specificTenantId !== undefined
+			? `${decisionDefinitionId}${KEY_SEPARATOR}${specificTenantId}`
+			: decisionDefinitionId;
+	}, [decisionDefinitionId, isMultiTenancyEnabled, specificTenantId]);
+
+	const comboboxOptions = useMemo(() => {
+		const options = decisionOptions.map(({value, label}) => ({value, label}));
+		return selectedValue === '' || options.some(({value}) => value === selectedValue)
+			? options
+			: [...options, {value: selectedValue, label: decisionDefinitionId ?? selectedValue}];
+	}, [decisionOptions, selectedValue, decisionDefinitionId]);
 
 	const versions = useMemo<number[]>(() => {
 		if (!decisionDefinitionId) {
@@ -67,19 +124,6 @@ function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersi
 		}
 		return [...versionSet].sort((a, b) => b - a);
 	}, [definitions, decisionDefinitionId, decisionDefinitionVersion]);
-
-	const latestVersions = useMemo(() => {
-		const byId = new Map<string, number>();
-		const ambiguousIds = new Set<string>();
-		for (const {decisionDefinitionId: id, version} of definitionsQuery.data ?? []) {
-			if (byId.has(id) && byId.get(id) !== version) {
-				ambiguousIds.add(id);
-			}
-			byId.set(id, version);
-		}
-		ambiguousIds.forEach((id) => byId.delete(id));
-		return byId;
-	}, [definitionsQuery.data]);
 
 	const isSettled =
 		versionsQuery.isSuccess &&
@@ -109,7 +153,7 @@ function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersi
 		}
 	}, [soleVersion, selectionKey, decisionDefinitionVersion, navigate]);
 
-	return {decisionOptions, versions, latestVersions};
+	return {comboboxOptions, decisionOptions, selectedValue, versions};
 }
 
 export {useDecisionFilterOptions};

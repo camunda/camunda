@@ -41,7 +41,7 @@ const DecisionFilters: React.FC<Props> = ({
 }) => {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
-	const {decisionOptions, versions, latestVersions} = useDecisionFilterOptions({
+	const {comboboxOptions, decisionOptions, selectedValue, versions} = useDecisionFilterOptions({
 		decisionDefinitionId,
 		decisionDefinitionVersion,
 		tenantId,
@@ -75,18 +75,19 @@ const DecisionFilters: React.FC<Props> = ({
 							id="decision-name-filter"
 							className="w-full"
 							size="sm"
-							options={decisionOptions}
-							value={decisionDefinitionId ?? ''}
+							options={comboboxOptions}
+							value={selectedValue}
 							placeholder={t('operate.decisions.ds.filters.searchByName')}
 							searchPlaceholder={t('operate.decisions.ds.filters.searchByName')}
 							onValueChange={(value) => {
+								const option = decisionOptions.find((candidate) => candidate.value === value);
 								void navigate({
 									to: '.',
 									search: (prev) => ({
 										...prev,
-										decisionDefinitionId: value,
-										decisionDefinitionVersion:
-											value === decisionDefinitionId ? decisionDefinitionVersion : latestVersions.get(value ?? ''),
+										...(option?.tenantId === undefined ? {} : {tenantId: option.tenantId}),
+										decisionDefinitionId: option?.decisionDefinitionId,
+										decisionDefinitionVersion: option?.version,
 									}),
 								});
 							}}
