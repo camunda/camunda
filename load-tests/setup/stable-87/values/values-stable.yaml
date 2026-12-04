@@ -2,15 +2,14 @@
 # Scheduling on stable VMs is useful to observe long-term behavior, such as memory leaks, etc.
 # https://github.com/camunda/camunda-platform-helm/blob/22051fea1fbd831171cce58292ea53ee2593d8b4/charts/camunda-platform-8.7/values.yaml#L969-L972
 zeebe:
-  # Require n2-standard-8-stable to ensure the broker is the only application running on its node
+  # Schedule on the stable (non-spot) node pools, tainted `load-test=stable`
   nodeSelector:
-    component: benchmark-n2-standard-8-stable
     topology.kubernetes.io/zone: __AVAILABILITY_ZONE__
 
   tolerations:
-  - key: nodepool
+  - key: load-test
     operator: Equal
-    value: n2-standard-8-stable
+    value: stable
     effect: NoSchedule
 
 # Support of 10.x camunda platform
@@ -28,7 +27,7 @@ zeebeGateway:
                 operator: DoesNotExist
 
   tolerations:
-  - key: nodepool
+  - key: load-test
     operator: Equal
-    value: n2-standard-8-stable
+    value: stable
     effect: NoSchedule

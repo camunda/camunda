@@ -156,15 +156,14 @@ elasticsearch:
 
   # -- Node selector labels for Elasticsearch pod scheduling.
   # The top-level `topologyZone` value is also applied as `topology.kubernetes.io/zone`.
-  nodeSelector:
-    component: benchmark-n2-standard-8
+  nodeSelector: {}
 
   # -- Tolerations applied to Elasticsearch pods.
   tolerations:
   - effect: NoSchedule
-    key: nodepool
+    key: load-test
     operator: Equal
-    value: n2-standard-8
+    value: default
 
 # -- Configure the Keycloak deployment.
 keycloak:
@@ -201,14 +200,13 @@ keycloak:
   # -- Node selector labels for Keycloak pod scheduling.
   # The top-level `topologyZone` value is also applied as
   # `topology.kubernetes.io/zone`.
-  nodeSelector:
-    component: benchmark-n2-standard-4
+  nodeSelector: {}
 
   # -- Tolerations applied to the Keycloak pod.
   tolerations:
-    - key: nodepool
+    - key: load-test
       operator: Equal
-      value: n2-standard-4
+      value: default
       effect: NoSchedule
 
   adminUser:
@@ -258,14 +256,13 @@ keycloak:
 
     # -- Node selector labels for PostgreSQL pod scheduling
     # The top-level `topologyZone` value is also applied as `topology.kubernetes.io/zone`.
-    nodeSelector:
-      component: benchmark-n2-standard-4
+    nodeSelector: {}
 
     # -- Tolerations applied to PostgreSQL pods.
     tolerations:
-      - key: nodepool
+      - key: load-test
         operator: Equal
-        value: n2-standard-4
+        value: default
         effect: NoSchedule
 
 # -- Configuration for OpenSearch
@@ -329,13 +326,12 @@ opensearch:
     size: 256Gi
     storageClass: benchmark-ssd-zonal-v1
 
-  nodeSelector:
-    component: benchmark-n2-standard-8
+  nodeSelector: {}
 
   tolerations:
-    - key: nodepool
+    - key: load-test
       operator: Equal
-      value: n2-standard-8
+      value: default
       effect: NoSchedule
 
   antiAffinity: "hard"
@@ -367,6 +363,12 @@ prometheus-elasticsearch-exporter:
 
   log:
     format: json
+
+  tolerations:
+    - key: load-test
+      operator: Equal
+      value: default
+      effect: NoSchedule
 
   serviceMonitor:
     enabled: true
@@ -474,14 +476,13 @@ postgresql:
 
   # -- Node selector labels for PostgreSQL pod scheduling.
   # The top-level `topologyZone` value is also applied as `topology.kubernetes.io/zone`.
-  nodeSelector:
-    component: benchmark-n2-standard-4
+  nodeSelector: {}
 
   # -- Tolerations applied to PostgreSQL pods.
   tolerations:
-    - key: nodepool
+    - key: load-test
       operator: Equal
-      value: n2-standard-4
+      value: default
       effect: NoSchedule
 
   # -- Configure a CNPG `Pooler` (PgBouncer, transaction-pooling mode) in front of
@@ -535,6 +536,13 @@ k6:
     data-read:
       enabled: true
       script: test.data-read.js
+
+  # -- Tolerations applied to the k6 pods.
+  tolerations:
+    - key: load-test
+      operator: Equal
+      value: default
+      effect: NoSchedule
 
   prometheus:
     endpoint: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
