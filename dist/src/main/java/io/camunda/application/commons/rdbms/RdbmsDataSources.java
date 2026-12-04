@@ -44,6 +44,7 @@ import org.springframework.boot.jdbc.DatabaseDriver;
 public final class RdbmsDataSources implements AutoCloseable {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(RdbmsDataSources.class);
+  private static final String EXPORTER_TRANSACTION_ISOLATION = "TRANSACTION_READ_COMMITTED";
   private static final String MYSQL_REWRITE_BATCHED_STATEMENTS_PROPERTY =
       "rewriteBatchedStatements";
   private static final String MARIADB_USE_BULK_STMTS_PROPERTY = "useBulkStmts";
@@ -79,13 +80,17 @@ public final class RdbmsDataSources implements AutoCloseable {
                 rdbms.getConnectionPool(),
                 tenantMeterRegistry);
         result.dataSources.put(currentPhysicalTenantId, ds);
-        result.exporterDataSources.put(
-            currentPhysicalTenantId,
+        final var exporterDs =
             buildDataSource(
                 "camunda-rdbms-exporter-" + currentPhysicalTenantId,
                 rdbms,
                 rdbms.getExporterConnectionPool(),
-                tenantMeterRegistry));
+                tenantMeterRegistry);
+        // The flush asks MyBatis for READ COMMITTED, but MyBatis-Spring's transaction factory
+        // ignores that request, so the pool has to set it. Without it, MySQL and MariaDB run the
+        // flush at REPEATABLE READ and history cleanup gap-locks block its inserts.
+        exporterDs.setTransactionIsolation(EXPORTER_TRANSACTION_ISOLATION);
+        result.exporterDataSources.put(currentPhysicalTenantId, exporterDs);
         final var databaseId =
             vendorIdFor(currentPhysicalTenantId, rdbms, ds, physicalTenantConfigs.size());
         result.vendorProperties.put(
