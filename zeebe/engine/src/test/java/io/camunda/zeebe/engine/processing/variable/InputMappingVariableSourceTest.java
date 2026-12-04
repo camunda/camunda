@@ -350,9 +350,8 @@ public final class InputMappingVariableSourceTest {
         .doesNotContain(VariableOperationType.INPUT_MAPPING);
   }
 
-  /** Native user tasks keep the unknown source until camunda/pdp-3517-variable-trace#107. */
   @Test
-  public void shouldNotSourceMappedVariableOfNativeUserTaskFromInputMapping() {
+  public void shouldSourceMappedVariableOfNativeUserTaskFromUserTask() {
     // given
     final long processInstanceKey =
         createInstance(
@@ -361,6 +360,7 @@ public final class InputMappingVariableSourceTest {
                 .userTask("task", t -> t.zeebeUserTask().zeebeInputExpression("=1", "local"))
                 .endEvent()
                 .done());
+    final long taskKey = elementInstanceKey(processInstanceKey, "task");
 
     // when
     ENGINE.userTask().ofInstance(processInstanceKey).complete();
@@ -368,7 +368,7 @@ public final class InputMappingVariableSourceTest {
     // then
     assertThat(variableRecords(processInstanceKey, "local"))
         .extracting(InputMappingVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, -1L, ""));
+        .containsExactly(tuple(VariableOperationType.INPUT_MAPPING, taskKey, "task"));
   }
 
   private long createInstance(final BpmnModelInstance process) {
