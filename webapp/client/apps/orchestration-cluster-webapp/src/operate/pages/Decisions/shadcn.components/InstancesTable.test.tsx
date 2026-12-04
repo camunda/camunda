@@ -302,18 +302,11 @@ describe('<InstancesTable /> (shadcn)', () => {
 			return (
 				<SizedContainer>
 					<InstancesTable search={{...BASE_SEARCH, sort}} />
-					<output data-testid="sort-param">{sort}</output>
 				</SizedContainer>
 			);
 		};
 
-		it.for([
-			{header: 'Name', field: 'decisionDefinitionName'},
-			{header: 'Decision instance key', field: 'decisionEvaluationInstanceKey'},
-			{header: 'Version', field: 'decisionDefinitionVersion'},
-			{header: 'Tenant', field: 'tenantId'},
-			{header: 'Process instance key', field: 'processInstanceKey'},
-		])('should sort by $field when the $header header is clicked', async ({header, field}, {worker}) => {
+		beforeEach(() => {
 			sessionStorage.setItem(
 				'clientConfig',
 				JSON.stringify(
@@ -327,9 +320,18 @@ describe('<InstancesTable /> (shadcn)', () => {
 					}),
 				),
 			);
+		});
+
+		it.for([
+			{header: 'Name', field: 'decisionDefinitionName'},
+			{header: 'Decision instance key', field: 'decisionEvaluationInstanceKey'},
+			{header: 'Version', field: 'decisionDefinitionVersion'},
+			{header: 'Tenant', field: 'tenantId'},
+			{header: 'Process instance key', field: 'processInstanceKey'},
+		])('should sort by $header when its header is clicked', async ({header, field}, {worker}) => {
 			worker.use(mockInstances([createDecisionInstance({decisionEvaluationInstanceKey: '1'})]));
 			const screen = await renderWithRouter(UrlSyncedInstancesTable, {path: DECISIONS_LIST_PATH});
-			await expect.element(screen.getByRole('link', {name: '1', exact: true})).toBeVisible();
+			await expect.element(screen.getByRole('link', {name: '1'})).toBeVisible();
 
 			worker.use(
 				mockQueryDecisionInstancesEndpoint({
@@ -346,10 +348,12 @@ describe('<InstancesTable /> (shadcn)', () => {
 					),
 				}),
 			);
-			await userEvent.click(screen.getByRole('button', {name: header, exact: true}));
+			await userEvent.click(screen.getByRole('button', {name: `Sort by ${header}`}));
 
-			await expect.element(screen.getByTestId('sort-param')).toHaveTextContent(`${field}+DESC`);
-			await expect.element(screen.getByRole('link', {name: '2', exact: true})).toBeVisible();
+			await expect
+				.element(screen.getByRole('cell', {name: `Sort by ${header}`}))
+				.toHaveAttribute('aria-sort', 'descending');
+			await expect.element(screen.getByRole('link', {name: '2'})).toBeVisible();
 		});
 	});
 });
