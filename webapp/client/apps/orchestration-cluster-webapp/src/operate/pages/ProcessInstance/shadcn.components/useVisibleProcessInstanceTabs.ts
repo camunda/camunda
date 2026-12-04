@@ -87,7 +87,7 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 		const shouldOpenTab = isFirstSelection || isSwitchingToCallActivity;
 		if (shouldOpenTab && !isModificationModeEnabled) {
 			void navigate({
-				to: REDIRECT_PATHS[processInstance.hasIncident ? 'incidents' : 'details'],
+				to: REDIRECT_PATHS[hasIncidentsTab ? 'incidents' : 'details'],
 				params: {processInstanceId},
 				search: true,
 				hash: true,
