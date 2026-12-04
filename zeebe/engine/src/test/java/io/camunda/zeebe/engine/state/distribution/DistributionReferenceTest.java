@@ -13,16 +13,18 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
 import org.junit.jupiter.api.Test;
 
-final class DeferralTest {
+final class DistributionReferenceTest {
 
   /**
-   * The id is persisted as a RocksDB key, see {@link Deferral#toId()}. If this test fails, the
-   * change breaks deferrals stored by earlier versions: revert it or add a state migration.
+   * The id is persisted as a RocksDB key, see {@link DistributionReference#toId()}. If this test
+   * fails, the change breaks deferrals and references stored by earlier versions: revert it or add
+   * a state migration.
    */
   @Test
   void shouldNotChangeThePersistedIdFormatAsThatIsABreakingChange() {
     // given
-    final var deferral = Deferral.of(ValueType.DEPLOYMENT, DeploymentIntent.CREATE, 123L);
+    final var deferral =
+        DistributionReference.of(ValueType.DEPLOYMENT, DeploymentIntent.CREATE, 123L);
 
     // when
     final var id = deferral.toId();

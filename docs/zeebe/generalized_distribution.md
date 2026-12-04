@@ -77,21 +77,33 @@ single-partition distribution of its own that names the `distributionKey`. Each
 `COMPLETE_PARTITION` that overtakes the acknowledgement first acknowledges as deferred, then
 completes.
 
+The distributing partition names the work on the builder, with `.withReference(referenceKey)`.
+Together with the distributed command's value type and intent, the reference key is the
+distribution's reference. `STARTED` then carries the reference key, and the distributing partition
+indexes the distribution by its reference until `COMPLETED`, so
+`findIncompleteDistribution(DistributionReference.of(valueType, intent, referenceKey))` finds a
+distribution with that reference still running anywhere, e.g. to reject a request that conflicts
+with it. The index entry is dropped on `COMPLETED`, before the `onAllCompleted` command is
+processed, and a distribution that completes right away (nothing to distribute and no own deferral)
+is never indexed; a feature that must reject conflicting requests until its final step ran covers
+that window with its own state.
+
 A receiving processor defers where the work starts, by acknowledging with
-`acknowledgeCommand(command, Deferral.of(command, referenceKey))`: it defers, then acknowledges, so
-the acknowledgement carries `completionDeferred`, also when a retried distribution is acknowledged
-again while the work is open. Once the work is done, it
-calls `completeCommand(valueType, intent, referenceKey)`, which completes every distribution
+`acknowledgeCommand(command, DistributionReference.of(command, referenceKey))`: it defers,
+then acknowledges, so the acknowledgement carries `completionDeferred`, also when a retried
+distribution is acknowledged again while the work is open. Once the work is done, it calls
+`completeCommand(valueType, intent, referenceKey)`, which completes every distribution
 deferred for that work. `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED` track the deferral on the
 deferring partition.
 
-The distributing partition defers on the builder, with `.deferCompletion(referenceKey)` before
-`distribute(...)`, and completes with the same `completeCommand`. `COMPLETION_DEFERRED` follows
-`STARTED` right away, so `COMPLETED` can never precede `STARTED`. Its share uses a pending completion
-and `COMPLETE_PARTITION` like any receiver's; it processes its own `COMPLETE_PARTITION` directly,
-without distributing or acknowledging it, so every partition's share closes with
-`PARTITION_COMPLETED`. If there is nothing to distribute, for example in a one-partition cluster,
-`STARTED` is followed by `FINISH` right away, and `COMPLETED` waits for the completion.
+The distributing partition defers on the builder, with
+`.withReference(referenceKey).deferCompletion()` before `distribute(...)`, and completes with the
+same `completeCommand`. `COMPLETION_DEFERRED` follows `STARTED` right away, so `COMPLETED` can never
+precede `STARTED`. Its share uses a pending completion and `COMPLETE_PARTITION` like any receiver's;
+it processes its own `COMPLETE_PARTITION` directly, without distributing or acknowledging it, so
+every partition's share closes with `PARTITION_COMPLETED`. If there is nothing to distribute, for
+example in a one-partition cluster, `STARTED` is followed by `FINISH` right away, and `COMPLETED`
+waits for the completion.
 
 ### The `CommandDistributionRecord`
 
@@ -153,9 +165,10 @@ for `COMPLETED`.
 
 #### Reference key
 
-Set on `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED`: the feature's identifier of the work; the
-same reference key for the same command means the same work. For example, deleting a process
-definition uses its `processDefinitionKey`.
+Set on `STARTED` of a distribution with a reference, and on `COMPLETION_DEFERRED` and
+`DEFERRAL_COMPLETED`: the feature's identifier of the work; the same reference key for the same
+command means the same work. For example, deleting a process definition uses its
+`processDefinitionKey`.
 
 Duplicate reference keys are expected, not an error:
 

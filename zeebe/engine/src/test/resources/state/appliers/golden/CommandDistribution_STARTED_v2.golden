@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.state.appliers;
 
 import io.camunda.zeebe.engine.state.TypedEventApplier;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
@@ -25,5 +26,11 @@ public final class CommandDistributionStartedV2Applier
   public void applyState(final long key, final CommandDistributionRecord value) {
     distributionState.addCommandDistribution(key, value);
     value.getHooks().forEach(hook -> distributionState.addHook(key, hook));
+    if (!value.getReferenceKey().isEmpty()) {
+      distributionState.addReference(
+          key,
+          new DistributionReference(
+              value.getValueType(), value.getIntent(), value.getReferenceKey()));
+    }
   }
 }
