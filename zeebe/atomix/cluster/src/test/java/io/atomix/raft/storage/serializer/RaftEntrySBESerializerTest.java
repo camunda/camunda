@@ -62,8 +62,9 @@ public class RaftEntrySBESerializerTest {
     final RaftLogEntry raftLogEntryExpected = new RaftLogEntry(5, applicationEntryWritten);
 
     // when
-    serializer.writeApplicationEntry(5, applicationEntryWritten, buffer, 0);
-    final RaftLogEntry raftLogEntryRead = serializer.readRaftLogEntry(buffer);
+    final int length = serializer.writeApplicationEntry(5, applicationEntryWritten, buffer, 0);
+    final RaftLogEntry raftLogEntryRead =
+        serializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length));
 
     assertThat(raftLogEntryRead.isApplicationEntry()).isTrue();
 
@@ -116,8 +117,9 @@ public class RaftEntrySBESerializerTest {
     final RaftLogEntry raftLogEntryExpected = new RaftLogEntry(5, initialEntryWritten);
 
     // when
-    serializer.writeInitialEntry(5, initialEntryWritten, buffer, 0);
-    final RaftLogEntry raftLogEntryRead = serializer.readRaftLogEntry(buffer);
+    final int length = serializer.writeInitialEntry(5, initialEntryWritten, buffer, 0);
+    final RaftLogEntry raftLogEntryRead =
+        serializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length));
 
     assertThat(raftLogEntryRead.isInitialEntry()).isTrue();
     assertThat(raftLogEntryRead).isEqualTo(raftLogEntryExpected);
@@ -172,8 +174,8 @@ public class RaftEntrySBESerializerTest {
     final ConfigurationEntry configurationEntryWritten = new ConfigurationEntry(1234L, members);
 
     // when
-    serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
-    final RaftLogEntry entryRead = serializer.readRaftLogEntry(buffer);
+    final int length = serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
+    final RaftLogEntry entryRead = serializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length));
 
     // then
     assertThat(entryRead.isConfigurationEntry()).isTrue();
@@ -227,8 +229,8 @@ public class RaftEntrySBESerializerTest {
         new ConfigurationEntry(1234L, oldMembers, newMembers);
 
     // when
-    serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
-    final RaftLogEntry entryRead = serializer.readRaftLogEntry(buffer);
+    final int length = serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
+    final RaftLogEntry entryRead = serializer.readRaftLogEntry(new UnsafeBuffer(buffer, 0, length));
 
     // then
     assertThat(entryRead.isConfigurationEntry()).isTrue();
