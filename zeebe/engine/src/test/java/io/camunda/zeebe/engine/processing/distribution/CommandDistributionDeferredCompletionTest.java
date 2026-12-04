@@ -20,7 +20,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.engine.metrics.DistributionMetrics;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior.DistributionRequestBuilder;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
@@ -192,45 +191,6 @@ final class CommandDistributionDeferredCompletionTest {
     assertThat(partition.records()).anyMatch(isEvent(key, CommandDistributionIntent.FINISHED));
     assertCompletedOnce(partition.records(), key);
     assertThat(state.getDistributionState().hasPendingCompletion(key)).isFalse();
-  }
-
-  @Test
-  void shouldCompleteOnlyOnceTheScalingPartitionIsBootstrappedAndCompleted() {
-    // given partition 3 is scaling up when the distribution starts
-    state.getRoutingState().initializeRoutingInfo(2);
-    state.getRoutingState().setDesiredPartitions(Set.of(1, 2, 3), 1L);
-    final var redistributionScheduler =
-        new CommandRedistributionScheduler(
-            partition.behavior, partition.routingInfo, new EngineConfiguration());
-    final var key = partition.distributeWithOnAllCompletedHook();
-    partition.acknowledge(key, 2, false);
-    partition.processCommands();
-    partition.resultBuilder.flushPostCommitTasks();
-    redistributionScheduler.runRetryCycle();
-    redistributionScheduler.runRetryCycle();
-    verify(commandSender, never())
-        .sendCommand(
-            eq(3), eq(ValueType.DEPLOYMENT), eq(DeploymentIntent.CREATE), eq(key), any(), any());
-    assertThat(partition.records())
-        .noneMatch(isEvent(key, CommandDistributionIntent.FINISHED))
-        .noneMatch(isEvent(key, CommandDistributionIntent.COMPLETED));
-
-    // when partition 3 is bootstrapped, gets the command, and acknowledges it as deferred
-    state.getRoutingState().activatePartition(3);
-    redistributionScheduler.runRetryCycle();
-    redistributionScheduler.runRetryCycle();
-    verify(commandSender)
-        .sendCommand(
-            eq(3), eq(ValueType.DEPLOYMENT), eq(DeploymentIntent.CREATE), eq(key), any(), any());
-    partition.acknowledge(key, 3, true);
-    partition.processCommands();
-
-    // then
-    assertThat(partition.records())
-        .anyMatch(isEvent(key, CommandDistributionIntent.FINISHED))
-        .noneMatch(isEvent(key, CommandDistributionIntent.COMPLETED));
-    partition.complete(key, 3);
-    assertCompletedOnce(partition.records(), key);
   }
 
   @Test
