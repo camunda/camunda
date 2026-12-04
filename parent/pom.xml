@@ -1535,6 +1535,14 @@
 
       <dependency>
         <groupId>io.camunda</groupId>
+        <artifactId>zeebe-backup</artifactId>
+        <version>${project.version}</version>
+        <classifier>tests</classifier>
+        <type>test-jar</type>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
         <artifactId>camunda-cluster</artifactId>
         <version>${project.version}</version>
       </dependency>
