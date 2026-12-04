@@ -232,6 +232,66 @@ describe('<Processes /> multi tenancy (design system)', () => {
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({incidentErrorHashCode: -481});
 	});
 
+	const definitionsInTwoTenants = (tenantAVersion: number) =>
+		HttpResponse.json(
+			createQueryProcessDefinitionsResponse({
+				items: [
+					createProcessDefinition({
+						name: 'Order Process',
+						processDefinitionId: 'order-process',
+						processDefinitionKey: '1',
+						tenantId: '<tenant-A>',
+						version: tenantAVersion,
+					}),
+					createProcessDefinition({
+						name: 'Order Process',
+						processDefinitionId: 'order-process',
+						processDefinitionKey: '2',
+						tenantId: '<default>',
+						version: 1,
+					}),
+				],
+			}),
+		);
+
+	it('should show the diagram for a version that only one tenant has across all tenants', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
+			mockQueryProcessDefinitionsEndpoint({successResponse: definitionsInTwoTenants(2)}),
+			mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+		);
+
+		const screen = await renderProcessesPage({tenantId: 'all', process: 'order-process', version: '2'});
+
+		await expect.element(screen.getByLabelText('Element')).toBeEnabled();
+		await expect
+			.element(screen.getByText('Process "Order Process" exists in more than one tenant'))
+			.not.toBeInTheDocument();
+	});
+
+	it.for([
+		{selection: 'the selected version exists', tenantAVersion: 1, search: {version: '1'}},
+		{selection: 'all versions are selected and the process exists', tenantAVersion: 2, search: {}},
+	])(
+		'should not show the diagram when $selection in more than one tenant',
+		async ({tenantAVersion, search}, {worker}) => {
+			worker.use(
+				mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
+				mockQueryProcessDefinitionsEndpoint({successResponse: definitionsInTwoTenants(tenantAVersion)}),
+				mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
+			);
+
+			const screen = await renderProcessesPage({tenantId: 'all', process: 'order-process', ...search});
+
+			await expect.element(screen.getByText('Process "Order Process" exists in more than one tenant')).toBeVisible();
+			await expect.element(screen.getByLabelText('Element')).toBeDisabled();
+		},
+	);
+
 	it('should not scope the process-definitions request when "all tenants" is selected', async ({worker}) => {
 		worker.use(
 			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
