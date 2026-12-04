@@ -177,6 +177,9 @@ without any error.
 
 Contract for features that defer:
 
+- **Every feature that defers MUST eventually call `completeCommand` for the deferred work**, also
+  when the work fails or is cancelled. Otherwise the distribution never completes, its
+  `onAllCompleted` hook never runs, and its distribution and deferral state is never cleaned up.
 - `acknowledgeCommand(command, deferral)` only defers for a distributed command and throws an
   `IllegalStateException` for a new one; the distributing partition defers on the builder instead.
   Deferring and acknowledging are one call, so a feature cannot acknowledge before it defers.

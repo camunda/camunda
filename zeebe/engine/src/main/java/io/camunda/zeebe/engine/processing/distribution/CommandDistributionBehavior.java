@@ -379,6 +379,10 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * deferred. Deferring the same work again does nothing. The distributing partition defers with
    * {@link DistributionRequestBuilder#deferCompletion} instead.
    *
+   * <p><b>A feature that defers MUST eventually call {@link #completeCommand} for the deferred
+   * work.</b> Otherwise the distribution never completes, its onAllCompleted hook never runs, and
+   * its state is never cleaned up.
+   *
    * <p>If the distribution's completion is already deferred for other work, this logs an error,
    * keeps the existing deferral and still acknowledges, so the distribution is not blocked. The
    * trade-off: the distribution, and its onAllCompleted hook, completes once the existing
@@ -449,6 +453,10 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * of the given command, see {@link #acknowledgeCommand(TypedRecord, Deferral)}: for each such
    * distribution, the distributing partition can write COMPLETED. Does nothing if no such work is
    * deferred.
+   *
+   * <p><b>Every feature that defers MUST eventually call this for the deferred work</b>, also when
+   * the work fails or is cancelled. Otherwise the distribution never completes, its onAllCompleted
+   * hook never runs, and its state is never cleaned up.
    *
    * <p>Writes one command per waiting distribution in this processing step, so features should keep
    * the number of distributions waiting on the same work small, e.g. by rejecting re-requests while
@@ -710,7 +718,9 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     /**
      * Defers completing the work that the distributed command starts on this partition: COMPLETED
      * is written only after this partition completed it with {@link
-     * CommandDistributionBehavior#completeCommand}.
+     * CommandDistributionBehavior#completeCommand}. <b>The feature MUST eventually call
+     * completeCommand for this work</b>, otherwise the distribution never completes and its state
+     * is never cleaned up.
      *
      * @param referenceKey the feature's identifier of the deferred work; the same reference key for
      *     the same command means the same work
