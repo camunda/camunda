@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker;
 import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.actor.GatewayActorScheduler;
 import io.camunda.application.commons.configuration.BrokerBasedConfiguration;
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.security.spring.oidc.ScopedJwtDecoderFactory;
 import io.camunda.security.spring.oidc.ScopedOidcClaimsProviderFactory;
@@ -20,6 +21,7 @@ import io.camunda.zeebe.gateway.GatewayFactory;
 import io.camunda.zeebe.gateway.Loggers;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClient;
 import io.camunda.zeebe.gateway.impl.stream.JobStreamClientImpl;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.util.CloseableSilently;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
@@ -62,6 +64,7 @@ public class BrokerEmbeddedGatewayConfiguration {
       @Autowired(required = false)
           final ScopedOidcClaimsProviderFactory scopedOidcClaimsProviderFactory,
       final MeterRegistry meterRegistry,
+      final Camunda camunda,
       // Spring Boot provides the registry; none exists only without its observation
       // autoconfiguration
       @Autowired(required = false) final @Nullable ObservationRegistry observationRegistry) {
@@ -73,6 +76,7 @@ public class BrokerEmbeddedGatewayConfiguration {
     final var actorScheduler = gatewayActorScheduler.scheduler();
     final var jobStreamClient =
         new JobStreamClientImpl(actorScheduler, cluster.getCommunicationService(), meterRegistry);
+    final var storageType = camunda.getData().getSecondaryStorage().getType();
     final var gateway =
         GatewayFactory.create(
             configuration.shutdownTimeout(),
@@ -83,7 +87,9 @@ public class BrokerEmbeddedGatewayConfiguration {
             jobStreamClient.streamer(),
             passwordEncoder,
             meterRegistry,
-            brokerCfg.getExperimental().getEngine().getValidators().getMaxNameFieldLength(),
+            VariableNameLimits.of(
+                brokerCfg.getExperimental().getEngine().getValidators().getMaxNameFieldLength(),
+                storageType.isDocumentBased()),
             serviceRegistry,
             scopedJwtDecoderFactory,
             scopedOidcClaimsProviderFactory,
