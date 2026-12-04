@@ -241,7 +241,7 @@ public final class SystemContextLoader {
     final var storageType = rootCamunda.getData().getSecondaryStorage().getType();
     return VariableNameLimits.of(
         rootBrokerCfg.getExperimental().getEngine().getValidators().getMaxNameFieldLength(),
-        storageType.isElasticSearch() || storageType.isOpenSearch());
+        storageType.isDocumentBased());
   }
 
   private PhysicalTenantContext buildPhysicalTenantContext(
