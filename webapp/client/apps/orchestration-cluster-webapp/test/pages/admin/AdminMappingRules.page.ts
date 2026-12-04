@@ -34,6 +34,14 @@ class AddMappingRuleModal extends View {
 	get saveButton() {
 		return this.dialog.getByRole('button', {name: 'Create mapping rule'});
 	}
+
+	get cancelButton() {
+		return this.dialog.getByRole('button', {name: 'Cancel'}).filter({hasText: 'Cancel'});
+	}
+
+	get closeButton() {
+		return this.dialog.getByRole('button', {name: 'Cancel'}).filter({hasNotText: 'Cancel'});
+	}
 }
 
 class EditMappingRuleModal extends View {

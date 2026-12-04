@@ -128,6 +128,27 @@ test.describe('Admin mapping rules', () => {
 		await expect(adminMappingRulesPage.addModal.dialog.getByText('Claim value is required')).toBeVisible();
 	});
 
+	for (const control of ['cancelButton', 'closeButton'] as const) {
+		test(`should close the dialog on the first ${control} click after an invalid ID`, async ({
+			adminMappingRulesPage,
+			network,
+		}) => {
+			network.use(
+				mockQueryMappingRulesEndpoint({
+					successResponse: HttpResponse.json(createQueryMappingRulesResponse({items: [createMappingRule()]})),
+				}),
+			);
+
+			await adminMappingRulesPage.goto();
+			await adminMappingRulesPage.addButton.click();
+
+			await adminMappingRulesPage.addModal.mappingRuleIdInput.fill('invalid id!');
+			await adminMappingRulesPage.addModal[control].click();
+
+			await expect(adminMappingRulesPage.addModal.dialog).toBeHidden();
+		});
+	}
+
 	test('should edit a mapping rule with its fields prefilled', async ({adminMappingRulesPage, network}) => {
 		network.use(
 			mockQueryMappingRulesEndpoint({
