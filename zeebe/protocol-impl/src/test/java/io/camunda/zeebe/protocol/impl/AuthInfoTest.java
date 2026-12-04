@@ -22,17 +22,22 @@ import io.camunda.zeebe.msgpack.property.EnumProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.ObjectProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.spec.MsgPackCodes;
+import io.camunda.zeebe.msgpack.spec.MsgPackReader;
+import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo.AuthDataFormat;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.test.util.junit.RegressionTest;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -565,6 +570,57 @@ final class AuthInfoTest {
       assertThat(legacyAuthInfo.format.getValue()).isEqualTo(LegacyFormat.PRE_AUTHORIZED);
       assertThat(MsgPackConverter.convertToMap(legacyAuthInfo.claims.getValue()))
           .isEqualTo(ALL_CLAIMS);
+    }
+  }
+
+  @Nested
+  final class MalformedBounds {
+
+    @Test
+    void shouldRejectOutOfBoundsDecodeAndReadWithoutAllocating() {
+      final var tiny = new UnsafeBuffer(new byte[8]);
+      assertThatThrownBy(() -> AuthInfo.decode(tiny, 0, Integer.MAX_VALUE))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> AuthInfo.decode(tiny, -1, 4))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> AuthInfo.decode(tiny, 4, -1))
+          .isInstanceOf(IllegalArgumentException.class);
+
+      // Truncated BIN32 claiming Integer.MAX_VALUE - 16 bytes inside a 5-byte buffer
+      final var truncatedBin = new UnsafeBuffer(new byte[5]);
+      truncatedBin.putByte(0, MsgPackCodes.BIN32);
+      truncatedBin.putInt(1, Integer.MAX_VALUE - 16, ByteOrder.BIG_ENDIAN);
+      final var reader = new MsgPackReader().wrap(truncatedBin, 0, truncatedBin.capacity());
+      assertThatThrownBy(() -> AuthInfo.read(reader)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void shouldRejectOversizedArrayCountBeforePreallocating() {
+      for (final var claimKey : List.of(AUTHORIZED_TENANTS, USER_GROUPS_CLAIMS)) {
+        final var claimsBuf = new ExpandableArrayBuffer();
+        final var claimsWriter = new MsgPackWriter();
+        claimsWriter.wrap(claimsBuf, 0);
+        claimsWriter.writeMapHeader(1);
+        claimsWriter.writeString(BufferUtil.wrapString(claimKey));
+        int p = claimsWriter.getOffset();
+        claimsBuf.putByte(p++, MsgPackCodes.ARRAY32);
+        claimsBuf.putInt(p, Integer.MAX_VALUE, ByteOrder.BIG_ENDIAN);
+        p += Integer.BYTES;
+
+        final var authBuf = new ExpandableArrayBuffer();
+        final var authWriter = new MsgPackWriter();
+        authWriter.wrap(authBuf, 0);
+        authWriter.writeMapHeader(2);
+        authWriter.writeString(BufferUtil.wrapString("format"));
+        authWriter.writeString(BufferUtil.wrapString("PREAUTHORIZED"));
+        authWriter.writeString(BufferUtil.wrapString("claims"));
+        authWriter.writeBinary(new UnsafeBuffer(claimsBuf, 0, p));
+        final var encoded = new UnsafeBuffer(authBuf, 0, authWriter.getOffset());
+
+        assertThatThrownBy(() -> AuthInfo.decode(encoded, 0, encoded.capacity()))
+            .as("oversized ARRAY32 for %s", claimKey)
+            .isInstanceOf(IllegalArgumentException.class);
+      }
     }
   }
 
