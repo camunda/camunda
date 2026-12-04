@@ -105,6 +105,44 @@ interpreting v1 offsets or checksums.
   `28` total bytes for `RecordData`), so additive SBE fixed fields never break older or rebuilt v1
   readers.
 
+## Reader and writer API (`BackupSegment`, `BackupSegmentWriter`)
+
+- `BackupSegmentWriter.open(OutputStream, LogId, UUID[, Options])` — streams entries into zstd
+  frames without buffering uncompressed frames on heap; any I/O failure is terminal so `finish()`
+  can never emit a footer overstating coverage.
+  - `writer.append(BackupSegmentEntryView)` — appends an entry, including a view reused by a cursor
+    (for rollups), without copying it.
+  - `writer.append(long checksum, DirectBuffer serializedRecord)` — appends a serialized journal
+    `RecordData` message, on-heap or off-heap, after verifying its checksum and layout, without
+    copying it.
+- `BackupSegment.open(long objectSize, RangeFetcher)` — fetches and verifies footer + metadata (in
+  one range request when metadata plus the 78-byte footer fit within 16 KiB, or two otherwise) and
+  binds the fetcher to the returned `BackupSegment`:
+  - `segment.openFrame(int frameIndex)` — fetches one compressed zstd frame into memory, verifies
+    single-frame compressed bounds and the v1 zstd content-checksum flag, and streams its entries.
+  - `segment.openEntriesFrom(long afterPosition)` — lazily fetches frames one at a time starting at
+    the last frame with `firstPosition <= afterPosition + 1` (a frame starting at
+    `afterPosition + 1` already holds the next record), returning an empty cursor with zero body
+    fetches when `footer().positions()` is present and `last <= afterPosition` (segments without
+    application records return their whole body).
+  - `segment.bodyRangeFrom(long afterPosition)` — returns the compressed byte range from the frame
+    `openEntriesFrom(afterPosition)` starts at to the end of the body, or empty when
+    `footer().positions()` is present and `last <= afterPosition` (segments without application
+    records return their whole body), so callers can stream all remaining frames through
+    `openEntries` with one ranged object-store request instead of one request per frame.
+- `BackupSegmentFooter.decode(byte[] tail)` — decodes and verifies the 78-byte footer from a tail
+  slice.
+- `BackupSegment.openEntries(InputStream, long bodyLength)` — constant-memory pull cursor streaming
+  a full `.seg` body frame-by-frame without closing the caller's stream (enforcing zstd
+  content-checksum flags and entry-per-frame boundaries identically to `openFrame`).
+- `BackupSegment.readAll(InputStream, long bodyLength)` — eager convenience method copying all
+  entries from a body into an in-memory `List`.
+- `BackupSegmentEntryCursor.next()` — returns a `BackupSegmentEntryView` that is reused across
+  entries and valid until the next `next()` or `close()`; entries are decoded in place in a 128 KiB
+  slab, so iterating allocates nothing per entry. Call `view.copy()` to retain an entry.
+- `BackupSegmentEntryCursor.records()` — adapts any full or ranged entry cursor into a
+  `RawLogRecordCursor<IOException>` that plugs directly into `LogRecordReader.open(...)`.
+
 ## Object-store key layout (`LogId`, `BackupSegmentKey`)
 
 ```text
