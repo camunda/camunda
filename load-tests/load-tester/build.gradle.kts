@@ -1,5 +1,6 @@
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   alias(libs.plugins.spring.boot)
 }
 

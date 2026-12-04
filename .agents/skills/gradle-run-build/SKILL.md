@@ -17,8 +17,9 @@ update both together. Run everything from the repo root.
   runs in every project that has it: `./gradlew distTar` also builds Optimize
   (`:camunda-optimize:distTar`). Use `:camunda-zeebe:distTar` or `buildDistball`.
 - Essentially never run `build`: it launches everything (all tests, checks, assembly).
-- `test` = unit tests (Surefire). `it` = `IT*`, `*IT`, `*ITCase` (Failsafe). Same source set.
-- `check` depends on `it`, so `check` runs unit and integration tests.
+- `test` = unit tests (Surefire). Modules with integration tests opt in to `it` (Failsafe) with
+  `buildlogic.integration-test-conventions` or `buildlogic.integration-test-module-conventions`.
+- In opted-in modules, `it` uses the same source set and `check` runs both tasks.
 - Never use `-Ptest.max.retries` to hide failures.
 - Do not use `-Pquickly`: it disables tests. To run tests, run `test` (or `it`). For the
   distribution archive, run the commands in "Common commands".

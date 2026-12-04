@@ -24,18 +24,24 @@ Run all commands below from the repository root.
 ./gradlew -Pskip.fe.build=true :camunda-search-client:test
 
 # Run integration tests (the Failsafe equivalent)
-./gradlew -Pskip.fe.build=true :camunda-search-client:it
+./gradlew -Pskip.fe.build=true :camunda-exporter:it
 ```
 
-Gradle's `test` task excludes the standard integration-test class patterns (`IT*`, `*IT`, and
-`*ITCase`). The `it` task includes those patterns and uses the same test source set. `check` depends
-on `it`. Target a test with Gradle's native filter on either task:
+Only modules with tests selected by Maven Failsafe expose `it`. When adding a module's first
+integration test, apply `id("buildlogic.integration-test-conventions")` in its `plugins` block.
+The convention keeps `IT*`, `*IT`, and `*ITCase` classes out of `test`, runs them in `it` from the
+same test source set, and adds `it` to `check`. Dedicated QA suites use
+`buildlogic.integration-test-module-conventions` because their Maven parent skips Surefire and runs
+both class-name patterns in Failsafe. The `qa/util` and `zeebe/qa/util` modules run their tests through
+Gradle `test` only.
+
+Target a test with Gradle's native filter on either task:
 
 ```bash
 ./gradlew -Pskip.fe.build=true :camunda-search-client:test \
-  --tests 'io.camunda.search.client.SomeTest'
-./gradlew -Pskip.fe.build=true :camunda-search-client:it \
-  --tests 'io.camunda.search.client.SomeIT'
+  --tests 'io.camunda.search.clients.CamundaSearchClientsTest'
+./gradlew -Pskip.fe.build=true :camunda-exporter:it \
+  --tests 'io.camunda.exporter.VariableHistoryExportIT'
 ```
 
 `-Pquickly` is a fast development option. It omits Optimize projects from the Gradle project graph,

@@ -153,8 +153,6 @@ val testMaxForks = providers.gradleProperty("test.max.forks").orNull?.toInt() ?:
 val testRetryMaxRetries =
   providers.gradleProperty("test.max.retries").map { it.toInt() }.getOrElse(0)
 
-val itPatterns = listOf("**/IT*.class", "**/*IT.class", "**/*ITCase.class")
-
 tasks.withType<Test>().configureEach {
   skipWhen(quickly)
   maxParallelForks = testMaxForks
@@ -219,8 +217,7 @@ tasks.withType<Test>().configureEach {
 }
 
 tasks.named<Test>("test") {
-  description = "Runs unit tests (Maven surefire equivalent); excludes IT* patterns"
-  exclude(itPatterns)
+  description = "Runs unit tests (Maven surefire equivalent)"
 
   if (includeRandomTests) {
     systemProperty("processCount", "10")
@@ -228,18 +225,3 @@ tasks.named<Test>("test") {
     systemProperty("replayExecutionCount", "5")
   }
 }
-
-val it =
-  tasks.register<Test>("it") {
-    group = "verification"
-    description = "Runs integration tests (Maven failsafe equivalent); includes IT* patterns"
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    shouldRunAfter(tasks.named("test"))
-    include(itPatterns)
-    providers.gradleProperty("it.exclude.tests").orNull?.split(",")?.forEach {
-      filter.excludeTestsMatching(it.trim())
-    }
-  }
-
-tasks.named("check") { dependsOn(it) }
