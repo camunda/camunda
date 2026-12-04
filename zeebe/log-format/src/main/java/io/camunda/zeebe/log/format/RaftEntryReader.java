@@ -34,6 +34,7 @@ import org.agrona.concurrent.UnsafeBuffer;
  */
 public final class RaftEntryReader {
 
+  private static final DirectBuffer EMPTY_BUFFER = new UnsafeBuffer(new byte[0]);
   private static final int RAFT_LOG_ENTRY_V0_BLOCK_LENGTH =
       RaftLogEntryDecoder.typeEncodingOffset() + RaftLogEntryDecoder.typeEncodingLength();
   private static final int APPLICATION_ENTRY_V0_BLOCK_LENGTH =
@@ -49,9 +50,28 @@ public final class RaftEntryReader {
   private final MessageHeaderDecoder header = new MessageHeaderDecoder();
   private final RaftLogEntryDecoder raftLogEntry = new RaftLogEntryDecoder();
   private final ApplicationEntryDecoder applicationEntry = new ApplicationEntryDecoder();
-  private final ConfigurationEntryDecoder configurationEntry = new ConfigurationEntryDecoder();
+  private ConfigurationEntryDecoder configurationEntry = new ConfigurationEntryDecoder();
   private final UnsafeBuffer applicationData = new UnsafeBuffer();
+  private boolean configurationEntryUsed;
   private final RawLogRecordScanner.BufferCursor records = new RawLogRecordScanner.BufferCursor();
+
+  /**
+   * Detaches this reader from the last decoded buffer so it no longer references the caller's
+   * memory. The reader stays reusable; a cursor returned by {@link #readRecords(DirectBuffer)} is
+   * emptied.
+   */
+  public void reset() {
+    header.wrap(EMPTY_BUFFER, 0);
+    raftLogEntry.wrap(EMPTY_BUFFER, 0, 0, 0);
+    applicationEntry.wrap(EMPTY_BUFFER, 0, 0, 0);
+    applicationData.wrap(EMPTY_BUFFER);
+    records.reset();
+    // the generated member group decoders keep the buffer and cannot be re-wrapped to an empty one
+    if (configurationEntryUsed) {
+      configurationEntry = new ConfigurationEntryDecoder();
+      configurationEntryUsed = false;
+    }
+  }
 
   /**
    * Decodes one Raft entry ({@code RaftLogEntry} followed by its entry body, if any).
@@ -168,6 +188,7 @@ public final class RaftEntryReader {
   }
 
   private RaftEntry.Configuration readConfigurationEntry(final DirectBuffer buffer) {
+    configurationEntryUsed = true;
     final long term = raftLogEntry.term();
     final var configEntry =
         SbeUtil.wrapSafely(
