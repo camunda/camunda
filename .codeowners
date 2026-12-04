@@ -186,6 +186,7 @@ mwnw*                       @camunda/engineering-operations
 # Zeebe distributed system modules
 /zeebe/atomix/              @camunda/zeebe-distributed-platform
 /zeebe/backup/              @camunda/zeebe-distributed-platform
+/zeebe/backup-segment/      @camunda/zeebe-distributed-platform
 /zeebe/backup-stores/       @camunda/zeebe-distributed-platform
 /zeebe/broker/              @camunda/zeebe-distributed-platform
 /zeebe/broker-client/       @camunda/zeebe-distributed-platform
