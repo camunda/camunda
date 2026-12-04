@@ -68,6 +68,7 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
   private final BrokerHealthCheckService brokerHealthCheckService;
   private final HealthMonitor healthMonitor;
   private final HealthMetrics healthMetrics;
+  // only accessed by start and stop, which run on the concurrency control of the caller
   private boolean actorSubmitted;
 
   private SystemPartition(
@@ -179,6 +180,10 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
             return;
           }
 
+          // Not part of the start: this future completes once the replica is ready, which needs a
+          // quorum of brokers that may still be starting, so failing the start from here would stop
+          // a partition that already started. It only fails when the replica leaves the group
+          // before it is ready.
           joined.whenCompleteAsync(
               (partition, error) -> {
                 if (error != null) {
