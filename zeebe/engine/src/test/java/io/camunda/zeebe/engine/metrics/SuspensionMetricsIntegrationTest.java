@@ -314,6 +314,22 @@ public class SuspensionMetricsIntegrationTest {
     assertThat(processDefinitionSuspensionCounter("suspended") - suspendedBefore).isEqualTo(1.0);
   }
 
+  @Test
+  public void shouldNotCountProcessDefinitionVersionThatIsAlreadyResumed() {
+    // given - only the first of two versions is suspended
+    final String processId = Strings.newRandomValidBpmnId();
+    final long firstVersionKey = deployVersion(processId, "v1");
+    deployVersion(processId, "v2");
+    engine.processDefinitionSuspension().withProcessDefinitionKey(firstVersionKey).suspend();
+    final double resumedBefore = processDefinitionSuspensionCounter("resumed");
+
+    // when - all versions are resumed
+    engine.processDefinitionSuspension().withBpmnProcessId(processId).resume();
+
+    // then - only the first version changed
+    assertThat(processDefinitionSuspensionCounter("resumed") - resumedBefore).isEqualTo(1.0);
+  }
+
   private long deployVersion(final String processId, final String taskName) {
     return engine
         .deployment()
