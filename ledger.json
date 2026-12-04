@@ -738,5 +738,18 @@
     "updated_at": "2026-12-01T08:22:17Z",
     "cooldown_until": "2026-12-15T08:22:17Z",
     "pr": "https://github.com/camunda/camunda/pull/71756"
+  },
+  "10326e86": {
+    "version": "main",
+    "file": "tests/api/v2/wait-state/wait-state-flag-isolated/wait-state-flag-off.spec.ts",
+    "titlePath": [
+      "Wait States Flag Off",
+      "wait-states/search returns no rows for an instance that would otherwise be waiting on a job"
+    ],
+    "last_action": "not_reproduced",
+    "last_reason": "baseline passed all 20 runs; the nightly flake did not reproduce",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/47281105272",
+    "updated_at": "2026-12-04T06:37:02Z",
+    "cooldown_until": "2026-12-07T06:37:02Z"
   }
 }
