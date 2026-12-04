@@ -100,7 +100,12 @@ Restore endpoints are not fully implemented yet but should follow the same patte
 | `banning`                                         | Default physical tenant                                           | Specified physical tenant only              |
 | `partitions`                                      | Node                                                              | Specified physical tenant only              |
 | `jobstreams`                                      | Node                                                              | Node, filtered to specified physical tenant |
+| `jobActivations` (cancel pending REST long-polls) | Node, all physical tenants                                        | Not supported                               |
 | `loggers`, `health*`, `prometheus`, `configprops` | Node-scoped                                                       | Not supported                               |
+
+`jobActivations` is opt-in: it is disabled by default and enabled with
+`management.endpoint.jobActivations.access=unrestricted`. Like the other actuators it requires no
+authentication, so only enable it if the management port is reachable from trusted networks only.
 
 ### D4. Cluster-wide backup contract
 
