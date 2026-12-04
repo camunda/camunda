@@ -123,6 +123,22 @@ public final class TestCaseLifecycleImpl implements TestCaseLifecycle {
   public void cleanup() {
     lifecycle.getAssertionState().reset();
     lifecycle.closeCreatedClients();
+    // the gateway may not detect that the closed job workers' long-polling requests are gone
+    cancelPendingJobActivations();
+  }
+
+  private void cancelPendingJobActivations() {
+    if (!lifecycle.isJobActivationsCancelEnabled()) {
+      return;
+    }
+    try {
+      lifecycle.getManagementClient().cancelPendingJobActivations();
+    } catch (final Throwable t) {
+      LOG.warn(
+          "Failed to cancel the pending job activations, skipping. Job workers using the REST API "
+              + "may not receive jobs in the following test cases.",
+          t);
+    }
   }
 
   @Override

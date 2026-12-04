@@ -36,6 +36,7 @@ import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.deployment.TestDeploymentService;
 import io.camunda.process.test.impl.extension.CamundaProcessTestContextImpl;
 import io.camunda.process.test.impl.extension.ConditionalBehaviorEngine;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRemoteRuntime;
 import io.camunda.process.test.impl.testCases.CamundaTestCaseRunner;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultPrinter;
 import java.time.Duration;
@@ -233,6 +234,12 @@ public class CamundaProcessTestLifecycleImpl implements CamundaProcessTestLifecy
 
   boolean isClockResetEnabled() {
     return clockResetEnabled;
+  }
+
+  boolean isJobActivationsCancelEnabled() {
+    // only the managed runtime opts in to the endpoint: a remote runtime may be shared with the job
+    // workers of other applications, which would be disrupted
+    return !(runtime instanceof CamundaProcessTestRemoteRuntime);
   }
 
   DataDeletionMode getDataDeletionMode() {

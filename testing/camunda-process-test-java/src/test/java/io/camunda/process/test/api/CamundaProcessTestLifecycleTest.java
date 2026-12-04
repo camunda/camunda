@@ -44,6 +44,7 @@ import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.lifecycle.CamundaProcessTestLifecycleBuilderImpl;
 import io.camunda.process.test.impl.lifecycle.CamundaProcessTestLifecycleImpl;
 import io.camunda.process.test.impl.lifecycle.TestCaseLifecycleImpl;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRemoteRuntime;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
 import io.camunda.process.test.impl.testresult.ProcessTestResult;
 import java.net.URI;
@@ -251,7 +252,7 @@ class CamundaProcessTestLifecycleTest {
   void shouldSkipClockResetIfDisabled() {
     // given
     final CamundaProcessTestLifecycleImpl lifecycle =
-        startLifecycle(DataDeletionMode.NONE, s -> {}, false);
+        startLifecycle(runtime, DataDeletionMode.NONE, s -> {}, false);
     final TestCaseLifecycle testCase = lifecycle.newTestCase();
     testCase.begin();
 
@@ -274,6 +275,59 @@ class CamundaProcessTestLifecycleTest {
 
     // then
     verify(managementClient, never()).purgeCluster();
+  }
+
+  @Test
+  void shouldCancelPendingJobActivationsOfClosedClients() {
+    // given: without deleting the data, a stale job worker request could take the next test's job
+    final CamundaProcessTestLifecycleImpl lifecycle = startLifecycle(DataDeletionMode.NONE);
+    final TestCaseLifecycle testCase = lifecycle.newTestCase();
+    testCase.begin();
+    final CamundaClient createdClient = mock(CamundaClient.class);
+    when(clientBuilder.build()).thenReturn(createdClient);
+    lifecycle.getContext().createClient();
+
+    // when
+    testCase.end(TEST_RUN, false);
+
+    // then
+    final InOrder inOrder = inOrder(createdClient, managementClient, clockClient);
+    inOrder.verify(createdClient).close();
+    inOrder.verify(managementClient).cancelPendingJobActivations();
+    inOrder.verify(clockClient).resetTime();
+  }
+
+  @Test
+  void shouldContinueCleanupIfCancellingPendingJobActivationsFails() {
+    // given
+    final CamundaProcessTestLifecycleImpl lifecycle = startLifecycle(DataDeletionMode.NONE);
+    final TestCaseLifecycle testCase = lifecycle.newTestCase();
+    testCase.begin();
+    doThrow(new RuntimeException("expected")).when(managementClient).cancelPendingJobActivations();
+
+    // when
+    testCase.end(TEST_RUN, false);
+
+    // then
+    verify(clockClient).resetTime();
+  }
+
+  @Test
+  void shouldNotCancelPendingJobActivationsForRemoteRuntime() {
+    // given: a remote runtime may be shared with the job workers of other applications
+    final CamundaProcessTestRemoteRuntime remoteRuntime =
+        mock(CamundaProcessTestRemoteRuntime.class);
+    when(remoteRuntime.getCamundaClientBuilderFactory()).thenReturn(() -> clientBuilder);
+    final CamundaProcessTestLifecycleImpl lifecycle =
+        startLifecycle(remoteRuntime, DataDeletionMode.NONE, s -> {}, true);
+    final TestCaseLifecycle testCase = lifecycle.newTestCase();
+    testCase.begin();
+
+    // when
+    testCase.end(TEST_RUN, false);
+
+    // then
+    verify(managementClient, never()).cancelPendingJobActivations();
   }
 
   @Test
@@ -593,16 +647,17 @@ class CamundaProcessTestLifecycleTest {
 
   private CamundaProcessTestLifecycleImpl startLifecycle(
       final DataDeletionMode deletionMode, final Consumer<String> printStream) {
-    return startLifecycle(deletionMode, printStream, true);
+    return startLifecycle(runtime, deletionMode, printStream, true);
   }
 
   private CamundaProcessTestLifecycleImpl startLifecycle(
+      final CamundaProcessTestRuntime testRuntime,
       final DataDeletionMode deletionMode,
       final Consumer<String> printStream,
       final boolean clockResetEnabled) {
     final CamundaProcessTestLifecycleImpl lifecycle =
         new CamundaProcessTestLifecycleBuilderImpl(new CamundaAssertStateAccessor())
-            .runtime(runtime)
+            .runtime(testRuntime)
             .dataDeletionMode(deletionMode)
             .clockResetEnabled(clockResetEnabled)
             .coverageCollector(coverageCollector)

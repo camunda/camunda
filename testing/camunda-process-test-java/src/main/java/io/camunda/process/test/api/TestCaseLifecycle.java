@@ -84,7 +84,10 @@ public interface TestCaseLifecycle {
 
   /**
    * Cleans up the test case: the assertions can't be used afterwards, and the clients that were
-   * created through the {@link CamundaProcessTestContext} are closed.
+   * created through the {@link CamundaProcessTestContext} are closed. For a managed runtime, the
+   * pending job activations of the closed job workers are cancelled, so that they can't activate
+   * the jobs of the next test case; a failure to cancel them is logged and doesn't throw. Close
+   * other clients that open job workers before calling it.
    */
   void cleanup();
 

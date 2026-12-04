@@ -18,6 +18,7 @@ package io.camunda.process.test.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -62,6 +63,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationContext;
@@ -554,6 +556,25 @@ public class ExecutionListenerTest {
 
     // then
     verify(camundaManagementClient, never()).purgeCluster();
+  }
+
+  @Test
+  void shouldCancelPendingJobActivationsAfterClosingClients() throws Exception {
+    // given
+    final CamundaProcessTestExecutionListener listener =
+        new CamundaProcessTestExecutionListener(
+            camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+    // when
+    listener.beforeTestClass(testContext);
+    listener.beforeTestMethod(testContext);
+    setClientMocks(listener);
+    listener.afterTestMethod(testContext);
+
+    // then: the job workers of the Spring-managed clients are closed before cancelling
+    final InOrder inOrder = inOrder(applicationContext, camundaManagementClient);
+    inOrder.verify(applicationContext).publishEvent(any(CamundaClientClosingSpringEvent.class));
+    inOrder.verify(camundaManagementClient).cancelPendingJobActivations();
   }
 
   @Test
