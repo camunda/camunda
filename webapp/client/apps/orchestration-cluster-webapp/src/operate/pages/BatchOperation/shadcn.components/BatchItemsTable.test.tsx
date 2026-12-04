@@ -38,6 +38,20 @@ function renderBatchItemsTable(batchOperationType: React.ComponentProps<typeof B
 	);
 }
 
+function renderScrollableBatchItemsTable() {
+	return renderWithRouter(
+		() => (
+			<div style={{height: '400px', display: 'flex', flexDirection: 'column'}}>
+				<BatchItemsTable batchOperationKey={BATCH_OPERATION_KEY} batchOperationType="CANCEL_PROCESS_INSTANCE" />
+			</div>
+		),
+		{
+			path: '/operate/batch-operations/$batchOperationKey',
+			initialEntry: `/operate/batch-operations/${BATCH_OPERATION_KEY}`,
+		},
+	);
+}
+
 function itemsPage(from: number) {
 	return HttpResponse.json(
 		createQueryBatchOperationItemsResponse({
@@ -291,17 +305,7 @@ describe('<BatchItemsTable />', () => {
 	it('should load the previous page when retrying after it fails', async ({worker}) => {
 		worker.use(mockItemsFrom(0, itemsPage(0)));
 
-		const screen = await renderWithRouter(
-			() => (
-				<div style={{height: '400px', display: 'flex', flexDirection: 'column'}}>
-					<BatchItemsTable batchOperationKey={BATCH_OPERATION_KEY} batchOperationType="CANCEL_PROCESS_INSTANCE" />
-				</div>
-			),
-			{
-				path: '/operate/batch-operations/$batchOperationKey',
-				initialEntry: `/operate/batch-operations/${BATCH_OPERATION_KEY}`,
-			},
-		);
+		const screen = await renderScrollableBatchItemsTable();
 		const table = screen.getByRole('table');
 		await expect.element(screen.getByRole('link', {name: 'View process instance 0'})).toBeVisible();
 		worker.use(mockItemsFrom(50, itemsPage(50)));
@@ -319,6 +323,42 @@ describe('<BatchItemsTable />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Retry'}));
 
 		await expect.element(screen.getByRole('link', {name: 'View process instance 0'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'View process instance 50'})).toBeInTheDocument();
+		await expect.element(screen.getByRole('link', {name: 'View process instance 100'})).not.toBeInTheDocument();
+		await expect.element(screen.getByText("Couldn't fetch data")).not.toBeInTheDocument();
+	});
+
+	it('should show the fetch error instead of the empty state when a refetch of an empty result fails', async ({
+		worker,
+	}) => {
+		worker.use(
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json(createQueryBatchOperationItemsResponse()),
+			}),
+		);
+		const screen = await renderBatchItemsTable('CANCEL_PROCESS_INSTANCE');
+		await expect.element(screen.getByText('No items yet')).toBeVisible();
+
+		worker.use(mockQueryBatchOperationItemsEndpoint({successResponse: ITEMS_LOAD_ERROR}));
+		window.dispatchEvent(new Event('visibilitychange'));
+
+		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
+		await expect.element(screen.getByText('No items yet')).not.toBeInTheDocument();
+	});
+
+	it('should load the next page and keep the first page when retrying after it fails', async ({worker}) => {
+		worker.use(mockItemsFrom(0, itemsPage(0)));
+		const screen = await renderScrollableBatchItemsTable();
+		await expect.element(screen.getByRole('link', {name: 'View process instance 0'})).toBeVisible();
+		worker.use(mockItemsFrom(50, ITEMS_LOAD_ERROR));
+		await userEvent.wheel(screen.getByRole('table'), {delta: {y: 100_000}});
+		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
+
+		worker.use(mockItemsFrom(50, itemsPage(50)));
+		await userEvent.click(screen.getByRole('button', {name: 'Retry'}));
+
+		await expect.element(screen.getByRole('link', {name: 'View process instance 50'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'View process instance 0'})).toBeInTheDocument();
 		await expect.element(screen.getByText("Couldn't fetch data")).not.toBeInTheDocument();
 	});
 });
