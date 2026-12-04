@@ -39,13 +39,14 @@ import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.coverage.model.CoverageReport;
 import io.camunda.process.test.api.judge.JudgeConfig;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
+import io.camunda.process.test.api.testresult.ProcessTestResult;
 import io.camunda.process.test.impl.client.CamundaClockClient;
 import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.lifecycle.CamundaProcessTestLifecycleBuilderImpl;
 import io.camunda.process.test.impl.lifecycle.CamundaProcessTestLifecycleImpl;
 import io.camunda.process.test.impl.lifecycle.TestCaseLifecycleImpl;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
-import io.camunda.process.test.impl.testresult.ProcessTestResult;
+import io.camunda.process.test.impl.testresult.ProcessTestResultImpl;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
@@ -192,7 +193,7 @@ class CamundaProcessTestLifecycleTest {
     final StringBuilder output = new StringBuilder();
     final CamundaProcessTestLifecycleImpl lifecycle =
         startLifecycle(DataDeletionMode.NONE, output::append);
-    when(resultCollector.collect()).thenReturn(new ProcessTestResult());
+    when(resultCollector.collect()).thenReturn(new ProcessTestResultImpl());
 
     final TestCaseLifecycle testCase = lifecycle.newTestCase();
     testCase.begin();
@@ -213,6 +214,36 @@ class CamundaProcessTestLifecycleTest {
     // then
     verify(resultCollector).collect();
     assertThat(output.toString()).startsWith("Process test results");
+  }
+
+  @Test
+  void shouldCollectTestResult() {
+    // given
+    final CamundaProcessTestLifecycleImpl lifecycle = startLifecycle(DataDeletionMode.NONE);
+    final ProcessTestResultImpl expectedResult = new ProcessTestResultImpl();
+    when(resultCollector.collect()).thenReturn(expectedResult);
+
+    final TestCaseLifecycle testCase = lifecycle.newTestCase();
+    testCase.begin();
+    ((TestCaseLifecycleImpl) testCase).useResultCollector(resultCollector);
+
+    // when
+    final ProcessTestResult result = testCase.collectTestResult();
+
+    // then
+    assertThat(result).isSameAs(expectedResult);
+  }
+
+  @Test
+  void shouldFailToCollectTestResultWithoutBegin() {
+    // given
+    final CamundaProcessTestLifecycleImpl lifecycle = startLifecycle(DataDeletionMode.NONE);
+    final TestCaseLifecycle testCase = lifecycle.newTestCase();
+
+    // when / then
+    assertThatThrownBy(testCase::collectTestResult)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("begin");
   }
 
   @Test
