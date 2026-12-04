@@ -544,6 +544,20 @@ public final class DistributionStateTest {
     assertThat(distributionState.getDeferralId(3L)).contains(resume12.toId());
   }
 
+  @Test
+  public void shouldIgnoreRemovingAMissingDeferral() {
+    // given
+    final var deferral = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    distributionState.addDeferral(1L, deferral);
+
+    // when
+    distributionState.removeDeferral(2L);
+
+    // then
+    assertThat(distributionState.hasDeferral(2L)).isFalse();
+    assertThat(distributionState.getDeferredDistributionKeys(deferral)).containsExactly(1L);
+  }
+
   private static Deferral suspension(
       final ProcessDefinitionSuspensionIntent intent, final String referenceKey) {
     return new Deferral(ValueType.PROCESS_DEFINITION_SUSPENSION, intent, referenceKey);

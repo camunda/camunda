@@ -53,7 +53,7 @@ public interface MutableDistributionState extends DistributionState {
   /** Adds that this partition deferred completing the given work for the given distribution. */
   void addDeferral(long distributionKey, Deferral deferral);
 
-  /** Removes the deferral of the given distribution. */
+  /** Removes the deferral of the given distribution, if it has one. */
   void removeDeferral(long distributionKey);
 
   /**

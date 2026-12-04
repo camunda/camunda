@@ -491,8 +491,11 @@ public class DbDistributionState implements MutableDistributionState {
   @Override
   public void removeDeferral(final long distributionKey) {
     this.distributionKey.wrapLong(distributionKey);
-    deferralId.wrapBuffer(
-        deferredByDistributionKeyColumnFamily.get(this.distributionKey).getBuffer());
+    final var storedDeferralId = deferredByDistributionKeyColumnFamily.get(this.distributionKey);
+    if (storedDeferralId == null) {
+      return;
+    }
+    deferralId.wrapBuffer(storedDeferralId.getBuffer());
     deferredByDeferralIdColumnFamily.deleteExisting(deferralIdDistributionKey);
     deferredByDistributionKeyColumnFamily.deleteExisting(this.distributionKey);
   }
