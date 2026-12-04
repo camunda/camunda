@@ -6,7 +6,6 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useNavigate} from '@tanstack/react-router';
@@ -71,7 +70,7 @@ function useBulkDelete({selectedCount, includedIds, excludedIds, filter, onDelet
 			actionButtonLabel: t('operate.decisions.toolbar.deleteSuccessActionLabel'),
 			onActionButtonClick: () => {
 				void navigate({
-					to: `${OPERATE_BASE}/batch-operations/$batchOperationKey` as const,
+					to: '/operate/batch-operations/$batchOperationKey',
 					params: {batchOperationKey},
 				});
 			},
@@ -91,8 +90,8 @@ function useBulkDelete({selectedCount, includedIds, excludedIds, filter, onDelet
 
 	const selectionCountLabel =
 		selectedCount === 1
-			? t('operate.decisions.toolbar.itemSelected', {count: selectedCount})
-			: t('operate.decisions.toolbar.itemsSelected', {count: selectedCount});
+			? t('operate.decisions.ds.toolbar.instanceSelected', {count: selectedCount})
+			: t('operate.decisions.ds.toolbar.instancesSelected', {count: selectedCount});
 
 	const dialogProps: BulkDeleteDialogProps = {
 		open: showDeleteModal,

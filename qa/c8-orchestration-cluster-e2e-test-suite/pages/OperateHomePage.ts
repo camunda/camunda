@@ -32,9 +32,9 @@ class OperateHomePage {
 
   constructor(page: Page) {
     this.page = page;
-    this.operateBanner = page.getByRole('link', {
-      name: /^Camunda(?: logo)? Operate$/,
-    });
+    this.operateBanner = page
+      .getByRole('navigation', {name: 'Camunda context'})
+      .getByRole('link', {name: 'Operate', exact: true});
     this.dashboardLink = page.getByRole('link', {name: 'Dashboard'});
     this.processesTab = page.getByRole('link', {name: 'Processes'}).first();
     this.decisionsTab = page.getByRole('link', {name: 'Decisions'});
@@ -62,7 +62,9 @@ class OperateHomePage {
       .getByTestId('variable-operation-spinner')
       .locator('circle')
       .nth(1);
-    this.userMenuButton = page.getByRole('button', {name: /^User menu/});
+    this.userMenuButton = page.getByRole('button', {
+      name: /^(User menu|Settings$)/,
+    });
     this.logoutButton = page.getByRole('menuitem', {name: /log out/i});
     this.openButton = page
       .getByTestId('variable-testVariable')

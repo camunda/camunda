@@ -201,7 +201,7 @@ const InstanceDiagram: React.FC = () => {
 			return;
 		}
 		const instancePathname = router.buildLocation({
-			to: '/operate-preview/processes/$processInstanceId',
+			to: '/operate/processes/$processInstanceId',
 			params: {processInstanceId},
 			search: {},
 		}).pathname;
@@ -248,7 +248,7 @@ const InstanceDiagram: React.FC = () => {
 				const calledInstance = called.items[0];
 				if (called.page.totalItems === 1 && calledInstance) {
 					await navigate({
-						to: '/operate-preview/processes/$processInstanceId/details',
+						to: '/operate/processes/$processInstanceId/details',
 						params: {processInstanceId: calledInstance.processInstanceKey},
 						search: {},
 					});
@@ -261,7 +261,7 @@ const InstanceDiagram: React.FC = () => {
 				const calledDecision = called.items[0];
 				if (called.page.totalItems === 1 && calledDecision) {
 					await navigate({
-						to: '/operate-preview/decisions/$decisionInstanceId',
+						to: '/operate/decisions/$decisionInstanceId',
 						params: {decisionInstanceId: calledDecision.decisionEvaluationInstanceKey},
 					});
 				}
@@ -305,6 +305,7 @@ const InstanceDiagram: React.FC = () => {
 					emptyMessage: {
 						heading: t('operate.processInstance.diagram.noDiagram'),
 						description: t('operate.processInstance.ds.diagram.noDiagramDescription'),
+						headingLevel: 2,
 					},
 				} as const)
 			: ({status} as const);

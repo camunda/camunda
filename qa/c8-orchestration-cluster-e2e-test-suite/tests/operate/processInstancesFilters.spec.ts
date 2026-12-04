@@ -122,17 +122,15 @@ test.describe('Process Instances Filters', () => {
         },
         onFailure: async () => {
           await page.reload();
-          await operateFiltersPanelPage.selectProcess(
-            'Process With Multiple Versions',
-          );
-          await operateFiltersPanelPage.selectVersion('2');
         },
       });
     });
 
     await test.step('Change version and see flow node filter has been reset', async () => {
       await operateFiltersPanelPage.selectVersion('1');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue('');
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
+        'Search by process element',
+      );
 
       await operateFiltersPanelPage.selectFlowNode('StartEvent_1');
       await waitForAssertion({
@@ -150,7 +148,7 @@ test.describe('Process Instances Filters', () => {
     await test.step('Select another flow node from the diagram', async () => {
       await operateProcessesPage.diagram.clickFlowNode('alwaysFails');
 
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue(
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
         'Always fails',
       );
     });
@@ -162,7 +160,9 @@ test.describe('Process Instances Filters', () => {
         operateProcessesPage.noMatchingInstancesMessage,
       ).toBeHidden();
 
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue('');
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
+        'Search by process element',
+      );
     });
   });
 
@@ -194,7 +194,7 @@ test.describe('Process Instances Filters', () => {
     await test.step('Inline filter narrows the list', async () => {
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
             timeout: 30_000,
           });
         },
@@ -263,7 +263,7 @@ test.describe('Process Instances Filters', () => {
     await test.step('Check that process instances table is filtered correctly', async () => {
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -288,17 +288,14 @@ test.describe('Process Instances Filters', () => {
     await test.step('Re-open modal and verify JSON editor', async () => {
       await operateFiltersPanelPage.openVariableFilterModal();
       await operateFiltersPanelPage.openJsonEditorForRow(0);
+      const jsonEditorDialog = page.getByRole('dialog', {
+        name: 'Edit value: filtersTest',
+      });
+      await expect(jsonEditorDialog).toBeVisible();
       await expect(
-        operateFiltersPanelPage.variableFilterDialog.getByText(
-          'Edit value: filtersTest',
-        ),
+        jsonEditorDialog.getByText(orderProcessFiltersValue),
       ).toBeVisible();
-      await expect(
-        operateFiltersPanelPage.variableFilterDialog.getByText(
-          orderProcessFiltersValue,
-        ),
-      ).toBeVisible();
-      await operateFiltersPanelPage.cancelVariableFilterModal();
+      await operateFiltersPanelPage.cancelJsonEditorModal();
       await operateFiltersPanelPage.cancelVariableFilterModal();
       // The second Cancel closes the modal via a route change. Without waiting
       // for it to fully unmount, the next step's openVariableFilterModal() can
@@ -319,7 +316,9 @@ test.describe('Process Instances Filters', () => {
     });
 
     await test.step('Check that oneOf filter matches both values', async () => {
-      await expect(page.getByText('2 results')).toBeVisible({timeout: 60000});
+      await expect(page.getByText(/\b2 results\b/)).toBeVisible({
+        timeout: 60000,
+      });
       await expect(
         operateProcessesPage.processInstancesTable.getByText(
           orderProcessInstanceKey.toString(),
@@ -359,7 +358,7 @@ test.describe('Process Instances Filters', () => {
       await operateFiltersPanelPage.clickCompletedInstancesCheckbox();
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -393,10 +392,10 @@ test.describe('Process Instances Filters', () => {
 
       await operateFiltersPanelPage.displayOptionalFilter('End Date Range');
       await operateFiltersPanelPage.pickDateTimeRange({
+        filter: 'End Date Range',
         fromDay: '1',
         toDay: `${day}`,
       });
-      await operateFiltersPanelPage.clickApply();
       await expect
         .poll(() => readTotalResultsCount(page), {timeout: 30000})
         .toBeLessThan(totalBefore);
@@ -437,12 +436,12 @@ test.describe('Process Instances Filters', () => {
     await test.step('Filter by Start Date Range and assert results', async () => {
       await operateFiltersPanelPage.displayOptionalFilter('Start Date Range');
       await operateFiltersPanelPage.pickDateTimeRange({
+        filter: 'Start Date Range',
         fromDay: '1',
         toDay: '1',
         fromTime: '00:00:00',
-        toTime: '00:00:00',
+        toTime: '00:00:01',
       });
-      await operateFiltersPanelPage.clickApply();
       await expect(
         operateProcessesPage.noMatchingInstancesMessage,
       ).toBeVisible();
@@ -472,7 +471,7 @@ test.describe('Process Instances Filters', () => {
       await operateFiltersPanelPage.clickCompletedInstancesCheckbox();
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -486,7 +485,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -550,7 +549,7 @@ test.describe('Process Instances Filters', () => {
           await expect(operateProcessesPage.processInstanceKeyCell).toHaveText(
             variableProcessInstanceKey,
           );
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -582,7 +581,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('2 results')).toBeVisible();
+          await expect(page.getByText(/\b2 results\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -603,13 +602,12 @@ test.describe('Process Instances Filters', () => {
     await test.step('Filter by end and start date range', async () => {
       await operateFiltersPanelPage.displayOptionalFilter('Start Date Range');
       await operateFiltersPanelPage.pickDateTimeRange({
+        filter: 'Start Date Range',
         fromDay: '1',
         toDay: '1',
         fromTime: '00:00:00',
-        toTime: '00:00:00',
+        toTime: '00:00:01',
       });
-      await operateFiltersPanelPage.clickApply();
-
       await waitForAssertion({
         assertion: async () => {
           await expect(
@@ -626,13 +624,12 @@ test.describe('Process Instances Filters', () => {
       const todayDate = new Date();
 
       await operateFiltersPanelPage.pickDateTimeRange({
+        filter: 'End Date Range',
         fromDay: todayDate.getDate().toString(),
         toDay: todayDate.getDate().toString(),
         fromTime: '00:00:00',
         toTime: '23:59:59',
       });
-      await operateFiltersPanelPage.clickApply();
-
       await waitForAssertion({
         assertion: async () => {
           await expect(
@@ -651,13 +648,12 @@ test.describe('Process Instances Filters', () => {
       await expect(operateFiltersPanelPage.startDateFilter).toBeVisible();
 
       await operateFiltersPanelPage.pickDateTimeRange({
+        filter: 'Start Date Range',
         fromDay: todayDate.getDate().toString(),
         toDay: todayDate.getDate().toString(),
         fromTime: '00:00:00',
         toTime: '23:59:59',
       });
-
-      await operateFiltersPanelPage.clickApply();
 
       await waitForAssertion({
         assertion: async () => {
@@ -706,7 +702,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('2 results')).toBeVisible();
+          await expect(page.getByText(/\b2 results\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -768,7 +764,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('2 results')).toBeVisible();
+          await expect(page.getByText(/\b2 results\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -788,7 +784,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();
@@ -806,7 +802,7 @@ test.describe('Process Instances Filters', () => {
       await operateFiltersPanelPage.selectProcess('NamedEventsProcess');
       await waitForAssertion({
         assertion: async () => {
-          await expect(operateFiltersPanelPage.processNameFilter).toHaveValue(
+          await expect(operateFiltersPanelPage.processNameFilter).toHaveText(
             'NamedEventsProcess',
           );
         },
@@ -819,38 +815,38 @@ test.describe('Process Instances Filters', () => {
 
     await test.step('Click start flow node and assert filter value and results', async () => {
       await operateDiagramPage.clickFlowNode('StartEvent_OrderReceived');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue(
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
         'Order received',
       );
     });
 
     await test.step('Click task flow nodes and assert filter value and results', async () => {
       await operateDiagramPage.clickFlowNode('Activity_SendOrderConfirmation');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue(
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
         'Send order confirmation',
       );
 
       await operateDiagramPage.clickFlowNode('Activity_PackItems');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue(
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
         'Pack Items',
       );
 
       await operateDiagramPage.clickFlowNode('Activity_SendItems');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue(
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
         'Send items',
       );
     });
 
     await test.step('Click end event flow node and assert filter value and results', async () => {
       await operateDiagramPage.clickFlowNode('Event_OrderFulfilled');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue(
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
         'Order fulfilled',
       );
     });
 
     await test.step('Click intermediate throw event flow node and assert results', async () => {
       await operateDiagramPage.clickFlowNode('Event_OrderConfirmed');
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue(
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
         'Order Confirmed',
       );
     });
@@ -858,7 +854,9 @@ test.describe('Process Instances Filters', () => {
     await test.step('Click same flow node again and see filter is removed', async () => {
       await operateDiagramPage.clickFlowNode('Event_OrderConfirmed');
 
-      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveValue('');
+      await expect(operateFiltersPanelPage.flowNodeFilter).toHaveText(
+        'Search by process element',
+      );
     });
   });
 
@@ -903,7 +901,7 @@ test.describe('Process Instances Filters', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
         },
         onFailure: async () => {
           await page.reload();

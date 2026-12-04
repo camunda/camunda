@@ -101,7 +101,7 @@ describe('<Dashboard />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate-preview'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
 
 		await expect.element(screen.getByRole('heading', {name: 'Dashboard'})).toBeInTheDocument();
 	});
@@ -121,7 +121,7 @@ describe('<Dashboard />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate-preview'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
 
 		await expect.element(screen.getByTestId('metric-panel')).toBeVisible();
 	});
@@ -141,7 +141,7 @@ describe('<Dashboard />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate-preview'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
 
 		await expect.element(screen.getByText('Process instances by name')).toBeVisible();
 		await expect.element(screen.getByText('Process incidents by error message')).toBeVisible();
@@ -162,7 +162,7 @@ describe('<Dashboard />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate-preview'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
 
 		await expect.element(screen.getByText('Process One', {exact: false})).toBeVisible();
 		await expect.element(screen.getByText('Payment gateway request timed out')).toBeVisible();
@@ -186,11 +186,51 @@ describe('<Dashboard />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate-preview'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
 
 		await expect.element(screen.getByText('No running process instances')).toBeVisible();
 		await expect.element(screen.getByRole('link', {name: 'Learn more about Operate'})).toBeVisible();
 	});
+
+	it('should show the lists again when a poll fails after an empty response and recover on the next success', async ({
+		worker,
+	}) => {
+		worker.use(
+			mockGetProcessDefinitionInstanceStatisticsEndpoint({
+				schema: PROCESS_STATS_REQUEST_SCHEMA,
+				successResponse: STATS_RESPONSE_EMPTY,
+				failureResponse: FAILURE_RESPONSE,
+			}),
+			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
+				schema: INCIDENTS_REQUEST_SCHEMA,
+				successResponse: INCIDENTS_RESPONSE_EMPTY,
+				failureResponse: FAILURE_RESPONSE,
+			}),
+			mockCurrentUserEndpoint({successResponse: CURRENT_USER_RESPONSE}),
+			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
+		);
+		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
+		await expect.element(screen.getByText('No running process instances')).toBeVisible();
+
+		worker.use(
+			mockGetProcessDefinitionInstanceStatisticsEndpoint({
+				schema: PROCESS_STATS_REQUEST_SCHEMA,
+				successResponse: new HttpResponse(null, {status: 500}),
+				failureResponse: FAILURE_RESPONSE,
+			}),
+		);
+		await expect.element(screen.getByText('Process incidents by error message'), {timeout: 10000}).toBeVisible();
+		await expect.element(screen.getByText('No running process instances')).not.toBeInTheDocument();
+
+		worker.use(
+			mockGetProcessDefinitionInstanceStatisticsEndpoint({
+				schema: PROCESS_STATS_REQUEST_SCHEMA,
+				successResponse: STATS_RESPONSE_WITH_INSTANCES,
+				failureResponse: FAILURE_RESPONSE,
+			}),
+		);
+		await expect.element(screen.getByText('Process One', {exact: false}), {timeout: 10000}).toBeVisible();
+	}, 30000);
 
 	it('should not render the incidents tile when there are no running instances', async ({worker}) => {
 		worker.use(
@@ -210,7 +250,7 @@ describe('<Dashboard />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate-preview'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
 
 		await expect.element(screen.getByText('Process instances by name')).toBeVisible();
 		await expect.element(screen.getByText('Process incidents by error message')).not.toBeInTheDocument();
@@ -238,7 +278,7 @@ describe('<Dashboard />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate-preview'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
 
 		await expect.element(screen.getByRole('link', {name: 'Go to Modeler'})).toBeVisible();
 	});
@@ -253,7 +293,7 @@ describe('<Dashboard />', () => {
 			mockQueryProcessDefinitionsEndpoint({successResponse: NO_DRAINING_RESPONSE}),
 		);
 
-		const screen = await renderWithRouter(Dashboard, {path: '/operate-preview'});
+		const screen = await renderWithRouter(Dashboard, {path: '/operate'});
 
 		await expect.element(screen.getByTestId('instances-bar-skeleton')).toBeVisible();
 		await expect.element(screen.getByTestId('total-instances-link')).not.toBeInTheDocument();

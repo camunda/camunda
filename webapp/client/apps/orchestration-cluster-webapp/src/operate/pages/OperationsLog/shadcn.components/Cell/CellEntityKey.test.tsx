@@ -14,8 +14,8 @@ import {CellEntityKey} from './CellEntityKey';
 
 function renderEntityKey(item: ReturnType<typeof createAuditLog>, tenantId?: string) {
 	return renderWithRouter(() => <CellEntityKey item={item} tenantId={tenantId} />, {
-		path: '/operate-preview/operations-log',
-		initialEntry: '/operate-preview/operations-log',
+		path: '/operate/operations-log',
+		initialEntry: '/operate/operations-log',
 	});
 }
 
@@ -35,7 +35,7 @@ describe('<CellEntityKey /> (design system)', () => {
 			entityKey: '2251799813685280',
 			batchOperationKey: null,
 			linkName: 'View process instance 2251799813685280',
-			href: '/operate-preview/processes/2251799813685280',
+			href: '/operate/processes/2251799813685280',
 		},
 		{
 			entityType: 'DECISION',
@@ -43,7 +43,7 @@ describe('<CellEntityKey /> (design system)', () => {
 			entityKey: '2251799813685281',
 			batchOperationKey: null,
 			linkName: 'View decision instance 2251799813685281',
-			href: '/operate-preview/decisions/2251799813685281',
+			href: '/operate/decisions/2251799813685281',
 		},
 		{
 			entityType: 'BATCH',
@@ -51,7 +51,7 @@ describe('<CellEntityKey /> (design system)', () => {
 			entityKey: '2251799813685282',
 			batchOperationKey: '2251799813685282',
 			linkName: 'View batch operation 2251799813685282',
-			href: '/operate-preview/batch-operations/2251799813685282',
+			href: '/operate/batch-operations/2251799813685282',
 		},
 	] as const)('should keep the $entityType entity link inside the design system preview', async (testCase) => {
 		const screen = await renderEntityKey(
@@ -74,6 +74,6 @@ describe('<CellEntityKey /> (design system)', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View process instance 2251799813685280'}))
-			.toHaveAttribute('href', '/operate-preview/processes/2251799813685280?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/processes/2251799813685280?tenantId=tenant-a');
 	});
 });

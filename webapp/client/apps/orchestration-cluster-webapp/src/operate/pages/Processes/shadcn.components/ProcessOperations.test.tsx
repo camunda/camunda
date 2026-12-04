@@ -74,7 +74,7 @@ function renderOperations(definition: ProcessDefinition = DEFINITION) {
 				<Notifications />
 			</>
 		),
-		{path: '/operate-preview/processes', initialEntry: '/operate-preview/processes?process=order-process&version=2'},
+		{path: '/operate/processes', initialEntry: '/operate/processes?process=order-process&version=2'},
 	);
 }
 
@@ -105,7 +105,9 @@ describe('<ProcessOperations /> (design system)', () => {
 
 		const screen = await renderOperations();
 
-		await expect.element(screen.getByRole('button', {name: `Delete. ${RUNNING_INSTANCES_TITLE}`})).toBeDisabled();
+		await expect
+			.element(screen.getByRole('button', {name: `Delete. ${RUNNING_INSTANCES_TITLE}`, exact: true}))
+			.toBeDisabled();
 	});
 
 	it('should keep deletion enabled while running instances are unknown', async ({worker}) => {
@@ -148,7 +150,7 @@ describe('<ProcessOperations /> (design system)', () => {
 					</section>
 				</>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await expect

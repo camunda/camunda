@@ -95,7 +95,7 @@ export class OperateProcessInstanceViewModificationModePage {
       name: /Add single (flow node|element) instance/i,
     });
     this.moveAllButtononPopup = page
-      .getByTestId('popover')
+      .getByRole('dialog', {name: 'Element Modifications'})
       .getByRole('button', {name: /Move all/i});
     this.cancelButtonPopup = page.getByTitle(
       /Cancel selected instance in this (flow node|element)/i,
@@ -112,12 +112,15 @@ export class OperateProcessInstanceViewModificationModePage {
     this.moveTokensMessage = page.getByText(
       /Select the target (flow node|element) in the diagram/,
     );
-    this.diagram = this.page.getByTestId('diagram');
+    this.diagram = this.page.getByRole('region', {
+      name: 'Diagram',
+      exact: true,
+    });
     this.resetDiagramZoomButton = page.getByRole('button', {
       name: 'Reset diagram zoom',
     });
     this.multipleInstancesAlert = page
-      .getByTestId('popover')
+      .getByRole('dialog', {name: 'Element Modifications'})
       .getByText(
         'To modify a specific instance, select it in the Instance History below.',
       );
@@ -436,15 +439,10 @@ export class OperateProcessInstanceViewModificationModePage {
     await this.clickApplyButtonModificationsDialog();
   }
 
-  async getBadgeLocatorForModificationOverlay(elementLocator: Locator) {
-    const badgeLocator = elementLocator.getByTestId(/^badge-/);
-    return await badgeLocator.getAttribute('data-testid');
-  }
-
   async getModificationOverlayLocatorByElementName(elementName: string) {
     return this.page
       .locator(`[data-container-id="${elementName}"]`)
-      .getByTestId('modifications-overlay');
+      .getByRole('img', {name: /\d+ (added|canceled)$/});
   }
 
   async verifyModificationOverlay(
@@ -454,22 +452,12 @@ export class OperateProcessInstanceViewModificationModePage {
     const flowNodeModificationOverlay =
       await this.getModificationOverlayLocatorByElementName(flowNodeName);
     await expect(flowNodeModificationOverlay).toBeVisible();
-
-    const flowNodeModificationOverlayText =
-      await flowNodeModificationOverlay.innerText();
-    const flowNodeModificationOverlayBadgeValue =
-      await this.getBadgeLocatorForModificationOverlay(
-        flowNodeModificationOverlay,
-      );
-
-    if (tokenChange < 0) {
-      tokenChange = -tokenChange;
-      expect(flowNodeModificationOverlayBadgeValue).toContain('minus');
-    } else {
-      expect(flowNodeModificationOverlayBadgeValue).toContain('plus');
-    }
-
-    expect(flowNodeModificationOverlayText).toContain(tokenChange.toString());
+    await expect(flowNodeModificationOverlay).toHaveAttribute(
+      'title',
+      new RegExp(
+        `${Math.abs(tokenChange)} ${tokenChange < 0 ? 'canceled' : 'added'}$`,
+      ),
+    );
   }
 
   async cancelOneTokenUsingHistory(flowNodeName: string): Promise<void> {
@@ -478,7 +466,7 @@ export class OperateProcessInstanceViewModificationModePage {
     await this.history.getByRole('treeitem', {selected: true}).first().click();
     await expect(
       this.page
-        .getByTestId('popover')
+        .getByRole('dialog', {name: 'Element Modifications'})
         .getByText('Selected running instances: 1'),
     ).toBeVisible();
     await this.clickCancelButtononPopup();

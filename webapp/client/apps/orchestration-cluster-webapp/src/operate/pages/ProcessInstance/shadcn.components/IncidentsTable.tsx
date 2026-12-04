@@ -67,7 +67,7 @@ const ElementName: React.FC<{
 		const label = `${decisionInstance.decisionDefinitionName} - ${decisionInstance.decisionInstanceKey}`;
 		return (
 			<Link
-				to="/operate-preview/decisions/$decisionInstanceId"
+				to="/operate/decisions/$decisionInstanceId"
 				params={{decisionInstanceId: decisionInstance.decisionInstanceKey}}
 				search={{tenantId}}
 				className={cn(linkVariants(), 'block min-w-0')}
@@ -82,7 +82,7 @@ const ElementName: React.FC<{
 		const label = `${incident.elementId} - ${incident.processDefinitionName} - ${incident.processInstanceKey}`;
 		return (
 			<Link
-				to="/operate-preview/processes/$processInstanceId"
+				to="/operate/processes/$processInstanceId"
 				params={{processInstanceId: incident.processInstanceKey}}
 				search={{elementId: incident.elementId, tenantId}}
 				className={cn(linkVariants(), 'block min-w-0')}
@@ -194,7 +194,7 @@ const IncidentsTable: React.FC<Props> = ({
 					/>
 					{type === 'process' ? (
 						<Link
-							to="/operate-preview/processes/$processInstanceId"
+							to="/operate/processes/$processInstanceId"
 							params={{processInstanceId: key}}
 							search={{tenantId}}
 							title={label}
@@ -204,7 +204,7 @@ const IncidentsTable: React.FC<Props> = ({
 						</Link>
 					) : (
 						<Link
-							to="/operate-preview/decisions/$decisionInstanceId"
+							to="/operate/decisions/$decisionInstanceId"
 							params={{decisionInstanceId: key}}
 							search={{tenantId}}
 							title={label}

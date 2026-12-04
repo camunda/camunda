@@ -102,7 +102,7 @@ test('should delete the selected DRD, refresh decisions and preserve tenant and 
 	await refresh;
 	await expect(page.getByText('Operation created', {exact: true})).toBeVisible();
 	await expect(operateDecisionsPage.deleteDefinitionButton).not.toBeVisible();
-	await expect(page.getByText('There is no Decision selected')).toBeVisible();
+	await expect(operateDecisionsPage.decisionPanel.getByRole('heading', {name: 'Select a decision'})).toBeVisible();
 	await expect(page).toHaveURL(
 		(url) =>
 			!url.searchParams.has('decisionDefinitionId') &&
@@ -111,13 +111,47 @@ test('should delete the selected DRD, refresh decisions and preserve tenant and 
 			url.searchParams.get('businessId') === 'order-1',
 	);
 	await page.reload();
-	await expect(page.getByRole('combobox', {name: 'Name', exact: true})).toHaveValue('');
+	await expect(page.getByRole('combobox', {name: 'Name', exact: true})).toHaveText('Search by decision name');
 	await expect(operateDecisionsPage.deleteDefinitionButton).not.toBeVisible();
 	await page.goBack();
 	await expect(page).toHaveURL(
 		(url) => url.searchParams.get('businessId') === 'previous' && !url.searchParams.has('decisionDefinitionId'),
 	);
 	await expect(page.getByText("Couldn't find the decision", {exact: true})).not.toBeVisible();
+});
+
+test('should link to the created batch operation after deleting a DRD', async ({
+	network,
+	page,
+	operateDecisionsPage,
+}) => {
+	network.use(
+		mockDeleteResourceEndpoint({
+			successResponse: HttpResponse.json({
+				resourceKey: DEFINITION.decisionRequirementsKey,
+				batchOperation: {
+					batchOperationKey: 'decision-delete-2',
+					batchOperationType: 'DELETE_DECISION_INSTANCE',
+				},
+			}),
+		}),
+		mockGetBatchOperationEndpoint({
+			successResponse: HttpResponse.json(
+				createBatchOperation({
+					batchOperationKey: 'decision-delete-2',
+					batchOperationType: 'DELETE_DECISION_INSTANCE',
+				}),
+			),
+		}),
+		mockQueryBatchOperationItemsEndpoint({
+			successResponse: HttpResponse.json(createQueryBatchOperationItemsResponse()),
+		}),
+	);
+	await operateDecisionsPage.goto(SEARCH);
+	await operateDecisionsPage.deleteDefinition();
+	await page.getByRole('button', {name: 'Go to operation details'}).click();
+
+	await expect(page).toHaveURL('/operate/batch-operations/decision-delete-2');
 });
 
 test('should open the started batch operation from the decision instance deletion notification within a deployment prefix', async ({
@@ -162,7 +196,7 @@ test('should open the started batch operation from the decision instance deletio
 
 	await page.getByRole('checkbox', {name: 'Select row 2251799813702856-1'}).check({force: true});
 	await page.getByRole('button', {name: 'Delete', exact: true}).click();
-	await page.getByRole('dialog').getByRole('button', {name: 'Delete', exact: true}).click();
+	await page.getByRole('alertdialog').getByRole('button', {name: 'Delete', exact: true}).click();
 	await page.getByRole('button', {name: 'Go to operation details'}).click();
 
 	await expect(page).toHaveURL('/deployment/operate/batch-operations/decision-deletion-1');

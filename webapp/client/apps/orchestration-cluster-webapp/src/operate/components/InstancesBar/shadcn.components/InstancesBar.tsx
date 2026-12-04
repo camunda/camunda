@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {useTranslation} from 'react-i18next';
 import {Text, Tooltip, TooltipContent, TooltipTrigger, type TypographyVariant} from '@camunda/design-system';
 import {Timer} from '@camunda/design-system/icons';
 import {cn} from '#/shared/cn';
@@ -55,6 +56,7 @@ const InstancesBar: React.FC<Props> = ({
 	size,
 	className,
 }) => {
+	const {t} = useTranslation();
 	const successBadgeClassName = 'text-success-foreground-strong [.dark_&]:text-[var(--success-foreground-subtle)]';
 	const total = (activeInstancesCount ?? 0) + incidentsCount;
 	const incidentsBarRatio = total === 0 ? 0 : (100 * incidentsCount) / total;
@@ -75,6 +77,8 @@ const InstancesBar: React.FC<Props> = ({
 			<Text as="div" variant={wrapperVariant[size]} className="flex">
 				<div
 					data-testid="incident-instances-badge"
+					role="img"
+					aria-label={t('operate.shared.instancesBar.incidents', {count: incidentsCount})}
 					className={cn(
 						'min-w-12 tabular-nums',
 						hasIncidents ? 'text-danger-foreground-subtle' : 'text-neutral-foreground-subtle',
@@ -122,6 +126,8 @@ const InstancesBar: React.FC<Props> = ({
 						{showActiveInstancesCount && (
 							<div
 								data-testid="active-instances-badge"
+								role="img"
+								aria-label={t('operate.shared.instancesBar.active', {count: activeInstancesCount})}
 								className={cn(
 									'ml-auto min-w-[6ch] text-right tabular-nums',
 									hasActiveInstances ? successBadgeClassName : 'text-foreground',
@@ -135,6 +141,8 @@ const InstancesBar: React.FC<Props> = ({
 				{label && showActiveInstancesCount && (
 					<div
 						data-testid="active-instances-badge"
+						role="img"
+						aria-label={t('operate.shared.instancesBar.active', {count: activeInstancesCount})}
 						className={cn(
 							'ml-auto min-w-[6ch] pl-4 text-right tabular-nums',
 							hasActiveInstances ? successBadgeClassName : 'text-foreground',

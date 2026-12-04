@@ -31,12 +31,12 @@ const BASE_SEARCH: ProcessesSearch = {
 	completed: false,
 	canceled: false,
 };
-const PATH = '/operate-preview/processes';
+const PATH = '/operate/processes';
 
-function renderInstancesTable(search: ProcessesSearch = BASE_SEARCH) {
+function renderInstancesTable(search: ProcessesSearch = BASE_SEARCH, width?: number) {
 	return renderWithRouter(
 		() => (
-			<div style={{height: '100vh'}}>
+			<div style={{height: '100vh', width}}>
 				<InstancesTable search={search} processDefinitionSelection={{kind: 'no-match'}} onMigrationEnter={vi.fn()} />
 			</div>
 		),
@@ -86,6 +86,18 @@ describe('<InstancesTable /> (design system)', () => {
 		await expect
 			.element(screen.getByRole('link', {name: /View parent instance 2251799813685000/}))
 			.toHaveAttribute('href', expect.stringMatching(/\/processes\/2251799813685000$/));
+	});
+
+	it('should keep the operations column visible when the table is narrower than its columns', async ({worker}) => {
+		worker.use(mockInstances([createProcessInstance({processInstanceKey: '2251799813685249'})]));
+
+		const screen = await renderInstancesTable(BASE_SEARCH, 480);
+
+		await expect
+			.element(screen.getByRole('button', {name: 'Cancel instance 2251799813685249'}))
+			.toBeInViewport({ratio: 1});
+		await expect.element(screen.getByRole('cell', {name: 'Operations', exact: true})).toBeInViewport({ratio: 1});
+		await expect.element(screen.getByRole('cell', {name: 'End date', exact: true})).not.toBeInViewport();
 	});
 
 	it('should expose the instance state as text for screen readers', async ({worker}) => {
@@ -210,6 +222,33 @@ describe('<InstancesTable /> (design system)', () => {
 
 		await expect.element(screen.getByText('Select an instance state')).toBeVisible();
 		await expect.element(screen.getByText('To see results, select at least one instance state')).toBeVisible();
+	});
+
+	it('should not ask for a state when only suspended is selected and nothing matches', async ({worker}) => {
+		worker.use(mockInstances([]));
+
+		const screen = await renderInstancesTable({
+			...BASE_SEARCH,
+			active: false,
+			incidents: false,
+			suspended: true,
+		});
+
+		await expect.element(screen.getByText('No running instances yet')).toBeVisible();
+		await expect.element(screen.getByText('Select an instance state')).not.toBeInTheDocument();
+	});
+
+	it('should keep polling a suspended-only view, since a resume elsewhere can change it', async ({worker}) => {
+		vi.useFakeTimers({shouldAdvanceTime: true});
+		worker.use(mockInstances([createProcessInstance({processInstanceKey: '1', state: 'SUSPENDED'})]));
+
+		const screen = await renderInstancesTable({...BASE_SEARCH, active: false, incidents: false, suspended: true});
+		await expect.element(screen.getByRole('row', {name: /Suspended/})).toBeVisible();
+
+		worker.use(mockInstances([]));
+		await vi.advanceTimersByTimeAsync(5000);
+
+		await expect.element(screen.getByText('No running instances yet')).toBeVisible();
 	});
 
 	it('should not show the empty message while the first page is loading', async ({worker}) => {

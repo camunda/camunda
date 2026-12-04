@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useLocation, useNavigate, useRouter} from '@tanstack/react-router';
@@ -26,7 +26,7 @@ import {
 } from '@camunda/design-system';
 import {Plus} from '@camunda/design-system/icons';
 import {RichTextEditor} from '#/operate/shared/Editors/shadcn.components/RichTextEditor';
-import type {EditorHandle} from '#/operate/shared/Editors/RichTextEditor';
+import type {EditorHandle} from '#/operate/shared/Editors/MonacoEditor';
 import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
 import {beautifyJSON} from '#/shared/json/beautifyJSON';
 import {cn} from '#/shared/cn';
@@ -78,8 +78,13 @@ const VariableFilterModal: React.FC = () => {
 	const router = useRouter();
 	const isOpenedFromList = useLocation({select: ({state}) => state.operateVariableFilterOpenedFromList === true});
 	const storedConditions = useVariableConditions();
+	const inlineDraft = useLocation({select: ({state}) => state.operateVariableFilterDraft});
 	const [conditions, setConditions] = useState<VariableCondition[]>(() =>
-		storedConditions.length > 0 ? storedConditions : [createDraft()],
+		inlineDraft !== undefined
+			? [{...inlineDraft, operator: 'equals'}]
+			: storedConditions.length > 0
+				? storedConditions
+				: [createDraft()],
 	);
 	const [rowIds, setRowIds] = useState(() => createRowIds(conditions.length));
 	const [failedSubmit, setFailedSubmit] = useState<FailedSubmit | null>(null);
@@ -123,7 +128,7 @@ const VariableFilterModal: React.FC = () => {
 		if (isOpenedFromList) {
 			router.history.back();
 		} else {
-			void navigate({to: `${OPERATE_BASE}/processes` as const, search: true, replace: true});
+			void navigate({to: OPERATE_PROCESSES_BASE, search: true, replace: true});
 		}
 	};
 

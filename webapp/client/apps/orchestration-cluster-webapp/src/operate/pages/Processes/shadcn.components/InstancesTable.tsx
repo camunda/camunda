@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useEffect, useMemo, useState, type Dispatch, type SetStateAction} from 'react';
 import {createPortal} from 'react-dom';
 import {createLink, useNavigate} from '@tanstack/react-router';
@@ -68,6 +68,9 @@ type Props = {
 const TABLE_CONTAINER_CLASSES = [
 	// Row hover and the ghost icon button hover share a background, so the button needs a stronger one.
 	'[&_[data-slot=icon-button]:hover:not(:disabled)]:bg-[var(--neutral-background-strong)]!',
+	'[&_td:last-child:not(:first-child)]:sticky [&_td:last-child:not(:first-child)]:right-0 [&_td:last-child:not(:first-child)]:z-[1] [&_td:last-child:not(:first-child)]:bg-[var(--neutral-background-subtle)] [&_td:last-child:not(:first-child)]:shadow-[inset_1px_0_0_var(--border)]',
+	'[&_tr:hover:not(:has([role=checkbox][aria-checked=true]))_td:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)] [&_tr:has([role=checkbox][aria-checked=true])_td:last-child:not(:first-child)]:bg-[linear-gradient(var(--accent-background-subtle),var(--accent-background-subtle))]',
+	'[&_th:last-child:not(:first-child)]:sticky [&_th:last-child:not(:first-child)]:right-0 [&_th:last-child:not(:first-child)]:z-10 [&_th:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)] [&_th:last-child:not(:first-child)]:shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]!',
 ].join(' ');
 
 const OPERATION_STATE_ORDER: BatchOperationItemState[] = ['FAILED', 'ACTIVE', 'CANCELED', 'SKIPPED', 'COMPLETED'];
@@ -168,10 +171,10 @@ const InstancesTable: React.FC<Props> = ({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const [operation, send] = useMachine(processBulkOperationMachine, {
-		input: {queryClient, navigate, batchOperationRoute: `${OPERATE_BASE}/batch-operations/$batchOperationKey`},
+		input: {queryClient, navigate, batchOperationRoute: '/operate/batch-operations/$batchOperationKey'},
 	});
 	const [modification, sendModification] = useMachine(processBulkOperationMachine, {
-		input: {queryClient, navigate, batchOperationRoute: `${OPERATE_BASE}/batch-operations/$batchOperationKey`},
+		input: {queryClient, navigate, batchOperationRoute: '/operate/batch-operations/$batchOperationKey'},
 	});
 	const isSubmitting = operation.matches('submitting') || modification.matches('submitting');
 	const {acceptedKey, acceptedIdentity} = operation.context;
@@ -311,7 +314,7 @@ const InstancesTable: React.FC<Props> = ({
 				label: t('operate.processes.ds.instancesTable.processInstanceKey'),
 				render: (row: ProcessInstance) => (
 					<InstanceLink
-						to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+						to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 						params={{processInstanceId: row.processInstanceKey}}
 						title={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
 						aria-label={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
@@ -376,7 +379,7 @@ const InstancesTable: React.FC<Props> = ({
 				render: (row: ProcessInstance) =>
 					row.parentProcessInstanceKey ? (
 						<InstanceLink
-							to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+							to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 							params={{processInstanceId: row.parentProcessInstanceKey}}
 							title={t('operate.processes.instancesTable.viewParentInstance', {key: row.parentProcessInstanceKey})}
 							aria-label={t('operate.processes.instancesTable.viewParentInstance', {

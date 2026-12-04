@@ -6,8 +6,9 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useMemo} from 'react';
+import {useEffect, useMemo, useRef} from 'react';
 import {useQuery} from '@tanstack/react-query';
+import {useNavigate} from '@tanstack/react-router';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {decisionDefinitionSelectionOptions, decisionDefinitionsOptions} from '../decisions.queries';
 import {useDecisionDefinitionVersions} from '../useDecisionDefinitionVersions';
@@ -21,6 +22,7 @@ type Params = {
 type DecisionOption = {value: string; label: string};
 
 function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersion, tenantId}: Params) {
+	const navigate = useNavigate();
 	const specificTenantId = isSpecificTenant(tenantId) ? tenantId : undefined;
 	const definitionsQuery = useQuery(decisionDefinitionsOptions(specificTenantId));
 	const selectionQuery = useQuery({
@@ -66,7 +68,48 @@ function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersi
 		return [...versionSet].sort((a, b) => b - a);
 	}, [definitions, decisionDefinitionId, decisionDefinitionVersion]);
 
-	return {decisionOptions, versions};
+	const latestVersions = useMemo(() => {
+		const byId = new Map<string, number>();
+		const ambiguousIds = new Set<string>();
+		for (const {decisionDefinitionId: id, version} of definitionsQuery.data ?? []) {
+			if (byId.has(id) && byId.get(id) !== version) {
+				ambiguousIds.add(id);
+			}
+			byId.set(id, version);
+		}
+		ambiguousIds.forEach((id) => byId.delete(id));
+		return byId;
+	}, [definitionsQuery.data]);
+
+	const isSettled =
+		versionsQuery.isSuccess &&
+		!versionsQuery.hasNextPage &&
+		!versionsQuery.isFetching &&
+		definitionsQuery.isSuccess &&
+		!definitionsQuery.isFetching;
+	const soleVersion = useMemo(() => {
+		if (decisionDefinitionId === undefined || decisionDefinitionVersion !== undefined || !isSettled) {
+			return undefined;
+		}
+		const matching = definitions.filter((definition) => definition.decisionDefinitionId === decisionDefinitionId);
+		const isUnambiguous =
+			new Set(matching.map(({version}) => version)).size === 1 &&
+			new Set(matching.map(({tenantId: definitionTenantId}) => definitionTenantId)).size === 1;
+		return isUnambiguous ? matching[0]?.version : undefined;
+	}, [decisionDefinitionId, decisionDefinitionVersion, isSettled, definitions]);
+
+	const handledSelections = useRef(new Set<string>());
+	const selectionKey = `${specificTenantId ?? ''}:${decisionDefinitionId ?? ''}`;
+	useEffect(() => {
+		if (decisionDefinitionVersion !== undefined) {
+			handledSelections.current.add(selectionKey);
+		} else if (soleVersion !== undefined && !handledSelections.current.has(selectionKey)) {
+			handledSelections.current.add(selectionKey);
+			void navigate({to: '.', search: (prev) => ({...prev, decisionDefinitionVersion: soleVersion}), replace: true});
+		}
+	}, [soleVersion, selectionKey, decisionDefinitionVersion, navigate]);
+
+	return {decisionOptions, versions, latestVersions};
 }
 
 export {useDecisionFilterOptions};

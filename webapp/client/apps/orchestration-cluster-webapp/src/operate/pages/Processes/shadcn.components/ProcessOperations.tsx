@@ -97,6 +97,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 							<DangerButton
 								type="DELETE"
 								hasResponsiveLabel
+								size="sm"
 								title={
 									hasRunningInstances
 										? t('operate.processes.definitionDeletion.runningInstances')

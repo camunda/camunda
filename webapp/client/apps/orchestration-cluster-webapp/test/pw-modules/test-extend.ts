@@ -16,16 +16,10 @@ import {TasklistIndexPage} from '#/pages/tasklist/TasklistIndex.page';
 import {TasklistProcessesPage} from '#/pages/tasklist/TasklistProcesses.page';
 import {TasklistCasesPage} from '#/pages/tasklist/TasklistCases.page';
 import {TaskDetailPage} from '#/pages/tasklist/TaskDetail.page';
-import {OperateIndexPage} from '#/pages/operate/OperateIndex.page';
-import {OperatePreviewPage} from '#/pages/operate/OperatePreview.page';
-import {OperatePreviewBatchOperationsPage} from '#/pages/operate/OperatePreviewBatchOperations.page';
-import {OperatePreviewDecisionsPage} from '#/pages/operate/OperatePreviewDecisions.page';
-import {OperatePreviewOperationsLogPage} from '#/pages/operate/OperatePreviewOperationsLog.page';
+import {OperateDashboardPage} from '#/pages/operate/OperateDashboard.page';
 import {OperatePreviewProcessesPage} from '#/pages/operate/OperatePreviewProcesses.page';
 import {OperatePreviewProcessInstancePage} from '#/pages/operate/OperatePreviewProcessInstance.page';
 import {OperateBatchOperationsPage} from '#/pages/operate/OperateBatchOperations.page';
-import {OperateProcessesPage} from '#/pages/operate/OperateProcesses.page';
-import {OperateProcessInstancePage} from '#/pages/operate/OperateProcessInstance.page';
 import {OperateDecisionsPage} from '#/pages/operate/OperateDecisions.page';
 import {OperateDecisionInstancePage} from '#/pages/operate/OperateDecisionInstance.page';
 import {OperateOperationsLogPage} from '#/pages/operate/OperateOperationsLog.page';
@@ -62,16 +56,10 @@ type Fixtures = {
 	tasklistProcessesPage: TasklistProcessesPage;
 	tasklistCasesPage: TasklistCasesPage;
 	taskDetailPage: TaskDetailPage;
-	operateIndexPage: OperateIndexPage;
-	operatePreviewPage: OperatePreviewPage;
-	operatePreviewDecisionsPage: OperatePreviewDecisionsPage;
-	operatePreviewOperationsLogPage: OperatePreviewOperationsLogPage;
+	operateDashboardPage: OperateDashboardPage;
 	operatePreviewProcessesPage: OperatePreviewProcessesPage;
-	operatePreviewBatchOperationsPage: OperatePreviewBatchOperationsPage;
 	operatePreviewProcessInstancePage: OperatePreviewProcessInstancePage;
 	operateBatchOperationsPage: OperateBatchOperationsPage;
-	operateProcessesPage: OperateProcessesPage;
-	operateProcessInstancePage: OperateProcessInstancePage;
 	operateDecisionsPage: OperateDecisionsPage;
 	operateDecisionInstancePage: OperateDecisionInstancePage;
 	operateOperationsLogPage: OperateOperationsLogPage;
@@ -121,35 +109,17 @@ const test = base.extend<Fixtures>({
 	taskDetailPage: async ({page}, use) => {
 		await use(new TaskDetailPage(page));
 	},
-	operateIndexPage: async ({page}, use) => {
-		await use(new OperateIndexPage(page));
-	},
-	operatePreviewPage: async ({page}, use) => {
-		await use(new OperatePreviewPage(page));
-	},
-	operatePreviewDecisionsPage: async ({page}, use) => {
-		await use(new OperatePreviewDecisionsPage(page));
-	},
-	operatePreviewOperationsLogPage: async ({page}, use) => {
-		await use(new OperatePreviewOperationsLogPage(page));
+	operateDashboardPage: async ({page}, use) => {
+		await use(new OperateDashboardPage(page));
 	},
 	operatePreviewProcessesPage: async ({page}, use) => {
 		await use(new OperatePreviewProcessesPage(page));
-	},
-	operatePreviewBatchOperationsPage: async ({page}, use) => {
-		await use(new OperatePreviewBatchOperationsPage(page));
 	},
 	operatePreviewProcessInstancePage: async ({page}, use) => {
 		await use(new OperatePreviewProcessInstancePage(page));
 	},
 	operateBatchOperationsPage: async ({page}, use) => {
 		await use(new OperateBatchOperationsPage(page));
-	},
-	operateProcessesPage: async ({page}, use) => {
-		await use(new OperateProcessesPage(page));
-	},
-	operateProcessInstancePage: async ({page}, use) => {
-		await use(new OperateProcessInstancePage(page));
 	},
 	operateDecisionsPage: async ({page}, use) => {
 		await use(new OperateDecisionsPage(page));

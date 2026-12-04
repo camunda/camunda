@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {createLink} from '@tanstack/react-router';
 import {useSuspenseQuery} from '@tanstack/react-query';
 import {useTranslation} from 'react-i18next';
@@ -78,7 +78,7 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, isDr
 				hideOverflowingContent: false,
 				content: (
 					<DecisionInstanceLink
-						to={`${OPERATE_BASE}/decisions` as const}
+						to="/operate/decisions"
 						search={{
 							decisionDefinitionId: decisionInstance.decisionDefinitionId,
 							decisionDefinitionVersion: decisionInstance.decisionDefinitionVersion,
@@ -113,7 +113,7 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, isDr
 				content:
 					processInstanceKey !== null ? (
 						<DecisionInstanceLink
-							to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+							to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 							params={{processInstanceId: processInstanceKey}}
 							title={processInstanceLinkTitle}
 							aria-label={processInstanceLinkTitle}

@@ -8,12 +8,12 @@
 
 import {test, expect} from '#/pw-modules/test-extend';
 import {HttpResponse} from 'msw';
-import {z} from 'zod';
+import {queryProcessDefinitionsRequestBodySchema} from '@camunda/camunda-api-zod-schemas/8.11';
 import {
 	mockCurrentUserEndpoint,
-	mockGetIncidentProcessInstanceStatisticsByErrorEndpoint,
-	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockLicenseEndpoint,
+	mockGetProcessDefinitionStatisticsEndpoint,
+	mockGetProcessDefinitionXmlEndpoint,
 	mockQueryBatchOperationItemsEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
 	mockQueryProcessInstancesEndpoint,
@@ -31,103 +31,373 @@ import {
 	createQueryProcessInstancesResponse,
 } from '#/shared-test-modules/api-mocks/process-instances';
 import {
-	createBatchOperationItem,
-	createQueryBatchOperationItemsResponse,
-} from '#/shared-test-modules/api-mocks/batch-operations';
+	createGetProcessDefinitionStatisticsResponse,
+	createProcessDefinitionStatistic,
+} from '#/shared-test-modules/api-mocks/process-definition-statistics';
+import {BPMN_XML as MOVE_BPMN_XML} from '#/shared-test-modules/api-mocks/process-definition-xmls';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
-import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 
-test.beforeEach(({network}) => {
+const BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="d" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="order" isExecutable="true">
+    <bpmn:startEvent id="start" name="Start" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="order">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="152" y="82" width="36" height="36" />
+      </bpmndi:BPMNShape>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>`;
+
+const defaultOperatePreviewProcessesVisualHandlers = [
+	mockCurrentUserEndpoint({
+		successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
+	}),
+	mockSystemConfigurationEndpoint({
+		successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
+	}),
+	mockLicenseEndpoint({
+		successResponse: HttpResponse.json(createLicense()),
+	}),
+	mockQueryProcessDefinitionsEndpoint({
+		successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+	}),
+	mockQueryBatchOperationItemsEndpoint({
+		successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
+	}),
+];
+
+export {defaultOperatePreviewProcessesVisualHandlers};
+
+test.use({handlers: [defaultOperatePreviewProcessesVisualHandlers, {scope: 'test'}]});
+
+test('should match the instances table snapshot with active, incident, and completed instances', async ({
+	network,
+	operatePreviewProcessesPage,
+	page,
+}) => {
 	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser()),
-		}),
-		mockSystemConfigurationEndpoint({
-			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
-		}),
-		mockLicenseEndpoint({
-			successResponse: HttpResponse.json(createLicense()),
-		}),
-		mockGetProcessDefinitionInstanceStatisticsEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
-		mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
-		mockQueryProcessDefinitionsEndpoint({
-			successResponse: HttpResponse.json(
-				createQueryProcessDefinitionsResponse({
-					items: [createProcessDefinition({name: 'Order Process', processDefinitionId: 'order-process'})],
-				}),
-			),
-		}),
 		mockQueryProcessInstancesEndpoint({
 			successResponse: HttpResponse.json(
 				createQueryProcessInstancesResponse({
 					items: [
-						createProcessInstance({processInstanceKey: '2251799813685280', processDefinitionName: 'Order Process'}),
+						createProcessInstance({processInstanceKey: '2251799813700001', processDefinitionName: 'Order process'}),
 						createProcessInstance({
-							processInstanceKey: '2251799813685281',
-							processDefinitionName: 'Order Process',
-							state: 'ACTIVE',
+							processInstanceKey: '2251799813700002',
+							processDefinitionName: 'Shipping process',
+							hasIncident: true,
+							parentProcessInstanceKey: '2251799813700001',
+						}),
+						createProcessInstance({
+							processInstanceKey: '2251799813700003',
+							processDefinitionName: 'Invoice process',
+							state: 'COMPLETED',
+							endDate: '2026-01-16T10:00:00.000Z',
+						}),
+					],
+				}),
+			),
+		}),
+	);
+	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true&incidents=true&completed=true`);
+
+	await expect(
+		operatePreviewProcessesPage.instancesTable.getByRole('link', {name: 'View instance 2251799813700001'}),
+	).toBeVisible();
+	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+});
+
+test(
+	'should match the instances table snapshot with the pinned operations column on a narrow viewport',
+	{tag: '@desktop'},
+	async ({network, operatePreviewProcessesPage, page}) => {
+		network.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [
+							createProcessInstance({processInstanceKey: '2251799813700001', processDefinitionName: 'Order process'}),
+							createProcessInstance({
+								processInstanceKey: '2251799813700002',
+								processDefinitionName: 'Shipping process',
+								hasIncident: true,
+							}),
+						],
+					}),
+				),
+			}),
+		);
+		await page.setViewportSize({width: 900, height: 800});
+		await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true&incidents=true`);
+
+		await operatePreviewProcessesPage.instancesTable
+			.getByRole('checkbox', {name: 'Select instance 2251799813700002'})
+			.click();
+
+		await expect(operatePreviewProcessesPage.instancesTable.getByText('1 instance selected')).toBeVisible();
+		await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+	},
+);
+
+test('should match the instances table snapshot when no instances match', async ({
+	network,
+	operatePreviewProcessesPage,
+	page,
+}) => {
+	network.use(
+		mockQueryProcessInstancesEndpoint({
+			successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+		}),
+	);
+	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true`);
+
+	await expect(operatePreviewProcessesPage.instancesTable.getByText(/No instances match these filters/)).toBeVisible();
+	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+});
+
+test('should match the instances table snapshot with a selected instance and the bulk actions bar', async ({
+	network,
+	operatePreviewProcessesPage,
+	page,
+}) => {
+	network.use(
+		mockQueryProcessInstancesEndpoint({
+			successResponse: HttpResponse.json(
+				createQueryProcessInstancesResponse({
+					items: [
+						createProcessInstance({processInstanceKey: '2251799813700001', processDefinitionName: 'Order process'}),
+						createProcessInstance({
+							processInstanceKey: '2251799813700002',
+							processDefinitionName: 'Shipping process',
 							hasIncident: true,
 						}),
 					],
 				}),
 			),
 		}),
-		mockQueryBatchOperationItemsEndpoint({
-			successResponse: HttpResponse.json(createQueryBatchOperationItemsResponse({items: []})),
-		}),
 	);
+	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true&incidents=true`);
+
+	await operatePreviewProcessesPage.instancesTable
+		.getByRole('checkbox', {name: 'Select instance 2251799813700002'})
+		.click({force: true});
+
+	await expect(operatePreviewProcessesPage.instancesTable.getByText('1 instance selected')).toBeVisible();
+	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
 });
 
-test('should match the processes page filters panel snapshot', async ({operateProcessesPage, page}) => {
-	await operateProcessesPage.goto('?active=true&suspended=true&incidents=true');
-	await expect(operateProcessesPage.filtersPanel).toBeVisible();
-	await expect(operateProcessesPage.instancesTable).toBeVisible();
-
-	await movePointerAwayFromNavigation(page);
-	await expect(page).toHaveScreenshot();
-});
-
-test('should show expanded failed operation details @desktop', async ({network, operateProcessesPage, page}) => {
+test('should match the diagram panel header snapshot with a long process name and the delete action', async ({
+	network,
+	operatePreviewProcessesPage,
+	page,
+}) => {
 	network.use(
-		mockQueryBatchOperationItemsEndpoint({
-			schema: z.object({filter: z.object({batchOperationKey: z.object({$eq: z.string()})})}),
+		mockQueryProcessDefinitionsEndpoint({
+			schema: queryProcessDefinitionsRequestBodySchema.refine(({filter}) => filter?.state !== 'DRAINING'),
 			successResponse: HttpResponse.json(
-				createQueryBatchOperationItemsResponse({
+				createQueryProcessDefinitionsResponse({
 					items: [
-						createBatchOperationItem({
-							itemKey: 'incident-1',
-							processInstanceKey: '2251799813685280',
-							state: 'FAILED',
-							errorMessage: 'Operation timed out',
+						createProcessDefinition({
+							processDefinitionId: 'order',
+							name: 'Order fulfilment and shipment coordination process with an exceptionally long display name',
+							version: 1,
 						}),
-						createBatchOperationItem({
-							itemKey: 'incident-2',
-							processInstanceKey: '2251799813685280',
-							state: 'FAILED',
-							errorMessage: 'Retry exhausted',
-						}),
-						createBatchOperationItem({
-							itemKey: 'incident-3',
-							processInstanceKey: '2251799813685280',
-							state: 'FAILED',
-						}),
-						createBatchOperationItem({itemKey: 'item-4', processInstanceKey: '2251799813685281', state: 'COMPLETED'}),
 					],
 				}),
 			),
-			failureResponse: HttpResponse.json(createQueryBatchOperationItemsResponse()),
+			failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: []})),
+		}),
+		mockQueryProcessInstancesEndpoint({
+			successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+		}),
+		mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+		mockGetProcessDefinitionStatisticsEndpoint({
+			successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
 		}),
 	);
-	await operateProcessesPage.goto('?batchOperationKey=2f5b1beb-cbeb-41c8-a2f0-4c0bcf76c4ee');
-	await page.getByRole('button', {name: 'Show failure details for instance 2251799813685280'}).click();
-	await expect(page.getByRole('row').filter({hasText: 'Operation timed out'})).toContainText(
-		/Operation timed out\s+Retry exhausted\s+Operation failed/,
-	);
+	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true&process=order&version=1`);
 
-	await movePointerAwayFromNavigation(page);
-	await expect(operateProcessesPage.instancesTable).toHaveScreenshot('failed-operation-details.png');
+	const panel = operatePreviewProcessesPage.diagramPanel;
+	await expect(panel.getByRole('region', {name: 'Diagram', exact: true})).toBeVisible();
+	await expect(panel.getByRole('button', {name: /Delete Process Definition/})).toBeVisible();
+	await expect(panel.locator('header')).toHaveScreenshot();
+});
+
+test('should match the instances table snapshot when the search fails', async ({
+	network,
+	page,
+	operatePreviewProcessesPage,
+}) => {
+	network.use(
+		mockQueryProcessInstancesEndpoint({
+			successResponse: new HttpResponse(null, {status: 500}),
+		}),
+	);
+	const waitForRetriedFailures = (async () => {
+		for (const _ of [1, 2, 3, 4]) {
+			await page.waitForResponse(
+				(response) =>
+					response.request().method() === 'POST' &&
+					response.url().endsWith('/v2/process-instances/search') &&
+					response.status() === 500,
+			);
+		}
+	})();
+	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true`);
+	await waitForRetriedFailures;
+
+	await expect(operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data")).toBeVisible();
+	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+});
+
+test('should match the instances table snapshot when the search is forbidden', async ({
+	network,
+	operatePreviewProcessesPage,
+	page,
+}) => {
+	network.use(
+		mockQueryProcessInstancesEndpoint({
+			successResponse: HttpResponse.json({}, {status: 403}),
+		}),
+	);
+	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true`);
+
+	await expect(operatePreviewProcessesPage.instancesTable.getByText('You need permission')).toBeVisible();
+	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+});
+
+test.describe('batch modification mode', () => {
+	test.beforeEach(async ({network, operatePreviewProcessesPage, page}) => {
+		network.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({
+								processDefinitionId: 'my_simple_process',
+								tenantId: 'tenant-a',
+								name: 'Invoice process',
+								version: 1,
+							}),
+						],
+					}),
+				),
+			}),
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2251799813700001', state: 'ACTIVE'})],
+					}),
+				),
+			}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(MOVE_BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(
+					createGetProcessDefinitionStatisticsResponse([
+						createProcessDefinitionStatistic({elementId: 'task-1', active: 1}),
+					]),
+				),
+			}),
+		);
+		await page.goto(
+			`${operatePreviewProcessesPage.processesUrl}?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1`,
+		);
+		await operatePreviewProcessesPage.instancesTable
+			.getByRole('checkbox', {name: 'Select instance 2251799813700001'})
+			.click();
+		await page.getByRole('button', {name: 'Move'}).click();
+	});
+
+	test('should match the move helper dialog snapshot', async ({page}) => {
+		const dialog = page.getByRole('dialog');
+
+		await expect(dialog.getByRole('button', {name: 'Continue'})).toBeVisible();
+		await expect(dialog).toHaveScreenshot();
+	});
+
+	test('should match the batch modification mode snapshot with a target selected', async ({
+		operatePreviewProcessesPage,
+		page,
+	}) => {
+		await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
+		await page.locator('[data-element-id="end_event"]').click();
+
+		await expect(page.getByRole('button', {name: 'Review Modification'})).toBeEnabled();
+		await expect(
+			operatePreviewProcessesPage.diagramPanel.getByRole('img', {name: 'end_event, 1 added', exact: true}),
+		).toBeVisible();
+		await expect(page).toHaveScreenshot();
+	});
+
+	test('should match the exit confirmation dialog snapshot', async ({page}) => {
+		await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
+		await page.getByRole('button', {name: 'Exit'}).click();
+		const dialog = page.getByRole('alertdialog');
+
+		await expect(dialog.getByRole('button', {name: 'Exit'})).toBeVisible();
+		await expect(dialog).toHaveScreenshot();
+	});
+});
+
+test('should match the filters panel snapshot with the default filters', async ({operatePreviewProcessesPage}) => {
+	await operatePreviewProcessesPage.goto('?active=true&suspended=true&incidents=true');
+	await expect(operatePreviewProcessesPage.filtersPanel).toBeVisible();
+
+	await expect(operatePreviewProcessesPage.filtersPanel).toHaveScreenshot();
+});
+
+test('should match the filters panel snapshot with the inline variable filter', async ({
+	network,
+	operatePreviewProcessesPage,
+	page,
+}) => {
+	network.use(
+		mockQueryProcessDefinitionsEndpoint({
+			successResponse: HttpResponse.json(
+				createQueryProcessDefinitionsResponse({
+					items: [createProcessDefinition({processDefinitionId: 'order', name: 'Order process', version: 1})],
+				}),
+			),
+		}),
+		mockQueryProcessInstancesEndpoint({
+			successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+		}),
+		mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+		mockGetProcessDefinitionStatisticsEndpoint({
+			successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+		}),
+	);
+	await operatePreviewProcessesPage.goto('?active=true&incidents=true&process=order&version=1');
+	await operatePreviewProcessesPage.addVariablesFilter();
+	await expect(page.getByRole('textbox', {name: 'Name', exact: true})).toBeVisible();
+	await expect(page.getByRole('textbox', {name: 'Value', exact: true})).toBeVisible();
+	await operatePreviewProcessesPage.filtersPanel
+		.getByRole('group', {name: 'Variables'})
+		.evaluate((element) => element.blur());
+
+	await expect(operatePreviewProcessesPage.filtersPanel).toHaveScreenshot();
+});
+
+test('should match the start date range field snapshot', async ({operatePreviewProcessesPage, page}) => {
+	await page.goto(operatePreviewProcessesPage.processesUrl);
+	await page.getByRole('button', {name: 'More filters'}).click();
+	await page.getByRole('menuitem', {name: 'Start date range'}).click();
+	const dateRange = page.getByRole('group', {name: 'Start date range'});
+	await expect(dateRange).toBeVisible();
+
+	await expect(dateRange).toHaveScreenshot();
+});
+
+test('should match the start date range picker snapshot when open', async ({operatePreviewProcessesPage, page}) => {
+	await page.clock.setFixedTime(new Date('2026-10-14T12:00:00.000Z'));
+	await page.goto(operatePreviewProcessesPage.processesUrl);
+	await page.getByRole('button', {name: 'More filters'}).click();
+	await page.getByRole('menuitem', {name: 'Start date range'}).click();
+	await page.getByRole('button', {name: /^Start date range/}).click();
+	const picker = page.getByRole('dialog');
+	await expect(picker).toBeVisible();
+
+	await expect(picker).toHaveScreenshot();
 });

@@ -102,8 +102,8 @@ function renderDetails(search = '') {
 	}
 
 	return renderWithRouter(Details, {
-		path: '/operate-preview/processes/$processInstanceId/details',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/details${search}`,
+		path: '/operate/processes/$processInstanceId/details',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/details${search}`,
 	});
 }
 
@@ -234,7 +234,7 @@ describe('<ProcessInstanceDetails /> (design system)', () => {
 
 		const link = screen.getByRole('link', {name: 'View Invoice Classification instance 123567'});
 		await expect.element(link).toBeVisible();
-		await expect.element(link).toHaveAttribute('href', '/operate-preview/decisions/123567');
+		await expect.element(link).toHaveAttribute('href', '/operate/decisions/123567');
 	});
 
 	it('should show an error instead of the empty message when the element instance fails to load', async ({worker}) => {

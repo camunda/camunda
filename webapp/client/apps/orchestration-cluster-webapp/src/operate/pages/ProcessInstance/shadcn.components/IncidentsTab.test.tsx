@@ -104,8 +104,8 @@ function renderIncidents(search = '', processInstance: Partial<ProcessInstance> 
 	}
 
 	return renderWithRouter(Incidents, {
-		path: '/operate-preview/processes/$processInstanceId/incidents',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/incidents${search}`,
+		path: '/operate/processes/$processInstanceId/incidents',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/incidents${search}`,
 	});
 }
 
@@ -251,13 +251,13 @@ describe('<IncidentsTab /> (design system)', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'Invoice Classification - 123567'}))
-			.toHaveAttribute('href', '/operate-preview/decisions/123567?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/decisions/123567?tenantId=tenant-a');
 		await expect
 			.element(screen.getByRole('link', {name: 'child-task - Child Process - 9001'}))
-			.toHaveAttribute('href', '/operate-preview/processes/9001?elementId=child-task&tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/processes/9001?elementId=child-task&tenantId=tenant-a');
 		await expect
 			.element(screen.getByRole('link', {name: 'Child Decision - 123570'}))
-			.toHaveAttribute('href', '/operate-preview/decisions/123570?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/decisions/123570?tenantId=tenant-a');
 		await expect.element(screen.getByRole('button', {name: 'Retry Incident'})).toHaveLength(1);
 	});
 
@@ -294,7 +294,7 @@ describe('<IncidentsTab /> (design system)', () => {
 		await expect.element(screen.getByText('No incidents on this element')).toBeVisible();
 		await expect
 			.element(screen.getByRole('link', {name: 'View in Child Process'}))
-			.toHaveAttribute('href', '/operate-preview/processes/9001?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/processes/9001?tenantId=tenant-a');
 	});
 
 	it('should show the job and full error message of an expanded incident without selecting it', async ({worker}) => {
@@ -386,7 +386,7 @@ describe('<IncidentsTab /> (design system)', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View in Failing Decision'}))
-			.toHaveAttribute('href', '/operate-preview/decisions/123567');
+			.toHaveAttribute('href', '/operate/decisions/123567');
 	});
 
 	it('should retry an incident by restoring its job retries and resolving it', async ({worker}) => {
