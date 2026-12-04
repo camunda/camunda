@@ -26,6 +26,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.containers.CamundaContainer;
 import io.camunda.process.test.impl.containers.ConnectorsContainer;
 import io.camunda.process.test.impl.containers.ContainerFactory;
@@ -142,7 +143,7 @@ class CamundaProcessTestContainerRuntimeManagedScriptsTest {
   @Test
   void shouldRejectAnUnsupportedVersion() {
     // given
-    final CamundaProcessTestRuntimeBuilder builder =
+    final CamundaProcessTestRuntimeBuilderImpl builder =
         CamundaProcessTestContainerRuntime.newBuilder()
             .withContainerFactory(containerFactory)
             .withManagedScriptsEnabled(true)
@@ -158,7 +159,7 @@ class CamundaProcessTestContainerRuntimeManagedScriptsTest {
   @Test
   void shouldRejectAConnectorsVersionWithoutManagedScripts() {
     // given
-    final CamundaProcessTestRuntimeBuilder builder =
+    final CamundaProcessTestRuntimeBuilderImpl builder =
         CamundaProcessTestContainerRuntime.newBuilder()
             .withContainerFactory(containerFactory)
             .withManagedScriptsEnabled(true)

@@ -20,6 +20,7 @@ import io.camunda.client.CamundaClientBuilder;
 import io.camunda.client.CamundaClientConfiguration;
 import io.camunda.client.api.response.Topology;
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import java.net.URI;
 import java.time.Duration;
 import java.util.function.Supplier;
@@ -38,7 +39,7 @@ public class CamundaProcessTestRemoteRuntime implements CamundaProcessTestRuntim
   private final Duration runtimeConnectionTimeout;
   private final CamundaClientBuilderFactory camundaClientBuilderFactory;
 
-  public CamundaProcessTestRemoteRuntime(final CamundaProcessTestRuntimeBuilder builder) {
+  public CamundaProcessTestRemoteRuntime(final CamundaProcessTestRuntimeBuilderImpl builder) {
     camundaClientBuilderFactory = builder.getConfiguredCamundaClientBuilderFactory();
     camundaMonitoringApiAddress = builder.getRemoteCamundaMonitoringApiAddress();
     connectorsRestApiAddress = builder.getRemoteConnectorsRestApiAddress();
