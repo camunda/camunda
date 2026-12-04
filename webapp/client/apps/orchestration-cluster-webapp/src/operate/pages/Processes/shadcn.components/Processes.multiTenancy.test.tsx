@@ -158,7 +158,22 @@ describe('<Processes /> multi tenancy (design system)', () => {
 	it('should clear the process and version filters when the tenant changes', async ({worker}) => {
 		worker.use(
 			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
-			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({name: 'Order Process', processDefinitionId: 'order-process', version: 2}),
+							createProcessDefinition({
+								name: 'Order Process',
+								processDefinitionId: 'order-process',
+								processDefinitionKey: 'tenant-a-order-process',
+								version: 2,
+								tenantId: '<tenant-A>',
+							}),
+						],
+					}),
+				),
+			}),
 			mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
 			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
 			mockGetProcessDefinitionStatisticsEndpoint({
@@ -229,7 +244,7 @@ describe('<Processes /> multi tenancy (design system)', () => {
 		await expect.element(screen.getByText('No instances match these filters')).toBeVisible();
 	});
 
-	it('should keep the tenant and incident hash through navigation history', async ({worker}) => {
+	it('should restore the error message filter and tenant on browser back', async ({worker}) => {
 		worker.use(
 			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
 			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
@@ -242,16 +257,15 @@ describe('<Processes /> multi tenancy (design system)', () => {
 			incidentErrorHashCode: '-481',
 			active: 'true',
 		});
-		const getHash = () => (screen.router.state.location.search as Record<string, unknown>).incidentErrorHashCode;
-		await expect.poll(getHash).toBe(-481);
+		const errorMessage = screen.getByRole('textbox', {name: 'Error message'});
+		await expect.element(errorMessage).toHaveValue('Connection timeout');
 
-		screen.router.history.push(`${PATH}?tenantId=%3Ctenant-A%3E&active=true`);
-		await expect.poll(getHash).toBeUndefined();
+		await userEvent.click(screen.getByRole('button', {name: 'Remove filter: Error message'}));
+		await expect.element(errorMessage).not.toBeInTheDocument();
+
 		screen.router.history.back();
-		await expect.poll(getHash).toBe(-481);
+		await expect.element(screen.getByRole('textbox', {name: 'Error message'})).toHaveValue('Connection timeout');
 		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toHaveTextContent('Tenant A');
-		screen.router.history.forward();
-		await expect.poll(getHash).toBeUndefined();
 	});
 
 	const definitionsInTwoTenants = (tenantAVersion: number) =>
