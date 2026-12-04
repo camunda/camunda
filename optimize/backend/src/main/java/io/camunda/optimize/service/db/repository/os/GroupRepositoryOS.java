@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.Refresh;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.DeleteRequest;
@@ -75,10 +76,32 @@ public class GroupRepositoryOS implements GroupRepository {
       // inherit them
       osClient.deleteByQuery(membersOf(group.groupId()), true, GROUP_INDEX_NAME);
     }
+    index(group, OpType.Index);
+  }
+
+  @Override
+  public boolean insertIfAbsent(final GroupDto group) {
+    if (get(group.groupId()).isPresent()) {
+      return false;
+    }
+    osClient.deleteByQuery(membersOf(group.groupId()), true, GROUP_INDEX_NAME);
+    try {
+      index(group, OpType.Create);
+      return true;
+    } catch (final RuntimeException e) {
+      if (MappingRuleRepositoryOS.isConflict(e)) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  private void index(final GroupDto group, final OpType opType) {
     osClient.index(
         new IndexRequest.Builder<Map<String, Object>>()
             .index(GROUP_INDEX_NAME)
             .id(GroupDto.documentId(group.groupId()))
+            .opType(opType)
             .refresh(Refresh.True)
             .document(group.toDocument()));
   }
