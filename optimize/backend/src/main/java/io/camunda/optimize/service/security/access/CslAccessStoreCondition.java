@@ -31,6 +31,6 @@ public class CslAccessStoreCondition implements Condition {
     final var environment = context.getEnvironment();
     return ConfigurationService.getOptimizeProfile(environment) == OptimizeProfile.CCSM
         && environment.getProperty(CSL_ENABLED, Boolean.class, true)
-        && !environment.getProperty(MANAGEMENT_IDENTITY_ENABLED, Boolean.class, true);
+        && !CslManagementIdentityCondition.isManagementIdentityEnabled(environment);
   }
 }

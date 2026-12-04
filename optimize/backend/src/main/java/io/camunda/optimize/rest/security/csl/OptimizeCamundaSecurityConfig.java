@@ -7,13 +7,23 @@
  */
 package io.camunda.optimize.rest.security.csl;
 
+import io.camunda.optimize.service.db.repository.AuthorizationRepository;
+import io.camunda.optimize.service.db.repository.MappingRuleRepository;
+import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.CslManagementIdentityCondition;
+import io.camunda.optimize.service.security.access.StoreAuthorizationScopeAdapter;
+import io.camunda.optimize.service.security.access.StoreMembershipAdapter;
+import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import io.camunda.optimize.tomcat.CCSMRequestAdjustmentFilter;
 import io.camunda.security.api.context.CamundaAuthenticationConverter;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.core.authz.LazyTokenClaimsConverter;
+import io.camunda.security.core.port.out.AuthorizationScopeRepositoryPort;
 import io.camunda.security.core.port.out.MembershipPort;
 import io.camunda.security.core.port.out.SecurityPathPort;
 import io.camunda.security.spring.CamundaSecurityAutoConfiguration;
+import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import io.camunda.security.spring.converter.OidcTokenAuthenticationConverter;
 import io.camunda.security.spring.converter.OidcUserAuthenticationConverter;
 import io.camunda.security.spring.oidc.LazyClientRegistrationRepository;
@@ -29,6 +39,7 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
@@ -84,12 +95,42 @@ public class OptimizeCamundaSecurityConfig {
     return new OptimizeSecurityPathAdapter();
   }
 
-  /**
-   * Stub membership port CSL's claim converters depend on; see {@link OptimizeMembershipAdapter}.
+  /*
+   * The membership port CSL's claim converters depend on. Exactly one of the next three beans
+   * exists: the stub in SaaS and while Management Identity decides, the store adapter otherwise
+   * (the complement, as CslAccessStoreCondition is Self-Managed with Management Identity off).
    */
+
+  /** SaaS resolves no memberships; see {@link OptimizeMembershipAdapter}. */
   @Bean
-  public MembershipPort membershipPort() {
+  @Conditional(CCSaaSCondition.class)
+  public MembershipPort saasMembershipPort() {
     return new OptimizeMembershipAdapter();
+  }
+
+  /** Management Identity decides access, so no memberships are resolved here. */
+  @Bean
+  @Conditional(CslManagementIdentityCondition.class)
+  public MembershipPort managementIdentityMembershipPort() {
+    return new OptimizeMembershipAdapter();
+  }
+
+  /** Memberships read from Optimize's access store when the store decides access. */
+  @Bean
+  @Conditional(CslAccessStoreCondition.class)
+  public MembershipPort storeMembershipPort(
+      final MappingRuleRepository mappingRuleRepository,
+      final RoleRepository roleRepository,
+      final CamundaSecurityLibraryProperties securityProperties) {
+    return new StoreMembershipAdapter(mappingRuleRepository, roleRepository, securityProperties);
+  }
+
+  /** The grants CSL checks against, read from Optimize's access store when the store decides. */
+  @Bean
+  @Conditional(CslAccessStoreCondition.class)
+  public AuthorizationScopeRepositoryPort authorizationScopeRepositoryPort(
+      final AuthorizationRepository authorizationRepository) {
+    return new StoreAuthorizationScopeAdapter(authorizationRepository);
   }
 
   /**
