@@ -342,6 +342,23 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		await expect(page.getByRole('tab', {name: 'Variables'})).toHaveAttribute('aria-selected', 'true');
 	});
 
+	test('should open the instance on the variables tab when the wait-state statistics request fails', async ({
+		network,
+		operatePreviewProcessInstancePage,
+		page,
+	}) => {
+		network.use(
+			mockGetProcessInstanceWaitStateStatisticsEndpoint({
+				successResponse: new HttpResponse(null, {status: 500}),
+			}),
+		);
+
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+
+		await expect(page).toHaveURL(`/operate/processes/${PROCESS_INSTANCE_ID}/variables`);
+		await expect(operatePreviewProcessInstancePage.header).toBeVisible();
+	});
+
 	test('should redirect to the details tab when the instance waits at process level', async ({
 		network,
 		operatePreviewProcessInstancePage,

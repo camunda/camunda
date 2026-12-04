@@ -32,7 +32,9 @@ export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processI
 		const processInstance = await queryClient.ensureQueryData(processInstanceQuery(params.processInstanceId));
 		const waitStateStatistics =
 			getClientConfig().deployment.isWaitStatesEnabled && isInstanceRunning(processInstance)
-				? await queryClient.ensureQueryData(processInstanceWaitStateStatisticsQuery(params.processInstanceId))
+				? await queryClient
+						.ensureQueryData(processInstanceWaitStateStatisticsQuery(params.processInstanceId))
+						.catch(() => [])
 				: [];
 		const tab = getDefaultProcessInstanceTab(processInstance, search, {
 			isProcessLevelWaiting: hasProcessLevelWaitState(waitStateStatistics, processInstance.processDefinitionId),
