@@ -22,7 +22,8 @@ import io.camunda.zeebe.stream.api.state.KeyGenerator;
 /**
  * Processes a partition's completion report (COMPLETE_PARTITION): it completed the work a
  * distributed command started there. The reporting partition distributes the COMPLETE_PARTITION to
- * the distributing partition, which tracks the completion.
+ * the distributing partition, which tracks the completion. The distributing partition's own report
+ * is tracked right away.
  */
 @ExcludeAuthorizationCheck
 public final class CommandDistributionCompletePartitionProcessor
@@ -58,20 +59,32 @@ public final class CommandDistributionCompletePartitionProcessor
             .setPartitionId(currentPartitionId)
             .setValueType(completeRecord.getValueType())
             .setIntent(completeRecord.getIntent());
-    commandDistributionBehavior
-        .withKey(keyGenerator.nextKey())
-        .unordered()
-        .forPartition(Protocol.decodePartitionId(partitionRecord.getDistributionKey()))
-        .distribute(
-            ValueType.COMMAND_DISTRIBUTION,
-            CommandDistributionIntent.COMPLETE_PARTITION,
-            partitionRecord,
-            command.getAuthInfo());
+    final var distributingPartition =
+        Protocol.decodePartitionId(partitionRecord.getDistributionKey());
+    if (distributingPartition == currentPartitionId) {
+      completePartition(command, partitionRecord);
+    } else {
+      commandDistributionBehavior
+          .withKey(keyGenerator.nextKey())
+          .unordered()
+          .forPartition(distributingPartition)
+          .distribute(
+              ValueType.COMMAND_DISTRIBUTION,
+              CommandDistributionIntent.COMPLETE_PARTITION,
+              partitionRecord,
+              command.getAuthInfo());
+    }
   }
 
   @Override
   public void processDistributedCommand(final TypedRecord<CommandDistributionRecord> command) {
-    final var partitionRecord = command.getValue();
+    completePartition(command, command.getValue());
+    commandDistributionBehavior.acknowledgeCommand(command);
+  }
+
+  private void completePartition(
+      final TypedRecord<CommandDistributionRecord> command,
+      final CommandDistributionRecord partitionRecord) {
     final var distributionKey = partitionRecord.getDistributionKey();
     final var partitionId = partitionRecord.getPartitionId();
     final var distributionState = commandDistributionBehavior.getDistributionState();
@@ -83,7 +96,5 @@ public final class CommandDistributionCompletePartitionProcessor
     } else {
       commandDistributionBehavior.onCompleteDistribution(distributionKey, partitionRecord);
     }
-
-    commandDistributionBehavior.acknowledgeCommand(command);
   }
 }

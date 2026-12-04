@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.state.mutable;
 
+import io.camunda.zeebe.engine.state.distribution.Deferral;
 import io.camunda.zeebe.engine.state.immutable.DistributionState;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
@@ -48,6 +49,12 @@ public interface MutableDistributionState extends DistributionState {
    * @param partition the partition that completed
    */
   void removePendingCompletion(long distributionKey, int partition);
+
+  /** Adds that this partition deferred completing the given work for the given distribution. */
+  void addDeferral(long distributionKey, Deferral deferral);
+
+  /** Removes the deferral of the given distribution, if it has one. */
+  void removeDeferral(long distributionKey);
 
   /**
    * Removes the hook of a distribution for the given trigger, if it has one.

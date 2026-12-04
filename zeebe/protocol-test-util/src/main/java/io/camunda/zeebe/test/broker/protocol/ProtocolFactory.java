@@ -420,6 +420,7 @@ public final class ProtocolFactory {
               .withCommandValue(generateObject(typeInfo.getValueClass()))
               .withCompletionDeferred(random.nextBoolean())
               .withDistributionKey(random.nextLong())
+              .withReferenceKey(random.nextObject(String.class))
               .build();
         });
 

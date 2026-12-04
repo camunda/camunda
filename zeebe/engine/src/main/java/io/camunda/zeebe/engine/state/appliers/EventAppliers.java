@@ -1093,6 +1093,12 @@ public final class EventAppliers implements EventApplier {
     register(
         CommandDistributionIntent.PARTITION_COMPLETED,
         new CommandDistributionPartitionCompletedApplier(distributionState));
+    register(
+        CommandDistributionIntent.COMPLETION_DEFERRED,
+        new CommandDistributionCompletionDeferredApplier(distributionState));
+    register(
+        CommandDistributionIntent.DEFERRAL_COMPLETED,
+        new CommandDistributionDeferralCompletedApplier(distributionState));
   }
 
   private void registerAuthorizationAppliers(final MutableProcessingState state) {

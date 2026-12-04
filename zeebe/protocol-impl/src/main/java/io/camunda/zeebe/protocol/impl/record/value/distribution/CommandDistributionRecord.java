@@ -76,6 +76,7 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
   private static final StringValue HOOKS_KEY = new StringValue("hooks");
   private static final StringValue DISTRIBUTION_KEY_KEY = new StringValue("distributionKey");
   private static final StringValue COMPLETION_DEFERRED_KEY = new StringValue("completionDeferred");
+  private static final StringValue REFERENCE_KEY_KEY = new StringValue("referenceKey");
 
   // You'll need to register any of the records value's that you want to distribute
   static {
@@ -132,8 +133,11 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
   private final BooleanProperty completionDeferredProperty =
       new BooleanProperty(COMPLETION_DEFERRED_KEY, false);
 
+  // only set on COMPLETION_DEFERRED and DEFERRAL_COMPLETED
+  private final StringProperty referenceKeyProperty = new StringProperty(REFERENCE_KEY_KEY, "");
+
   public CommandDistributionRecord() {
-    super(10);
+    super(11);
     declareProperty(partitionIdProperty)
         .declareProperty(queueIdProperty)
         .declareProperty(valueTypeProperty)
@@ -143,7 +147,8 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
         .declareProperty(startTimeProperty)
         .declareProperty(hooksProperty)
         .declareProperty(distributionKeyProperty)
-        .declareProperty(completionDeferredProperty);
+        .declareProperty(completionDeferredProperty)
+        .declareProperty(referenceKeyProperty);
   }
 
   public CommandDistributionRecord wrap(final CommandDistributionRecord other) {
@@ -314,6 +319,16 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
 
   public CommandDistributionRecord setCompletionDeferred(final boolean completionDeferred) {
     completionDeferredProperty.setValue(completionDeferred);
+    return this;
+  }
+
+  @Override
+  public String getReferenceKey() {
+    return BufferUtil.bufferAsString(referenceKeyProperty.getValue());
+  }
+
+  public CommandDistributionRecord setReferenceKey(final String referenceKey) {
+    referenceKeyProperty.setValue(referenceKey);
     return this;
   }
 

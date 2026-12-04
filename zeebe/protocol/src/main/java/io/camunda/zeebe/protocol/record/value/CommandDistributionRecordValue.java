@@ -67,4 +67,13 @@ public interface CommandDistributionRecordValue extends RecordValue {
    * @return the key of the completed distribution, or -1 if not set (default)
    */
   long getDistributionKey();
+
+  /**
+   * The feature's identifier of the work a partition deferred completing; the same reference key
+   * for the same command means the same work. Only set on {@code COMPLETION_DEFERRED} and {@code
+   * DEFERRAL_COMPLETED}.
+   *
+   * @return the reference key, or an empty string if not set (default)
+   */
+  String getReferenceKey();
 }
