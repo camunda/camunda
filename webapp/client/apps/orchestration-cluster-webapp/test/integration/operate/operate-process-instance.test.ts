@@ -344,6 +344,55 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		await expect(page.getByRole('tab', {name: 'Variables'})).toHaveAttribute('aria-selected', 'true');
 	});
 
+	test('should show a panel error and open the details tab after retrying a failed wait-state statistics load', async ({
+		network,
+		operatePreviewProcessInstancePage,
+	}) => {
+		const processInstanceId = '2251799813685281';
+		network.use(
+			mockGetProcessInstanceEndpoint({
+				successResponse: HttpResponse.json(createProcessInstance({processInstanceKey: processInstanceId})),
+			}),
+			mockGetProcessInstanceWaitStateStatisticsEndpoint({
+				successResponse: HttpResponse.json(
+					createProblemDetails({
+						title: 'Internal Server Error',
+						status: 500,
+						detail: 'wait-state statistics failed',
+					}),
+					{status: 500},
+				),
+			}),
+		);
+
+		await operatePreviewProcessInstancePage.goto(processInstanceId);
+
+		await expect(operatePreviewProcessInstancePage.variablesTab).toHaveAttribute('aria-selected', 'true');
+		const retryButton = operatePreviewProcessInstancePage.tabPanel.getByRole('button', {name: 'Try again'});
+		await expect(retryButton).toBeVisible();
+
+		network.use(
+			mockGetProcessInstanceWaitStateStatisticsEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({items: [{elementId: 'my-process', waitingCount: 1}]}),
+				),
+			}),
+			mockQueryElementInstanceInspectionEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryElementInstanceInspectionResponse([
+						createElementInstanceInspection({elementInstanceKey: processInstanceId}),
+					]),
+				),
+			}),
+		);
+		await retryButton.click();
+
+		await expect(operatePreviewProcessInstancePage.tab('Details')).toHaveAttribute('aria-selected', 'true');
+		await expect(
+			operatePreviewProcessInstancePage.tabPanel.getByText('Waiting for message: payment-received'),
+		).toBeVisible();
+	});
+
 	test('should redirect to the details tab when the instance waits at process level', async ({
 		network,
 		operatePreviewProcessInstancePage,
