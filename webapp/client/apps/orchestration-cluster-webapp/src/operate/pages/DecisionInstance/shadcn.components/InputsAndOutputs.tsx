@@ -83,8 +83,8 @@ const InputsAndOutputs: React.FC<Props> = ({query}) => {
 								size="sm"
 								headingLevel={3}
 								icon={<CircleAlert aria-hidden />}
-								heading={t('operate.decisionInstance.ds.variablesPanel.noInputHeading')}
-								description={t('operate.decisionInstance.ds.variablesPanel.evaluationFailedDescription')}
+								heading={t('operate.decisionInstance.variablesPanel.noInputHeading')}
+								description={t('operate.decisionInstance.variablesPanel.evaluationFailedDescription')}
 							/>
 						</div>
 					)}
@@ -135,8 +135,8 @@ const InputsAndOutputs: React.FC<Props> = ({query}) => {
 								size="sm"
 								headingLevel={3}
 								icon={<CircleAlert aria-hidden />}
-								heading={t('operate.decisionInstance.ds.variablesPanel.noOutputHeading')}
-								description={t('operate.decisionInstance.ds.variablesPanel.evaluationFailedDescription')}
+								heading={t('operate.decisionInstance.variablesPanel.noOutputHeading')}
+								description={t('operate.decisionInstance.variablesPanel.evaluationFailedDescription')}
 							/>
 						</div>
 					)}

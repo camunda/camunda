@@ -77,8 +77,8 @@ const DecisionFilters: React.FC<Props> = ({
 							size="sm"
 							options={decisionOptions}
 							value={decisionDefinitionId ?? ''}
-							placeholder={t('operate.decisions.ds.filters.searchByName')}
-							searchPlaceholder={t('operate.decisions.ds.filters.searchByName')}
+							placeholder={t('operate.decisions.filters.searchByName')}
+							searchPlaceholder={t('operate.decisions.filters.searchByName')}
 							onValueChange={(value) => {
 								void navigate({
 									to: '.',
@@ -113,7 +113,7 @@ const DecisionFilters: React.FC<Props> = ({
 								className="w-full"
 								aria-describedby={decisionDefinitionId === undefined ? versionHelpId : undefined}
 							>
-								<SelectValue placeholder={t('operate.decisions.ds.filters.selectVersion')} />
+								<SelectValue placeholder={t('operate.decisions.filters.selectVersion')} />
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value={ALL_VERSIONS}>{t('operate.decisions.filters.allVersions')}</SelectItem>
@@ -126,7 +126,7 @@ const DecisionFilters: React.FC<Props> = ({
 						</Select>
 						{decisionDefinitionId === undefined && (
 							<p id={versionHelpId} className="text-sm text-muted-foreground">
-								{t('operate.decisions.ds.filters.versionDisabledReason')}
+								{t('operate.decisions.filters.versionDisabledReason')}
 							</p>
 						)}
 					</div>
@@ -134,7 +134,7 @@ const DecisionFilters: React.FC<Props> = ({
 			</div>
 			<section className="flex flex-col gap-3">
 				<Heading as="h3" variant="heading-xs">
-					{t('operate.decisions.ds.filters.instancesStates')}
+					{t('operate.decisions.filters.instancesStates')}
 				</Heading>
 				<div className="flex flex-col gap-2">
 					<Label htmlFor="filter-evaluated" className="cursor-pointer font-normal">

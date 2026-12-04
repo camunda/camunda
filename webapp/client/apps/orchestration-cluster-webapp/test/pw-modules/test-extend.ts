@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {expect, test as base} from '@playwright/test';
+import {expect, test as base, type Page} from '@playwright/test';
 import {defineNetworkFixture, type NetworkFixture} from '@msw/playwright';
 import type {AnyHandler} from 'msw';
 import {HttpNetworkFrame} from 'msw/experimental';
@@ -85,10 +85,31 @@ type Fixtures = {
 	componentAccessDeniedPage: ComponentAccessDeniedPage;
 };
 
+class SettledAxeBuilder extends AxeBuilder {
+	readonly #page: Page;
+
+	constructor(page: Page) {
+		super({page});
+		this.#page = page;
+	}
+
+	override async analyze() {
+		await this.#page.evaluate(() =>
+			Promise.all(
+				document
+					.getAnimations()
+					.filter((animation) => animation instanceof CSSTransition)
+					.map((animation) => animation.finished.catch(() => undefined)),
+			),
+		);
+		return super.analyze();
+	}
+}
+
 const test = base.extend<Fixtures>({
 	makeAxeBuilder: async ({page}, use) => {
 		// TODO: drop the exclusion once https://github.com/camunda/design-system/issues/1114 is fixed
-		const makeAxeBuilder = () => new AxeBuilder({page}).exclude('[data-slot="user-menu-trigger"]');
+		const makeAxeBuilder = () => new SettledAxeBuilder(page).exclude('[data-slot="user-menu-trigger"]');
 		await use(makeAxeBuilder);
 	},
 	loginPage: async ({page}, use) => {

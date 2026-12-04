@@ -16,7 +16,7 @@ import {PageLayout} from '@camunda/design-system';
 function OperateRouteError({error}: ErrorComponentProps) {
 	if (error instanceof ComponentAccessDeniedError) {
 		return (
-			<PageLayout>
+			<PageLayout id="main-content" tabIndex={-1} className="h-full">
 				<ComponentAccessDeniedPage />
 			</PageLayout>
 		);
@@ -24,7 +24,7 @@ function OperateRouteError({error}: ErrorComponentProps) {
 
 	if (error instanceof ComponentNotAvailableError || error instanceof ForbiddenError) {
 		return (
-			<PageLayout>
+			<PageLayout id="main-content" tabIndex={-1} className="h-full">
 				<ForbiddenPage />
 			</PageLayout>
 		);
@@ -34,7 +34,7 @@ function OperateRouteError({error}: ErrorComponentProps) {
 
 function OperateNotFound() {
 	return (
-		<PageLayout>
+		<PageLayout id="main-content" tabIndex={-1} className="h-full">
 			<NotFoundPage />
 		</PageLayout>
 	);

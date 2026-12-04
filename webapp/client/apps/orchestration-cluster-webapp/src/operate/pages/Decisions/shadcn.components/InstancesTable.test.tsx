@@ -91,7 +91,7 @@ describe('<InstancesTable /> (shadcn)', () => {
 		await expect.element(screen.getByText('Evaluated', {exact: true})).toBeInTheDocument();
 		await expect.element(screen.getByText('Failed', {exact: true})).toBeInTheDocument();
 		await expect
-			.element(screen.getByRole('link', {name: '1'}))
+			.element(screen.getByRole('link', {name: 'View decision instance 1'}))
 			.toHaveAttribute('href', expect.stringMatching(/\/decisions\/1$/));
 	});
 

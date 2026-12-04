@@ -244,7 +244,7 @@ const MigrationDiagrams: React.FC<Props> = ({
 							onRetry={targetXml.isError ? () => void targetXml.refetch() : undefined}
 							emptyMessage={{
 								heading: t('operate.processes.migration.selectTarget'),
-								description: t('operate.processes.ds.migration.selectTargetDescription'),
+								description: t('operate.processes.migration.selectTargetDescription'),
 							}}
 							messagePosition="center"
 						>

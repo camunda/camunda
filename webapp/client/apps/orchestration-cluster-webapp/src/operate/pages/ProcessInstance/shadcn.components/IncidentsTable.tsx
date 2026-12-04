@@ -189,7 +189,7 @@ const IncidentsTable: React.FC<Props> = ({
 						size="sm"
 						headingLevel={3}
 						icon={<Search aria-hidden />}
-						heading={t('operate.processInstance.ds.incidents.noElementIncidentsHeading')}
+						heading={t('operate.processInstance.incidents.noElementIncidentsHeading')}
 						description={t('operate.processInstance.incidents.calledInstanceInfo')}
 					/>
 					{type === 'process' ? (
@@ -228,11 +228,11 @@ const IncidentsTable: React.FC<Props> = ({
 				size="sm"
 				headingLevel={3}
 				icon={<FunnelX aria-hidden />}
-				heading={t('operate.processInstance.ds.incidents.noMatchesHeading')}
-				description={t('operate.processInstance.ds.incidents.noMatchesDescription')}
+				heading={t('operate.processInstance.incidents.noMatchesHeading')}
+				description={t('operate.processInstance.incidents.noMatchesDescription')}
 				action={
 					<Button size="sm" onClick={() => setErrorTypes([])}>
-						{t('operate.shared.ds.clearFilters')}
+						{t('operate.shared.clearFilters')}
 					</Button>
 				}
 			/>
@@ -241,16 +241,16 @@ const IncidentsTable: React.FC<Props> = ({
 				size="sm"
 				headingLevel={3}
 				icon={<CircleCheck aria-hidden />}
-				heading={t('operate.processInstance.ds.incidents.noElementIncidentsHeading')}
-				description={t('operate.processInstance.ds.incidents.noElementIncidentsDescription')}
+				heading={t('operate.processInstance.incidents.noElementIncidentsHeading')}
+				description={t('operate.processInstance.incidents.noElementIncidentsDescription')}
 			/>
 		) : (
 			<EmptyState
 				size="sm"
 				headingLevel={3}
 				icon={<CircleCheck aria-hidden />}
-				heading={t('operate.processInstance.ds.incidents.emptyHeading')}
-				description={t('operate.processInstance.ds.incidents.emptyDescription')}
+				heading={t('operate.processInstance.incidents.emptyHeading')}
+				description={t('operate.processInstance.incidents.emptyDescription')}
 			/>
 		);
 

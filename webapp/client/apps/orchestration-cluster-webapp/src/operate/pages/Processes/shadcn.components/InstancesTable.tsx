@@ -13,7 +13,7 @@ import {createLink, useNavigate} from '@tanstack/react-router';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {useMachine} from '@xstate/react';
 import {useTranslation} from 'react-i18next';
-import {Alert, Button, EmptyState as DSEmptyState, Link, Skeleton} from '@camunda/design-system';
+import {Alert, Button, EmptyState as DSEmptyState, Link, Skeleton, Text} from '@camunda/design-system';
 import {FunnelX, ShieldAlert, Workflow} from '@camunda/design-system/icons';
 import type {
 	BatchOperationItem,
@@ -111,6 +111,23 @@ function getOperationStatesByInstance(items: BatchOperationItem[]) {
 			OPERATION_STATE_ORDER.filter((state) => states.has(state)).join(', '),
 		]),
 	);
+}
+
+function getFailuresByInstance(items: BatchOperationItem[]) {
+	return items
+		.filter((item) => item.state === 'FAILED')
+		.reduce((failuresByInstance, item) => {
+			if (item.processInstanceKey === null) {
+				return failuresByInstance;
+			}
+			const errors = failuresByInstance.get(item.processInstanceKey) ?? [];
+			failuresByInstance.set(item.processInstanceKey, [...errors, item.errorMessage]);
+			return failuresByInstance;
+		}, new Map<string, (string | null)[]>());
+}
+
+function selectOperationItems({items}: {items: BatchOperationItem[]}) {
+	return {states: getOperationStatesByInstance(items), failures: getFailuresByInstance(items)};
 }
 
 function getActiveOperationsByInstance(items: BatchOperationItem[]) {
@@ -233,7 +250,7 @@ const InstancesTable: React.FC<Props> = ({
 	});
 	const canSelect = status === 'success' && !isPlaceholderData && !isSubmitting;
 
-	// Truthiness, as on Carbon, so an empty key from a hand-edited URL behaves like no filter at all.
+	// Truthiness ensures an empty key from a hand-edited URL behaves like no filter at all.
 	const batchOperationKey = search.batchOperationKey || undefined;
 	const isOperationStateColumnVisible = batchOperationKey !== undefined;
 	const processInstanceKeys = useMemo(
@@ -248,13 +265,13 @@ const InstancesTable: React.FC<Props> = ({
 		page: {limit: processInstanceKeys.length},
 	} satisfies QueryBatchOperationItemsRequestBody;
 	const {
-		data: operationStates,
+		data: operationItems,
 		isLoading: areOperationItemsLoading,
 		isError: isOperationItemsError,
 	} = useQuery({
 		...batchOperationItemsForInstancesQueryOptions(operationItemsRequestBody),
 		enabled: isOperationStateColumnVisible && processInstanceKeys.length > 0,
-		select: ({items}) => getOperationStatesByInstance(items),
+		select: selectOperationItems,
 		refetchInterval: (query) =>
 			query.state.data?.items.some(({state}) => state === 'ACTIVE') ? ACTIVE_ITEMS_REFETCH_INTERVAL_MS : false,
 	});
@@ -296,14 +313,14 @@ const InstancesTable: React.FC<Props> = ({
 				? [
 						{
 							key: 'instanceOperationState',
-							label: t('operate.processes.ds.instancesTable.operationState'),
+							label: t('operate.processes.instancesTable.operationState'),
 							render: (row: ProcessInstance) =>
 								areOperationItemsLoading ? (
 									<Skeleton className="h-4 w-24" />
 								) : isOperationItemsError ? (
 									t('operate.shared.errorMessage.message')
 								) : (
-									(operationStates?.get(row.processInstanceKey) ?? '--')
+									(operationItems?.states.get(row.processInstanceKey) ?? '--')
 								),
 						},
 					]
@@ -311,7 +328,7 @@ const InstancesTable: React.FC<Props> = ({
 			{
 				key: 'processInstanceKey',
 				sortKey: 'processInstanceKey',
-				label: t('operate.processes.ds.instancesTable.processInstanceKey'),
+				label: t('operate.processes.instancesTable.processInstanceKey'),
 				render: (row: ProcessInstance) => (
 					<InstanceLink
 						to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
@@ -333,7 +350,7 @@ const InstancesTable: React.FC<Props> = ({
 				? [
 						{
 							key: 'versionTag',
-							label: t('operate.processes.ds.instancesTable.versionTag'),
+							label: t('operate.processes.instancesTable.versionTag'),
 							render: (row: ProcessInstance) => row.processDefinitionVersionTag ?? '--',
 						},
 					]
@@ -363,19 +380,19 @@ const InstancesTable: React.FC<Props> = ({
 				sortKey: 'startDate',
 				isDefault: true,
 				defaultOrder: 'DESC' as const,
-				label: t('operate.processes.ds.instancesTable.startDate'),
+				label: t('operate.processes.instancesTable.startDate'),
 				render: (row: ProcessInstance) => formatTimestamp(row.startDate),
 			},
 			{
 				key: 'endDate',
 				...(listHasFinishedInstances ? {sortKey: 'endDate'} : {}),
-				label: t('operate.processes.ds.instancesTable.endDate'),
+				label: t('operate.processes.instancesTable.endDate'),
 				render: (row: ProcessInstance) => formatTimestamp(row.endDate),
 			},
 			{
 				key: 'parentInstanceId',
 				sortKey: 'parentProcessInstanceKey',
-				label: t('operate.processes.ds.instancesTable.parentProcessInstanceKey'),
+				label: t('operate.processes.instancesTable.parentProcessInstanceKey'),
 				render: (row: ProcessInstance) =>
 					row.parentProcessInstanceKey ? (
 						<InstanceLink
@@ -408,7 +425,7 @@ const InstancesTable: React.FC<Props> = ({
 			isOperationStateColumnVisible,
 			areOperationItemsLoading,
 			isOperationItemsError,
-			operationStates,
+			operationItems,
 			hasVersionTags,
 			hasBusinessIds,
 			isTenantColumnVisible,
@@ -421,7 +438,7 @@ const InstancesTable: React.FC<Props> = ({
 	const clearFiltersButton =
 		onClearFilters === undefined ? undefined : (
 			<Button size="sm" onClick={onClearFilters}>
-				{t('operate.shared.ds.clearFilters')}
+				{t('operate.shared.clearFilters')}
 			</Button>
 		);
 	const emptyState = isError ? (
@@ -449,8 +466,8 @@ const InstancesTable: React.FC<Props> = ({
 			size="sm"
 			headingLevel={3}
 			icon={<FunnelX aria-hidden />}
-			heading={t('operate.processes.ds.instancesTable.emptyNoStateHeading')}
-			description={t('operate.processes.ds.instancesTable.emptyAdditionalInfo')}
+			heading={t('operate.processes.instancesTable.emptyNoStateHeading')}
+			description={t('operate.processes.instancesTable.emptyAdditionalInfo')}
 			action={clearFiltersButton}
 		/>
 	) : onClearFilters === undefined && mode === 'list' ? (
@@ -458,29 +475,29 @@ const InstancesTable: React.FC<Props> = ({
 			size="sm"
 			headingLevel={3}
 			icon={<Workflow aria-hidden />}
-			heading={t('operate.processes.ds.instancesTable.emptyDefaultHeading')}
-			description={t('operate.processes.ds.instancesTable.emptyDefaultDescription')}
+			heading={t('operate.processes.instancesTable.emptyDefaultHeading')}
+			description={t('operate.processes.instancesTable.emptyDefaultDescription')}
 		/>
 	) : (
 		<DSEmptyState
 			size="sm"
 			headingLevel={3}
 			icon={<FunnelX aria-hidden />}
-			heading={t('operate.processes.ds.instancesTable.emptyMessage')}
-			description={t('operate.processes.ds.instancesTable.emptyFilteredDescription')}
+			heading={t('operate.processes.instancesTable.emptyMessage')}
+			description={t('operate.processes.instancesTable.emptyFilteredDescription')}
 			action={clearFiltersButton}
 		/>
 	);
 
 	return (
-		<section className="flex h-full flex-col" aria-label={t('operate.processes.ds.instancesTable.panelLabel')}>
+		<section className="flex h-full flex-col" aria-label={t('operate.processes.instancesTable.panelLabel')}>
 			{areOperationItemsLoading && (
 				<span className="sr-only" role="status" aria-live="polite">
-					{t('operate.processes.ds.instancesTable.operationStateLoading')}
+					{t('operate.processes.instancesTable.operationStateLoading')}
 				</span>
 			)}
 			<PanelHeader
-				title={t('operate.processes.ds.instancesTable.title')}
+				title={t('operate.processes.instancesTable.title')}
 				count={totalCount}
 				hasMoreTotalItems={hasMoreTotalItems}
 			/>
@@ -491,8 +508,23 @@ const InstancesTable: React.FC<Props> = ({
 				ariaLabel={t('operate.processes.instancesTable.tableLabel')}
 				isFetching={isRefreshing}
 				emptyState={emptyState}
+				expansion={
+					isOperationStateColumnVisible
+						? (row) => {
+								const failures = operationItems?.failures.get(row.processInstanceKey);
+								return failures === undefined ? null : (
+									<Text as="p" variant="body-sm" className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+										<strong>{t('operate.processes.instancesTable.failureDetails')}</strong>{' '}
+										{failures.map((error) => error ?? t('operate.processes.instancesTable.operationFailed')).join('\n')}
+									</Text>
+								);
+							}
+						: undefined
+				}
+				expandRowLabel={t('operate.processes.instancesTable.expandFailure')}
+				collapseRowLabel={t('operate.processes.instancesTable.collapseFailure')}
 				selectionType="checkbox"
-				selectAllLabel={t('operate.processes.ds.toolbar.selectAll')}
+				selectAllLabel={t('operate.processes.toolbar.selectAll')}
 				selectRowLabel={(key) => t('operate.processes.toolbar.selectRow', {key})}
 				checkIsAllSelected={() => selection.isAllSelected}
 				checkIsIndeterminate={() => !selection.isAllSelected && selection.selectedCount > 0}
