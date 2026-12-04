@@ -80,7 +80,7 @@ public class AgentRunExecutionPlanInterpreterOS extends AbstractProcessExecution
         AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
             agentDefinitionReader, context.getReportData());
     if (agentIdsByTenant.isEmpty()) {
-      return QueryDSL.not(QueryDSL.matchAll());
+      return Query.of(q -> q.matchNone(n -> n));
     }
     final List<Query> tenantQueries = new ArrayList<>();
     agentIdsByTenant.forEach(

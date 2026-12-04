@@ -20,6 +20,8 @@ Follow these guides to install each of them:
 * Helm 3.*  https://helm.sh/docs/intro/install/
 * docker https://docs.docker.com/install/
 * kubens/kubectx https://github.com/ahmetb/kubectx
+* yq (mikefarah, v4) https://github.com/mikefarah/yq, for the generated physical tenant and dual region values
+* envsubst (GNU gettext, `gettext-base` on Debian and Ubuntu), for the dual region values
 * OPTIONAL go https://golang.org/doc/install
 
 For detailed instructions on accessing the benchmark cluster, see the [benchmark cluster access guide](https://github.com/camunda/infra-core/blob/stage/docs/kubernetes-cluster/benchmark-cluster-access.md).
@@ -435,6 +437,75 @@ same file. As a rough starting point, plan for one additional node per 2-3 extra
 default shard settings — reduce further if you also raise the shard/replica counts in the platform
 values.
 
+#### Optional dual region cluster
+
+A load test can run as **one zone-aware cluster spread over two namespaces**, `<name>-ra` and
+`<name>-rb`, to exercise cross-namespace replication and Elasticsearch export between regions.
+Each namespace is scaffolded and installed like a normal load test (3 brokers, its own Elasticsearch);
+the settings that join them come from static fragments in the version's `values/` folder
+(`camunda-platform-values-dual-region.yaml` and `camunda-platform-values-dual-region-*.tmpl.yaml`), copied into the
+namespace folder like its other values files, as they are written for the chart of that version. The `.tmpl.yaml` files hold `${...}` placeholders that `make` fills in with `envsubst`, the other file is used as is. Any scenario works
+(`realistic`, `typical`, `max`, …): the load generators run in region A and drive the whole cluster.
+
+```sh
+# the namespaces are scaffolded one by one, the same way as for a single namespace
+# enable Optimize (4th argument), and pin the regions to different zones, as the hashed zones of
+# two names can be the same
+./newLoadTest.sh --availability-zone europe-west1-b c8-demo-ra elasticsearch 1 true
+./newLoadTest.sh --availability-zone europe-west1-c c8-demo-rb elasticsearch 1 true
+
+make -C c8-demo-ra install dual_region=true
+make -C c8-demo-rb install dual_region=true
+```
+
+Region A runs the load generators and, where the scenario enables it (`max`), the leader balancer
+for the whole cluster. Region B starts without the load tester, the k6 tests and the leader balancer.
+To turn them on, pass e.g. `additional_load_test_configuration="--set k6.tests.default.enabled=true"`.
+
+The install order doesn't matter. Each partition has half its replicas in each region and needs a
+majority of them, so no partition elects a leader, and nothing is processed or exported, until
+both namespaces run.
+
+`dual_region=true` takes no other input. The namespaces must be named `<cluster name>-ra` (region A)
+and `<cluster name>-rb` (region B): the suffix selects the half, each namespace finds the other by
+name, and the cluster name, identical in both (brokers only join their own), is the name without it.
+
+With `dual_region=true` the Makefile layers two things on top, following the documented
+[zone-aware Helm setup](https://docs.camunda.io/docs/self-managed/deployment/helm/configure/multi-region-zone-awareness/):
+
+- `camunda-platform-values-dual-region.yaml`, passed with `-f`, plus `--set` for the local zone and the shared
+  cluster name: the platform chart's own `orchestration.partitioning` (zone-aware scheme, one zone
+  per namespace). The chart derives the cluster size, replication factor and the namespace-qualified
+  advertised host from it, and names the broker StatefulSet `camunda-<zone>`, so the pods are
+  `camunda-region-a-0`, …. The `camunda` and `camunda-gateway` services keep their names.
+- `camunda-platform-values-dual-region-override.yaml`, assembled from the other `camunda-platform-values-dual-region-*.tmpl.yaml` fragments
+  (namespaces and the history and retention blocks of the defaults file substituted in) and passed
+  as `application-override.yml`: what the chart
+  leaves to the user for a cluster spanning more than one zone. That is the initial contact points
+  (every broker of both zones, e.g. `camunda-region-a-0.camunda-region-a.<namespace>.svc`) and, with `secondary_storage=elasticsearch`, one Camunda
+  exporter per region (`camundaregiona`, `camundaregionb`) in place of the autoconfigured one. Each
+  exporter id writes to the same Elasticsearch on every broker, so both regions get every record
+  and a leadership change between regions never resumes an exporter against the other
+  Elasticsearch. `scenario=max` sets its consistency checks through the same `application-override.yml`
+  slot, so with `scenario=max` this file also carries those overrides; other scenarios don't touch it.
+
+Optimize is optional. With `enable_optimize=true` in both namespaces it runs in region A only, as the
+[dual-region docs](https://docs.camunda.io/docs/self-managed/concepts/multi-region/dual-region/#deploy-the-management-platform-in-a-single-region)
+deploy it in a single region next to the cluster: region B skips the Optimize deployment, and the
+brokers of both regions export the `zeebe-record` indices to region A's Elasticsearch, which
+Optimize reads. The chart does not enable that exporter for a cluster spanning two regions, so the
+generated override adds it. Optimize is unavailable while region A is down, as the docs describe.
+Without Optimize that exporter is not generated.
+
+Limits: `secondary_storage=elasticsearch` or `none` only, no physical tenants, and
+`main`/`stable-810` only (the versions with `camunda-platform-values-dual-region.yaml`: the zone-aware chart values need chart v15). The
+brokers only become ready once both namespaces are installed.
+
+In the GitHub workflow, set the `dual-region` input of `camunda-load-test.yml`. It deploys
+`c8-<name>-ra` and `c8-<name>-rb`, with the load generators and the leader balancer in region A only.
+Delete both namespaces with `camunda-delete-load-test.yml`, one run per namespace; the TTL cleanup handles
+each one on its own.
+
 ### Running specific scenarios
 
 By default, `make install` uses the load test chart's own defaults (no workload profile applied).
@@ -477,21 +548,15 @@ make template-load-test scenario=max  # renders load test manifests
 
 Benchmark clusters have authentication enabled. Logging into Operate, Tasklist and Admin webapps requires both Camunda and Keycloak reachable locally so that the SSO redirect works.
 
-1. Port-forward both Camunda and Keycloak:
+[`loadtestctl open`](../loadtestctl/README.md#open) port-forwards the app and Keycloak, copies the `demo` password to the clipboard and opens the browser. It uses the namespace of the current `kubectl` context, or `--namespace`:
 
 ```sh
-kubectl -n <namespace> port-forward svc/camunda 8080:8080 &
-kubectl -n <namespace> port-forward svc/keycloak 18080:18080 &
-wait
+loadtestctl open operate   # or tasklist, optimize
 ```
 
-2. Get the `demo` user password:
+Log in with user `demo` and the password from the clipboard.
 
-```sh
-kubectl -n <namespace> get secret camunda-credentials -o jsonpath="{.data.identity-firstuser-password}" | base64 --decode
-```
-
-3. Open <http://localhost:8080> and log in with user `demo` and the password from the previous step.
+To do it by hand, port-forward `svc/camunda-gateway 8080:8080` and `svc/keycloak 18080:18080`, read the password from the `identity-firstuser-password` key of the `camunda-credentials` secret, and open <http://localhost:8080>.
 
 #### Browser login on physical-tenant runs
 
@@ -506,6 +571,8 @@ browser instance:
 ```sh
 google-chrome --user-data-dir=/tmp/pt-sso --host-resolver-rules="MAP keycloak 127.0.0.1"
 ```
+
+Run `loadtestctl open <app> --no-browser` and open the printed URL in that browser, as the command would otherwise open your default one.
 
 For other browsers, add this line to `/etc/hosts`:
 

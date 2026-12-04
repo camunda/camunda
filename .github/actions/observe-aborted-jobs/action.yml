@@ -2,7 +2,7 @@
 #
 # This action expects certain secrets to be provided:
 #   - VAULT_ADDR
-#   - VAULT_JWT_ROLE, VAULT_JWT_PATH, VAULT_JWT_AUDIENCE (or the deprecated VAULT_ROLE_ID, VAULT_SECRET_ID)
+#   - VAULT_JWT_ROLE, VAULT_JWT_PATH, VAULT_JWT_AUDIENCE
 ---
 name: Observe Aborted Jobs
 
@@ -14,14 +14,8 @@ inputs:
   secret_vault_address:
     description: 'Secret vault url'
     required: false
-  secret_vault_roleId:
-    description: 'Secret vault roleId'
-    required: false
-  secret_vault_secretId:
-    description: 'Secret vault ID'
-    required: false
   secret_vault_jwtRole:
-    description: 'Vault JWT role; when set, the action logs in via JWT/OIDC and the job needs id-token: write'
+    description: 'Vault JWT role; the job needs id-token: write'
     required: false
   secret_vault_jwtPath:
     description: 'Vault JWT auth backend path'
@@ -38,19 +32,17 @@ runs:
       uses: ./.github/actions/vault-action-with-retry
       if: |
         inputs.secret_vault_address != ''
-        && (inputs.secret_vault_jwtRole != '' || (inputs.secret_vault_roleId != '' && inputs.secret_vault_secretId != ''))
+        && inputs.secret_vault_jwtRole != ''
       with:
         url: ${{ inputs.secret_vault_address }}
-        method: ${{ inputs.secret_vault_jwtRole != '' && 'jwt' || 'approle' }}
-        path: ${{ inputs.secret_vault_jwtRole != '' && inputs.secret_vault_jwtPath || '' }}
+        method: jwt
+        path: ${{ inputs.secret_vault_jwtPath }}
         role: ${{ inputs.secret_vault_jwtRole }}
         jwtGithubAudience: ${{ inputs.secret_vault_jwtAudience }}
-        roleId: ${{ inputs.secret_vault_jwtRole == '' && inputs.secret_vault_roleId || '' }}
-        secretId: ${{ inputs.secret_vault_jwtRole == '' && inputs.secret_vault_secretId || '' }}
         secrets: |
           secret/data/products/zeebe/ci/ci-analytics gcloud_sa_key;
 
-    - uses: camunda/infra-global-github-actions/submit-aborted-gha-status@main
+    - uses: camunda/infra-global-github-actions/submit-aborted-gha-status@27a95a659819d7317727d64b169fecd9780a11b2 # submit-aborted-gha-status-1.1.0
       if: ${{ always() && fromJSON(steps.secrets.outputs.secrets || '{}').gcloud_sa_key != '' }}
       with:
         gcp_credentials_json: "${{ fromJSON(steps.secrets.outputs.secrets).gcloud_sa_key }}"

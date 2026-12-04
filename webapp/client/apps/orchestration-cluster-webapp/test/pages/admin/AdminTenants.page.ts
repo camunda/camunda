@@ -11,7 +11,7 @@ import {BasePage, View} from '#/pages/BasePage';
 
 class CreateTenantModal extends View {
 	get dialog() {
-		return this.page.getByRole('dialog', {name: 'Create tenant'});
+		return this.page.getByRole('dialog', {name: 'Create new tenant'});
 	}
 
 	get tenantIdInput() {
@@ -19,7 +19,7 @@ class CreateTenantModal extends View {
 	}
 
 	get nameInput() {
-		return this.dialog.getByRole('textbox', {name: 'Name', exact: true});
+		return this.dialog.getByRole('textbox', {name: 'Tenant name', exact: true});
 	}
 
 	get descriptionInput() {
@@ -27,7 +27,7 @@ class CreateTenantModal extends View {
 	}
 
 	get createButton() {
-		return this.dialog.getByRole('button', {name: 'Create', exact: true});
+		return this.dialog.getByRole('button', {name: 'Create tenant', exact: true});
 	}
 }
 
@@ -37,7 +37,7 @@ class EditTenantModal extends View {
 	}
 
 	get nameInput() {
-		return this.dialog.getByRole('textbox', {name: 'Name', exact: true});
+		return this.dialog.getByRole('textbox', {name: 'Tenant name', exact: true});
 	}
 
 	get descriptionInput() {
@@ -45,7 +45,7 @@ class EditTenantModal extends View {
 	}
 
 	get saveButton() {
-		return this.dialog.getByRole('button', {name: 'Save'});
+		return this.dialog.getByRole('button', {name: 'Edit tenant'});
 	}
 }
 
@@ -55,7 +55,7 @@ class DeleteTenantModal extends View {
 	}
 
 	get confirmButton() {
-		return this.dialog.getByRole('button', {name: 'Delete'});
+		return this.dialog.getByRole('button', {name: 'Delete tenant'});
 	}
 }
 

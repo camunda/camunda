@@ -85,7 +85,7 @@ public class AgentRunExecutionPlanInterpreterES extends AbstractProcessExecution
         AgentRunExecutionPlanInterpreter.definedAgentIdsByTenant(
             agentDefinitionReader, context.getReportData());
     if (agentIdsByTenant.isEmpty()) {
-      return Query.of(q -> q.bool(b -> b.mustNot(m -> m.matchAll(a -> a))));
+      return Query.of(q -> q.matchNone(n -> n));
     }
     final BoolQuery.Builder query = new BoolQuery.Builder().minimumShouldMatch("1");
     agentIdsByTenant.forEach(

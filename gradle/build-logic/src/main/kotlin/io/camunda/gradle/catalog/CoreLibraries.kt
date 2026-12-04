@@ -71,6 +71,12 @@ internal fun VersionCatalogBuilder.catalogCoreLibraries() {
   library("com-google-code-findbugs-jsr305", "com.google.code.findbugs", "jsr305")
     .versionRef("com-google-code-findbugs-jsr305")
   library("com-google-code-gson-gson", "com.google.code.gson", "gson").versionRef("gson")
+  library(
+      "com-google-errorprone-error-prone-annotations",
+      "com.google.errorprone",
+      "error_prone_annotations",
+    )
+    .versionRef("com-google-errorprone-error-prone-core")
   library("com-google-errorprone-error-prone-core", "com.google.errorprone", "error_prone_core")
     .versionRef("com-google-errorprone-error-prone-core")
   library(
@@ -101,6 +107,8 @@ internal fun VersionCatalogBuilder.catalogCoreLibraries() {
   library("commons-validator-commons-validator", "commons-validator", "commons-validator")
     .versionRef("commons-validator")
   library("info-picocli-picocli", "info.picocli", "picocli").versionRef("info-picocli-picocli")
+  library("io-camunda-fanout-fanout-protocol", "io.camunda.fanout", "fanout-protocol")
+    .versionRef("io-camunda-fanout")
   library("io-github-classgraph-classgraph", "io.github.classgraph", "classgraph")
     .versionRef("classgraph")
   library(
@@ -184,8 +192,6 @@ internal fun VersionCatalogBuilder.catalogCoreLibraries() {
     )
     .versionRef("tomcat")
   library("org-aspectj-aspectjweaver", "org.aspectj", "aspectjweaver").versionRef("aspectjweaver")
-  library("org-camunda-bpm-camunda-engine", "org.camunda.bpm", "camunda-engine")
-    .versionRef("camunda")
   library("org-camunda-bpm-camunda-license-check", "org.camunda.bpm", "camunda-license-check")
     .versionRef("org-camunda-bpm-camunda-license-check")
   library(
@@ -194,12 +200,6 @@ internal fun VersionCatalogBuilder.catalogCoreLibraries() {
       "dmn-engine",
     )
     .versionRef("dmn-scala")
-  library(
-      "org-camunda-bpm-model-camunda-bpmn-model",
-      "org.camunda.bpm.model",
-      "camunda-bpmn-model",
-    )
-    .versionRef("camunda")
   library(
       "org-camunda-bpm-model-camunda-dmn-model",
       "org.camunda.bpm.model",

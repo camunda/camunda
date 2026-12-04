@@ -428,6 +428,153 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
   }
 
   @Test
+  public void shouldQueryByRootProcessInstanceKey() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.rootProcessInstanceKeys(12345L));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) ->
+                assertSearchTermQuery(
+                    t.must().get(0).queryOption(), "rootProcessInstanceKey", 12345L));
+  }
+
+  @Test
+  public void shouldQueryByAnyOfRootProcessInstanceKeys() {
+    // given
+    final var filter =
+        FilterBuilders.userTask(
+            (f) -> f.rootProcessInstanceKeyOperations(Operation.in(12345L, 67890L)));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) ->
+                assertSearchTermsQuery(
+                    t.must().get(0).queryOption(), "rootProcessInstanceKey", 12345L, 67890L));
+  }
+
+  @Test
+  public void shouldRequireRootProcessInstanceKeyToExistForNotEquals() {
+    // given
+    final var filter =
+        FilterBuilders.userTask((f) -> f.rootProcessInstanceKeyOperations(Operation.neq(12345L)));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(4);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertSearchTermQuery(
+                                          mustNot.queryOption(),
+                                          "rootProcessInstanceKey",
+                                          12345L)));
+              assertExistsQuery(t.must().get(1).queryOption(), "rootProcessInstanceKey");
+            });
+  }
+
+  @Test
+  public void shouldRequireRootProcessInstanceKeyToExistForNotIn() {
+    // given
+    final var filter =
+        FilterBuilders.userTask(
+            (f) -> f.rootProcessInstanceKeyOperations(Operation.notIn(12345L, 67890L)));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(4);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertSearchTermsQuery(
+                                          mustNot.queryOption(),
+                                          "rootProcessInstanceKey",
+                                          12345L,
+                                          67890L)));
+              assertExistsQuery(t.must().get(1).queryOption(), "rootProcessInstanceKey");
+            });
+  }
+
+  @Test
+  public void shouldNotAddExistsClauseForExplicitRootProcessInstanceKeyNotExists() {
+    // given
+    final var filter =
+        FilterBuilders.userTask((f) -> f.rootProcessInstanceKeyOperations(Operation.exists(false)));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(3);
+              assertThat(t.must().get(0).queryOption())
+                  .isInstanceOfSatisfying(
+                      SearchBoolQuery.class,
+                      notQuery ->
+                          assertThat(notQuery.mustNot())
+                              .singleElement()
+                              .satisfies(
+                                  mustNot ->
+                                      assertExistsQuery(
+                                          mustNot.queryOption(), "rootProcessInstanceKey")));
+            });
+  }
+
+  @Test
+  public void shouldNotAddExistsClauseForPositiveRootProcessInstanceKeyEquals() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.rootProcessInstanceKeys(12345L));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertThat(t.must()).hasSize(3);
+              assertSearchTermQuery(
+                  t.must().get(0).queryOption(), "rootProcessInstanceKey", 12345L);
+            });
+  }
+
+  @Test
   public void shouldQueryByProcessDefinitionKey() {
     // given
     final var filter = FilterBuilders.userTask((f) -> f.processDefinitionKeys(123L));

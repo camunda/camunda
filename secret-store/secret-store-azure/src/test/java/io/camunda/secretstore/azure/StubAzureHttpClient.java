@@ -19,13 +19,22 @@ import java.net.ConnectException;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
+import java.util.StringJoiner;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -38,10 +47,21 @@ final class StubAzureHttpClient implements HttpClient {
 
   static final String TOKEN = "stub-access-token";
 
+  private static final Pattern SECRET_PATH = Pattern.compile("/secrets/([^/?]+)(?:/[^/?]*)?");
+  private static final Pattern LIST_MARKER = Pattern.compile("[?&]marker=(\\d+)");
+
   private final List<Request> requests = new CopyOnWriteArrayList<>();
+  // keyed by lower-cased name, as Key Vault compares names case-insensitively
+  private final Map<String, StoredSecret> secrets = new ConcurrentHashMap<>();
+  private volatile boolean holdingSecrets;
+  private final Queue<Scripted> scriptedReads = new ConcurrentLinkedQueue<>();
+  private volatile boolean hangingReads;
+  private volatile boolean hangingListing;
+  private volatile int listPageSize = 25;
   private final Function<Request, Mono<HttpResponse>> router;
   private final AtomicBoolean rejectingSignIn;
   private final AtomicInteger vaultStatus;
+  private volatile @Nullable String vaultInnerErrorCode;
 
   private StubAzureHttpClient(final Function<Request, Mono<HttpResponse>> router) {
     this(router, new AtomicBoolean(), new AtomicInteger());
@@ -110,6 +130,97 @@ final class StubAzureHttpClient implements HttpClient {
     vaultStatus.set(status);
   }
 
+  /**
+   * Like {@link #answerVaultWith(int)}, with {@code innerErrorCode} as Key Vault's inner error
+   * code, such as {@code ForbiddenByFirewall} for a caller its network rules refuse.
+   */
+  void answerVaultWith(final int status, final String innerErrorCode) {
+    vaultInnerErrorCode = innerErrorCode;
+    vaultStatus.set(status);
+  }
+
+  /**
+   * Stores {@code value} as the latest version of the secret {@code name}. From the first call on,
+   * the vault holds only the secrets put, answering any other name with 404, rather than one
+   * placeholder value for every name.
+   */
+  StubAzureHttpClient putSecret(final String name, final String value) {
+    return putSecret(name, value, null, null);
+  }
+
+  /**
+   * Like {@link #putSecret(String, String)}, with the activation and expiry dates Key Vault stores
+   * as attributes but does not enforce on a read.
+   */
+  StubAzureHttpClient putSecret(
+      final String name,
+      final String value,
+      final @Nullable Instant notBefore,
+      final @Nullable Instant expiresOn) {
+    secrets.put(
+        name.toLowerCase(Locale.ROOT),
+        new StoredSecret(name, value, notBefore, expiresOn, true, false));
+    holdingSecrets = true;
+    return this;
+  }
+
+  /**
+   * Stores the secret Key Vault creates to back a certificate, which it lists with {@code managed}
+   * set.
+   */
+  StubAzureHttpClient putCertificateSecret(final String name, final String value) {
+    secrets.put(
+        name.toLowerCase(Locale.ROOT), new StoredSecret(name, value, null, null, true, true));
+    holdingSecrets = true;
+    return this;
+  }
+
+  /**
+   * Lists at most {@code pageSize} secrets per page, linking each page to the next with a {@code
+   * nextLink}, as Key Vault does.
+   */
+  StubAzureHttpClient listingPagesOf(final int pageSize) {
+    listPageSize = pageSize;
+    return this;
+  }
+
+  /** From now on never answers a signed-in listing request, as a vault that hangs. */
+  StubAzureHttpClient hangListing() {
+    hangingListing = true;
+    return this;
+  }
+
+  /** Stores a disabled secret, which Key Vault refuses to read with 403. */
+  StubAzureHttpClient putDisabledSecret(final String name) {
+    secrets.put(
+        name.toLowerCase(Locale.ROOT), new StoredSecret(name, "", null, null, false, false));
+    holdingSecrets = true;
+    return this;
+  }
+
+  /**
+   * Answers the next signed-in secret reads, one each, with {@code statuses} and Key Vault's error
+   * body for them; later reads are answered as usual.
+   */
+  StubAzureHttpClient answerNextSecretReadsWith(final int... statuses) {
+    for (final int status : statuses) {
+      scriptedReads.add(new Scripted(status, null));
+    }
+    return this;
+  }
+
+  /** Answers the next signed-in secret read with {@code status} and a {@code Retry-After}. */
+  StubAzureHttpClient answerNextSecretReadWith(final int status, final Duration retryAfter) {
+    scriptedReads.add(new Scripted(status, retryAfter));
+    return this;
+  }
+
+  /** From now on never answers a signed-in secret read, as a vault that hangs. */
+  StubAzureHttpClient hangSecretReads() {
+    hangingReads = true;
+    return this;
+  }
+
   /** An environment holding only {@code variables}, isolated from this process's. */
   static Configuration environment(final Map<String, String> variables) {
     final ConfigurationSource source = path -> path == null ? variables : Map.of();
@@ -127,6 +238,38 @@ final class StubAzureHttpClient implements HttpClient {
             body == null ? "" : body.toString(),
             request.getHeaders().getValue(HttpHeaderName.AUTHORIZATION));
     requests.add(recorded);
+    if (recorded.isAuthorizedVaultRequest() && recorded.secretName() != null) {
+      if (hangingReads) {
+        return Mono.never();
+      }
+      final var scripted = scriptedReads.poll();
+      if (scripted != null) {
+        return Mono.just(scripted.answer(recorded));
+      }
+    }
+    final var innerErrorCode = vaultInnerErrorCode;
+    if (innerErrorCode != null && vaultStatus.get() != 0 && recorded.isAuthorizedVaultRequest()) {
+      return Mono.just(
+          json(
+              recorded,
+              vaultStatus.get(),
+              """
+              {"error":{"code":"Forbidden","message":"Client address is not authorized","innererror":{"code":"%s"}}}
+              """
+                  .formatted(innerErrorCode)));
+    }
+    if (hangingListing && recorded.isAuthorizedVaultRequest() && recorded.isListRequest()) {
+      return Mono.never();
+    }
+    if (holdingSecrets && vaultStatus.get() == 0 && recorded.isAuthorizedVaultRequest()) {
+      final var secretName = recorded.secretName();
+      if (secretName != null) {
+        return Mono.just(secret(recorded, secretName));
+      }
+      if (recorded.isListRequest()) {
+        return Mono.just(listPage(recorded));
+      }
+    }
     return router.apply(recorded);
   }
 
@@ -198,6 +341,89 @@ final class StubAzureHttpClient implements HttpClient {
             .formatted(request.url().replaceAll("\\?.*", "")));
   }
 
+  private HttpResponse secret(final Request request, final String name) {
+    final var secret = secrets.get(name.toLowerCase(Locale.ROOT));
+    if (secret == null) {
+      return json(
+          request,
+          404,
+          """
+          {"error":{"code":"SecretNotFound","message":"A secret with (name/id) %s was not found in this key vault."}}
+          """
+              .formatted(name));
+    }
+    if (!secret.enabled()) {
+      return json(
+          request,
+          403,
+          """
+          {"error":{"code":"Forbidden","message":"Operation get is not allowed on a disabled secret.","innererror":{"code":"SecretDisabled"}}}
+          """);
+    }
+    final var attributes = new StringBuilder("\"enabled\":true");
+    if (secret.notBefore() != null) {
+      attributes.append(",\"nbf\":").append(secret.notBefore().getEpochSecond());
+    }
+    if (secret.expiresOn() != null) {
+      attributes.append(",\"exp\":").append(secret.expiresOn().getEpochSecond());
+    }
+    return json(
+        request,
+        200,
+        """
+        {"value":"%s","id":"https://%s/secrets/%s/1","attributes":{%s}}
+        """
+            .formatted(jsonEscape(secret.value()), request.host(), name, attributes));
+  }
+
+  /**
+   * One page of secret properties, sorted by name, never a value, as {@code
+   * listPropertiesOfSecrets} reads them; {@code nextLink} points at the next page, if any.
+   */
+  private HttpResponse listPage(final Request request) {
+    final var matcher = LIST_MARKER.matcher(request.url());
+    final int from = matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
+    final var all =
+        secrets.values().stream().sorted(Comparator.comparing(StoredSecret::name)).toList();
+    final int to = Math.min(all.size(), from + listPageSize);
+    final var items = new StringJoiner(",");
+    for (final var secret : all.subList(Math.min(from, to), to)) {
+      final var attributes = new StringBuilder("\"enabled\":").append(secret.enabled());
+      if (secret.notBefore() != null) {
+        attributes.append(",\"nbf\":").append(secret.notBefore().getEpochSecond());
+      }
+      if (secret.expiresOn() != null) {
+        attributes.append(",\"exp\":").append(secret.expiresOn().getEpochSecond());
+      }
+      items.add(
+          "{\"id\":\"https://%s/secrets/%s\",\"attributes\":{%s}%s}"
+              .formatted(
+                  request.host(),
+                  secret.name(),
+                  attributes,
+                  secret.managed() ? ",\"managed\":true" : ""));
+    }
+    final var nextLink =
+        to < all.size()
+            ? "\"https://%s/secrets?api-version=7.5&marker=%d\"".formatted(request.host(), to)
+            : "null";
+    return json(request, 200, "{\"value\":[" + items + "],\"nextLink\":" + nextLink + "}");
+  }
+
+  private static String jsonEscape(final String value) {
+    final var escaped = new StringBuilder(value.length());
+    for (final char c : value.toCharArray()) {
+      if (c == '"' || c == '\\') {
+        escaped.append('\\').append(c);
+      } else if (c < 0x20) {
+        escaped.append("\\u%04x".formatted((int) c));
+      } else {
+        escaped.append(c);
+      }
+    }
+    return escaped.toString();
+  }
+
   private static HttpResponse invalidClient(final Request request) {
     return json(
         request,
@@ -226,6 +452,27 @@ final class StubAzureHttpClient implements HttpClient {
         body);
   }
 
+  private record Scripted(int status, @Nullable Duration retryAfter) {
+
+    HttpResponse answer(final Request request) {
+      final var response = vaultError(request, status);
+      if (retryAfter != null) {
+        response
+            .getHeaders()
+            .set(HttpHeaderName.RETRY_AFTER, String.valueOf(retryAfter.toSeconds()));
+      }
+      return response;
+    }
+  }
+
+  private record StoredSecret(
+      String name,
+      String value,
+      @Nullable Instant notBefore,
+      @Nullable Instant expiresOn,
+      boolean enabled,
+      boolean managed) {}
+
   record Request(
       HttpRequest original, String method, String url, String body, String authorization) {
 
@@ -243,6 +490,17 @@ final class StubAzureHttpClient implements HttpClient {
 
     boolean isAuthorizedVaultRequest() {
       return !isTokenRequest() && authorization != null;
+    }
+
+    /** Whether this is a {@code listPropertiesOfSecrets} request, for any of its pages. */
+    boolean isListRequest() {
+      return "GET".equals(method) && "/secrets".equals(original.getUrl().getPath());
+    }
+
+    /** The secret a {@code getSecret} request reads, or {@code null} for any other request. */
+    @Nullable String secretName() {
+      final var matcher = SECRET_PATH.matcher(original.getUrl().getPath());
+      return "GET".equals(method) && matcher.matches() ? matcher.group(1) : null;
     }
   }
 

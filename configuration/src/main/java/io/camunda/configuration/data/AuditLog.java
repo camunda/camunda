@@ -26,7 +26,7 @@ public class AuditLog {
   @NestedConfigurationProperty private AuditLogEntry engine = AuditLogEntry.logNone();
 
   /** Whether the variable history is recorded. It has no effect when the audit log is disabled. */
-  private boolean variableHistoryEnabled = false;
+  private boolean variableHistoryEnabled = true;
 
   public boolean isEnabled() {
     return enabled;

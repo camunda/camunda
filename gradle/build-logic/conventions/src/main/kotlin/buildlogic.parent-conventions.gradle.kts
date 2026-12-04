@@ -40,6 +40,7 @@ val forcedModules =
       "org.keycloak:keycloak-admin-client" to "keycloak-client",
       "org.keycloak:keycloak-client-common-synced" to "keycloak-client",
       "org.objenesis:objenesis" to "objenesis",
+      "org.conscrypt:conscrypt-openjdk-uber" to "parent-conscrypt",
       "org.ow2.asm:asm" to "asm",
       "commons-codec:commons-codec" to "commons-codec",
       "commons-collections:commons-collections" to "org-apache-commons-commons-collections",
@@ -80,7 +81,9 @@ val forcedModules =
 val bomManagedModules =
   listOf(
     // mcp-core requests a pre-release; the Spring Boot BOM manages it through reactor-bom.
-    "io.projectreactor:reactor-core"
+    "io.projectreactor:reactor-core",
+    // The CSL starter is built against a newer Spring Boot and requests its spring-session-core.
+    "org.springframework.session:spring-session-core",
   )
 val bomManagedVersions =
   bomManagedForcedModules(
@@ -149,11 +152,13 @@ configurations.configureEach {
       useVersion(springVersion)
       because("Maven pins Spring Framework to version.spring")
     }
-    // context-propagation has independent versioning; only pin the BOM-managed artifacts.
+    // context-propagation and micrometer-tracing have independent versioning (the latter is managed
+    // by the Spring Boot BOM); only pin the artifacts of the micrometer BOM.
     if (
       requested.group == "io.micrometer" &&
         requested.name.startsWith("micrometer-") &&
-        requested.name != "micrometer-bom"
+        requested.name != "micrometer-bom" &&
+        !requested.name.startsWith("micrometer-tracing")
     ) {
       useVersion(micrometerVersion)
     }

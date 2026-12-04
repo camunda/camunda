@@ -69,8 +69,7 @@ absorbed failure. The action also emits a warning annotation and a run-summary l
 - **A failed attempt still emits its error annotations**, since `continue-on-error` absorbs the
   step but not the annotation already published to the check run.
 - **Retrying the upload does not make a lost artifact visible.** Assert at the consuming end by
-  name, not by file count. The report-merge jobs in
-  [`ci-operate.yml`](../../workflows/ci-operate.yml) do this.
+  name, not by file count.
 
 ## Example
 
@@ -79,8 +78,8 @@ steps:
   - uses: actions/checkout@v6
   - uses: ./.github/actions/upload-artifact-with-retry
     with:
-      name: operate-a11y-report
-      path: operate/client/playwright-report/
+      name: webapp-client-a11y-report
+      path: webapp/client/apps/orchestration-cluster-webapp/playwright-report/
       retention-days: "30"
 ```
 

@@ -12,6 +12,7 @@ import static java.util.stream.Collectors.toSet;
 import io.camunda.optimize.dto.optimize.query.agent.AgentDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
 import io.camunda.optimize.service.db.filter.AgentRunFilters;
 import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
@@ -46,7 +47,11 @@ public interface AgentRunExecutionPlanInterpreter extends ProcessExecutionPlanIn
 
   /** Rejects the filters an agentRun report cannot apply, before the report is evaluated. */
   static void validateFilters(final ProcessReportDataDto reportData) {
-    AgentRunFilters.validate(reportData.getFilter());
+    validateFilters(reportData.getFilter());
+  }
+
+  static void validateFilters(final List<ProcessFilterDto<?>> filters) {
+    AgentRunFilters.validate(filters);
   }
 
   /**

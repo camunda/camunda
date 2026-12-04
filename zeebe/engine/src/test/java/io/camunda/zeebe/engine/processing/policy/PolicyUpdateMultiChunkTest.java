@@ -9,10 +9,12 @@ package io.camunda.zeebe.engine.processing.policy;
 
 import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.appliedRecord;
 import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.apply;
+import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.nextSeqNo;
 import static io.camunda.zeebe.engine.processing.policy.PolicyUpdateApplyTest.uid;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.engine.util.EngineRule;
+import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyMembershipEntry;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
@@ -28,6 +30,9 @@ import io.camunda.zeebe.protocol.record.value.RoleRecordValue;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import org.junit.ClassRule;
 import org.junit.Rule;
@@ -37,6 +42,8 @@ import org.junit.Test;
 public final class PolicyUpdateMultiChunkTest {
 
   @ClassRule public static final EngineRule ENGINE = EngineRule.singlePartition();
+
+  private static final Map<String, Long> SEQ_NOS = new ConcurrentHashMap<>();
 
   @Rule
   public final RecordingExporterTestWatcher recordingExporterTestWatcher =
@@ -86,6 +93,28 @@ public final class PolicyUpdateMultiChunkTest {
                 .limit(3))
         .extracting(record -> record.getValue().getRoleId())
         .containsExactlyElementsOf(roleIds);
+  }
+
+  @Test
+  public void shouldReferenceTheFirstChunkOnTheIdentityCommandsOfEveryChunk() {
+    // given
+    final var updateId = "update-" + uid();
+    final var roleIds = List.of("role-0-" + uid(), "role-1-" + uid());
+    apply(ENGINE, chunk(updateId, 0, 2).setRoles(List.<RoleRecordValue>of(role(roleIds.get(0)))));
+
+    // when
+    apply(ENGINE, chunk(updateId, 1, 2).setRoles(List.<RoleRecordValue>of(role(roleIds.get(1)))));
+
+    // then
+    final var firstChunkAppended = appendedRecord(updateId, 0);
+    assertThat(firstChunkAppended.getKey()).isNotEqualTo(appendedRecord(updateId, 1).getKey());
+    assertThat(
+            RecordingExporter.roleRecords(RoleIntent.CREATE)
+                .onlyCommands()
+                .filter(record -> roleIds.contains(record.getValue().getRoleId()))
+                .limit(2))
+        .extracting(InternalOperationReference::of)
+        .containsOnly(InternalOperationReference.policyUpdate(firstChunkAppended.getKey()));
   }
 
   @Test
@@ -190,8 +219,14 @@ public final class PolicyUpdateMultiChunkTest {
 
   @Test
   public void shouldFailTheUpdateWhenAChunkHasAnotherSeqNo() {
+    final var otherSeqNo = nextSeqNo();
     assertFailsWithAChunkThatHas(
-        chunk -> chunk.setSeqNo(8), "identifiers of the update", "seqNo 8 instead of 7");
+        chunk -> chunk.setSeqNo(otherSeqNo),
+        validChunk ->
+            new String[] {
+              "identifiers of the update",
+              "seqNo %d instead of %d".formatted(otherSeqNo, validChunk.getSeqNo())
+            });
   }
 
   @Test
@@ -263,13 +298,14 @@ public final class PolicyUpdateMultiChunkTest {
     assertThat(appliedRecord(secondUpdateId).getValue().getChunkIndex()).isZero();
   }
 
+  /** A chunk of the update; every chunk of an update has the update's own Hub sequence. */
   private static PolicyUpdateRecord chunk(
       final String updateId, final int chunkIndex, final int chunkCount) {
     return new PolicyUpdateRecord()
         .setPolicyId("policy")
         .setPolicyVersion(2)
         .setBasePolicyVersion(1)
-        .setSeqNo(7)
+        .setSeqNo(SEQ_NOS.computeIfAbsent(updateId, id -> nextSeqNo()))
         .setUpdateId(updateId)
         .setChunkIndex(chunkIndex)
         .setChunkCount(chunkCount);
@@ -285,13 +321,24 @@ public final class PolicyUpdateMultiChunkTest {
    */
   private static void assertFailsWithAChunkThatHas(
       final UnaryOperator<PolicyUpdateRecord> modifier, final String... reasonParts) {
+    assertFailsWithAChunkThatHas(modifier, validChunk -> reasonParts);
+  }
+
+  /**
+   * @param reasonParts the parts of the failure reason, given the chunk before it is modified
+   */
+  private static void assertFailsWithAChunkThatHas(
+      final UnaryOperator<PolicyUpdateRecord> modifier,
+      final Function<PolicyUpdateRecord, String[]> reasonParts) {
     // given
     final var updateId = "update-" + uid();
     final var roleId = "role-" + uid();
     apply(ENGINE, chunk(updateId, 0, 3).setRoles(List.<RoleRecordValue>of(role(roleId))));
 
     // when
-    final var invalidChunk = modifier.apply(chunk(updateId, 1, 3));
+    final var validChunk = chunk(updateId, 1, 3);
+    final var expectedReasonParts = reasonParts.apply(validChunk);
+    final var invalidChunk = modifier.apply(validChunk);
     apply(ENGINE, invalidChunk);
 
     // then
@@ -300,7 +347,9 @@ public final class PolicyUpdateMultiChunkTest {
             .filter(record -> record.getValue().getUpdateId().equals(updateId))
             .getFirst();
     assertThat(failed.getValue().getChunkIndex()).isEqualTo(invalidChunk.getChunkIndex());
-    assertThat(failed.getValue().getErrorMessage()).contains(updateId).contains(reasonParts);
+    assertThat(failed.getValue().getErrorMessage())
+        .contains(updateId)
+        .contains(expectedReasonParts);
     final var rejection = appendRejection(updateId);
     assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.INVALID_ARGUMENT);
     assertThat(rejection.getRejectionReason()).isEqualTo(failed.getValue().getErrorMessage());

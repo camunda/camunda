@@ -25,7 +25,7 @@ defaults:
 jobs:
   integration-tests:
     name: "[IT] Camunda QA Integration Module. Aurora"
-    timeout-minutes: 70
+    timeout-minutes: 30
     permissions:
       id-token: write # Vault JWT login
       contents: read
@@ -88,10 +88,10 @@ jobs:
           -D maven.javadoc.skip=true
           -D skipUTs -D skipChecks
           -D flaky.test.reportDir=failsafe-reports
-          -D failsafe.timeout=3900
           -D test.integration.aurora.aws.url="jdbc:aws-wrapper:postgresql://camunda-ci-eks-aurora-postgresql-17.cluster-clnwzia8ptad.eu-central-1.rds.amazonaws.com:5432/${{env.AURORA_DATABASE}}?wrapperPlugins=iam"
           -D test.integration.aurora.aws.username=zeebe-irsa
           -D test.integration.camunda.database.type=rdbms_aurora
+          -D test.integration.camunda.database.fast-init=true
           -P parallel-tests,extract-flaky-tests,multi-db-test
           -pl "io.camunda:camunda-qa-acceptance-tests"
           verify

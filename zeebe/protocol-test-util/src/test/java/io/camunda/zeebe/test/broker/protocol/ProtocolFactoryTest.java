@@ -9,6 +9,7 @@ package io.camunda.zeebe.test.broker.protocol;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.AsyncRequestRecord;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
@@ -249,6 +250,18 @@ final class ProtocolFactoryTest {
 
     // then
     assertThat(generatedValues).allSatisfy(value -> assertThat(value).isNotNegative());
+  }
+
+  @Test
+  void shouldGeneratePositionsThatProtocolCanEncodeWithAPartitionId() {
+    // given
+
+    // when
+    final var positions = factory.generateRecords().limit(1000).map(Record::getPosition).toList();
+
+    // then
+    assertThat(positions)
+        .allSatisfy(position -> assertThat(Protocol.encodePartitionId(1, position)).isPositive());
   }
 
   private static Stream<ValueType> provideValueTypes() {

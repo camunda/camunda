@@ -7,7 +7,10 @@
  */
 package io.camunda.zeebe.broker.system.configuration;
 
+import static io.camunda.zeebe.util.EnsureUtil.ensureAtLeast;
+
 import io.camunda.zeebe.broker.Loggers;
+import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.springframework.util.unit.DataSize;
@@ -22,10 +25,17 @@ public class DiskCfg implements ConfigurationEntry {
   private boolean enableMonitoring = DEFAULT_DISK_MONITORING_ENABLED;
   private Duration monitoringInterval = DEFAULT_DISK_USAGE_MONITORING_DELAY;
   private FreeSpaceCfg freeSpace = new FreeSpaceCfg();
+  private Duration slowFlushThreshold = SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD;
+  private HealthProbeCfg healthProbe = new HealthProbeCfg();
 
   @Override
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
     freeSpace.init(globalConfig, brokerBase);
+    // anything shorter would log almost every journal flush
+    ensureAtLeast("data.disk.slowFlushThreshold", slowFlushThreshold, Duration.ofMillis(1));
+    // a misconfigured interval would otherwise run thousands of fsyncs per second
+    ensureAtLeast(
+        "data.disk.healthProbe.interval", healthProbe.getInterval(), Duration.ofSeconds(1));
 
     if (!enableMonitoring) {
       LOG.info(
@@ -60,9 +70,60 @@ public class DiskCfg implements ConfigurationEntry {
     this.freeSpace = freeSpace;
   }
 
+  /** Disk health probe fsyncs and journal flushes taking longer than this are logged as slow. */
+  public Duration getSlowFlushThreshold() {
+    return slowFlushThreshold;
+  }
+
+  public void setSlowFlushThreshold(final Duration slowFlushThreshold) {
+    this.slowFlushThreshold = slowFlushThreshold;
+  }
+
+  public HealthProbeCfg getHealthProbe() {
+    return healthProbe;
+  }
+
+  public void setHealthProbe(final HealthProbeCfg healthProbe) {
+    this.healthProbe = healthProbe;
+  }
+
   @Override
   public String toString() {
-    return "DiskCfg{" + "enableMonitoring=" + enableMonitoring + ", freeSpace=" + freeSpace + '}';
+    return "DiskCfg{"
+        + "enableMonitoring="
+        + enableMonitoring
+        + ", freeSpace="
+        + freeSpace
+        + ", slowFlushThreshold="
+        + slowFlushThreshold
+        + ", healthProbe="
+        + healthProbe
+        + '}';
+  }
+
+  /**
+   * Periodically writes a small file in the runtime directory and measures how long it takes to
+   * fsync it, independently of the load on the broker. Runs only when {@link #isEnableMonitoring()}
+   * is set; fsyncs slower than {@link #getSlowFlushThreshold()} are logged.
+   */
+  public static class HealthProbeCfg implements ConfigurationEntry {
+
+    private static final Duration DEFAULT_INTERVAL = Duration.ofSeconds(30);
+
+    private Duration interval = DEFAULT_INTERVAL;
+
+    public Duration getInterval() {
+      return interval;
+    }
+
+    public void setInterval(final Duration interval) {
+      this.interval = interval;
+    }
+
+    @Override
+    public String toString() {
+      return "HealthProbeCfg{" + "interval=" + interval + '}';
+    }
   }
 
   public static class FreeSpaceCfg implements ConfigurationEntry {

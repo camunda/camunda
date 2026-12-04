@@ -20,6 +20,7 @@ import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -36,6 +37,7 @@ import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
+import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.config.changes.PartitionChangeExecutor;
 import io.camunda.zeebe.dynamic.config.changes.PartitionScalingChangeExecutor;
@@ -43,6 +45,7 @@ import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.dynamic.config.state.ExportingState;
 import io.camunda.zeebe.dynamic.config.state.RoutingState;
+import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -55,6 +58,7 @@ import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.camunda.zeebe.util.health.HealthStatus;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -65,6 +69,7 @@ import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -96,7 +101,7 @@ public final class PartitionManagerImpl
   public PartitionManagerImpl(
       final String partitionGroup,
       final ConcurrencyControl concurrencyControl,
-      final ActorSchedulingService actorSchedulingService,
+      final PhysicalTenantActorSchedulers tenantActorSchedulers,
       final BrokerCfg brokerCfg,
       final BrokerInfo localBroker,
       final ClusterServices clusterServices,
@@ -109,17 +114,22 @@ public final class PartitionManagerImpl
       final JobStreamer jobStreamer,
       final ClusterConfigurationService clusterConfigurationService,
       final MeterRegistry meterRegistry,
+      final OpenTelemetry openTelemetry,
       final BrokerClient brokerClient,
       final RocksDbResources rocksDbResources,
+      final BackupReadRateLimiter backupReadRateLimiter,
       final EngineSecurityConfig securityConfig,
       final SearchClientsProxy searchClientsProxy,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
       final FeatureFlags featureFlags,
       final SecretStoreRegistry secretStoreRegistry,
+      final ClusterBehaviorTracker clusterBehaviorTracker,
+      final EngineFactory engineFactory,
       final TopologyManagerImpl topologyManager) {
     this.partitionGroup = partitionGroup;
     this.concurrencyControl = concurrencyControl;
-    this.actorSchedulingService = actorSchedulingService;
+    // the scheduler of the tenant is created when its first partition actor is submitted
+    actorSchedulingService = tenantActorSchedulers.schedulingService(partitionGroup);
     this.clusterConfigurationService = clusterConfigurationService;
     membershipService = clusterServices.getMembershipService();
     this.topologyManager = topologyManager;
@@ -159,7 +169,11 @@ public final class PartitionManagerImpl
             brokerRequestAuthorizationConverter,
             clusterConfigurationService,
             rocksDbResources,
-            secretStoreRegistry);
+            backupReadRateLimiter,
+            secretStoreRegistry,
+            clusterBehaviorTracker,
+            engineFactory,
+            openTelemetry);
     managementService =
         new DefaultPartitionManagementService(
             clusterServices.getMembershipService(), clusterServices.getCommunicationService());
@@ -173,72 +187,72 @@ public final class PartitionManagerImpl
       final PartitionMetadata partitionMetadata,
       final DynamicPartitionConfig initialPartitionConfig,
       final boolean initializeFromSnapshot) {
-    final var result = concurrencyControl.<Void>createFuture();
     final var id = partitionMetadata.id().number();
-    final var context =
-        new PartitionStartupContext(
-            actorSchedulingService,
-            concurrencyControl,
-            topologyManager,
-            diskSpaceUsageMonitor,
-            healthCheckService,
-            managementService,
-            partitionMetadata,
-            raftPartitionFactory,
-            zeebePartitionFactory,
-            brokerCfg,
-            initialPartitionConfig,
-            initializeFromSnapshot,
-            brokerMeterRegistry,
-            brokerClient,
-            gatewayBrokerTransport);
-    final var partition = Partition.bootstrapping(context);
-    if (partitions.putIfAbsent(id, partition) != null) {
-      result.completeExceptionally(
-          new PartitionAlreadyExistsException(partitionMetadata.id().number()));
-    } else {
-      concurrencyControl.runOnCompletion(
-          partition.start(), (started, error) -> completePartitionStart(id, error, result));
+    final var partition =
+        registerPartition(
+            id,
+            Partition.bootstrapping(
+                startupContext(partitionMetadata, initialPartitionConfig, initializeFromSnapshot)));
+    if (partition == null) {
+      return CompletableActorFuture.completedExceptionally(new PartitionAlreadyExistsException(id));
     }
-
-    return result;
+    return startPartition(id, partition);
   }
 
   private ActorFuture<Void> joinPartition(
       final PartitionMetadata partitionMetadata,
       final DynamicPartitionConfig initialPartitionConfig,
       final RaftMember.Type joinMemberType) {
-    final var result = concurrencyControl.<Void>createFuture();
     final var id = partitionMetadata.id().number();
-    final var context =
-        new PartitionStartupContext(
-            actorSchedulingService,
-            concurrencyControl,
-            topologyManager,
-            diskSpaceUsageMonitor,
-            healthCheckService,
-            managementService,
-            partitionMetadata,
-            raftPartitionFactory,
-            zeebePartitionFactory,
-            brokerCfg,
-            initialPartitionConfig,
-            false,
-            brokerMeterRegistry,
-            brokerClient,
-            gatewayBrokerTransport);
+    final var context = startupContext(partitionMetadata, initialPartitionConfig, false);
     context.joinMemberType(joinMemberType);
-    final var partition = Partition.joining(context);
-    final var previousPartition = partitions.putIfAbsent(id, partition);
-    if (previousPartition != null) {
-      result.completeExceptionally(
+    final var partition = registerPartition(id, Partition.joining(context));
+    if (partition == null) {
+      return CompletableActorFuture.completedExceptionally(
           new IllegalStateException(String.format("Partition %d already exists", id)));
-      return result;
     }
-    concurrencyControl.run(
-        () ->
-            concurrencyControl.runOnCompletion(
-                partition.start(), (started, error) -> completePartitionStart(id, error, result)));
+
+    final var result = concurrencyControl.<Void>createFuture();
+    concurrencyControl.run(() -> startPartition(id, partition).onComplete(result));
+    return result;
+  }
+
+  private PartitionStartupContext startupContext(
+      final PartitionMetadata partitionMetadata,
+      final DynamicPartitionConfig initialPartitionConfig,
+      final boolean initializeFromSnapshot) {
+    return new PartitionStartupContext(
+        actorSchedulingService,
+        concurrencyControl,
+        topologyManager,
+        diskSpaceUsageMonitor,
+        healthCheckService,
+        managementService,
+        partitionMetadata,
+        raftPartitionFactory,
+        zeebePartitionFactory,
+        brokerCfg,
+        initialPartitionConfig,
+        initializeFromSnapshot,
+        brokerMeterRegistry,
+        brokerClient,
+        gatewayBrokerTransport);
+  }
+
+  /**
+   * Registers the partition in the local registry.
+   *
+   * @return the registered partition, or null when a partition with the same id is already
+   *     registered
+   */
+  private @Nullable Partition registerPartition(final int partitionId, final Partition partition) {
+    return partitions.putIfAbsent(partitionId, partition) == null ? partition : null;
+  }
+
+  private ActorFuture<Void> startPartition(final int partitionId, final Partition partition) {
+    final var result = concurrencyControl.<Void>createFuture();
+    concurrencyControl.runOnCompletion(
+        partition.start(), (started, error) -> completePartitionStart(partitionId, error, result));
     return result;
   }
 

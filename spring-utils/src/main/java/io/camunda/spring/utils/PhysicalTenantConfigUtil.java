@@ -7,12 +7,16 @@
  */
 package io.camunda.spring.utils;
 
+import io.camunda.cluster.PartitionId;
+import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName.Form;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySource;
@@ -115,6 +119,20 @@ public final class PhysicalTenantConfigUtil {
     return elements.stream().map(map::append).toList();
   }
 
+  /**
+   * Binds the OIDC provider config under each of {@code names} onto {@code target}, in order, and
+   * returns {@code target}. A value under a later name wins. Bind the cluster-level names first and
+   * then the names of the physical-tenant overlay, so that the result has the same values as the
+   * runtime merge.
+   */
+  public static OidcConfiguration bindProvider(
+      final Binder binder,
+      final List<ConfigurationPropertyName> names,
+      final OidcConfiguration target) {
+    names.forEach(name -> binder.bind(name, Bindable.ofInstance(target)));
+    return target;
+  }
+
   private static Set<ConfigurationPropertyName> declaredEntryElements(
       final Environment environment, final ConfigurationPropertyName map, final String key) {
     final int entryIndex = map.getNumberOfElements();
@@ -174,6 +192,13 @@ public final class PhysicalTenantConfigUtil {
               "Invalid physical tenant id under '%s.*'. "
                   + "Tenant ids must not exceed %d characters (was %d).",
               PHYSICAL_TENANTS_PREFIX, MAX_TENANT_ID_LENGTH, tenantId.length()));
+    }
+    if (PartitionId.SYSTEM_PARTITION_GROUP.equals(tenantId)) {
+      return Optional.of(
+          String.format(
+              "Invalid physical tenant id '%s' under '%s.*'. "
+                  + "This id is reserved for the partition group of the system partition.",
+              tenantId, PHYSICAL_TENANTS_PREFIX));
     }
     if (!VALID_TENANT_ID.matcher(tenantId).matches()) {
       return Optional.of(

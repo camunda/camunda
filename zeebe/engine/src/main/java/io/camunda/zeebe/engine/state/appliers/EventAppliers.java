@@ -27,6 +27,7 @@ import io.camunda.zeebe.protocol.record.intent.BatchOperationExecutionIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
 import io.camunda.zeebe.protocol.record.intent.BufferedCommandIntent;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
 import io.camunda.zeebe.protocol.record.intent.ClockIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterBehaviorIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterVariableIntent;
@@ -153,7 +154,7 @@ public final class EventAppliers implements EventApplier {
     registerUserTaskAppliers(state);
     registerUserTaskLookupAppliers();
 
-    registerCaseAppliers();
+    registerCaseAppliers(state);
 
     registerSignalAppliers(state);
 
@@ -230,16 +231,21 @@ public final class EventAppliers implements EventApplier {
   private void registerPolicyUpdateAppliers(final MutableProcessingState state) {
     register(
         PolicyUpdateIntent.CHUNK_APPENDED,
-        new PolicyUpdateChunkAppendedApplier(state.getPolicyUpdateState()));
-    register(PolicyUpdateIntent.CHUNK_APPLIED, NOOP_EVENT_APPLIER);
+        new PolicyUpdateChunkAppendedApplier(
+            state.getPolicyUpdateState(), state.getHubEventState()));
+    register(
+        PolicyUpdateIntent.CHUNK_APPLIED,
+        new PolicyUpdateChunkAppliedApplier(state.getHubEventState()));
     register(
         PolicyUpdateIntent.VERSION_COMMITTED,
         new PolicyUpdateVersionCommittedApplier(
-            state.getPolicyState(), state.getPolicyUpdateState()));
+            state.getPolicyState(), state.getPolicyUpdateState(), state.getHubEventState()));
     register(
-        PolicyUpdateIntent.CANCELED, new PolicyUpdateCanceledApplier(state.getPolicyUpdateState()));
+        PolicyUpdateIntent.CANCELED,
+        new PolicyUpdateCanceledApplier(state.getPolicyUpdateState(), state.getHubEventState()));
     register(
-        PolicyUpdateIntent.FAILED, new PolicyUpdateFailedApplier(state.getPolicyUpdateState()));
+        PolicyUpdateIntent.FAILED,
+        new PolicyUpdateFailedApplier(state.getPolicyUpdateState(), state.getHubEventState()));
   }
 
   private void registerProbeAppliers(final MutableProcessingState state) {
@@ -1003,11 +1009,17 @@ public final class EventAppliers implements EventApplier {
     register(UserTaskLookupIntent.FETCHED, NOOP_EVENT_APPLIER);
   }
 
-  private void registerCaseAppliers() {
-    register(CaseIntent.CREATED, NOOP_EVENT_APPLIER);
-    register(CaseIntent.STAGE_UPDATED, NOOP_EVENT_APPLIER);
+  private void registerCaseAppliers(final MutableProcessingState state) {
+    register(CaseIntent.CREATED, new CaseCreatedApplier(state));
+    register(CaseIntent.BUSINESS_ID_ASSIGNED, new CaseBusinessIdAssignedApplier(state));
+    register(CaseIntent.SUSPENDED, NOOP_EVENT_APPLIER);
+    register(CaseIntent.RESUMED, NOOP_EVENT_APPLIER);
     register(CaseIntent.COMPLETED, NOOP_EVENT_APPLIER);
     register(CaseIntent.TERMINATED, NOOP_EVENT_APPLIER);
+    register(CaseStageIntent.CREATED, new CaseStageCreatedApplier(state));
+    register(CaseStageIntent.ACTIVATED, NOOP_EVENT_APPLIER);
+    register(CaseStageIntent.COMPLETED, NOOP_EVENT_APPLIER);
+    register(CaseStageIntent.TERMINATED, NOOP_EVENT_APPLIER);
   }
 
   private void registerCompensationSubscriptionApplier(
@@ -1038,7 +1050,12 @@ public final class EventAppliers implements EventApplier {
     final var distributionState = state.getDistributionState();
     register(
         CommandDistributionIntent.STARTED,
+        1,
         new CommandDistributionStartedApplier(distributionState));
+    register(
+        CommandDistributionIntent.STARTED,
+        2,
+        new CommandDistributionStartedV2Applier(distributionState));
     register(
         CommandDistributionIntent.DISTRIBUTING,
         1,
@@ -1051,8 +1068,16 @@ public final class EventAppliers implements EventApplier {
         CommandDistributionIntent.ACKNOWLEDGED,
         new CommandDistributionAcknowledgedApplier(distributionState));
     register(
+        CommandDistributionIntent.ACKNOWLEDGED,
+        2,
+        new CommandDistributionAcknowledgedV2Applier(distributionState));
+    register(
         CommandDistributionIntent.FINISHED,
         new CommandDistributionFinishedApplier(distributionState));
+    register(
+        CommandDistributionIntent.FINISHED,
+        2,
+        new CommandDistributionFinishedV2Applier(distributionState));
     register(
         CommandDistributionIntent.ENQUEUED,
         new CommandDistributionEnqueuedApplier(distributionState));
@@ -1062,6 +1087,12 @@ public final class EventAppliers implements EventApplier {
     register(
         CommandDistributionIntent.CONTINUED,
         new CommandDistributionContinuedApplier(distributionState));
+    register(
+        CommandDistributionIntent.COMPLETED,
+        new CommandDistributionCompletedApplier(distributionState));
+    register(
+        CommandDistributionIntent.PARTITION_COMPLETED,
+        new CommandDistributionPartitionCompletedApplier(distributionState));
   }
 
   private void registerAuthorizationAppliers(final MutableProcessingState state) {

@@ -45,6 +45,11 @@ import org.springframework.boot.context.properties.NestedConfigurationProperty;
  *   <li>{@code camunda.secrets.stores.azure.<id>.max-retries}
  *   <li>{@code camunda.secrets.stores.azure.<id>.call-timeout}
  *   <li>{@code camunda.secrets.stores.azure.<id>.attempt-timeout}
+ *   <li>{@code camunda.secrets.internal-config.file.path}
+ *   <li>{@code camunda.secrets.internal-config.aws.*}
+ *   <li>{@code camunda.secrets.internal-config.gcp.*}
+ *   <li>{@code camunda.secrets.internal-config.env.prefix}
+ *   <li>{@code camunda.secrets.internal-config.azure.*}
  * </ul>
  *
  * <p>Exactly one store per physical tenant is supported, and its {@code <id>} must be {@code
@@ -105,6 +110,7 @@ public class Secrets {
 
   @NestedConfigurationProperty private Stores stores = new Stores();
   @NestedConfigurationProperty private Cache cache = new Cache();
+  @NestedConfigurationProperty private InternalConfig internalConfig = new InternalConfig();
 
   /**
    * How many sequential backend calls a store whose cost scales with call count ({@code
@@ -155,6 +161,14 @@ public class Secrets {
     this.cache = cache;
   }
 
+  public InternalConfig getInternalConfig() {
+    return internalConfig;
+  }
+
+  public void setInternalConfig(final InternalConfig internalConfig) {
+    this.internalConfig = internalConfig;
+  }
+
   /**
    * @throws IllegalArgumentException if max-concurrency is below 1
    */
@@ -186,9 +200,7 @@ public class Secrets {
      * Azure Key Vault stores, keyed by store id; the only supported id is {@code default}. Only one
      * store per physical tenant is supported, across all store types. Sign-in is meant to be
      * identity-based (managed identity, workload identity, or a service principal from the {@code
-     * AZURE_*} environment variables), but signing in and reading the vault are not implemented
-     * yet: until then every reference resolves as not found. Empty by default, so no Azure store is
-     * configured.
+     * AZURE_*} environment variables). Empty by default, so no Azure store is configured.
      */
     private Map<String, AzureKeyVaultStore> azure = new LinkedHashMap<>();
 
@@ -200,14 +212,8 @@ public class Secrets {
       this.file = file;
     }
 
-    /**
-     * @throws IllegalArgumentException if any store's batch-size is outside the 1..20 range AWS
-     *     accepts, or if a store sets both batch-enabled and container-secret-id (the two are
-     *     contradictory: batching fetches multiple distinct secrets in one call, while a container
-     *     secret id means only one secret is ever fetched)
-     */
+    /** Not validated here, see {@link AwsSecretsManagerStore#validate(String)}. */
     public Map<String, AwsSecretsManagerStore> getAws() {
-      aws.forEach((id, store) -> store.validate(id));
       return aws;
     }
 
@@ -215,13 +221,8 @@ public class Secrets {
       this.aws = aws;
     }
 
-    /**
-     * @throws IllegalArgumentException if any store sets a blank project-id/container-secret-id, a
-     *     path-prefix or container-secret-id with characters outside {@code [a-zA-Z0-9_-]}, or an
-     *     effective container secret id longer than 255 characters (GCP secret-id rules)
-     */
+    /** Not validated here, see {@link GcpSecretManagerStore#validate(String)}. */
     public Map<String, GcpSecretManagerStore> getGcp() {
-      gcp.forEach((id, store) -> store.validate(id));
       return gcp;
     }
 
@@ -244,6 +245,67 @@ public class Secrets {
 
     public void setAzure(final Map<String, AzureKeyVaultStore> azure) {
       this.azure = azure;
+    }
+  }
+
+  /**
+   * The store that configuration values refer to as {@code secret:<name>}, kept apart from the job
+   * secret stores: startup fails if a job store of any tenant can read its secrets. Only one store
+   * type can be configured, and a tenant that configures its own replaces the root's.
+   */
+  public static class InternalConfig {
+
+    private @Nullable FileStore file;
+    private @Nullable AwsSecretsManagerStore aws;
+    private @Nullable GcpSecretManagerStore gcp;
+    private @Nullable EnvStore env;
+    private @Nullable AzureKeyVaultStore azure;
+
+    public @Nullable FileStore getFile() {
+      return file;
+    }
+
+    public void setFile(final @Nullable FileStore file) {
+      this.file = file;
+    }
+
+    /** Not validated here, see {@link AwsSecretsManagerStore#validate(String)}. */
+    public @Nullable AwsSecretsManagerStore getAws() {
+      return aws;
+    }
+
+    public void setAws(final @Nullable AwsSecretsManagerStore aws) {
+      this.aws = aws;
+    }
+
+    /** Not validated here, see {@link GcpSecretManagerStore#validate(String)}. */
+    public @Nullable GcpSecretManagerStore getGcp() {
+      return gcp;
+    }
+
+    public void setGcp(final @Nullable GcpSecretManagerStore gcp) {
+      this.gcp = gcp;
+    }
+
+    public @Nullable EnvStore getEnv() {
+      return env;
+    }
+
+    public void setEnv(final @Nullable EnvStore env) {
+      this.env = env;
+    }
+
+    /** Not validated here, see {@link AzureKeyVaultStore#validate(String)}. */
+    public @Nullable AzureKeyVaultStore getAzure() {
+      return azure;
+    }
+
+    public void setAzure(final @Nullable AzureKeyVaultStore azure) {
+      this.azure = azure;
+    }
+
+    public boolean isConfigured() {
+      return file != null || aws != null || gcp != null || env != null || azure != null;
     }
   }
 
@@ -541,48 +603,44 @@ public class Secrets {
      * gap for whichever path skips this one (Spring config binding here vs. any other caller of
      * that record's constructor directly).
      *
+     * <p>Called where the store is built rather than from {@link Stores#getAws()} or {@link
+     * InternalConfig#getAws()}: this config object carries no tenant identity, so only the builder
+     * knows whether the operator wrote the store under the root property or a {@code
+     * camunda.physical-tenants.<id>.*} override, and an error must name the property to fix.
+     *
+     * @param property the property prefix of this store as the operator configured it, e.g. {@code
+     *     camunda.physical-tenants.pt1.secrets.stores.aws.default}, so an error names the property
+     *     to fix
      * @throws IllegalArgumentException if batch-size is outside the 1..20 range AWS accepts, if
      *     container-secret-id is blank, or if both batch-enabled and container-secret-id are set
      *     (the two are contradictory: batching fetches multiple distinct secrets in one call, while
      *     a container secret id means only one secret is ever fetched)
      */
-    void validate(final String storeId) {
+    public void validate(final String property) {
       if (batchSize < 1 || batchSize > 20) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
-                + ".batch-size must be between 1 and 20, but was "
-                + batchSize);
+            property + ".batch-size must be between 1 and 20, but was " + batchSize);
       }
       if (containerSecretId != null && containerSecretId.isBlank()) {
-        throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws." + storeId + ".container-secret-id must not be blank");
+        throw new IllegalArgumentException(property + ".container-secret-id must not be blank");
       }
       if (batchEnabled && containerSecretId != null) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
+            property
                 + ".batch-enabled and .container-secret-id are mutually exclusive, but both were "
                 + "configured");
       }
       if (!callTimeout.isPositive()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
-                + ".call-timeout must be positive, but was "
-                + callTimeout);
+            property + ".call-timeout must be positive, but was " + callTimeout);
       }
       if (!attemptTimeout.isPositive()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
-                + ".attempt-timeout must be positive, but was "
-                + attemptTimeout);
+            property + ".attempt-timeout must be positive, but was " + attemptTimeout);
       }
       if (attemptTimeout.compareTo(callTimeout) > 0) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
+            property
                 + ".attempt-timeout must not be longer than .call-timeout ("
                 + callTimeout
                 + "), but was "
@@ -701,12 +759,17 @@ public class Secrets {
     }
 
     /**
-     * Only present-value checks live here (blank, GCP-secret-id charset, and length), so the
-     * validating {@link Stores#getGcp()} stays safe to call from the physical-tenant overlay: a
+     * Only present-value checks live here (blank, GCP-secret-id charset, and length), so it stays
+     * safe to call on a store read through the physical-tenant overlay: a
      * transiently-inherited-then-missing field is {@code null}, which is skipped. Required-field
      * presence and connectivity are enforced by the GCP store implementation instead (mirroring how
      * AWS defers those to {@code AwsSecretsManagerStoreConfig} plus its startup connectivity
      * probe), not by this config layer.
+     *
+     * <p>Called where the store is built rather than from {@link Stores#getGcp()} or {@link
+     * InternalConfig#getGcp()}: this config object carries no tenant identity, so only the builder
+     * knows whether the operator wrote the store under the root property or a {@code
+     * camunda.physical-tenants.<id>.*} override, and an error must name the property to fix.
      *
      * <p>{@code path-prefix} and {@code container-secret-id} are validated against the GCP
      * secret-id rules ({@code [a-zA-Z0-9_-]}, max 255 chars) because both feed into secret ids: a
@@ -714,28 +777,27 @@ public class Secrets {
      * length is checked together with the container id (the only id fully known at config time);
      * per-reference ids in flat mode are formed at runtime and validated there.
      *
+     * @param property the property prefix of this store as the operator configured it, e.g. {@code
+     *     camunda.physical-tenants.pt1.secrets.stores.gcp.default}, so an error names the property
+     *     to fix
      * @throws IllegalArgumentException if project-id, container-secret-id, or endpoint is set but
      *     blank, if path-prefix or container-secret-id contains characters outside {@code
      *     [a-zA-Z0-9_-]}, or if the effective container secret id (path-prefix +
      *     container-secret-id) exceeds 255 characters
      */
-    void validate(final String storeId) {
+    public void validate(final String property) {
       if (projectId != null && projectId.isBlank()) {
-        throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp." + storeId + ".project-id must not be blank");
+        throw new IllegalArgumentException(property + ".project-id must not be blank");
       }
       if (containerSecretId != null && containerSecretId.isBlank()) {
-        throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp." + storeId + ".container-secret-id must not be blank");
+        throw new IllegalArgumentException(property + ".container-secret-id must not be blank");
       }
       if (endpoint != null && endpoint.isBlank()) {
-        throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp." + storeId + ".endpoint must not be blank");
+        throw new IllegalArgumentException(property + ".endpoint must not be blank");
       }
       if (pathPrefix != null && !SECRET_ID_PATTERN.matcher(pathPrefix).matches()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp."
-                + storeId
+            property
                 + ".path-prefix must contain only [a-zA-Z0-9_-] to form valid GCP secret ids, but "
                 + "was '"
                 + pathPrefix
@@ -743,8 +805,7 @@ public class Secrets {
       }
       if (containerSecretId != null && !SECRET_ID_PATTERN.matcher(containerSecretId).matches()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp."
-                + storeId
+            property
                 + ".container-secret-id must contain only [a-zA-Z0-9_-] to be a valid GCP secret "
                 + "id, but was '"
                 + containerSecretId
@@ -752,18 +813,14 @@ public class Secrets {
       }
       if (!callTimeout.isPositive()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp."
-                + storeId
-                + ".call-timeout must be positive, but was "
-                + callTimeout);
+            property + ".call-timeout must be positive, but was " + callTimeout);
       }
       if (containerSecretId != null) {
         final int fullLength =
             (pathPrefix == null ? 0 : pathPrefix.length()) + containerSecretId.length();
         if (fullLength > MAX_SECRET_ID_LENGTH) {
           throw new IllegalArgumentException(
-              "camunda.secrets.stores.gcp."
-                  + storeId
+              property
                   + " effective container secret id (path-prefix + container-secret-id) must be at "
                   + "most "
                   + MAX_SECRET_ID_LENGTH
@@ -778,9 +835,6 @@ public class Secrets {
    * Configuration for an Azure Key Vault store. Sign-in is meant to be identity-based only (managed
    * identity, workload identity, or a service principal from the standard {@code AZURE_*}
    * environment variables), so no static credentials are accepted here by design.
-   *
-   * <p>Signing in and reading the vault are not implemented yet (camunda/camunda#67225,
-   * camunda/camunda#67226): until then the store resolves every reference as not found.
    */
   public static class AzureKeyVaultStore {
 
@@ -953,10 +1007,10 @@ public class Secrets {
 
     /**
      * Rejects settings that are set but can never work. Called where the store is built rather than
-     * from {@link Stores#getAzure()}, unlike the AWS and GCP stores: the physical-tenant overlay
-     * reads that map while a tenant's overrides sit on a fresh instance whose other fields still
-     * hold their defaults, so a cross-field check there would compare against values nobody set.
-     * Required-field presence ({@code vault-url}) is checked by the caller.
+     * from {@link Stores#getAzure()}: the physical-tenant overlay reads that map while a tenant's
+     * overrides sit on a fresh instance whose other fields still hold their defaults, so a
+     * cross-field check there would compare against values nobody set. Required-field presence
+     * ({@code vault-url}) is checked by the caller.
      *
      * @param property the property prefix of this store as the operator configured it, e.g. {@code
      *     camunda.physical-tenants.pt1.secrets.stores.azure.default}, so an error names the

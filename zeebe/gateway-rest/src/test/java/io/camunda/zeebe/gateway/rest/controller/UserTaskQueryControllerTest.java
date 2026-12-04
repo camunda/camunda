@@ -9,6 +9,7 @@ package io.camunda.zeebe.gateway.rest.controller;
 
 import static io.camunda.search.query.SearchQueryBuilders.auditLogSearchQuery;
 import static io.camunda.search.query.SearchQueryBuilders.variableSearchQuery;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -559,6 +560,76 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                             .build())
                     .build()),
             any());
+  }
+
+  @Test
+  void shouldSearchUserTasksByRootProcessInstanceKey() {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+            {
+              "filter": {
+                "rootProcessInstanceKey": { "$in": ["37", "38"] },
+                "$or": [
+                  { "rootProcessInstanceKey": "39" }
+                ]
+              }
+            }""";
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .accept(APPLICATION_JSON)
+        .contentType(APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    verify(userTaskServices)
+        .search(
+            eq(
+                new UserTaskQuery.Builder()
+                    .filter(
+                        new UserTaskFilter.Builder()
+                            .rootProcessInstanceKeyOperations(Operation.in(37L, 38L))
+                            .addOrOperation(
+                                new UserTaskFilter.Builder().rootProcessInstanceKeys(39L).build())
+                            .build())
+                    .build()),
+            any());
+  }
+
+  @Test
+  void shouldReturnBadRequestForInvalidRootProcessInstanceKey() {
+    // given
+    final var request =
+        """
+            {
+              "filter": {
+                "rootProcessInstanceKey": "abc"
+              }
+            }""";
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .accept(APPLICATION_JSON)
+        .contentType(APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .value(detail -> assertThat((String) detail).contains("rootProcessInstanceKey"));
+
+    verify(userTaskServices, never()).search(any(UserTaskQuery.class), any());
   }
 
   @Test

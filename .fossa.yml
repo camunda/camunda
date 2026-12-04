@@ -16,9 +16,11 @@ paths:
     - .github/actions/read-db-versions
     - .github/optimize/scripts/healthStatusReport
     - c8run
+    - load-tests
     - monorepo-docs-site
     - optimize
     - qa/c8-orchestration-cluster-e2e-test-suite
+    - qa/orchestration-cluster-smoke-tests
     - testing/camunda-process-test-coverage
 
 maven:

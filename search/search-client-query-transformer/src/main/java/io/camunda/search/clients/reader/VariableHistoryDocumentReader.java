@@ -7,26 +7,43 @@
  */
 package io.camunda.search.clients.reader;
 
+import io.camunda.search.clients.SearchClientBasedQueryExecutor;
 import io.camunda.search.entities.VariableHistoryItemEntity;
 import io.camunda.search.query.SearchQueryResult;
 import io.camunda.search.query.VariableHistoryItemQuery;
 import io.camunda.security.core.authz.ResourceAccessChecks;
+import io.camunda.webapps.schema.descriptors.IndexDescriptor;
 
-public class VariableHistoryDocumentReader implements VariableHistoryReader {
+public class VariableHistoryDocumentReader extends DocumentBasedReader
+    implements VariableHistoryReader {
+
+  public VariableHistoryDocumentReader(
+      final SearchClientBasedQueryExecutor executor, final IndexDescriptor indexDescriptor) {
+    super(executor, indexDescriptor);
+  }
 
   @Override
   public SearchQueryResult<VariableHistoryItemEntity> search(
       final VariableHistoryItemQuery query, final ResourceAccessChecks resourceAccessChecks) {
-    throw new UnsupportedOperationException(
-        "VariableHistoryDocumentReader#search() not implemented yet, see"
-            + " camunda/pdp-3517-variable-trace#157");
+    return getSearchExecutor()
+        .search(
+            query,
+            io.camunda.webapps.schema.entities.variablehistory.VariableHistoryEntity.class,
+            resourceAccessChecks);
   }
 
   @Override
   public VariableHistoryItemEntity getByKey(
       final long key, final ResourceAccessChecks resourceAccessChecks) {
-    throw new UnsupportedOperationException(
-        "VariableHistoryDocumentReader#getByKey() not implemented yet, see"
-            + " camunda/pdp-3517-variable-trace#159");
+    return getSearchExecutor()
+        .getByQuery(
+            VariableHistoryItemQuery.of(
+                b ->
+                    b.filter(f -> f.variableHistoryItemKeys(key))
+                        // the search leaves the full value out of the result by default, but the
+                        // get returns the complete value
+                        .resultConfig(r -> r.includeFullValue(true))
+                        .singleResult()),
+            io.camunda.webapps.schema.entities.variablehistory.VariableHistoryEntity.class);
   }
 }

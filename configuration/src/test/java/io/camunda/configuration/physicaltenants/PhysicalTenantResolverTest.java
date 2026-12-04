@@ -8,6 +8,7 @@
 package io.camunda.configuration.physicaltenants;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -15,6 +16,7 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.UnifiedConfigurationHelper;
+import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.security.api.model.config.oidc.OidcPrincipalClaims;
 import io.camunda.spring.utils.PhysicalTenantAuthConfigurations;
 import java.util.HashMap;
@@ -22,6 +24,8 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.MapPropertySource;
@@ -92,6 +96,141 @@ class PhysicalTenantResolverTest {
     // then both declared tenants are present (alongside the synthesized 'default')
     assertThat(indexPrefixOf(resolved.get("tenanta"))).isEqualTo("tenanta");
     assertThat(indexPrefixOf(resolved.get("tenantb"))).isEqualTo("tenantb");
+  }
+
+  @Test
+  void shouldApplyPhysicalTenantActorPoolEnablementToEachTenantBrokerConfig() {
+    // given a broker-wide actor pool that every tenant inherits
+    setProperties(
+        Map.of(
+            "camunda.system.actor-pool.enabled", true,
+            "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                "tenanta",
+            "camunda.physical-tenants.tenantb.data.secondary-storage.elasticsearch.index-prefix",
+                "tenantb"),
+        "tenanta",
+        "tenantb");
+
+    // when the resolved tenant configurations are converted to broker configurations
+    final PhysicalTenantResolver resolver = newResolver();
+    final var tenantA =
+        BrokerBasedPropertiesOverride.convert(resolver.forPhysicalTenant("tenanta"))
+            .getThreads()
+            .isPhysicalTenantActorPoolEnabled();
+    final var tenantB =
+        BrokerBasedPropertiesOverride.convert(resolver.forPhysicalTenant("tenantb"))
+            .getThreads()
+            .isPhysicalTenantActorPoolEnabled();
+
+    // then each broker config keeps the switch
+    assertThat(tenantA).isTrue();
+    assertThat(tenantB).isTrue();
+  }
+
+  @Test
+  void shouldApplyPhysicalTenantActorPoolThreadCountsToEachTenantConfiguration() {
+    // given a broker-wide default for the tenant pools and two tenants, one of which overrides it
+    setProperties(
+        Map.of(
+            "camunda.system.actor-pool.enabled", true,
+            "camunda.system.actor-pool.cpu-thread-count", 4,
+            "camunda.system.actor-pool.io-thread-count", 6,
+            "camunda.physical-tenants.tenanta.system.actor-pool.cpu-thread-count", 1,
+            "camunda.physical-tenants.tenanta.system.actor-pool.io-thread-count", 2,
+            "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                "tenanta",
+            "camunda.physical-tenants.tenantb.data.secondary-storage.elasticsearch.index-prefix",
+                "tenantb"),
+        "tenanta",
+        "tenantb");
+
+    // when
+    final PhysicalTenantResolver resolver = newResolver();
+    final var tenantA = resolver.forPhysicalTenant("tenanta").getSystem().getActorPool();
+    final var tenantB = resolver.forPhysicalTenant("tenantb").getSystem().getActorPool();
+
+    // then the overriding tenant keeps its own counts, the other keeps the broker-wide default
+    assertThat(tenantA.getCpuThreadCount()).isEqualTo(1);
+    assertThat(tenantA.getIoThreadCount()).isEqualTo(2);
+    assertThat(tenantB.getCpuThreadCount()).isEqualTo(4);
+    assertThat(tenantB.getIoThreadCount()).isEqualTo(6);
+  }
+
+  @Test
+  void shouldKeepSharedThreadCountsIndependentOfTenantActorPoolOverrides() {
+    // given a tenant that overrides the counts of its own pool
+    setProperties(
+        Map.of(
+            "camunda.system.cpu-thread-count", 4,
+            "camunda.system.io-thread-count", 6,
+            "camunda.physical-tenants.tenanta.system.actor-pool.cpu-thread-count", 1,
+            "camunda.physical-tenants.tenanta.system.actor-pool.io-thread-count", 2,
+            "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                "tenanta"),
+        "tenanta");
+
+    // when
+    final Camunda tenantA = newResolver().forPhysicalTenant("tenanta");
+
+    // then the override sizes only the tenant pool, not the shared pool of the broker
+    assertThat(tenantA.getSystem().getActorPool().getCpuThreadCount()).isEqualTo(1);
+    assertThat(tenantA.getSystem().getActorPool().getIoThreadCount()).isEqualTo(2);
+    assertThat(tenantA.getSystem().getCpuThreadCount()).isEqualTo(4);
+    assertThat(tenantA.getSystem().getIoThreadCount()).isEqualTo(6);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, -1})
+  void shouldRejectNonPositiveTenantActorPoolCpuThreadCountWhenEnabled(final int count) {
+    // given a physical tenant with an enabled pool but a non-positive CPU thread count
+    assertTenantActorPoolCountRejected("cpu-thread-count", count);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, -1})
+  void shouldRejectNonPositiveTenantActorPoolIoThreadCountWhenEnabled(final int count) {
+    // given a physical tenant with an enabled pool but a non-positive IO thread count
+    assertTenantActorPoolCountRejected("io-thread-count", count);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, -1})
+  void shouldAcceptNonPositiveTenantActorPoolThreadCountWhenDisabled(final int count) {
+    // given a tenant with non-positive counts while the tenant pools are disabled
+    setProperties(
+        Map.of(
+            "camunda.system.actor-pool.enabled",
+            false,
+            "camunda.physical-tenants.tenanta.system.actor-pool.cpu-thread-count",
+            count,
+            "camunda.physical-tenants.tenanta.system.actor-pool.io-thread-count",
+            count,
+            "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+            "tenanta"),
+        "tenanta");
+    final Camunda tenant = newResolver().forPhysicalTenant("tenanta");
+
+    // when / then the counts are only validated when the pools are enabled
+    assertThatCode(() -> BrokerBasedPropertiesOverride.convert(tenant)).doesNotThrowAnyException();
+  }
+
+  private void assertTenantActorPoolCountRejected(final String property, final int count) {
+    setProperties(
+        Map.of(
+            "camunda.system.actor-pool.enabled",
+            true,
+            "camunda.physical-tenants.tenanta.system.actor-pool." + property,
+            count,
+            "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+            "tenanta"),
+        "tenanta");
+    final Camunda tenant = newResolver().forPhysicalTenant("tenanta");
+
+    // when the resolved tenant is converted to a broker configuration
+    assertThatThrownBy(() -> BrokerBasedPropertiesOverride.convert(tenant))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.system.actor-pool." + property)
+        .hasMessageContaining("got " + count);
   }
 
   @Test
@@ -775,5 +914,67 @@ class PhysicalTenantResolverTest {
 
     // when / then no exception
     PhysicalTenantResolver.validateTenantId(maxLength);
+  }
+
+  @Test
+  void shouldApplyCpuAllocationShareOverridesAndInheritRootDefault() {
+    // given fixed allocation with a root share, a tenant override, and a tenant without an override
+    setProperties(
+        Map.of(
+            "camunda.system.actor-pool.enabled",
+            true,
+            "camunda.system.cpu-allocation.mode",
+            "fixed",
+            "camunda.system.cpu-allocation.share",
+            1.0,
+            "camunda.physical-tenants.tenanta.system.cpu-allocation.share",
+            0.5,
+            "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+            "tenanta",
+            "camunda.physical-tenants.tenantb.data.secondary-storage.elasticsearch.index-prefix",
+            "tenantb"),
+        "tenanta",
+        "tenantb");
+
+    // when
+    final PhysicalTenantResolver resolver = newResolver();
+
+    // then tenanta keeps its override while tenantb and the synthesized default inherit the root
+    final var root = resolver.forPhysicalTenant(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    assertThat(resolver.forPhysicalTenant("tenanta").getSystem().getCpuAllocation().getShare())
+        .isEqualTo(0.5);
+    assertThat(resolver.forPhysicalTenant("tenantb").getSystem().getCpuAllocation().getShare())
+        .isEqualTo(1.0);
+    assertThat(root.getSystem().getCpuAllocation().getShare()).isEqualTo(1.0);
+    assertThatCode(
+            () ->
+                CpuAllocationValidation.validate(
+                    root.getSystem().getCpuAllocation(),
+                    root.getSystem().getActorPool().isEnabled(),
+                    resolver.getAll()))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldApplyExplicitDefaultTenantCpuAllocationShareOverride() {
+    // given a root default share and an explicit default tenant that overrides it
+    setProperties(
+        Map.of(
+            "camunda.system.cpu-allocation.share",
+            0.5,
+            "camunda.physical-tenants.default.system.cpu-allocation.share",
+            2.0));
+
+    // when
+    final PhysicalTenantResolver resolver = newResolver();
+
+    // then the explicit default override wins over the root share
+    assertThat(
+            resolver
+                .forPhysicalTenant(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+                .getSystem()
+                .getCpuAllocation()
+                .getShare())
+        .isEqualTo(2.0);
   }
 }

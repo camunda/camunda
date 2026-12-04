@@ -23,6 +23,7 @@ import io.atomix.utils.Version;
 import io.camunda.application.commons.actor.ActorClockConfiguration;
 import io.camunda.application.commons.actor.ActorIdleStrategyConfiguration.IdleStrategySupplier;
 import io.camunda.application.commons.actor.ActorSchedulerConfiguration;
+import io.camunda.application.commons.actor.GatewayActorScheduler;
 import io.camunda.application.commons.broker.client.BrokerClientConfiguration;
 import io.camunda.application.commons.clustering.AtomixClusterConfiguration;
 import io.camunda.application.commons.clustering.DynamicClusterServices;
@@ -35,12 +36,15 @@ import io.camunda.client.api.response.BrokerInfo;
 import io.camunda.client.api.response.Topology;
 import io.camunda.client.impl.util.AddressUtil;
 import io.camunda.cluster.PhysicalTenantIds;
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.beans.GatewayBasedProperties;
+import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.bootstrap.BrokerContext;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -121,6 +125,7 @@ import org.junit.runners.model.Statement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.context.LifecycleProperties;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -379,24 +384,26 @@ public class ClusteringRule extends ExternalResource {
             "Broker",
             meterRegistry);
 
+    final var dataDirectory = new ResolvedDataDirectory(brokerCfg.getData().getDirectory());
     final var scheduler =
         new ActorSchedulerConfiguration(
-                brokerSpringConfig.schedulerConfiguration(),
+                brokerSpringConfig.schedulerConfiguration(
+                    brokerSpringConfig.actorPoolSizing(dataDirectory)),
                 IdleStrategySupplier.ofDefault(),
                 actorClockConfiguration,
                 meterRegistry)
             .scheduler();
 
-    final var dynamicClusterServices =
-        new DynamicClusterServices(scheduler, atomixCluster, meterRegistry);
-    final var topologyManager =
-        dynamicClusterServices.brokerTopologyManagerForEmbeddedBrokerClient();
-
     final var brokerClientConfig = brokerSpringConfig.brokerClientConfig();
     final var brokerClientConfiguration =
         new BrokerClientConfiguration(
-            brokerClientConfig, atomixCluster, scheduler, topologyManager, meterRegistry);
-    final var brokerClient = brokerClientConfiguration.brokerClient();
+            brokerClientConfig,
+            atomixCluster,
+            GatewayActorScheduler.shared(scheduler),
+            meterRegistry);
+    final var topologyManager =
+        brokerClientConfiguration.brokerTopologyManagerForEmbeddedBrokerClient();
+    final var brokerClient = brokerClientConfiguration.brokerClient(topologyManager);
 
     final var systemContext =
         SystemContextTestFactory.singleTenant(
@@ -546,7 +553,7 @@ public class ClusteringRule extends ExternalResource {
             .scheduler();
 
     final var clusterConfiguration =
-        new AtomixClusterConfiguration(clusterConfig, actorConfig, meterRegistry);
+        new AtomixClusterConfiguration(clusterConfig, config.schedulerIdentity(), meterRegistry);
     final var atomixCluster = clusterConfiguration.atomixCluster();
     atomixCluster.start().join();
 
@@ -555,16 +562,21 @@ public class ClusteringRule extends ExternalResource {
     final var clusterTopologyService =
         dynamicClusterServices.gatewayClusterTopologyService(
             gatewayCfg.getCluster().getConfigManager().gossip());
-    final var topologyManager =
-        dynamicClusterServices.brokerTopologyManager(clusterTopologyService);
 
     final var brokerClientConfig = config.brokerClientConfig();
     final var brokerClientConfiguration =
         new BrokerClientConfiguration(
-            brokerClientConfig, atomixCluster, actorScheduler, topologyManager, meterRegistry);
-    final var brokerClient = brokerClientConfiguration.brokerClient();
+            brokerClientConfig,
+            atomixCluster,
+            GatewayActorScheduler.shared(actorScheduler),
+            meterRegistry);
+    final var topologyManager =
+        brokerClientConfiguration.brokerTopologyManager(clusterTopologyService);
+    final var brokerClient = brokerClientConfiguration.brokerClient(topologyManager);
     final var jobStreamClient =
-        new JobStreamComponent().jobStreamClient(actorScheduler, atomixCluster, meterRegistry);
+        new JobStreamComponent()
+            .jobStreamClient(
+                GatewayActorScheduler.shared(actorScheduler), atomixCluster, meterRegistry);
     jobStreamClient.start().join();
 
     // before we can add the job stream client as a topology listener, we need to wait for the
@@ -1036,7 +1048,11 @@ public class ClusteringRule extends ExternalResource {
 
     final var staticNodeIdProvider = NodeIdProvider.staticProvider(cfg.getCluster().getNodeId());
     return new BrokerBasedConfiguration(
-        workingDir, staticNodeIdProvider, cfg, new LifecycleProperties());
+        workingDir,
+        staticNodeIdProvider,
+        cfg,
+        new LifecycleProperties(),
+        PhysicalTenantResolver.of(new MockEnvironment(), new Camunda()));
   }
 
   public Leader getCurrentLeaderForPartition(final int partition) {

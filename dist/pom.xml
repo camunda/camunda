@@ -110,6 +110,16 @@
 
     <dependency>
       <groupId>io.camunda</groupId>
+      <artifactId>zeebe-workflow-engine</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-workflow-engine-api</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
       <artifactId>zeebe-gateway</artifactId>
     </dependency>
 
@@ -353,17 +363,12 @@
 
     <dependency>
       <groupId>io.camunda</groupId>
-      <artifactId>operate-webapp</artifactId>
-    </dependency>
-
-    <dependency>
-      <groupId>io.camunda</groupId>
       <artifactId>identity-webjar</artifactId>
     </dependency>
 
     <dependency>
       <groupId>io.camunda</groupId>
-      <artifactId>operate-data-generator</artifactId>
+      <artifactId>webapp-data-generator</artifactId>
     </dependency>
 
     <dependency>
@@ -545,6 +550,11 @@
 
     <dependency>
       <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-jul</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
       <artifactId>log4j-core-test</artifactId>
       <scope>test</scope>
     </dependency>
@@ -641,6 +651,16 @@
     </dependency>
 
     <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-api</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-context</artifactId>
+    </dependency>
+
+    <dependency>
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-observation</artifactId>
     </dependency>
@@ -679,6 +699,21 @@
     </dependency>
 
     <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-log4j2</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+    </dependency>
+
+    <dependency>
       <groupId>org.springframework</groupId>
       <artifactId>spring-tx</artifactId>
     </dependency>
@@ -690,15 +725,25 @@
     </dependency>
 
     <dependency>
+      <groupId>io.prometheus</groupId>
+      <artifactId>prometheus-metrics-tracer-common</artifactId>
+    </dependency>
+
+    <dependency>
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-registry-otlp</artifactId>
-      <scope>runtime</scope>
     </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-opentelemetry</artifactId>
+      <artifactId>spring-boot-starter-opentelemetry</artifactId>
       <scope>runtime</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>io.opentelemetry</groupId>
+          <artifactId>opentelemetry-exporter-sender-okhttp</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
 
     <dependency>
@@ -840,6 +885,11 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>debug-cli</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>es9-index-migrator</artifactId>
     </dependency>
 
     <!-- /end -->
@@ -1065,10 +1115,7 @@
           <assembleDirectory>${project.build.directory}/camunda-zeebe</assembleDirectory>
           <configurationDirectory>config</configurationDirectory>
           <copyConfigurationDirectory>true</copyConfigurationDirectory>
-          <!-- -XX:-UseBASE64Intrinsics mitigates CVE-2026-114938 (Java4Shell) on JDKs older than
-               21.0.13.1 / 25.0.5.1. Remove it once the minimum supported JDK contains the fix. -->
           <extraJvmArguments>-XX:+ExitOnOutOfMemoryError
-            -XX:-UseBASE64Intrinsics
             -Dfile.encoding=UTF-8 -Xshare:auto
             ${jvm.module.opens}</extraJvmArguments>
           <!-- Custom templates add optional @argfile support via config/jvm.options -->
@@ -1095,10 +1142,6 @@
               <mainClass>io.camunda.zeebe.restore.RestoreApp</mainClass>
             </program>
             <program>
-              <id>operate</id>
-              <mainClass>io.camunda.application.StandaloneOperate</mainClass>
-            </program>
-            <program>
               <id>schema</id>
               <mainClass>io.camunda.application.StandaloneSchemaManager</mainClass>
             </program>
@@ -1113,6 +1156,10 @@
             <program>
               <id>cdbg</id>
               <mainClass>io.camunda.debug.cli.Main</mainClass>
+            </program>
+            <program>
+              <id>es9-migrator</id>
+              <mainClass>io.camunda.migration.es9.Es9MigratorApp</mainClass>
             </program>
           </programs>
           <repositoryLayout>flat</repositoryLayout>
@@ -1212,7 +1259,7 @@
             <ignoredNonTestScopedDependency>org.apache.httpcomponents.core5:httpcore5</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>io.camunda:zeebe-bpmn-model</ignoredNonTestScopedDependency>
             <ignoredNonTestScopedDependency>io.camunda:camunda-client-java</ignoredNonTestScopedDependency>
-            <!-- Reach dist transitively (compile) via camunda-authentication and operate-webapp;
+            <!-- Reach dist transitively (compile) via camunda-authentication;
                  only EncodedSlashIntegrationTest references them directly. Declaring them here as
                  test-scope would shadow that transitive compile scope and break spring-boot:start
                  at runtime (see PR #52064). -->
@@ -1231,6 +1278,9 @@
             <!-- Needed for the debug CLI tool -->
             <dependency>io.camunda:debug-cli</dependency>
 
+            <!-- Needed for the ES9 index migrator Job -->
+            <dependency>io.camunda:es9-index-migrator</dependency>
+
             <!-- Needed for Spring Actuators, and REST API -->
             <dependency>org.springframework.boot:spring-boot-starter-web</dependency>
             <dependency>org.springframework.boot:spring-boot-jackson2</dependency>
@@ -1240,20 +1290,23 @@
             <dependency>jakarta.servlet:jakarta.servlet-api</dependency>
             <!-- Provides Swagger UI and swagger-config through Spring auto-configuration -->
             <dependency>org.springdoc:springdoc-openapi-starter-webmvc-ui</dependency>
+            <!-- Loaded by name: java.util.logging.manager is set to log4j-jul's LogManager -->
+            <dependency>org.apache.logging.log4j:log4j-jul</dependency>
+            <!-- Provide Spring Boot's log4j2, security and OAuth2 resource server auto-configuration -->
+            <dependency>org.springframework.boot:spring-boot-starter-log4j2</dependency>
+            <dependency>org.springframework.boot:spring-boot-starter-security</dependency>
+            <dependency>org.springframework.boot:spring-boot-starter-oauth2-resource-server</dependency>
 
             <!-- Needed for configuring the Identity SDK by providing an IdentityConfiguration bean -->
             <dependency>io.camunda:identity-spring-boot-autoconfigure</dependency>
             <dependency>io.camunda:identity-webjar</dependency>
-
-            <dependency>io.camunda:operate-data-generator</dependency>
 
             <!-- Used to parse PKCS1 certificates -->
             <dependency>org.bouncycastle:bcprov-jdk18on</dependency>
             <dependency>org.bouncycastle:bcpkix-jdk18on</dependency>
 
             <!-- Micrometer Exporters/Registries -->
-            <dependency>io.micrometer:micrometer-registry-otlp</dependency>
-            <dependency>org.springframework.boot:spring-boot-opentelemetry</dependency>
+            <dependency>org.springframework.boot:spring-boot-starter-opentelemetry</dependency>
 
             <!-- App Integrations Exporter -->
             <dependency>io.camunda:app-integrations-exporter</dependency>
@@ -1272,13 +1325,18 @@
             <dep>io.camunda:zeebe-backup-store-azure</dep>
           </ignoredUnusedDeclaredDependencies>
           <!-- Referenced directly only by EncodedSlashIntegrationTest (test code) but reach dist
-               transitively at compile scope via camunda-authentication / operate-webapp. We
+               transitively at compile scope via camunda-authentication. We
                cannot declare them as test-scope: that would shadow the transitive compile
                scope and break spring-boot:start at runtime (PR #52064). -->
           <ignoredUsedUndeclaredDependencies>
             <dep>org.springframework.security:spring-security-web</dep>
             <dep>org.springframework.security:spring-security-config</dep>
             <dep>io.camunda:zeebe-backup-store-filesystem</dep>
+            <!-- Referenced directly only by AzureSignInLoggingTest; they reach dist at compile
+                 scope via camunda-secret-store-azure, which a test scope would shadow -->
+            <dep>com.azure:azure-core</dep>
+            <dep>com.azure:azure-identity</dep>
+            <dep>io.projectreactor:reactor-core</dep>
           </ignoredUsedUndeclaredDependencies>
         </configuration>
       </plugin>

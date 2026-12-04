@@ -3,7 +3,9 @@ import buildlogic.skipWhen
 import buildlogic.requiredVersion
 import com.diffplug.gradle.spotless.SpotlessCheck
 import com.diffplug.gradle.spotless.SpotlessExtension
+import io.camunda.gradle.flags.TestJvmHeap
 import io.camunda.gradle.flags.asEnabledFlag
+import io.camunda.gradle.flags.testJvmMaxHeap
 import io.camunda.gradle.pom.PomResolver
 import io.camunda.gradle.pom.promotedErrorProneChecks
 import net.ltgt.gradle.errorprone.errorprone
@@ -32,8 +34,8 @@ val googleJavaFormatVersion =
   versionCatalog.requiredVersion("com-google-googlejavaformat-google-java-format")
 val isCi =
   providers.environmentVariable("CI").map { it.equals("true", ignoreCase = true) }.getOrElse(false)
-val quickly = providers.gradleProperty("quickly").asEnabledFlag().orElse(false)
-val skipErrorProne = providers.gradleProperty("errorprone.skip").isPresent
+val quickly = providers.gradleProperty("quickly").asEnabledFlag()
+val skipErrorProne = providers.gradleProperty("errorprone.skip").asEnabledFlag().get()
 // Maven's error-prone.checks property is the single source of truth so the two builds cannot
 // enforce different checks.
 val errorProneChecks =
@@ -135,14 +137,17 @@ tasks.named<JavaCompile>("compileJava") {
 
 tasks.withType<Javadoc>().configureEach { options.encoding = "utf-8" }
 
-val includeRandomTests = providers.gradleProperty("includeRandomTests").isPresent
-val includeSlowTests = providers.gradleProperty("includeSlowTests").isPresent
-val includePerformanceTests = providers.gradleProperty("includePerformanceTests").isPresent
-val includeStraceTests = providers.gradleProperty("includeStraceTests").isPresent
+val includeRandomTests = providers.gradleProperty("includeRandomTests").asEnabledFlag().get()
+val includeSlowTests = providers.gradleProperty("includeSlowTests").asEnabledFlag().get()
+val includePerformanceTests =
+  providers.gradleProperty("includePerformanceTests").asEnabledFlag().get()
+val includeStraceTests = providers.gradleProperty("includeStraceTests").asEnabledFlag().get()
 val randomizedCategoryTag = "io.camunda.zeebe.engine.processing.randomized.RandomizedTestCategory"
-val parallelTests = providers.gradleProperty("parallel.tests").isPresent
+val parallelTests = providers.gradleProperty("parallel.tests").asEnabledFlag().get()
 val junitThreadCount = providers.gradleProperty("junit.thread.count").getOrElse("2")
-val testJvmMaxHeap = providers.gradleProperty("test.jvm.maxheap").orNull
+// Test JVM heap: per module with testJvmHeap.set("4g"), for the whole build with
+// -Ptest.jvm.maxheap, 2g otherwise.
+val testJvmHeap = extensions.create("testJvmHeap", TestJvmHeap::class.java)
 val testMaxForks = providers.gradleProperty("test.max.forks").orNull?.toInt() ?: 1
 val testRetryMaxRetries =
   providers.gradleProperty("test.max.retries").map { it.toInt() }.getOrElse(0)
@@ -162,9 +167,7 @@ tasks.withType<Test>().configureEach {
     "--enable-native-access=ALL-UNNAMED",
   )
 
-  if (testJvmMaxHeap != null) {
-    jvmArgs("-Xmx$testJvmMaxHeap")
-  }
+  maxHeapSize = providers.testJvmMaxHeap(testJvmHeap.maxHeapSize).get()
 
   // Maven Surefire runs forked JVMs with UTF-8 regardless of the host locale; match that here so
   // tests behave the same whether the CI runner locale is UTF-8 or ASCII (e.g. C/POSIX).

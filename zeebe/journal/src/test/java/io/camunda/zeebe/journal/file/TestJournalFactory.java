@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.journal.file;
 
+import com.google.common.util.concurrent.MoreExecutors;
 import io.camunda.zeebe.journal.JournalMetaStore;
 import io.camunda.zeebe.journal.record.RecordData;
 import io.camunda.zeebe.journal.record.SBESerializer;
@@ -19,7 +20,9 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
+import java.util.function.Supplier;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.AutoClose;
@@ -43,7 +46,9 @@ final class TestJournalFactory {
   private final MockJournalMetastore metaStore = new MockJournalMetastore();
   @AutoClose private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
 
-  private final JournalMetrics metrics = new JournalMetrics(meterRegistry);
+  private final JournalMetrics metrics =
+      new JournalMetrics(
+          meterRegistry, SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD, "journal");
   private final JournalIndex index = new SparseJournalIndex(1);
 
   private final int maxEntryCount;
@@ -130,12 +135,43 @@ final class TestJournalFactory {
     return segmentsManager(directory, loader, metaStore, name, ForkJoinPool.commonPool());
   }
 
+  /**
+   * A segments manager that deletes compacted segments and pre-creates the next segment on the
+   * calling thread, so that a test knows what is on disk at any point.
+   */
+  SegmentsManager directSegmentsManager(
+      final Path directory, final SegmentLoader loader, final JournalMetaStore metaStore) {
+    return segmentsManager(
+        directory,
+        loader,
+        metaStore,
+        "journal",
+        Runnable::run,
+        MoreExecutors::newDirectExecutorService);
+  }
+
   private SegmentsManager segmentsManager(
       final Path directory,
       final SegmentLoader loader,
       final JournalMetaStore metaStore,
       final String name,
       final Executor deletionExecutor) {
+    return segmentsManager(
+        directory,
+        loader,
+        metaStore,
+        name,
+        deletionExecutor,
+        () -> SegmentsManager.newBackgroundIoExecutor(name));
+  }
+
+  private SegmentsManager segmentsManager(
+      final Path directory,
+      final SegmentLoader loader,
+      final JournalMetaStore metaStore,
+      final String name,
+      final Executor deletionExecutor,
+      final Supplier<ExecutorService> preparationExecutors) {
     return new SegmentsManager(
         index,
         maxSegmentSize(),
@@ -144,10 +180,15 @@ final class TestJournalFactory {
         loader,
         metrics,
         metaStore,
-        deletionExecutor);
+        deletionExecutor,
+        preparationExecutors);
   }
 
   SegmentedJournal journal(final SegmentsManager segments) {
+    return journal(segments, metaStore);
+  }
+
+  SegmentedJournal journal(final SegmentsManager segments, final JournalMetaStore metaStore) {
     return new SegmentedJournal(index, segments, metrics, metaStore);
   }
 

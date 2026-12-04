@@ -25,9 +25,7 @@ class OperateDecisionInstancePage {
     this.closeDrdPanelButton = page.getByRole('button', {
       name: /close drd panel/i,
     });
-    this.openDrdButton = page.getByRole('button', {
-      name: 'Open Decision Requirements Diagram',
-    });
+    this.openDrdButton = page.getByTitle('Open Decision Requirements Diagram');
     this.drd = page.getByTestId('drd');
     this.instanceHeader = page.getByTestId('instance-header');
     this.viewProcessInstanceLink = (processInstanceKey: string) =>
@@ -61,7 +59,7 @@ class OperateDecisionInstancePage {
   }
 
   async gotoDecisionInstancePage(options: {id: string}): Promise<void> {
-    await this.page.goto(`/decisions/${options.id}`);
+    await this.page.goto(`/operate/decisions/${options.id}`);
   }
 
   async clickViewProcessInstanceLink(

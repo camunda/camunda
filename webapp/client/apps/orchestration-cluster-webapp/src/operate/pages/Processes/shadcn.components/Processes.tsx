@@ -7,7 +7,8 @@
  */
 
 import {useEffect, useMemo, useRef, useState} from 'react';
-import type {FormApi} from 'final-form';
+import isEqual from 'lodash/isEqual';
+import type {Decorator, FormApi} from 'final-form';
 import {useTranslation} from 'react-i18next';
 import {useBlocker, useLocation, useNavigate} from '@tanstack/react-router';
 import {Form} from 'react-final-form';
@@ -16,7 +17,8 @@ import {FilterSidebar} from '#/operate/shared/FilterSidebar/shadcn.components/Fi
 import {ResizablePanel, SplitDirection} from '#/operate/shared/ResizablePanel/shadcn.components/ResizablePanel';
 import {Frame} from '#/operate/shared/Frame/shadcn.components/Frame';
 import {AutoSubmit} from '#/operate/shared/AutoSubmit/AutoSubmit';
-import type {ProcessesSearch} from '../processesFilter';
+import {stripUnparseableDateTimeBounds} from '#/operate/shared/DateTimeRangePickerField/shadcn.components/dateTimeRangeBounds';
+import {processesSearchSchema, type ProcessesSearch} from '../processesFilter';
 import type {BatchModificationScope} from '../useBatchModificationStatistics';
 import {setVariableConditions, useVariableConditions} from '../VariablesFilter/variableFilterStore';
 import type {OptionalFilter, OptionalFilterValues} from './optionalFilters';
@@ -26,6 +28,7 @@ import {InstancesTable} from './InstancesTable';
 import {DiagramPanel} from './DiagramPanel';
 import {useProcessFilterOptions} from './useProcessFilterOptions';
 import {MigrationView} from './MigrationView';
+import {getBatchModificationLockedFilterValues} from './batchModificationLockedFilters';
 import {ENABLE_PROCESS_MIGRATION} from '#/shared/feature-flags';
 import {getInstanceMigration} from '../instanceMigration';
 import type {ProcessesMode} from './processesMode';
@@ -36,6 +39,47 @@ type Props = {
 	search: ProcessesSearch;
 };
 
+function isHistorySearchAction(action: string) {
+	return action === 'BACK' || action === 'FORWARD' || action === 'GO';
+}
+
+function normalizeLockedFilterValue(value: unknown): string | undefined {
+	if (value === undefined || value === null || value === '') {
+		return undefined;
+	}
+
+	return String(value);
+}
+
+function normalizeLockedFilterValues(search: Record<string, unknown>) {
+	const values = getBatchModificationLockedFilterValues(search);
+	return {
+		process: normalizeLockedFilterValue(values.process),
+		version: normalizeLockedFilterValue(values.version),
+		elementId: normalizeLockedFilterValue(values.elementId),
+	};
+}
+
+function parseProcessesSearch(rawSearch: Record<string, unknown>) {
+	const parsedSearch = {
+		process: rawSearch['process'],
+		version: rawSearch['version'],
+		processDefinitionId: rawSearch['processDefinitionId'],
+		processDefinitionVersion: rawSearch['processDefinitionVersion'],
+		elementId: rawSearch['elementId'],
+	};
+	const result = processesSearchSchema.safeParse(parsedSearch);
+	return result.success ? result.data : rawSearch;
+}
+
+function normalizeProcessesSearch(search: unknown): Record<string, unknown> {
+	if (!search || typeof search !== 'object') {
+		return {};
+	}
+
+	return parseProcessesSearch(search as Record<string, unknown>);
+}
+
 const Processes: React.FC<Props> = ({search}) => {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
@@ -45,13 +89,39 @@ const Processes: React.FC<Props> = ({search}) => {
 		ENABLE_PROCESS_MIGRATION ? getInstanceMigration(instanceMigrationState) : null,
 	);
 	const preservingFormRef = useRef<FormApi<FilterFormValues> | null>(null);
+	const filterFormRef = useRef<FormApi<FilterFormValues> | null>(null);
+	const filterFormDecorators = useMemo<Decorator<FilterFormValues>[]>(
+		() => [
+			(form) => {
+				filterFormRef.current = form;
+				return () => {
+					filterFormRef.current = null;
+				};
+			},
+		],
+		[],
+	);
 	const [mode, setMode] = useState<ProcessesMode>('list');
 	const [selectedTargetElementId, setSelectedTargetElementId] = useState<string>();
 	const [selectionScope, setSelectionScope] = useState<BatchModificationScope | null>(null);
 	const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
 	const isBatchModification = mode === 'batch-modification';
 	const blocker = useBlocker({
-		shouldBlockFn: ({current, next}) => current.pathname !== next.pathname,
+		shouldBlockFn: ({current, next, action}) => {
+			if (current.routeId !== next.routeId || current.pathname !== next.pathname) {
+				return true;
+			}
+
+			if (!isHistorySearchAction(action)) {
+				return false;
+			}
+
+			const currentSearch = normalizeProcessesSearch(current.search);
+			const nextSearch = normalizeProcessesSearch(next.search);
+			const currentLockedFilters = normalizeLockedFilterValues(currentSearch);
+			const nextLockedFilters = normalizeLockedFilterValues(nextSearch);
+			return !isEqual(currentLockedFilters, nextLockedFilters);
+		},
 		withResolver: true,
 		disabled: !isBatchModification,
 	});
@@ -125,6 +195,12 @@ const Processes: React.FC<Props> = ({search}) => {
 			!hasOptionalFilters &&
 			variable.length === 0 &&
 			visibleFilters.length === 0);
+	const clearFilters = () => {
+		filterFormRef.current?.reset();
+		setVariableConditions([]);
+		setVisibleFilters([]);
+		void navigate({to: '.', search: {active: true, suspended: true, incidents: true}});
+	};
 
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [clientHeight, setClientHeight] = useState(0);
@@ -166,33 +242,42 @@ const Processes: React.FC<Props> = ({search}) => {
 
 	return (
 		<PageLayout id="main-content" tabIndex={-1} padding="none" width="full" className="h-full">
-			<Frame frame={{isVisible: isBatchModification, headerTitle: t('operate.processes.batchModification.frameTitle')}}>
+			<Frame
+				frame={{isVisible: isBatchModification, headerTitle: t('operate.processes.batchModification.frameTitleDs')}}
+			>
 				<div className="flex h-full min-h-0 flex-1 overflow-hidden">
 					<Heading as="h1" className="sr-only">
 						{t('operate.processes.title')}
 					</Heading>
 					<Form<FilterFormValues>
+						decorators={filterFormDecorators}
 						onSubmit={(values) => {
+							const sanitizedValues = stripUnparseableDateTimeBounds(values, [
+								'startDateFrom',
+								'startDateTo',
+								'endDateFrom',
+								'endDateTo',
+							]);
 							void navigate({
 								to: '.',
 								search: (prev) => ({
 									...prev,
-									...((values.tenantId || undefined) !== prev.tenantId
+									...((sanitizedValues.tenantId || undefined) !== prev.tenantId
 										? {process: undefined, version: undefined, elementId: undefined}
 										: {}),
-									tenantId: values.tenantId || undefined,
-									processInstanceKey: values.processInstanceKey || undefined,
-									parentProcessInstanceKey: values.parentProcessInstanceKey || undefined,
-									businessId: values.businessId || undefined,
-									batchOperationKey: values.batchOperationKey || undefined,
-									errorMessage: values.errorMessage || undefined,
+									tenantId: sanitizedValues.tenantId || undefined,
+									processInstanceKey: sanitizedValues.processInstanceKey || undefined,
+									parentProcessInstanceKey: sanitizedValues.parentProcessInstanceKey || undefined,
+									businessId: sanitizedValues.businessId || undefined,
+									batchOperationKey: sanitizedValues.batchOperationKey || undefined,
+									errorMessage: sanitizedValues.errorMessage || undefined,
 									incidentErrorHashCode:
-										values.errorMessage === prev.errorMessage ? prev.incidentErrorHashCode : undefined,
-									hasRetriesLeft: values.hasRetriesLeft || undefined,
-									startDateFrom: values.startDateFrom || undefined,
-									startDateTo: values.startDateTo || undefined,
-									endDateFrom: values.endDateFrom || undefined,
-									endDateTo: values.endDateTo || undefined,
+										sanitizedValues.errorMessage === prev.errorMessage ? prev.incidentErrorHashCode : undefined,
+									hasRetriesLeft: sanitizedValues.hasRetriesLeft || undefined,
+									startDateFrom: sanitizedValues.startDateFrom || undefined,
+									startDateTo: sanitizedValues.startDateTo || undefined,
+									endDateFrom: sanitizedValues.endDateFrom || undefined,
+									endDateTo: sanitizedValues.endDateTo || undefined,
 								}),
 							});
 						}}
@@ -205,12 +290,7 @@ const Processes: React.FC<Props> = ({search}) => {
 									hideCollapsedLabel
 									localStorageKey="isProcessesFiltersCollapsed"
 									isResetButtonDisabled={isResetDisabled}
-									onResetClick={() => {
-										setVariableConditions([]);
-										form.reset();
-										setVisibleFilters([]);
-										void navigate({to: '.', search: {active: true, suspended: true, incidents: true}});
-									}}
+									onResetClick={clearFilters}
 								>
 									<div className="flex flex-col gap-8">
 										<ProcessFilters
@@ -281,6 +361,7 @@ const Processes: React.FC<Props> = ({search}) => {
 										selectedTargetElementId={selectedTargetElementId}
 										footerContainer={footerSlot}
 										onMigrationEnter={(source, scope) => setMigration({source, scope})}
+										onClearFilters={isResetDisabled ? undefined : clearFilters}
 										onEnterMode={() => setMode('batch-modification')}
 										onSelectionScopeChange={setSelectionScope}
 										onExitMode={() => {

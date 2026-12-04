@@ -28,11 +28,10 @@ import io.camunda.zeebe.broker.client.impl.BrokerClientImpl;
 import io.camunda.zeebe.broker.client.impl.BrokerTopologyManagerImpl;
 import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.BrokerState;
-import io.camunda.zeebe.dynamic.config.state.ClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
-import io.camunda.zeebe.dynamic.config.state.MemberState;
 import io.camunda.zeebe.dynamic.config.state.Mode;
 import io.camunda.zeebe.dynamic.config.state.PartitionState;
+import io.camunda.zeebe.dynamic.config.util.DefaultTenantConfiguration;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.ErrorCode;
@@ -48,6 +47,15 @@ import io.camunda.zeebe.test.util.socket.SocketUtil;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
+import io.opentelemetry.sdk.trace.data.SpanData;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -64,9 +72,11 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 public final class BrokerClientTest {
 
+  @RegisterExtension private final OpenTelemetryExtension otel = OpenTelemetryExtension.create();
   private final ActorScheduler actorScheduler = ActorScheduler.newActorScheduler().build();
   private final StubBroker broker = new StubBroker().start();
   private BrokerClient client;
@@ -108,13 +118,11 @@ public final class BrokerClientTest {
     atomixCluster.getMembershipService().addListener(topologyManager);
 
     final var clusterTopology =
-        ClusterConfiguration.init()
-            .addMember(
-                broker.member().id(),
-                MemberState.initializeAsActive(Map.of(1, PartitionState.active(1, null))));
+        DefaultTenantConfiguration.init()
+            .addMember(broker.member().id(), Map.of(1, PartitionState.active(1, null)))
+            .configuration();
 
-    topologyManager.onClusterConfigurationUpdated(
-        CurrentClusterConfiguration.fromLegacy(clusterTopology));
+    topologyManager.onClusterConfigurationUpdated(clusterTopology);
     topologyManager.event(new ClusterMembershipEvent(Type.MEMBER_ADDED, broker.member()));
     Awaitility.await("Topology is updated")
         .untilAsserted(
@@ -127,7 +135,8 @@ public final class BrokerClientTest {
             atomixCluster.getEventService(),
             actorScheduler,
             topologyManager,
-            new BrokerClientRequestMetrics(meterRegistry));
+            new BrokerClientRequestMetrics(meterRegistry),
+            otel.getOpenTelemetry());
     client.start().forEach(ActorFuture::join);
   }
 
@@ -151,6 +160,124 @@ public final class BrokerClientTest {
           assertThat(request.valueType()).isEqualTo(TestCommand.VALUE_TYPE);
           assertThat(request.intent()).isEqualTo(TestCommand.INTENT);
         });
+  }
+
+  @Test
+  void shouldStartClientSpanAndPropagateItsContext() {
+    // given
+    registerSuccessResponse(broker);
+    final var request = new TestCommand();
+
+    // when
+    final var parent = withSampledParent(() -> client.sendRequestWithRetry(request).join());
+
+    // then
+    final SpanData clientSpan = singleClientSpan();
+    assertThat(clientSpan.getName())
+        .isEqualTo("camunda.broker_client " + request.getType().replace('#', ' '));
+    assertThat(clientSpan.getTraceId()).isEqualTo(parent.getSpanContext().getTraceId());
+    assertThat(clientSpan.getParentSpanId()).isEqualTo(parent.getSpanContext().getSpanId());
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.physical_tenant.id")))
+        .isEqualTo("default");
+    assertThat(clientSpan.getAttributes().get(AttributeKey.longKey("camunda.partition.id")))
+        .isEqualTo(1L);
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.broker.id")))
+        .isNotBlank();
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.value_type")))
+        .isEqualTo(TestCommand.VALUE_TYPE.name());
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.intent")))
+        .isEqualTo(TestCommand.INTENT.name());
+    assertThat(broker.getReceivedCommandRequests())
+        .singleElement()
+        .extracting(ExecuteCommandRequest::traceContext)
+        .asString()
+        .startsWith("00-%s-%s-".formatted(clientSpan.getTraceId(), clientSpan.getSpanId()));
+  }
+
+  @Test
+  void shouldNotPropagateTraceContextWhenUnsampledOrReusedUntraced() {
+    // given
+    registerSuccessResponse(broker);
+    final var request = new TestCommand();
+    final var unsampled =
+        Span.wrap(
+            SpanContext.create(
+                "0af7651916cd43dd8448eb211c80319c",
+                "b7ad6b7169203331",
+                TraceFlags.getDefault(),
+                TraceState.getDefault()));
+
+    // when - unsampled parent, then sampled, then reused without any parent
+    try (final var ignored = unsampled.makeCurrent()) {
+      client.sendRequestWithRetry(request).join();
+    }
+    assertThat(broker.getReceivedCommandRequests().getLast().traceContext()).isEmpty();
+    assertThat(otel.getSpans()).isEmpty();
+
+    withSampledParent(() -> client.sendRequestWithRetry(request).join());
+    otel.clearSpans();
+    client.sendRequestWithRetry(request).join();
+
+    // then - stale traceparent was cleared on the untraced reuse
+    assertThat(broker.getReceivedCommandRequests().getLast().traceContext()).isEmpty();
+    assertThat(otel.getSpans()).isEmpty();
+  }
+
+  @Test
+  void shouldEndSpanWhenSerializationFails() {
+    // given
+    final var failingRequest =
+        new TestCommand() {
+          @Override
+          public void serializeValue() {
+            throw new IllegalStateException("serialization boom");
+          }
+        };
+    failingRequest.setPartitionGroup("tenant-a");
+
+    // when
+    withSampledParent(
+        () ->
+            assertThatThrownBy(() -> client.sendRequest(failingRequest))
+                .isInstanceOf(IllegalStateException.class));
+
+    // then
+    final var clientSpan = singleClientSpan();
+    assertThat(clientSpan.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.physical_tenant.id")))
+        .isEqualTo("tenant-a");
+  }
+
+  @Test
+  void shouldMarkClientSpanAsFailedOnErrorResponse() {
+    // given
+    registerError(broker, ErrorCode.INTERNAL_ERROR, "test");
+
+    // when
+    withSampledParent(() -> client.sendRequest(new TestCommand()).join());
+
+    // then
+    final var clientSpan = singleClientSpan();
+    assertThat(clientSpan.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+    assertThat(clientSpan.getAttributes().get(AttributeKey.stringKey("camunda.error.code")))
+        .isEqualTo(ErrorCode.INTERNAL_ERROR.name());
+  }
+
+  private Span withSampledParent(final Runnable action) {
+    final var parent = otel.getOpenTelemetry().getTracer("test").spanBuilder("parent").startSpan();
+    try (final var ignored = parent.makeCurrent()) {
+      action.run();
+    } finally {
+      parent.end();
+    }
+    return parent;
+  }
+
+  private SpanData singleClientSpan() {
+    return otel.getSpans().stream()
+        .filter(span -> span.getKind() == SpanKind.CLIENT)
+        .findFirst()
+        .orElseThrow();
   }
 
   @Test

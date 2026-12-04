@@ -112,6 +112,7 @@ public class CustomMcpModelPropertiesTest {
                 "processDefinitionKey",
                 "processInstanceKey",
                 "processInstanceVariables",
+                "rootProcessInstanceKey",
                 "state",
                 "userTaskKey",
                 "tags")),

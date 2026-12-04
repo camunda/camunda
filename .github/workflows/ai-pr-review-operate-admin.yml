@@ -12,7 +12,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     # Only PRs that touch this pod's code. Later patterns win.
     paths:
-      - "operate/**"
       - "identity/**"
       - "webapp/client/apps/orchestration-cluster-webapp/src/operate/**"
       - "webapp/client/apps/orchestration-cluster-webapp/src/admin/**"
@@ -50,7 +49,7 @@ jobs:
       # agent's job gets the Anthropic key as a single-use wrapping token.
       id-token: write
     # No release tag exists yet; pinned to main.
-    uses: camunda/pr-review-agent/.github/workflows/pr-review.yml@177467c59759473bd67b15e02c34fb0b1a0964ee # main
+    uses: camunda/pr-review-agent/.github/workflows/pr-review.yml@3f0aaa55e999ebadf749b542a741c9295f834ea4 # main
     with:
       config: operate-admin
       force_shadow_mode: true
@@ -70,6 +69,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      id-token: write # Vault JWT login
     steps:
       # Base commit, never the PR head: this job holds Vault credentials.
       - name: Checkout repository
@@ -86,5 +86,6 @@ jobs:
           job_name: ai-pr-review-operate-admin
           build_status: ${{ needs.review.result }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

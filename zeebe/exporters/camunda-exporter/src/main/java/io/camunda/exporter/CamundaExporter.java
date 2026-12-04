@@ -16,6 +16,8 @@ import static io.camunda.zeebe.protocol.record.ValueType.BATCH_OPERATION_CREATIO
 import static io.camunda.zeebe.protocol.record.ValueType.BATCH_OPERATION_EXECUTION;
 import static io.camunda.zeebe.protocol.record.ValueType.BATCH_OPERATION_INITIALIZATION;
 import static io.camunda.zeebe.protocol.record.ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT;
+import static io.camunda.zeebe.protocol.record.ValueType.CASE;
+import static io.camunda.zeebe.protocol.record.ValueType.CASE_STAGE;
 import static io.camunda.zeebe.protocol.record.ValueType.CLUSTER_VARIABLE;
 import static io.camunda.zeebe.protocol.record.ValueType.CONDITIONAL_SUBSCRIPTION;
 import static io.camunda.zeebe.protocol.record.ValueType.DECISION;
@@ -31,6 +33,7 @@ import static io.camunda.zeebe.protocol.record.ValueType.JOB_METRICS_BATCH;
 import static io.camunda.zeebe.protocol.record.ValueType.MAPPING_RULE;
 import static io.camunda.zeebe.protocol.record.ValueType.MESSAGE_START_EVENT_SUBSCRIPTION;
 import static io.camunda.zeebe.protocol.record.ValueType.MESSAGE_SUBSCRIPTION;
+import static io.camunda.zeebe.protocol.record.ValueType.PROBE;
 import static io.camunda.zeebe.protocol.record.ValueType.PROCESS;
 import static io.camunda.zeebe.protocol.record.ValueType.PROCESS_DEFINITION_SUSPENSION;
 import static io.camunda.zeebe.protocol.record.ValueType.PROCESS_INSTANCE;
@@ -331,8 +334,7 @@ public class CamundaExporter implements Exporter {
       metrics.recordFlushReasonBatchMemory();
       return true;
     }
-    if (writer.getBatchSize() > 0
-        && (context.clock().millis() - lastFlushTimestamp) >= flushDelayMs) {
+    if (writer.getBatchSize() > 0 && isFlushDelayPassed(context.clock().millis())) {
       metrics.recordFlushReasonScheduled();
       return true;
     }
@@ -350,7 +352,9 @@ public class CamundaExporter implements Exporter {
   private void scheduleDelayedFlush(final long now) {
     long nextDelayMs = flushDelayMs;
     if (lastFlushTimestamp > 0) {
-      nextDelayMs = Math.max(0, flushDelayMs - (now - lastFlushTimestamp));
+      // never negative: a flush stamps the clock after `now` was read, and the clock can move back
+      final long elapsedMs = Math.max(0, now - lastFlushTimestamp);
+      nextDelayMs = Math.max(0, flushDelayMs - elapsedMs);
     }
 
     scheduledFlushTask =
@@ -361,7 +365,7 @@ public class CamundaExporter implements Exporter {
   private void flushAndReschedule() {
     final var now = context.clock().millis();
     try {
-      if (now - lastFlushTimestamp >= flushDelayMs) {
+      if (isFlushDelayPassed(now)) {
         metrics.recordFlushReasonScheduled();
         flush();
       }
@@ -369,6 +373,16 @@ public class CamundaExporter implements Exporter {
       LOG.warn("Unexpected exception occurred on periodically flushing bulk, will retry later.", e);
     }
     scheduleDelayedFlush(now);
+  }
+
+  /**
+   * The clock API can move the exporter's clock forward and back. A flush while the clock is ahead
+   * leaves {@code lastFlushTimestamp} in the future once the clock is reset, so a negative elapsed
+   * time is treated as "the flush delay has passed" instead of waiting for the clock to catch up.
+   */
+  private boolean isFlushDelayPassed(final long now) {
+    final long elapsedMs = now - lastFlushTimestamp;
+    return elapsedMs < 0 || elapsedMs >= flushDelayMs;
   }
 
   private void flush() {
@@ -440,6 +454,9 @@ public class CamundaExporter implements Exporter {
             AGENT_INSTANCE,
             AGENT_HISTORY,
             AGENT_DEFINITION,
+            PROBE,
+            CASE,
+            CASE_STAGE,
             TIMER,
             SIGNAL_SUBSCRIPTION,
             CONDITIONAL_SUBSCRIPTION);

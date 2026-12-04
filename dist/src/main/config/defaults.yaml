@@ -351,6 +351,24 @@ camunda: # Type: io.camunda.configuration.Camunda
     replication-factor: 1 # Type: Integer, Env: CAMUNDA_CLUSTER_REPLICATIONFACTOR
     # The number of nodes in the cluster.
     size: 1 # Type: Integer, Env: CAMUNDA_CLUSTER_SIZE
+    system-partition: # Type: io.camunda.configuration.cluster.SystemPartition  
+      # The election timeout of the system partition. If a follower does not receive a heartbeat from the
+      # leader within an election timeout, it can start a new leader election. Must be greater than
+      # heartbeatInterval.
+      election-timeout: "2500ms" # Type: Duration, Env: CAMUNDA_CLUSTER_SYSTEMPARTITION_ELECTIONTIMEOUT
+      # Whether this broker runs a replica of the system partition. This is a temporary feature flag: every
+      # broker of the cluster must use the same value.
+      enabled: false # Type: Boolean, Env: CAMUNDA_CLUSTER_SYSTEMPARTITION_ENABLED
+      # The interval at which the leader of the system partition sends heartbeats to its followers.
+      heartbeat-interval: "250ms" # Type: Duration, Env: CAMUNDA_CLUSTER_SYSTEMPARTITION_HEARTBEATINTERVAL
+      # The size of the system partition's log segments. One entry has to fit in one segment. Must not be
+      # smaller than the maximum message size of the cluster network.
+      log-segment-size: "32MB" # Type: org.springframework.util.unit.DataSize, Env: CAMUNDA_CLUSTER_SYSTEMPARTITION_LOGSEGMENTSIZE
+      # When this flag is enabled, the leader election of the system partition attempts to elect the broker
+      # with the highest priority as leader. This is independent of the priority election of the data
+      # partitions.
+      priority-election-enabled: true # Type: Boolean, Env: CAMUNDA_CLUSTER_SYSTEMPARTITION_PRIORITYELECTIONENABLED
+    
     # The zone this broker belongs to. Used for zone-aware routing and replication. If not set, the broker
     # is considered to be in a single-zone setup.
     # Zone must be at most 63 characters, starting with an * alphanumeric character, and containing only
@@ -378,7 +396,7 @@ camunda: # Type: io.camunda.configuration.Camunda
         excludes: null # Type: Set<io.camunda.search.entities.AuditLogEntity$AuditLogEntityType>, Env: CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES
       
       # Whether the variable history is recorded. It has no effect when the audit log is disabled.
-      variable-history-enabled: false # Type: Boolean, Env: CAMUNDA_DATA_AUDITLOG_VARIABLEHISTORYENABLED
+      variable-history-enabled: true # Type: Boolean, Env: CAMUNDA_DATA_AUDITLOG_VARIABLEHISTORYENABLED
     
     export: # Type: io.camunda.configuration.data.Export  
       # Configures the rate at which exporter positions are distributed to the followers. This is useful for
@@ -387,6 +405,20 @@ camunda: # Type: io.camunda.configuration.Camunda
       # need to replay and export everything. It can for example can start from the last exported position
       # it has received by the distribution mechanism.
       distribution-interval: null # Type: Duration, Env: CAMUNDA_DATA_EXPORT_DISTRIBUTIONINTERVAL
+      # When enabled, exporters only receive records that are already contained in a confirmed backup common
+      # to all partitions of the physical tenant. The exporter reader never advances past this partition's
+      # checkpoint position for that backup, so no record reaches secondary storage before it can be
+      # restored from primary storage backups.
+      # Requires a configured backup store (`camunda.data.primary-storage.backup.store`) and regular
+      # backups; nothing is exported until a backup completes across all partitions, and exporting stalls
+      # whenever backups stop completing.
+      # Interferes with write-rate throttling (`camunda.processing.flow-control.write.throttle`), because
+      # delaying exporting grows the exporting backlog between backups and can trigger backpressure.
+      # After restoring from a backup, exporting stalls until a new backup completes across all partitions.
+      # A backup's confirmation record is written after its checkpoint position and is therefore truncated
+      # by the restore, so records already contained in the restored backup are held back until a new common
+      # backup is confirmed.
+      export-only-backed-up-records: false # Type: Boolean, Env: CAMUNDA_DATA_EXPORT_EXPORTONLYBACKEDUPRECORDS
       # The maximum number of not-yet-exported records to scan, starting from the oldest one still pending,
       # when checking whether every pending record on a partition is on the current application version.
       # This backs the `exporterMigrated` upgrade-readiness condition: if the backlog of not-yet-exported
@@ -497,6 +529,19 @@ camunda: # Type: io.camunda.configuration.Camunda
             # Maximum total time the client keeps retrying a failing request.
             total-timeout: null # Type: Optional<Duration>, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_GCS_RETRY_TOTALTIMEOUT
         
+        # Maximum number of bytes per second that all backups of this broker together read from the local disk
+        # to upload them, for example '100MB'. Backups read every journal segment since the last snapshot;
+        # without a limit, this can use up the disk throughput when the segments are not in the page cache, so
+        # that journal writes wait and all partitions stall. Set it well below the throughput of the data
+        # volume, but high enough that the broker can read the latest snapshot and the journal segments since
+        # then of all its partitions within the interval between two backups; otherwise each backup takes
+        # longer than that interval and the backups fall behind. For example, a broker with 3 partitions that
+        # each keep about 2GB of snapshot and segments, and that takes a backup every 5 minutes, needs at
+        # least 3 * 2GB / 300s = 20MB per second. The rate must be at least 6554 bytes per second. An upload
+        # may pause for up to 10 seconds while it waits for its turn, so keep the write timeout above that.
+        # When not set, the read rate is not limited. Only the S3 backup store limits its reads so far; the
+        # other backup stores ignore this setting.
+        max-read-rate: null # Type: org.springframework.util.unit.DataSize, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_MAXREADRATE
         offset: 0 # Type: Long, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_OFFSET
         read-timeout: null # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_READTIMEOUT
         required: false # Type: Boolean, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_REQUIRED
@@ -548,6 +593,12 @@ camunda: # Type: io.camunda.configuration.Camunda
           # https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/region-selection.html#automatically-
           # determine-the-aws-region-from-the-environment
           region: null # Type: String, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_REGION
+          # How often to check the replication status of backup objects that are still pending replication. Only
+          # used when wait-for-replication is enabled.
+          replication-poll-interval: null # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_REPLICATIONPOLLINTERVAL
+          # How long to wait for all objects of a backup to be replicated before the backup fails. Only used
+          # when wait-for-replication is enabled.
+          replication-timeout: null # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_REPLICATIONTIMEOUT
           # Configure access credentials. If either accessKey or secretKey is not provided, the credentials will
           # be determined as documented in
           # https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/credentials.html#credentials-chain
@@ -559,6 +610,12 @@ camunda: # Type: io.camunda.configuration.Camunda
           ssec-key: null # Type: String, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_SSECKEY
           # Enable s3 md5 plugin for legacy support
           support-legacy-md5: false # Type: Boolean, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_SUPPORTLEGACYMD5
+          # When enabled, a backup is only confirmed once every object of the backup has been replicated by the
+          # bucket's own replication (S3 replication or MinIO bucket replication) to the replica site, as
+          # reported by each object's replication status. If replication of an object fails, or does not
+          # complete within replication-timeout, the backup fails. Requires replication to be configured on the
+          # bucket.
+          wait-for-replication: false # Type: Boolean, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_S3_WAITFORREPLICATION
         
         schedule: null # Type: String, Env: CAMUNDA_DATA_PRIMARYSTORAGE_BACKUP_SCHEDULE
         # Set the backup store type. Supported values are [NONE, S3, GCS, AZURE, FILESYSTEM]. Default value is
@@ -585,12 +642,23 @@ camunda: # Type: io.camunda.configuration.Camunda
           # again.
           replication: "1GB" # Type: org.springframework.util.unit.DataSize, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_FREESPACE_REPLICATION
         
+        health-probe: # Type: io.camunda.configuration.data.primarystorage.disk.HealthProbe  
+          # Sets the interval at which the disk health probe writes a small file in the runtime directory (or
+          # the data directory if no runtime directory is configured) and measures how long it takes to fsync
+          # it. The probe runs only when disk monitoring is enabled; fsyncs slower than
+          # `...disk.slow-flush-threshold` are logged. Must be at least 1s.
+          interval: "30s" # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_HEALTHPROBE_INTERVAL
+        
         # Configure disk monitoring to prevent getting into a non-recoverable state due to out of disk space.
         # When monitoring is enabled, the broker rejects commands and pause replication when the required
         # freeSpace is not available.
         monitoring-enabled: true # Type: Boolean, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_MONITORINGENABLED
         # Sets the interval at which the disk usage is monitored
         monitoring-interval: "1s" # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_MONITORINGINTERVAL
+        # Disk health probe fsyncs and journal flushes that take longer than this are logged as slow. A probe
+        # still running after this time is reported on every probe interval until it completes. Must be at
+        # least 1ms.
+        slow-flush-threshold: "1s" # Type: Duration, Env: CAMUNDA_DATA_PRIMARYSTORAGE_DISK_SLOWFLUSHTHRESHOLD
       
       log-stream: # Type: io.camunda.configuration.data.primarystorage.LogStream  
         # The density of the log index, which determines how frequently index entries are created in the log.
@@ -815,6 +883,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           authorization: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_AUTHORIZATION
           # Primary shards for the batch operation index (batch-operation).
           batch-operation: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_BATCHOPERATION
+          # Primary shards for the case index (case).
+          case-index: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_CASEINDEX
           # Primary shards for the cluster variable index (cluster-variable).
           cluster-variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_CLUSTERVARIABLE
           # Primary shards for the correlated message subscription index (correlated-message-subscription).
@@ -879,6 +949,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           user: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_USER
           # Primary shards for the variable index (variable).
           variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_VARIABLE
+          # Primary shards for the variable history index (variable-history).
+          variable-history: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_VARIABLEHISTORY
           # Primary shards for the wait state index (wait-state).
           wait-state: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_NUMBEROFSHARDSPERINDEX_WAITSTATE
           # Primary shards for the persistent web session index (web-session).
@@ -1063,6 +1135,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           authorization: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_AUTHORIZATION
           # Primary shards for the batch operation index (batch-operation).
           batch-operation: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_BATCHOPERATION
+          # Primary shards for the case index (case).
+          case-index: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_CASEINDEX
           # Primary shards for the cluster variable index (cluster-variable).
           cluster-variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_CLUSTERVARIABLE
           # Primary shards for the correlated message subscription index (correlated-message-subscription).
@@ -1127,6 +1201,8 @@ camunda: # Type: io.camunda.configuration.Camunda
           user: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_USER
           # Primary shards for the variable index (variable).
           variable: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_VARIABLE
+          # Primary shards for the variable history index (variable-history).
+          variable-history: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_VARIABLEHISTORY
           # Primary shards for the wait state index (wait-state).
           wait-state: null # Type: Integer, Env: CAMUNDA_DATA_SECONDARYSTORAGE_OPENSEARCH_NUMBEROFSHARDSPERINDEX_WAITSTATE
           # Primary shards for the persistent web session index (web-session).
@@ -1471,110 +1547,6 @@ camunda: # Type: io.camunda.configuration.Camunda
         # io.camunda.zeebe.engine.EngineConfiguration#DEFAULT_USAGE_METRICS_EXPORT_INTERVAL}.
         export-interval: null # Type: Duration, Env: CAMUNDA_MONITORING_METRICS_USAGEMETRICS_EXPORTINTERVAL
   
-  operate: # Type: io.camunda.configuration.beanoverrides.LegacyOperateProperties  
-    backup: # Type: io.camunda.operate.property.BackupProperties  
-      incomplete-check-timeout-in-seconds: null # Type: Long, Env: CAMUNDA_OPERATE_BACKUP_INCOMPLETECHECKTIMEOUTINSECONDS
-      repository-name: null # Type: String, Env: CAMUNDA_OPERATE_BACKUP_REPOSITORYNAME
-      snapshot-timeout: null # Type: Integer, Env: CAMUNDA_OPERATE_BACKUP_SNAPSHOTTIMEOUT
-    
-    batch-operation-max-size: null # Type: Long, Env: CAMUNDA_OPERATE_BATCHOPERATIONMAXSIZE
-    cloud: # Type: io.camunda.operate.property.CloudProperties  
-      cluster-id: null # Type: String, Env: CAMUNDA_OPERATE_CLOUD_CLUSTERID
-      console-url: null # Type: String, Env: CAMUNDA_OPERATE_CLOUD_CONSOLEURL
-      mixpanel-a-p-i-host: null # Type: String, Env: CAMUNDA_OPERATE_CLOUD_MIXPANELAPIHOST
-      mixpanel-token: null # Type: String, Env: CAMUNDA_OPERATE_CLOUD_MIXPANELTOKEN
-      organization-id: null # Type: String, Env: CAMUNDA_OPERATE_CLOUD_ORGANIZATIONID
-      permission-audience: null # Type: String, Env: CAMUNDA_OPERATE_CLOUD_PERMISSIONAUDIENCE
-      permission-url: null # Type: String, Env: CAMUNDA_OPERATE_CLOUD_PERMISSIONURL
-    
-    database: null # Type: io.camunda.operate.conditions.DatabaseType, Env: CAMUNDA_OPERATE_DATABASE
-    elasticsearch: # Type: io.camunda.operate.property.OperateElasticsearchProperties  
-      batch-size: null # Type: Integer, Env: CAMUNDA_OPERATE_ELASTICSEARCH_BATCHSIZE
-      cluster-name: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_CLUSTERNAME
-      connect-timeout: null # Type: Integer, Env: CAMUNDA_OPERATE_ELASTICSEARCH_CONNECTTIMEOUT
-      create-schema: null # Type: Boolean, Env: CAMUNDA_OPERATE_ELASTICSEARCH_CREATESCHEMA
-      date-format: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_DATEFORMAT
-      els-date-format: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_ELSDATEFORMAT
-      health-check-enabled: null # Type: Boolean, Env: CAMUNDA_OPERATE_ELASTICSEARCH_HEALTHCHECKENABLED
-      index-prefix: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_INDEXPREFIX
-      interceptor-plugins: null # Type: List<io.camunda.search.connect.plugin.PluginConfiguration>, Env: CAMUNDA_OPERATE_ELASTICSEARCH_INTERCEPTORPLUGINS
-      password: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_PASSWORD
-      proxy: # Type: io.camunda.operate.property.ProxyProperties  
-        enabled: null # Type: Boolean, Env: CAMUNDA_OPERATE_ELASTICSEARCH_PROXY_ENABLED
-        host: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_PROXY_HOST
-        password: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_PROXY_PASSWORD
-        port: null # Type: Integer, Env: CAMUNDA_OPERATE_ELASTICSEARCH_PROXY_PORT
-        ssl-enabled: null # Type: Boolean, Env: CAMUNDA_OPERATE_ELASTICSEARCH_PROXY_SSLENABLED
-        username: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_PROXY_USERNAME
-      
-      socket-timeout: null # Type: Integer, Env: CAMUNDA_OPERATE_ELASTICSEARCH_SOCKETTIMEOUT
-      ssl: # Type: io.camunda.operate.property.SslProperties  
-        certificate-path: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_SSL_CERTIFICATEPATH
-        self-signed: null # Type: Boolean, Env: CAMUNDA_OPERATE_ELASTICSEARCH_SSL_SELFSIGNED
-        verify-hostname: null # Type: Boolean, Env: CAMUNDA_OPERATE_ELASTICSEARCH_SSL_VERIFYHOSTNAME
-      
-      url: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_URL
-      urls: null # Type: List<String>, Env: CAMUNDA_OPERATE_ELASTICSEARCH_URLS
-      username: null # Type: String, Env: CAMUNDA_OPERATE_ELASTICSEARCH_USERNAME
-    
-    enterprise: null # Type: Boolean, Env: CAMUNDA_OPERATE_ENTERPRISE
-    identity: # Type: io.camunda.operate.property.IdentityProperties  
-      audience: null # Type: String, Env: CAMUNDA_OPERATE_IDENTITY_AUDIENCE
-      base-url: null # Type: String, Env: CAMUNDA_OPERATE_IDENTITY_BASEURL
-      client-id: null # Type: String, Env: CAMUNDA_OPERATE_IDENTITY_CLIENTID
-      client-secret: null # Type: String, Env: CAMUNDA_OPERATE_IDENTITY_CLIENTSECRET
-      issuer-backend-url: null # Type: String, Env: CAMUNDA_OPERATE_IDENTITY_ISSUERBACKENDURL
-      issuer-url: null # Type: String, Env: CAMUNDA_OPERATE_IDENTITY_ISSUERURL
-      redirect-root-url: null # Type: String, Env: CAMUNDA_OPERATE_IDENTITY_REDIRECTROOTURL
-      resource-permissions-update-period: null # Type: Long, Env: CAMUNDA_OPERATE_IDENTITY_RESOURCEPERMISSIONSUPDATEPERIOD
-    
-    importer: # Type: io.camunda.operate.property.ImportProperties  
-      read-archived-parents: null # Type: Boolean, Env: CAMUNDA_OPERATE_IMPORTER_READARCHIVEDPARENTS
-      retry-reading-parents: null # Type: Boolean, Env: CAMUNDA_OPERATE_IMPORTER_RETRYREADINGPARENTS
-      variable-size-threshold: null # Type: Integer, Env: CAMUNDA_OPERATE_IMPORTER_VARIABLESIZETHRESHOLD
-    
-    nav-v2-enabled: null # Type: Boolean, Env: CAMUNDA_OPERATE_NAVV2ENABLED
-    opensearch: # Type: io.camunda.operate.property.OperateOpensearchProperties  
-      aws-enabled: null # Type: Boolean, Env: CAMUNDA_OPERATE_OPENSEARCH_AWSENABLED
-      batch-size: null # Type: Integer, Env: CAMUNDA_OPERATE_OPENSEARCH_BATCHSIZE
-      cluster-name: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_CLUSTERNAME
-      connect-timeout: null # Type: Integer, Env: CAMUNDA_OPERATE_OPENSEARCH_CONNECTTIMEOUT
-      create-schema: null # Type: Boolean, Env: CAMUNDA_OPERATE_OPENSEARCH_CREATESCHEMA
-      date-format: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_DATEFORMAT
-      health-check-enabled: null # Type: Boolean, Env: CAMUNDA_OPERATE_OPENSEARCH_HEALTHCHECKENABLED
-      index-prefix: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_INDEXPREFIX
-      interceptor-plugins: null # Type: List<io.camunda.search.connect.plugin.PluginConfiguration>, Env: CAMUNDA_OPERATE_OPENSEARCH_INTERCEPTORPLUGINS
-      os-date-format: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_OSDATEFORMAT
-      password: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_PASSWORD
-      proxy: # Type: io.camunda.operate.property.ProxyProperties  
-        enabled: null # Type: Boolean, Env: CAMUNDA_OPERATE_OPENSEARCH_PROXY_ENABLED
-        host: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_PROXY_HOST
-        password: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_PROXY_PASSWORD
-        port: null # Type: Integer, Env: CAMUNDA_OPERATE_OPENSEARCH_PROXY_PORT
-        ssl-enabled: null # Type: Boolean, Env: CAMUNDA_OPERATE_OPENSEARCH_PROXY_SSLENABLED
-        username: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_PROXY_USERNAME
-      
-      socket-timeout: null # Type: Integer, Env: CAMUNDA_OPERATE_OPENSEARCH_SOCKETTIMEOUT
-      ssl: # Type: io.camunda.operate.property.SslProperties  
-        certificate-path: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_SSL_CERTIFICATEPATH
-        self-signed: null # Type: Boolean, Env: CAMUNDA_OPERATE_OPENSEARCH_SSL_SELFSIGNED
-        verify-hostname: null # Type: Boolean, Env: CAMUNDA_OPERATE_OPENSEARCH_SSL_VERIFYHOSTNAME
-      
-      url: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_URL
-      urls: null # Type: List<String>, Env: CAMUNDA_OPERATE_OPENSEARCH_URLS
-      username: null # Type: String, Env: CAMUNDA_OPERATE_OPENSEARCH_USERNAME
-    
-    password: null # Type: String, Env: CAMUNDA_OPERATE_PASSWORD
-    rfc3339-api-date-format: null # Type: Boolean, Env: CAMUNDA_OPERATE_RFC3339APIDATEFORMAT
-    roles: null # Type: List<String>, Env: CAMUNDA_OPERATE_ROLES
-    tasklist-url: null # Type: String, Env: CAMUNDA_OPERATE_TASKLISTURL
-    version: null # Type: String, Env: CAMUNDA_OPERATE_VERSION
-    webapp-enabled: null # Type: Boolean, Env: CAMUNDA_OPERATE_WEBAPPENABLED
-    zeebe: # Type: io.camunda.operate.property.ZeebeProperties  
-      certificate-path: null # Type: String, Env: CAMUNDA_OPERATE_ZEEBE_CERTIFICATEPATH
-      gateway-address: null # Type: String, Env: CAMUNDA_OPERATE_ZEEBE_GATEWAYADDRESS
-      secure: null # Type: Boolean, Env: CAMUNDA_OPERATE_ZEEBE_SECURE
-  
   process-instance-creation: # Type: io.camunda.configuration.ProcessInstanceCreation  
     # Controls uniqueness enforcement of business IDs across active process instances.  Disabled
     # (default): Multiple active process instances can share the same business ID. No tracking or
@@ -1715,6 +1687,9 @@ camunda: # Type: io.camunda.configuration.Camunda
         authorizations-cache-ttl: null # Type: Duration, Env: CAMUNDA_PROCESSING_ENGINE_CACHES_AUTHORIZATIONSCACHETTL
         # Configures whether candidate group names are resolved.
         candidate-group-name-resolution: null # Type: Boolean, Env: CAMUNDA_PROCESSING_ENGINE_CACHES_CANDIDATEGROUPNAMERESOLUTION
+        # Configures how long a cached deployed resource (process, decision model, form, resource) stays
+        # cached after its last use.
+        deployment-cache-ttl: null # Type: Duration, Env: CAMUNDA_PROCESSING_ENGINE_CACHES_DEPLOYMENTCACHETTL
         # Configures the maximum number of parsed decision requirements graphs to cache.
         drg-cache-capacity: null # Type: Integer, Env: CAMUNDA_PROCESSING_ENGINE_CACHES_DRGCACHECAPACITY
         # Configures the maximum number of parsed forms to cache.
@@ -1940,6 +1915,125 @@ camunda: # Type: io.camunda.configuration.Camunda
       # Defaults to `20m`.
       ttl: "20m" # Type: Duration, Env: CAMUNDA_SECRETS_CACHE_TTL
     
+    internal-config: # Type: io.camunda.configuration.Secrets$InternalConfig  
+      aws: # Type: io.camunda.configuration.Secrets$AwsSecretsManagerStore  
+        # Upper bound on a single HTTP attempt within a call, so one stalled socket does not consume the whole
+        # {@link #callTimeout} budget. Must be positive and not longer than {@link #callTimeout}, which would
+        # make it unreachable.
+        attempt-timeout: null # Type: Duration, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AWS_ATTEMPTTIMEOUT
+        # Opt-in: resolve secrets via AWS's `BatchGetSecretValue` (fewer round-trips) instead of one
+        # `GetSecretValue` call per reference. Off by default because it requires the
+        # `secretsmanager:BatchGetSecretValue` IAM action in addition to `GetSecretValue`, which not every
+        # deployment's IAM policy grants. Mutually exclusive with {@link #containerSecretId}.
+        batch-enabled: false # Type: Boolean, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AWS_BATCHENABLED
+        # Maximum number of secret ids per `BatchGetSecretValue` call when {@link #batchEnabled} is set. Only
+        # meaningful when batching is enabled. Must be between 1 and 20 (AWS's cap).
+        batch-size: 20 # Type: Integer, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AWS_BATCHSIZE
+        # Upper bound on one call to AWS Secrets Manager, retries included. The AWS SDK sets no such bound by
+        # default, which lets an unresponsive endpoint hold the caller for minutes. The background secret
+        # resolution calls the store from an IO-bound actor thread shared with every partition's exporter, so
+        # an unbounded call there stalls exporting broker-wide (camunda/camunda#62869). Must be positive.
+        call-timeout: null # Type: Duration, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AWS_CALLTIMEOUT
+        # Opt-in: instead of one AWS secret per reference, treat every reference as a JSON key inside this one
+        # named secret (e.g. `app-config`). Mutually exclusive with {@link #batchEnabled}, since only this
+        # single secret is ever fetched.
+        # The named secret's string value must be a flat JSON object mapping each reference name to a JSON
+        # string value (e.g. `{"db-password": "s3cr3t"`}); nested objects/arrays are not supported, and a
+        # non-object value makes the store unusable.
+        container-secret-id: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AWS_CONTAINERSECRETID
+        # Optional prefix prepended, with no separator inserted, to every reference name to form the AWS
+        # secret id (e.g. `camunda/` plus reference `db-password` resolves to secret id `camunda/db-password`;
+        # include the trailing separator here if one is wanted). When omitted, references map to bare secret
+        # names. Applies to {@link #containerSecretId} as well, since that is itself resolved as an AWS secret
+        # id.
+        path-prefix: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AWS_PATHPREFIX
+        # AWS region for this store. Optional: when omitted the SDK resolves it from the environment
+        # (`AWS_REGION`) or instance metadata.
+        region: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AWS_REGION
+      
+      azure: # Type: io.camunda.configuration.Secrets$AzureKeyVaultStore  
+        # Upper bound on a single HTTP attempt within a call, so one stalled socket does not consume the whole
+        # {@link #callTimeout} budget. Must be positive and not longer than {@link #callTimeout}. Defaults to
+        # 2 seconds, or to {@link #callTimeout} when that is shorter. `null` while unset, so the default can
+        # follow {@link #callTimeout}.
+        attempt-timeout: null # Type: Duration, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AZURE_ATTEMPTTIMEOUT
+        # Microsoft Entra authority host to sign in against, for sovereign clouds (e.g.
+        # `https://login.microsoftonline.us`). Must be an absolute `https://` URL with only a host and
+        # optional port when set. Not set by default, so the public cloud is used.
+        authority-host: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AZURE_AUTHORITYHOST
+        # Upper bound on one call to Key Vault, retries included. The background secret resolution calls the
+        # store from an IO-bound actor thread shared with every partition's exporter, so an unbounded call
+        # there stalls exporting broker-wide (camunda/camunda#62869). Must be positive. Defaults to 5 seconds.
+        call-timeout: null # Type: Duration, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AZURE_CALLTIMEOUT
+        # Opt-in: instead of one Key Vault secret per reference, treat every reference as a JSON key inside
+        # this one named secret (e.g. `app-config`). The secret's value must be a flat JSON object mapping
+        # each reference name to a string value (e.g. `{"db-password": "s3cr3t"`}). Not set by default. With
+        # {@link #pathPrefix} prepended, it must be a Key Vault secret name: 1 to 127 characters of
+        # `[0-9A-Za-z-]`.
+        container-secret-id: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AZURE_CONTAINERSECRETID
+        # Client id of the user-assigned managed identity to sign in with, so each physical tenant can use its
+        # own identity. Must not be blank when set. Not set by default, so the system-assigned identity or
+        # whichever identity the environment provides is used.
+        managed-identity-client-id: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AZURE_MANAGEDIDENTITYCLIENTID
+        # How many times a throttled or transient request to the vault is retried. Must not be negative.
+        # Defaults to `3`.
+        max-retries: 3 # Type: Integer, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AZURE_MAXRETRIES
+        # Optional prefix prepended, with no separator inserted, to every reference name to form the Key Vault
+        # secret name (e.g. `camunda-` plus reference `db-password` reads secret `camunda-db-password`). When
+        # omitted, references map to bare secret names. Applies to {@link #containerSecretId} as well. Key
+        # Vault secret names allow only `[0-9A-Za-z-]`, so use e.g. `camunda-` rather than `camunda/`; any
+        # other character is rejected at startup. At most 126 characters, leaving room for at least one
+        # character of the name. No prefix by default.
+        path-prefix: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AZURE_PATHPREFIX
+        # URL of the vault holding the secrets, such as `https://my-vault.vault.azure.net`. Required, with no
+        # default. Must be an absolute `https://` URL with only a host and optional port, as Key Vault
+        # requires HTTPS; any host name is accepted, so private endpoints and sovereign clouds work.
+        vault-url: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_AZURE_VAULTURL
+      
+      env: # Type: io.camunda.configuration.Secrets$EnvStore  
+        # Prefix every secret variable carries: secret `name` is read from the variable ``. Required, and must
+        # start with a letter, contain only letters, digits and underscores, and end with an underscore, such
+        # as `APP_SECRET_`. Startup is refused when it is missing or malformed, or when it starts, ignoring
+        # case, with a prefix reserved for the platform's own settings and credentials, such as `CAMUNDA_`,
+        # `ZEEBE_`, `SPRING_` or `AWS_`.
+        prefix: "" # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_ENV_PREFIX
+      
+      file: # Type: io.camunda.configuration.Secrets$FileStore  
+        # Path to the directory backing this file-based secret store. Defaults to `/etc/camunda/secrets`.
+        path: "/etc/camunda/secrets" # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_FILE_PATH
+      
+      gcp: # Type: io.camunda.configuration.Secrets$GcpSecretManagerStore  
+        # Upper bound on one call to GCP Secret Manager, retries included. gax's defaults let an unresponsive
+        # endpoint hold the caller far longer than that. The background secret resolution calls the store from
+        # an IO-bound actor thread shared with every partition's exporter, so an unbounded call there stalls
+        # exporting broker-wide (camunda/camunda#62869). Must be positive.
+        call-timeout: null # Type: Duration, Env: CAMUNDA_SECRETS_INTERNALCONFIG_GCP_CALLTIMEOUT
+        # Opt-in: instead of one GCP secret per reference, treat every reference as a JSON key inside this one
+        # named secret (e.g. `app-config`). If set it must not be blank.
+        # The named secret's value must be a flat JSON object mapping each reference name to a JSON string
+        # value (e.g. `{"db-password": "s3cr3t"`}); nested objects/arrays are not supported, and a non-object
+        # value makes the store unusable.
+        container-secret-id: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_GCP_CONTAINERSECRETID
+        # Optional Secret Manager endpoint override (e.g. a regional endpoint such as
+        # `secretmanager.europe-west1.rep.googleapis.com:443`, or a Private Service Connect endpoint). Unlike
+        # the AWS SDK, the GCP client libraries do not honour an endpoint override via environment variable,
+        # so it is exposed here as first-class config; it also doubles as the hook for pointing at an emulator
+        # in tests. When omitted, the default global endpoint is used.
+        endpoint: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_GCP_ENDPOINT
+        # Optional prefix prepended, with no separator inserted, to every reference name to form the GCP
+        # secret id (e.g. `camunda-` plus reference `db-password` resolves to secret id `camunda-db-password`;
+        # include the trailing separator here if one is wanted). When omitted, references map to bare secret
+        # ids. Applies to {@link #containerSecretId} as well, since that is itself resolved as a GCP secret
+        # id.
+        # Note GCP secret ids only allow `[a-zA-Z0-9_-]` and are capped at 255 characters, so an AWS-style
+        # `camunda/` prefix (with a slash) would produce invalid ids; use e.g. `camunda-` instead.
+        path-prefix: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_GCP_PATHPREFIX
+        # GCP project id owning the secrets. Optional: when omitted the client resolves it from the
+        # environment (`GOOGLE_CLOUD_PROJECT`) or the compute metadata server, via the Application Default
+        # Credentials chain — mirroring how {@link AwsSecretsManagerStore#region} is resolved for AWS. If set
+        # it must not be blank.
+        project-id: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_GCP_PROJECTID
+    
     # How many sequential backend calls a store whose cost scales with call count (`namesPerCall()` less
     # than the request size) may issue at once, bounded by a semaphore shared by every such store the
     # registry wraps. `1` resolves exactly as before this setting existed: one call at a time, on the
@@ -1964,9 +2058,8 @@ camunda: # Type: io.camunda.configuration.Camunda
       aws: null # Type: Map<String,io.camunda.configuration.Secrets$AwsSecretsManagerStore>, Env: CAMUNDA_SECRETS_STORES_AWS
       # Azure Key Vault stores, keyed by store id; the only supported id is `default`. Only one store per
       # physical tenant is supported, across all store types. Sign-in is meant to be identity-based (managed
-      # identity, workload identity, or a service principal from the `AZURE_*` environment variables), but
-      # signing in and reading the vault are not implemented yet: until then every reference resolves as not
-      # found. Empty by default, so no Azure store is configured.
+      # identity, workload identity, or a service principal from the `AZURE_*` environment variables). Empty
+      # by default, so no Azure store is configured.
       azure: null # Type: Map<String,io.camunda.configuration.Secrets$AzureKeyVaultStore>, Env: CAMUNDA_SECRETS_STORES_AZURE
       env: null # Type: Map<String,io.camunda.configuration.Secrets$EnvStore>, Env: CAMUNDA_SECRETS_STORES_ENV
       file: null # Type: Map<String,io.camunda.configuration.Secrets$FileStore>, Env: CAMUNDA_SECRETS_STORES_FILE
@@ -1981,6 +2074,17 @@ camunda: # Type: io.camunda.configuration.Camunda
         assigned: null # Type: List<String>, Env: CAMUNDA_SECURITY_AUTHENTICATION_PROVIDERS_ASSIGNED
     
     authorizations: null # Type: io.camunda.security.api.model.config.AuthorizationsConfiguration, Env: CAMUNDA_SECURITY_AUTHORIZATIONS
+    bpmn: # Type: io.camunda.configuration.security.Bpmn  
+      # Whether parsing a BPMN model follows the `xsi:schemaLocation` hints in it. By default, models are
+      # validated only against the bundled schemas. Enable this to parse models the way earlier versions
+      # did, for example to recover models that only parsed because a hinted schema defaulted an attribute.
+      # Enabling it lets a model make the parser fetch the schemas its hints point at, including remote
+      # ones. To limit the protocols used, set the `javax.xml.accessExternalSchema` system property to a
+      # value that still allows the bundled schemas, for example `file`. Disable it again once the affected
+      # models are redeployed.
+      follow-schema-location-hints: false # Type: Boolean, Env: CAMUNDA_SECURITY_BPMN_FOLLOWSCHEMALOCATIONHINTS
+    
+    client: null # Type: Map<String,io.camunda.security.api.model.config.client.OutboundClientConfiguration>, Env: CAMUNDA_SECURITY_CLIENT
     cluster-admin: # Type: io.camunda.configuration.security.ClusterAdmin  
       basic: # Type: io.camunda.configuration.security.clusteradmin.ClusterAdminBasic  
         # Statically configured cluster-admin users for HTTP Basic authentication.
@@ -2023,17 +2127,70 @@ camunda: # Type: io.camunda.configuration.Camunda
         max-yields: null # Type: Long, Env: CAMUNDA_SYSTEM_ACTOR_IDLE_MAXYIELDS
         min-park-period: null # Type: Duration, Env: CAMUNDA_SYSTEM_ACTOR_IDLE_MINPARKPERIOD
     
+    actor-pool: # Type: io.camunda.configuration.system.ActorPool  
+      # The number of CPU-bound actor threads in each physical tenant's pool. If unset, the pool gets one
+      # CPU thread per partition replica of that tenant assigned to this broker when the pool is created. A
+      # physical tenant can override this value in its own configuration. An explicit value must be positive
+      # when the pool is enabled. Experimental.
+      cpu-thread-count: null # Type: Integer, Env: CAMUNDA_SYSTEM_ACTORPOOL_CPUTHREADCOUNT
+      # Whether each physical tenant with partitions on this broker gets its own actor thread pool, in
+      # addition to the shared pool sized by cpu-thread-count and io-thread-count of the system. This switch
+      # applies to the whole broker. Experimental.
+      enabled: false # Type: Boolean, Env: CAMUNDA_SYSTEM_ACTORPOOL_ENABLED
+      # The number of IO-bound actor threads in each physical tenant's pool. If unset, the pool gets one IO
+      # thread per partition replica of that tenant assigned to this broker when the pool is created. A
+      # physical tenant can override this value in its own configuration. An explicit value must be positive
+      # when the pool is enabled. Experimental.
+      io-thread-count: null # Type: Integer, Env: CAMUNDA_SYSTEM_ACTORPOOL_IOTHREADCOUNT
+    
     # Controls whether the system clock or mutable one. When enabled, time progression can be controlled
     # programmatically for testing purposes.
     clock-controlled: false # Type: Boolean, Env: CAMUNDA_SYSTEM_CLOCKCONTROLLED
-    # Controls the number of non-blocking CPU threads to be used. WARNING: You should never specify a
-    # value that is larger than the number of physical cores available. Good practice is to leave 1-2
-    # cores for IO threads and the operating system (it has to run somewhere). For example, when running
-    # Zeebe on a machine which has 4 cores, a good value would be 2.
-    cpu-thread-count: 2 # Type: Integer, Env: CAMUNDA_SYSTEM_CPUTHREADCOUNT
-    # Controls the number of io threads to be used. These threads are used for workloads that write data
-    # to disk. While writing, these threads are blocked which means that they yield the CPU.
-    io-thread-count: 2 # Type: Integer, Env: CAMUNDA_SYSTEM_IOTHREADCOUNT
+    cpu-allocation: # Type: io.camunda.configuration.system.CpuAllocation  
+      # The lowest allowed `share` for any physical tenant, expressed in CPU per partition replica (not per
+      # tenant and not per broker). Must be a finite positive number when `mode` is not `none`.
+      # This setting is cluster-wide (not overridable per physical tenant) and static: each broker reads it
+      # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
+      # during a rolling restart is tolerated). Ignored when `mode` is `none`. Experimental.
+      minimum-share: 0.1 # Type: Double, Env: CAMUNDA_SYSTEM_CPUALLOCATION_MINIMUMSHARE
+      # Controls whether the broker validates CPU shares on startup. With `none` (the default), the broker
+      # ignores shares and its behaviour is unchanged. With `fixed`, startup requires
+      # `camunda.system.actor-pool.enabled=true` and a valid `share` for every physical tenant. This setting
+      # does not yet enforce a CPU limit or change actor pool sizing.
+      # This setting is cluster-wide (not overridable per physical tenant) and static: each broker reads it
+      # on startup, changes require a rolling restart, and all brokers must use matching values (brief skew
+      # during a rolling restart is tolerated). Experimental.
+      mode: "none" # Type: io.camunda.configuration.system.CpuAllocation$CpuAllocationMode, Env: CAMUNDA_SYSTEM_CPUALLOCATION_MODE
+      # The configured CPU share of a physical tenant, expressed in CPU per partition replica (not per
+      # tenant and not per broker). Set at the root (`camunda.system.cpu-allocation.share`), this acts as an
+      # explicit default inherited by every physical tenant (including `default`) that does not declare its
+      # own `camunda.physical-tenants.[tenant-id].system.cpu-allocation.share`.
+      # Defaults to `null` (no implicit share): when `mode` is not `none`, every physical tenant must
+      # resolve a finite share greater than or equal to `minimum-share`, either via the root default or via
+      # a per-tenant override, or the broker refuses to start.
+      # This setting is static: each broker reads it on startup, changes require a rolling restart, and all
+      # brokers must use matching values (brief skew during a rolling restart is tolerated). Ignored when
+      # `mode` is `none`. Experimental.
+      share: null # Type: Double, Env: CAMUNDA_SYSTEM_CPUALLOCATION_SHARE
+    
+    # Controls the number of non-blocking CPU threads in the broker-wide actor pool. When
+    # `camunda.system.actor-pool.enabled` is true, this still sizes the shared pool for actors that are
+    # not specific to a physical tenant; each tenant's pool is additional. WARNING: You should never
+    # specify a value that is larger than the number of physical cores available. Good practice is to
+    # leave 1-2 cores for IO threads and the operating system (it has to run somewhere). For example, when
+    # running Zeebe on a machine which has 4 cores, a good value would be 2.
+    # When not set and `camunda.system.actor-pool.enabled` is false, the broker derives the value from the
+    # number of partitions assigned to it, with a minimum of 2. When it is true, the value is not derived:
+    # the partition actors run on the pools of their tenants, so the shared pool keeps the minimum of 2.
+    cpu-thread-count: null # Type: Integer, Env: CAMUNDA_SYSTEM_CPUTHREADCOUNT
+    # Controls the number of IO threads in the broker-wide actor pool. These threads are used for
+    # workloads that write data to disk. While writing, these threads are blocked which means that they
+    # yield the CPU. When `camunda.system.actor-pool.enabled` is true, this still sizes the shared pool
+    # for actors that are not specific to a physical tenant; each tenant's pool is additional.
+    # When not set and `camunda.system.actor-pool.enabled` is false, the broker derives the value from the
+    # number of partitions assigned to it, with a minimum of 2. When it is true, the value is not derived:
+    # the partition actors run on the pools of their tenants, so the shared pool keeps the minimum of 2.
+    io-thread-count: null # Type: Integer, Env: CAMUNDA_SYSTEM_IOTHREADCOUNT
     legacy-query-api: # Type: io.camunda.configuration.system.LegacyQueryApi  
       # Enables the broker's internal legacy query API.
       enabled: false # Type: Boolean, Env: CAMUNDA_SYSTEM_LEGACYQUERYAPI_ENABLED

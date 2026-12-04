@@ -60,6 +60,22 @@ command to the log. When processing this it knows the distribution to a specific
 completed. Once all partitions acknowledged the distribution the `CommandDistribution.FINISHED`
 event is written. This indicates the finalization of the distribution. At this point all the record
 metadata and raw record value are removed from the state.
+After `FINISHED`, the `CommandDistribution.COMPLETED` event is written. The two events differ
+in what they mark:
+
+- `FINISHED`: the distribution is done. Every partition received and processed the command, and
+  acknowledged it.
+- `COMPLETED`: the command's effect is done. Every partition also finished the work the command
+  started there, for example draining running instances before a process definition is deleted.
+
+A partition that still has work to do sets the `completionDeferred` flag on its `ACKNOWLEDGE`.
+The distributing partition's `ACKNOWLEDGED` carries the flag and stores a pending completion for
+that partition.
+`COMPLETED` then waits until each such partition reports `COMPLETE_PARTITION`, a
+single-partition distribution of its own that names the `distributionKey`. Each
+`COMPLETE_PARTITION` writes `PARTITION_COMPLETED`, the last one `COMPLETED`. A
+`COMPLETE_PARTITION` that overtakes the acknowledgement first acknowledges as deferred, then
+completes.
 
 ### The `CommandDistributionRecord`
 
@@ -72,9 +88,9 @@ The `CommandDistributionRecord` is relatively simple. It contains the following 
 
 The value of the partition id depends on the `CommandDistributionIntent`:
 
-- `STARTED` and `FINISHED`: The partition id is equal to the distributing partition
-- `ENQUEUED`, `DISTRIBUTING`, `ACKNOWLEDGE` and `ACKNOWLEDGED`: The partition id is equal to the partition that
-  the command is distributed to.
+- `STARTED`, `FINISHED` and `COMPLETED`: The partition id is equal to the distributing partition
+- `ENQUEUED`, `DISTRIBUTING`, `ACKNOWLEDGE`, `ACKNOWLEDGED`, `COMPLETE_PARTITION` and
+  `PARTITION_COMPLETED`: The partition id is equal to the partition that the command is distributed to.
 
 #### Queue id
 
@@ -95,6 +111,48 @@ distribute the command with.
 
 The command value is the record which is getting distributed. This contains the actual data required
 by the processor on the other partition.
+
+#### Hooks
+
+A distribution can carry up to one hook per trigger, set on the `CommandDistributionBehavior`
+builder: `onAllAcknowledged(...)` and `onAllCompleted(...)`. To act on several things, let that one
+command fan out. The distributing partition writes the hook command, keyed by the distribution key,
+right after `FINISHED` (all acknowledged) or `COMPLETED` (all completed). `STARTED` stores
+each hook per distribution and trigger, and the hook is removed when its trigger fires. In a
+one-partition cluster nothing is distributed, and the hooks fire right away, as follow-ups of the
+caller's command that inherit its follow-up metadata.
+
+#### Completion deferred
+
+Set on `ACKNOWLEDGE` and carried over to `ACKNOWLEDGED`, false by default: the acknowledging
+partition completes the command's work later and reports it with `COMPLETE_PARTITION`. A
+distributing partition that predates the flag ignores it, which is safe, as no hook on it waits
+for `COMPLETED`.
+
+### Example
+
+Partition 1 distributes a command to partitions 2 and 3, with an `onAllAcknowledged` and an
+`onAllCompleted` hook. Partition 2 is done once it processed the command. Partition 3 still has
+work to do, so it defers its completion and reports it later.
+
+```mermaid
+sequenceDiagram
+    participant P1 as Partition 1 (distributing)
+    participant P2 as Partition 2
+    participant P3 as Partition 3
+    P1->>P2: distribute command
+    P1->>P3: distribute command
+    P2->>P1: ACKNOWLEDGE
+    P3->>P1: ACKNOWLEDGE (completionDeferred)
+    Note over P1: FINISHED, onAllAcknowledged hook
+    Note over P3: finishes its work
+    P3->>P1: COMPLETE_PARTITION (distributionKey)
+    Note over P1: PARTITION_COMPLETED, COMPLETED, onAllCompleted hook
+    P1->>P3: ACKNOWLEDGE (of the COMPLETE_PARTITION)
+```
+
+Without a deferring partition, processing `FINISH` writes `FINISHED`, the `onAllAcknowledged` hook
+command, `COMPLETED` and the `onAllCompleted` hook command at once.
 
 ### Ordered distribution
 

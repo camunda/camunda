@@ -31,6 +31,11 @@ type Props = {
 	businessObjects?: BusinessObjects;
 };
 
+function getOverlayElementName(businessObjects: BusinessObjects | undefined, elementId: string): string | undefined {
+	const name = businessObjects?.[elementId]?.name?.trim();
+	return name === undefined || name === '' ? undefined : name;
+}
+
 const AgentShineOverlay: React.FC<Pick<OverlayEntry, 'container' | 'elementId'>> = ({container, elementId}) => {
 	const shineRef = useRef<HTMLSpanElement>(null);
 
@@ -44,17 +49,16 @@ const AgentShineOverlay: React.FC<Pick<OverlayEntry, 'container' | 'elementId'>>
 			?.querySelector<SVGRectElement>(`[data-element-id="${CSS.escape(elementId)}"] .djs-visual rect`);
 		shine.style.display = shape ? 'block' : 'none';
 		if (shape) {
-			shine.style.width = `${Number(shape.getAttribute('width') ?? 0) + 2}px`;
-			shine.style.height = `${Number(shape.getAttribute('height') ?? 0) + 2}px`;
-			shine.style.borderRadius = `${Number(shape.getAttribute('rx') ?? 0) + 1}px`;
+			const inset = (Number.parseFloat(getComputedStyle(shape).strokeWidth) || 0) / 2;
+			shine.style.inset = `${inset}px`;
+			shine.style.width = `${Number(shape.getAttribute('width') ?? 0) - inset * 2}px`;
+			shine.style.height = `${Number(shape.getAttribute('height') ?? 0) - inset * 2}px`;
+			shine.style.borderRadius = `${Math.max(Number(shape.getAttribute('rx') ?? 0) - inset, 0)}px`;
 		}
 	}, [container, elementId]);
 
 	return createPortal(
-		<span
-			ref={shineRef}
-			className="instance-agent-shine pointer-events-none absolute -inset-px hidden p-0.5 opacity-70"
-		/>,
+		<span ref={shineRef} className="instance-agent-shine pointer-events-none absolute hidden p-0.5 opacity-70" />,
 		container,
 	);
 };
@@ -64,6 +68,7 @@ const InstanceDiagramOverlays: React.FC<Props> = ({businessObjects}) => {
 	const {t} = useTranslation();
 
 	return overlays.map(({type, payload, container, elementId}) => {
+		const elementName = getOverlayElementName(businessObjects, elementId);
 		if (type === 'instance-state') {
 			const {elementState, count} = payload as StatePayload;
 			return (
@@ -73,15 +78,25 @@ const InstanceDiagramOverlays: React.FC<Props> = ({businessObjects}) => {
 					count={count}
 					container={container}
 					title={elementState === 'completed' ? t('operate.processInstance.diagram.executionCount') : undefined}
-					elementName={businessObjects?.[elementId]?.name}
+					elementName={elementName}
 				/>
 			);
 		}
 		if (type === 'instance-waiting') {
 			const {waitingCount, centered} = payload as WaitingPayload;
+			const label = getWaitStateLabel(waitingCount);
+			if (label === null) {
+				return null;
+			}
+			const accessibleLabel = elementName === undefined ? label : `${elementName}, ${label}`;
 			return createPortal(
-				<Badge variant="warning" className={cn('tabular-nums', centered && '-translate-x-1/2')}>
-					{getWaitStateLabel(waitingCount)}
+				<Badge
+					variant="warning"
+					role="img"
+					aria-label={accessibleLabel}
+					className={cn('tabular-nums', centered && '-translate-x-1/2')}
+				>
+					{label}
 				</Badge>,
 				container,
 				`waiting-${elementId}`,
@@ -103,7 +118,7 @@ const InstanceDiagramOverlays: React.FC<Props> = ({businessObjects}) => {
 				<Text
 					as="span"
 					variant="label-md-strong"
-					className="inline-block rounded-full bg-background px-2 py-0.5 whitespace-nowrap text-primary-action-default shadow-sm"
+					className="inline-block rounded-full border border-accent-border-strong bg-background px-2 py-0.5 whitespace-nowrap text-accent-foreground-subtle shadow-sm"
 				>
 					{label}
 					{additionalActiveCount > 0 && (
@@ -126,6 +141,7 @@ const InstanceDiagramOverlays: React.FC<Props> = ({businessObjects}) => {
 					container={container}
 					newTokenCount={newTokenCount}
 					cancelledTokenCount={cancelledTokenCount}
+					elementName={elementName}
 				/>
 			);
 		}

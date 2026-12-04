@@ -30,6 +30,13 @@
 #   support, so physical_tenant_count > 0 fails fast instead of silently
 #   rendering an incomplete overlay.
 #
+# - camunda-platform-values-dual-region.yaml (and the camunda-platform-values-dual-region-*.tmpl.yaml fragments)
+#   Dual region is supported by the versions that have these files in their values folder, which
+#   newLoadTest.sh copies like the other values files: their platform chart supports the zone-aware
+#   `orchestration.partitioning` values (chart v15, Camunda 8.10, and later), so dual_region=true
+#   fails fast elsewhere instead of failing the render. The fragments are chart specific, so each
+#   version keeps its own.
+#
 # - prefer_rest
 #   Whether the load testers prefer REST over gRPC (matches the load-tester
 #   application default). Set to `false` on versions that should keep gRPC (8.7).
@@ -38,9 +45,11 @@
 #   Set to `false` for versions without the `/v2/process-definitions/search` endpoint (8.7),
 #   which disables the k6 `data-read` test.
 #
-# - scenario_max_archive_wait_flag
+# - scenario_max_archive_wait_flag, scenario_max_archive_wait
 #   Helm flag the `max` scenario uses to archive after 1 minute instead of the Camunda default
 #   of 1 hour. A stress test lasts 45 minutes, so with the default it would never archive.
+#   The dual region exporters take the wait period (scenario_max_archive_wait) directly, because
+#   they replace the exporter that the flag configures.
 #   Set it empty for versions that do not take the helm flag (8.8 sets it in its override
 #   file, 8.7 has no Camunda Exporter).
 #
@@ -56,7 +65,8 @@ physical_tenants_supported ?= true
 prefer_rest ?= true
 cluster_rebalance_supported ?= true
 k6_data_read_supported ?= true
-scenario_max_archive_wait_flag ?= --set orchestration.history.waitPeriodBeforeArchiving=1m
+scenario_max_archive_wait ?= 1m
+scenario_max_archive_wait_flag ?= --set orchestration.history.waitPeriodBeforeArchiving=$(scenario_max_archive_wait)
 
 template_output_dir ?= .
 # Enable the chaos-killer CronJob (randomly deletes one matching pod per run).
@@ -68,6 +78,17 @@ chaos ?= false
 # by REST-routing/authorization only).
 # Pass directly: make install physical_tenant_count=3 secondary_storage=postgresql
 physical_tenant_count ?= 0
+# Make this namespace one half of a cluster that spans two namespaces, <name>-ra (region A) and
+# <name>-rb (region B), the suffix selects the half (see camunda-platform-values-dual-region*.yaml). Run
+# `make install dual_region=true` in both. Needs secondary_storage=elasticsearch or none, and no
+# physical tenants. With elasticsearch every broker exports to the Elasticsearch of both regions, and
+# with enable_optimize=true also what Optimize imports, which runs in region A only.
+dual_region ?= false
+# The cluster name is shared by both namespaces (brokers only join a cluster of their own name).
+_dual_region_letter = $(if $(filter %-ra,$(namespace)),a,$(if $(filter %-rb,$(namespace)),b))
+_dual_region_cluster_name = $(patsubst %-r$(_dual_region_letter),%,$(namespace))
+_dual_region_namespace_a = $(_dual_region_cluster_name)-ra
+_dual_region_namespace_b = $(_dual_region_cluster_name)-rb
 # Optional: additional Helm configuration for the Camunda Platform release.
 # Use this to pass extra `--set`/`-f` flags, for example:
 #   make install additional_platform_configuration="--set zeebeGateway.env[0].name=FOO --set zeebeGateway.env[0].value=bar"
@@ -114,6 +135,16 @@ _scenario_platform_flags =
 else
 _scenario_load_test_flags =
 _scenario_platform_flags =
+endif
+
+# A dual region cluster fills the application-override.yml slot that scenario=max would set, through
+# the same key; the generate-dual-region-values target merges the scenario=max overrides into its
+# file. The zone topology itself goes through chart values (camunda-platform-values-dual-region.yaml, below).
+ifeq ($(dual_region),true)
+ifeq ($(scenario_max_override_key),)
+$(error dual_region=true requires scenario_max_override_key to be declared by the version Makefile)
+endif
+_scenario_platform_flags = --set-file '$(scenario_max_override_key)./camunda-platform-values-dual-region-override.yaml'
 endif
 
 # Construct platform values files based on configuration
@@ -167,6 +198,35 @@ $(error physical_tenant_count > 0 is not supported for this Camunda version)
 endif
 endif
 
+# dual_region=true needs a version whose chart supports it, and the settings that tell this
+# namespace which half it is. (Nested conditionals are left-aligned, see above.)
+ifeq ($(dual_region),true)
+ifeq ($(wildcard camunda-platform-values-dual-region.yaml),)
+$(error dual_region=true is not supported for this Camunda version)
+endif
+ifeq ($(_dual_region_letter),)
+$(error dual_region=true requires a namespace ending in -ra or -rb)
+endif
+ifeq ($(filter $(secondary_storage),elasticsearch none),)
+$(error dual_region=true requires secondary_storage=elasticsearch or none)
+endif
+ifneq ($(physical_tenant_count),0)
+$(error dual_region=true does not support physical_tenant_count > 0)
+endif
+# Region A runs the load generators and the leader balancer for the whole cluster, so region B starts
+# without them: no load tester or k6 tests, and no leader balancer CronJob. Optimize runs in
+# region A only, as the docs deploy it in a single region next to a dual region cluster, so region B
+# does not deploy it. enable_optimize stays true there, which makes the generated override export
+# the zeebe-record indices from the brokers of both regions.
+# additional_load_test_configuration comes after these flags, so it can turn them back on.
+ifeq ($(_dual_region_letter),b)
+platform_values += --set optimize.enabled=false
+_load_test_setup_flags += --set load-tester.enabled=false
+_load_test_setup_flags += --set k6.tests.default.enabled=false --set k6.tests.data-read.enabled=false
+_load_test_setup_flags += --set leaderBalancer.enabled=false
+endif
+endif
+
 # Add secondary storage values
 ifneq ($(filter $(secondary_storage),$(rdbms_storages)),)
 	platform_values += -f camunda-platform-values-rdbms.yaml
@@ -186,6 +246,14 @@ platform_values += -f camunda-platform-physical-tenants.yaml
 # The broker fetches the OIDC discovery document from the issuer URL, so with tenants the pinned
 # Keycloak hostname must be reachable from inside the cluster (see generate-physical-tenant-values.sh).
 _load_test_setup_flags += --set keycloak.hostname=keycloak
+endif
+
+# Layer the zone-aware topology of a dual region cluster on top: the same static values in both
+# namespaces, with only the local zone and the shared cluster name set per namespace.
+ifeq ($(dual_region),true)
+platform_values += -f camunda-platform-values-dual-region.yaml \
+	--set orchestration.partitioning.zone=region-$(_dual_region_letter) \
+	--set-string global.zeebeClusterName=$(_dual_region_cluster_name)
 endif
 
 # Disable Optimize if not enabled (or when there is no secondary storage backend;
@@ -245,6 +313,16 @@ install: check-deadline install-load-test-setup $(install_storage_target) instal
 
 .PHONY: install-stable
 install-stable: check-deadline install-load-test-setup $(install_storage_target) install-platform-stable
+
+ifeq ($(dual_region),true)
+# Generated before anything is installed, so a failure (for example a missing yq) leaves no
+# half-installed namespace behind.
+install-load-test-setup: generate-dual-region-values
+install-platform: generate-dual-region-values
+install-platform-stable: generate-dual-region-values
+template: generate-dual-region-values
+template-stable: generate-dual-region-values
+endif
 
 # When physical_tenant_count > 0, also deploy pt1..ptN's own load testers. Appended as the
 # last prerequisite so it runs after the platform is up and the load-test-credentials secret
@@ -353,6 +431,37 @@ install-load-test-physical-tenants:
 	    | kubectl apply -n $(namespace) -f - ; \
 	done
 endif
+
+# Assembles camunda-platform-values-dual-region-override.yaml, the application-override.yml of a dual region
+# cluster, from the camunda-platform-values-dual-region-*.tmpl.yaml fragments: the scenario=max overrides (if any), the
+# contact points of all brokers, and with elasticsearch the exporters, plus the one Optimize reads
+# when it is enabled. Namespaces and the history/retention blocks of the defaults file are
+# substituted into them, then the fragments are merged into one document.
+_dual_region_fragments = $(if $(filter max,$(scenario)),camunda-platform-override-values.yaml) \
+	camunda-platform-values-dual-region-contact-points.tmpl.yaml \
+	$(if $(filter elasticsearch,$(secondary_storage)),camunda-platform-values-dual-region-exporters.tmpl.yaml \
+	$(if $(filter true,$(enable_optimize)),camunda-platform-values-dual-region-optimize-exporter.tmpl.yaml))
+_dual_region_archive_wait = $(if $(filter max,$(scenario)),$(scenario_max_archive_wait))
+
+.PHONY: generate-dual-region-values
+generate-dual-region-values:
+	set -e; \
+	command -v envsubst >/dev/null || { echo 'Error: envsubst (gettext) is required for dual_region=true' >&2; exit 1; }; \
+	for fragment in $(_dual_region_fragments); do \
+	  [ -f "$$fragment" ] || { echo "Error: $$fragment is missing, scaffold the namespace again with newLoadTest.sh" >&2; exit 1; }; \
+	done; \
+	export REGION_A_NAMESPACE='$(_dual_region_namespace_a)' REGION_B_NAMESPACE='$(_dual_region_namespace_b)'; \
+	if [ '$(secondary_storage)' = elasticsearch ]; then \
+	  HISTORY="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.history' camunda-platform-values-defaults.yaml)"; \
+	  if [ -n '$(_dual_region_archive_wait)' ]; then \
+	    HISTORY="$$(printf '%s' "$$HISTORY" | yq eval --output-format=json --indent=0 '.waitPeriodBeforeArchiving = "$(_dual_region_archive_wait)"' -)"; \
+	  fi; \
+	  LEGACY_RETENTION="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.retention | .policyName = "zeebe-record-retention-policy"' camunda-platform-values-defaults.yaml)"; \
+	  export HISTORY LEGACY_RETENTION; \
+	fi; \
+	for fragment in $(_dual_region_fragments); do \
+	  envsubst '$$REGION_A_NAMESPACE $$REGION_B_NAMESPACE $$HISTORY $$LEGACY_RETENTION' < "$$fragment"; echo '---'; \
+	done | yq eval-all '(. as $$fragment ireduce ({}; . * $$fragment)) | ... comments=""' > camunda-platform-values-dual-region-override.yaml
 
 # Install/upgrade Camunda Platform helm chart
 .PHONY: install-platform

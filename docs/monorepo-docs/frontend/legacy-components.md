@@ -1,12 +1,11 @@
 # Legacy components
 
 The remaining legacy frontends still ship independently and will eventually be
-integrated into the unified orchestration-cluster webapp. Tasklist already lives in
-`webapp/client/apps/orchestration-cluster-webapp/src/tasklist/`.
+integrated into the unified orchestration-cluster webapp. Operate and Tasklist already live in
+`webapp/client/apps/orchestration-cluster-webapp/src/`.
 
 ## Projects
 
-- **`operate/client`**: process monitoring.
 - **`identity/client`** (also known as Admin): authentication,
   authorization and general cluster admin features.
 

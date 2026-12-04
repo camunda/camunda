@@ -61,6 +61,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -150,7 +151,7 @@ class SecretStoreConfigurationTest {
     // when / then
     assertThatIllegalStateException()
         .isThrownBy(() -> registries(resolver))
-        .withMessageContaining("no path configured")
+        .withMessageContaining("no camunda.secrets.stores.file.default.path configured")
         .withMessageContaining(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
   }
 
@@ -416,6 +417,44 @@ class SecretStoreConfigurationTest {
                 .map(meter -> meter.getId().getName())
                 .filter(name -> name.startsWith("camunda.secret.cache.")))
         .isEmpty();
+  }
+
+  @Test
+  void shouldKeepTheCacheMetersOfATenantWhoseStoresAreReplaced(@TempDir final Path secretsRoot)
+      throws IOException {
+    // given a tenant that has resolved a secret through its cache
+    final var tenantASecrets = Files.createDirectory(secretsRoot.resolve("tenanta"));
+    Files.writeString(tenantASecrets.resolve("token"), "a");
+    final var resolver =
+        resolverFor(
+            Map.of(
+                "camunda.physical-tenants.tenanta.secrets.stores.file.default.path",
+                tenantASecrets.toString(),
+                "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                "tenanta-admin",
+                "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
+                "tenanta"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    final var registries = CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry);
+    registries
+        .forPhysicalTenant("tenanta")
+        .getStores()
+        .get(SecretStoreRegistry.DEFAULT_STORE_ID)
+        .resolve(Set.of("token"));
+
+    // when its stores are replaced, twice
+    registries.put("tenanta", resolver.forPhysicalTenant("tenanta").getSecrets());
+    registries.put("tenanta", resolver.forPhysicalTenant("tenanta").getSecrets());
+    registries
+        .forPhysicalTenant("tenanta")
+        .getStores()
+        .get(SecretStoreRegistry.DEFAULT_STORE_ID)
+        .resolve(Set.of("token"));
+
+    // then the cache meters belong to the new cache
+    assertThat(cacheMisses(backend, "tenanta")).isOne();
   }
 
   private static double cacheMisses(
@@ -749,6 +788,68 @@ class SecretStoreConfigurationTest {
     }
   }
 
+  @Test
+  void shouldKeepTheMetersAStoreRegistersWhenItIsBuiltWhenItsStoresAreReplaced() {
+    // given a tenant whose store publishes its own meters as it is built
+    final var resolver =
+        resolverFor(tenantWithAzureStore("pt1", "vault-url", "https://pt1.vault.azure.net"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Counter.builder(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+                  .tag(SecretStoreKeyNames.STORE.asString(), invocation.<String>getArgument(1))
+                  .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+                  .register(invocation.<MeterRegistry>getArgument(3));
+              return azureStore();
+            });
+    final var registries = CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry);
+
+    // when its stores are replaced, twice
+    registries.put("pt1", resolver.forPhysicalTenant("pt1").getSecrets());
+    registries.put("pt1", resolver.forPhysicalTenant("pt1").getSecrets());
+
+    // then
+    assertThat(signInFailureTenants(backend)).containsExactly("pt1");
+  }
+
+  @Test
+  void shouldKeepTheMetersOfTheCurrentStoresWhenTheReplacementFailsToBuild() {
+    // given a tenant whose store publishes its own meters as it is built, and fails the second time
+    final var resolver =
+        resolverFor(tenantWithAzureStore("pt1", "vault-url", "https://pt1.vault.azure.net"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    final var builds = new AtomicInteger();
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Counter.builder(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+                  .tag(SecretStoreKeyNames.STORE.asString(), invocation.<String>getArgument(1))
+                  .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+                  .register(invocation.<MeterRegistry>getArgument(3));
+              if (builds.incrementAndGet() > 1) {
+                throw new IllegalStateException("failed to build");
+              }
+              return azureStore();
+            });
+    final var registries = CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry);
+    final var registry = registries.forPhysicalTenant("pt1");
+
+    // when its stores are replaced by ones that fail to build, after publishing their meters
+    assertThatThrownBy(() -> registries.put("pt1", resolver.forPhysicalTenant("pt1").getSecrets()))
+        .isInstanceOf(IllegalStateException.class);
+
+    // then
+    assertThat(registries.forPhysicalTenant("pt1")).isSameAs(registry);
+    assertThat(signInFailureTenants(backend)).containsExactly("pt1");
+  }
+
   private static List<String> signInFailureTenants(final MeterRegistry meterRegistry) {
     return meterRegistry
         .find(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
@@ -989,6 +1090,47 @@ class SecretStoreConfigurationTest {
     assertThatIllegalArgumentException()
         .isThrownBy(() -> registries(resolver))
         .withMessageStartingWith("camunda.secrets.stores.azure.default.vault-url must be");
+  }
+
+  @Test
+  void shouldNameTheTenantPropertyWhenATenantsAwsStoreIsInvalid() {
+    // given pt1 overriding its aws store's batch-size with a value above AWS's cap
+    final var resolver = resolverFor(tenantWithStore("pt1", "aws", "batch-size", "50"));
+
+    // when / then — the operator is pointed at pt1's override, not the root property
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "camunda.physical-tenants.pt1.secrets.stores.aws.default.batch-size must be between"
+                + " 1 and 20, but was 50");
+  }
+
+  @Test
+  void shouldNameTheTenantPropertyWhenATenantsGcpStoreIsInvalid() {
+    // given pt1 overriding its gcp store's path-prefix with a slash, invalid in a GCP secret id
+    final var resolver = resolverFor(tenantWithStore("pt1", "gcp", "path-prefix", "bad/prefix"));
+
+    // when / then — the operator is pointed at pt1's override, not the root property
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "camunda.physical-tenants.pt1.secrets.stores.gcp.default.path-prefix must contain"
+                + " only [a-zA-Z0-9_-] to form valid GCP secret ids, but was 'bad/prefix'");
+  }
+
+  @Test
+  void shouldNameTheRootPropertyWhenAnInheritedRootAwsSettingIsInvalid() {
+    // given an invalid root aws batch-size, inherited by a declared physical tenant
+    final var properties = new HashMap<String, Object>();
+    properties.put("camunda.secrets.stores.aws.default.batch-size", "50");
+    properties.putAll(physicalTenant("tenanta"));
+    final var resolver = resolverFor(properties);
+
+    // when / then — the default tenant is built first, so the root property is named
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "camunda.secrets.stores.aws.default.batch-size must be between 1 and 20, but was 50");
   }
 
   @Test

@@ -349,6 +349,10 @@ class TaskDetailsPage {
   async fillDatetimeField(label: string, value: string) {
     const input = this.page.getByRole('textbox', {name: label});
     await expect(input).toBeVisible();
+    // Wait for form-js to clear the post-assignment readonly state first; a
+    // readonly flatpickr input silently rejects typed input, leaving the field
+    // empty (mirrors selectDropdownValue/checkCheckbox).
+    await expect(input).not.toHaveAttribute('readonly', {timeout: 60000});
     await input.click();
     // ControlOrMeta+A is cross-platform (Cmd on macOS, Ctrl elsewhere).
     await this.page.keyboard.press('ControlOrMeta+A');

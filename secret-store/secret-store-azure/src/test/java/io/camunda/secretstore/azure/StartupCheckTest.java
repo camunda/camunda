@@ -24,6 +24,7 @@ import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -143,6 +144,34 @@ final class StartupCheckTest {
   }
 
   @Test
+  void shouldWarnThatAContainerSecretIsDisabledRatherThanBlamePermissions() {
+    // given — Key Vault answers a read of a disabled container secret with 403 SecretDisabled
+    final var failure =
+        new HttpResponseException(
+            "Status code 403",
+            response(403),
+            Map.of(
+                "error",
+                Map.of("code", "Forbidden", "innererror", Map.of("code", "SecretDisabled"))));
+    final var resolver = new ContainerProbingResolver(failure);
+
+    // when
+    final String warning;
+    try (final var log = LogCapturer.capturing(StartupCheck.class, Level.WARN)) {
+      run(resolver, TIMEOUT);
+      warning = log.messagesAt(Level.WARN).getFirst();
+    }
+
+    // then
+    assertThat(warning)
+        .contains(
+            "read its container secret",
+            "the secret is disabled in Azure Key Vault",
+            "secrets of this store fail to resolve")
+        .doesNotContain("access denied", "'get' secret permission");
+  }
+
+  @Test
   void shouldWarnThatTheVaultRejectedTheToken() {
     // given the identity signed in, but to a tenant the vault does not trust; the SDK reports the
     // vault's 401 with the same exception type as a failed sign-in, carrying the vault's response
@@ -150,6 +179,29 @@ final class StartupCheckTest {
 
     // then
     assertThat(warningFor(failure)).contains("rejected the identity's token");
+  }
+
+  @Test
+  void shouldWarnThatTheVaultsNetworkRulesRefusedTheConnection() {
+    // given
+    final var failure =
+        new HttpResponseException(
+            "Forbidden",
+            response(403),
+            Map.of(
+                "error",
+                Map.of(
+                    "code",
+                    "Forbidden",
+                    "message",
+                    "Client address is not authorized",
+                    "innererror",
+                    Map.of("code", "ForbiddenByFirewall"))));
+
+    // then
+    assertThat(warningFor(failure))
+        .contains("network rules refused the connection", "Client address is not authorized")
+        .doesNotContain("'get' secret permission");
   }
 
   @Test
@@ -438,7 +490,8 @@ final class StartupCheckTest {
 
     private final Runnable probe;
     // the wording needs no client
-    private final OneByOneSecretResolver wording = new OneByOneSecretResolver(null);
+    private final OneByOneSecretResolver wording =
+        new OneByOneSecretResolver(null, "", InstantSource.system(), "test store", null);
 
     ProbingResolver(final Runnable probe) {
       this.probe = probe;
@@ -477,7 +530,9 @@ final class StartupCheckTest {
 
   private static final class ContainerProbingResolver extends ProbingResolver {
 
-    private final ContainerSecretResolver wording = new ContainerSecretResolver(null, "camunda");
+    // the wording needs no client
+    private final ContainerSecretResolver wording =
+        new ContainerSecretResolver(null, "camunda", InstantSource.system(), "test store", null);
 
     ContainerProbingResolver(final RuntimeException failure) {
       super(

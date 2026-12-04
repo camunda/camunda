@@ -52,6 +52,7 @@ public final class UserTaskFilterMapper {
     target.setUserTaskKey(filter.getUserTaskKey());
     target.setProcessDefinitionKey(filter.getProcessDefinitionKey());
     target.setProcessInstanceKey(filter.getProcessInstanceKey());
+    target.setRootProcessInstanceKey(filter.getRootProcessInstanceKey());
     target.setElementInstanceKey(filter.getElementInstanceKey());
     target.setTags(filter.getTags());
 

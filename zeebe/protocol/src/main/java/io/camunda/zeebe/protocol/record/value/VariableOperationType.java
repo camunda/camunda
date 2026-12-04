@@ -48,14 +48,38 @@ public enum VariableOperationType {
    */
   JOB_COMPLETION,
 
-  /** A fail job request with variables. */
+  /**
+   * A fail job request with variables. The causing element is the element of the job. For a
+   * listener job, that is the element that owns the listener.
+   */
   JOB_FAILURE,
 
-  /** A throw error request from a job with variables. */
+  /**
+   * A throw error request from a job with variables. The causing element is the error catch event.
+   *
+   * <p>If catching the error waits for listener jobs that run on termination, such as cancel
+   * execution listeners of a called process or canceling task listeners of a user task, the
+   * variables carry the identity of the worker that completed the last of these jobs.
+   */
   JOB_ERROR,
 
-  /** The completion of an execution listener job. */
+  /**
+   * The completion of an execution listener job, for a {@code beforeAll}, start, end or cancel
+   * listener. The causing element is the element that owns the listener. For a {@code beforeAll}
+   * listener, that is the multi-instance body.
+   *
+   * <p>If a suspension of the process instance delays the completion, the variables carry the
+   * identity of the request that resumes the instance.
+   */
   EXECUTION_LISTENER_COMPLETION,
+
+  /**
+   * A set variables request on a user task with {@code updating} task listeners, applied when the
+   * last listener job completes. The request sets the values, and the worker that completes that
+   * job is credited with the change. A user task completion with {@code completing} listeners keeps
+   * {@link #USER_TASK_COMPLETION}.
+   */
+  TASK_LISTENER_COMPLETION,
 
   /** The payload of a message, written by the client that published it. */
   MESSAGE_CORRELATION,

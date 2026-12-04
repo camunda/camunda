@@ -117,6 +117,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 															placeholder={t('admin.mappingRules.mappingRuleIdFieldPlaceholder')}
 															value={input.value}
 															onChange={input.onChange}
+															onBlur={input.onBlur}
 															autoFocus
 															aria-invalid={Boolean(errorMessage)}
 															invalidText={errorMessage}
@@ -134,6 +135,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 														placeholder={t('admin.mappingRules.mappingRuleNameFieldPlaceholder')}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 													/>
@@ -149,6 +151,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 														placeholder={t('admin.mappingRules.claimNameFieldPlaceholder')}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 													/>
@@ -164,6 +167,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 														placeholder={t('admin.mappingRules.claimValueFieldPlaceholder')}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 													/>
@@ -176,8 +180,13 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 									<Button type="button" variant="secondary" onClick={onClose}>
 										{t('admin.mappingRules.cancelButton')}
 									</Button>
-									<Button type="button" loading={create.isPending} onClick={form.submit}>
-										{t('admin.mappingRules.saveButton')}
+									<Button
+										type="button"
+										loading={create.isPending}
+										onMouseDown={(event) => event.preventDefault()}
+										onClick={form.submit}
+									>
+										{t('admin.mappingRules.createButton')}
 									</Button>
 								</DialogFooter>
 							</>

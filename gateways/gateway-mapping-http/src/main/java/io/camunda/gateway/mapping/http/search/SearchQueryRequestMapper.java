@@ -830,9 +830,11 @@ public final class SearchQueryRequestMapper {
   }
 
   public static Either<ProblemDetail, VariableHistoryItemQuery> toVariableHistoryItemQuery(
-      final @Nullable VariableHistoryItemSearchQuery request) {
+      final @Nullable VariableHistoryItemSearchQuery request, final boolean truncateValues) {
     if (request == null) {
-      return Either.right(SearchQueryBuilders.variableHistoryItemSearchQuery().build());
+      return Either.right(
+          SearchQueryBuilders.variableHistoryItemSearchQuery(
+              q -> q.resultConfig(r -> r.includeFullValue(!truncateValues))));
     }
 
     final var page = toSearchQueryPage(request.getPage());
@@ -844,7 +846,12 @@ public final class SearchQueryRequestMapper {
             SearchQuerySortRequestMapper::applyVariableHistoryItemSortField);
     final var filter = SearchQueryFilterMapper.toVariableHistoryItemFilter(request.getFilter());
     return buildSearchQuery(
-        filter, sort, page, SearchQueryBuilders::variableHistoryItemSearchQuery);
+        filter,
+        sort,
+        page,
+        () ->
+            SearchQueryBuilders.variableHistoryItemSearchQuery()
+                .resultConfig(r -> r.includeFullValue(!truncateValues)));
   }
 
   public static Either<ProblemDetail, AuditLogQuery> toUserTaskAuditLogQuery(

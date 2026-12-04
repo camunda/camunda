@@ -13,7 +13,7 @@ import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
-import io.camunda.operate.OperatePropertiesOverride;
+import io.camunda.configuration.beanoverrides.SearchEngineConnectPropertiesOverride;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -37,18 +37,6 @@ public class SecondaryStorageFailureWithLegacySchemaTest {
               "camunda.tasklist.opensearch.url=http://url-for-exporter:4321",
               "camunda.operate.opensearch.url=http://url-for-exporter:4321");
 
-  private final ApplicationContextRunner operateRunner =
-      new ApplicationContextRunner()
-          .withUserConfiguration(
-              UnifiedConfiguration.class,
-              UnifiedConfigurationHelper.class,
-              OperatePropertiesOverride.class)
-          .withPropertyValues(
-              "camunda.database.type=elasticsearch",
-              "camunda.operate.database=elasticsearch",
-              "camunda.tasklist.database=elasticsearch",
-              "camunda.database.url=http://some-legacy-url:/1234");
-
   @AfterEach
   void clearPinnedEnvironment() {
     // The context runner pins its environment in UnifiedConfigurationHelper's static field;
@@ -65,20 +53,31 @@ public class SecondaryStorageFailureWithLegacySchemaTest {
               .hasRootCauseInstanceOf(UnifiedConfigurationException.class)
               .rootCause()
               .hasMessageContaining("Ambiguous configuration")
-              .hasMessageContaining("conflicts");
+              .hasMessageContaining("conflicts")
+              .hasMessageContaining("conflicts with the default")
+              .hasMessageContaining("camunda.data.secondary-storage.type=opensearch");
         });
   }
 
   @Test
-  void testOperateShouldFailWhenUsingLegacyDatabaseProperties() {
-    operateRunner.run(
-        context -> {
-          assertThat(context).hasFailed();
-          assertThat(context.getStartupFailure())
-              .hasRootCauseInstanceOf(UnifiedConfigurationException.class)
-              .rootCause()
-              .hasMessageContaining("Ambiguous configuration")
-              .hasMessageContaining("conflicts");
-        });
+  void testSecurityEnabledOnlyInLegacyPropertyShouldFailAndExplainTheDefault() {
+    new ApplicationContextRunner()
+        .withUserConfiguration(
+            UnifiedConfiguration.class,
+            UnifiedConfigurationHelper.class,
+            SearchEngineConnectPropertiesOverride.class)
+        .withPropertyValues(
+            "camunda.data.secondary-storage.type=elasticsearch",
+            "camunda.database.security.enabled=true")
+        .run(
+            context -> {
+              assertThat(context).hasFailed();
+              assertThat(context.getStartupFailure())
+                  .hasRootCauseInstanceOf(UnifiedConfigurationException.class)
+                  .rootCause()
+                  .hasMessageContaining("conflicts with the default")
+                  .hasMessageContaining(
+                      "camunda.data.secondary-storage.elasticsearch.security.enabled=true");
+            });
   }
 }

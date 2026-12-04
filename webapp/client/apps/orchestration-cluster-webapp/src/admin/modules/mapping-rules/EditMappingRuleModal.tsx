@@ -136,7 +136,7 @@ const EditMappingRuleModal: React.FC<Props> = ({mappingRule, onClose}) => {
 										{t('admin.mappingRules.cancelButton')}
 									</Button>
 									<Button type="button" loading={update.isPending} onClick={form.submit}>
-										{t('admin.mappingRules.saveButton')}
+										{t('admin.mappingRules.updateButton')}
 									</Button>
 								</DialogFooter>
 							</>

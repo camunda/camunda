@@ -434,8 +434,6 @@ the secondary storage state (the exporter will simply re-process any gap after r
 | Archiving (dated indices)        | [archiving.md](./archiving.md)                                                              |
 | Secondary storage guide          | [working-with-secondary-storage.md](./working-with-secondary-storage.md)                    |
 | RDBMS module documentation       | [rdbms_architecture_docs.md](./rdbms/rdbms_architecture_docs.md)                            |
-| Operate backup/restore QA tests  | `operate/qa/backup-restore-tests/`                                                          |
-| Operate component backup doc     | `operate/webapp/docs/backup.md`                                                             |
 | Webapps backup module            | `webapps-backup/`                                                                           |
 | Backup priority configuration    | `dist/src/main/java/io/camunda/application/commons/backup/BackupPriorityConfiguration.java` |
 | Backup priorities test           | `dist/src/test/java/io/camunda/application/commons/backup/BackupPrioritiesTest.java`        |

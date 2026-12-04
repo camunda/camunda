@@ -30,6 +30,7 @@ public record UserTaskFilter(
     List<Operation<Integer>> priorityOperations,
     List<Operation<String>> stateOperations,
     List<Operation<Long>> processInstanceKeyOperations,
+    List<Operation<Long>> rootProcessInstanceKeyOperations,
     List<Operation<Long>> processDefinitionKeyOperations,
     List<Operation<String>> candidateUserOperations,
     List<Operation<String>> candidateGroupOperations,
@@ -58,6 +59,7 @@ public record UserTaskFilter(
     private List<Operation<Integer>> priorityOperations;
     private List<Operation<String>> stateOperations;
     private List<Operation<Long>> processInstanceKeyOperations;
+    private List<Operation<Long>> rootProcessInstanceKeyOperations;
     private List<Operation<Long>> processDefinitionKeyOperations;
     private List<Operation<String>> candidateUserOperations;
     private List<Operation<String>> candidateGroupOperations;
@@ -199,6 +201,22 @@ public record UserTaskFilter(
 
     public Builder processInstanceKeys(final Long value, final Long... values) {
       return processInstanceKeyOperations(FilterUtil.mapDefaultToOperation(value, values));
+    }
+
+    public Builder rootProcessInstanceKeyOperations(final List<Operation<Long>> operations) {
+      rootProcessInstanceKeyOperations =
+          addValuesToList(rootProcessInstanceKeyOperations, operations);
+      return this;
+    }
+
+    @SafeVarargs
+    public final Builder rootProcessInstanceKeyOperations(
+        final Operation<Long> operation, final Operation<Long>... operations) {
+      return rootProcessInstanceKeyOperations(collectValues(operation, operations));
+    }
+
+    public Builder rootProcessInstanceKeys(final Long value, final Long... values) {
+      return rootProcessInstanceKeyOperations(FilterUtil.mapDefaultToOperation(value, values));
     }
 
     public Builder processDefinitionKeyOperations(final List<Operation<Long>> operations) {
@@ -364,6 +382,7 @@ public record UserTaskFilter(
           Objects.requireNonNullElse(priorityOperations, Collections.emptyList()),
           Objects.requireNonNullElse(stateOperations, Collections.emptyList()),
           Objects.requireNonNullElse(processInstanceKeyOperations, Collections.emptyList()),
+          Objects.requireNonNullElse(rootProcessInstanceKeyOperations, Collections.emptyList()),
           Objects.requireNonNullElse(processDefinitionKeyOperations, Collections.emptyList()),
           Objects.requireNonNullElse(candidateUserOperations, Collections.emptyList()),
           Objects.requireNonNullElse(candidateGroupOperations, Collections.emptyList()),

@@ -20,12 +20,27 @@ public enum CommandDistributionIntent implements Intent {
   DISTRIBUTING(1),
   ACKNOWLEDGE(2),
   ACKNOWLEDGED(3),
+  /**
+   * The distribution is done: every partition received and processed the command, and acknowledged
+   * it. The command's effect may still be in progress on some partitions; see {@link #COMPLETED}.
+   */
   FINISHED(4),
   ENQUEUED(5),
   CONTINUATION_REQUESTED(6),
   CONTINUED(7),
   FINISH(8),
-  CONTINUE(9);
+  CONTINUE(9),
+  /**
+   * The command's effect is done: every partition also finished the work the command started there,
+   * for example draining running instances before a process definition is deleted. Written after
+   * {@link #FINISHED}, directly unless a partition deferred its completion, then once the last such
+   * partition reported {@link #COMPLETE_PARTITION}.
+   */
+  COMPLETED(10),
+  /** A partition reports that it completed the work it deferred on acknowledging the command. */
+  COMPLETE_PARTITION(11),
+  /** A partition completed the work of a distributed command; see {@link #COMPLETE_PARTITION}. */
+  PARTITION_COMPLETED(12);
 
   private final short value;
 
@@ -48,6 +63,8 @@ public enum CommandDistributionIntent implements Intent {
       case ENQUEUED:
       case CONTINUATION_REQUESTED:
       case CONTINUED:
+      case COMPLETED:
+      case PARTITION_COMPLETED:
         return true;
       default:
         return false;
@@ -76,6 +93,12 @@ public enum CommandDistributionIntent implements Intent {
         return FINISH;
       case 9:
         return CONTINUE;
+      case 10:
+        return COMPLETED;
+      case 11:
+        return COMPLETE_PARTITION;
+      case 12:
+        return PARTITION_COMPLETED;
       default:
         return Intent.UNKNOWN;
     }

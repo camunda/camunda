@@ -31,8 +31,8 @@ import org.apache.commons.lang3.StringUtils;
 
 /**
  * Builds the rows of the agent inventory report from the runs aggregated per agent, independent of
- * the database. The database interpreters aggregate the runs in agentInstances order and hand over
- * the buckets up to the end of the requested page.
+ * the database. The database interpreters aggregate the runs of every agent, up to {@link
+ * #BUCKET_LIMIT} agents, and this class sorts and pages them.
  */
 public final class AgentInventoryRows {
 
@@ -41,23 +41,25 @@ public final class AgentInventoryRows {
   public static final String LAST_END_DATE_AGGREGATION = "lastEndDate";
   public static final String UNSPECIFIED_AGENT_TYPE = "UNSPECIFIED";
 
+  /**
+   * How many agent buckets the aggregation returns. Every agent is aggregated rather than only the
+   * requested page: a terms aggregation sized to the page and ordered by count can drop agents or
+   * undercount them on a multi-shard index, while one sized above the number of agents is exact.
+   */
+  public static final int BUCKET_LIMIT = MAX_RESPONSE_SIZE_LIMIT;
+
   private static final Comparator<AgentDefinitionDto> NEWEST_DEFINITION_FIRST =
       Comparator.comparingInt(AgentInventoryRows::highestVersion)
           .reversed()
           .thenComparing(
               AgentDefinitionDto::getTenantId, Comparator.nullsFirst(Comparator.naturalOrder()));
 
+  private static final Comparator<AgentRunStats> MOST_RUNS_FIRST =
+      Comparator.comparingLong(AgentRunStats::agentInstances)
+          .reversed()
+          .thenComparing(AgentRunStats::agentId);
+
   private AgentInventoryRows() {}
-
-  /** How many agent buckets the aggregation returns: every row up to the end of the page. */
-  public static int bucketCount(
-      final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    return bucketCount(offset(context), limit(context));
-  }
-
-  static int bucketCount(final int offset, final int limit) {
-    return (int) Math.min((long) offset + limit, MAX_RESPONSE_SIZE_LIMIT);
-  }
 
   /** Turns the buckets into the rows of the page the report is evaluated for. */
   public static List<RawDataAgentDto> toPage(
@@ -73,9 +75,9 @@ public final class AgentInventoryRows {
   }
 
   /**
-   * Turns the buckets into the rows from {@code offset}, at most {@code limit} of them. Name and
-   * agent type come from the newest agent definition the user may see, the process name from the
-   * report's process definitions.
+   * Sorts the buckets by agent instances, then agent id, and turns them into the rows from {@code
+   * offset}, at most {@code limit} of them. Name and agent type come from the newest agent
+   * definition the user may see, the process name from the report's process definitions.
    */
   static List<RawDataAgentDto> toPage(
       final List<AgentRunStats> buckets,
@@ -87,6 +89,7 @@ public final class AgentInventoryRows {
     final Map<String, String> processNames =
         ProcessDefinitionNameResolver.labelsByKey(processDefinitions);
     return buckets.stream()
+        .sorted(MOST_RUNS_FIRST)
         .skip(offset)
         .limit(limit)
         .map(bucket -> toRow(bucket, definitionByAgentId.get(bucket.agentId()), processNames))

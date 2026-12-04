@@ -33,7 +33,6 @@ dependencies {
   testImplementation(project(":zeebe-util"))
   testImplementation(project(":dynamic-node-id-provider"))
   testImplementation(project(":zeebe-qa-util"))
-  testImplementation(project(":operate-webapp"))
   testImplementation(project(":camunda-qa-util"))
   testImplementation(project(":zeebe-test-util"))
   testImplementation(project(":zeebe-scheduler"))
@@ -69,6 +68,9 @@ dependencies {
   testImplementation(libs.com.fasterxml.jackson.core.jackson.annotations)
   testImplementation(libs.io.modelcontextprotocol.sdk.mcp.core)
   testImplementation(libs.io.micrometer.micrometer.core)
+  testImplementation(libs.io.opentelemetry.opentelemetry.api)
+  testImplementation(libs.io.opentelemetry.opentelemetry.sdk.testing)
+  testImplementation("io.opentelemetry:opentelemetry-sdk-trace")
   testImplementation(project(":camunda-search-domain"))
   testImplementation(project(":camunda-search-client"))
   testImplementation(project(":camunda-search-client-query-transformer"))
@@ -94,6 +96,7 @@ dependencies {
   testImplementation(libs.org.testcontainers.testcontainers.elasticsearch)
   testImplementation(libs.co.elastic.clients.elasticsearch.rest5.client)
   testImplementation(libs.org.apache.httpcomponents.httpcore)
+  testImplementation(libs.org.apache.httpcomponents.client5.httpclient5)
   testImplementation(libs.org.apache.httpcomponents.core5.httpcore5)
   testImplementation(libs.org.testcontainers.testcontainers.jdbc)
   testImplementation(libs.com.zaxxer.hikaricp)
@@ -141,9 +144,10 @@ configurations.named("testRuntimeClasspath") {
 }
 
 tasks.withType<Test>().configureEach {
-  maxHeapSize = "3g"
   timeout.set(Duration.ofSeconds(10_800))
 }
+
+testJvmHeap.set("3g")
 
 // Mirrors the Maven failsafe base <excludedGroups> in qa/acceptance-tests/pom.xml: these tag
 // groups are owned by dedicated CI shards (rdbms, multi-db, compatibility, nightly, and

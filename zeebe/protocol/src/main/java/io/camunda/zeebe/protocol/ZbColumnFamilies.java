@@ -467,7 +467,34 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * definition is suspended; it is only set and removed by event appliers. Global, so a partition
    * added by scaling starts with the same suspended definitions.
    */
-  SUSPENDED_PROCESS_DEFINITIONS(176, GLOBAL);
+  SUSPENDED_PROCESS_DEFINITIONS(176, GLOBAL),
+
+  /** caseKey -> case: the cases, the primary storage of the case. */
+  CASE(177, PARTITION_LOCAL),
+
+  /**
+   * rootProcessInstanceKey -> caseKey: finds the case of a root process instance. Cleared with
+   * {@link #CASE}.
+   */
+  CASE_KEY_BY_ROOT_PROCESS_INSTANCE_KEY(178, PARTITION_LOCAL),
+
+  /** The Hub events partition 1 has received, keyed [seqNo]. Only partition 1 uses it. */
+  HUB_EVENT(179, PARTITION_LOCAL),
+
+  /** caseKey, elementId -> stage: the stages of the cases. */
+  CASE_STAGE(180, PARTITION_LOCAL),
+
+  /**
+   * distributionKey -> hooks: the commands that the distributing partition writes once a command
+   * distribution reaches a trigger. Removed when the distribution completed.
+   */
+  COMMAND_DISTRIBUTION_HOOKS(181, PARTITION_LOCAL),
+
+  /**
+   * [distributionKey | partitionId] -> nil: the partitions that acknowledged a command distribution
+   * but have not yet completed the work it started there. Removed when the partition completed.
+   */
+  COMMAND_DISTRIBUTION_PENDING_COMPLETION(182, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

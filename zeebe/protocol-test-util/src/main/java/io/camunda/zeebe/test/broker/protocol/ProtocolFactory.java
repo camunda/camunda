@@ -11,6 +11,7 @@ import io.camunda.zeebe.msgpack.value.BooleanValue;
 import io.camunda.zeebe.msgpack.value.IntegerValue;
 import io.camunda.zeebe.msgpack.value.LongValue;
 import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.ImmutableProtocol;
@@ -67,6 +68,9 @@ import org.slf4j.LoggerFactory;
  * the intent is going to be an instance of {@link
  * io.camunda.zeebe.protocol.record.intent.JobIntent}. This is done to enable using this factory
  * with tests that expect to serialize and deserialize the records.
+ *
+ * <p>The position of a record is the one other exception: it stays below the limit of {@link
+ * Protocol#encodePartitionId(int, long)}, as a real log position does.
  */
 @SuppressWarnings("java:S1452")
 public final class ProtocolFactory {
@@ -373,6 +377,12 @@ public final class ProtocolFactory {
     randomizerRegistry.registerRandomizer(
         long.class, new LongRangeRandomizer(0L, Long.MAX_VALUE, getSeed()));
 
+    // a log position stays below the limit of Protocol#encodePartitionId, which exporters use to
+    // derive document keys from it; a real log never gets near that limit
+    randomizerRegistry.registerRandomizer(
+        FieldPredicates.inClass(ImmutableRecord.class).and(FieldPredicates.named("position")),
+        new LongRangeRandomizer(0L, (1L << Protocol.KEY_BITS) - 1, getSeed()));
+
     // never use NULL_VAL or SBE_UNKNOWN for ValueType or RecordType
     randomizerRegistry.registerRandomizer(
         ValueType.class,
@@ -408,6 +418,8 @@ public final class ProtocolFactory {
               .withValueType(valueType)
               .withIntent(random.nextObject(typeInfo.getIntentClass()))
               .withCommandValue(generateObject(typeInfo.getValueClass()))
+              .withCompletionDeferred(random.nextBoolean())
+              .withDistributionKey(random.nextLong())
               .build();
         });
 

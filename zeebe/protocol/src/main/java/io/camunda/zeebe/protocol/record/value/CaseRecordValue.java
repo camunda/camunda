@@ -18,7 +18,6 @@ package io.camunda.zeebe.protocol.record.value;
 import io.camunda.zeebe.protocol.record.ImmutableProtocol;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
-import java.util.List;
 import org.immutables.value.Value;
 
 /**
@@ -32,8 +31,17 @@ import org.immutables.value.Value;
 public interface CaseRecordValue extends RecordValue, ProcessInstanceRelated, TenantOwned {
 
   /**
-   * @return the key of the root process instance this case belongs to, which is also the key of the
-   *     case
+   * @return the key of the case, which is its own and not the key of its process instance
+   */
+  long getCaseKey();
+
+  /**
+   * @return the state of the case
+   */
+  CaseLifecycleState getState();
+
+  /**
+   * @return the key of the root process instance this case belongs to
    */
   long getProcessInstanceKey();
 
@@ -51,29 +59,4 @@ public interface CaseRecordValue extends RecordValue, ProcessInstanceRelated, Te
    * @return the title of the case, or an empty string if none
    */
   String getTitle();
-
-  /**
-   * Returns the stages of the case. A {@link CaseIntent#CREATED} event carries all stages of the
-   * case; a {@link CaseIntent#STAGE_UPDATED} event carries only the changed stage with its new
-   * status.
-   *
-   * @return the stages, or an empty list if none
-   */
-  List<CaseStageValue> getStages();
-
-  /** A stage of a case. */
-  @Value.Immutable
-  @ImmutableProtocol(builder = ImmutableCaseStageValue.Builder.class)
-  interface CaseStageValue {
-
-    /**
-     * @return the id of the BPMN element that models the stage
-     */
-    String getElementId();
-
-    /**
-     * @return the status of the stage
-     */
-    CaseStageStatus getStatus();
-  }
 }

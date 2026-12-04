@@ -37,17 +37,30 @@
     <!-- data layer nightly test exclusion flag -->
     <failsafe.excluded.nightly>dl-nightly</failsafe.excluded.nightly>
 
+    <!--
+      Start the test classes that took longest in the previous run first, so parallel forks don't
+      idle while one slow class finishes last. Run times come from a .surefire-<checksum> file in
+      the module basedir; without one, the order is the default filesystem order. The checksum pins
+      the file name (by default a hash of the whole plugin configuration) and keeps unit and
+      integration test statistics apart. CI carries the files between runs (setup-maven-cache).
+    -->
+    <surefire.runOrder>balanced</surefire.runOrder>
+    <surefire.runOrder.statisticsFile.checksum>unit</surefire.runOrder.statisticsFile.checksum>
+    <failsafe.runOrder>balanced</failsafe.runOrder>
+    <failsafe.runOrder.statisticsFile.checksum>it</failsafe.runOrder.statisticsFile.checksum>
+
     <!-- EXTERNAL LIBS -->
-    <version.agrona>2.7.1</version.agrona>
-    <version.animal-sniffer>1.29.1</version.animal-sniffer>
+    <version.agrona>2.7.2</version.agrona>
+    <version.animal-sniffer>1.29.2</version.animal-sniffer>
     <version.assertj>3.27.7</version.assertj>
     <version.assertj-assertions-generator>2.2.0</version.assertj-assertions-generator>
-    <version.awaitility>4.3.0</version.awaitility>
+    <version.awaitility>4.4.0</version.awaitility>
     <version.bouncycastle>1.87</version.bouncycastle>
     <version.camunda>7.24.0</version.camunda>
+    <version.camunda-fanout>0.1.0-alpha3</version.camunda-fanout>
     <version.camunda-license-check>2.11.2</version.camunda-license-check>
-    <version.camunda-security-library>1.3.0</version.camunda-security-library>
-    <version.checkstyle>14.4.0</version.checkstyle>
+    <version.camunda-security-library>1.4.1</version.camunda-security-library>
+    <version.checkstyle>14.5.0</version.checkstyle>
     <version.commons-beanutils>1.11.0</version.commons-beanutils>
     <version.commons-lang>3.22.0</version.commons-lang>
     <version.commons-logging>1.4.0</version.commons-logging>
@@ -55,12 +68,12 @@
     <version.commons-codec>1.23.0</version.commons-codec>
     <version.commons-compress>1.28.0</version.commons-compress>
     <version.commons-validator>1.11.0</version.commons-validator>
-    <version.zstd-jni>1.5.7-28</version.zstd-jni>
+    <version.zstd-jni>1.6.0-1</version.zstd-jni>
     <version.commons-text>1.15.0</version.commons-text>
     <version.cron-utils>9.2.1</version.cron-utils>
     <version.docker-java-api>3.7.1</version.docker-java-api>
-    <version.elasticsearch.client>9.5.6</version.elasticsearch.client>
-    <version.elasticsearch-java-client>9.5.6</version.elasticsearch-java-client>
+    <version.elasticsearch.client>9.5.7</version.elasticsearch.client>
+    <version.elasticsearch-java-client>9.5.7</version.elasticsearch-java-client>
     <!-- renovate: datasource=docker depName=docker.elastic.co/elasticsearch/elasticsearch -->
     <version.elasticsearch.container>9.5.6</version.elasticsearch.container>
     <version.error-prone>2.53.0</version.error-prone>
@@ -77,10 +90,10 @@
     <version.httpasyncclient>4.1.5</version.httpasyncclient>
     <version.httpclient>4.5.14</version.httpclient>
     <version.httpclient5>5.6.5</version.httpclient5>
-    <version.httpcore5>5.4.4</version.httpcore5>
+    <version.httpcore5>5.5</version.httpcore5>
     <version.httpcomponents>4.4.16</version.httpcomponents>
-    <version.identity>8.10.5</version.identity>
-    <version.instancio>6.2.1</version.instancio>
+    <version.identity>8.10.6</version.identity>
+    <version.instancio>6.2.2</version.instancio>
     <version.jackson>2.23.0</version.jackson>
     <version.jackson3>3.3.0</version.jackson3>
     <version.json-base>3.0.0</version.json-base>
@@ -93,7 +106,7 @@
     <version.junit4>4.13.2</version.junit4>
     <version.log4j>2.26.1</version.log4j>
     <version.minlog>1.3.1</version.minlog>
-    <version.mockito>5.24.0</version.mockito>
+    <version.mockito>5.25.0</version.mockito>
     <version.model>7.7.0</version.model>
     <version.msgpack>0.9.12</version.msgpack>
     <version.netty>4.2.21.Final</version.netty>
@@ -103,7 +116,7 @@
     <version.opensearch.client>2.17.0</version.opensearch.client>
     <version.opensearch-java>3.7.0</version.opensearch-java>
     <!-- renovate: datasource=docker depName=opensearchproject/opensearch -->
-    <version.opensearch.container>2.19.7</version.opensearch.container>
+    <version.opensearch.container>2.19.8</version.opensearch.container>
     <version.opensearch.testcontainers>4.1.1</version.opensearch.testcontainers>
     <version.prometheus>1.3.5</version.prometheus>
     <version.s3mock-testcontainers>5.2.3</version.s3mock-testcontainers>
@@ -120,16 +133,16 @@
          Thus this version must stay less than or equal to the baseline above. -->
     <version.protoc>4.34.2</version.protoc>
     <version.protobuf-common>2.82.0</version.protobuf-common>
-    <version.micrometer>1.17.2</version.micrometer>
+    <version.micrometer>1.18.0</version.micrometer>
     <version.rocksdbjni>11.8.1</version.rocksdbjni>
-    <version.sbe>1.42.0</version.sbe>
+    <version.sbe>1.42.1</version.sbe>
     <version.scala>3.10.1</version.scala>
     <version.slf4j>2.0.20</version.slf4j>
     <version.snakeyaml>2.7</version.snakeyaml>
     <version.javax>1.3.2</version.javax>
     <version.wiremock>3.13.2</version.wiremock>
     <version.wiremock-spring-boot>4.4.3</version.wiremock-spring-boot>
-    <version.conscrypt>2.5.2</version.conscrypt>
+    <version.conscrypt>2.10.0</version.conscrypt>
     <version.asm>9.11.1</version.asm>
     <version.testcontainers>2.0.5</version.testcontainers>
     <version.mariadb-java-client>4.0.0</version.mariadb-java-client>
@@ -137,12 +150,12 @@
     <version.netflix.concurrency>0.5.4</version.netflix.concurrency>
     <version.zeebe-test-container>3.6.9</version.zeebe-test-container>
     <version.feel-scala>1.22.1</version.feel-scala>
-    <version.dmn-scala>1.12.6</version.dmn-scala>
+    <version.dmn-scala>1.12.7</version.dmn-scala>
     <version.rest-assured>6.3.0</version.rest-assured>
-    <version.spring>7.0.11</version.spring>
+    <version.spring>7.1.0</version.spring>
     <version.spring-security>7.2.0</version.spring-security>
-    <version.spring-boot>4.1.2</version.spring-boot>
-    <version.spring-ai>2.0.2</version.spring-ai>
+    <version.spring-boot>4.2.0</version.spring-boot>
+    <version.spring-ai>2.0.3</version.spring-ai>
     <version.mcp-sdk>2.2.0</version.mcp-sdk>
     <version.jsonschema-generator>5.0.0</version.jsonschema-generator>
     <version.tomcat>11.0.29</version.tomcat>
@@ -151,9 +164,15 @@
     <version.failsafe>2.4.4</version.failsafe>
     <version.dev-failsafe>3.3.2</version.dev-failsafe>
     <version.jetbrains-annotations>26.1.0</version.jetbrains-annotations>
-    <version.jqwik>1.10.2</version.jqwik>
+    <!-- jqwik >= 1.10.0 prints a prompt-injection payload to stdout during test
+       execution, hidden by ANSI escapes on TTYs but visible to agents and CI
+       logs (see https://github.com/jqwik-team/jqwik/issues/708). Do not bump
+       past 1.9.x; the Renovate pin is in .github/renovate.json5.
+       See https://github.com/camunda/camunda/issues/54280. -->
+    <version.jqwik>1.9.3</version.jqwik>
     <version.jmock>2.13.1</version.jmock>
     <version.jmh>1.37</version.jmh>
+    <version.lincheck>4.0</version.lincheck>
     <version.json-smart>2.6.1</version.json-smart>
     <version.byte-buddy>1.18.17-jdk5</version.byte-buddy>
     <version.revapi>0.28.4</version.revapi>
@@ -170,7 +189,7 @@
     <version.easy-random>5.0.0</version.easy-random>
     <version.jcip>1.0</version.jcip>
     <version.jnr-ffi>2.3.7</version.jnr-ffi>
-    <version.jnr-posix>3.2.8</version.jnr-posix>
+    <version.jnr-posix>3.2.9</version.jnr-posix>
     <version.jnr-constants>0.11.4</version.jnr-constants>
     <version.feign>13.18</version.feign>
     <version.google-sdk>26.94.0</version.google-sdk>
@@ -178,7 +197,7 @@
          dependencyManagement for why this is pinned at all. -->
     <version.google-http-client>2.2.0</version.google-http-client>
     <version.azure-sdk>1.3.10</version.azure-sdk>
-    <version.awssdk>2.59.5</version.awssdk>
+    <version.awssdk>2.59.11</version.awssdk>
     <version.toxiproxy>2.1.11</version.toxiproxy>
     <version.validation-api>3.1.1</version.validation-api>
     <version.bind-api>4.0.5</version.bind-api>
@@ -192,11 +211,11 @@
     <version.java-jwt>4.6.2</version.java-jwt>
     <version.reactive-streams>1.0.4</version.reactive-streams>
     <version.roaster>2.31.1.Final</version.roaster>
-    <version.postgresql>42.7.14</version.postgresql>
+    <version.postgresql>42.7.15</version.postgresql>
     <version.h2>2.5.252</version.h2>
     <version.aws-advanced-jdbc-wrapper>4.7.0</version.aws-advanced-jdbc-wrapper>
     <version.aws-signing>4.0.1</version.aws-signing>
-    <version.tc-keycloak>4.4.0</version.tc-keycloak>
+    <version.tc-keycloak>4.4.1</version.tc-keycloak>
     <version.jakarta-activation>2.1.4</version.jakarta-activation>
     <version.jakarta.json-api>2.1.3</version.jakarta.json-api>
     <version.jakarta-annotation>3.0.0</version.jakarta-annotation>
@@ -231,13 +250,13 @@
     <!-- Auth0 Dependencies -->
     <!-- If any of the following version changes, -->
     <!-- please check if they are compatible with "mvc-auth-commons" -->
-    <version.auth0>5.5.0</version.auth0>
+    <version.auth0>5.6.0</version.auth0>
     <version.auth0.commons>1.12.1</version.auth0.commons>
     <version.auth0.jwt>4.4.0</version.auth0.jwt>
     <version.okio-jvm>3.18.2</version.okio-jvm>
     <version.jwks-rsa>0.24.2</version.jwks-rsa>
     <version.guava.annotations>r03</version.guava.annotations>
-    <version.nimbus-jose-jwt>10.10</version.nimbus-jose-jwt>
+    <version.nimbus-jose-jwt>10.11</version.nimbus-jose-jwt>
     <version.nimbus-sdk>11.39</version.nimbus-sdk>
     <version.keycloak>26.8.2</version.keycloak>
     <!-- renovate: datasource=docker depName=docker.io/camunda/keycloak versioning=regex:^quay-(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$ -->
@@ -268,28 +287,27 @@
     <plugin.version.flaky-tests>2.1.1</plugin.version.flaky-tests>
     <plugin.version.jacoco>0.8.16</plugin.version.jacoco>
     <plugin.version.maven-jar>3.5.1</plugin.version.maven-jar>
-    <plugin.version.openapi-generator>7.27.0</plugin.version.openapi-generator>
+    <plugin.version.openapi-generator>7.28.0</plugin.version.openapi-generator>
     <!-- PIT mutation testing; the Maven plugin version also selects the PIT core version -->
     <plugin.version.pitest>1.30.2</plugin.version.pitest>
     <!-- Gradle counterpart of pitest-maven, read by the Gradle build only -->
     <!-- renovate: datasource=maven depName=info.solidsoft.gradle.pitest:gradle-pitest-plugin -->
     <plugin.version.pitest-gradle>1.19.0</plugin.version.pitest-gradle>
-    <plugin.version.protobuf-maven-plugin>5.1.12</plugin.version.protobuf-maven-plugin>
+    <plugin.version.protobuf-maven-plugin>5.1.13</plugin.version.protobuf-maven-plugin>
     <plugin.version.replacer>1.5.3</plugin.version.replacer>
     <plugin.version.resources>3.5.0</plugin.version.resources>
     <plugin.version.revapi>0.15.1</plugin.version.revapi>
     <plugin.version.shade>3.6.2</plugin.version.shade>
     <plugin.version.sonar>3.9.1.2184</plugin.version.sonar>
-    <plugin.version.spotbugs>4.10.4.1</plugin.version.spotbugs>
+    <plugin.version.spotbugs>4.10.5.0</plugin.version.spotbugs>
     <plugin.version.surefire>3.6.1</plugin.version.surefire>
-    <plugin.version.versions>2.25.2</plugin.version.versions>
+    <plugin.version.versions>2.25.3</plugin.version.versions>
     <plugin.version.frontend-maven>2.0.2</plugin.version.frontend-maven>
     <plugin.version.maven-source>3.4.0</plugin.version.maven-source>
     <plugin.version.japicmp>0.23.1</plugin.version.japicmp>
 
     <!-- when updating this version, also change it in .idea/externalDependencies.xml -->
     <plugin.version.google-java-format>1.35.0</plugin.version.google-java-format>
-    <!-- also read by the Gradle spotless config (buildlogic.root-conventions) -->
     <plugin.version.ktfmt>0.65</plugin.version.ktfmt>
 
     <!-- maven extensions -->
@@ -393,6 +411,12 @@
 
       <dependency>
         <groupId>io.camunda</groupId>
+        <artifactId>es9-index-migrator</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
         <artifactId>zeebe-protocol-test-util</artifactId>
         <version>${project.version}</version>
       </dependency>
@@ -412,6 +436,12 @@
       <dependency>
         <groupId>io.camunda</groupId>
         <artifactId>zeebe-workflow-engine</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-workflow-engine-api</artifactId>
         <version>${project.version}</version>
       </dependency>
 
@@ -507,6 +537,14 @@
 
       <dependency>
         <groupId>io.camunda</groupId>
+        <artifactId>zeebe-db</artifactId>
+        <version>${project.version}</version>
+        <classifier>tests</classifier>
+        <type>test-jar</type>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
         <artifactId>zeebe-build-tools</artifactId>
         <version>${project.version}</version>
       </dependency>
@@ -554,6 +592,24 @@
       <dependency>
         <groupId>io.camunda</groupId>
         <artifactId>zeebe-exporter-config-support</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-cluster-behavior-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-cluster-behavior-encoding</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-cluster-behavior-impl</artifactId>
         <version>${project.version}</version>
       </dependency>
 
@@ -756,7 +812,41 @@
 
       <dependency>
         <groupId>io.camunda</groupId>
+        <artifactId>zeebe-metadata-store-testkit</artifactId>
+        <version>${project.version}</version>
+        <classifier>tests</classifier>
+        <type>test-jar</type>
+        <scope>test</scope>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-metadata-store-in-memory</artifactId>
+        <version>${project.version}</version>
+        <scope>test</scope>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
         <artifactId>zeebe-cluster-config-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-cluster-gossip-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-cluster-gossip-testkit</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-cluster-gossip-swim</artifactId>
         <version>${project.version}</version>
       </dependency>
 
@@ -835,6 +925,12 @@
         <version>${version.camunda-security-library}</version>
       </dependency>
 
+      <dependency>
+        <groupId>io.camunda.fanout</groupId>
+        <artifactId>fanout-protocol</artifactId>
+        <version>${version.camunda-fanout}</version>
+      </dependency>
+
       <!-- Webapps Common -->
       <dependency>
         <groupId>io.camunda</groupId>
@@ -853,34 +949,9 @@
         <artifactId>webapps-backup</artifactId>
         <version>${project.version}</version>
       </dependency>
-      <!-- Operate Modules -->
       <dependency>
         <groupId>io.camunda</groupId>
-        <artifactId>operate-webapp</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-
-      <dependency>
-        <groupId>io.camunda</groupId>
-        <artifactId>operate-webjar</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-
-      <dependency>
-        <groupId>io.camunda</groupId>
-        <artifactId>operate-data-generator</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-
-      <dependency>
-        <groupId>io.camunda</groupId>
-        <artifactId>operate-common</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-
-      <dependency>
-        <groupId>io.camunda</groupId>
-        <artifactId>operate-mvc-auth-commons</artifactId>
+        <artifactId>webapp-data-generator</artifactId>
         <version>${project.version}</version>
       </dependency>
 
@@ -1276,6 +1347,12 @@
       </dependency>
 
       <dependency>
+        <groupId>org.conscrypt</groupId>
+        <artifactId>conscrypt-openjdk-uber</artifactId>
+        <version>${version.conscrypt}</version>
+      </dependency>
+
+      <dependency>
         <groupId>com.google.protobuf</groupId>
         <artifactId>protobuf-bom</artifactId>
         <version>${version.protobuf}</version>
@@ -1550,6 +1627,13 @@
         <groupId>org.awaitility</groupId>
         <artifactId>awaitility</artifactId>
         <version>${version.awaitility}</version>
+        <scope>test</scope>
+      </dependency>
+
+      <dependency>
+        <groupId>org.jetbrains.lincheck</groupId>
+        <artifactId>lincheck</artifactId>
+        <version>${version.lincheck}</version>
         <scope>test</scope>
       </dependency>
 
@@ -3181,6 +3265,13 @@
         <artifactId>spotless-maven-plugin</artifactId>
         <configuration>
           <java>
+            <!--
+              Not the plugin's main/test default: Java sources also live in src/tool, src/build and
+              src/test/test-source-generator.
+            -->
+            <includes>
+              <include>src/**/*.java</include>
+            </includes>
             <googleJavaFormat>
               <version>${plugin.version.google-java-format}</version>
               <style>GOOGLE</style>

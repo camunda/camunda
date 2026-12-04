@@ -226,7 +226,7 @@ prerequisites:
       today. But a stub that outlives its bug becomes a silent gap, and nothing
       currently watches that pairing.
     blocks: [BOM-UI-10, BOM-UI-11]
-    status: not started
+    status: open
 
 lifecycle:
   isolation: >

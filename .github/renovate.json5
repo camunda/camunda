@@ -183,6 +183,16 @@
       enabled: false,
     },
     {
+      description: "Legacy operate/client no longer ships from main and is not covered by CI, but the main release build still installs it; don't update it there.",
+      matchBaseBranches: [
+        "main",
+      ],
+      matchFileNames: [
+        "operate/client/**",
+      ],
+      enabled: false,
+    },
+    {
       description: "Identify updates related to builds, tooling, etc. that should be routed to Engineering Operations team.",
       matchManagers: [
         "dockerfile",
@@ -573,12 +583,11 @@
       enabled: false,
     },
     {
-      description: "Disable Maven lookup for internal monorepo parent POMs (operate-qa, camunda-qa) that are never published to any external registry. depType 'parent' (non-root) is not covered by the parent-root exclusion above.",
+      description: "Disable Maven lookup for internal monorepo parent POMs (camunda-qa) that are never published to any external registry. depType 'parent' (non-root) is not covered by the parent-root exclusion above.",
       matchManagers: [
         "maven",
       ],
       matchPackageNames: [
-        "io.camunda:operate-qa",
         "io.camunda:camunda-qa",
       ],
       enabled: false,
@@ -613,20 +622,6 @@
         "monorepo:react-router",
       ],
       groupName: "react-router monorepo",
-    },
-    {
-      description: "Group patch updates per project (Operate).",
-      matchManagers: [
-        "npm",
-      ],
-      matchFileNames: [
-        "operate/**",
-      ],
-      matchUpdateTypes: [
-        "patch",
-      ],
-      groupName: "operate patch dependencies",
-      groupSlug: "operate-patch",
     },
     {
       description: "Group patch updates per project (Identity).",
@@ -810,6 +805,18 @@
       ],
     },
 
+    {
+      description: "Pin jqwik below 1.10.0. Since 1.10.0 jqwik prints an intentional prompt-injection payload to stdout once per test fork, hidden by ANSI escapes on TTYs but fully visible to AI coding agents and CI logs (see https://github.com/jqwik-team/jqwik/issues/708 and https://github.com/camunda/camunda/issues/54280). Do not raise this pin unless upstream removes the payload.",
+      matchManagers: [
+        "maven",
+      ],
+      matchPackageNames: [
+        "net.jqwik:jqwik",
+        "net.jqwik:jqwik-api",
+        "net.jqwik:jqwik-time",
+      ],
+      allowedVersions: "<1.10.0",
+    },
     {
       description: "Prevent supply-chain-attacks by not creating branches or PRs before the minimum release age.",
       matchPackageNames: [

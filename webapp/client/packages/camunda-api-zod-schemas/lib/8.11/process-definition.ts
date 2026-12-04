@@ -18,8 +18,12 @@ import {processDefinitionInstanceVersionStatisticsQueryResultSchema} from './gen
 import {processDefinitionInstanceVersionStatisticsQuerySchema} from './gen/zod/processDefinitionInstanceVersionStatisticsQuerySchema';
 import {processDefinitionInstanceVersionStatisticsResultSchema} from './gen/zod/processDefinitionInstanceVersionStatisticsResultSchema';
 import {processDefinitionResultSchema} from './gen/zod/processDefinitionResultSchema';
+import {processDefinitionResumptionInstructionSchema} from './gen/zod/processDefinitionResumptionInstructionSchema';
+import {processDefinitionResumptionResultSchema} from './gen/zod/processDefinitionResumptionResultSchema';
 import {processDefinitionSearchQueryResultSchema} from './gen/zod/processDefinitionSearchQueryResultSchema';
 import {processDefinitionSearchQuerySchema} from './gen/zod/processDefinitionSearchQuerySchema';
+import {processDefinitionSuspensionInstructionSchema} from './gen/zod/processDefinitionSuspensionInstructionSchema';
+import {processDefinitionSuspensionResultSchema} from './gen/zod/processDefinitionSuspensionResultSchema';
 import type {GetProcessDefinitionXMLStatus200} from './gen/types/GetProcessDefinitionXML';
 import type {GetStartProcessFormStatus200} from './gen/types/GetStartProcessForm';
 import type {ProcessDefinitionElementStatisticsQuery} from './gen/types/ProcessDefinitionElementStatisticsQuery';
@@ -31,8 +35,12 @@ import type {ProcessDefinitionInstanceVersionStatisticsQuery} from './gen/types/
 import type {ProcessDefinitionInstanceVersionStatisticsQueryResult} from './gen/types/ProcessDefinitionInstanceVersionStatisticsQueryResult';
 import type {ProcessDefinitionInstanceVersionStatisticsResult} from './gen/types/ProcessDefinitionInstanceVersionStatisticsResult';
 import type {ProcessDefinitionResult} from './gen/types/ProcessDefinitionResult';
+import type {ProcessDefinitionResumptionInstruction} from './gen/types/ProcessDefinitionResumptionInstruction';
+import type {ProcessDefinitionResumptionResult} from './gen/types/ProcessDefinitionResumptionResult';
 import type {ProcessDefinitionSearchQuery} from './gen/types/ProcessDefinitionSearchQuery';
 import type {ProcessDefinitionSearchQueryResult} from './gen/types/ProcessDefinitionSearchQueryResult';
+import type {ProcessDefinitionSuspensionInstruction} from './gen/types/ProcessDefinitionSuspensionInstruction';
+import type {ProcessDefinitionSuspensionResult} from './gen/types/ProcessDefinitionSuspensionResult';
 import {
 	processDefinitionSchema,
 	processDefinitionStateSchema,
@@ -86,6 +94,18 @@ const getProcessDefinitionInstanceVersionStatisticsResponseBodySchema =
 	processDefinitionInstanceVersionStatisticsQueryResultSchema;
 type GetProcessDefinitionInstanceVersionStatisticsResponseBody = ProcessDefinitionInstanceVersionStatisticsQueryResult;
 
+const suspendProcessDefinitionsRequestBodySchema = processDefinitionSuspensionInstructionSchema;
+type SuspendProcessDefinitionsRequestBody = ProcessDefinitionSuspensionInstruction;
+
+const suspendProcessDefinitionsResponseBodySchema = processDefinitionSuspensionResultSchema;
+type SuspendProcessDefinitionsResponseBody = ProcessDefinitionSuspensionResult;
+
+const resumeProcessDefinitionsRequestBodySchema = processDefinitionResumptionInstructionSchema;
+type ResumeProcessDefinitionsRequestBody = ProcessDefinitionResumptionInstruction;
+
+const resumeProcessDefinitionsResponseBodySchema = processDefinitionResumptionResultSchema;
+type ResumeProcessDefinitionsResponseBody = ProcessDefinitionResumptionResult;
+
 const getProcessDefinition = {
 	method: 'GET',
 	getUrl: ({processDefinitionKey}) => `/${API_VERSION}/process-definitions/${processDefinitionKey}` as const,
@@ -126,6 +146,16 @@ const getProcessDefinitionInstanceVersionStatistics = {
 	getUrl: () => `/${API_VERSION}/process-definitions/statistics/process-instances-by-version` as const,
 } as const satisfies Endpoint;
 
+const suspendProcessDefinitions = {
+	method: 'POST',
+	getUrl: () => `/${API_VERSION}/process-definitions/suspension` as const,
+} as const satisfies Endpoint;
+
+const resumeProcessDefinitions = {
+	method: 'POST',
+	getUrl: () => `/${API_VERSION}/process-definitions/resumption` as const,
+} as const satisfies Endpoint;
+
 export {
 	getProcessDefinition,
 	getProcessDefinitionXml,
@@ -151,6 +181,12 @@ export {
 	getProcessDefinitionInstanceVersionStatisticsRequestBodySchema,
 	getProcessDefinitionInstanceVersionStatisticsResponseBodySchema,
 	processDefinitionInstanceVersionStatisticsSchema,
+	suspendProcessDefinitions,
+	suspendProcessDefinitionsRequestBodySchema,
+	suspendProcessDefinitionsResponseBodySchema,
+	resumeProcessDefinitions,
+	resumeProcessDefinitionsRequestBodySchema,
+	resumeProcessDefinitionsResponseBodySchema,
 };
 
 export type {
@@ -170,4 +206,8 @@ export type {
 	GetProcessDefinitionInstanceVersionStatisticsRequestBody,
 	GetProcessDefinitionInstanceVersionStatisticsResponseBody,
 	ProcessDefinitionInstanceVersionStatistics,
+	SuspendProcessDefinitionsRequestBody,
+	SuspendProcessDefinitionsResponseBody,
+	ResumeProcessDefinitionsRequestBody,
+	ResumeProcessDefinitionsResponseBody,
 };
