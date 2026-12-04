@@ -18,8 +18,12 @@ package io.camunda.client.impl.http;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.CamundaClientConfiguration;
+import io.camunda.client.impl.CamundaClientBuilderImpl;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -34,6 +38,7 @@ import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
 
 /**
  * A server address that does not answer a connection attempt, for example the address of a deleted
@@ -87,6 +92,21 @@ class HttpClientConnectTimeoutTest {
       // and not after the default of 10 seconds, so the configured value is the one in use
       assertThat(elapsed).isLessThan(Duration.ofSeconds(8));
     }
+  }
+
+  @Test
+  void shouldRejectHugeConnectTimeoutOfConfigurationNotCreatedByBuilder() {
+    // given a configuration that does not come from the builder, so the builder never checked it
+    final CamundaClientConfiguration configuration =
+        mock(
+            CamundaClientConfiguration.class,
+            AdditionalAnswers.delegatesTo(new CamundaClientBuilderImpl()));
+    doReturn(Duration.ofMillis(Long.MAX_VALUE)).when(configuration).getConnectTimeout();
+
+    // when/then the client does not start and fail every request at once
+    assertThatThrownBy(() -> new HttpClientFactory(configuration).createConnectionManager())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Duration.ZERO");
   }
 
   private void fillAcceptQueue() {

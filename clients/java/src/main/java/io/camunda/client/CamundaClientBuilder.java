@@ -348,7 +348,8 @@ public interface CamundaClientBuilder {
    * <p>Property: {@code camunda.client.connectTimeout} (milliseconds). Environment variable: {@code
    * CAMUNDA_CONNECT_TIMEOUT} (milliseconds).
    *
-   * @throws IllegalArgumentException if the timeout is negative
+   * @throws IllegalArgumentException if the timeout is negative or longer than 1 hour. Use {@link
+   *     Duration#ZERO} to disable the limit.
    */
   CamundaClientBuilder connectTimeout(Duration connectTimeout);
 
