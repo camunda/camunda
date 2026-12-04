@@ -245,7 +245,7 @@ jobs:
       # CUSTOMIZATION: 10 tenants with 3 partitions each need about 9.4Gi per broker for RocksDB.
       # Keep the same memory in reference runs, and let explicit --set flags override topology and memory.
       platform-helm-values: >-
-        --set orchestration.clusterSize=${{ inputs.broker-count }}
+        --set-string orchestration.clusterSize=${{ inputs.broker-count }}
         --set orchestration.resources.requests.memory=${{ inputs.broker-memory }}
         --set orchestration.resources.limits.memory=${{ inputs.broker-memory }}
         ${{ inputs.platform-helm-values }}
