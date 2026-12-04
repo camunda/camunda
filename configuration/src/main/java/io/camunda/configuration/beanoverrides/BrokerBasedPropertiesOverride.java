@@ -81,6 +81,7 @@ import io.camunda.zeebe.gateway.impl.configuration.SecurityCfg;
 import io.camunda.zeebe.util.EnsureUtil;
 import io.camunda.zeebe.util.Preconditions;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -1052,6 +1053,7 @@ public class BrokerBasedPropertiesOverride {
     backupCfg.setContinuous(primaryStorageBackup.isContinuous());
     backupCfg.setSchedule(primaryStorageBackup.getSchedule());
     backupCfg.setCheckpointInterval(primaryStorageBackup.getCheckpointInterval());
+    backupCfg.setLogUploadInterval(primaryStorageBackup.getLogUploadInterval());
     backupCfg.setOffset(primaryStorageBackup.getOffset());
     backupCfg.setRetention(primaryStorageBackup.getRetention());
   }
@@ -1060,14 +1062,42 @@ public class BrokerBasedPropertiesOverride {
       final PrimaryStorageBackup primaryStorageBackup, final Camunda camunda) {
     final var dbType = camunda.getData().getSecondaryStorage().getType();
 
-    final var continuousBackupsEnabledOnDocumentBasedStore =
-        (dbType.isElasticSearch() || dbType.isOpenSearch())
-            && (primaryStorageBackup.isContinuous() || hasScheduleConfig(primaryStorageBackup));
+    final var logUploadInterval = primaryStorageBackup.getLogUploadInterval();
+    if (logUploadInterval != null) {
+      if (!logUploadInterval.isPositive()) {
+        throw new IllegalArgumentException(
+            "camunda.data.primary-storage.backup.log-upload-interval must be positive.");
+      }
+      if (!primaryStorageBackup.isContinuous()) {
+        throw new IllegalArgumentException(
+            "camunda.data.primary-storage.backup.log-upload-interval requires "
+                + "camunda.data.primary-storage.backup.continuous to be set to true.");
+      }
+    }
 
-    if (continuousBackupsEnabledOnDocumentBasedStore) {
+    if (dbType.isElasticSearch() || dbType.isOpenSearch()) {
+      // continuous, log-upload-interval, and retention are supported on document-based stores;
+      // scheduled backups and checkpoint intervals are not (time-range restore is unavailable).
+      final var unsupported = new ArrayList<String>();
+      if (hasScheduleConfig(primaryStorageBackup)) {
+        unsupported.add("camunda.data.primary-storage.backup.schedule");
+      }
+      final var checkpointInterval = primaryStorageBackup.getCheckpointInterval();
+      if (checkpointInterval != null && !checkpointInterval.isZero()) {
+        unsupported.add("camunda.data.primary-storage.backup.checkpoint-interval");
+      }
+      if (!unsupported.isEmpty()) {
+        throw new IllegalArgumentException(
+            "Backup properties %s are not compatible with secondary storage: `%s`. Please remove them."
+                .formatted(unsupported, dbType));
+      }
+    } else if (primaryStorageBackup.isContinuous()
+        && primaryStorageBackup.isRequired()
+        && !hasScheduleConfig(primaryStorageBackup)) {
       throw new IllegalArgumentException(
-          "Continuous backups are not compatible with secondary storage: `%s`. Please disable continuous backups."
-              .formatted(dbType));
+          "Backup schedule is mandatory, none provided. Set camunda.data.primary-storage.backup.schedule "
+              + "when camunda.data.primary-storage.backup.continuous and "
+              + "camunda.data.primary-storage.backup.required are true.");
     }
   }
 

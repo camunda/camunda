@@ -44,6 +44,7 @@ public class BackupCfg implements ConfigurationEntry {
   private boolean required = false;
   private @Nullable String schedule;
   private @Nullable Duration checkpointInterval;
+  private @Nullable Duration logUploadInterval;
   private long offset = 0L;
   private @Nullable Duration readTimeout;
   private @Nullable Duration writeTimeout;
@@ -116,6 +117,8 @@ public class BackupCfg implements ConfigurationEntry {
         .append(schedule)
         .append(", checkpointInterval=")
         .append(checkpointInterval)
+        .append(", logUploadInterval=")
+        .append(logUploadInterval)
         .append(", offset=")
         .append(offset)
         .append(", retention=")
@@ -152,6 +155,14 @@ public class BackupCfg implements ConfigurationEntry {
 
   public void setCheckpointInterval(final Duration checkpointInterval) {
     this.checkpointInterval = checkpointInterval;
+  }
+
+  public @Nullable Duration getLogUploadInterval() {
+    return logUploadInterval;
+  }
+
+  public void setLogUploadInterval(final @Nullable Duration logUploadInterval) {
+    this.logUploadInterval = logUploadInterval;
   }
 
   public long getOffset() {

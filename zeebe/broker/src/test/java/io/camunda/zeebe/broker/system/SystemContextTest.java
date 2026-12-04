@@ -1509,8 +1509,9 @@ final class SystemContextTest {
   }
 
   @Test
-  void shouldThrowValidationErrorWhenNoScheduleProvidedAndIsRequired() {
-    // given
+  void shouldLeaveMandatoryBackupScheduleToStorageAwareConfigurationValidation() {
+    // given - a required continuous backup without a backup schedule, which is valid on document
+    // stores; the unified configuration rejects it on other secondary storages
     final BrokerCfg brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
@@ -1518,11 +1519,28 @@ final class SystemContextTest {
     backupCfg.setStore(BackupStoreType.FILESYSTEM);
     backupCfg.getFilesystem().setBasePath("/tmp");
     backupCfg.setSchedule(null);
+    backupCfg.getRetention().setCleanupSchedule("PT1H");
+
+    // when/then
+    assertThatNoException().isThrownBy(() -> initSystemContext(brokerCfg));
+  }
+
+  @Test
+  void shouldRequireRetentionScheduleForRequiredContinuousBackupsWithoutBackupSchedule() {
+    // given - the shape of a required continuous backup on a document store
+    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var backupCfg = brokerCfg.getData().getBackup();
+    backupCfg.setContinuous(true);
+    backupCfg.setRequired(true);
+    backupCfg.setStore(BackupStoreType.FILESYSTEM);
+    backupCfg.getFilesystem().setBasePath("/tmp");
+    backupCfg.setSchedule(null);
+    backupCfg.getRetention().setCleanupSchedule(null);
 
     // when/then
     assertThatThrownBy(() -> initSystemContext(brokerCfg))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Backup schedule is mandatory, none provided.");
+        .hasMessageContaining("Backup retention schedule is mandatory, none provided.");
   }
 
   @Test
@@ -1541,6 +1559,99 @@ final class SystemContextTest {
     assertThatThrownBy(() -> initSystemContext(brokerCfg))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Backup retention schedule is mandatory, none provided.");
+  }
+
+  @Test
+  void shouldRejectLogUploadIntervalWithoutContinuousBackups() {
+    // given
+    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var backupCfg = brokerCfg.getData().getBackup();
+    backupCfg.setContinuous(false);
+    backupCfg.setLogUploadInterval(Duration.ofMinutes(1));
+
+    // when/then
+    assertThatThrownBy(() -> initSystemContext(brokerCfg))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+        .hasMessageContaining("camunda.data.primary-storage.backup.continuous");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PT0S", "-PT1M"})
+  void shouldRejectNonPositiveLogUploadInterval(final String interval) {
+    // given
+    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var backupCfg = brokerCfg.getData().getBackup();
+    backupCfg.setContinuous(true);
+    backupCfg.setLogUploadInterval(Duration.parse(interval));
+
+    // when/then
+    assertThatThrownBy(() -> initSystemContext(brokerCfg))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+        .hasMessageContaining("must be positive");
+  }
+
+  @Test
+  void shouldAcceptLogUploadIntervalWhenContinuousBackupsEnabled() {
+    // given
+    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var backupCfg = brokerCfg.getData().getBackup();
+    backupCfg.setContinuous(true);
+    backupCfg.setLogUploadInterval(Duration.ofMinutes(1));
+
+    // when/then
+    assertThatNoException().isThrownBy(() -> initSystemContext(brokerCfg));
+  }
+
+  @Test
+  void shouldRejectNonDefaultPhysicalTenantLogUploadIntervalWithoutContinuousBackups() {
+    // given
+    final var rootCfg = new BrokerCfg();
+    final var tenantACfg = new BrokerCfg();
+    final var backupCfg = tenantACfg.getData().getBackup();
+    backupCfg.setContinuous(false);
+    backupCfg.setLogUploadInterval(Duration.ofMinutes(1));
+
+    // when/then
+    assertThatThrownBy(
+            () ->
+                initSystemContextWithBrokerCfgs(
+                    rootCfg,
+                    Map.of(
+                        PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                        rootCfg,
+                        "tenantA",
+                        tenantACfg)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+        .hasMessageContaining("camunda.data.primary-storage.backup.continuous")
+        .hasMessageContaining("physical tenant 'tenantA'");
+  }
+
+  @Test
+  void shouldRejectNonDefaultPhysicalTenantNonPositiveLogUploadInterval() {
+    // given
+    final var rootCfg = new BrokerCfg();
+    final var tenantACfg = new BrokerCfg();
+    final var backupCfg = tenantACfg.getData().getBackup();
+    backupCfg.setContinuous(true);
+    backupCfg.setLogUploadInterval(Duration.ZERO);
+
+    // when/then
+    assertThatThrownBy(
+            () ->
+                initSystemContextWithBrokerCfgs(
+                    rootCfg,
+                    Map.of(
+                        PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                        rootCfg,
+                        "tenantA",
+                        tenantACfg)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+        .hasMessageContaining("must be positive")
+        .hasMessageContaining("physical tenant 'tenantA'");
   }
 
   private GlobalListenerCfg createListenerCfg(final String type, final List<String> eventTypes) {
