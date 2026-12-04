@@ -87,7 +87,7 @@ const DecisionFilters: React.FC<Props> = ({
 										...prev,
 										...(option?.tenantId === undefined ? {} : {tenantId: option.tenantId}),
 										decisionDefinitionId: option?.decisionDefinitionId,
-										decisionDefinitionVersion: value === selectedValue ? decisionDefinitionVersion : option?.version,
+										decisionDefinitionVersion: option?.version,
 									}),
 								});
 							}}
