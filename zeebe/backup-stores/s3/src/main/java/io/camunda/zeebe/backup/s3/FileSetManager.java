@@ -70,17 +70,36 @@ final class FileSetManager {
       final S3AsyncClient client,
       final S3BackupConfig config,
       final BackupReadRateLimiter readRateLimiter) {
+    this(client, config, readRateLimiter, uploadPermits(config));
+  }
+
+  /**
+   * @param concurrencyLimit bounds concurrent uploads; shared with every other uploader of {@code
+   *     client}
+   */
+  FileSetManager(
+      final S3AsyncClient client,
+      final S3BackupConfig config,
+      final BackupReadRateLimiter readRateLimiter,
+      final Semaphore concurrencyLimit) {
     this.client = client;
     this.config = config;
     this.readRateLimiter = readRateLimiter;
-    // We try not to exhaust the available connections by restricting the number of
-    // concurrent uploads to half of the number of available connections.
-    // This should prevent ConnectionAcquisitionTimeout for backups with many and/or large files
-    // where we would otherwise occupy all connections, preventing some uploads from starting.
-    concurrencyLimit = new Semaphore(Math.max(1, config.maxConcurrentConnections() / 2));
+    this.concurrencyLimit = concurrencyLimit;
     schedulerExecutor =
         Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("zeebe-backup-s3-", 0).factory());
+  }
+
+  /**
+   * Returns the permits for concurrent uploads of a client. We try not to exhaust the available
+   * connections by restricting the number of concurrent uploads to half of the number of available
+   * connections. This should prevent ConnectionAcquisitionTimeout for backups with many and/or
+   * large files where we would otherwise occupy all connections, preventing some uploads from
+   * starting.
+   */
+  static Semaphore uploadPermits(final S3BackupConfig config) {
+    return new Semaphore(Math.max(1, config.maxConcurrentConnections() / 2), true);
   }
 
   /** Returns the key of the object that holds the named file of a file set under the prefix. */
