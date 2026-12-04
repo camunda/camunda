@@ -75,6 +75,24 @@ describe('<Header /> (design system) - process instance and DRD button', () => {
 		await expect.element(screen.getByRole('link', {name: /View process instance/})).not.toBeInTheDocument();
 	});
 
+	it('should show no process instance link when the process instance key is empty', async ({worker}) => {
+		// given
+		sessionStorage.setItem('clientConfig', JSON.stringify(createSystemConfiguration()));
+		worker.use(
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser())}),
+			mockGetDecisionInstanceEndpoint({
+				successResponse: HttpResponse.json(createDecisionInstance({processInstanceKey: ''})),
+			}),
+		);
+
+		// when
+		const screen = await renderHeader();
+
+		// then
+		await expect.element(screen.getByText('None')).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: /View process instance/})).not.toBeInTheDocument();
+	});
+
 	it('should hide the open DRD button while the DRD panel is open', async ({worker}) => {
 		// given
 		enableMultiTenancy();
