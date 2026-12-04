@@ -8,8 +8,10 @@
 package io.camunda.zeebe.broker.systempartition;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.Mockito.mock;
 
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -26,7 +28,10 @@ final class SystemPartitionTest {
     brokerCfg.getCluster().setNodeId(3);
 
     // when - then
-    assertThatCode(() -> SystemPartition.create(brokerCfg, new SimpleMeterRegistry()))
+    assertThatCode(
+            () ->
+                SystemPartition.create(
+                    brokerCfg, new SimpleMeterRegistry(), mock(BrokerHealthCheckService.class)))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("member of the system partition");
   }

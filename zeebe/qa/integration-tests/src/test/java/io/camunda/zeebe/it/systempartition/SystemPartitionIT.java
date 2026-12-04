@@ -15,12 +15,18 @@ import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.zeebe.broker.Broker;
+import io.camunda.zeebe.broker.SpringBrokerBridge;
+import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
+import io.camunda.zeebe.broker.system.monitoring.HealthMetricsDoc;
+import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
 import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.qa.util.cluster.TestCluster;
 import io.camunda.zeebe.qa.util.cluster.TestHealthProbe;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
+import io.camunda.zeebe.util.health.HealthStatus;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
@@ -85,6 +91,38 @@ final class SystemPartitionIT {
               assertThat(systemPartitionDirectory(broker)).isNotEmptyDirectory();
               assertThat(systemPartition(broker).id()).isEqualTo(SystemPartition.PARTITION_ID);
             });
+  }
+
+  @Test
+  void shouldReportSystemPartitionInTheHealthOfEveryBroker() {
+    // when
+    awaitSystemPartitionLeader();
+    cluster.awaitHealthyTopology();
+
+    // then
+    final var systemPartitionName = ZeebePartition.componentName(SystemPartition.PARTITION_ID);
+    cluster
+        .brokers()
+        .values()
+        .forEach(
+            broker ->
+                Awaitility.await("broker %s is healthy".formatted(broker.nodeId()))
+                    .atMost(Duration.ofSeconds(60))
+                    .untilAsserted(
+                        () -> {
+                          final var healthCheckService = healthCheckService(broker);
+                          assertThat(healthCheckService.isBrokerReady()).isTrue();
+                          assertThat(healthCheckService.isBrokerHealthy()).isTrue();
+                          assertThat(systemPartitionHealthMetric(broker)).isEqualTo(1);
+                          assertThat(healthCheckService.getHealthReport().children())
+                              .hasEntrySatisfying(
+                                  systemPartitionName,
+                                  report -> {
+                                    assertThat(report.getStatus()).isEqualTo(HealthStatus.HEALTHY);
+                                    assertThat(report.children())
+                                        .containsOnlyKeys(systemPartition(broker).componentName());
+                                  });
+                        }));
   }
 
   @Test
@@ -154,6 +192,20 @@ final class SystemPartitionIT {
     final var systemPartition = broker.bean(Broker.class).getBrokerContext().getSystemPartition();
     assertThat(systemPartition).as("system partition of broker %s", broker.nodeId()).isNotNull();
     return systemPartition.raftPartition();
+  }
+
+  private static BrokerHealthCheckService healthCheckService(final TestStandaloneBroker broker) {
+    return broker.bean(SpringBrokerBridge.class).getBrokerHealthCheckService().orElseThrow();
+  }
+
+  private static double systemPartitionHealthMetric(final TestStandaloneBroker broker) {
+    return broker
+        .bean(MeterRegistry.class)
+        .get(HealthMetricsDoc.HEALTH.getName())
+        .tag("physicalTenant", SystemPartition.PARTITION_ID.group())
+        .tag("partition", String.valueOf(SystemPartition.PARTITION_ID.number()))
+        .gauge()
+        .value();
   }
 
   private static Path systemPartitionDirectory(final TestStandaloneBroker broker) {
