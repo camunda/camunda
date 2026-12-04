@@ -162,6 +162,11 @@ class OperatePreviewProcessInstancePage extends BasePage {
 	get reviewModificationsButton() {
 		return this.page.getByRole('button', {name: 'Review Modifications'});
 	}
+
+	async enterModificationMode(processInstanceId: string) {
+		await this.page.getByRole('button', {name: `Modify Instance ${processInstanceId}`}).click();
+		await this.modificationModeContinueButton.click();
+	}
 }
 
 export {OperatePreviewProcessInstancePage};
