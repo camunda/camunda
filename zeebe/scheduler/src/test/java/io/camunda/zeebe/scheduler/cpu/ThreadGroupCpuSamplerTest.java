@@ -13,14 +13,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.sun.management.ThreadMXBean;
+import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
@@ -77,7 +80,7 @@ final class ThreadGroupCpuSamplerTest {
       assertThat(burned.await(30, TimeUnit.SECONDS)).isTrue();
 
       // when
-      realSampler.sample();
+      realSampler.sampleAndApplyRegistrations();
 
       // then
       final var expected = burn.multipliedBy(2);
@@ -101,7 +104,7 @@ final class ThreadGroupCpuSamplerTest {
       setCpu(first, millis(10));
       setCpu(second, millis(20));
       nowNanos += PERIOD.toNanos();
-      tiny.sample();
+      tiny.sampleAndApplyRegistrations();
 
       // then
       assertThat(tiny.usage(GROUP_ID).orElseThrow().usedNanos()).isEqualTo(millis(30));
@@ -310,6 +313,221 @@ final class ThreadGroupCpuSamplerTest {
   }
 
   @Test
+  void shouldClearUsageAndIgnoreRegistrationsAfterClose() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    sampler.publishRegistrations(registration(group, 1, 1));
+    sampler.sampleAndApplyRegistrations();
+    setCpu(thread, millis(150));
+    sampleAfter(PERIOD);
+    assertThat(sampler.usage(GROUP_ID)).isPresent();
+
+    // when
+    sampler.close();
+    sampler.publishRegistrations(registration(group, 1, 2));
+    sampleAfter(PERIOD);
+    sampleAfter(PERIOD);
+
+    // then
+    assertThat(sampler.usage(GROUP_ID)).isEmpty();
+  }
+
+  @Test
+  void shouldPublishDuringAReadAndApplyTheLatestQuotaAfterAttribution() throws Exception {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    final var readStarted = new CompletableFuture<Void>();
+    final var resumeRead = new CompletableFuture<Void>();
+    final var reads = new AtomicInteger();
+    try (final var accounting =
+            new ThreadGroupCpuSampler(
+                PERIOD,
+                MAX_REPAY_TIME,
+                ids -> {
+                  if (reads.incrementAndGet() == 3) {
+                    readStarted.complete(null);
+                    resumeRead.join();
+                  }
+                  return fakeCpuNanosOf(ids);
+                },
+                64,
+                () -> nowNanos);
+        final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      accounting.publishRegistrations(registration(group, 1, 1));
+      accounting.sampleAndApplyRegistrations();
+      setCpu(thread, millis(150));
+      nowNanos += PERIOD.toNanos();
+      accounting.sampleAndApplyRegistrations();
+
+      // when
+      setCpu(thread, millis(320));
+      nowNanos += PERIOD.toNanos();
+      final var inFlight = executor.submit(accounting::sampleAndApplyRegistrations);
+      try {
+        readStarted.get(10, TimeUnit.SECONDS);
+        executor
+            .submit(
+                () -> {
+                  accounting.publishRegistrations(registration(group, 0.5, 1));
+                  accounting.publishRegistrations(registration(group, 2, 1));
+                })
+            .get(10, TimeUnit.SECONDS);
+      } finally {
+        resumeRead.complete(null);
+      }
+      inFlight.get(10, TimeUnit.SECONDS);
+
+      // then
+      assertThat(accounting.usage(GROUP_ID))
+          .contains(new CpuUsage(millis(170), millis(100), millis(120)));
+      setCpu(thread, millis(430));
+      nowNanos += PERIOD.toNanos();
+      accounting.sampleAndApplyRegistrations();
+      assertThat(accounting.usage(GROUP_ID))
+          .contains(new CpuUsage(millis(110), millis(200), millis(30)));
+    }
+  }
+
+  @Test
+  void shouldResetTheBaselineWhenRemovalAndReregistrationAreCoalesced() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    sampler.publishRegistrations(registration(group, 1, 1));
+    sampler.sampleAndApplyRegistrations();
+    setCpu(thread, millis(150));
+    sampleAfter(PERIOD);
+    assertThat(sampler.usage(GROUP_ID))
+        .contains(new CpuUsage(millis(150), millis(100), millis(50)));
+
+    // when
+    sampler.publishRegistrations(Map.of());
+    sampler.publishRegistrations(registration(group, 1, 2));
+    sampler.sampleAndApplyRegistrations();
+
+    // then
+    assertThat(sampler.usage(GROUP_ID)).isEmpty();
+    setCpu(thread, millis(160));
+    sampleAfter(PERIOD);
+    assertThat(sampler.usage(GROUP_ID)).contains(new CpuUsage(millis(10), millis(100), 0));
+  }
+
+  @Test
+  void shouldReplaceRegistrationsWhenTwoGroupsSwapIds() {
+    // given
+    final var first = new ThreadGroup(GROUP_ID);
+    final var secondId = "swap-destination";
+    final var second = new ThreadGroup(secondId);
+    final var firstThread = startParkedThread(first);
+    final var secondThread = startParkedThread(second);
+    sampler.publishRegistrations(
+        Map.of(GROUP_ID, new Registration(first, 1, 1), secondId, new Registration(second, 1, 1)));
+    sampler.sampleAndApplyRegistrations();
+    setCpu(firstThread, millis(150));
+    setCpu(secondThread, millis(200));
+    sampleAfter(PERIOD);
+
+    // when
+    sampler.publishRegistrations(
+        Map.of(GROUP_ID, new Registration(second, 1, 1), secondId, new Registration(first, 1, 1)));
+    sampler.sampleAndApplyRegistrations();
+    setCpu(firstThread, millis(160));
+    setCpu(secondThread, millis(230));
+    sampleAfter(PERIOD);
+
+    // then
+    assertThat(sampler.usage(GROUP_ID)).contains(new CpuUsage(millis(30), millis(100), 0));
+    assertThat(sampler.usage(secondId)).contains(new CpuUsage(millis(10), millis(100), 0));
+  }
+
+  @Test
+  void shouldApplyRemovalsEvenWhenAttributionFails() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    sampler.publishRegistrations(registration(group, 1, 1));
+    sampler.sampleAndApplyRegistrations();
+    setCpu(thread, millis(150));
+    sampleAfter(PERIOD);
+    assertThat(sampler.usage(GROUP_ID)).isPresent();
+
+    // when
+    sampler.publishRegistrations(Map.of());
+    failReads = true;
+    assertThatThrownBy(sampler::sampleAndApplyRegistrations)
+        .isInstanceOf(IllegalStateException.class);
+
+    // then
+    assertThat(sampler.usage(GROUP_ID)).isEmpty();
+  }
+
+  @Test
+  void shouldRetryABaselineThatCouldNotBeReadWithoutANewPublication() {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    setCpu(thread, millis(500));
+    sampler.publishRegistrations(registration(group, 1, 1));
+    failReads = true;
+    sampler.sampleAndApplyRegistrations();
+
+    // when
+    failReads = false;
+    sampleAfter(PERIOD);
+    setCpu(thread, millis(530));
+    sampleAfter(PERIOD);
+
+    // then
+    assertThat(sampler.usage(GROUP_ID)).contains(new CpuUsage(millis(30), millis(100), 0));
+  }
+
+  @Test
+  void shouldKeepAPublicationThatArrivesWhileApplyingThePreviousOne() throws Exception {
+    // given
+    final var group = new ThreadGroup(GROUP_ID);
+    final var thread = startParkedThread(group);
+    final var baselineStarted = new CompletableFuture<Void>();
+    final var resumeBaseline = new CompletableFuture<Void>();
+    try (final var accounting =
+            new ThreadGroupCpuSampler(
+                PERIOD,
+                MAX_REPAY_TIME,
+                ids -> {
+                  baselineStarted.complete(null);
+                  resumeBaseline.join();
+                  return fakeCpuNanosOf(ids);
+                },
+                64,
+                () -> nowNanos);
+        final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      accounting.publishRegistrations(registration(group, 1, 1));
+
+      // when
+      final var inFlight = executor.submit(accounting::sampleAndApplyRegistrations);
+      try {
+        baselineStarted.get(10, TimeUnit.SECONDS);
+        executor.submit(() -> accounting.publishRegistrations(Map.of())).get(10, TimeUnit.SECONDS);
+      } finally {
+        resumeBaseline.complete(null);
+      }
+      inFlight.get(10, TimeUnit.SECONDS);
+
+      // then
+      setCpu(thread, millis(150));
+      nowNanos += PERIOD.toNanos();
+      accounting.sampleAndApplyRegistrations();
+      assertThat(accounting.usage(GROUP_ID)).isEmpty();
+    }
+  }
+
+  private static Map<String, Registration> registration(
+      final ThreadGroup group, final double quota, final long generation) {
+    return Map.of(GROUP_ID, new Registration(group, quota, generation));
+  }
+
+  @Test
   void shouldRejectRegisteringAnIdOrAGroupTwice() {
     // given
     final var group = new ThreadGroup(GROUP_ID);
@@ -322,6 +540,19 @@ final class ThreadGroupCpuSamplerTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  @Test
+  void shouldRejectPublishingTheSameGroupUnderDifferentIds() {
+    // given
+    final var group = new ThreadGroup("duplicate-published-group");
+    final var registration = new Registration(group, 1, 1);
+    final var desired = Map.of("first-id", registration, "second-id", registration);
+
+    // when - then
+    assertThatThrownBy(() -> sampler.publishRegistrations(desired))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("A thread group cannot be registered under multiple ids");
+  }
+
   @ParameterizedTest
   @ValueSource(doubles = {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
   void shouldRejectAnInvalidQuota(final double quota) {
@@ -330,6 +561,18 @@ final class ThreadGroupCpuSamplerTest {
 
     // when - then
     assertThatThrownBy(() -> sampler.register(GROUP_ID, group, quota))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("the quota must be a positive number of CPUs");
+  }
+
+  @ParameterizedTest
+  @ValueSource(doubles = {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
+  void shouldRejectAnInvalidRegistrationQuota(final double quota) {
+    // given
+    final var group = new ThreadGroup("invalid-registration-quota");
+
+    // when - then
+    assertThatThrownBy(() -> new Registration(group, quota, 1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("the quota must be a positive number of CPUs");
   }
@@ -414,7 +657,7 @@ final class ThreadGroupCpuSamplerTest {
 
   private void sampleAfter(final Duration elapsed) {
     nowNanos += elapsed.toNanos();
-    sampler.sample();
+    sampler.sampleAndApplyRegistrations();
   }
 
   private long[] fakeCpuNanosOf(final long[] ids) {

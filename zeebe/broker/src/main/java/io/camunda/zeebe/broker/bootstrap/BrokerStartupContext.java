@@ -22,7 +22,9 @@ import io.camunda.zeebe.broker.clustering.ClusterServicesImpl;
 import io.camunda.zeebe.broker.jobstream.JobStreamService;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantCpuAccounting;
 import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.management.BrokerAdminServiceImpl;
@@ -208,4 +210,10 @@ public interface BrokerStartupContext {
 
   /** Returns the physical tenant IDs this broker should run. */
   PhysicalTenantIds getPhysicalTenantIds();
+
+  CpuAllocationConfiguration getCpuAllocationConfiguration();
+
+  @Nullable PhysicalTenantCpuAccounting getPhysicalTenantCpuAccounting();
+
+  void setPhysicalTenantCpuAccounting(@Nullable PhysicalTenantCpuAccounting accounting);
 }

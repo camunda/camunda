@@ -50,6 +50,7 @@ public final class BrokerStartupProcess {
     result.add(new ClusterServicesStep());
     result.add(new ClusterBehaviorTrackerStep());
     result.add(new ClusterConfigurationManagerStep());
+    result.add(new TenantCpuAccountingStep());
 
     // must be executed before any disk space usage listeners are registered
     result.add(new DiskSpaceUsageMonitorStep());
