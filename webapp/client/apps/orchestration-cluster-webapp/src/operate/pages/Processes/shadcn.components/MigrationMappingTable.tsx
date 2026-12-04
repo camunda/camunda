@@ -39,6 +39,20 @@ import {getTargetChoices, hasEmbeddedForm, isCamundaUserTask, type MigrationElem
 const NOT_MAPPED = 'not-mapped';
 const TARGET_PREFIX = 'target:';
 
+const EmbeddedFormTooltip: React.FC<{enabled: boolean; content: string; children: React.ReactElement}> = ({
+	enabled,
+	content,
+	children,
+}) =>
+	enabled ? (
+		<Tooltip>
+			<TooltipTrigger asChild>{children}</TooltipTrigger>
+			<TooltipContent>{content}</TooltipContent>
+		</Tooltip>
+	) : (
+		children
+	);
+
 type Props = {
 	isTargetSelected: boolean;
 	isSummaryStep: boolean;
@@ -99,19 +113,15 @@ const MigrationMappingTable: React.FC<Props> = ({
 		);
 	}, [isTargetSelected, sourceElements, targetElements, mapping]);
 	const focusedRowId = useMemo(() => {
-		if (rows.length === 0) {
-			return undefined;
+		const rowIds = rows.map(({sourceElement}) => sourceElement.id);
+		const selectedRowId = rowIds.find((id) => selectedSourceElementIds?.includes(id));
+		if (selectedRowId !== undefined) {
+			return selectedRowId;
 		}
-		if (
-			focusedSourceElementId !== undefined &&
-			rows.some(({sourceElement}) => sourceElement.id === focusedSourceElementId)
-		) {
+		if (focusedSourceElementId !== undefined && rowIds.includes(focusedSourceElementId)) {
 			return focusedSourceElementId;
 		}
-		const selectedRowId = rows
-			.map(({sourceElement}) => sourceElement.id)
-			.find((sourceElementId) => selectedSourceElementIds?.includes(sourceElementId));
-		return selectedRowId ?? rows[0]?.sourceElement.id;
+		return rowIds[0];
 	}, [rows, focusedSourceElementId, selectedSourceElementIds]);
 	const focusRow = (sourceElementId: string) => {
 		setFocusedSourceElementId(sourceElementId);
@@ -203,65 +213,63 @@ const MigrationMappingTable: React.FC<Props> = ({
 									>
 										<TableCell>
 											<div className="flex items-center gap-2">
-												{hasEmbeddedFormWarning && (
-													<Tooltip>
-														<TooltipTrigger asChild>
-															<span
-																tabIndex={-1}
-																role="img"
-																aria-label={t('operate.processes.migration.embeddedFormElement')}
-															>
+												<EmbeddedFormTooltip
+													enabled={hasEmbeddedFormWarning}
+													content={t('operate.processes.migration.embeddedFormElement')}
+												>
+													<span className="inline-flex items-center gap-2">
+														{hasEmbeddedFormWarning && (
+															<span role="img" aria-label={t('operate.processes.migration.embeddedFormElement')}>
 																<StatusIcon variant="warning" />
 															</span>
-														</TooltipTrigger>
-														<TooltipContent>{t('operate.processes.migration.embeddedFormElement')}</TooltipContent>
-													</Tooltip>
-												)}
-												<button
-													type="button"
-													aria-pressed={isSelected}
-													aria-describedby={hasEmbeddedFormWarning ? embeddedFormDescriptionId : undefined}
-													tabIndex={isFocusedRow ? 0 : -1}
-													className="rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-													ref={(element) => {
-														if (element === null) {
-															rowButtonsRef.current.delete(sourceElement.id);
-															return;
-														}
-														rowButtonsRef.current.set(sourceElement.id, element);
-													}}
-													onFocus={() => {
-														setFocusedSourceElementId(sourceElement.id);
-													}}
-													onKeyDown={(event) => {
-														switch (event.key) {
-															case 'ArrowDown':
-																event.preventDefault();
-																selectFocusedRowByIndex(rowIndex + 1);
-																return;
-															case 'ArrowUp':
-																event.preventDefault();
-																selectFocusedRowByIndex(rowIndex - 1);
-																return;
-															case 'Home':
-																event.preventDefault();
-																selectFocusedRowByIndex(0);
-																return;
-															case 'End':
-																event.preventDefault();
-																selectFocusedRowByIndex(rows.length - 1);
-																return;
-															default:
-																return;
-														}
-													}}
-													onClick={(event) => {
-														event.stopPropagation();
-														selectTargetElement();
-													}}
-												>
-													{name}
-												</button>
+														)}
+														<button
+															type="button"
+															aria-pressed={isSelected}
+															aria-describedby={hasEmbeddedFormWarning ? embeddedFormDescriptionId : undefined}
+															tabIndex={isFocusedRow ? 0 : -1}
+															className="rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+															ref={(element) => {
+																if (element === null) {
+																	rowButtonsRef.current.delete(sourceElement.id);
+																	return;
+																}
+																rowButtonsRef.current.set(sourceElement.id, element);
+															}}
+															onFocus={() => {
+																setFocusedSourceElementId(sourceElement.id);
+															}}
+															onKeyDown={(event) => {
+																switch (event.key) {
+																	case 'ArrowDown':
+																		event.preventDefault();
+																		selectFocusedRowByIndex(rowIndex + 1);
+																		return;
+																	case 'ArrowUp':
+																		event.preventDefault();
+																		selectFocusedRowByIndex(rowIndex - 1);
+																		return;
+																	case 'Home':
+																		event.preventDefault();
+																		selectFocusedRowByIndex(0);
+																		return;
+																	case 'End':
+																		event.preventDefault();
+																		selectFocusedRowByIndex(rows.length - 1);
+																		return;
+																	default:
+																		return;
+																}
+															}}
+															onClick={(event) => {
+																event.stopPropagation();
+																selectTargetElement();
+															}}
+														>
+															{name}
+														</button>
+													</span>
+												</EmbeddedFormTooltip>
 												{hasEmbeddedFormWarning && (
 													<span id={embeddedFormDescriptionId} className="sr-only">
 														{t('operate.processes.migration.embeddedFormElement')}

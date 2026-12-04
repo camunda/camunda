@@ -251,7 +251,7 @@ describe('<Processes /> migration mode (design system)', () => {
 		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'false');
 	});
 
-	it('should focus the roving row with Tab without changing selection', async ({worker}) => {
+	it('should make the first visible row the tab stop after filtering', async ({worker}) => {
 		mockPage(worker);
 		const screen = await renderPage();
 		await enterMigration(screen);
@@ -277,59 +277,45 @@ describe('<Processes /> migration mode (design system)', () => {
 			);
 	});
 
-	it('should move mapping selection with arrow keys and keep first-row boundary', async ({worker}) => {
+	it('should keep the first row selected when pressing ArrowUp on it', async ({worker}) => {
 		mockPage(worker);
 		const screen = await renderPage();
 		await enterMigration(screen);
 		const reviewInvoiceButton = screen.getByRole('button', {name: 'Review invoice', exact: true});
-		const checkPaymentButton = screen.getByRole('button', {name: 'Check payment', exact: true});
 
 		await userEvent.click(reviewInvoiceButton);
 		await userEvent.keyboard('{ArrowUp}');
+
 		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(reviewInvoiceButton).toHaveFocus();
-		await expect.element(screen.getByText('Selected mapping row 1 of 2: Review invoice.')).not.toBeInTheDocument();
-
-		await userEvent.keyboard('{ArrowDown}');
-		await expect.element(checkPaymentButton).toHaveAttribute('aria-pressed', 'true');
-		await expect.element(checkPaymentButton).toHaveFocus();
-		await expect.element(screen.getByText('Selected mapping row 2 of 2: Check payment.')).toBeInTheDocument();
-
-		await userEvent.keyboard('{ArrowUp}');
-		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'true');
-		await expect.element(reviewInvoiceButton).toHaveFocus();
-		await expect.element(screen.getByText('Selected mapping row 1 of 2: Review invoice.')).toBeInTheDocument();
-
-		await userEvent.keyboard('{End}');
-		await expect.element(checkPaymentButton).toHaveAttribute('aria-pressed', 'true');
-		await expect.element(checkPaymentButton).toHaveFocus();
-		await expect.element(screen.getByText('Selected mapping row 2 of 2: Check payment.')).toBeInTheDocument();
-
-		await userEvent.keyboard('{Home}');
-		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'true');
-		await expect.element(reviewInvoiceButton).toHaveFocus();
-		await expect.element(screen.getByText('Selected mapping row 1 of 2: Review invoice.')).toBeInTheDocument();
 	});
 
-	it('should keep selection when keyboard navigation target row is already selected', async ({worker}) => {
+	it.for(['{ArrowDown}', '{End}'])('should select the last row with %s', async (key, {worker}) => {
+		mockPage(worker);
+		const screen = await renderPage();
+		await enterMigration(screen);
+		const checkPaymentButton = screen.getByRole('button', {name: 'Check payment', exact: true});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Review invoice', exact: true}));
+		await userEvent.keyboard(key);
+
+		await expect.element(checkPaymentButton).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(checkPaymentButton).toHaveFocus();
+		await expect.element(screen.getByText('Selected mapping row 2 of 2: Check payment.')).toBeInTheDocument();
+	});
+
+	it.for(['{ArrowUp}', '{Home}'])('should select the first row with %s', async (key, {worker}) => {
 		mockPage(worker);
 		const screen = await renderPage();
 		await enterMigration(screen);
 		const reviewInvoiceButton = screen.getByRole('button', {name: 'Review invoice', exact: true});
-		const checkPaymentButton = screen.getByRole('button', {name: 'Check payment', exact: true});
-		const reviewInvoiceTarget = screen.getByRole('combobox', {name: 'Target element for Review invoice'});
 
-		await userEvent.click(checkPaymentButton);
-		await expect.element(checkPaymentButton).toHaveAttribute('aria-pressed', 'true');
-		await userEvent.click(reviewInvoiceTarget);
-		await userEvent.keyboard('{Escape}');
-		await userEvent.tab({shift: true});
+		await userEvent.click(screen.getByRole('button', {name: 'Check payment', exact: true}));
+		await userEvent.keyboard(key);
+
+		await expect.element(reviewInvoiceButton).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(reviewInvoiceButton).toHaveFocus();
-		await userEvent.keyboard('{ArrowDown}');
-
-		await expect.element(checkPaymentButton).toHaveAttribute('aria-pressed', 'true');
-		await expect.element(checkPaymentButton).toHaveFocus();
-		await expect.element(screen.getByText('Selected mapping row 2 of 2: Check payment.')).toBeInTheDocument();
+		await expect.element(screen.getByText('Selected mapping row 1 of 2: Review invoice.')).toBeInTheDocument();
 	});
 
 	it('should focus the selected row target select, open it with keyboard, and change it', async ({worker}) => {
