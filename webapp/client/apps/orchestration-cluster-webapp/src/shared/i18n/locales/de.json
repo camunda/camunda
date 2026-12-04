@@ -1448,7 +1448,8 @@
 					"operationStateLoading": "Vorgangsstatus werden geladen",
 					"operationFailed": "Operation fehlgeschlagen",
 					"failureDetails": "Fehlerdetails",
-					"expandFailure": "Fehlerdetails für Instanz {{key}} anzeigen",
+					"expandFailure": "Fehlerdetails anzeigen",
+					"collapseFailure": "Fehlerdetails ausblenden",
 					"operations": {
 						"header": "Vorgänge",
 						"resolveIncidentsFailed": "Wiederholung der Incidents fehlgeschlagen",
@@ -1580,9 +1581,6 @@
 					"delete": "Löschen",
 					"discard": "Verwerfen",
 					"bulkActionsLabel": "Massenaktionen",
-					"itemsSelected": "{{count}} Elemente ausgewählt",
-					"itemSelected": "{{count}} Element ausgewählt",
-					"itemsSelectedTruncated": "{{count}}+ Elemente ausgewählt",
 					"selectAll": "Alle Elemente auswählen",
 					"deleteModalHeading": "Operation anwenden",
 					"deleteModalCancel": "Abbrechen",
@@ -1594,7 +1592,8 @@
 					"deleteSuccessSubtitle": "Sie können den Fortschritt auf der Seite Batch-Operationen verfolgen",
 					"deleteSuccessActionLabel": "Zu den Operationsdetails",
 					"instanceSelected": "{{count}} Instanz ausgewählt",
-					"instancesSelected": "{{count}} Instanzen ausgewählt"
+					"instancesSelected": "{{count}} Instanzen ausgewählt",
+					"instancesSelectedTruncated": "{{count}}+ Instanzen ausgewählt"
 				},
 				"definitionDeletion": {
 					"buttonTitle": "DRD \"{{name}}\" und alle Entscheidungsinstanzen löschen",

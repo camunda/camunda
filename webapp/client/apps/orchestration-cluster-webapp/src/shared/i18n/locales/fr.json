@@ -1451,7 +1451,8 @@
 					"operationStateLoading": "Chargement des états des opérations",
 					"operationFailed": "Échec de l'opération",
 					"failureDetails": "Détails de l'échec",
-					"expandFailure": "Afficher les détails de l'échec pour l'instance {{key}}",
+					"expandFailure": "Afficher les détails de l'échec",
+					"collapseFailure": "Masquer les détails de l'échec",
 					"operations": {
 						"header": "Opérations",
 						"resolveIncidentsFailed": "Échec de la relance des incidents",
@@ -1583,9 +1584,6 @@
 					"delete": "Supprimer",
 					"discard": "Annuler",
 					"bulkActionsLabel": "Actions groupées",
-					"itemsSelected": "{{count}} éléments sélectionnés",
-					"itemSelected": "{{count}} élément sélectionné",
-					"itemsSelectedTruncated": "{{count}}+ éléments sélectionnés",
 					"selectAll": "Sélectionner tous les éléments",
 					"deleteModalHeading": "Appliquer l'opération",
 					"deleteModalCancel": "Annuler",
@@ -1597,7 +1595,8 @@
 					"deleteSuccessSubtitle": "Vous pouvez suivre son avancement dans la page Opérations par lot",
 					"deleteSuccessActionLabel": "Voir les détails de l'opération",
 					"instanceSelected": "{{count}} instance sélectionnée",
-					"instancesSelected": "{{count}} instances sélectionnées"
+					"instancesSelected": "{{count}} instances sélectionnées",
+					"instancesSelectedTruncated": "{{count}}+ instances sélectionnées"
 				},
 				"definitionDeletion": {
 					"buttonTitle": "Supprimer le DRD « {{name}} » et toutes les instances de décision",

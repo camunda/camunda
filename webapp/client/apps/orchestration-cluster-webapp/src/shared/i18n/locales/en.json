@@ -1460,7 +1460,8 @@
 					"operationStateLoading": "Loading operation states",
 					"operationFailed": "Operation failed",
 					"failureDetails": "Failure details",
-					"expandFailure": "Show failure details for instance {{key}}",
+					"expandFailure": "Show failure details",
+					"collapseFailure": "Hide failure details",
 					"operations": {
 						"header": "Operations",
 						"resolveIncidentsFailed": "Failed to retry incidents",
@@ -1592,9 +1593,6 @@
 					"delete": "Delete",
 					"discard": "Discard",
 					"bulkActionsLabel": "Bulk actions",
-					"itemsSelected": "{{count}} items selected",
-					"itemSelected": "{{count}} item selected",
-					"itemsSelectedTruncated": "{{count}}+ items selected",
 					"selectAll": "Select all items",
 					"deleteModalHeading": "Apply operation",
 					"deleteModalCancel": "Cancel",
@@ -1606,7 +1604,8 @@
 					"deleteSuccessSubtitle": "You can track its progress in the batch operation page",
 					"deleteSuccessActionLabel": "Go to operation details",
 					"instanceSelected": "{{count}} instance selected",
-					"instancesSelected": "{{count}} instances selected"
+					"instancesSelected": "{{count}} instances selected",
+					"instancesSelectedTruncated": "{{count}}+ instances selected"
 				},
 				"definitionDeletion": {
 					"buttonTitle": "Delete DRD \"{{name}}\" and all decision instances",

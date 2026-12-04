@@ -11,6 +11,7 @@ import {operateRouteGuard} from '#/operate/shared/OperateRouteGuard/operateRoute
 
 const Route = createFileRoute('/_shadcn/_auth/operate/$')({
 	...operateRouteGuard,
+	head: () => ({meta: [{title: 'Operate - Camunda'}]}),
 	beforeLoad: async (ctx) => {
 		await operateRouteGuard.beforeLoad(ctx);
 		throw notFound();

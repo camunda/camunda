@@ -132,3 +132,12 @@ test.describe('logout', () => {
 		await expect(operateDashboardPage.header.logoutMenuItem).toBeHidden();
 	});
 });
+
+test.describe('unknown route', () => {
+	test('should keep the Operate tab title on the not found page', async ({page}) => {
+		await page.goto('/operate/unknown-page');
+
+		await expect(page.getByRole('heading', {name: '404 - Page not found'})).toBeVisible();
+		await expect(page).toHaveTitle('Operate - Camunda');
+	});
+});
