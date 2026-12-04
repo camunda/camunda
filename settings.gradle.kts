@@ -354,6 +354,8 @@ registerProject(":zeebe-backup-store-common", "zeebe/backup-stores/common")
 
 registerProject(":zeebe-backup", "zeebe/backup")
 
+registerProject(":zeebe-backup-segment", "zeebe/backup-segment")
+
 registerProject(":zeebe-backup-store-azure", "zeebe/backup-stores/azure")
 
 registerProject(":zeebe-logstreams", "zeebe/logstreams")
