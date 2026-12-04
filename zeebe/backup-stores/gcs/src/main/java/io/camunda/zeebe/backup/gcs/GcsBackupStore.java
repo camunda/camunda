@@ -29,9 +29,11 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import io.camunda.zeebe.backup.common.Manifest;
 import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.backup.common.SemaphoreLeasedScheduler;
@@ -72,6 +74,7 @@ public final class GcsBackupStore implements BackupStore {
   private final Semaphore deleteConcurrencyLimit = new Semaphore(DELETE_PARALLELISM);
   private final ManifestManager manifestManager;
   private final FileSetManager fileSetManager;
+  private final ObjectStore objectStore;
   private final Storage client;
   private final BucketInfo bucketInfo;
   private final String basePath;
@@ -90,18 +93,24 @@ public final class GcsBackupStore implements BackupStore {
         Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("zeebe-backup-gcs-", 0).factory());
     manifestManager = new ManifestManager(client, bucketInfo, basePath, executor);
+    final var transferConcurrencyLimit = new Semaphore(config.maxConcurrentTransfers(), true);
     fileSetManager =
         new FileSetManager(
-            client,
-            bucketInfo,
-            basePath,
-            executor,
-            config.maxConcurrentTransfers(),
-            config.bufferSize());
+            client, bucketInfo, basePath, executor, transferConcurrencyLimit, config.bufferSize());
+    objectStore =
+        ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit)
+            .wrap(
+                new GcsObjectStore(
+                    client, config.bucketName(), basePath, config.bufferSize(), config.retry()));
   }
 
   public static BackupStore of(final GcsBackupConfig config) {
     return new GcsBackupStore(config);
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore;
   }
 
   @Override
