@@ -45,6 +45,8 @@ public final class BpmnStateTransitionBehavior {
       "The Processor for the element type %s is already migrated no need to call %s again this is already done in the BpmnStreamProcessor for you. Happy to help :) ";
   private static final String NO_PROCESS_FOUND_MESSAGE =
       "Expected to find a deployed process for process id '%s', but none found.";
+  private static final String NO_CONTAINER_ELEMENT_FOUND_MESSAGE =
+      "Expected to find the container element with id '%s' and type '%s' in the process definition with key '%d', but none found.";
 
   private final ProcessInstanceRecord childInstanceRecord = new ProcessInstanceRecord();
   private final ProcessInstanceRecord followUpInstanceRecord = new ProcessInstanceRecord();
@@ -661,7 +663,7 @@ public final class BpmnStateTransitionBehavior {
 
     if (flowScope != null) {
       containerContext = stateBehavior.getFlowScopeContext(childContext);
-      containerScope = flowScope;
+      containerScope = getContainerScope(flowScope, containerContext, childContext);
 
     } else if (childContext.getParentElementInstanceKey() > 0) {
       // no flow scope, it is called from a parent process
@@ -675,6 +677,46 @@ public final class BpmnStateTransitionBehavior {
     final var containerProcessor = processorLookUp.apply(containerScope.getElementType());
 
     return containerFunction.apply(containerProcessor, containerScope, containerContext);
+  }
+
+  /**
+   * Returns the element of the container instance. This is usually the modeled flow scope of the
+   * child. A compensation handler runs in the scope of its throw event, so the element is then
+   * looked up by the id and type of the container instance.
+   */
+  private ExecutableFlowElement getContainerScope(
+      final ExecutableFlowElement flowScope,
+      final BpmnElementContext containerContext,
+      final BpmnElementContext childContext) {
+
+    if (isElementOf(flowScope, containerContext)) {
+      return flowScope;
+    }
+
+    return stateBehavior
+        .getProcess(containerContext.getProcessDefinitionKey(), containerContext.getTenantId())
+        .map(DeployedProcess::getProcess)
+        .map(
+            process ->
+                process.getElementById(
+                    containerContext.getElementId(),
+                    containerContext.getBpmnElementType(),
+                    ExecutableFlowElement.class))
+        .orElseThrow(
+            () ->
+                new BpmnProcessingException(
+                    childContext,
+                    String.format(
+                        NO_CONTAINER_ELEMENT_FOUND_MESSAGE,
+                        BufferUtil.bufferAsString(containerContext.getElementId()),
+                        containerContext.getBpmnElementType(),
+                        containerContext.getProcessDefinitionKey())));
+  }
+
+  private static boolean isElementOf(
+      final ExecutableFlowElement element, final BpmnElementContext context) {
+    return element.getElementType() == context.getBpmnElementType()
+        && BufferUtil.equals(element.getId(), context.getElementId());
   }
 
   private ExecutableCallActivity getParentProcessScope(
