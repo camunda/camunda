@@ -274,6 +274,28 @@ describe('<DecisionFilters /> (design system)', () => {
 			.toMatchObject({decisionDefinitionId: 'order', decisionDefinitionVersion: 5, tenantId: 'tenant-b'});
 	});
 
+	it('should clear both the decision and the version when the unscoped fallback entry is deselected', async ({
+		worker,
+	}) => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(MULTI_TENANCY_CONFIG));
+		worker.use(
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser({tenants: TENANTS}))}),
+			mockDefinitions([
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 3, tenantId: 'tenant-a'}),
+				createDecisionDefinition({decisionDefinitionId: 'order', name: 'Order', version: 5, tenantId: 'tenant-b'}),
+			]),
+		);
+		const screen = await renderWithRouter(TenantHarness, {
+			path: PATH,
+			initialEntry: `${PATH}?decisionDefinitionId=order&decisionDefinitionVersion=3&tenantId=all`,
+		});
+
+		await userEvent.click(screen.getByLabelText('Name'));
+		await userEvent.click(screen.getByRole('option', {name: 'order', exact: true}));
+
+		await expect.poll(() => screen.router.state.location.search).toEqual({tenantId: 'all'});
+	});
+
 	it('should not add the tenant to the URL or the label when multi tenancy is disabled', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
