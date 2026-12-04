@@ -142,6 +142,12 @@ orchestration:
           resourceId: "*"
           permissions:
             - CREATE
+        - ownerType: CLIENT
+          ownerId: orchestration
+          resourceType: DECISION_DEFINITION
+          resourceId: "*"
+          permissions:
+            - CREATE_DECISION_INSTANCE
   # For simplicity of the deployment, we override the names to camunda
   # This means we will have pods like: camunda-0, camunda-1, camunda-2
   fullnameOverride: camunda
