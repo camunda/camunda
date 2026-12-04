@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {afterEach, beforeEach, describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
@@ -55,6 +55,7 @@ beforeEach(() => {
 
 afterEach(async () => {
 	await cleanup();
+	Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true, writable: true});
 });
 
 function incidentsResponse(items: Incident[]) {
@@ -309,6 +310,46 @@ describe('<IncidentsTab /> (design system)', () => {
 
 		await expect.element(screen.getByText('2251799813685291')).toBeVisible();
 		await expect.element(screen.getByRole('definition').filter({hasText: 'at line 3'})).toBeVisible();
+		await expect.element(incidentRow(screen, 'Expression failed').getByText('Selected')).not.toBeInTheDocument();
+	});
+
+	it('should offer the full error message viewer only for long or multiline error messages', async ({worker}) => {
+		worker.use(...enrichment());
+		worker.use(
+			mockQueryProcessInstanceIncidentsEndpoint({
+				successResponse: incidentsResponse([
+					createIncident({incidentKey: '1', errorMessage: 'Multiline failure\nat line 3'}),
+					createIncident({incidentKey: '2', errorMessage: 'Short failure'}),
+				]),
+			}),
+		);
+		const screen = await renderIncidents();
+
+		await userEvent.click(incidentRow(screen, 'Multiline failure').getByRole('button', {name: 'Expand row'}));
+		await userEvent.click(incidentRow(screen, 'Short failure').getByRole('button', {name: 'Expand row'}));
+
+		await expect.element(screen.getByRole('button', {name: 'More'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'More'}).nth(1)).not.toBeInTheDocument();
+	});
+
+	it('should show the full error message in a dialog and copy it', async ({worker}) => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', {value: {writeText}, configurable: true, writable: true});
+		const errorMessage = 'Expression failed\nat line 3';
+		worker.use(...enrichment());
+		worker.use(
+			mockQueryProcessInstanceIncidentsEndpoint({successResponse: incidentsResponse([createIncident({errorMessage})])}),
+		);
+		const screen = await renderIncidents();
+		await userEvent.click(incidentRow(screen, 'Expression failed').getByRole('button', {name: 'Expand row'}));
+
+		await userEvent.click(screen.getByRole('button', {name: 'More'}));
+
+		const dialog = screen.getByRole('dialog', {name: /Error$/});
+		await expect.element(dialog).toBeVisible();
+		await expect.element(dialog.getByText(/at line 3/)).toBeVisible();
+		await userEvent.click(dialog.getByRole('button', {name: 'Copy', exact: true}));
+		expect(writeText).toHaveBeenCalledWith(errorMessage);
 		await expect.element(incidentRow(screen, 'Expression failed').getByText('Selected')).not.toBeInTheDocument();
 	});
 
