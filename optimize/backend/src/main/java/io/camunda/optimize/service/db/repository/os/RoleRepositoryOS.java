@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.Refresh;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.DeleteRequest;
@@ -75,10 +76,32 @@ public class RoleRepositoryOS implements RoleRepository {
       // inherit them
       osClient.deleteByQuery(membersOf(role.roleId()), true, ROLE_INDEX_NAME);
     }
+    index(role, OpType.Index);
+  }
+
+  @Override
+  public boolean insertIfAbsent(final RoleDto role) {
+    if (get(role.roleId()).isPresent()) {
+      return false;
+    }
+    osClient.deleteByQuery(membersOf(role.roleId()), true, ROLE_INDEX_NAME);
+    try {
+      index(role, OpType.Create);
+      return true;
+    } catch (final RuntimeException e) {
+      if (MappingRuleRepositoryOS.isConflict(e)) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  private void index(final RoleDto role, final OpType opType) {
     osClient.index(
         new IndexRequest.Builder<Map<String, Object>>()
             .index(ROLE_INDEX_NAME)
             .id(RoleDto.documentId(role.roleId()))
+            .opType(opType)
             .refresh(Refresh.True)
             .document(role.toDocument()));
   }

@@ -89,7 +89,7 @@ public class MappingRuleRepositoryOS implements MappingRuleRepository {
    * The OpenSearch transport reports the 409 of an existing id as a {@link ResponseException},
    * which the client wraps, so look for it along the cause chain.
    */
-  private static boolean isConflict(final Throwable error) {
+  static boolean isConflict(final Throwable error) {
     for (Throwable cause = error; cause != null; cause = cause.getCause()) {
       if (cause instanceof final ResponseException response
           && response.status() == HttpStatus.CONFLICT.value()) {
