@@ -608,6 +608,7 @@ test.describe('task details page', () => {
   });
 
   test('task completion with select form', async ({
+    page,
     taskPanelPage,
     taskDetailsPage,
   }) => {
@@ -622,9 +623,19 @@ test.describe('task details page', () => {
 
     await taskPanelPage.filterBy('Completed');
     await taskPanelPage.assertCompletedHeadingVisible();
-    await taskPanelPage.openTask('Select User Task');
 
-    await expect(taskDetailsPage.form).toContainText('Value');
+    // The reopened completed task can briefly render the select placeholder
+    // before the submitted value rehydrates, so re-open and reassert on reload.
+    await waitForAssertion({
+      assertion: async () => {
+        await taskPanelPage.openTask('Select User Task');
+        await expect(taskDetailsPage.form).toContainText('Value');
+      },
+      onFailure: async () => {
+        await page.reload();
+        await taskPanelPage.assertCompletedHeadingVisible();
+      },
+    });
   });
 
   test('task completion with radio button form', async ({
