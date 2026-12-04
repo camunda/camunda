@@ -23,8 +23,23 @@
 
   <dependencies>
     <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-log-format</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.agrona</groupId>
+      <artifactId>agrona</artifactId>
+    </dependency>
+
+    <dependency>
       <groupId>org.jspecify</groupId>
       <artifactId>jspecify</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>com.github.luben</groupId>
+      <artifactId>zstd-jni</artifactId>
     </dependency>
 
     <dependency>
@@ -40,6 +55,18 @@
     <dependency>
       <groupId>com.fasterxml.jackson.datatype</groupId>
       <artifactId>jackson-datatype-jsr310</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-protocol</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-protocol-impl</artifactId>
+      <scope>test</scope>
     </dependency>
 
     <dependency>
@@ -76,11 +103,17 @@
                     <exclude>*:*:*:*:system</exclude>
                   </excludes>
                   <includes>
+                    <include>io.camunda:zeebe-log-format</include>
+                    <include>org.agrona:agrona</include>
                     <include>org.jspecify:jspecify</include>
+                    <include>com.github.luben:zstd-jni</include>
                     <include>com.fasterxml.jackson.core:jackson-annotations</include>
                     <include>com.fasterxml.jackson.core:jackson-core</include>
                     <include>com.fasterxml.jackson.core:jackson-databind</include>
                     <include>com.fasterxml.jackson.datatype:jackson-datatype-jsr310</include>
+                    <!-- annotation-only; the parent's dependencyManagement turns it from the test-only
+                         zeebe-protocol-impl's transitive compile dependency into provided scope -->
+                    <include>net.jcip:jcip-annotations</include>
                   </includes>
                   <message>zeebe-backup-segment must stay free of broker, journal, Raft, protocol-impl, RocksDB, and ULID dependencies.</message>
                 </bannedDependencies>
