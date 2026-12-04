@@ -24,6 +24,7 @@ import io.camunda.zeebe.engine.processing.common.DecisionBehavior;
 import io.camunda.zeebe.engine.processing.common.ElementActivationBehavior;
 import io.camunda.zeebe.engine.processing.common.EventTriggerBehavior;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
+import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.expression.CombinedEvaluationContext;
 import io.camunda.zeebe.engine.processing.expression.ExpressionBehavior;
 import io.camunda.zeebe.engine.processing.expression.GlobalScopeClusterVariableEvaluationContext;
@@ -105,7 +106,8 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final SecretStoreRegistry secretStoreRegistry,
-      final SecretResolutionScheduler secretResolutionScheduler) {
+      final SecretResolutionScheduler secretResolutionScheduler,
+      final CommandDistributionBehavior commandDistributionBehavior) {
 
     this.storageOrdinalProvider = storageOrdinalProvider;
 
@@ -331,6 +333,7 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             processingState.getElementInstanceState(),
             processingState.getBannedInstanceState(),
             writers.command(),
+            commandDistributionBehavior,
             writers.state(),
             processingState.getKeyGenerator(),
             processDefinitionMetrics);

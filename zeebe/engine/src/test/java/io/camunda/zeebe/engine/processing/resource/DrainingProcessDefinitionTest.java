@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.resource;
 
 import static io.camunda.zeebe.protocol.record.RecordAssert.assertThat;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -25,6 +26,7 @@ import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -674,6 +676,81 @@ public class DrainingProcessDefinitionTest {
   }
 
   @Test
+  public void shouldCompleteDeletionOnlyOnceTheLastInstanceDrains() {
+    // given - a draining definition with a single active instance
+    final var processId = helper.getBpmnProcessId();
+    final var metadata = deployWithJob(processId);
+    final long processDefinitionKey = metadata.getProcessDefinitionKey();
+    final long processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
+    awaitJobCreated(processInstanceKey);
+    drainViaDeletion(processDefinitionKey, true);
+    RecordingExporter.commandDistributionRecords(CommandDistributionIntent.FINISHED)
+        .withDistributionValueType(ValueType.RESOURCE_DELETION)
+        .await();
+
+    // when - the last active instance completes
+    engine.job().ofInstance(processInstanceKey).withType(JOB_TYPE).complete();
+
+    // then - this partition's own share of the deletion completes with its drain, and only then
+    // the distribution completes, deletes the history, and marks the definition fully deleted
+    assertThat(
+            RecordingExporter.records()
+                .limit(
+                    r ->
+                        r.getIntent() == ProcessIntent.FULLY_DELETED
+                            && ((ProcessRecord) r.getValue()).getProcessDefinitionKey()
+                                == processDefinitionKey)
+                .filter(
+                    r ->
+                        r.getValueType() == ValueType.COMMAND_DISTRIBUTION
+                            || r.getValueType() == ValueType.PROCESS
+                            || r.getValueType() == ValueType.BATCH_OPERATION_CREATION))
+        .extracting(Record::getRecordType, Record::getIntent)
+        .containsSubsequence(
+            tuple(RecordType.EVENT, ProcessIntent.DRAINING),
+            tuple(RecordType.EVENT, CommandDistributionIntent.STARTED),
+            tuple(RecordType.EVENT, CommandDistributionIntent.COMPLETION_DEFERRED),
+            tuple(RecordType.EVENT, CommandDistributionIntent.FINISHED),
+            tuple(RecordType.EVENT, ProcessIntent.DELETED),
+            tuple(RecordType.EVENT, CommandDistributionIntent.DEFERRAL_COMPLETED),
+            tuple(RecordType.EVENT, CommandDistributionIntent.PARTITION_COMPLETED),
+            tuple(RecordType.EVENT, CommandDistributionIntent.COMPLETED),
+            tuple(RecordType.COMMAND, ProcessIntent.FULLY_DELETE),
+            tuple(RecordType.COMMAND, BatchOperationIntent.CREATE),
+            tuple(RecordType.EVENT, ProcessIntent.FULLY_DELETED));
+  }
+
+  @Test
+  public void shouldFullyDeleteRightAwayWithoutInstances() {
+    // given
+    final var metadata = deploy(helper.getBpmnProcessId());
+
+    // when
+    final var deletion =
+        engine.resourceDeletion().withResourceKey(metadata.getProcessDefinitionKey()).delete();
+
+    // then - nothing drains, so the single partition completes its own deferred share in the
+    // same step and the distribution completes right away
+    assertThat(
+            RecordingExporter.records()
+                .limit(r -> r.getIntent() == ProcessIntent.FULLY_DELETED)
+                .filter(
+                    r ->
+                        r.getValueType() == ValueType.COMMAND_DISTRIBUTION
+                            || r.getValueType() == ValueType.PROCESS))
+        .extracting(Record::getKey, Record::getRecordType, Record::getIntent)
+        .containsSubsequence(
+            tuple(deletion.getKey(), RecordType.EVENT, CommandDistributionIntent.STARTED),
+            tuple(
+                deletion.getKey(), RecordType.EVENT, CommandDistributionIntent.COMPLETION_DEFERRED),
+            tuple(
+                deletion.getKey(), RecordType.EVENT, CommandDistributionIntent.DEFERRAL_COMPLETED),
+            tuple(deletion.getKey(), RecordType.EVENT, CommandDistributionIntent.COMPLETED),
+            tuple(deletion.getKey(), RecordType.COMMAND, ProcessIntent.FULLY_DELETE),
+            tuple(deletion.getKey(), RecordType.EVENT, ProcessIntent.FULLY_DELETED));
+  }
+
+  @Test
   public void shouldCarryDeleteHistoryIntentOnDrainReport() {
     // given - a draining definition whose deletion also requested its history to be deleted
     final var processId = helper.getBpmnProcessId();
@@ -802,21 +879,13 @@ public class DrainingProcessDefinitionTest {
   }
 
   @Test
-  public void shouldFullyDeleteWhenLastInstanceDrains() {
-    // given - a draining definition on the deployment partition. On this single-partition harness
-    // the real deletion auto-seeds only the local partition (1); a second injected DRAINING event
-    // carries partitions 2 and 3 so ProcessDrainingApplier seeds them too, simulating the rest of a
-    // three-partition cluster.
-    final var processId = helper.getBpmnProcessId();
-    final var metadata = deployWithJob(processId);
+  public void shouldFullyDeleteWhenEveryPartitionReportsDrainOfLegacyDeletion() {
+    // given - a deletion started before the deletion's distribution tracked the drains: its
+    // DRAINING event carries the partitions to drain, so ProcessDrainingApplier seeds one pending
+    // deletion per partition, simulating a three-partition cluster on this single partition
+    final var metadata = deployWithJob(helper.getBpmnProcessId());
     final long processDefinitionKey = metadata.getProcessDefinitionKey();
-    final long processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
-    awaitJobCreated(processInstanceKey);
-    drainViaDeletion(processDefinitionKey);
-    injectDraining(metadata, false, 2, 3);
-
-    // when - the last active instance completes, finalizing locally and reporting drained
-    engine.job().ofInstance(processInstanceKey).withType(JOB_TYPE).complete();
+    injectDraining(metadata, false, 1, 2, 3);
 
     // when - each partition reports it has finished draining (as the deployment partition receives
     // them: a locally-keyed report for partition 1 and forwarded reports for partitions 2 and 3)

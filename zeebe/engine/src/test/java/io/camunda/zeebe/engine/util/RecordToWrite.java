@@ -18,6 +18,7 @@ import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.conditional.ConditionalSubscriptionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessDefinitionRestoreRecord;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.error.ErrorRecord;
 import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListenerBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobBatchRecord;
@@ -51,6 +52,7 @@ import io.camunda.zeebe.protocol.record.intent.AdHocSubProcessInstructionIntent;
 import io.camunda.zeebe.protocol.record.intent.AgentHistoryIntent;
 import io.camunda.zeebe.protocol.record.intent.AgentInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.BufferedCommandIntent;
+import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.ConditionalSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ElementInstanceWalkIntent;
 import io.camunda.zeebe.protocol.record.intent.ErrorIntent;
@@ -271,6 +273,13 @@ public final class RecordToWrite implements LogAppendEntry {
   public RecordToWrite process(final ProcessIntent intent, final Process value) {
     recordMetadata.valueType(ValueType.PROCESS).intent(intent);
     unifiedRecordValue = (ProcessRecord) value;
+    return this;
+  }
+
+  public RecordToWrite commandDistribution(
+      final CommandDistributionIntent intent, final CommandDistributionRecord value) {
+    recordMetadata.valueType(ValueType.COMMAND_DISTRIBUTION).intent(intent);
+    unifiedRecordValue = value;
     return this;
   }
 

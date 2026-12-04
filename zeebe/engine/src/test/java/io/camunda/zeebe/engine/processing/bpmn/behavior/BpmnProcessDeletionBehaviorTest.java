@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import io.camunda.zeebe.engine.metrics.ProcessDefinitionMetrics;
+import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
@@ -24,8 +25,10 @@ import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
+import io.camunda.zeebe.protocol.record.intent.ResourceDeletionIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -47,7 +50,8 @@ final class BpmnProcessDeletionBehaviorTest {
   private MutableProcessingState processingState;
 
   private final StateWriter stateWriter = mock(StateWriter.class);
-  private final TypedCommandWriter commandWriter = mock(TypedCommandWriter.class);
+  private final CommandDistributionBehavior commandDistributionBehavior =
+      mock(CommandDistributionBehavior.class);
   private BpmnProcessDeletionBehavior behavior;
   private long nextKey = 1L;
 
@@ -59,7 +63,8 @@ final class BpmnProcessDeletionBehaviorTest {
             processingState.getAgentDefinitionState(),
             processingState.getElementInstanceState(),
             processingState.getBannedInstanceState(),
-            commandWriter,
+            mock(TypedCommandWriter.class),
+            commandDistributionBehavior,
             stateWriter,
             processingState.getKeyGenerator(),
             new ProcessDefinitionMetrics(
@@ -77,7 +82,7 @@ final class BpmnProcessDeletionBehaviorTest {
     // when
     behavior.finalizeDrainingDefinitionsWithoutLocalInstances();
 
-    // then - each definition is removed locally and its drain reported to the deployment partition
+    // then - each definition is removed locally and the deletions waiting on its drain completed
     assertThat(reportedDrainKeys()).containsExactlyInAnyOrder(keyV1, keyV2, keyOtherTenant);
     assertThat(appendedEventKeys(ProcessIntent.DELETING))
         .containsExactlyInAnyOrder(keyV1, keyV2, keyOtherTenant);
@@ -108,7 +113,7 @@ final class BpmnProcessDeletionBehaviorTest {
     behavior.finalizeDrainingDefinitionsWithoutLocalInstances();
 
     // then - the guard keeps it draining: nothing is reported or removed
-    verifyNoInteractions(commandWriter);
+    verifyNoInteractions(commandDistributionBehavior);
     verifyNoInteractions(stateWriter);
   }
 
@@ -149,10 +154,11 @@ final class BpmnProcessDeletionBehaviorTest {
   }
 
   private List<Long> reportedDrainKeys() {
-    final var captor = ArgumentCaptor.forClass(ProcessRecord.class);
-    verify(commandWriter, atLeast(0))
-        .appendFollowUpCommand(anyLong(), eq(ProcessIntent.DELETE_COMPLETE), captor.capture());
-    return captor.getAllValues().stream().map(ProcessRecord::getProcessDefinitionKey).toList();
+    final var captor = ArgumentCaptor.forClass(Long.class);
+    verify(commandDistributionBehavior, atLeast(0))
+        .completeDeferral(
+            eq(ValueType.RESOURCE_DELETION), eq(ResourceDeletionIntent.DELETE), captor.capture());
+    return captor.getAllValues();
   }
 
   private List<Long> appendedEventKeys(final ProcessIntent intent) {
