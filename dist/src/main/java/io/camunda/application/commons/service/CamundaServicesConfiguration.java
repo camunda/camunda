@@ -175,8 +175,7 @@ public class CamundaServicesConfiguration {
     final var storageType = camunda.getData().getSecondaryStorage().getType();
     final var variableNameLimits =
         VariableNameLimits.of(
-            gatewayRestConfiguration.getMaxNameFieldLength(),
-            storageType.isElasticSearch() || storageType.isOpenSearch());
+            gatewayRestConfiguration.getMaxNameFieldLength(), storageType.isDocumentBased());
     final boolean secondaryStorageEnabled =
         DatabaseTypeUtils.isSecondaryStorageEnabled(environment);
 
