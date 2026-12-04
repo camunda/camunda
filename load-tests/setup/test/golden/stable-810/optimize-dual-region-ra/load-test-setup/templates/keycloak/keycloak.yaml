@@ -66,23 +66,16 @@ spec:
     requests:
       cpu: "1"
       memory: 1Gi
-
   scheduling:
-    affinity:
-      nodeAffinity:
-        requiredDuringSchedulingIgnoredDuringExecution:
-          nodeSelectorTerms:
-            - matchExpressions:
-                - key: component
-                  operator: In
-                  values:
-                    - "benchmark-n2-standard-4"
-                - key: topology.kubernetes.io/zone
-                  operator: In
-                  values:
-                    - "europe-west1-b"
     tolerations:
       - effect: NoSchedule
-        key: nodepool
+        key: load-test
         operator: Equal
-        value: n2-standard-4
+        value: default
+
+  # `scheduling` has no `nodeSelector` field.
+  unsupported:
+    podTemplate:
+      spec:
+        nodeSelector:
+          topology.kubernetes.io/zone: "europe-west1-b"

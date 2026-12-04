@@ -98,13 +98,12 @@ spec:
         fsGroup: 54321
 
       nodeSelector:
-        component: benchmark-n2-standard-8
         topology.kubernetes.io/zone: __AVAILABILITY_ZONE__
 
       tolerations:
-        - key: nodepool
+        - key: load-test
           operator: Equal
-          value: n2-standard-8
+          value: default
           effect: NoSchedule
 
       containers:
