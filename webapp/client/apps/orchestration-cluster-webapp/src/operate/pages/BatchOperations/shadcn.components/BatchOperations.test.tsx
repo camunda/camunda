@@ -14,6 +14,7 @@ import {userEvent} from 'vitest/browser';
 import {useSearch} from '@tanstack/react-router';
 import {z} from 'zod';
 import i18n from 'i18next';
+import {batchOperationSortFieldEnum} from '@camunda/camunda-api-zod-schemas/8.11';
 import {batchOperationsSearchSchema} from '../batchOperations.queries';
 import {mockQueryBatchOperationsEndpoint} from '#/shared-test-modules/mock-handlers';
 import {
@@ -360,5 +361,74 @@ describe('<BatchOperations /> (DS)', () => {
 		await userEvent.click(screen.getByRole('option', {name: '50'}));
 
 		await expect.element(screen.getByRole('link', {name: 'Cancel Process Instance'})).toBeVisible();
+	});
+
+	it('should fall back to the default sort when a bookmarked URL carries a malformed sort', async ({worker}) => {
+		worker.use(
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					sort: z.array(z.object({field: z.literal('endDate'), order: z.literal('DESC')})),
+				}),
+				successResponse: RESPONSE_EXCEEDING_PAGE_SIZE,
+				failureResponse: HttpResponse.json({}, {status: 500}),
+			}),
+		);
+
+		const screen = await renderRoute(`${PATH}?sort=bogus%2BSIDEWAYS`);
+
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).toBeVisible();
+	});
+
+	it('should restore the previous sort and page when navigating back', async ({worker}) => {
+		worker.use(mockQueryBatchOperationsEndpoint({successResponse: RESPONSE_EXCEEDING_PAGE_SIZE}));
+		const screen = await renderRoute();
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Actor'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Next page'}));
+		await expect.element(screen.getByText('21–25 of 25 items · Page 2 of 2')).toBeVisible();
+
+		screen.router.history.back();
+
+		await expect.element(screen.getByText('1–20 of 25 items · Page 1 of 2')).toBeVisible();
+		await expect.poll(() => screen.router.state.location.search).toEqual({sort: 'actorId+DESC'});
+	});
+
+	it('should replace the cached rows with the forbidden page when a refresh is forbidden', async ({worker}) => {
+		worker.use(mockQueryBatchOperationsEndpoint({successResponse: RESPONSE_EXCEEDING_PAGE_SIZE}));
+		const screen = await renderRoute();
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).toBeVisible();
+
+		worker.use(mockQueryBatchOperationsEndpoint({successResponse: HttpResponse.json({}, {status: 403})}));
+		await userEvent.click(screen.getByRole('button', {name: 'Next page'}));
+
+		await expect.element(screen.getByRole('heading', {name: 'You need permission'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).not.toBeInTheDocument();
+	});
+});
+
+describe('batchOperationsSearchSchema', () => {
+	it.for([
+		{sort: 'bogus+DESC'},
+		{sort: 'endDate+SIDEWAYS'},
+		{sort: 'endDate'},
+		{sort: ''},
+		{sort: 42},
+		{sort: true},
+		{sort: ['startDate+ASC']},
+		{sort: {field: 'startDate'}},
+	])('should fall back to the default sort for the malformed sort %o', ({sort}) => {
+		expect(batchOperationsSearchSchema.parse({sort}).sort).toBe('endDate+DESC');
+	});
+
+	it.for(
+		batchOperationSortFieldEnum.options.flatMap((field) =>
+			(['ASC', 'DESC'] as const).map((order) => [field, order] as const),
+		),
+	)('should accept %s with order %s', ([field, order]) => {
+		expect(batchOperationsSearchSchema.parse({sort: `${field}+${order}`}).sort).toBe(`${field}+${order}`);
+	});
+
+	it.for(batchOperationSortFieldEnum.options)('should accept a lowercase order for %s', (field) => {
+		expect(batchOperationsSearchSchema.parse({sort: `${field}+asc`}).sort).toBe(`${field}+ASC`);
 	});
 });

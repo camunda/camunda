@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {describe, expect} from 'vitest';
+import {afterEach, describe, expect} from 'vitest';
 import {render} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
 import {it} from '#/vitest-modules/test-extend';
@@ -16,6 +16,7 @@ import {
 	createBatchOperation,
 	createQueryBatchOperationItemsResponse,
 } from '#/shared-test-modules/api-mocks/batch-operations';
+import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
 import {BatchOperation, BatchOperationSkeleton} from './BatchOperation';
 
@@ -31,6 +32,10 @@ function renderPage() {
 }
 
 describe('<BatchOperation />', () => {
+	afterEach(() => {
+		notificationsStore.reset();
+	});
+
 	it('should render the page title and operation details tiles', async ({worker}) => {
 		worker.use(
 			mockGetBatchOperationEndpoint({
@@ -109,6 +114,51 @@ describe('<BatchOperation />', () => {
 		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/batch-operations');
 		await expect.element(screen.getByText('Summary of items')).not.toBeInTheDocument();
 		await expect.element(screen.getByText('Failed to load batch operation details')).not.toBeInTheDocument();
+	});
+
+	describe('after a not-found redirect', () => {
+		it('should notify that the batch operation was not found', async ({worker}) => {
+			worker.use(
+				mockGetBatchOperationEndpoint({
+					successResponse: HttpResponse.json(createProblemDetails({status: 404}), {status: 404}),
+				}),
+				mockQueryBatchOperationItemsEndpoint({successResponse: EMPTY_ITEMS_RESPONSE}),
+			);
+
+			await renderPage();
+
+			await expect
+				.poll(() => notificationsStore.notifications.map(({title}) => title))
+				.toEqual([`Couldn't find batch operation ${BATCH_OPERATION_KEY}`]);
+		});
+
+		it('should render the batch operation normally when a later read succeeds', async ({worker}) => {
+			worker.use(
+				mockGetBatchOperationEndpoint({
+					successResponse: HttpResponse.json(createProblemDetails({status: 404}), {status: 404}),
+					once: true,
+				}),
+				mockGetBatchOperationEndpoint({
+					successResponse: HttpResponse.json(
+						createBatchOperation({
+							batchOperationKey: BATCH_OPERATION_KEY,
+							batchOperationType: 'MIGRATE_PROCESS_INSTANCE',
+						}),
+					),
+				}),
+				mockQueryBatchOperationItemsEndpoint({successResponse: EMPTY_ITEMS_RESPONSE}),
+			);
+			const screen = await renderPage();
+			await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/batch-operations');
+
+			await screen.router.navigate({
+				to: '/operate/batch-operations/$batchOperationKey',
+				params: {batchOperationKey: BATCH_OPERATION_KEY},
+			});
+
+			await expect.element(screen.getByRole('heading', {name: 'Migrate Process Instance'})).toBeVisible();
+			await expect.element(screen.getByText('Summary of items')).toBeVisible();
+		});
 	});
 });
 
