@@ -51,6 +51,10 @@ public final class BpmnVariableMappingBehavior {
       new VariableSourceRecord().setType(VariableOperationType.OUTPUT_MAPPING);
   private final VariableSourceRecord userTaskCompletionSource =
       VariableSourceRecord.userTaskCompletion();
+  private final VariableSourceRecord userTaskCompletionLocalSource =
+      new VariableSourceRecord().setType(VariableOperationType.USER_TASK_COMPLETION_LOCAL);
+  private final VariableSourceRecord userTaskCompletionOutputMappingSource =
+      new VariableSourceRecord().setType(VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING);
   private final EventScopeInstanceState eventScopeInstanceState;
 
   private final EventTriggerBehavior eventTriggerBehavior;
@@ -173,19 +177,25 @@ public final class BpmnVariableMappingBehavior {
   }
 
   /**
-   * Applies the output mappings of a native user task. It keeps the sources that were written
-   * before event payloads got their own, until camunda/pdp-3517-variable-trace#107 sets the types
-   * of the user task.
+   * Applies the output mappings of a native user task, with the user task as the causing element.
+   * Without output mappings, the user's values carry {@code USER_TASK_COMPLETION}. With them, the
+   * values on the task carry {@code USER_TASK_COMPLETION_LOCAL} and the mapped results carry {@code
+   * USER_TASK_COMPLETION_OUTPUT_MAPPING}.
    */
   public Either<Failure, Void> applyUserTaskOutputMappings(
       final BpmnElementContext context, final ExecutableFlowNode element) {
+    final long elementInstanceKey = context.getElementInstanceKey();
     return applyOutputMappings(
-        context, element, unknownSource, userTaskCompletionSource, userTaskCompletionSource);
+        context,
+        element,
+        mappingSource(userTaskCompletionLocalSource, element, elementInstanceKey),
+        mappingSource(userTaskCompletionSource, element, elementInstanceKey),
+        mappingSource(userTaskCompletionOutputMappingSource, element, elementInstanceKey));
   }
 
   /**
-   * Sets the element that the mapping belongs to on the given source. The source is reused by the
-   * next call, so write the variables before that.
+   * Sets the causing element on the given source. The source is reused by the next call, so write
+   * the variables before that.
    */
   private static VariableSourceRecord mappingSource(
       final VariableSourceRecord source,
