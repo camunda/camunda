@@ -12,7 +12,9 @@ individual jobs don't repeat the same bootstrap. In one step it:
 - registers the Maven problem matcher and configures the Maven cache
   (via [`setup-maven-cache`](../setup-maven-cache));
 - when `build-tool` is `gradle`, sets up Gradle (`gradle/actions/setup-gradle`) instead of the
-  Maven cache; only pushes to `main` and `stable/*` write the Gradle cache, other runs read it;
+  Maven cache; imports `GRADLE_ENCRYPTION_KEY` from Vault to persist the Gradle configuration
+  cache. Fork PRs skip the import and run without configuration-cache persistence. Only pushes
+  to `main` and `stable/*` write the Gradle cache; other runs read it;
 - merges Camunda Nexus + Google Central mirrors with any extra mirrors/servers and
   writes `settings.xml`;
 - optionally sets the build time zone;
@@ -30,8 +32,12 @@ Vault/WIF hang (see that action's README).
 
 - The repository must be checked out first (e.g. `actions/checkout`), since this
   action and its nested actions are referenced by local path.
-- To use any Vault-backed feature (Nexus mirror, DockerHub/Harbor/Minimus login),
-  pass `vault-address` / `vault-jwt-role` / `vault-jwt-path` / `vault-jwt-audience` and grant the job `id-token: write`.
+- To use any Vault-backed feature (Nexus mirror, DockerHub/Harbor/Minimus login, Gradle
+  configuration-cache persistence), pass `vault-address` / `vault-jwt-role` / `vault-jwt-path` /
+  `vault-jwt-audience` and grant the job `id-token: write`.
+- Before running CI with `build-tool: gradle` on a non-fork, provision `GRADLE_ENCRYPTION_KEY`
+  at `secret/data/products/camunda/ci/github-actions` as a base64-encoded 128-bit AES key
+  (`openssl rand -base64 16`). The import fails if the key is missing.
 
 ## Usage
 
