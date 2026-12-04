@@ -18,12 +18,16 @@ import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryA
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryGroups;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryMappingRules;
 import io.camunda.optimize.service.security.access.InMemoryAccessStore.InMemoryRoles;
+import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.authz.AuthorizationChecker;
+import io.camunda.security.core.authz.AuthorizationService;
 import io.camunda.security.core.authz.LazyTokenClaimsConverter;
+import io.camunda.security.core.authz.PropertyAuthorizationEvaluatorRegistry;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +39,14 @@ class StoreAccessResolutionTest {
 
   private static final String OPTIMIZE = "optimize";
   private static final String OPTIMIZE_ADMIN = "optimize-admin";
+
+  private static final RequiredAuthorization<Void> OPTIMIZE_ACCESS =
+      RequiredAuthorization.<Void>of(
+              builder ->
+                  builder
+                      .resourceType(AuthorizationResourceType.COMPONENT)
+                      .permissionType(PermissionType.ACCESS))
+          .withResourceId(OPTIMIZE);
 
   private final InMemoryRoles roles = new InMemoryRoles();
   private final InMemoryGroups groups = new InMemoryGroups();
@@ -184,6 +196,58 @@ class StoreAccessResolutionTest {
         .containsExactly(PermissionType.ACCESS);
   }
 
+  @Test
+  void shouldLetInAUserGrantedOptimizeOrEveryComponent() {
+    // given
+    grant(AuthorizationOwnerType.USER, "analyst", OPTIMIZE);
+    grant(AuthorizationOwnerType.USER, "superuser", "*");
+    roles.upsert(new RoleDto("analysts", "Analysts", null));
+    roles.addMember("analysts", new RoleMemberDto(EntityType.USER, "member"));
+    grant(AuthorizationOwnerType.ROLE, "analysts", OPTIMIZE);
+
+    // when / then
+    assertThat(mayEnter("analyst", true)).isTrue();
+    assertThat(mayEnter("superuser", true)).isTrue();
+    assertThat(mayEnter("member", true)).isTrue();
+  }
+
+  @Test
+  void shouldKeepOutAUserWithoutAGrantOnOptimize() {
+    // given optimize-admin alone does not let in: an admin needs optimize as well
+    grant(AuthorizationOwnerType.USER, "admin", OPTIMIZE_ADMIN);
+    grant(AuthorizationOwnerType.USER, "demo", "operate");
+
+    // when / then
+    assertThat(mayEnter("admin", true)).isFalse();
+    assertThat(mayEnter("demo", true)).isFalse();
+    assertThat(mayEnter("other", true)).isFalse();
+  }
+
+  @Test
+  void shouldLetInEveryUserWithAuthorizationsDisabled() {
+    // when / then, as CSL's AuthorizationService does in the Orchestration Cluster
+    assertThat(mayEnter("other", false)).isTrue();
+  }
+
+  private boolean mayEnter(final String username, final boolean authorizationsEnabled) {
+    final var properties = withGroupsClaim();
+    properties.getAuthorizations().setEnabled(authorizationsEnabled);
+    final var converter =
+        new LazyTokenClaimsConverter(
+            "sub",
+            "client_id",
+            false,
+            new StoreMembershipAdapter(mappingRules, groups, roles, properties));
+    return new AuthorizationService(
+            new AuthorizationChecker(new StoreAuthorizationScopeAdapter(authorizations)),
+            new PropertyAuthorizationEvaluatorRegistry(List.of()),
+            authorizationsEnabled,
+            false,
+            converter)
+        .check(converter.convert(Map.of("sub", username)), OPTIMIZE_ACCESS)
+        .isRight();
+  }
+
   private void grant(
       final AuthorizationOwnerType ownerType, final String ownerId, final String resourceId) {
     authorizations.upsert(
@@ -199,11 +263,15 @@ class StoreAccessResolutionTest {
       final CamundaSecurityLibraryProperties properties,
       final Map<String, Object> claims,
       final String component) {
-    final var membership = new StoreMembershipAdapter(mappingRules, groups, roles, properties);
-    final var authentication =
-        new LazyTokenClaimsConverter("sub", "client_id", false, membership).convert(claims);
     return new AuthorizationChecker(new StoreAuthorizationScopeAdapter(authorizations))
-        .collectPermissionTypes(component, AuthorizationResourceType.COMPONENT, authentication);
+        .collectPermissionTypes(
+            component, AuthorizationResourceType.COMPONENT, authenticate(properties, claims));
+  }
+
+  private CamundaAuthentication authenticate(
+      final CamundaSecurityLibraryProperties properties, final Map<String, Object> claims) {
+    final var membership = new StoreMembershipAdapter(mappingRules, groups, roles, properties);
+    return new LazyTokenClaimsConverter("sub", "client_id", false, membership).convert(claims);
   }
 
   private static CamundaSecurityLibraryProperties withGroupsClaim() {

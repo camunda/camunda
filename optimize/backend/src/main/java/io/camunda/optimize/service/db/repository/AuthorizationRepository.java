@@ -8,8 +8,12 @@
 package io.camunda.optimize.service.db.repository;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.security.api.model.authz.AuthorizationOwnerType;
+import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Authorizations in the {@code authorization} index. Writes refresh the index, so a change is
@@ -20,6 +24,13 @@ public interface AuthorizationRepository {
   Optional<AuthorizationDto> get(String id);
 
   List<AuthorizationDto> getAll();
+
+  /**
+   * The authorizations on {@code resourceType} held by any of the given owners, so an access check
+   * reads only the grants of the principal it decides for. Empty when no owner is given.
+   */
+  List<AuthorizationDto> getByOwners(
+      AuthorizationResourceType resourceType, Map<AuthorizationOwnerType, Set<String>> owners);
 
   /** Inserts the authorization, or replaces it when one with the same id exists. */
   void upsert(AuthorizationDto authorization);

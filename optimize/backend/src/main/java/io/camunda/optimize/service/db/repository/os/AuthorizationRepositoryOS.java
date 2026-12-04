@@ -9,17 +9,28 @@ package io.camunda.optimize.service.db.repository.os;
 
 import static io.camunda.optimize.service.db.DatabaseConstants.AUTHORIZATION_INDEX_NAME;
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
+import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.and;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.matchAll;
+import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.or;
+import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.stringTerms;
+import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.term;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_ID;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_TYPE;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_TYPE;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
+import io.camunda.security.api.model.authz.AuthorizationOwnerType;
+import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.Refresh;
+import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.DeleteRequest;
 import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
@@ -55,11 +66,34 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
 
   @Override
   public List<AuthorizationDto> getAll() {
+    return search(matchAll());
+  }
+
+  @Override
+  public List<AuthorizationDto> getByOwners(
+      final AuthorizationResourceType resourceType,
+      final Map<AuthorizationOwnerType, Set<String>> owners) {
+    final List<Query> ownerQueries =
+        owners.entrySet().stream()
+            .filter(owner -> !owner.getValue().isEmpty())
+            .map(
+                owner ->
+                    and(
+                        term(OWNER_TYPE, owner.getKey().name()),
+                        stringTerms(OWNER_ID, owner.getValue())))
+            .toList();
+    if (ownerQueries.isEmpty()) {
+      return List.of();
+    }
+    return search(and(term(RESOURCE_TYPE, resourceType.name()), or(ownerQueries)));
+  }
+
+  private List<AuthorizationDto> search(final Query query) {
     return osClient
         .scrollValues(
             new SearchRequest.Builder()
                 .index(AUTHORIZATION_INDEX_NAME)
-                .query(matchAll())
+                .query(query)
                 .size(LIST_FETCH_LIMIT),
             Map.class)
         .stream()

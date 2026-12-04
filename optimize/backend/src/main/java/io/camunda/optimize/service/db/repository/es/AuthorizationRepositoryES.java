@@ -9,11 +9,16 @@ package io.camunda.optimize.service.db.repository.es;
 
 import static io.camunda.optimize.service.db.DatabaseConstants.AUTHORIZATION_INDEX_NAME;
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_ID;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.OWNER_TYPE;
+import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_TYPE;
 
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.Refresh;
 import co.elastic.clients.elasticsearch._types.Time;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.GetResponse;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,10 +33,13 @@ import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.condition.ElasticSearchCondition;
+import io.camunda.security.api.model.authz.AuthorizationOwnerType;
+import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -72,6 +80,43 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
 
   @Override
   public List<AuthorizationDto> getAll() {
+    return search(Query.of(q -> q.matchAll(m -> m)));
+  }
+
+  @Override
+  public List<AuthorizationDto> getByOwners(
+      final AuthorizationResourceType resourceType,
+      final Map<AuthorizationOwnerType, Set<String>> owners) {
+    final List<Query> ownerQueries =
+        owners.entrySet().stream()
+            .filter(owner -> !owner.getValue().isEmpty())
+            .map(owner -> ownedBy(owner.getKey(), owner.getValue()))
+            .toList();
+    if (ownerQueries.isEmpty()) {
+      return List.of();
+    }
+    return search(
+        Query.of(
+            q ->
+                q.bool(
+                    b ->
+                        b.filter(
+                                f -> f.term(t -> t.field(RESOURCE_TYPE).value(resourceType.name())))
+                            .should(ownerQueries)
+                            .minimumShouldMatch("1"))));
+  }
+
+  private static Query ownedBy(final AuthorizationOwnerType ownerType, final Set<String> ownerIds) {
+    final List<FieldValue> ids = ownerIds.stream().map(FieldValue::of).toList();
+    return Query.of(
+        q ->
+            q.bool(
+                b ->
+                    b.filter(f -> f.term(t -> t.field(OWNER_TYPE).value(ownerType.name())))
+                        .filter(f -> f.terms(t -> t.field(OWNER_ID).terms(v -> v.value(ids))))));
+  }
+
+  private List<AuthorizationDto> search(final Query query) {
     final int scrollTimeout =
         configurationService.getElasticSearchConfiguration().getScrollTimeoutInSeconds();
     final SearchResponse<Map> response;
@@ -81,7 +126,7 @@ public class AuthorizationRepositoryES implements AuthorizationRepository {
               OptimizeSearchRequestBuilderES.of(
                   s ->
                       s.optimizeIndex(esClient, AUTHORIZATION_INDEX_NAME)
-                          .query(q -> q.matchAll(m -> m))
+                          .query(query)
                           .size(LIST_FETCH_LIMIT)
                           .scroll(Time.of(t -> t.time(scrollTimeout + "s")))),
               Map.class);

@@ -17,6 +17,8 @@ import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.security.api.model.authz.AuthorizationOwnerType;
+import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -196,6 +198,17 @@ final class InMemoryAccessStore {
     @Override
     public List<AuthorizationDto> getAll() {
       return List.copyOf(authorizations.values());
+    }
+
+    @Override
+    public List<AuthorizationDto> getByOwners(
+        final AuthorizationResourceType resourceType,
+        final Map<AuthorizationOwnerType, Set<String>> owners) {
+      return authorizations.values().stream()
+          .filter(grant -> grant.resourceType() == resourceType)
+          .filter(
+              grant -> owners.getOrDefault(grant.ownerType(), Set.of()).contains(grant.ownerId()))
+          .toList();
     }
 
     @Override
