@@ -155,6 +155,7 @@ const ProcessesTab: React.FC = observer(() => {
             : undefined,
         hasStartForm: getIsStartedByForm(startFormFilter.searchParamValue),
         isLatestVersion: true,
+        state: 'ACTIVE',
       },
     },
     {
