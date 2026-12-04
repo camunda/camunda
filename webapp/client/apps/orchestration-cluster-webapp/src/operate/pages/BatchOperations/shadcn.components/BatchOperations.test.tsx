@@ -73,6 +73,17 @@ function responseExceedingPageSize(batchOperationType: 'RESOLVE_INCIDENT' | 'CAN
 
 const RESPONSE_EXCEEDING_PAGE_SIZE = responseExceedingPageSize('RESOLVE_INCIDENT');
 
+function responseWithSingleBatchOperation(actorId: string) {
+	return HttpResponse.json(
+		createQueryBatchOperationsResponse({
+			items: [
+				createBatchOperation({batchOperationKey: `op-${actorId}`, batchOperationType: 'RESOLVE_INCIDENT', actorId}),
+			],
+			page: {totalItems: 21, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+		}),
+	);
+}
+
 function renderPage() {
 	return renderWithRouter(() => <BatchOperations page={1} pageSize={20} sort="endDate+DESC" />, {path: PATH});
 }
@@ -360,5 +371,101 @@ describe('<BatchOperations /> (DS)', () => {
 		await userEvent.click(screen.getByRole('option', {name: '50'}));
 
 		await expect.element(screen.getByRole('link', {name: 'Cancel Process Instance'})).toBeVisible();
+	});
+
+	it('should fall back to the default sort when a bookmarked URL carries a malformed sort', async ({worker}) => {
+		worker.use(
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					sort: z.array(z.object({field: z.literal('endDate'), order: z.literal('DESC')})),
+				}),
+				successResponse: RESPONSE_EXCEEDING_PAGE_SIZE,
+				failureResponse: HttpResponse.json({}, {status: 500}),
+			}),
+		);
+
+		const screen = await renderRoute(`${PATH}?sort=bogus%2BSIDEWAYS`);
+
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).toBeVisible();
+	});
+
+	it('should restore the previous sort and page when navigating back', async ({worker}) => {
+		worker.use(
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(0), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('endDate'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('baseline'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(0), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('actorId'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('sorted-first-page'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(20), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('actorId'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('sorted-second-page'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(0), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('actorId'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('sorted-first-page'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+			mockQueryBatchOperationsEndpoint({
+				schema: z.object({
+					page: z.object({from: z.literal(20), limit: z.literal(20)}),
+					sort: z.array(z.object({field: z.literal('actorId'), order: z.literal('DESC')})),
+				}),
+				successResponse: responseWithSingleBatchOperation('sorted-second-page'),
+				failureResponse: HttpResponse.json({}, {status: 500}),
+				once: true,
+			}),
+		);
+		const screen = await renderRoute();
+		await expect.element(screen.getByText('baseline')).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Sort by Actor'}));
+		await expect.element(screen.getByText('sorted-first-page')).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Actor'})).toHaveAttribute('aria-sort', 'descending');
+		await userEvent.click(screen.getByRole('button', {name: 'Next page'}));
+		await expect.element(screen.getByText('sorted-second-page')).toBeVisible();
+		await expect.element(screen.getByText('21–21 of 21 items · Page 2 of 2')).toBeVisible();
+
+		screen.router.history.back();
+
+		await expect.element(screen.getByText('sorted-first-page')).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Actor'})).toHaveAttribute('aria-sort', 'descending');
+
+		screen.router.history.forward();
+
+		await expect.element(screen.getByText('sorted-second-page')).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Actor'})).toHaveAttribute('aria-sort', 'descending');
+	});
+
+	it('should replace the cached rows with the forbidden page when a refresh is forbidden', async ({worker}) => {
+		worker.use(mockQueryBatchOperationsEndpoint({successResponse: RESPONSE_EXCEEDING_PAGE_SIZE}));
+		const screen = await renderRoute();
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).toBeVisible();
+
+		worker.use(mockQueryBatchOperationsEndpoint({successResponse: HttpResponse.json({}, {status: 403})}));
+		await userEvent.click(screen.getByRole('button', {name: 'Next page'}));
+
+		await expect.element(screen.getByRole('heading', {name: 'You need permission'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'Resolve Incident'})).not.toBeInTheDocument();
 	});
 });
