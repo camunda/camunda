@@ -26,6 +26,13 @@ public record ExecutableCase(DirectBuffer titleVariable, List<ExecutableStage> s
    * @param elementId the id of the sub-process element that models the stage
    * @param name the name of the stage, empty if it has none
    * @param alternative whether the stage is marked as an alternative
+   * @param start whether the walk from the top-level start events reaches the stage first
+   * @param nextStageIds the stages the case can enter directly after this one, in walk order
    */
-  public record ExecutableStage(String elementId, String name, boolean alternative) {}
+  public record ExecutableStage(
+      String elementId,
+      String name,
+      boolean alternative,
+      boolean start,
+      List<String> nextStageIds) {}
 }
