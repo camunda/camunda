@@ -667,7 +667,7 @@ components:
         changeId:
           description: The ID of the cluster change that performs the restore.
           type: string
-          example: "-2"
+          example: "7"
         startedAt:
           description: The time the restore started, as an ISO 8601 timestamp.
           type: string
