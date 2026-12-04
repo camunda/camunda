@@ -10,7 +10,7 @@ package io.camunda.optimize.rest.security.csl;
 import static io.camunda.optimize.rest.security.csl.OptimizeWebAppProviderAdapter.OPTIMIZE_WEB_APP;
 
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
-import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
+import io.camunda.optimize.service.security.access.CslManagementIdentityCondition;
 import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.core.port.in.AuthorizationCheckPort;
@@ -63,11 +63,7 @@ public class OptimizeComponentAccessConfiguration {
   }
 
   @Bean
-  @Conditional(CCSMCondition.class)
-  @ConditionalOnProperty(
-      name = CslAccessStoreCondition.MANAGEMENT_IDENTITY_ENABLED,
-      havingValue = "true",
-      matchIfMissing = true)
+  @Conditional(CslManagementIdentityCondition.class)
   public AuthorizationCheckPort managementIdentityAuthorizationCheckPort(
       final OptimizeComponentAccessPolicy policy) {
     return new OptimizeComponentAuthorizationAdapter(policy);

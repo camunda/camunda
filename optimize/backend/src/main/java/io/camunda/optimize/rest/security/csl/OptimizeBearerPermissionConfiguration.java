@@ -9,6 +9,7 @@ package io.camunda.optimize.rest.security.csl;
 
 import io.camunda.optimize.service.security.CCSMTokenService;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.CslManagementIdentityCondition;
 import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.core.port.in.AuthorizationCheckPort;
@@ -39,10 +40,7 @@ import org.springframework.security.web.access.intercept.AuthorizationFilter;
 public class OptimizeBearerPermissionConfiguration {
 
   @Bean
-  @ConditionalOnProperty(
-      name = CslAccessStoreCondition.MANAGEMENT_IDENTITY_ENABLED,
-      havingValue = "true",
-      matchIfMissing = true)
+  @Conditional(CslManagementIdentityCondition.class)
   public SecurityHeadersCustomizer bearerPermissionFilterCustomizer(
       final CamundaAuthenticationProvider authenticationProvider,
       final CCSMTokenService tokenService) {
