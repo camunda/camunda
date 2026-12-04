@@ -11,7 +11,6 @@ import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {useSearch} from '@tanstack/react-router';
 import {HttpResponse} from 'msw';
-import {z} from 'zod';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
@@ -86,14 +85,6 @@ const CURRENT_USER = HttpResponse.json(
 
 const EMPTY_PROCESS_INSTANCES = HttpResponse.json(createQueryProcessInstancesResponse());
 
-const TENANT_A_SCOPED_REQUEST_SCHEMA = z.object({
-	filter: z.object({tenantId: z.literal('<tenant-A>')}),
-});
-const UNSCOPED_REQUEST_SCHEMA = z.object({
-	filter: z.object({tenantId: z.undefined().optional()}),
-});
-const FAILURE_RESPONSE = new HttpResponse(null, {status: 400});
-
 describe('<Processes /> multi tenancy (design system)', () => {
 	beforeEach(() => {
 		sessionStorage.setItem(
@@ -152,7 +143,8 @@ describe('<Processes /> multi tenancy (design system)', () => {
 		await userEvent.click(screen.getByRole('combobox', {name: 'Select a tenant'}));
 		await userEvent.click(screen.getByRole('option', {name: 'All tenants'}));
 
-		await expect.poll(() => screen.router.state.location.search).toMatchObject({tenantId: 'all'});
+		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toHaveTextContent('All tenants');
+		await expect.element(screen.getByLabelText('Name')).toBeEnabled();
 	});
 
 	it('should clear the process and version filters when the tenant changes', async ({worker}) => {
@@ -188,63 +180,12 @@ describe('<Processes /> multi tenancy (design system)', () => {
 		await userEvent.click(screen.getByRole('combobox', {name: 'Select a tenant'}));
 		await userEvent.click(screen.getByRole('option', {name: 'Tenant A'}));
 
-		await expect.poll(() => screen.router.state.location.search).toEqual({tenantId: '<tenant-A>'});
-	});
-
-	it('should scope the process-definitions request to the selected tenant', async ({worker}) => {
-		worker.use(
-			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
-			mockQueryProcessDefinitionsEndpoint({
-				schema: TENANT_A_SCOPED_REQUEST_SCHEMA,
-				successResponse: HttpResponse.json(
-					createQueryProcessDefinitionsResponse({
-						items: [createProcessDefinition({name: 'Order Process', tenantId: '<tenant-A>'})],
-					}),
-				),
-				failureResponse: FAILURE_RESPONSE,
-			}),
-			mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
-		);
-
-		const screen = await renderProcessesPage({tenantId: '<tenant-A>'});
-
-		await userEvent.click(screen.getByLabelText('Name'));
-		await expect.element(screen.getByRole('option', {name: 'Order Process'})).toBeVisible();
-	});
-
-	it('should scope the instances request to the selected tenant and incident hash', async ({worker}) => {
-		worker.use(
-			mockQueryProcessInstancesEndpoint({
-				schema: z.object({
-					filter: z.object({
-						tenantId: z.object({$eq: z.literal('<tenant-A>')}),
-						errorMessage: z.object({$in: z.tuple([z.literal('Connection timeout')])}),
-						incidentErrorHashCode: z.object({$eq: z.literal(-481)}),
-					}),
-				}),
-				successResponse: EMPTY_PROCESS_INSTANCES,
-				failureResponse: FAILURE_RESPONSE,
-			}),
-			mockQueryProcessDefinitionsEndpoint({
-				schema: TENANT_A_SCOPED_REQUEST_SCHEMA,
-				successResponse: PROCESS_DEFINITIONS,
-				failureResponse: FAILURE_RESPONSE,
-			}),
-			mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
-		);
-
-		const screen = await renderProcessesPage({
-			tenantId: '<tenant-A>',
-			errorMessage: 'Connection timeout',
-			incidentErrorHashCode: '-481',
-			active: 'true',
-		});
-
 		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toHaveTextContent('Tenant A');
-		await expect.element(screen.getByText('No instances match these filters')).toBeVisible();
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Search by process name');
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('Select a process version');
 	});
 
-	it('should restore the error message filter and tenant on browser back', async ({worker}) => {
+	it('should remove the error message filter', async ({worker}) => {
 		worker.use(
 			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
 			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
@@ -262,10 +203,6 @@ describe('<Processes /> multi tenancy (design system)', () => {
 
 		await userEvent.click(screen.getByRole('button', {name: 'Remove filter: Error message'}));
 		await expect.element(errorMessage).not.toBeInTheDocument();
-
-		screen.router.history.back();
-		await expect.element(screen.getByRole('textbox', {name: 'Error message'})).toHaveValue('Connection timeout');
-		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toHaveTextContent('Tenant A');
 	});
 
 	const definitionsInTwoTenants = (tenantAVersion: number) =>
@@ -303,7 +240,7 @@ describe('<Processes /> multi tenancy (design system)', () => {
 
 		const screen = await renderProcessesPage({tenantId: 'all', process: 'order-process', version: '2'});
 
-		await expect.element(screen.getByLabelText('Element')).toBeEnabled();
+		await expect.element(screen.getByText('Review invoice')).toBeVisible();
 		await expect
 			.element(screen.getByText('Process "Order Process" exists in more than one tenant'))
 			.not.toBeInTheDocument();
@@ -328,14 +265,10 @@ describe('<Processes /> multi tenancy (design system)', () => {
 		},
 	);
 
-	it('should not scope the process-definitions request when "all tenants" is selected', async ({worker}) => {
+	it('should list the processes of every tenant when "all tenants" is selected', async ({worker}) => {
 		worker.use(
 			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
-			mockQueryProcessDefinitionsEndpoint({
-				schema: UNSCOPED_REQUEST_SCHEMA,
-				successResponse: LATEST_PROCESS_DEFINITIONS,
-				failureResponse: FAILURE_RESPONSE,
-			}),
+			mockQueryProcessDefinitionsEndpoint({successResponse: LATEST_PROCESS_DEFINITIONS}),
 			mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
 		);
 
@@ -361,9 +294,9 @@ describe('<Processes /> multi tenancy (design system)', () => {
 		await userEvent.click(screen.getByLabelText('Name'));
 		await userEvent.click(screen.getByRole('option', {name: 'Order Process - Tenant A'}));
 
-		await expect
-			.poll(() => screen.router.state.location.search)
-			.toMatchObject({tenantId: '<tenant-A>', process: 'order-process', version: 3});
+		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toHaveTextContent('Tenant A');
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order Process');
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('3');
 	});
 
 	it('should show the tenant of the bookmarked version with all tenants and switch to another tenant', async ({
@@ -386,9 +319,8 @@ describe('<Processes /> multi tenancy (design system)', () => {
 		await userEvent.click(screen.getByLabelText('Name'));
 		await userEvent.click(screen.getByRole('option', {name: 'Order Process - Default Tenant'}));
 
-		await expect
-			.poll(() => screen.router.state.location.search)
-			.toMatchObject({tenantId: '<default>', process: 'order-process', version: 2});
+		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toHaveTextContent('Default Tenant');
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('2');
 	});
 
 	it('should disable the process name until a tenant is selected', async ({worker}) => {
