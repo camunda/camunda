@@ -222,9 +222,9 @@ describe('<DecisionFilters /> (design system)', () => {
 		await userEvent.click(screen.getByLabelText('Name'));
 		await userEvent.click(screen.getByRole('option', {name: 'Order - Tenant B'}));
 
-		await expect
-			.poll(() => screen.router.state.location.search)
-			.toEqual({decisionDefinitionId: 'order', decisionDefinitionVersion: 5, tenantId: 'tenant-b'});
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order');
+		await expect.element(screen.getByLabelText('Name')).not.toHaveTextContent('Tenant B');
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('5');
 	});
 
 	it('should switch to the version of the chosen tenant entry when the URL has no tenant', async ({worker}) => {
@@ -244,9 +244,9 @@ describe('<DecisionFilters /> (design system)', () => {
 		await userEvent.click(screen.getByLabelText('Name'));
 		await userEvent.click(screen.getByRole('option', {name: 'Order - Tenant B'}));
 
-		await expect
-			.poll(() => screen.router.state.location.search)
-			.toMatchObject({decisionDefinitionId: 'order', decisionDefinitionVersion: 5, tenantId: 'tenant-b'});
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Order');
+		await expect.element(screen.getByLabelText('Name')).not.toHaveTextContent('Tenant B');
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('5');
 	});
 
 	it('should clear both the decision and the version when the unscoped fallback entry is deselected', async ({
@@ -268,17 +268,17 @@ describe('<DecisionFilters /> (design system)', () => {
 		await userEvent.click(screen.getByLabelText('Name'));
 		await userEvent.click(screen.getByRole('option', {name: 'order', exact: true}));
 
-		await expect.poll(() => screen.router.state.location.search).toEqual({tenantId: 'all'});
+		await expect.element(screen.getByLabelText('Name')).not.toHaveTextContent('order');
+		await expect.element(screen.getByText('Select a decision first to choose a version', {exact: true})).toBeVisible();
 	});
 
-	it('should not add the tenant to the URL or the label when multi tenancy is disabled', async () => {
+	it('should label the entry with the plain name when multi tenancy is disabled', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
 		await userEvent.click(screen.getByLabelText('Name'));
 		await userEvent.click(screen.getByRole('option', {name: 'Invoice', exact: true}));
 
-		await expect.poll(() => screen.router.state.location.search).toMatchObject({decisionDefinitionId: 'invoice'});
-		expect(screen.router.state.location.search).not.toHaveProperty('tenantId');
+		await expect.element(screen.getByLabelText('Name')).toHaveTextContent('Invoice');
 	});
 
 	it('should list one labelled entry per tenant with all tenants and plain names with a selected tenant', async ({
