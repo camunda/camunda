@@ -151,6 +151,24 @@ describe('<ProcessInstanceVariables /> editing', () => {
 		await expect.element(screen.getByRole('button', {name: 'Add Variable'})).toBeEnabled();
 	});
 
+	it('should keep an invalid edited value and block saving it', async ({worker}) => {
+		worker.use(
+			mockQueryVariablesEndpoint({
+				successResponse: variablesResponse([createVariable({name: 'amount', value: 'true', variableKey: '1'})]),
+			}),
+		);
+		const screen = await renderVariables();
+		const row = variableRow(screen, 'amount');
+
+		await userEvent.click(row.getByRole('button', {name: /^Edit variable /}));
+		await appendToEditor(row.getByText('true', {exact: true}), 'x', row);
+		await userEvent.keyboard('{Escape}');
+
+		await expect.element(row.getByText('truex', {exact: true})).toBeVisible();
+		await expect.element(row.getByText('Value has to be JSON')).toBeVisible();
+		await expect.element(row.getByRole('button', {name: 'Save'})).toBeDisabled();
+	});
+
 	it('should edit the listed value of a complete variable instead of a previously opened full value', async ({
 		worker,
 	}) => {
