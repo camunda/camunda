@@ -14,6 +14,7 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnProcessingException;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceLifecycle;
 import io.camunda.zeebe.engine.processing.common.ElementTreePathBuilder.ElementTreePathProperties;
 import io.camunda.zeebe.engine.processing.common.Failure;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowNode;
@@ -626,7 +627,7 @@ public final class BpmnStateTransitionBehavior {
 
     if (flowScope != null) {
       containerContext = stateBehavior.getFlowScopeContext(childContext);
-      containerScope = getContainerScope(flowScope, containerContext, childContext);
+      containerScope = getContainerScope(childElement, containerContext, childContext);
 
     } else if (childContext.getParentElementInstanceKey() > 0) {
       // no flow scope, it is called from a parent process
@@ -643,16 +644,17 @@ public final class BpmnStateTransitionBehavior {
   }
 
   /**
-   * Returns the element of the container instance. This is usually the modeled flow scope of the
-   * child. A compensation handler runs in the scope of its throw event, so the element is then
-   * looked up by the id and type of the container instance.
+   * Returns the element of the container instance, which is the modeled flow scope of the child. A
+   * compensation handler runs in the scope of its throw event, so the element is then looked up by
+   * the id and type of the container instance. Boundary events of a handler are not covered.
    */
   private ExecutableFlowElement getContainerScope(
-      final ExecutableFlowElement flowScope,
+      final ExecutableFlowElement childElement,
       final BpmnElementContext containerContext,
       final BpmnElementContext childContext) {
 
-    if (isElementOf(flowScope, containerContext)) {
+    final var flowScope = childElement.getFlowScope();
+    if (!isCompensationHandler(childElement) || isElementOf(flowScope, containerContext)) {
       return flowScope;
     }
 
@@ -674,6 +676,10 @@ public final class BpmnStateTransitionBehavior {
                         BufferUtil.bufferAsString(containerContext.getElementId()),
                         containerContext.getBpmnElementType(),
                         containerContext.getProcessDefinitionKey())));
+  }
+
+  private static boolean isCompensationHandler(final ExecutableFlowElement element) {
+    return element instanceof final ExecutableActivity activity && activity.isCompensationHandler();
   }
 
   private static boolean isElementOf(
