@@ -22,6 +22,7 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
@@ -61,6 +62,7 @@ public final class FilesystemBackupStore implements BackupStore {
   private final ExecutorService executor;
   private final FileSetManager fileSetManager;
   private final ManifestManager manifestManager;
+  private final FilesystemObjectStore objectStore;
   private final FilesystemBackupConfig config;
   private final Path rangesDir;
   private final Path metadataBaseDir;
@@ -78,11 +80,13 @@ public final class FilesystemBackupStore implements BackupStore {
     final var manifestsDir = Path.of(config.basePath()).resolve(MANIFESTS_DIRECTORY_NAME);
     rangesDir = Path.of(config.basePath()).resolve(RANGES_PATH);
     metadataBaseDir = Path.of(config.basePath()).resolve(METADATA_DIRECTORY_NAME);
+    final var streamingDir = Path.of(config.basePath()).resolve(STREAMING_DIRECTORY_NAME);
     try {
       FileUtil.ensureDirectoryExists(contentsDir);
       FileUtil.ensureDirectoryExists(manifestsDir);
       FileUtil.ensureDirectoryExists(rangesDir);
       FileUtil.ensureDirectoryExists(metadataBaseDir);
+      FileUtil.ensureDirectoryExists(streamingDir);
     } catch (final IOException e) {
       throw new UncheckedIOException(
           "Unable to create backup directory structure; do you have the right permissions or configuration?",
@@ -91,6 +95,12 @@ public final class FilesystemBackupStore implements BackupStore {
 
     fileSetManager = new FileSetManager(contentsDir);
     manifestManager = new ManifestManager(manifestsDir);
+    objectStore = new FilesystemObjectStore(streamingDir);
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore;
   }
 
   @Override
