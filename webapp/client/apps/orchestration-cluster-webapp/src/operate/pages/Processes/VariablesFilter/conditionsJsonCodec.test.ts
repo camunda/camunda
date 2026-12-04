@@ -56,6 +56,15 @@ describe('conditionsJsonCodec', () => {
 		expect(toVariableEntry(condition)).toEqual({name: 'count', value: {$in: ['1', '2']}});
 	});
 
+	it('should keep large integers in one-of values exact through a Fields to JSON round trip', () => {
+		const condition: VariableCondition = {name: 'orderId', operator: 'oneOf', value: '1234567890123456789, 2'};
+		const result = parseConditionsJson(serializeConditions([condition]));
+
+		expect(result.ok && result.conditions.map(toVariableEntry)).toEqual([
+			{name: 'orderId', value: {$in: ['1234567890123456789', '2']}},
+		]);
+	});
+
 	it('should read the $eq operator and an empty document', () => {
 		expect(parseConditionsJson('[{"name":"status","value":{"$eq":"open"}}]')).toEqual({
 			ok: true,

@@ -17,6 +17,11 @@ type VariableEntry = NonNullable<NonNullable<QueryProcessInstancesRequestBody['f
 type ConditionErrors = {name?: string; value?: string};
 
 const STRUCTURAL_CHARS_RE = /[{}[\]"]/;
+const INTEGER_RE = /^-?(?:0|[1-9]\d*)$/;
+// Strings are matched first, so digits inside of them are consumed and never marked.
+const JSON_STRING_OR_NUMBER_RE = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+const UNSAFE_INTEGER_MARKER = '\0unsafe-integer:';
+const ENCODED_UNSAFE_INTEGER_RE = /"\\u0000unsafe-integer:(-?\d+)"/g;
 
 function isValueRequired(operator: VariableOperator) {
 	return operator !== 'exists' && operator !== 'doesNotExist';
@@ -27,9 +32,40 @@ function getInlineCondition(conditions: VariableCondition[]): VariableCondition 
 	return conditions.length === 1 && condition?.operator === 'equals' ? condition : undefined;
 }
 
+function markUnsafeIntegers(input: string) {
+	return input.replace(JSON_STRING_OR_NUMBER_RE, (token) =>
+		INTEGER_RE.test(token) && !Number.isSafeInteger(Number(token))
+			? JSON.stringify(`${UNSAFE_INTEGER_MARKER}${token}`)
+			: token,
+	);
+}
+
+/**
+ * Parses like `JSON.parse`, but reads integers a double cannot represent as `BigInt`. Variables hold any 64-bit
+ * integer and are matched by their exact JSON text, and the reviver alone would only see the already rounded number.
+ */
+function parseVariableJson(input: string): unknown {
+	return JSON.parse(markUnsafeIntegers(input), (key, value: unknown) => {
+		if (key.startsWith(UNSAFE_INTEGER_MARKER)) {
+			throw new SyntaxError('Unexpected number as JSON object key');
+		}
+		return typeof value === 'string' && value.startsWith(UNSAFE_INTEGER_MARKER)
+			? BigInt(value.slice(UNSAFE_INTEGER_MARKER.length))
+			: value;
+	});
+}
+
+function stringifyVariableJson(value: unknown, space?: number) {
+	return JSON.stringify(
+		value,
+		(_key, member: unknown) => (typeof member === 'bigint' ? `${UNSAFE_INTEGER_MARKER}${member.toString()}` : member),
+		space,
+	).replace(ENCODED_UNSAFE_INTEGER_RE, '$1');
+}
+
 function parseScalar(input: string): unknown {
 	try {
-		return JSON.parse(input);
+		return parseVariableJson(input);
 	} catch {
 		return input;
 	}
@@ -42,7 +78,7 @@ function smartTransformValue(raw: string, operator: VariableOperator): unknown {
 		return '';
 	}
 	try {
-		return JSON.parse(trimmed);
+		return parseVariableJson(trimmed);
 	} catch {
 		if (isList && trimmed.includes(',') && !STRUCTURAL_CHARS_RE.test(trimmed)) {
 			return trimmed
@@ -98,12 +134,15 @@ function toVariableEntry({name, operator, value}: VariableCondition): VariableEn
 			return {name, value: {$like: `*${value}*`}};
 		case 'oneOf': {
 			const parsed = smartTransformValue(value, operator);
-			return {name, value: {$in: (Array.isArray(parsed) ? parsed : [parsed]).map((item) => JSON.stringify(item))}};
+			return {
+				name,
+				value: {$in: (Array.isArray(parsed) ? parsed : [parsed]).map((item) => stringifyVariableJson(item))},
+			};
 		}
 		case 'equals':
-			return {name, value: {$eq: JSON.stringify(smartTransformValue(value, operator))}};
+			return {name, value: {$eq: stringifyVariableJson(smartTransformValue(value, operator))}};
 		case 'notEqual':
-			return {name, value: {$neq: JSON.stringify(smartTransformValue(value, operator))}};
+			return {name, value: {$neq: stringifyVariableJson(smartTransformValue(value, operator))}};
 	}
 }
 
@@ -111,6 +150,8 @@ export {
 	VARIABLE_OPERATORS,
 	isValueRequired,
 	getInlineCondition,
+	parseVariableJson,
+	stringifyVariableJson,
 	smartTransformValue,
 	validateCondition,
 	hasErrors,
