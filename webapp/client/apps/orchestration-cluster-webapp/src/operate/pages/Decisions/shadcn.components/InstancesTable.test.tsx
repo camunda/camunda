@@ -304,7 +304,7 @@ describe('<InstancesTable /> (shadcn)', () => {
 			return (
 				<SizedContainer>
 					<InstancesTable search={{...BASE_SEARCH, sort}} />
-					<output data-testid="sort-param">{sort}</output>
+					<output aria-label="Sort parameter">{sort}</output>
 				</SizedContainer>
 			);
 		};
@@ -350,7 +350,7 @@ describe('<InstancesTable /> (shadcn)', () => {
 			);
 			await userEvent.click(screen.getByRole('button', {name: header, exact: true}));
 
-			await expect.element(screen.getByTestId('sort-param')).toHaveTextContent(`${field}+DESC`);
+			await expect.element(screen.getByRole('status', {name: 'Sort parameter'})).toHaveTextContent(`${field}+DESC`);
 			await expect.element(screen.getByRole('link', {name: '2', exact: true})).toBeVisible();
 		});
 	});
