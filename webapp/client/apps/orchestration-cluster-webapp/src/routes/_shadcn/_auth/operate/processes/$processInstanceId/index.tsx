@@ -6,7 +6,8 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {createFileRoute, redirect} from '@tanstack/react-router';
+import {createFileRoute, redirect, useRouter} from '@tanstack/react-router';
+import type {WaitStateStatistic} from '@camunda/camunda-api-zod-schemas/8.11';
 import {
 	processInstanceQuery,
 	processInstanceWaitStateStatisticsQuery,
@@ -16,6 +17,7 @@ import {getClientConfig} from '#/shared/config/getClientConfig';
 import {isInstanceRunning} from '#/operate/shared/utils/processInstance';
 import {hasProcessLevelWaitState} from '#/operate/shared/utils/waitStates';
 import {migrateLegacyProcessSearch} from '#/operate/shared/utils/migrateLegacyProcessSearch';
+import {GenericErrorPage} from '#/shared/pages/shadcn.components/GenericErrorPage';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processInstanceId/')({
 	beforeLoad: async ({context: {queryClient}, params, search, location}) => {
@@ -30,10 +32,20 @@ export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processI
 			});
 		}
 		const processInstance = await queryClient.ensureQueryData(processInstanceQuery(params.processInstanceId));
-		const waitStateStatistics =
-			getClientConfig().deployment.isWaitStatesEnabled && isInstanceRunning(processInstance)
-				? await queryClient.ensureQueryData(processInstanceWaitStateStatisticsQuery(params.processInstanceId))
-				: [];
+		const isWaitStatesEnabled = getClientConfig().deployment.isWaitStatesEnabled && isInstanceRunning(processInstance);
+		let waitStateStatistics: WaitStateStatistic[] = [];
+
+		if (isWaitStatesEnabled) {
+			const waitStateStatisticsQuery = processInstanceWaitStateStatisticsQuery(params.processInstanceId);
+			try {
+				waitStateStatistics = await queryClient.fetchQuery({
+					...waitStateStatisticsQuery,
+					retry: false,
+				});
+			} catch {
+				return {isWaitStateStatisticsError: true};
+			}
+		}
 		const tab = getDefaultProcessInstanceTab(processInstance, search, {
 			isProcessLevelWaiting: hasProcessLevelWaitState(waitStateStatistics, processInstance.processDefinitionId),
 		});
@@ -48,5 +60,25 @@ export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processI
 			default:
 				throw redirect({to: '/operate/processes/$processInstanceId/variables', ...redirectOptions});
 		}
+	},
+	component: function ProcessInstanceDefaultTabError() {
+		const router = useRouter();
+		const isWaitStateStatisticsError = Route.useRouteContext({
+			select: ({isWaitStateStatisticsError}) => isWaitStateStatisticsError,
+		});
+
+		if (isWaitStateStatisticsError !== true) {
+			return null;
+		}
+
+		return (
+			<GenericErrorPage
+				reset={() =>
+					void router.invalidate({
+						filter: (match) => match.routeId === Route.id,
+					})
+				}
+			/>
+		);
 	},
 });
