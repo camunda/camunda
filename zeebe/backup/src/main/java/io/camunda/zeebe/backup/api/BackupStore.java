@@ -75,4 +75,15 @@ public interface BackupStore {
   CompletableFuture<Void> closeAsync();
 
   CompletableFuture<Void> verifyConnection();
+
+  /**
+   * Returns a raw-byte {@link ObjectStore} view scoped to this backup store's configured base path.
+   *
+   * @throws UnsupportedOperationException if this backup store implementation does not expose an
+   *     object store
+   */
+  default ObjectStore objectStore() {
+    throw new UnsupportedOperationException(
+        getClass().getName() + " does not expose an ObjectStore");
+  }
 }
