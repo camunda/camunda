@@ -11,12 +11,14 @@ import static io.camunda.optimize.service.security.access.CslAccessStoreInitiali
 import static io.camunda.optimize.service.security.access.CslAccessStoreInitializer.OPTIMIZE_COMPONENT;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.db.repository.AuthorizationRepository;
 import io.camunda.optimize.service.db.repository.GroupRepository;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
+import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import java.util.List;
@@ -29,7 +31,7 @@ import org.springframework.stereotype.Component;
 /**
  * Checks that some user, group, role or mapping rule holds both {@code optimize} and {@code
  * optimize-admin}, because otherwise nobody could use the admin API to grant access any more. It is
- * checked at startup.
+ * checked at startup and before every change that could remove the last holder.
  *
  * <p>Only the grants of {@code optimize-admin} are read, and for each of their owners its own
  * grants, so the cost does not grow with the number of users.
@@ -57,6 +59,47 @@ public class OptimizeAdminHolders {
     this.groupRepository = groupRepository;
     this.mappingRuleRepository = mappingRuleRepository;
     this.securityProperties = securityProperties;
+  }
+
+  public void requireOtherHolderWhenRevoking(final AuthorizationDto revoked) {
+    requireOtherHolderOrThrow(grant -> grant.id().equals(revoked.id()));
+  }
+
+  /** Deleting a role, group or mapping rule deletes its grants. */
+  public void requireOtherHolderWhenDeleting(final EntityType type, final String id) {
+    requireOtherHolderOrThrow(
+        grant ->
+            StoreAuthorizationScopeAdapter.entityType(grant.ownerType()) == type
+                && grant.ownerId().equals(id));
+  }
+
+  public void requireOtherHolderWhenRemovingMember(
+      final EntityType parentType,
+      final String parentId,
+      final EntityType memberType,
+      final String memberId) {
+    final boolean lastMember =
+        parentType == EntityType.ROLE
+            ? roleRepository.getMembers(parentId).stream()
+                .allMatch(m -> m.memberType() == memberType && m.memberId().equals(memberId))
+            : groupRepository.getMembers(parentId).stream()
+                .allMatch(m -> m.memberType() == memberType && m.memberId().equals(memberId));
+    // a role or group without members holds nothing, which is the same as deleting it
+    if (lastMember) {
+      requireOtherHolderWhenDeleting(parentType, parentId);
+    }
+  }
+
+  private void requireOtherHolderOrThrow(final Predicate<AuthorizationDto> removed) {
+    if (!existAtLeastOneAdminAfterNodeRemoval(removed)) {
+      throw new BadRequestException(
+          String.format(
+              """
+              Revoking this grant would remove the last holder of both
+              %s and %s
+              so nobody could grant access any more""",
+              OPTIMIZE_COMPONENT, OPTIMIZE_ADMIN_COMPONENT));
+    }
   }
 
   /** Whether somebody holds both {@code optimize} and {@code optimize-admin}. */

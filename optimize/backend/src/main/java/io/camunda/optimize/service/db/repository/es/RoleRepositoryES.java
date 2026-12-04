@@ -18,6 +18,8 @@ import static io.camunda.optimize.service.db.schema.index.RoleIndex.JOIN_PARENT;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.MEMBER_ID;
 import static io.camunda.optimize.service.db.schema.index.RoleIndex.MEMBER_TYPE;
 
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.Refresh;
 import co.elastic.clients.elasticsearch._types.Time;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
@@ -45,6 +47,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -94,21 +97,45 @@ public class RoleRepositoryES implements RoleRepository {
   @Override
   public void upsert(final RoleDto role) {
     if (get(role.roleId()).isEmpty()) {
-      // an addMember racing a delete of this id can leave members behind; a new role must not
-      // inherit them, so abort rather than skip an orphan written during the cleanup
-      taskRepositoryES.tryDeleteByQueryRequest(
-          membersOf(role.roleId()),
-          "orphaned members of role " + role.roleId(),
-          true,
-          true,
-          ROLE_INDEX_NAME);
+      deleteOrphanedMembers(role.roleId());
     }
+    index(role, OpType.Index);
+  }
+
+  @Override
+  public boolean insertIfAbsent(final RoleDto role) {
+    if (get(role.roleId()).isPresent()) {
+      return false;
+    }
+    deleteOrphanedMembers(role.roleId());
+    try {
+      index(role, OpType.Create);
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.CONFLICT.value()) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * An addMember racing a delete of this id can leave members behind; a new role must not inherit
+   * them, so abort rather than skip an orphan written during the cleanup.
+   */
+  private void deleteOrphanedMembers(final String roleId) {
+    taskRepositoryES.tryDeleteByQueryRequest(
+        membersOf(roleId), "orphaned members of role " + roleId, true, true, ROLE_INDEX_NAME);
+  }
+
+  private void index(final RoleDto role, final OpType opType) {
     try {
       esClient.index(
           OptimizeIndexRequestBuilderES.of(
               b ->
                   b.optimizeIndex(esClient, ROLE_INDEX_NAME)
                       .id(RoleDto.documentId(role.roleId()))
+                      .opType(opType)
                       .refresh(Refresh.True)
                       .document(role.toDocument())));
     } catch (final IOException e) {

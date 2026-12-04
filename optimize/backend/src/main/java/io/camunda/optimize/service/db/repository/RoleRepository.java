@@ -31,6 +31,15 @@ public interface RoleRepository {
    */
   void upsert(RoleDto role);
 
+  /**
+   * Inserts the role only if none with the same id exists, atomically, so of two concurrent callers
+   * exactly one succeeds. A new role starts without members, even if a deleted role with the same
+   * id left some behind.
+   *
+   * @return whether the role was inserted
+   */
+  boolean insertIfAbsent(RoleDto role);
+
   /** Deletes the role and all its members; a no-op when the role does not exist. */
   void delete(String roleId);
 
