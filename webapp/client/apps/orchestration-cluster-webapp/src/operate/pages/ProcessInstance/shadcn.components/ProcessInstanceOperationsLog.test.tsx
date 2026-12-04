@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {afterEach, describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
@@ -43,6 +43,10 @@ import {processInstanceSearchSchema} from '../processInstanceSearch';
 import {processInstanceOperationsLogSearchSchema} from '../processInstanceOperationsLog.schema';
 
 const PROCESS_INSTANCE_ID = '2251799813685280';
+
+beforeEach(() => {
+	sessionStorage.setItem('clientConfig', JSON.stringify(createSystemConfiguration()));
+});
 
 afterEach(async () => {
 	await cleanup();
