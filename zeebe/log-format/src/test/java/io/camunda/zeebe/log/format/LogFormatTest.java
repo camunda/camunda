@@ -20,8 +20,12 @@ import io.camunda.zeebe.journal.file.MessageHeaderEncoder;
 import io.camunda.zeebe.journal.file.RecordDataEncoder;
 import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
 import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -186,6 +190,107 @@ final class LogFormatTest {
     assertThat(((RaftEntry.Application) second).applicationData()).isEqualTo(secondApp);
     assertThat(readPositions(first.records())).containsExactly(10L);
     assertThat(readPositions(second.records())).containsExactly(20L);
+  }
+
+  @Test
+  void shouldDetachJournalRecordReaderFromWrappedBufferOnReset() {
+    // given - a small record sliced out of a large backing array
+    final var large = new byte[1 << 20];
+    final var journalBytes = encodeJournalRecord(3L, 10L, encodeInitialEntry(1L));
+    final var slice = sliceOf(large, journalBytes);
+    final var reader = new JournalRecordReader();
+    reader.wrap(slice);
+    assertThat(isReachable(reader, large)).isTrue();
+
+    // when
+    reader.reset();
+
+    // then
+    assertThat(isReachable(reader, large)).isFalse();
+    assertThat(reader.data().capacity()).isZero();
+    assertThat(reader.wrap(journalBytes).index()).isEqualTo(3L);
+  }
+
+  @Test
+  void shouldDetachRaftEntryReaderFromApplicationEntryBufferOnReset() {
+    // given
+    final var large = new byte[1 << 20];
+    final var appData =
+        encodeRecords(List.of(new TestRecord(1, -1, 3, false, new byte[4], new byte[2])), 10L);
+    final var raftBytes = encodeApplicationEntry(1L, 10L, 10L, appData);
+    final var reader = new RaftEntryReader();
+    final var records = reader.readRecords(sliceOf(large, raftBytes));
+    assertThat(isReachable(reader, large)).isTrue();
+
+    // when
+    reader.reset();
+
+    // then
+    assertThat(isReachable(reader, large)).isFalse();
+    assertThat(records.next()).isNull();
+    assertThat(readPositions(reader.readRecords(raftBytes))).containsExactly(10L);
+  }
+
+  @Test
+  void shouldDetachRaftEntryReaderFromConfigurationEntryBufferOnReset() {
+    // given
+    final var large = new byte[1 << 20];
+    final var raftBytes = encodeConfigurationEntry(9L, 5L, List.of("0", "1"), List.of("0"));
+    final var reader = new RaftEntryReader();
+    reader.read(sliceOf(large, raftBytes));
+    assertThat(isReachable(reader, large)).isTrue();
+
+    // when
+    reader.reset();
+
+    // then
+    assertThat(isReachable(reader, large)).isFalse();
+    assertThat(reader.read(raftBytes)).isInstanceOf(RaftEntry.Configuration.class);
+  }
+
+  private static UnsafeBuffer sliceOf(final byte[] backing, final DirectBuffer content) {
+    content.getBytes(0, backing, 5, content.capacity());
+    return new UnsafeBuffer(backing, 5, content.capacity());
+  }
+
+  /** Whether {@code target} is reachable through fields of {@code root}'s library objects. */
+  private static boolean isReachable(final Object root, final Object target) {
+    final var visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    final var pending = new ArrayDeque<>(List.of(root));
+    while (!pending.isEmpty()) {
+      final var object = pending.pop();
+      if (!visited.add(object)) {
+        continue;
+      }
+      for (var type = object.getClass(); type != null; type = type.getSuperclass()) {
+        for (final var field : type.getDeclaredFields()) {
+          if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
+            continue;
+          }
+          final Object value;
+          try {
+            field.setAccessible(true);
+            value = field.get(object);
+          } catch (final ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+          }
+          if (value == target) {
+            return true;
+          }
+          if (value != null && isLibraryObject(value)) {
+            pending.push(value);
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private static boolean isLibraryObject(final Object value) {
+    final var name = value.getClass().getName();
+    return name.startsWith("io.camunda.")
+        || name.startsWith("io.atomix.")
+        || name.startsWith("org.agrona.");
   }
 
   @Test

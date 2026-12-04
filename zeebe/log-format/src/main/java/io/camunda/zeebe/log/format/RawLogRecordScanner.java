@@ -21,6 +21,8 @@ final class RawLogRecordScanner {
 
   static final RawLogRecordCursor<RuntimeException> EMPTY_CURSOR = () -> null;
 
+  private static final DirectBuffer EMPTY_BUFFER = new UnsafeBuffer(new byte[0]);
+
   private static final int MIN_RECORD_LENGTH =
       DataFrameDescriptor.HEADER_LENGTH + LogEntryDescriptor.headerLength(0);
 
@@ -49,6 +51,13 @@ final class RawLogRecordScanner {
       capacity = applicationData.capacity();
       offset = 0;
       return this;
+    }
+
+    /** Detaches this cursor from the wrapped buffer; it yields no records until wrapped again. */
+    void reset() {
+      applicationData.wrap(EMPTY_BUFFER);
+      capacity = 0;
+      offset = 0;
     }
 
     @Override
