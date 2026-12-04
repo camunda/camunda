@@ -11,10 +11,12 @@ import io.camunda.authentication.clusteradmin.ClusterAdminBasicAuthProperties;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.ConfigurationSecretReference;
+import io.camunda.configuration.ConfigurationValues;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.agrona.CloseHelper;
 import org.jspecify.annotations.Nullable;
@@ -22,22 +24,19 @@ import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.config.BeanPostProcessor;
-import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.Environment;
 
 /**
  * Resolves the secret references in the configuration of every physical tenant, and writes their
  * values in place.
  *
- * <p>When the environment holds a reference, this happens as soon as the root {@link Camunda} is
- * bound, so that no other bean can read a reference in place of its value.
+ * <p>This happens as soon as the root {@link Camunda} is bound, so that no other bean can read a
+ * reference in place of its value.
  */
 public final class ConfigurationSecrets
     implements BeanPostProcessor, BeanFactoryAware, DisposableBean {
 
   private final Environment environment;
-  private final boolean holdsReference;
   private @Nullable ConfigurationSecretStores stores;
   private final ConfigurationReferences references = new ConfigurationReferences();
   private @Nullable PhysicalTenantResolver resolver;
@@ -45,7 +44,6 @@ public final class ConfigurationSecrets
 
   public ConfigurationSecrets(final Environment environment) {
     this.environment = environment;
-    holdsReference = holdsReference(environment);
   }
 
   @Override
@@ -55,14 +53,13 @@ public final class ConfigurationSecrets
 
   @Override
   public Object postProcessAfterInitialization(final Object bean, final String beanName) {
-    if (!holdsReference) {
-      return bean;
-    }
     if (bean instanceof final Camunda camunda) {
       resolve(camunda);
-    } else if (bean instanceof final CamundaSecurityLibraryProperties security) {
+    } else if (bean instanceof final CamundaSecurityLibraryProperties security
+        && holdsReference(security)) {
       resolveOwnBinding(security, "security.");
-    } else if (bean instanceof final ClusterAdminBasicAuthProperties clusterAdmin) {
+    } else if (bean instanceof final ClusterAdminBasicAuthProperties clusterAdmin
+        && holdsReference(clusterAdmin)) {
       resolveOwnBinding(clusterAdmin, "security.cluster-admin.basic.");
       clusterAdmin.validate();
     }
@@ -155,38 +152,16 @@ public final class ConfigurationSecrets
                     tenantId, configuration, stores.forPhysicalTenant(tenantId), defaultStore)));
   }
 
-  private static boolean holdsReference(final Environment environment) {
-    return environment instanceof final ConfigurableEnvironment configurable
-        && configurable.getPropertySources().stream()
-            .filter(EnumerablePropertySource.class::isInstance)
-            .map(EnumerablePropertySource.class::cast)
-            .anyMatch(source -> holdsReference(environment, source));
-  }
-
-  private static boolean holdsReference(
-      final Environment environment, final EnumerablePropertySource<?> source) {
-    for (final var name : source.getPropertyNames()) {
-      if (source.getProperty(name) instanceof final CharSequence value
-          && isReference(environment, value.toString())) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** Whether the value is a reference, once its placeholders are resolved where they can be. */
-  private static boolean isReference(final Environment environment, final String value) {
-    if (ConfigurationSecretReference.isReference(value)) {
-      return true;
-    }
-    if (!value.contains("${")) {
-      return false;
-    }
-    try {
-      return ConfigurationSecretReference.isReference(environment.resolvePlaceholders(value));
-    } catch (final IllegalArgumentException e) {
-      // a circular placeholder, which isn't ours to report
-      return false;
-    }
+  private static boolean holdsReference(final Object binding) {
+    final var holdsReference = new AtomicBoolean();
+    ConfigurationValues.walk(
+        binding,
+        (property, field, value) -> {
+          if (ConfigurationSecretReference.isReference(value)) {
+            holdsReference.set(true);
+          }
+          return value;
+        });
+    return holdsReference.get();
   }
 }

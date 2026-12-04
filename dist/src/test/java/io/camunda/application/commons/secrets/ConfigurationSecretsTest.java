@@ -8,7 +8,6 @@
 package io.camunda.application.commons.secrets;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.authentication.clusteradmin.ClusterAdminBasicAuthProperties;
@@ -25,6 +24,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -35,6 +35,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.PropertySource;
 import org.springframework.mock.env.MockEnvironment;
 
 class ConfigurationSecretsTest {
@@ -212,15 +213,6 @@ class ConfigurationSecretsTest {
   }
 
   @Test
-  void shouldIgnoreACircularPlaceholderOutsideTheConfiguration() {
-    // given
-    final var environment = environment(Map.of("unrelated", "${unrelated}"));
-
-    // when / then
-    assertThatCode(() -> new ConfigurationSecrets(environment)).doesNotThrowAnyException();
-  }
-
-  @Test
   void shouldRejectAReferenceThatResolvesToABlankValue() throws IOException {
     // given
     writeSecret("root", "es-password", " ");
@@ -284,6 +276,38 @@ class ConfigurationSecretsTest {
                     secrets.resolve("root").toString(),
                     "camunda." + PASSWORD,
                     "secret:es-password")));
+    context.register(Application.class);
+
+    // when
+    context.refresh();
+
+    // then
+    try (context) {
+      assertThat(context.getBean(PasswordReader.class).password()).isEqualTo("root-password");
+    }
+  }
+
+  @Test
+  void shouldResolveAReferenceFromAPropertySourceThatCantBeListed() throws IOException {
+    // given
+    writeSecret("root", "es-password", "root-password");
+    final var properties =
+        Map.of(
+            "camunda.secrets.internal-config.file.path",
+            secrets.resolve("root").toString(),
+            "camunda." + PASSWORD,
+            "secret:es-password");
+    final var context = new AnnotationConfigApplicationContext();
+    context
+        .getEnvironment()
+        .getPropertySources()
+        .addFirst(
+            new PropertySource<>("test") {
+              @Override
+              public @Nullable Object getProperty(final String name) {
+                return properties.get(name);
+              }
+            });
     context.register(Application.class);
 
     // when
