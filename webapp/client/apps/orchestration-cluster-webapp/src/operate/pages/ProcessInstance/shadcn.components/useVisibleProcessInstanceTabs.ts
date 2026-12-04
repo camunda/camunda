@@ -83,7 +83,7 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 			return;
 		}
 		const isSwitchingToCallActivity =
-			hasSwitchedElement && diagram?.businessObjects[selectedElementId]?.$type === 'bpmn:CallActivity';
+			isDesktop && hasSwitchedElement && diagram?.businessObjects[selectedElementId]?.$type === 'bpmn:CallActivity';
 		previousSelection.current = {processInstanceId, hasSelection, elementId: selectedElementId};
 		const shouldOpenTab = (isFirstSelection && (isDesktop || activeTab === 'history')) || isSwitchingToCallActivity;
 		if (shouldOpenTab && !isModificationModeEnabled) {

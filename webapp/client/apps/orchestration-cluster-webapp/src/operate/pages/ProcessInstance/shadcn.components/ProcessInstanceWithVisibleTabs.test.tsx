@@ -141,7 +141,14 @@ const selectionHandlers = [
 	mockQueryElementInstancesEndpoint({
 		successResponse: HttpResponse.json(createQueryElementInstancesResponse([])),
 	}),
-	mockQueryProcessInstanceIncidentsEndpoint({successResponse: HttpResponse.json(createPaginatedResponse())}),
+	mockQueryProcessInstanceIncidentsEndpoint({
+		successResponse: HttpResponse.json(
+			createPaginatedResponse({
+				items: [createIncident()],
+				page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+			}),
+		),
+	}),
 ] as const;
 
 describe('<ProcessInstanceWithVisibleTabs /> element selection tab redirect', () => {
@@ -206,6 +213,17 @@ describe('<ProcessInstanceWithVisibleTabs /> element selection tab redirect', ()
 		await screen.router.navigate({href: `${PROCESS_PATH}?elementId=call_1`});
 
 		await expect.poll(() => screen.router.state.location.pathname).toBe(`${PROCESS_PATH}/details`);
+	});
+
+	it('should not switch tabs on mobile when switching to a call activity', async ({worker}) => {
+		worker.use(...selectionHandlers);
+		const screen = await renderSelectionShell({isDesktop: false}, '?elementId=task_1');
+		await expect.poll(() => diagramQueryStatus(screen)).toBe('success');
+
+		await screen.router.navigate({href: `${PROCESS_PATH}?elementId=call_1`});
+
+		await expect.poll(() => screen.router.state.location.search).toEqual({elementId: 'call_1'});
+		expect(screen.router.state.location.pathname).toBe(PROCESS_PATH);
 	});
 
 	it('should not switch tabs in modification mode', async ({worker}) => {
