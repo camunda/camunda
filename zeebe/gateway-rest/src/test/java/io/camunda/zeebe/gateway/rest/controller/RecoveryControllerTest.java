@@ -59,15 +59,20 @@ import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
 
 @WebMvcTest(RecoveryController.class)
+@Import(RecoveryControllerTest.ResolvePhysicalTenantFromPath.class)
 public class RecoveryControllerTest extends RestControllerTest {
 
   private static final long RESTORE_CHANGE_ID = 7L;
@@ -474,6 +479,57 @@ public class RecoveryControllerTest extends RestControllerTest {
     assertThat(response).isEqualTo(expected);
   }
 
+  @ParameterizedTest
+  @CsvSource({"/v2/restore, 7", "/physical-tenants/acme/v2/restore, 8"})
+  void shouldReturnChangeIdOfTheAddressedTenantsRestore(
+      final String url, final String expectedChangeId) {
+    // given - two tenants restore concurrently, each through its own cluster change
+    final var broker = MemberId.from("1");
+    final var plan =
+        DependencyChangePlan.init(
+            -2L,
+            OperationGraph.sequential(
+                List.<ClusterConfigurationChangeOperation>of(
+                    new PartitionPreRestoreOperation(broker, 1),
+                    new PartitionRestoreOperation(broker, 1, PartitionRestore.ofBackups(10L)))));
+    final var configuration =
+        new CurrentClusterConfiguration(
+            2,
+            GlobalConfiguration.uninitialized(),
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                new PartitionGroupConfiguration(
+                    1, 1, Map.of(), Optional.empty(), Optional.of(plan), Optional.empty()),
+                "acme",
+                new PartitionGroupConfiguration(
+                    1, 1, Map.of(), Optional.empty(), Optional.of(plan), Optional.empty())),
+            new PhasedChangeState(
+                9,
+                Map.of(
+                    7L,
+                    restoreChangeOf(7, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, plan),
+                    8L,
+                    restoreChangeOf(8, "acme", plan)),
+                List.of()));
+    Mockito.when(recoveryServices.restoreStatus(Mockito.any()))
+        .thenReturn(CompletableFuture.completedFuture(Either.right(configuration)));
+
+    // when
+    final var response =
+        webClient
+            .get()
+            .uri(url)
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .expectBody(RestoreStatusResponse.class)
+            .returnResult()
+            .getResponseBody();
+
+    // then
+    assertThat(response.getChangeId()).isEqualTo(expectedChangeId);
+  }
+
   @Test
   void shouldReturnNotFoundOnceRestoreHasCompleted() {
     // given
@@ -584,6 +640,14 @@ public class RecoveryControllerTest extends RestControllerTest {
         .thenReturn(CompletableFuture.completedFuture(Either.right(configuration)));
   }
 
+  private static PhasedChangePlan restoreChangeOf(
+      final long changeId, final String physicalTenantId, final DependencyChangePlan plan) {
+    return PhasedChangePlan.init(
+        changeId,
+        List.of(new PartitionGroupPhase(Map.of(physicalTenantId, plan.graph()))),
+        plan.startedAt());
+  }
+
   /**
    * The cluster change that started the group's plan, if there is one. Its id differs from the
    * group plan's id, as it does in a real cluster.
@@ -594,14 +658,8 @@ public class RecoveryControllerTest extends RestControllerTest {
       return PhasedChangeState.empty();
     }
     final var change =
-        PhasedChangePlan.init(
-            RESTORE_CHANGE_ID,
-            List.of(
-                new PartitionGroupPhase(
-                    Map.of(
-                        PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
-                        pendingChanges.get().graph()))),
-            pendingChanges.get().startedAt());
+        restoreChangeOf(
+            RESTORE_CHANGE_ID, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, pendingChanges.get());
     return new PhasedChangeState(
         RESTORE_CHANGE_ID + 1, Map.of(RESTORE_CHANGE_ID, change), List.of());
   }
@@ -693,5 +751,15 @@ public class RecoveryControllerTest extends RestControllerTest {
 
     Mockito.verify(recoveryServices)
         .restore(eq(new RestoreParameters(List.of(100L), null, null)), eq(true), any());
+  }
+
+  @TestConfiguration
+  static class ResolvePhysicalTenantFromPath {
+    // Resolves the physical tenant from the path, as in production; without it every request is
+    // served as the default tenant.
+    @Bean
+    PhysicalTenantFilter physicalTenantFilter() {
+      return new PhysicalTenantFilter();
+    }
   }
 }
