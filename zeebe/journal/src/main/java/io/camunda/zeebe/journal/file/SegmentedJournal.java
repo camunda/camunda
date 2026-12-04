@@ -20,6 +20,7 @@ import static com.google.common.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
 import com.google.common.collect.Sets;
+import com.google.errorprone.annotations.concurrent.GuardedBy;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.Journal;
 import io.camunda.zeebe.journal.JournalException.SyncFailed;
@@ -216,6 +217,7 @@ public final class SegmentedJournal implements Journal {
     }
   }
 
+  @GuardedBy("flushLock")
   private void flushExclusively() throws FlushException {
     // grabbing the read lock here will prevent write-exclusive operations such as deleteAfter and
     // reset from modifying the segments, allowing us to properly determine which segments must be
@@ -233,6 +235,7 @@ public final class SegmentedJournal implements Journal {
     }
   }
 
+  @GuardedBy("flushLock")
   private void flushUnderReadLock() throws FlushException {
     final var previousFailure = flushFailure.get();
     if (previousFailure != null) {

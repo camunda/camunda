@@ -7,7 +7,9 @@
  */
 package io.camunda.zeebe.journal;
 
+import com.google.errorprone.annotations.concurrent.GuardedBy;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -24,6 +26,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class StickyFlushFailure {
   private volatile @Nullable Throwable failure;
+  private final ReentrantLock lock = new ReentrantLock();
+
+  @GuardedBy("lock")
   private Consumer<Throwable> listener = ignored -> {};
 
   /** Returns the first recorded failure, or null if no sync failed. */
@@ -34,12 +39,15 @@ public final class StickyFlushFailure {
   /** Records the failure, unless one was recorded before, and notifies the listener of it. */
   public void record(final Throwable cause) {
     final Consumer<Throwable> toNotify;
-    synchronized (this) {
+    lock.lock();
+    try {
       if (failure != null) {
         return;
       }
       failure = cause;
       toNotify = listener;
+    } finally {
+      lock.unlock();
     }
     toNotify.accept(cause);
   }
@@ -52,9 +60,12 @@ public final class StickyFlushFailure {
   public void setListener(final Consumer<Throwable> listener) {
     Objects.requireNonNull(listener, "must specify a listener");
     final Throwable recorded;
-    synchronized (this) {
+    lock.lock();
+    try {
       this.listener = listener;
       recorded = failure;
+    } finally {
+      lock.unlock();
     }
     if (recorded != null) {
       listener.accept(recorded);
