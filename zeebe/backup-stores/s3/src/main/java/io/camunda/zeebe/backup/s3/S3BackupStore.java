@@ -33,6 +33,7 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
@@ -129,6 +130,7 @@ public final class S3BackupStore implements BackupStore {
   private final S3AsyncClient client;
   private final FileSetManager fileSetManager;
   private final ReplicationAwaiter replicationAwaiter;
+  private final S3ObjectStore objectStore;
   private final String basePath;
 
   S3BackupStore(final S3BackupConfig config) {
@@ -148,6 +150,13 @@ public final class S3BackupStore implements BackupStore {
     fileSetManager = new FileSetManager(client, config, readRateLimiter);
     replicationAwaiter = ReplicationAwaiter.of(client, config);
     basePath = formatBasePath(config.basePath());
+    objectStore =
+        new S3ObjectStore(
+            client,
+            config.bucketName(),
+            basePath,
+            replicationAwaiter,
+            Math.max(1, config.maxConcurrentConnections() / 2));
     final var quotedBasePath = Pattern.quote(basePath);
     final var identifierSuffix =
         "(?:manifests/)?(?<partitionId>\\d+)/(?<checkpointId>\\d+)/(?<memberId>(%s)).*"
@@ -168,6 +177,11 @@ public final class S3BackupStore implements BackupStore {
   public static BackupStore of(
       final S3BackupConfig config, final BackupReadRateLimiter readRateLimiter) {
     return new S3BackupStore(config, buildClient(config), readRateLimiter);
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore;
   }
 
   private Optional<BackupIdentifier> tryParseKeyAsId(final String key) {
