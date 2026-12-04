@@ -54,12 +54,11 @@ spec:
 
         nodeSelector:
           topology.kubernetes.io/zone: "europe-west1-b"
-          component: benchmark-n2-standard-8
         tolerations:
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-8
+          value: default
 
     volumeClaimTemplates:
     - metadata:

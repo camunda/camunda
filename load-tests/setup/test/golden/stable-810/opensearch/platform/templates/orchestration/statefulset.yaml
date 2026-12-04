@@ -173,7 +173,6 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       nodeSelector:
-        component: benchmark-n2-standard-8
         topology.kubernetes.io/zone: europe-west1-b
       affinity:
         podAntiAffinity:
@@ -191,9 +190,9 @@ spec:
               topologyKey: kubernetes.io/hostname
       tolerations:
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-8
+          value: default
   volumeClaimTemplates:
     - apiVersion: v1
       kind: PersistentVolumeClaim

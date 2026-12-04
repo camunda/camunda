@@ -221,6 +221,14 @@ jobs:
       ttl: 1
       target-version: ${{ inputs.target-version || 'main' }}
       orchestration-tag: ${{ inputs.orchestration-tag || 'SNAPSHOT' }}
+      # TODO: remove these flags once no load test installed before the node pools v3 change is
+      # updated anymore (the base ref then sets no `nodeSelector.component`).
+      # The base ref release set `nodeSelector.component` and helm keeps it on upgrade
+      # (`--reset-then-reuse-values`), which no node of the load-test pools matches.
+      # `zeebe` is the 8.7 name of `orchestration`: its flag is only needed for the 8.7 upgrade.
+      # `optimize` has its own node selector in the 8.8 values only: its flag is only needed for the 8.8 upgrade.
+      platform-helm-values: --set global.nodeSelector.component=null --set orchestration.nodeSelector.component=null --set zeebe.nodeSelector.component=null --set optimize.nodeSelector.component=null
+      load-test-load: --set global.nodeSelector.component=null
 
   verify-upgrade-update:
     name: Verify Upgrade Update

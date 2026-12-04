@@ -37,13 +37,12 @@ spec:
       imagePullSecrets:
         - name: harbor-registry
       nodeSelector:
-        component: benchmark-n2-standard-4
         topology.kubernetes.io/zone: europe-west1-d
       tolerations:
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-4
+          value: default
       containers:
         - name: customer-notification
           image: "registry.camunda.cloud/team-zeebe/worker:SNAPSHOT"
@@ -204,13 +203,12 @@ spec:
       imagePullSecrets:
         - name: harbor-registry
       nodeSelector:
-        component: benchmark-n2-standard-4
         topology.kubernetes.io/zone: europe-west1-d
       tolerations:
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-4
+          value: default
       containers:
         - name: dispute-process-request-get-vendor-info
           image: "registry.camunda.cloud/team-zeebe/worker:SNAPSHOT"
@@ -365,13 +363,12 @@ spec:
       imagePullSecrets:
         - name: harbor-registry
       nodeSelector:
-        component: benchmark-n2-standard-4
         topology.kubernetes.io/zone: europe-west1-d
       tolerations:
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-4
+          value: default
       containers:
         - name: dispute-process-request-proof-from-vendor
           image: "registry.camunda.cloud/team-zeebe/worker:SNAPSHOT"
@@ -534,13 +531,12 @@ spec:
       imagePullSecrets:
         - name: harbor-registry
       nodeSelector:
-        component: benchmark-n2-standard-4
         topology.kubernetes.io/zone: europe-west1-d
       tolerations:
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-4
+          value: default
       containers:
         - name: extract-data-from-document
           image: "registry.camunda.cloud/team-zeebe/worker:SNAPSHOT"
@@ -695,13 +691,12 @@ spec:
       imagePullSecrets:
         - name: harbor-registry
       nodeSelector:
-        component: benchmark-n2-standard-4
         topology.kubernetes.io/zone: europe-west1-d
       tolerations:
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-4
+          value: default
       containers:
         - name: inform-about-successful-claim
           image: "registry.camunda.cloud/team-zeebe/worker:SNAPSHOT"
@@ -856,13 +851,12 @@ spec:
       imagePullSecrets:
         - name: harbor-registry
       nodeSelector:
-        component: benchmark-n2-standard-4
         topology.kubernetes.io/zone: europe-west1-d
       tolerations:
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-4
+          value: default
       containers:
         - name: refunding
           image: "registry.camunda.cloud/team-zeebe/worker:SNAPSHOT"

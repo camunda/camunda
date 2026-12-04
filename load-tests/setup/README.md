@@ -667,8 +667,8 @@ To remove all local folders whose namespace no longer exists, run `./cleanupStal
 By default, load tests deploy onto preemptible (spot) GKE nodes — defined inline
 in `camunda-platform-values-defaults.yaml`. To deploy onto the stable (non-spot) nodepool
 instead, use `make install-stable`. This applies `values-stable.yaml` on top of
-the platform values, swapping the orchestration `nodeSelector` and tolerations
-to target the `benchmark-n2-standard-8-stable` nodepool.
+the platform values, swapping the orchestration toleration to `load-test=stable`
+to target the stable node pools.
 
 ```sh
 # Deploy the Camunda Platform on stable nodes
