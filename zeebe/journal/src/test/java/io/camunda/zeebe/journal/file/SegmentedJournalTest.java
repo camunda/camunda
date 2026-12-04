@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
@@ -47,11 +48,16 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteOrder;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileChannel.MapMode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -71,6 +77,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntPredicate;
 import org.agrona.CloseHelper;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.assertj.core.api.Assertions;
@@ -497,6 +504,151 @@ class SegmentedJournalTest {
           .thenThrow(new IOException("Input/output error"));
       journal.deleteUntil(2);
     }
+  }
+
+  @Test
+  void shouldRejectWritesAfterTruncationFailsToSyncTheDescriptor() throws Exception {
+    // given - a segment whose descriptor fails to sync once armed
+    final var failing = new AtomicBoolean();
+    journal = openJournalFailingToSyncSegment(5, failing, offset -> offset == 0);
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.flush();
+
+    // when
+    failing.set(true);
+    final var truncationFailure = catchThrowable(() -> journal.deleteAfter(1));
+
+    // then - the descriptor may still point at the truncated records after a restart
+    assertThat(truncationFailure).isInstanceOf(SyncFailed.class);
+    failing.set(false);
+    assertThatThrownBy(() -> journal.append(journalFactory.entry())).isInstanceOf(SyncFailed.class);
+    assertThatThrownBy(() -> journal.flush()).isInstanceOf(FlushException.class);
+  }
+
+  @Test
+  void shouldRejectWritesAfterTruncationFailsToSyncTheEndOfRecords() throws Exception {
+    // given - a reader past the truncation index, which keeps the deleted records readable, and a
+    // segment whose invalidated frame fails to sync once armed
+    final var failing = new AtomicBoolean();
+    journal = openJournalFailingToSyncSegment(5, failing, offset -> offset > 0);
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.flush();
+    final var reader = journal.openConcurrentReader();
+    reader.seekToLast();
+    reader.next();
+
+    // when
+    failing.set(true);
+    final var truncationFailure = catchThrowable(() -> journal.deleteAfter(1));
+
+    // then - a restart could read the records after the truncation again
+    assertThat(truncationFailure).isInstanceOf(SyncFailed.class);
+    failing.set(false);
+    assertThatThrownBy(() -> journal.append(journalFactory.entry())).isInstanceOf(SyncFailed.class);
+  }
+
+  @Test
+  void shouldRejectWritesAfterResetFailsToSyncTheNewSegmentDescriptor() throws Exception {
+    // given - the segment that a reset starts at fails to sync its descriptor once armed
+    journalFactory = new TestJournalFactory(2);
+    final var failing = new AtomicBoolean();
+    final var loader = spy(journalFactory.segmentLoader());
+    doAnswer(
+            call -> {
+              final var created = (UninitializedSegment) call.callRealMethod();
+              final var failingBuffer = spy(created.buffer());
+              doAnswer(
+                      force -> {
+                        if (failing.get()) {
+                          throw new UncheckedIOException(new IOException("Input/output error"));
+                        }
+                        return force.callRealMethod();
+                      })
+                  .when(failingBuffer)
+                  .force(anyInt(), anyInt());
+              return new UninitializedSegment(
+                  created.file(),
+                  created.segmentId(),
+                  created.maxSegmentSize(),
+                  failingBuffer,
+                  created.journalIndex());
+            })
+        .when(loader)
+        .createUninitializedSegment(any(), any(), any());
+    journal =
+        journalFactory.journal(
+            journalFactory.directSegmentsManager(directory, loader, journalFactory.metaStore()));
+    closeables.add(journal);
+    // the first record of the second segment prepares the third, the one the reset starts at
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.flush();
+
+    // when
+    failing.set(true);
+    final var resetFailure = catchThrowable(() -> journal.reset(10));
+
+    // then - the old segments may be the only ones to survive a restart
+    assertThat(resetFailure).isInstanceOf(SyncFailed.class);
+    failing.set(false);
+    assertThatThrownBy(() -> journal.append(journalFactory.entry())).isInstanceOf(SyncFailed.class);
+  }
+
+  /**
+   * A journal whose first segment fails to force a part of its mapped buffer to disk while {@code
+   * failing} is set, as when the kernel reports an I/O error in {@code msync}. Only forcing a range
+   * starting at an offset that {@code failsAtOffset} accepts fails.
+   */
+  private SegmentedJournal openJournalFailingToSyncSegment(
+      final int entriesPerSegment, final AtomicBoolean failing, final IntPredicate failsAtOffset) {
+    journalFactory = new TestJournalFactory(entriesPerSegment);
+    final var loader = spy(journalFactory.segmentLoader());
+    final var replaced = new AtomicBoolean();
+    doAnswer(
+            call -> {
+              final var created = (Segment) call.callRealMethod();
+              if (replaced.getAndSet(true)) {
+                return created;
+              }
+              final var descriptor = created.descriptor();
+              final var file = created.file();
+              created.close();
+              final MappedByteBuffer buffer;
+              try (final var channel =
+                  FileChannel.open(
+                      file.file(), StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+                buffer = channel.map(MapMode.READ_WRITE, 0, descriptor.maxSegmentSize());
+              }
+              buffer.order(ByteOrder.LITTLE_ENDIAN);
+              final var failingBuffer = spy(buffer);
+              doAnswer(
+                      force -> {
+                        if (failing.get() && failsAtOffset.test(force.getArgument(0))) {
+                          throw new UncheckedIOException(new IOException("Input/output error"));
+                        }
+                        return force.callRealMethod();
+                      })
+                  .when(failingBuffer)
+                  .force(anyInt(), anyInt());
+              return new Segment(
+                  file,
+                  descriptor,
+                  SegmentDescriptorSerializer.currentSerializer(),
+                  failingBuffer,
+                  call.getArgument(2),
+                  call.getArgument(3),
+                  journalFactory.metrics());
+            })
+        .when(loader)
+        .createSegment(any(), any(), anyLong(), any());
+    final var journal = journalFactory.journal(journalFactory.segmentsManager(directory, loader));
+    closeables.add(journal);
+    return journal;
   }
 
   /** A record a follower would replicate, valid as the next one of {@link #journal}. */
