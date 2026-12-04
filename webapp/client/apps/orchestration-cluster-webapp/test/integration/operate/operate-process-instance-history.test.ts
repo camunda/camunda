@@ -97,7 +97,7 @@ test.describe('Instance history', () => {
 		await operatePreviewProcessInstancePage.goto(instance.processInstanceKey, '/variables?tenantId=tenant-a');
 		await operatePreviewProcessInstancePage.historyItem('Review invoice').click();
 
-		await expect(page).toHaveURL(new RegExp(`/variables\\?.*elementInstanceKey=%22${element.elementInstanceKey}%22`));
+		await expect(page).toHaveURL(new RegExp(`/details\\?.*elementInstanceKey=%22${element.elementInstanceKey}%22`));
 		expect(new URL(page.url()).searchParams.get('tenantId')).toBe('tenant-a');
 
 		await page.reload();
@@ -186,7 +186,7 @@ test.describe('Instance history', () => {
 		await page.keyboard.press('Enter');
 
 		await expect(leafItem).toHaveAttribute('aria-selected', 'true');
-		await expect(page).toHaveURL(new RegExp(`/variables\\?.*elementInstanceKey=%22${leaf.elementInstanceKey}%22`));
+		await expect(page).toHaveURL(new RegExp(`/details\\?.*elementInstanceKey=%22${leaf.elementInstanceKey}%22`));
 	});
 
 	test('should keep the selection across the narrow history tab and restore the split on a wide viewport', async ({
