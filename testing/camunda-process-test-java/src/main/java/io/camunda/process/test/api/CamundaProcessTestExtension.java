@@ -37,6 +37,7 @@ import io.camunda.process.test.impl.extension.CamundaProcessTestContextImpl;
 import io.camunda.process.test.impl.extension.ConditionalBehaviorEngine;
 import io.camunda.process.test.impl.judge.ChatModelAdapterResolver;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRemoteRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeDefaults;
@@ -432,6 +433,12 @@ public class CamundaProcessTestExtension
     }
     CamundaAssert.reset();
     closeCreatedClients();
+    // the gateway may not detect that the closed job workers' long-polling requests are gone.
+    // Only the managed runtime opts in to the endpoint: a remote runtime may be shared with
+    // workers of other applications, which would be disrupted.
+    if (!(runtime instanceof CamundaProcessTestRemoteRuntime)) {
+      camundaManagementClient.cancelPendingJobActivations();
+    }
     // final steps: reset the time and delete data
     // It's important that the runtime clock is reset before the cleanup is started, as doing it
     // the other way around leads to race conditions and inconsistencies in the tests

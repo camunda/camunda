@@ -25,6 +25,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -40,7 +41,9 @@ import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.impl.cleanup.CleanupStrategy;
 import io.camunda.process.test.impl.cleanup.CleanupStrategyFactory;
 import io.camunda.process.test.impl.client.CamundaClockClient;
+import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRemoteRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
 import io.camunda.process.test.impl.testresult.ProcessTestResult;
@@ -64,6 +67,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Store;
 import org.junit.jupiter.api.extension.TestInstances;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.platform.commons.util.ExceptionUtils;
 import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
@@ -88,6 +93,7 @@ public class JunitExtensionTest {
   @Mock private CoverageCollector processCoverage;
   @Mock private CamundaProcessTestContainerRuntime camundaContainerRuntime;
   @Mock private CamundaClockClient camundaClockClient;
+  @Mock private CamundaManagementClient camundaManagementClient;
   @Mock private CamundaProcessTestResultCollector camundaProcessTestResultCollector;
   @Mock private CamundaProcessTestContainerProvider containerProvider;
   @Mock private CleanupStrategyFactory cleanupStrategyFactory;
@@ -431,6 +437,10 @@ public class JunitExtensionTest {
     setField(extension, "camundaClockClient", camundaClockClient);
   }
 
+  private void setManagementClientMock(final CamundaProcessTestExtension extension) {
+    setField(extension, "camundaManagementClient", camundaManagementClient);
+  }
+
   private void setField(
       final CamundaProcessTestExtension extension, final String fieldName, final Object value) {
     try {
@@ -653,6 +663,64 @@ public class JunitExtensionTest {
 
       // then
       verify(camundaClockClient, never()).resetTime();
+    }
+
+    @ParameterizedTest
+    @EnumSource(DataDeletionMode.class)
+    void shouldCancelPendingJobActivationsBeforeCleanup(final DataDeletionMode dataDeletionMode)
+        throws Exception {
+      // given
+      final CamundaProcessTestExtension extension =
+          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP)
+              .withDataDeletionMode(dataDeletionMode);
+
+      // when
+      extension.beforeAll(extensionContext);
+      extension.beforeEach(extensionContext);
+
+      setClockClientMock(extension);
+      setManagementClientMock(extension);
+
+      extension.afterEach(extensionContext);
+
+      // then
+      final InOrder inOrder = inOrder(camundaManagementClient, camundaClockClient, cleanupStrategy);
+      inOrder.verify(camundaManagementClient).cancelPendingJobActivations();
+      inOrder.verify(camundaClockClient).resetTime();
+      inOrder.verify(cleanupStrategy).cleanup(any(), any(), any());
+    }
+
+    @Test
+    void shouldNotCancelPendingJobActivationsForRemoteRuntime() throws Exception {
+      // given
+      final CamundaProcessTestRemoteRuntime remoteRuntime =
+          mock(CamundaProcessTestRemoteRuntime.class);
+      when(remoteRuntime.getCamundaGrpcApiAddress()).thenReturn(GRPC_API_ADDRESS);
+      when(remoteRuntime.getCamundaRestApiAddress()).thenReturn(REST_API_ADDRESS);
+      when(remoteRuntime.getCamundaClientBuilderFactory())
+          .thenReturn(
+              () ->
+                  CamundaClient.newClientBuilder()
+                      .grpcAddress(GRPC_API_ADDRESS)
+                      .restAddress(REST_API_ADDRESS));
+      reset(camundaContainerRuntime);
+      when(camundaRuntimeBuilder.build()).thenReturn(remoteRuntime);
+
+      final CamundaProcessTestExtension extension =
+          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP);
+
+      // when
+      extension.beforeAll(extensionContext);
+      extension.beforeEach(extensionContext);
+
+      setClockClientMock(extension);
+      setManagementClientMock(extension);
+
+      extension.afterEach(extensionContext);
+
+      // then
+      verify(camundaManagementClient, never()).cancelPendingJobActivations();
+      verify(cleanupStrategy).cleanup(any(), any(), any());
     }
 
     @Test
