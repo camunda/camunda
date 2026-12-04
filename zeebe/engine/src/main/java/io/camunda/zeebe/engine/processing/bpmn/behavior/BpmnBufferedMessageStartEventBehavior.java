@@ -75,7 +75,10 @@ public final class BpmnBufferedMessageStartEventBehavior {
 
     final var bpmnProcessId = context.getBpmnProcessId();
     final var process =
-        processState.getLatestProcessVersionByProcessId(bpmnProcessId, context.getTenantId());
+        processState.getLatestActiveProcessVersionByProcessId(bpmnProcessId, context.getTenantId());
+    if (process == null) {
+      return;
+    }
 
     findNextMessageToCorrelate(process, correlationKey)
         .ifPresent(
