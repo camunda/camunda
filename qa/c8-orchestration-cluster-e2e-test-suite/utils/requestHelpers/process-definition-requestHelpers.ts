@@ -643,7 +643,9 @@ export async function resumeDefinitionOnEveryPartition(
 }
 
 /**
- * Creates `count` instances over REST and waits until search returns them.
+ * Creates `count` instances over REST, retrying a create rejected 404 while
+ * the deployment is still reaching its partition, and waits until search
+ * returns them.
  * Batch operations select their items from secondary storage, so a batch
  * started before the export would miss instances that already exist.
  */
@@ -655,9 +657,14 @@ export async function createInstancesUntilSearchable(
 ): Promise<string[]> {
   const created: string[] = [];
   for (let i = 0; i < count; i++) {
-    const res = await createProcessInstanceRequest(request, {
+    const deadline = Date.now() + 30_000;
+    let res = await createProcessInstanceRequest(request, {
       processDefinitionKey,
     });
+    while (res.status() === 404 && Date.now() < deadline) {
+      await sleep(500);
+      res = await createProcessInstanceRequest(request, {processDefinitionKey});
+    }
     await assertStatusCode(res, 200);
     const {processInstanceKey} = await res.json();
     onCreated(processInstanceKey);
