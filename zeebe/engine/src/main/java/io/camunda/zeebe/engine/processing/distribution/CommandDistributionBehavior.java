@@ -353,14 +353,44 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   }
 
   /**
-   * Acknowledges that a command was distributed to another partition successfully. If this
-   * partition deferred completing the command's work, see {@link #deferCompletion}, the
-   * acknowledgement says so; call deferCompletion before acknowledgeCommand.
+   * Acknowledges that a command was distributed to another partition successfully.
    *
    * @param command the command that was distributed
    */
   public <T extends UnifiedRecordValue> void acknowledgeCommand(final TypedRecord<T> command) {
+    acknowledgeCommand(command, null);
+  }
+
+  /**
+   * Acknowledges that a command was distributed to another partition successfully and, if a
+   * deferral is given, first defers completing the work that the command starts on this partition:
+   * the distributing partition writes COMPLETED only after this partition completed it with {@link
+   * #completeCommand}. The acknowledgement tells the distributing partition whether this partition
+   * deferred. Deferring the same work again does nothing. The distributing partition defers with
+   * {@link DistributionRequestBuilder#deferCompletion} instead.
+   *
+   * <p>The receiver must process a redistributed command idempotently and may only defer work that
+   * processing this command started. Deferring on a retry after an earlier plain acknowledgement
+   * lets the distribution complete before that work: the late acknowledgement and completion are
+   * rejected as not found.
+   *
+   * @param command the command that was distributed
+   * @param deferral the work this partition defers completing, see {@link Deferral#of(TypedRecord,
+   *     long)}, or null to not defer
+   * @throws IllegalStateException if a deferral is given but the command is not a distributed one,
+   *     or if the distribution's completion is already deferred for other work
+   */
+  public <T extends UnifiedRecordValue> void acknowledgeCommand(
+      final TypedRecord<T> command, final @Nullable Deferral deferral) {
     final long distributionKey = command.getKey();
+    if (deferral != null) {
+      if (!command.isCommandDistributed()) {
+        throw new IllegalStateException(
+            "Expected to defer completing a distributed command, but command %d with intent %s %s was not distributed"
+                .formatted(distributionKey, command.getValueType(), command.getIntent()));
+      }
+      defer(distributionKey, deferral);
+    }
 
     // ACKNOWLEDGE must be a new record as it is transmitted as a side effect
     final var acknowledgeRecord =
@@ -384,34 +414,6 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     getMetrics().sentAcknowledgeDistribution(receiverPartitionId);
   }
 
-  /**
-   * Defers completing the work that the distributed command starts on this partition: the
-   * distributing partition writes COMPLETED only after this partition completed it with {@link
-   * #completeCommand}. Call it while processing the distributed command, before {@link
-   * #acknowledgeCommand}. The distributing partition defers with {@link
-   * DistributionRequestBuilder#deferCompletion} instead. Deferring the same work again does
-   * nothing.
-   *
-   * <p>The receiver must process a redistributed command idempotently and may only defer work that
-   * processing this command started. Deferring on a retry after an earlier plain acknowledgement
-   * lets the distribution complete before that work: the late acknowledgement and completion are
-   * rejected as not found.
-   *
-   * @param referenceKey the feature's identifier of the deferred work; the same reference key for
-   *     the same command means the same work
-   * @throws IllegalStateException if the command is not a distributed one, or if the distribution's
-   *     completion is already deferred for other work
-   */
-  public <T extends UnifiedRecordValue> void deferCompletion(
-      final TypedRecord<T> command, final long referenceKey) {
-    if (!command.isCommandDistributed()) {
-      throw new IllegalStateException(
-          "Expected to defer completing a distributed command, but command %d with intent %s %s was not distributed"
-              .formatted(command.getKey(), command.getValueType(), command.getIntent()));
-    }
-    defer(command.getKey(), Deferral.of(command, referenceKey));
-  }
-
   private void defer(final long distributionKey, final Deferral deferral) {
     final var existingDeferralId = distributionState.getDeferralId(distributionKey);
     if (existingDeferralId.isEmpty()) {
@@ -426,8 +428,9 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
   /**
    * Completes the work with the given reference key that this partition deferred for distributions
-   * of the given command, see {@link #deferCompletion}: for each such distribution, the
-   * distributing partition can write COMPLETED. Does nothing if no such work is deferred.
+   * of the given command, see {@link #acknowledgeCommand(TypedRecord, Deferral)}: for each such
+   * distribution, the distributing partition can write COMPLETED. Does nothing if no such work is
+   * deferred.
    *
    * <p>Writes one command per waiting distribution in this processing step, so features should keep
    * the number of distributions waiting on the same work small, e.g. by rejecting re-requests while

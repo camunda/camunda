@@ -77,9 +77,10 @@ single-partition distribution of its own that names the `distributionKey`. Each
 `COMPLETE_PARTITION` that overtakes the acknowledgement first acknowledges as deferred, then
 completes.
 
-A receiving processor defers where the work starts, with `deferCompletion(command, referenceKey)`
-before `acknowledgeCommand(command)`; the acknowledgement then carries `completionDeferred`, also
-when a retried distribution is acknowledged again while the work is open. Once the work is done, it
+A receiving processor defers where the work starts, by acknowledging with
+`acknowledgeCommand(command, Deferral.of(command, referenceKey))`: it defers, then acknowledges, so
+the acknowledgement carries `completionDeferred`, also when a retried distribution is acknowledged
+again while the work is open. Once the work is done, it
 calls `completeCommand(valueType, intent, referenceKey)`, which completes every distribution
 deferred for that work. `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED` track the deferral on the
 deferring partition.
@@ -173,8 +174,9 @@ without any error.
 
 Contract for features that defer:
 
-- `deferCompletion(command, referenceKey)` only accepts a distributed command and throws an
+- `acknowledgeCommand(command, deferral)` only defers for a distributed command and throws an
   `IllegalStateException` for a new one; the distributing partition defers on the builder instead.
+  Deferring and acknowledging are one call, so a feature cannot acknowledge before it defers.
 - The receiver must process a redistributed command idempotently and may only defer work that
   processing this command started. Deferring on a retry after an earlier plain `ACKNOWLEDGE` lets
   the distribution complete before that work: the late `ACKNOWLEDGE` and `COMPLETE_PARTITION` are

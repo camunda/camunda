@@ -227,7 +227,7 @@ For example, we don't want to distribute the command again so the processor shou
 
 We can check if a command is already distributed using the TypedRecord.isCommandDistributed() method.
 
-If work is left, the processor calls deferCompletion(..., referenceKey) first; it always calls acknowledgeCommand(command), which carries completionDeferred while the deferral is open.</bpmn:text>
+If work is left, the processor acknowledges with acknowledgeCommand(command, Deferral.of(command, referenceKey)), which defers first; otherwise it calls acknowledgeCommand(command). The acknowledgement carries completionDeferred while the deferral is open.</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:textAnnotation id="TextAnnotation_0ofyx1u">
       <bpmn:text>Upon receiving an Inter-Partition Command we write the command to the log.

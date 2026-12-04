@@ -26,6 +26,7 @@ import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavi
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.AtomicKeyGenerator;
 import io.camunda.zeebe.engine.state.appliers.EventAppliers;
+import io.camunda.zeebe.engine.state.distribution.Deferral;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.state.routing.RoutingInfo;
 import io.camunda.zeebe.engine.util.MockTypedRecord;
@@ -474,7 +475,9 @@ final class CommandDistributionDeferredCompletionTest {
 
     // when
     final ThrowingCallable deferNewCommand =
-        () -> receiver.behavior.deferCompletion(newCommand, REFERENCE_KEY);
+        () ->
+            receiver.behavior.acknowledgeCommand(
+                newCommand, Deferral.of(newCommand, REFERENCE_KEY));
 
     // then
     assertThatThrownBy(deferNewCommand).isInstanceOf(IllegalStateException.class);
@@ -486,10 +489,10 @@ final class CommandDistributionDeferredCompletionTest {
     // given
     final var receiver = new Partition(state, 2, PARTITION_COUNT);
     final var key = keyGenerator.nextKey();
-    receiver.deferCompletion(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+    receiver.acknowledgeDeferred(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
 
     // when
-    receiver.deferCompletion(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+    receiver.acknowledgeDeferred(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
 
     // then
     assertThat(receiver.records())
@@ -502,12 +505,12 @@ final class CommandDistributionDeferredCompletionTest {
     // given
     final var receiver = new Partition(state, 2, PARTITION_COUNT);
     final var key = keyGenerator.nextKey();
-    receiver.deferCompletion(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+    receiver.acknowledgeDeferred(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
 
     // when
     final ThrowingCallable deferOtherWork =
         () ->
-            receiver.deferCompletion(
+            receiver.acknowledgeDeferred(
                 key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY + 1);
 
     // then
@@ -519,9 +522,7 @@ final class CommandDistributionDeferredCompletionTest {
     // given partition 2 deferred completing a distributed command and acknowledged it
     final var receiver = new Partition(state, 2, PARTITION_COUNT);
     final var key = keyGenerator.nextKey();
-    receiver.deferCompletion(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
-    receiver.behavior.acknowledgeCommand(
-        suspensionCommand(key, ProcessDefinitionSuspensionIntent.SUSPEND));
+    receiver.acknowledgeDeferred(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
 
     // when the retried command is acknowledged again, before and after completing the work
     receiver.behavior.acknowledgeCommand(
@@ -553,12 +554,12 @@ final class CommandDistributionDeferredCompletionTest {
     final var secondSuspend = keyGenerator.nextKey();
     final var resume = keyGenerator.nextKey();
     final var otherEntitySuspend = keyGenerator.nextKey();
-    receiver.deferCompletion(
+    receiver.acknowledgeDeferred(
         firstSuspend, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
-    receiver.deferCompletion(
+    receiver.acknowledgeDeferred(
         secondSuspend, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
-    receiver.deferCompletion(resume, ProcessDefinitionSuspensionIntent.RESUME, REFERENCE_KEY);
-    receiver.deferCompletion(
+    receiver.acknowledgeDeferred(resume, ProcessDefinitionSuspensionIntent.RESUME, REFERENCE_KEY);
+    receiver.acknowledgeDeferred(
         otherEntitySuspend, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY + 1);
 
     // when
@@ -734,9 +735,10 @@ final class CommandDistributionDeferredCompletionTest {
           REFERENCE_KEY);
     }
 
-    private void deferCompletion(
+    private void acknowledgeDeferred(
         final long key, final ProcessDefinitionSuspensionIntent intent, final long referenceKey) {
-      behavior.deferCompletion(suspensionCommand(key, intent), referenceKey);
+      final var command = suspensionCommand(key, intent);
+      behavior.acknowledgeCommand(command, Deferral.of(command, referenceKey));
     }
 
     private void processCommands() {
