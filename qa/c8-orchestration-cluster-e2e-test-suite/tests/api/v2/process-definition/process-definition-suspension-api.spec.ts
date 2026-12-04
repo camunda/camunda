@@ -10,9 +10,12 @@ import {expect, test} from '@playwright/test';
 import {cancelProcessInstance} from '../../../../utils/zeebeClient';
 import {assertNotFoundRequest, assertStatusCode} from '../../../../utils/http';
 import {
+  activateSingleJob,
   completeServiceTaskInstance,
   createInstanceOnceDeployed,
+  createInstancesOfSuspendedVersion,
   createInstancesUntilEveryPartition,
+  createInstancesUntilSearchable,
   createInstancesUntilOn,
   createProcessInstanceRequest,
   deleteProcessDefinition,
@@ -26,16 +29,23 @@ import {
   expectProcessDefinitionState,
   expectProcessDefinitionStateByKey,
   expectProcessInstanceCount,
+  expectNoIncidents,
   expectProcessState,
+  failJob,
   findUserTask,
   partitionOf,
   partitionsCount,
   resumeAndListOutcomes,
   resumeDefinitionAndWait,
+  resumeDefinitionOnEveryPartition,
   resumeProcessDefinitions,
+  resumeProcessInstanceAfterSuspension,
+  runBatchAndExpectItemsCompleted,
   searchProcessDefinitionItems,
+  suspendAndExpectSuspended,
   suspendAndListOutcomes,
   suspendDefinitionAndWait,
+  suspendDefinitionOnEveryPartition,
   suspendProcessDefinitions,
   waitUntilActiveOnEveryPartition,
   waitUntilSuspendedOnEveryPartition,
@@ -46,6 +56,8 @@ import {
 } from '../../../../utils/constants';
 
 const USER_TASK_ELEMENT_ID = 'Activity_1xqonra';
+const END_EVENT_ELEMENT_ID = 'Event_1qdkx1f';
+const BATCH_SIZE = 3;
 const UNKNOWN_KEY = '2251799813999999';
 
 test.describe('Process Definition Suspension API', () => {
@@ -646,6 +658,356 @@ test.describe('Process Definition Suspension API', () => {
         (key) => instancesToCancel.push(key),
       );
       expect(reached.size).toBe(partitions);
+    });
+  });
+
+  test.describe('Instance suspension under a suspended definition', () => {
+    test('A suspended instance stays suspended when its definition is suspended and then resumed', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-int-stays');
+      const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
+      const version = {
+        processDefinitionKey: v1!.processDefinitionKey,
+        processDefinitionId,
+        processDefinitionVersion: 1,
+      };
+      const instance = await createInstanceOnceDeployed(processDefinitionId, 1);
+      instancesToCancel.push(instance.processInstanceKey);
+      await suspendAndExpectSuspended(request, instance.processInstanceKey);
+
+      await suspendDefinitionOnEveryPartition(request, version, (key) =>
+        instancesToCancel.push(key),
+      );
+      await expectProcessState(
+        request,
+        instance.processInstanceKey,
+        'SUSPENDED',
+      );
+
+      await resumeDefinitionOnEveryPartition(request, version, (key) =>
+        instancesToCancel.push(key),
+      );
+      await expectProcessState(
+        request,
+        instance.processInstanceKey,
+        'SUSPENDED',
+      );
+    });
+
+    // eslint-disable-next-line playwright/expect-expect -- asserted through the request helpers
+    test('A suspended instance can be resumed and runs to completion while its definition stays suspended', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-int-resume');
+      const jobType = uniquePrefixedId('pd-suspend-int-resume-job');
+      const {processDefinitionKey} = await deployServiceTaskProcess(
+        processDefinitionId,
+        jobType,
+      );
+      const instance = await createInstanceOnceDeployed(processDefinitionId, 1);
+      instancesToCancel.push(instance.processInstanceKey);
+      await suspendAndExpectSuspended(request, instance.processInstanceKey);
+      await suspendDefinitionOnEveryPartition(
+        request,
+        {
+          processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        (key) => instancesToCancel.push(key),
+      );
+
+      await assertStatusCode(
+        await resumeProcessInstanceAfterSuspension(
+          request,
+          instance.processInstanceKey,
+        ),
+        204,
+      );
+
+      await completeServiceTaskInstance(
+        request,
+        jobType,
+        instance.processInstanceKey,
+      );
+      await expectProcessDefinitionStateByKey(
+        request,
+        processDefinitionKey,
+        'SUSPENDED',
+      );
+    });
+
+    // eslint-disable-next-line playwright/expect-expect -- asserted through the request helpers
+    test('An active instance can be suspended while its definition is suspended', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-int-suspend');
+      const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
+      const instance = await createInstanceOnceDeployed(processDefinitionId, 1);
+      instancesToCancel.push(instance.processInstanceKey);
+      await suspendDefinitionOnEveryPartition(
+        request,
+        {
+          processDefinitionKey: v1!.processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        (key) => instancesToCancel.push(key),
+      );
+
+      await suspendAndExpectSuspended(request, instance.processInstanceKey);
+    });
+  });
+
+  test.describe('Batch operations on instances of a suspended version', () => {
+    // eslint-disable-next-line playwright/expect-expect -- asserted through the request helpers
+    test('Batch cancellation terminates the instances and leaves the definition suspended', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-batch-cancel');
+      const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
+      const processDefinitionKey = v1!.processDefinitionKey;
+      const instances = await createInstancesOfSuspendedVersion(
+        request,
+        {
+          processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        BATCH_SIZE,
+        (key) => instancesToCancel.push(key),
+      );
+
+      await runBatchAndExpectItemsCompleted(
+        request,
+        '/process-instances/cancellation',
+        {filter: {processDefinitionKey}},
+        instances.length,
+      );
+
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey, state: 'TERMINATED'},
+        instances.length,
+        extendedAssertionOptions,
+      );
+      await expectProcessDefinitionStateByKey(
+        request,
+        processDefinitionKey,
+        'SUSPENDED',
+      );
+    });
+
+    // eslint-disable-next-line playwright/expect-expect -- asserted through the request helpers
+    test('Batch suspension and resumption suspend and resume the instances and leave the definition suspended', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-batch-suspend');
+      const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
+      const processDefinitionKey = v1!.processDefinitionKey;
+      const instances = await createInstancesOfSuspendedVersion(
+        request,
+        {
+          processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        BATCH_SIZE,
+        (key) => instancesToCancel.push(key),
+      );
+
+      await runBatchAndExpectItemsCompleted(
+        request,
+        '/process-instances/suspension',
+        {filter: {processDefinitionKey}},
+        instances.length,
+      );
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey, state: 'SUSPENDED'},
+        instances.length,
+        extendedAssertionOptions,
+      );
+      await expectProcessDefinitionStateByKey(
+        request,
+        processDefinitionKey,
+        'SUSPENDED',
+      );
+
+      await runBatchAndExpectItemsCompleted(
+        request,
+        '/process-instances/resumption',
+        {filter: {processDefinitionKey}},
+        instances.length,
+      );
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey, state: 'ACTIVE'},
+        instances.length,
+        extendedAssertionOptions,
+      );
+      await expectProcessDefinitionStateByKey(
+        request,
+        processDefinitionKey,
+        'SUSPENDED',
+      );
+    });
+
+    // eslint-disable-next-line playwright/expect-expect -- asserted through the request helpers
+    test('Batch incident resolution lets the instances run on and leaves the definition suspended', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-batch-incident');
+      const jobType = uniquePrefixedId('pd-suspend-batch-incident-job');
+      const {processDefinitionKey} = await deployServiceTaskProcess(
+        processDefinitionId,
+        jobType,
+      );
+      const instances = await createInstancesUntilSearchable(
+        request,
+        processDefinitionKey,
+        BATCH_SIZE,
+        (key) => instancesToCancel.push(key),
+      );
+      for (const processInstanceKey of instances) {
+        const jobKey = await activateSingleJob(
+          request,
+          jobType,
+          processInstanceKey,
+        );
+        await failJob(request, String(jobKey), 0);
+      }
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey, hasIncident: true},
+        BATCH_SIZE,
+        extendedAssertionOptions,
+      );
+      await suspendDefinitionOnEveryPartition(
+        request,
+        {
+          processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        (key) => instancesToCancel.push(key),
+      );
+
+      await runBatchAndExpectItemsCompleted(
+        request,
+        '/process-instances/incident-resolution',
+        {filter: {processDefinitionKey, hasIncident: true}},
+        BATCH_SIZE,
+      );
+
+      for (const processInstanceKey of instances) {
+        await expectNoIncidents(request, processInstanceKey);
+        await completeServiceTaskInstance(request, jobType, processInstanceKey);
+      }
+      await expectProcessDefinitionStateByKey(
+        request,
+        processDefinitionKey,
+        'SUSPENDED',
+      );
+    });
+
+    // eslint-disable-next-line playwright/expect-expect -- asserted through the request helpers
+    test('Batch migration moves the instances from the suspended version to an active one', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-batch-migrate');
+      const [v1, v2] = await deployUserTaskProcessVersions(
+        processDefinitionId,
+        2,
+      );
+      const processDefinitionKey = v1!.processDefinitionKey;
+      const instances = await createInstancesOfSuspendedVersion(
+        request,
+        {
+          processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        BATCH_SIZE,
+        (key) => instancesToCancel.push(key),
+      );
+
+      await runBatchAndExpectItemsCompleted(
+        request,
+        '/process-instances/migration',
+        {
+          filter: {processDefinitionKey},
+          migrationPlan: {
+            targetProcessDefinitionKey: v2!.processDefinitionKey,
+            mappingInstructions: [
+              {
+                sourceElementId: USER_TASK_ELEMENT_ID,
+                targetElementId: USER_TASK_ELEMENT_ID,
+              },
+            ],
+          },
+        },
+        instances.length,
+      );
+
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey: v2!.processDefinitionKey, state: 'ACTIVE'},
+        instances.length,
+        extendedAssertionOptions,
+      );
+      await expectProcessDefinitionStateByKey(
+        request,
+        processDefinitionKey,
+        'SUSPENDED',
+      );
+    });
+
+    // eslint-disable-next-line playwright/expect-expect -- asserted through the request helpers
+    test('Batch modification moves the instances to the end event and they complete', async ({
+      request,
+    }) => {
+      const processDefinitionId = uniquePrefixedId('pd-suspend-batch-modify');
+      const [v1] = await deployUserTaskProcessVersions(processDefinitionId, 1);
+      const processDefinitionKey = v1!.processDefinitionKey;
+      const instances = await createInstancesOfSuspendedVersion(
+        request,
+        {
+          processDefinitionKey,
+          processDefinitionId,
+          processDefinitionVersion: 1,
+        },
+        BATCH_SIZE,
+        (key) => instancesToCancel.push(key),
+      );
+
+      await runBatchAndExpectItemsCompleted(
+        request,
+        '/process-instances/modification',
+        {
+          filter: {processDefinitionKey},
+          moveInstructions: [
+            {
+              sourceElementId: USER_TASK_ELEMENT_ID,
+              targetElementId: END_EVENT_ELEMENT_ID,
+            },
+          ],
+        },
+        instances.length,
+      );
+
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionKey, state: 'COMPLETED'},
+        instances.length,
+        extendedAssertionOptions,
+      );
+      await expectProcessDefinitionStateByKey(
+        request,
+        processDefinitionKey,
+        'SUSPENDED',
+      );
     });
   });
 });

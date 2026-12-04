@@ -26,6 +26,7 @@ import {
 } from '../constants';
 import {validateResponse} from 'json-body-assertions';
 import {deleteResource} from './resource-requestHelpers';
+import {expectProcessInstanceCount} from './process-instance-requestHelpers';
 
 const PROCESS_DEFINITION_SEARCH_ENDPOINT = '/process-definitions/search';
 
@@ -515,7 +516,7 @@ export async function createInstancesUntilEveryPartition(
   return reached;
 }
 
-type SuspendedVersion = {
+export type SuspendedVersion = {
   processDefinitionKey: string;
   processDefinitionId: string;
   processDefinitionVersion: number;
@@ -605,6 +606,103 @@ export async function waitUntilActiveOnEveryPartition(
   }
   expect(createdInARow).toBe(required);
   return created;
+}
+
+/**
+ * Suspends one version and waits until every partition has applied it, so a
+ * following step acts on a version that is suspended everywhere. Returns the
+ * keys of instances still created on the way, each also handed to `onCreated`.
+ */
+export async function suspendDefinitionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  await suspendDefinitionAndWait(request, version.processDefinitionKey);
+  return waitUntilSuspendedOnEveryPartition(
+    request,
+    version,
+    await partitionsCount(request),
+    onCreated,
+  );
+}
+
+/** The resume counterpart of `suspendDefinitionOnEveryPartition`. */
+export async function resumeDefinitionOnEveryPartition(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  await resumeDefinitionAndWait(request, version.processDefinitionKey);
+  return waitUntilActiveOnEveryPartition(
+    request,
+    version,
+    await partitionsCount(request),
+    onCreated,
+  );
+}
+
+/**
+ * Creates `count` instances over REST and waits until search returns them.
+ * Batch operations select their items from secondary storage, so a batch
+ * started before the export would miss instances that already exist.
+ */
+export async function createInstancesUntilSearchable(
+  request: APIRequestContext,
+  processDefinitionKey: string,
+  count: number,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const created: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const res = await createProcessInstanceRequest(request, {
+      processDefinitionKey,
+    });
+    await assertStatusCode(res, 200);
+    const {processInstanceKey} = await res.json();
+    onCreated(processInstanceKey);
+    created.push(processInstanceKey);
+  }
+  await expectProcessInstanceCount(
+    request,
+    {processDefinitionKey},
+    count,
+    extendedAssertionOptions,
+  );
+  return created;
+}
+
+/**
+ * Starts `count` instances, waits until search returns them, then suspends the
+ * version on every partition. Returns every instance of the version, including
+ * any still created while the suspension was spreading, once search returns
+ * all of them, so a batch selecting by definition sees the full set.
+ */
+export async function createInstancesOfSuspendedVersion(
+  request: APIRequestContext,
+  version: SuspendedVersion,
+  count: number,
+  onCreated: (processInstanceKey: string) => void,
+): Promise<string[]> {
+  const created = await createInstancesUntilSearchable(
+    request,
+    version.processDefinitionKey,
+    count,
+    onCreated,
+  );
+  const slippedThrough = await suspendDefinitionOnEveryPartition(
+    request,
+    version,
+    onCreated,
+  );
+  const instances = [...created, ...slippedThrough];
+  await expectProcessInstanceCount(
+    request,
+    {processDefinitionKey: version.processDefinitionKey},
+    instances.length,
+    extendedAssertionOptions,
+  );
+  return instances;
 }
 
 /** Polls GET by key, the endpoint a client reads a single definition with. */
