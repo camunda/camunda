@@ -787,7 +787,8 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   public CompletableFuture<TransferResponse> onTransfer(final TransferRequest request) {
     logRequest(request);
 
-    if (!raft.getCluster().isMember(request.member())) {
+    if (!raft.getCluster().isMember(request.member())
+        || raft.getCluster().getMember(request.member()).getType() != RaftMember.Type.ACTIVE) {
       return CompletableFuture.completedFuture(
           logResponse(
               TransferResponse.builder()
