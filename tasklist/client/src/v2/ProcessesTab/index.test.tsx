@@ -138,6 +138,32 @@ describe('Processes', () => {
     );
   });
 
+  it('should only request the latest active version of each process', async () => {
+    window.localStorage.setItem('hasConsentedToStartProcess', 'true');
+    const requestFilters: QueryProcessDefinitionsRequestBody['filter'][] = [];
+    nodeMockServer.use(
+      http.post<PathParams, QueryProcessDefinitionsRequestBody>(
+        '/v2/process-definitions/search',
+        async ({request}) => {
+          const body = await request.json();
+          requestFilters.push(body.filter);
+          return HttpResponse.json(getQueryProcessDefinitionsResponseMock([]));
+        },
+        {once: true},
+      ),
+    );
+
+    render(<Component />, {
+      wrapper: getWrapper(),
+    });
+
+    await waitFor(() =>
+      expect(requestFilters).toEqual([
+        expect.objectContaining({isLatestVersion: true, state: 'ACTIVE'}),
+      ]),
+    );
+  });
+
   it('should render a list of processes', async () => {
     window.localStorage.setItem('hasConsentedToStartProcess', 'true');
     nodeMockServer.use(
