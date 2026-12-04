@@ -36,6 +36,22 @@ class OperateOperationsLogPage extends BasePage {
 	get retryButton() {
 		return this.page.getByRole('button', {name: 'Retry decision names'});
 	}
+
+	get actorFilter() {
+		return this.page.getByRole('textbox', {name: 'Actor'});
+	}
+
+	get processFilter() {
+		return this.page.getByRole('combobox', {name: 'Name'});
+	}
+
+	get versionFilter() {
+		return this.page.getByRole('combobox', {name: 'Version'});
+	}
+
+	get tenantFilter() {
+		return this.page.getByRole('combobox', {name: 'Select a tenant'});
+	}
 }
 
 export {OperateOperationsLogPage};
