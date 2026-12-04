@@ -9,18 +9,7 @@
 import {useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@tanstack/react-router';
-import {
-	Button,
-	Dialog,
-	DialogBody,
-	DialogContent,
-	DialogHeader,
-	DialogTitle,
-	EmptyState,
-	linkVariants,
-	Text,
-	type DataTableColumn,
-} from '@camunda/design-system';
+import {Button, EmptyState, linkVariants, Text, type DataTableColumn} from '@camunda/design-system';
 import {CircleCheck, FunnelX, Search} from '@camunda/design-system/icons';
 import {cn} from '#/shared/cn';
 import {SortableTable} from '#/operate/shared/SortableTable/shadcn.components/SortableTable';
@@ -32,7 +21,7 @@ import {DEFAULT_SORT} from '../useIncidentsTab';
 import {useIncidentsFilter} from '../useIncidentsFilter';
 import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSelection';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
-import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
+import {RichTextEditorModal} from '#/operate/shared/Editors/shadcn.components/RichTextEditorModal';
 import {shouldOfferErrorMessageModal} from '../shouldOfferErrorMessageModal';
 import {IncidentOperation} from './IncidentOperation';
 
@@ -73,27 +62,21 @@ const FullErrorMessage: React.FC<{incident: EnhancedIncident}> = ({incident}) =>
 
 	return (
 		<>
-			<span className="min-w-0 break-words whitespace-pre-wrap">{incident.errorMessage}</span>
+			<span className="min-w-0 flex-1 break-words whitespace-pre-wrap">{incident.errorMessage}</span>
 			{shouldOfferErrorMessageModal(incident.errorMessage) && (
-				<Button variant="ghost" size="sm" onClick={() => setIsOpen(true)}>
+				<Button variant="ghost" size="sm" className="shrink-0" onClick={() => setIsOpen(true)}>
 					{t('operate.processInstance.incidents.more')}
 				</Button>
 			)}
-			<Dialog open={isOpen} onOpenChange={setIsOpen}>
-				<DialogContent size="lg" aria-describedby={undefined} closeLabel={t('operate.shared.editors.close')}>
-					<DialogHeader>
-						<DialogTitle>
-							{t('operate.processInstance.incidents.errorModalTitle', {name: incident.elementName})}
-						</DialogTitle>
-					</DialogHeader>
-					<DialogBody className="space-y-4">
-						<p className="m-0 max-h-[60vh] overflow-auto text-sm break-words whitespace-pre-wrap">
-							{incident.errorMessage}
-						</p>
-						<CopyButton value={incident.errorMessage} />
-					</DialogBody>
-				</DialogContent>
-			</Dialog>
+			<RichTextEditorModal
+				isVisible={isOpen}
+				readOnly
+				title={t('operate.processInstance.incidents.errorModalTitle', {name: incident.elementName})}
+				value={incident.errorMessage}
+				onClose={() => {
+					setIsOpen(false);
+				}}
+			/>
 		</>
 	);
 };
@@ -302,7 +285,7 @@ const IncidentsTable: React.FC<Props> = ({
 		<SortableTable
 			ariaLabel={t('operate.processInstance.incidents.list')}
 			className={cn(
-				'[&_tbody_tr:has([data-selected-row])]:bg-[var(--neutral-background-medium)] [&_td:has([data-error-message])]:w-full [&_td:has([data-error-message])]:max-w-0 [&_td:has([data-error-message])]:min-w-64 [&_td:has([data-element-name])]:max-w-48 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child:not(:first-child)]:cursor-default [&_td:last-child:not(:first-child)_button]:cursor-pointer [&_tr:has([data-selected-row])_td:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)]',
+				'@container [&_tbody_tr:has([data-selected-row])]:bg-[var(--neutral-background-medium)] [&_td:has([data-error-message])]:w-full [&_td:has([data-error-message])]:max-w-0 [&_td:has([data-error-message])]:min-w-64 [&_td:has([data-element-name])]:max-w-48 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child:not(:first-child)]:cursor-default [&_td:last-child:not(:first-child)_button]:cursor-pointer [&_tr:has([data-selected-row])_td:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)]',
 				STICKY_LAST_COLUMN_CLASS_NAME,
 			)}
 			columns={columns}
@@ -320,12 +303,12 @@ const IncidentsTable: React.FC<Props> = ({
 			expandRowLabel={t('operate.processInstance.incidents.expandRow')}
 			collapseRowLabel={t('operate.processInstance.incidents.collapseRow')}
 			expansion={(incident) => (
-				<dl className="m-0 flex flex-col gap-3">
+				<dl className="sticky left-4 m-0 flex w-[calc(100cqw-2rem)] flex-col gap-3">
 					<ExpansionField label={t('operate.processInstance.incidents.jobId')}>
 						<dd className="m-0 text-sm">{incident.jobKey ?? t('operate.processInstance.header.none')}</dd>
 					</ExpansionField>
 					<ExpansionField label={t('operate.processInstance.incidents.errorMessage')}>
-						<dd className="m-0 flex items-start gap-2 text-sm">
+						<dd className="m-0 flex items-center gap-2 text-sm">
 							<FullErrorMessage incident={incident} />
 						</dd>
 					</ExpansionField>
