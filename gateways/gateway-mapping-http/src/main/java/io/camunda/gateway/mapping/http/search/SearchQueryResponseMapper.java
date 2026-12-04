@@ -1405,6 +1405,8 @@ public final class SearchQueryResponseMapper {
         .processInstanceKey(keyToString(t.processInstanceKey()))
         .rootProcessInstanceKey(keyToStringOrNull(t.rootProcessInstanceKey()))
         .businessId(t.businessId())
+        // TODO: return the stored display name once the gateway serves it (camunda/camunda#72340)
+        .displayName(null)
         .processDefinitionKey(keyToString(t.processDefinitionKey()))
         .elementInstanceKey(keyToString(t.elementInstanceKey()))
         .processDefinitionId(t.processDefinitionId())
