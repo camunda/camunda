@@ -413,14 +413,14 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   }
 
   private void defer(final long distributionKey, final Deferral deferral) {
-    final var existingKey = distributionState.getDeferralKey(distributionKey);
-    if (existingKey.isEmpty()) {
+    final var existingDeferralId = distributionState.getDeferralId(distributionKey);
+    if (existingDeferralId.isEmpty()) {
       stateWriter.appendFollowUpEvent(
           distributionKey, CommandDistributionIntent.COMPLETION_DEFERRED, deferralRecord(deferral));
-    } else if (!existingKey.get().equals(deferral.toKey())) {
+    } else if (!existingDeferralId.get().equals(deferral.toId())) {
       throw new IllegalStateException(
-          "Expected to defer completing distribution %d with key '%s', but it is already deferred with key '%s'"
-              .formatted(distributionKey, deferral.toKey(), existingKey.get()));
+          "Expected to defer completing distribution %d with id '%s', but it is already deferred with id '%s'"
+              .formatted(distributionKey, deferral.toId(), existingDeferralId.get()));
     }
   }
 

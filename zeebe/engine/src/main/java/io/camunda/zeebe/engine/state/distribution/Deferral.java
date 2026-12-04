@@ -25,10 +25,10 @@ public record Deferral(ValueType valueType, Intent intent, String referenceKey) 
   }
 
   /**
-   * Returns the work's key in the deferral column families, built from protocol numbers so that
+   * Returns the work's id in the deferral column families, built from protocol numbers so that
    * renaming an enum cannot orphan a deferral.
    */
-  public String toKey() {
+  public String toId() {
     return valueType.value() + ":" + intent.value() + ":" + referenceKey;
   }
 }

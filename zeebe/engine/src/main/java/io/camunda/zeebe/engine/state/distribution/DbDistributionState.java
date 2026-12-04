@@ -63,17 +63,17 @@ public class DbDistributionState implements MutableDistributionState {
       pendingCompletionColumnFamily;
 
   /**
-   * [deferral key | distribution key] => [DbNil]: completeCommand knows only the deferral key, so
-   * it finds every distribution waiting on it by that prefix.
+   * [deferral id | distribution key] => [DbNil]: completeCommand knows only the deferral id, so it
+   * finds every distribution waiting on it by that prefix.
    */
   private final ColumnFamily<DbCompositeKey<DbString, DbLong>, DbNil>
-      deferredByDeferralKeyColumnFamily;
+      deferredByDeferralIdColumnFamily;
 
-  private final DbString deferralKey;
-  private final DbCompositeKey<DbString, DbLong> deferralKeyDistributionKey;
+  private final DbString deferralId;
+  private final DbCompositeKey<DbString, DbLong> deferralIdDistributionKey;
 
   /**
-   * [distribution key] => [deferral key]: acknowledging, the mismatch check and removing a deferral
+   * [distribution key] => [deferral id]: acknowledging, the mismatch check and removing a deferral
    * know only the distribution, which the column family above can't find without a scan.
    */
   private final ColumnFamily<DbLong, DbString> deferredByDistributionKeyColumnFamily;
@@ -143,13 +143,13 @@ public class DbDistributionState implements MutableDistributionState {
             distributionPartitionKey,
             DbNil.INSTANCE);
 
-    deferralKey = new DbString();
-    deferralKeyDistributionKey = new DbCompositeKey<>(deferralKey, distributionKey);
-    deferredByDeferralKeyColumnFamily =
+    deferralId = new DbString();
+    deferralIdDistributionKey = new DbCompositeKey<>(deferralId, distributionKey);
+    deferredByDeferralIdColumnFamily =
         zeebeDb.createColumnFamily(
-            ZbColumnFamilies.COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_KEY,
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID,
             transactionContext,
-            deferralKeyDistributionKey,
+            deferralIdDistributionKey,
             DbNil.INSTANCE);
     deferredByDistributionKeyColumnFamily =
         zeebeDb.createColumnFamily(
@@ -482,18 +482,18 @@ public class DbDistributionState implements MutableDistributionState {
 
   @Override
   public void addDeferral(final long distributionKey, final Deferral deferral) {
-    deferralKey.wrapString(deferral.toKey());
+    deferralId.wrapString(deferral.toId());
     this.distributionKey.wrapLong(distributionKey);
-    deferredByDeferralKeyColumnFamily.insert(deferralKeyDistributionKey, DbNil.INSTANCE);
-    deferredByDistributionKeyColumnFamily.insert(this.distributionKey, deferralKey);
+    deferredByDeferralIdColumnFamily.insert(deferralIdDistributionKey, DbNil.INSTANCE);
+    deferredByDistributionKeyColumnFamily.insert(this.distributionKey, deferralId);
   }
 
   @Override
   public void removeDeferral(final long distributionKey) {
     this.distributionKey.wrapLong(distributionKey);
-    deferralKey.wrapBuffer(
+    deferralId.wrapBuffer(
         deferredByDistributionKeyColumnFamily.get(this.distributionKey).getBuffer());
-    deferredByDeferralKeyColumnFamily.deleteExisting(deferralKeyDistributionKey);
+    deferredByDeferralIdColumnFamily.deleteExisting(deferralIdDistributionKey);
     deferredByDistributionKeyColumnFamily.deleteExisting(this.distributionKey);
   }
 
@@ -527,7 +527,7 @@ public class DbDistributionState implements MutableDistributionState {
   }
 
   @Override
-  public Optional<String> getDeferralKey(final long distributionKey) {
+  public Optional<String> getDeferralId(final long distributionKey) {
     this.distributionKey.wrapLong(distributionKey);
     return Optional.ofNullable(deferredByDistributionKeyColumnFamily.get(this.distributionKey))
         .map(DbString::toString);
@@ -535,10 +535,10 @@ public class DbDistributionState implements MutableDistributionState {
 
   @Override
   public List<Long> getDeferredDistributionKeys(final Deferral deferral) {
-    deferralKey.wrapString(deferral.toKey());
+    deferralId.wrapString(deferral.toId());
     final var distributionKeys = new ArrayList<Long>();
-    deferredByDeferralKeyColumnFamily.whileEqualPrefix(
-        deferralKey,
+    deferredByDeferralIdColumnFamily.whileEqualPrefix(
+        deferralId,
         key -> {
           distributionKeys.add(key.second().getValue());
         });

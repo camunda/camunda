@@ -520,7 +520,7 @@ public final class DistributionStateTest {
   }
 
   @Test
-  public void shouldFindDeferralsOnlyByExactDeferralKey() {
+  public void shouldFindDeferralsOnlyByExactDeferralId() {
     // given
     final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
     final var suspend123 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "123");
@@ -541,7 +541,7 @@ public final class DistributionStateTest {
     assertThat(deferredFor12).containsExactly(1L);
     assertThat(deferredFor123).containsExactly(2L);
     assertThat(deferredForBroadcast12).containsExactly(4L);
-    assertThat(distributionState.getDeferralKey(3L)).contains(resume12.toKey());
+    assertThat(distributionState.getDeferralId(3L)).contains(resume12.toId());
   }
 
   private static Deferral suspension(

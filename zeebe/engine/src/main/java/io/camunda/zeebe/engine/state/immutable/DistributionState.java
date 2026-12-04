@@ -152,10 +152,10 @@ public interface DistributionState {
   boolean hasDeferral(long distributionKey);
 
   /**
-   * Returns the stored key of the deferral of the given distribution, if any, see {@link
-   * Deferral#toKey}.
+   * Returns the stored id of the deferral of the given distribution, if any, see {@link
+   * Deferral#toId}.
    */
-  Optional<String> getDeferralKey(long distributionKey);
+  Optional<String> getDeferralId(long distributionKey);
 
   /** Returns the keys of the distributions whose given work this partition deferred completing. */
   List<Long> getDeferredDistributionKeys(Deferral deferral);

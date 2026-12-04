@@ -498,16 +498,16 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
   COMMAND_DISTRIBUTION_PENDING_COMPLETION(182, PARTITION_LOCAL),
 
   /**
-   * [deferralKey | distributionKey] -> nil: the deferrals of this partition, the distributions
-   * whose work it completes later, by the deferral key: the distributed command's value type and
-   * intent numbers and the feature's reference key of the work. Removed when the partition
-   * completed the work.
+   * [deferralId | distributionKey] -> nil: the deferrals of this partition, the distributions whose
+   * work it completes later, by the deferral id: the distributed command's value type and intent
+   * numbers and the feature's reference key of the work. Removed when the partition completed the
+   * work.
    */
-  COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_KEY(183, PARTITION_LOCAL),
+  COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID(183, PARTITION_LOCAL),
 
   /**
-   * distributionKey -> deferralKey: the deferrals of this partition, as in {@link
-   * #COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_KEY}, by distribution. Removed with the deferral.
+   * distributionKey -> deferralId: the deferrals of this partition, as in {@link
+   * #COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID}, by distribution. Removed with the deferral.
    */
   COMMAND_DISTRIBUTION_DEFERRED_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL);
 
