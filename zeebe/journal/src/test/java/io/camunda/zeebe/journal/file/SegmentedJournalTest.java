@@ -18,13 +18,22 @@ package io.camunda.zeebe.journal.file;
 import static io.camunda.zeebe.journal.file.SegmentedJournal.ASQN_IGNORE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
+import static org.assertj.core.api.AssertionsForClassTypes.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 
+import com.google.common.util.concurrent.Uninterruptibles;
+import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalException.InvalidAsqn;
 import io.camunda.zeebe.journal.JournalException.OutOfDiskSpace;
+import io.camunda.zeebe.journal.JournalException.SyncFailed;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.record.PersistedJournalRecord;
@@ -32,15 +41,23 @@ import io.camunda.zeebe.journal.record.RecordData;
 import io.camunda.zeebe.journal.util.MockJournalMetastore;
 import io.camunda.zeebe.journal.util.PosixPathAssert;
 import io.camunda.zeebe.util.CheckedRunnable;
+import io.camunda.zeebe.util.FileUtil;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.camunda.zeebe.util.buffer.DirectBufferWriter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteOrder;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileChannel.MapMode;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -52,15 +69,19 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.Phaser;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntPredicate;
 import org.agrona.CloseHelper;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.assertj.core.api.Assertions;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
@@ -103,6 +124,589 @@ class SegmentedJournalTest {
 
     // then - first ASQN should be 30 (first entry in segment 2)
     assertThat(tailSegments.firstAsqn()).isPresent().hasValue(30L);
+  }
+
+  @Test
+  void shouldKeepFlushedIndexWhenResetFails() throws Exception {
+    // given - a flushed record, and a first segment that cannot be renamed for deletion
+    journalFactory = new TestJournalFactory(5);
+    final var segments = journalFactory.segmentsManager(directory);
+    journal = journalFactory.journal(segments);
+    journal.append(journalFactory.entry());
+    journal.flush();
+    final var renameTarget = segments.getFirstSegment().file().getFileMarkedForDeletion();
+    Files.createFile(renameTarget);
+
+    // when
+    assertThatThrownBy(() -> journal.reset(101))
+        .hasRootCauseInstanceOf(FileAlreadyExistsException.class);
+    Files.delete(renameTarget);
+    journal.close();
+
+    // then - closing flushed the old segment, without claiming index 100 as flushed
+    try (final var reopened = journalFactory.journal(journalFactory.segmentsManager(directory))) {
+      assertThat(reopened.getLastIndex()).isOne();
+    }
+  }
+
+  @Test
+  void shouldNotStopJournalWhenResetFailsToRenameSegment() throws Exception {
+    // given - a reset that fails to rename the first segment, without syncing anything
+    journalFactory = new TestJournalFactory(5);
+    final var segments = journalFactory.segmentsManager(directory);
+    journal = journalFactory.journal(segments);
+    journal.append(journalFactory.entry());
+    final var renameTarget = segments.getFirstSegment().file().getFileMarkedForDeletion();
+    Files.createFile(renameTarget);
+    assertThatThrownBy(() -> journal.reset(101))
+        .hasRootCauseInstanceOf(FileAlreadyExistsException.class);
+
+    // when
+    final var flushFailure = catchThrowable(journal::flush);
+
+    // then - only a failed sync stops the journal
+    assertThat(flushFailure).isNull();
+    assertThat(segments.flushFailure().get()).isNull();
+  }
+
+  @Test
+  void shouldNotPublishDeletedRecordsWhenResetFailsHalfWay() throws Exception {
+    // given - three flushed records in three segments, and a second one that cannot be renamed
+    journalFactory = new TestJournalFactory(1);
+    final var segments = journalFactory.segmentsManager(directory);
+    journal = journalFactory.journal(segments);
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.flush();
+    final var lastSegmentFile = segments.getLastSegment().file().file();
+    final var renameTarget = segments.getNextSegment(1).file().getFileMarkedForDeletion();
+    Files.createFile(renameTarget);
+
+    // when - reset deletes the last segment, then fails to rename the second one
+    assertThatThrownBy(() -> journal.reset(101))
+        .hasRootCauseInstanceOf(FileAlreadyExistsException.class);
+    assertThat(lastSegmentFile).doesNotExist();
+    Files.delete(renameTarget);
+    journal.close();
+
+    // then - closing did not claim the deleted record as flushed
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isLessThanOrEqualTo(2);
+    try (final var reopened = journalFactory.journal(journalFactory.segmentsManager(directory))) {
+      assertThat(reopened.getLastIndex()).isEqualTo(2);
+    }
+  }
+
+  @Test
+  void shouldNotFlushAfterConcurrentTruncationFailsToSync() throws Exception {
+    // given - a truncation held in syncing the segment descriptor, which then fails
+    journalFactory = new TestJournalFactory(5);
+    final var loader = spy(journalFactory.segmentLoader());
+    doAnswer(call -> spy((Segment) call.callRealMethod()))
+        .when(loader)
+        .createSegment(any(), any(), anyLong(), any());
+    final var segments = journalFactory.segmentsManager(directory, loader);
+    journal = journalFactory.journal(segments);
+    journal.append(journalFactory.entry());
+    journal.flush();
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    final var syncing = new CountDownLatch(1);
+    final var failSync = new CountDownLatch(1);
+    final var syncFailure = new SyncFailed("Failed to sync", new IOException("Input/output error"));
+    doAnswer(
+            call -> {
+              syncing.countDown();
+              Uninterruptibles.awaitUninterruptibly(failSync);
+              throw syncFailure;
+            })
+        .when(segments.getLastSegment())
+        .resetLastEntryInDescriptor();
+    final var truncation =
+        CompletableFuture.supplyAsync(() -> catchThrowable(() -> journal.deleteAfter(2)));
+    syncing.await();
+
+    // when - a flush, e.g. a delayed one, waits for the truncation
+    final var flushFailure = new AtomicReference<Throwable>();
+    final var flushing = new Thread(() -> flushFailure.set(catchThrowable(journal::flush)));
+    flushing.start();
+    Awaitility.await("flush waits for the truncation")
+        .until(() -> flushing.getState() == Thread.State.WAITING || !flushing.isAlive());
+    failSync.countDown();
+    flushing.join();
+
+    // then
+    assertThat(truncation.join()).isSameAs(syncFailure);
+    assertThat(flushFailure.get()).isInstanceOf(FlushException.class);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isOne();
+  }
+
+  @Test
+  void shouldFailFlushWhenNextSegmentFailsToSync() throws Exception {
+    // given
+    failToSyncNextSegment(ForkJoinPool.commonPool());
+
+    // when - the second segment is far from full, so nothing requests the third one yet
+    final var flushFailure = catchThrowable(journal::flush);
+
+    // then
+    assertThat(flushFailure).isInstanceOf(FlushException.class);
+    assertThat(journalFactory.metaStore().loadLastFlushedIndex()).isEqualTo(2);
+  }
+
+  @Test
+  void shouldRejectWritesAfterNextSegmentFailedToSync() throws Exception {
+    // given
+    failToSyncNextSegment(ForkJoinPool.commonPool());
+
+    // when - the second segment still has room, so the append does not need the third one
+    final var appendFailure = catchThrowable(() -> journal.append(journalFactory.entry()));
+
+    // then
+    assertThat(appendFailure).isInstanceOf(SyncFailed.class);
+    assertThat(journal.getLastIndex()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldRejectCompactionAfterNextSegmentFailedToSync() throws Exception {
+    // given
+    final var segments = failToSyncNextSegment(Runnable::run);
+    final var firstSegment = segments.getFirstSegment().file().file();
+
+    // when
+    final var compactionFailure = catchThrowable(() -> journal.deleteUntil(3));
+
+    // then - deleting the first segment would sync the directory that failed to sync again
+    assertThat(compactionFailure).isInstanceOf(SyncFailed.class);
+    assertThat(firstSegment).exists();
+  }
+
+  @Test
+  void shouldRejectTruncationQueuedBehindFailingFlush() throws Exception {
+    // given - a flush, e.g. a delayed one, which fails while a truncation waits for it
+    final var failingFlush = holdFlushThatFails();
+    final var truncation = new CompletableFuture<Void>();
+    final var truncating =
+        new Thread(
+            () -> {
+              try {
+                journal.deleteAfter(1);
+                truncation.complete(null);
+              } catch (final RuntimeException e) {
+                truncation.completeExceptionally(e);
+              }
+            });
+    truncating.start();
+    Awaitility.await("truncation waits for the flush")
+        .until(() -> truncating.getState() == Thread.State.WAITING || !truncating.isAlive());
+
+    // when
+    failingFlush.run();
+
+    // then
+    assertThat(truncation)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableThat()
+        .withCauseInstanceOf(SyncFailed.class);
+    assertThat(journal.getLastIndex()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldRejectResetQueuedBehindFailingFlush() throws Exception {
+    // given - a flush, e.g. a delayed one, which fails while a reset waits for it
+    final var failingFlush = holdFlushThatFails();
+    final var reset = new CompletableFuture<Void>();
+    final var resetting =
+        new Thread(
+            () -> {
+              try {
+                journal.reset(10);
+                reset.complete(null);
+              } catch (final RuntimeException e) {
+                reset.completeExceptionally(e);
+              }
+            });
+    resetting.start();
+    Awaitility.await("reset waits for the flush")
+        .until(() -> resetting.getState() == Thread.State.WAITING || !resetting.isAlive());
+
+    // when
+    failingFlush.run();
+
+    // then
+    assertThat(reset)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableThat()
+        .withCauseInstanceOf(SyncFailed.class);
+    assertThat(journal.getLastIndex()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldRejectWritesAfterDeletedSegmentsFailedToSync() {
+    // given
+    failToSyncDeletedSegments();
+
+    // when
+    final var appendFailure = catchThrowable(() -> journal.append(journalFactory.entry()));
+
+    // then
+    assertThat(appendFailure).isInstanceOf(SyncFailed.class);
+    assertThat(journal.getLastIndex()).isEqualTo(4);
+  }
+
+  @Test
+  void shouldRejectReplicatedRecordAfterDeletedSegmentsFailedToSync() {
+    // given
+    failToSyncDeletedSegments();
+    final var nextRecord = recordFromAnotherJournal(5);
+
+    // when
+    final var appendFailure = catchThrowable(() -> journal.append(nextRecord));
+
+    // then
+    assertThat(appendFailure).isInstanceOf(SyncFailed.class);
+    assertThat(journal.getLastIndex()).isEqualTo(4);
+  }
+
+  @Test
+  void shouldRejectSerializedRecordAfterDeletedSegmentsFailedToSync() {
+    // given
+    failToSyncDeletedSegments();
+    final var nextRecord = recordFromAnotherJournal(5);
+    final var serializedRecord = BufferUtil.bufferAsArray(nextRecord.serializedRecord());
+
+    // when
+    final var appendFailure =
+        catchThrowable(() -> journal.append(nextRecord.checksum(), serializedRecord));
+
+    // then
+    assertThat(appendFailure).isInstanceOf(SyncFailed.class);
+    assertThat(journal.getLastIndex()).isEqualTo(4);
+  }
+
+  @Test
+  void shouldFailWhenDeletingSegmentsToFreeDiskSpaceFailsToSync() throws Exception {
+    // given - every segment is created when needed, the first time out of disk space
+    journalFactory = new TestJournalFactory(1);
+    final var outOfDiskSpace = new AtomicBoolean();
+    final var loader = spy(journalFactory.segmentLoader());
+    doThrow(new OutOfDiskSpace("No space left on device"))
+        .when(loader)
+        .createUninitializedSegment(any(), any(), any());
+    doAnswer(
+            call -> {
+              if (outOfDiskSpace.getAndSet(false)) {
+                throw new OutOfDiskSpace("No space left on device");
+              }
+              return call.callRealMethod();
+            })
+        .when(loader)
+        .createSegment(any(), any(), anyLong(), any());
+    final var segments = journalFactory.segmentsManager(directory, loader, Runnable::run);
+    journal = journalFactory.journal(segments);
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    // a compaction fails to rename the first segment, which stays queued for deletion
+    final var deletedFirstSegment =
+        Files.createFile(segments.getFirstSegment().file().getFileMarkedForDeletion());
+    journal.deleteUntil(2);
+    Files.delete(deletedFirstSegment);
+    outOfDiskSpace.set(true);
+
+    // when - running out of disk space deletes the queued segment at once, which fails to sync
+    final Throwable appendFailure;
+    try (final var fileUtil = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      fileUtil
+          .when(() -> FileUtil.flushDirectory(any()))
+          .thenThrow(new IOException("Input/output error"));
+      appendFailure = catchThrowable(() -> journal.append(journalFactory.entry()));
+    }
+
+    // then
+    assertThat(appendFailure).isInstanceOf(SyncFailed.class);
+    assertThatThrownBy(() -> journal.append(journalFactory.entry())).isInstanceOf(SyncFailed.class);
+  }
+
+  /**
+   * Leaves {@link #journal} with entries 1 to 3, in segments of two entries, after preparing the
+   * third segment failed to sync. Entries 1 and 2 were flushed.
+   */
+  private SegmentsManager failToSyncNextSegment(final Executor deletionExecutor) {
+    journalFactory = new TestJournalFactory(2);
+    final var loader = spy(journalFactory.segmentLoader());
+    doAnswer(
+            call -> {
+              final Path segmentFile = call.getArgument(0);
+              try (final var fileUtil = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+                fileUtil
+                    .when(() -> FileUtil.flushDirectory(segmentFile.getParent()))
+                    .thenThrow(new IOException("Input/output error"));
+                return call.callRealMethod();
+              }
+            })
+        .when(loader)
+        .createUninitializedSegment(any(), any(), any());
+    final var segments = journalFactory.segmentsManager(directory, loader, deletionExecutor);
+    journal = journalFactory.journal(segments);
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    CheckedRunnable.toUnchecked(journal::flush).run();
+    // the first record in the second segment starts preparing the third one
+    journal.append(journalFactory.entry());
+    Awaitility.await("next segment failed to sync")
+        .until(() -> segments.flushFailure().get() != null);
+    return segments;
+  }
+
+  /**
+   * Leaves {@link #journal} with entries 1 to 3, and a flush of them in another thread that holds
+   * on just before storing the last flushed index. Running the returned runnable lets it fail
+   * there, as if syncing the meta store failed.
+   */
+  private Runnable holdFlushThatFails() throws InterruptedException {
+    journalFactory = new TestJournalFactory(5);
+    journal = journalFactory.journal(journalFactory.segmentsManager(directory));
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    final var storing = new CountDownLatch(1);
+    final var fail = new CountDownLatch(1);
+    journalFactory
+        .metaStore()
+        .setOnStoreFlushedIndex(
+            () -> {
+              journalFactory.metaStore().setOnStoreFlushedIndex(null);
+              storing.countDown();
+              Uninterruptibles.awaitUninterruptibly(fail);
+              throw new UncheckedIOException(new IOException("Input/output error"));
+            });
+    final var flush = CompletableFuture.runAsync(CheckedRunnable.toUnchecked(journal::flush));
+    storing.await();
+    return () -> {
+      fail.countDown();
+      assertThat(flush).failsWithin(Duration.ofSeconds(10));
+    };
+  }
+
+  /** Leaves {@link #journal} with entries 1 to 4, after compacting it failed to sync. */
+  private void failToSyncDeletedSegments() {
+    // one entry per segment, deleted in the calling thread
+    journalFactory = new TestJournalFactory(1);
+    final var segments = journalFactory.segmentsManager(directory, Runnable::run);
+    journal = journalFactory.journal(segments);
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    try (final var fileUtil = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      fileUtil
+          .when(() -> FileUtil.flushDirectory(any()))
+          .thenThrow(new IOException("Input/output error"));
+      journal.deleteUntil(2);
+    }
+  }
+
+  @Test
+  void shouldRejectWritesAfterTruncationFailsToSyncTheDescriptor() throws Exception {
+    // given - a segment whose descriptor fails to sync once armed
+    final var failing = new AtomicBoolean();
+    journal = openJournalFailingToSyncSegment(5, failing, offset -> offset == 0);
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.flush();
+
+    // when
+    failing.set(true);
+    final var truncationFailure = catchThrowable(() -> journal.deleteAfter(1));
+
+    // then - the descriptor may still point at the truncated records after a restart
+    assertThat(truncationFailure).isInstanceOf(SyncFailed.class);
+    failing.set(false);
+    assertThatThrownBy(() -> journal.append(journalFactory.entry())).isInstanceOf(SyncFailed.class);
+    assertThatThrownBy(() -> journal.flush()).isInstanceOf(FlushException.class);
+  }
+
+  @Test
+  void shouldRejectWritesAfterTruncationFailsToSyncTheEndOfRecords() throws Exception {
+    // given - a reader past the truncation index, which keeps the deleted records readable, and a
+    // segment whose invalidated frame fails to sync once armed
+    final var failing = new AtomicBoolean();
+    journal = openJournalFailingToSyncSegment(5, failing, offset -> offset > 0);
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.flush();
+    final var reader = journal.openConcurrentReader();
+    reader.seekToLast();
+    reader.next();
+
+    // when
+    failing.set(true);
+    final var truncationFailure = catchThrowable(() -> journal.deleteAfter(1));
+
+    // then - a restart could read the records after the truncation again
+    assertThat(truncationFailure).isInstanceOf(SyncFailed.class);
+    failing.set(false);
+    assertThatThrownBy(() -> journal.append(journalFactory.entry())).isInstanceOf(SyncFailed.class);
+  }
+
+  @Test
+  void shouldRejectWritesAfterResetFailsToSyncTheNewSegmentDescriptor() throws Exception {
+    // given - the segment that a reset starts at fails to sync its descriptor once armed
+    journalFactory = new TestJournalFactory(2);
+    final var failing = new AtomicBoolean();
+    final var loader = spy(journalFactory.segmentLoader());
+    doAnswer(
+            call -> {
+              final var created = (UninitializedSegment) call.callRealMethod();
+              final var failingBuffer = spy(created.buffer());
+              doAnswer(
+                      force -> {
+                        if (failing.get()) {
+                          throw new UncheckedIOException(new IOException("Input/output error"));
+                        }
+                        return force.callRealMethod();
+                      })
+                  .when(failingBuffer)
+                  .force(anyInt(), anyInt());
+              return new UninitializedSegment(
+                  created.file(),
+                  created.segmentId(),
+                  created.maxSegmentSize(),
+                  failingBuffer,
+                  created.journalIndex());
+            })
+        .when(loader)
+        .createUninitializedSegment(any(), any(), any());
+    journal =
+        journalFactory.journal(
+            journalFactory.directSegmentsManager(directory, loader, journalFactory.metaStore()));
+    closeables.add(journal);
+    // the first record of the second segment prepares the third, the one the reset starts at
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.flush();
+
+    // when
+    failing.set(true);
+    final var resetFailure = catchThrowable(() -> journal.reset(10));
+
+    // then - the old segments may be the only ones to survive a restart
+    assertThat(resetFailure).isInstanceOf(SyncFailed.class);
+    failing.set(false);
+    assertThatThrownBy(() -> journal.append(journalFactory.entry())).isInstanceOf(SyncFailed.class);
+  }
+
+  /**
+   * A journal whose first segment fails to force a part of its mapped buffer to disk while {@code
+   * failing} is set, as when the kernel reports an I/O error in {@code msync}. Only forcing a range
+   * starting at an offset that {@code failsAtOffset} accepts fails.
+   */
+  private SegmentedJournal openJournalFailingToSyncSegment(
+      final int entriesPerSegment, final AtomicBoolean failing, final IntPredicate failsAtOffset) {
+    journalFactory = new TestJournalFactory(entriesPerSegment);
+    final var loader = spy(journalFactory.segmentLoader());
+    final var replaced = new AtomicBoolean();
+    doAnswer(
+            call -> {
+              final var created = (Segment) call.callRealMethod();
+              if (replaced.getAndSet(true)) {
+                return created;
+              }
+              final var descriptor = created.descriptor();
+              final var file = created.file();
+              created.close();
+              final MappedByteBuffer buffer;
+              try (final var channel =
+                  FileChannel.open(
+                      file.file(), StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+                buffer = channel.map(MapMode.READ_WRITE, 0, descriptor.maxSegmentSize());
+              }
+              buffer.order(ByteOrder.LITTLE_ENDIAN);
+              final var failingBuffer = spy(buffer);
+              doAnswer(
+                      force -> {
+                        if (failing.get() && failsAtOffset.test(force.getArgument(0))) {
+                          throw new UncheckedIOException(new IOException("Input/output error"));
+                        }
+                        return force.callRealMethod();
+                      })
+                  .when(failingBuffer)
+                  .force(anyInt(), anyInt());
+              return new Segment(
+                  file,
+                  descriptor,
+                  SegmentDescriptorSerializer.currentSerializer(),
+                  failingBuffer,
+                  call.getArgument(2),
+                  call.getArgument(3),
+                  journalFactory.metrics());
+            })
+        .when(loader)
+        .createSegment(any(), any(), anyLong(), any());
+    final var journal = journalFactory.journal(journalFactory.segmentsManager(directory, loader));
+    closeables.add(journal);
+    return journal;
+  }
+
+  /** A record a follower would replicate, valid as the next one of {@link #journal}. */
+  private JournalRecord recordFromAnotherJournal(final long index) {
+    final var sourceFactory = new TestJournalFactory();
+    try (final var source =
+        sourceFactory.journal(sourceFactory.segmentsManager(directory.resolve("source")))) {
+      JournalRecord record = null;
+      for (long i = 1; i <= index; i++) {
+        record = source.append(sourceFactory.entry());
+      }
+      final var persisted = (PersistedJournalRecord) record;
+      return new PersistedJournalRecord(
+          persisted.metadata(),
+          new RecordData(
+              persisted.index(), persisted.asqn(), BufferUtil.cloneBuffer(persisted.data())),
+          BufferUtil.cloneBuffer(persisted.serializedRecord()),
+          persisted.size());
+    }
+  }
+
+  @Test
+  void shouldNotStoreFlushedIndexPastConcurrentTruncation() throws Exception {
+    // given - a flush, e.g. a delayed one, held just before it stores the last flushed index 3
+    journalFactory = new TestJournalFactory(5);
+    final var segments = journalFactory.segmentsManager(directory);
+    journal = journalFactory.journal(segments);
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    journal.append(journalFactory.entry());
+    final var storing = new CountDownLatch(1);
+    final var store = new CountDownLatch(1);
+    journalFactory
+        .metaStore()
+        .setOnStoreFlushedIndex(
+            () -> {
+              journalFactory.metaStore().setOnStoreFlushedIndex(null);
+              storing.countDown();
+              Uninterruptibles.awaitUninterruptibly(store);
+            });
+    final var flush = CompletableFuture.runAsync(CheckedRunnable.toUnchecked(journal::flush));
+    storing.await();
+
+    // when - the journal is truncated to index 1 meanwhile
+    final var truncating = new Thread(() -> journal.deleteAfter(1));
+    truncating.start();
+    Awaitility.await("truncation waits for the flush")
+        .until(() -> truncating.getState() == Thread.State.WAITING || !truncating.isAlive());
+    store.countDown();
+    flush.get();
+    truncating.join();
+
+    // then - after a crash, without another flush, the journal still starts
+    segments.getFirstSegment().flush();
+    segments.close();
+    try (final var reopened = journalFactory.journal(journalFactory.segmentsManager(directory))) {
+      assertThat(reopened.getLastIndex()).isOne();
+    }
   }
 
   @Test
@@ -1692,6 +2296,63 @@ class SegmentedJournalTest {
     final var restarted = restartFactory.journal(restartFactory.segmentsManager(flushed));
     closeables.add(restarted);
     assertThat(restarted.getLastIndex()).isEqualTo(11);
+  }
+
+  @Test
+  void shouldFailEveryFlushAfterFailingToSyncNewSegment() {
+    // given - preparing the second segment fails to sync, e.g. the zeroes written to allocate it
+    final var allocations = new AtomicInteger();
+    final var error = new SyncFailed("Failed to sync", new IOException("Input/output error"));
+    journalFactory =
+        new TestJournalFactory(
+            "test",
+            1,
+            (channel, fd, size) -> {
+              if (allocations.incrementAndGet() > 1) {
+                throw error;
+              }
+            });
+    journal = journalFactory.journal(journalFactory.segmentsManager(directory));
+    closeables.add(journal);
+    journal.append(journalFactory.entry());
+
+    // when - the next append needs the second segment
+    final var thrown = catchThrowable(() -> journal.append(journalFactory.entry()));
+
+    // then - the segment is not created again, and the journal is never flushed again
+    assertThat(thrown).isSameAs(error);
+    assertThat(allocations).hasValue(2);
+    assertThatThrownBy(journal::flush).isInstanceOf(FlushException.class).hasCause(error);
+  }
+
+  @Test
+  void shouldRejectWritesAfterFailedSync() {
+    // given - preparing the second segment fails to sync
+    final var error = new SyncFailed("Failed to sync", new IOException("Input/output error"));
+    final var allocations = new AtomicInteger();
+    journalFactory =
+        new TestJournalFactory(
+            "test",
+            1,
+            (channel, fd, size) -> {
+              if (allocations.incrementAndGet() > 1) {
+                throw error;
+              }
+            });
+    journal = journalFactory.journal(journalFactory.segmentsManager(directory));
+    closeables.add(journal);
+    journal.append(journalFactory.entry());
+    assertThatThrownBy(() -> journal.append(journalFactory.entry())).isSameAs(error);
+
+    // when - nothing written now could be persisted
+    final var append = catchThrowable(() -> journal.append(journalFactory.entry()));
+    final var deleteAfter = catchThrowable(() -> journal.deleteAfter(0));
+    final var reset = catchThrowable(() -> journal.reset(10));
+
+    // then
+    assertThat(List.of(append, deleteAfter, reset))
+        .allSatisfy(thrown -> assertThat(thrown).isInstanceOf(SyncFailed.class).hasCause(error));
+    assertThat(journal.getLastIndex()).isOne();
   }
 
   private SegmentedJournal openJournal(final int entriesPerSegment) {

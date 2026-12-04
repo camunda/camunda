@@ -22,6 +22,7 @@ import static com.google.common.base.Preconditions.checkState;
 import com.google.common.collect.Sets;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.JournalException;
+import io.camunda.zeebe.journal.JournalException.SyncFailed;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -313,7 +314,10 @@ final class Segment implements AutoCloseable, FlushableSegment {
     try {
       FileUtil.flushDirectory(FileUtil.requireParent(target));
     } catch (final IOException e) {
-      throw new JournalException(e);
+      throw new SyncFailed(
+          "Failed to flush the journal directory after marking segment %s for deletion"
+              .formatted(file.file()),
+          e);
     }
   }
 
@@ -337,6 +341,11 @@ final class Segment implements AutoCloseable, FlushableSegment {
 
   /** Forces the descriptor to disk, without the records after it. */
   void flushDescriptor() {
-    buffer.force(0, descriptor.encodingLength());
+    try {
+      buffer.force(0, descriptor.encodingLength());
+    } catch (final UncheckedIOException e) {
+      throw new SyncFailed(
+          "Failed to flush the descriptor of segment %s".formatted(file.file()), e);
+    }
   }
 }
