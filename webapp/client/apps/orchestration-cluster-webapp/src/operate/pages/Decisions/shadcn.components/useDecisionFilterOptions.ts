@@ -103,17 +103,10 @@ function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersi
 		if (decisionDefinitionId === undefined) {
 			return '';
 		}
-		if (!isMultiTenancyEnabled) {
-			return decisionDefinitionId;
-		}
-		if (specificTenantId !== undefined) {
-			return `${decisionDefinitionId}${KEY_SEPARATOR}${specificTenantId}`;
-		}
-		return (
-			decisionOptions.find((option) => option.decisionDefinitionId === decisionDefinitionId)?.value ??
-			decisionDefinitionId
-		);
-	}, [decisionDefinitionId, isMultiTenancyEnabled, specificTenantId, decisionOptions]);
+		return isMultiTenancyEnabled && specificTenantId !== undefined
+			? `${decisionDefinitionId}${KEY_SEPARATOR}${specificTenantId}`
+			: decisionDefinitionId;
+	}, [decisionDefinitionId, isMultiTenancyEnabled, specificTenantId]);
 
 	const comboboxOptions = useMemo(() => decisionOptions.map(({value, label}) => ({value, label})), [decisionOptions]);
 
