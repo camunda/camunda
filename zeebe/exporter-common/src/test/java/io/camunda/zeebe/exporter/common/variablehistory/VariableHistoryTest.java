@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.search.entities.AuditLogEntity.AuditLogActorType;
 import io.camunda.search.entities.AuditLogEntity.AuditLogEntityType;
 import io.camunda.search.entities.AuditLogEntity.AuditLogOperationCategory;
+import io.camunda.search.entities.VariableHistoryItemEntity.VariableHistoryItemVariableOperationType;
 import io.camunda.zeebe.auth.Authorization;
 import io.camunda.zeebe.exporter.common.auditlog.AuditLogConfiguration;
 import io.camunda.zeebe.exporter.common.auditlog.AuditLogConfiguration.ActorAuditLogConfiguration;
@@ -27,6 +28,7 @@ import io.camunda.zeebe.protocol.record.value.ImmutableVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
@@ -321,6 +323,87 @@ class VariableHistoryTest {
 
       // then
       assertThat(actor).isEqualTo(new Actor(AuditLogActorType.UNKNOWN, null, null));
+    }
+  }
+
+  @Nested
+  class OperationTypeOf {
+
+    /** The types that the history stores as another type, see the tests below. */
+    private static final Set<VariableOperationType> RETYPED_TYPES =
+        EnumSet.of(
+            VariableOperationType.USER_TASK_COMPLETION_LOCAL,
+            VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING);
+
+    static Stream<VariableOperationType> allTypes() {
+      return Stream.of(VariableOperationType.values());
+    }
+
+    static Stream<VariableOperationType> keptTypes() {
+      return allTypes().filter(type -> !RETYPED_TYPES.contains(type));
+    }
+
+    @Test
+    void shouldStoreTheLocalValuesOfAUserTaskCompletionAsUserTaskCompletion() {
+      // given
+      final var record =
+          variable(
+              VariableIntent.CREATED,
+              VariableOperationType.USER_TASK_COMPLETION_LOCAL,
+              USER_IDENTITY,
+              null);
+
+      // when
+      final var type = VariableHistory.operationTypeOf(record);
+
+      // then
+      assertThat(type).isEqualTo(VariableOperationType.USER_TASK_COMPLETION);
+    }
+
+    @Test
+    void shouldStoreTheOutputMappingOfAUserTaskCompletionAsOutputMapping() {
+      // given
+      final var record =
+          variable(
+              VariableIntent.CREATED,
+              VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING,
+              USER_IDENTITY,
+              null);
+
+      // when
+      final var type = VariableHistory.operationTypeOf(record);
+
+      // then
+      assertThat(type).isEqualTo(VariableOperationType.OUTPUT_MAPPING);
+    }
+
+    @ParameterizedTest
+    @MethodSource("keptTypes")
+    void shouldStoreEveryOtherTypeAsItIs(final VariableOperationType type) {
+      // given
+      final var record = variable(VariableIntent.CREATED, type, USER_IDENTITY, null);
+
+      // when
+      final var stored = VariableHistory.operationTypeOf(record);
+
+      // then
+      assertThat(stored).isEqualTo(type);
+    }
+
+    @ParameterizedTest
+    @MethodSource("allTypes")
+    void shouldOnlyStoreTypesThatTheSearchEnumHas(final VariableOperationType type) {
+      // given the reader resolves a stored name with valueOf, so a type outside the search enum
+      // would fail when someone reads the item
+      final var record = variable(VariableIntent.CREATED, type, USER_IDENTITY, null);
+      final var searchNames =
+          Arrays.stream(VariableHistoryItemVariableOperationType.values()).map(Enum::name).toList();
+
+      // when
+      final var stored = VariableHistory.operationTypeOf(record);
+
+      // then
+      assertThat(searchNames).contains(stored.name());
     }
   }
 
