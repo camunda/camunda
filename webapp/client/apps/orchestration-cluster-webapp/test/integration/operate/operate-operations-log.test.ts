@@ -31,6 +31,58 @@ import {
 import {createAuditLog, createQueryAuditLogsResponse} from '#/shared-test-modules/api-mocks/audit-logs';
 
 const PAGE_SIZE = 50;
+const TENANT_A = '<tenant-A>';
+const TENANT_B = '<tenant-B>';
+const INVOICE_A = createProcessDefinition({
+	name: 'Invoice A',
+	processDefinitionId: 'invoice',
+	processDefinitionKey: 'key-A-1',
+	tenantId: TENANT_A,
+	version: 1,
+});
+const INVOICE_B = createProcessDefinition({
+	name: 'Invoice B',
+	processDefinitionId: 'invoice',
+	processDefinitionKey: 'key-B-2',
+	tenantId: TENANT_B,
+	version: 2,
+});
+const SHIPMENT_B = createProcessDefinition({
+	name: 'Shipment B',
+	processDefinitionId: 'shipment',
+	processDefinitionKey: 'key-B-5',
+	tenantId: TENANT_B,
+	version: 5,
+});
+
+function mockMultiTenancy() {
+	return [
+		mockCurrentUserEndpoint({
+			successResponse: HttpResponse.json(
+				createCurrentUser({
+					authorizedComponents: ['operate'],
+					tenants: [
+						{tenantId: TENANT_A, name: 'Tenant A', description: null},
+						{tenantId: TENANT_B, name: 'Tenant B', description: null},
+					],
+				}),
+			),
+		}),
+		mockSystemConfigurationEndpoint({
+			successResponse: HttpResponse.json(
+				createSystemConfiguration({
+					components: {active: ['operate']},
+					deployment: {
+						isMultiTenancyEnabled: true,
+						isTenantsApiEnabled: true,
+						isWaitStatesEnabled: true,
+						maxRequestSize: 0,
+					},
+				}),
+			),
+		}),
+	];
+}
 
 test.beforeEach(({network}) => {
 	network.use(
@@ -87,6 +139,95 @@ test('should render the audit logs', async ({page, operateOperationsLogPage}) =>
 	await expect(operateOperationsLogPage.table).toBeVisible();
 	await expect(page.getByText('Invoice Decision')).toBeVisible();
 	await expect(page.getByRole('heading', {name: 'Operations Log - 2 results'})).toBeVisible();
+});
+
+test('should keep the actor filter after reload', async ({page, operateOperationsLogPage}) => {
+	await operateOperationsLogPage.goto();
+	await operateOperationsLogPage.actorFilter.fill('demo');
+
+	await expect(page).toHaveURL(/[?&]actorId=demo(&|$)/);
+	await page.reload();
+
+	await expect(operateOperationsLogPage.actorFilter).toHaveValue('demo');
+});
+
+test('should keep tenant, process, and version filters through back, forward, and reload', async ({
+	network,
+	page,
+	operateOperationsLogPage,
+}) => {
+	network.use(
+		...mockMultiTenancy(),
+		mockQueryProcessDefinitionsEndpoint({
+			successResponse: HttpResponse.json(
+				createQueryProcessDefinitionsResponse({
+					items: [INVOICE_A, INVOICE_B, SHIPMENT_B],
+				}),
+			),
+		}),
+		mockQueryAuditLogsEndpoint({
+			successResponse: HttpResponse.json(createQueryAuditLogsResponse()),
+		}),
+	);
+
+	await operateOperationsLogPage.goto(
+		'?tenantId=%3Ctenant-B%3E&processDefinitionId=invoice&processDefinitionVersion=2',
+	);
+	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
+	await expect(operateOperationsLogPage.processFilter).toContainText('Invoice B');
+	await expect(operateOperationsLogPage.versionFilter).toContainText('2');
+	await expect(page).toHaveURL(/tenantId=%3Ctenant-B%3E/);
+
+	await operateOperationsLogPage.goto('?tenantId=%3Ctenant-B%3E&process=shipment&version=5');
+
+	await expect(operateOperationsLogPage.processFilter).toContainText('Shipment B');
+	await expect(operateOperationsLogPage.versionFilter).toContainText('5');
+
+	await page.goBack();
+	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
+	await expect(operateOperationsLogPage.processFilter).toContainText('Invoice B');
+	await expect(operateOperationsLogPage.versionFilter).toContainText('2');
+
+	await page.goForward();
+	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
+	await expect(operateOperationsLogPage.processFilter).toContainText('Shipment B');
+	await expect(operateOperationsLogPage.versionFilter).toContainText('5');
+
+	await page.reload();
+	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
+	await expect(operateOperationsLogPage.processFilter).toContainText('Shipment B');
+	await expect(operateOperationsLogPage.versionFilter).toContainText('5');
+});
+
+test('should keep all versions and actor filter after reload from a legacy URL', async ({
+	network,
+	page,
+	operateOperationsLogPage,
+}) => {
+	network.use(
+		...mockMultiTenancy(),
+		mockQueryProcessDefinitionsEndpoint({
+			successResponse: HttpResponse.json(
+				createQueryProcessDefinitionsResponse({
+					items: [INVOICE_A, INVOICE_B],
+				}),
+			),
+		}),
+		mockQueryAuditLogsEndpoint({
+			successResponse: HttpResponse.json(createQueryAuditLogsResponse()),
+		}),
+	);
+
+	await operateOperationsLogPage.goto(
+		'?tenantId=%3Ctenant-B%3E&processDefinitionId=invoice&processDefinitionVersion=all',
+	);
+	await operateOperationsLogPage.actorFilter.fill('demo');
+	await expect(page).toHaveURL(/[?&]actorId=demo(&|$)/);
+	await page.reload();
+
+	await expect(operateOperationsLogPage.tenantFilter).toContainText('Tenant B');
+	await expect(operateOperationsLogPage.versionFilter).toContainText('All versions');
+	await expect(operateOperationsLogPage.actorFilter).toHaveValue('demo');
 });
 
 test('should keep keyboard focus on a row control across the background refresh', async ({

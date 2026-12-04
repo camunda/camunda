@@ -399,6 +399,24 @@ describe('<OperationsLog />', () => {
 		});
 	});
 
+	it('should apply a lowercase sort order from a legacy URL', async ({worker}) => {
+		worker.use(
+			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
+			mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
+			mockQueryAuditLogsEndpoint({
+				schema: z.looseObject({
+					sort: z.tuple([z.strictObject({field: z.literal('operationType'), order: z.literal('ASC')})]),
+				}),
+				successResponse: HttpResponse.json(createQueryAuditLogsResponse({items: [DECISION_LOG]})),
+				failureResponse: HttpResponse.json(createQueryAuditLogsResponse()),
+			}),
+		);
+
+		const screen = await renderPage({search: {sort: 'operationType+asc'}});
+
+		await expect.element(screen.getByRole('link', {name: 'View decision instance 888'})).toBeVisible();
+	});
+
 	it('should render the filters panel and the instances table header', async ({worker}) => {
 		worker.use(
 			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
