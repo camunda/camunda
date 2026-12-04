@@ -171,43 +171,38 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    *     for command distribution. Don't reuse the key to distribute another command. Don't reuse
    *     the key to distribute another command until the previous command distribution has been
    *     completed.
-   * @param queue the queue to distribute the command to or null if the distribution can be
-   *     unordered.
    * @param valueType the type of the command to distribute
    * @param intent the intent of the command to distribute
    * @param value the value of the command to distribute
    * @param authInfo Auth info that will be attached to the distributed command, for receiving
    *     partitions to check authorizations. May be null to not distribute any auth info.
-   * @param partitions the partitions to distribute the command to
-   * @param ownDeferral the work this partition deferred completing, or null
+   * @param options how to distribute the command
    */
   private <T extends UnifiedRecordValue> void distributeCommand(
-      final String queue,
       final long distributionKey,
       final ValueType valueType,
       final Intent intent,
       final T value,
       final AuthInfo authInfo,
-      final Set<Integer> partitions,
-      final Hooks hooks,
-      final @Nullable DistributionReference ownDeferral) {
-    final var receivers = receivingPartitions(partitions);
+      final DistributionOptions options) {
+    final var receivers = receivingPartitions(options.partitions());
+    final var ownDeferral = options.ownDeferral();
     if (receivers.isEmpty() && ownDeferral == null) {
       // neither another partition nor this one has work left, so all of them are done already
-      triggerHook(distributionKey, hooks.onAllAcknowledged());
-      triggerHook(distributionKey, hooks.onAllCompleted());
+      triggerHook(distributionKey, options.hooks().onAllAcknowledged());
+      triggerHook(distributionKey, options.hooks().onAllCompleted());
       return;
     }
 
     final var distributionRecord =
-        startDistribution(queue, distributionKey, valueType, intent, value, authInfo, hooks);
+        startDistribution(distributionKey, valueType, intent, value, authInfo, options);
     if (ownDeferral != null) {
       defer(distributionKey, ownDeferral);
     }
 
     if (receivers.isEmpty()) {
       // no receiver will acknowledge, so finish right away
-      finishCommand(distributionKey, valueType, intent, queue);
+      finishCommand(distributionKey, valueType, intent, options.queue());
     } else {
       receivers.forEach(
           partition -> distributeToPartition(partition, distributionRecord, distributionKey));
@@ -224,18 +219,17 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   }
 
   private <T extends UnifiedRecordValue> CommandDistributionRecord startDistribution(
-      final String queue,
       final long distributionKey,
       final ValueType valueType,
       final Intent intent,
       final T value,
       final AuthInfo authInfo,
-      final Hooks hooks) {
+      final DistributionOptions options) {
     commandDistributionStarted.reset();
 
     final var distributionRecord =
         commandDistributionStarted
-            .setQueueId(queue)
+            .setQueueId(options.queue())
             .setPartitionId(currentPartitionId)
             .setValueType(valueType)
             .setIntent(intent)
@@ -245,7 +239,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       distributionRecord.setAuthInfo(authInfo);
     }
 
-    hooks.forEach(distributionRecord::addHook);
+    options.hooks().forEach(distributionRecord::addHook);
     stateWriter.appendFollowUpEvent(
         distributionKey, CommandDistributionIntent.STARTED, distributionRecord);
     return distributionRecord;
@@ -826,11 +820,14 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       return this;
     }
 
-    private @Nullable DistributionReference ownDeferral(
-        final ValueType valueType, final Intent intent) {
-      return ownReferenceKey == null
-          ? null
-          : DistributionReference.of(valueType, intent, ownReferenceKey);
+    private DistributionOptions options(final ValueType valueType, final Intent intent) {
+      return new DistributionOptions(
+          queue,
+          partitions,
+          hooks,
+          ownReferenceKey == null
+              ? null
+              : DistributionReference.of(valueType, intent, ownReferenceKey));
     }
 
     private static CommandDistributionHook hook(
@@ -843,30 +840,24 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     @Override
     public <T extends UnifiedRecordValue> void distribute(final TypedRecord<T> command) {
       distributeCommand(
-          queue,
           key,
           command.getValueType(),
           command.getIntent(),
           command.getValue(),
           command.getAuthInfo(),
-          partitions,
-          hooks,
-          ownDeferral(command.getValueType(), command.getIntent()));
+          options(command.getValueType(), command.getIntent()));
     }
 
     @Override
     public <T extends UnifiedRecordValue> void distribute(
         final ValueType valueType, final Intent intent, final T value, final AuthInfo authInfo) {
       distributeCommand(
-          queue,
           key,
           Objects.requireNonNull(valueType),
           Objects.requireNonNull(intent),
           Objects.requireNonNull(value),
           authInfo,
-          partitions,
-          hooks,
-          ownDeferral(valueType, intent));
+          options(valueType, intent));
     }
 
     @Override
@@ -886,6 +877,21 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       requestContinuation(queue, key, valueType, intent, value, authInfo);
     }
   }
+
+  /**
+   * How to distribute a command, as chosen on the builder.
+   *
+   * @param queue the queue to distribute the command in, or null if the distribution can be
+   *     unordered
+   * @param partitions the partitions to distribute the command to
+   * @param hooks the commands to write once all partitions acknowledged or completed
+   * @param ownDeferral the work this partition defers completing, or null
+   */
+  private record DistributionOptions(
+      @Nullable String queue,
+      Set<Integer> partitions,
+      Hooks hooks,
+      @Nullable DistributionReference ownDeferral) {}
 
   /** The hooks of a distribution, at most one per trigger. */
   record Hooks(
