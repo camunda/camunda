@@ -50,7 +50,7 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, isDr
 		const tenantId = decisionInstance.tenantId;
 		const tenantName = tenantsById[tenantId] ?? tenantId;
 		const processInstanceKey =
-			decisionInstance.processInstanceKey === null || decisionInstance.processInstanceKey === '-1'
+			!decisionInstance.processInstanceKey || decisionInstance.processInstanceKey === '-1'
 				? null
 				: decisionInstance.processInstanceKey;
 		const hasBusinessId = decisionInstance.businessId !== null;
