@@ -65,8 +65,10 @@ jobs:
       - name: Get image tag
         id: image-tag
         if: ${{ inputs.orchestration-tag == '' }}
+        env:
+          NAME: ${{ inputs.name }}
         run: |
-          image_tag="${{ inputs.name }}-$(git rev-parse --short HEAD)"
+          image_tag="${NAME}-$(git rev-parse --short HEAD)"
           echo "image-tag=${image_tag}" >> "$GITHUB_OUTPUT"
           echo "**Built image tag:** \`${image_tag}\`" >> "$GITHUB_STEP_SUMMARY"
   build-camunda-image:
