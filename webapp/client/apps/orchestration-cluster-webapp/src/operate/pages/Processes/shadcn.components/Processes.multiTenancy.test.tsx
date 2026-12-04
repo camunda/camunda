@@ -295,7 +295,7 @@ describe('<Processes /> multi tenancy (design system)', () => {
 			.not.toBeInTheDocument();
 	});
 
-	it.for([
+	it.for<{selection: string; tenantAVersion: number; search: Record<string, string>}>([
 		{selection: 'the selected version exists', tenantAVersion: 1, search: {version: '1'}},
 		{selection: 'all versions are selected and the process exists', tenantAVersion: 2, search: {}},
 	])(
