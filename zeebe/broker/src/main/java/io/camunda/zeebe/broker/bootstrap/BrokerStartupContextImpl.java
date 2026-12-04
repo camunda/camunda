@@ -16,6 +16,7 @@ import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
 import io.camunda.service.UserServices;
+import io.camunda.zeebe.backup.common.BackupCompressionLimiter;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
@@ -96,6 +97,8 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   private final Map<String, BrokerAdminServiceImpl> brokerAdminServices = new LinkedHashMap<>();
   private RocksDbResources sharedRocksDbResources;
   private final BackupReadRateLimiter backupReadRateLimiter;
+  private final BackupCompressionLimiter backupCompressionLimiter =
+      BackupCompressionLimiter.forAvailableProcessors();
   private ClusterConfigurationService clusterConfigurationService;
   private CheckpointSchedulingService checkpointSchedulingService;
   private @Nullable SystemPartition systemPartition;
@@ -325,6 +328,11 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   @Override
   public BackupReadRateLimiter getBackupReadRateLimiter() {
     return backupReadRateLimiter;
+  }
+
+  @Override
+  public BackupCompressionLimiter getBackupCompressionLimiter() {
+    return backupCompressionLimiter;
   }
 
   @Override

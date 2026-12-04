@@ -15,6 +15,8 @@ import io.camunda.cluster.PartitionId;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.common.BackupCompressionLimiter;
+import io.camunda.zeebe.backup.common.BackupWorkerPool;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
@@ -114,6 +116,8 @@ public class PartitionStartupAndTransitionContextImpl
   private CheckpointRecordsProcessor checkpointRecordsProcessor;
   private final TopologyManager topologyManager;
   private BackupStore backupStore;
+  private BackupWorkerPool backupWorkerPool;
+  private BackupCompressionLimiter backupCompressionLimiter;
   private AdminApiRequestHandler adminApiService;
   private PartitionAdminAccess adminAccess;
   private ControllableStreamClock clock;
@@ -401,6 +405,26 @@ public class PartitionStartupAndTransitionContextImpl
   @Override
   public void setBackupStore(final BackupStore backupStore) {
     this.backupStore = backupStore;
+  }
+
+  @Override
+  public BackupWorkerPool getBackupWorkerPool() {
+    return backupWorkerPool;
+  }
+
+  @Override
+  public void setBackupWorkerPool(final BackupWorkerPool backupWorkerPool) {
+    this.backupWorkerPool = backupWorkerPool;
+  }
+
+  @Override
+  public BackupCompressionLimiter getBackupCompressionLimiter() {
+    return backupCompressionLimiter;
+  }
+
+  @Override
+  public void setBackupCompressionLimiter(final BackupCompressionLimiter backupCompressionLimiter) {
+    this.backupCompressionLimiter = backupCompressionLimiter;
   }
 
   @Override

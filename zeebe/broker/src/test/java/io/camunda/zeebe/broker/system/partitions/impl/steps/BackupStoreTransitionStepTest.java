@@ -9,6 +9,7 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,6 +38,8 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,6 +63,7 @@ class BackupStoreTransitionStepTest {
 
   private final TestPartitionTransitionContext transitionContext =
       new TestPartitionTransitionContext();
+  private TenantBackupStore tenantBackupStore;
   private BackupStoreTransitionStep step;
 
   @BeforeEach
@@ -67,12 +71,19 @@ class BackupStoreTransitionStepTest {
     transitionContext.setConcurrencyControl(TEST_CONCURRENCY_CONTROL);
     transitionContext.setBrokerCfg(brokerCfg);
 
-    step = new BackupStoreTransitionStep(BackupReadRateLimiter.unlimited());
+    tenantBackupStore = new TenantBackupStore(BackupReadRateLimiter.unlimited());
+    step = new BackupStoreTransitionStep(tenantBackupStore);
+  }
+
+  @AfterEach
+  void tearDown() {
+    tenantBackupStore.closeAsync().join();
   }
 
   @ParameterizedTest
   @ArgumentsSource(TransitionsThatShouldCloseService.class)
-  void shouldCloseExistingService(final Role currentRole, final Role targetRole) {
+  void shouldDetachExistingServiceWithoutClosingSharedStore(
+      final Role currentRole, final Role targetRole) {
     // given
     setUpCurrentRole(currentRole);
 
@@ -81,26 +92,46 @@ class BackupStoreTransitionStepTest {
 
     // then
     assertThat(transitionContext.getBackupStore())
-        .describedAs("BackupStore must be removed from the context")
+        .describedAs("BackupStore must be detached from the partition context")
         .isNull();
-    verify(backupStorePreviousRole).closeAsync();
+    verify(backupStorePreviousRole, never()).closeAsync();
   }
 
   @ParameterizedTest
   @ArgumentsSource(TransitionsThatShouldInstallService.class)
-  void shouldReInstallServiceWhenStoreTypeAvailable(final Role currentRole, final Role targetRole) {
+  void shouldInstallAndReuseSharedStoreAcrossRoleTransitions(
+      final Role currentRole, final Role targetRole) {
     // given
     setUpCurrentRole(currentRole);
     configureStore(BackupStoreType.S3);
 
     // when
     transitionTo(targetRole);
+    final var firstInstalled = transitionContext.getBackupStore();
+    transitionTo(targetRole == Role.LEADER ? Role.FOLLOWER : Role.LEADER);
 
     // then
+    assertThat(firstInstalled).describedAs("BackupStore must be installed").isNotNull();
     assertThat(transitionContext.getBackupStore())
-        .describedAs("New BackupStore must be installed")
-        .isNotNull()
-        .isNotEqualTo(backupStorePreviousRole);
+        .describedAs("Tenant BackupStore must be reused across role transitions")
+        .isSameAs(firstInstalled);
+  }
+
+  @Test
+  void shouldRecordTenantThreadGroupOnTransition() {
+    // given
+    final var recordedGroup = new AtomicReference<ThreadGroup>();
+    final var stepWithRecorder =
+        new BackupStoreTransitionStep(tenantBackupStore, recordedGroup::set);
+    setUpCurrentRole(null);
+    configureStore(BackupStoreType.NONE);
+
+    // when
+    stepWithRecorder.prepareTransition(transitionContext, 1, Role.LEADER).join();
+    stepWithRecorder.transitionTo(transitionContext, 1, Role.LEADER).join();
+
+    // then
+    assertThat(recordedGroup.get()).isSameAs(Thread.currentThread().getThreadGroup());
   }
 
   @Test

@@ -20,7 +20,9 @@ import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
+import io.camunda.zeebe.backup.common.BackupCompressionLimiter;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.common.BackupWorkerPool;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -37,6 +39,7 @@ import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.TenantBackupStore;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.config.changes.PartitionChangeExecutor;
@@ -68,7 +71,9 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -97,6 +102,8 @@ public final class PartitionManagerImpl
   private final PartitionScalingChangeExecutor scalingExecutor;
   private final AtomixServerTransport gatewayBrokerTransport;
   private final ExporterHistoryPurger exporterHistoryPurger;
+  private final TenantBackupStore tenantBackupStore;
+  private final BackupWorkerPool backupWorkerPool;
 
   public PartitionManagerImpl(
       final String partitionGroup,
@@ -118,6 +125,7 @@ public final class PartitionManagerImpl
       final BrokerClient brokerClient,
       final RocksDbResources rocksDbResources,
       final BackupReadRateLimiter backupReadRateLimiter,
+      final BackupCompressionLimiter backupCompressionLimiter,
       final EngineSecurityConfig securityConfig,
       final SearchClientsProxy searchClientsProxy,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
@@ -147,6 +155,11 @@ public final class PartitionManagerImpl
     final List<PartitionListener> listeners = new ArrayList<>(partitionListeners);
     listeners.add(topologyManager);
 
+    final var tenantThreadGroup = new AtomicReference<ThreadGroup>();
+    tenantBackupStore = new TenantBackupStore(backupReadRateLimiter);
+    backupWorkerPool =
+        BackupWorkerPool.create("backup-worker-" + partitionGroup + "-", tenantThreadGroup::get);
+
     zeebePartitionFactory =
         new ZeebePartitionFactory(
             actorSchedulingService,
@@ -169,7 +182,10 @@ public final class PartitionManagerImpl
             brokerRequestAuthorizationConverter,
             clusterConfigurationService,
             rocksDbResources,
-            backupReadRateLimiter,
+            tenantBackupStore,
+            backupWorkerPool,
+            backupCompressionLimiter,
+            group -> tenantThreadGroup.compareAndSet(null, group),
             secretStoreRegistry,
             clusterBehaviorTracker,
             engineFactory,
@@ -349,11 +365,42 @@ public final class PartitionManagerImpl
         (ok, error) -> {
           if (error != null) {
             LOGGER.error("Failed to stop partitions", error);
-            result.completeExceptionally(error);
           } else {
             partitions.clear();
-            result.complete(null);
           }
+          // Close the tenant's shared backup store and worker pool even if stopping a partition
+          // failed so neither HTTP clients nor backup worker threads leak.
+          CompletableFuture.allOf(
+                  tenantBackupStore
+                      .closeAsync()
+                      .exceptionally(
+                          closeErr -> {
+                            LOGGER.warn(
+                                "Failed to close shared backup store for physical tenant '{}'",
+                                partitionGroup,
+                                closeErr);
+                            return null;
+                          }),
+                  backupWorkerPool
+                      .closeAsync()
+                      .exceptionally(
+                          closeErr -> {
+                            LOGGER.warn(
+                                "Failed to close backup worker pool for physical tenant '{}'",
+                                partitionGroup,
+                                closeErr);
+                            return null;
+                          }))
+              .whenComplete(
+                  (ignored, ignoredErr) ->
+                      concurrencyControl.run(
+                          () -> {
+                            if (error != null) {
+                              result.completeExceptionally(error);
+                            } else {
+                              result.complete(null);
+                            }
+                          }));
         });
     return result;
   }
