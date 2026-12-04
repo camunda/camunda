@@ -18,6 +18,12 @@ ADR for that domain is written.
 
 ## Index
 
+- `001-fork-camunda-7-model-apis.md` — fork Camunda 7 `camunda-xml-model` and
+  `camunda-dmn-model` into `zeebe/xml-model` and `zeebe/dmn-model` under their
+  original `org.camunda.bpm.model` coordinates at Camunda 8 versions, omitted
+  from `camunda-bom`, guarded by strict RevAPI against `7.24.0`, with moving
+  `dmn-scala` into the monorepo as the prerequisite before DMN API evolution or
+  the package rename (camunda/camunda#69847, camunda/camunda#69868).
 - `security/001-endpoint-required-permission-mapping.md` — canonical v2 REST
   endpoint → required-permission mapping via the `x-required-permissions`
   OpenAPI vendor extension, with Spectral gap guard and engine drift guard
