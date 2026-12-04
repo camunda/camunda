@@ -21,6 +21,7 @@ import static io.camunda.optimize.service.db.schema.index.RoleIndex.MEMBER_TYPE;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
+import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
 import io.camunda.security.api.model.authz.EntityType;
@@ -89,7 +90,7 @@ public class RoleRepositoryOS implements RoleRepository {
       index(role, OpType.Create);
       return true;
     } catch (final RuntimeException e) {
-      if (MappingRuleRepositoryOS.isConflict(e)) {
+      if (OpenSearchWriterUtil.isConflict(e)) {
         return false;
       }
       throw e;
