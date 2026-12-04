@@ -58,11 +58,10 @@ public final class StickyFlushFailure {
    * @param listener called with the failure, possibly from another thread
    */
   public void setListener(final Consumer<Throwable> listener) {
-    Objects.requireNonNull(listener, "must specify a listener");
     final Throwable recorded;
     lock.lock();
     try {
-      this.listener = listener;
+      this.listener = Objects.requireNonNull(listener, "must specify a listener");
       recorded = failure;
     } finally {
       lock.unlock();
