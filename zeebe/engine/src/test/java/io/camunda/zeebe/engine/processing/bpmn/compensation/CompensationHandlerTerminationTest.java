@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.model.bpmn.builder.ProcessBuilder;
 import io.camunda.zeebe.model.bpmn.builder.ServiceTaskBuilder;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -39,6 +40,7 @@ public class CompensationHandlerTerminationTest {
 
   private static final String PROCESS_ID = "compensation-process";
   private static final String PARENT_PROCESS_ID = "parent-process";
+  private static final String CANCEL_LISTENER_TYPE = "cancel-listener";
 
   /** The task "A" with the compensation handler "Undo-A". Both are modeled in the same scope. */
   private static final Consumer<ServiceTaskBuilder> COMPENSABLE_TASK =
@@ -91,6 +93,134 @@ public class CompensationHandlerTerminationTest {
         PROCESS_ID);
   }
 
+  // Case B: the throw event is in an event subprocess, the handler is modeled at process level
+
+  @Test
+  public void shouldTerminateHandlerTriggeredFromEventSubprocessOnCancel() {
+    assertCancelTerminatesInstance(
+        compensationFromEventSubprocess(Bpmn.createExecutableProcess(PROCESS_ID)),
+        this::triggerCompensationFromEventSubprocess,
+        "Undo-A",
+        "throw",
+        "event-subprocess",
+        PROCESS_ID);
+  }
+
+  @Test
+  public void shouldTerminateHandlerTriggeredFromEventSubprocessWhenParentIsCancelled() {
+    assertCancelOfParentTerminatesInstance(
+        compensationFromEventSubprocess(Bpmn.createExecutableProcess(PROCESS_ID)),
+        this::triggerCompensationFromEventSubprocess,
+        "Undo-A",
+        "throw",
+        "event-subprocess",
+        PROCESS_ID);
+  }
+
+  @Test
+  public void shouldTerminateHandlerTriggeredFromEventSubprocessWithCancelListener() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            compensationFromEventSubprocess(
+                Bpmn.createExecutableProcess(PROCESS_ID)
+                    .zeebeCancelExecutionListener(CANCEL_LISTENER_TYPE)))
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
+    triggerCompensationFromEventSubprocess(processInstanceKey);
+
+    // when
+    ENGINE.processInstance().withInstanceKey(processInstanceKey).expectTerminating().cancel();
+    completeJob(processInstanceKey, CANCEL_LISTENER_TYPE);
+
+    // then
+    assertTerminated(processInstanceKey, "Undo-A", "throw", "event-subprocess", PROCESS_ID);
+  }
+
+  // Case C: the handler is modeled one level deeper than the subprocess of the throw event
+
+  @Test
+  public void shouldTerminateHandlerOfNestedSubprocessOnCancel() {
+    assertCancelTerminatesInstance(
+        handlerInNestedSubprocess(),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "throw",
+        "outer",
+        PROCESS_ID);
+  }
+
+  @Test
+  public void shouldTerminateHandlerOfNestedSubprocessWhenParentIsCancelled() {
+    assertCancelOfParentTerminatesInstance(
+        handlerInNestedSubprocess(),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "throw",
+        "outer",
+        PROCESS_ID);
+  }
+
+  // Case D: the handler is modeled in a completed ad-hoc subprocess
+
+  @Test
+  public void shouldTerminateHandlerOfCompletedAdHocSubprocessOnCancel() {
+    assertCancelTerminatesInstance(
+        handlerInCompletedAdHocSubprocess(),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "throw",
+        PROCESS_ID);
+  }
+
+  @Test
+  public void shouldTerminateHandlerOfCompletedAdHocSubprocessWhenParentIsCancelled() {
+    assertCancelOfParentTerminatesInstance(
+        handlerInCompletedAdHocSubprocess(),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "throw",
+        PROCESS_ID);
+  }
+
+  // Case E: the throw event is in a multi-instance subprocess, the handler is one level deeper
+
+  @Test
+  public void shouldTerminateHandlerOfNestedSubprocessInMultiInstanceSubprocessOnCancel() {
+    assertCancelTerminatesInstance(
+        handlerInNestedSubprocessOfMultiInstanceSubprocess(),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "throw",
+        "mi",
+        PROCESS_ID);
+  }
+
+  // Case F: the throw event is in an ad-hoc subprocess, the handler is one level deeper
+
+  @Test
+  public void shouldTerminateHandlerOfNestedSubprocessInAdHocSubprocessOnCancel() {
+    assertCancelTerminatesInstance(
+        handlerInNestedSubprocessOfAdHocSubprocess(),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "throw",
+        "ad-hoc",
+        PROCESS_ID);
+  }
+
+  @Test
+  public void shouldTerminateHandlerOfNestedSubprocessInAdHocSubprocessWhenParentIsCancelled() {
+    assertCancelOfParentTerminatesInstance(
+        handlerInNestedSubprocessOfAdHocSubprocess(),
+        this::completeTaskAndAwaitHandler,
+        "Undo-A",
+        "throw",
+        "ad-hoc",
+        PROCESS_ID);
+  }
+
   // Models and preparation steps
 
   private static BpmnModelInstance handlerInCompletedSubprocess() {
@@ -108,9 +238,113 @@ public class CompensationHandlerTerminationTest {
         .done();
   }
 
+  private static BpmnModelInstance compensationFromEventSubprocess(
+      final ProcessBuilder processBuilder) {
+    return processBuilder
+        .eventSubProcess(
+            "event-subprocess",
+            eventSubprocess ->
+                eventSubprocess.startEvent().error().endEvent("throw").compensateEventDefinition())
+        .startEvent()
+        .serviceTask("A", COMPENSABLE_TASK)
+        .serviceTask("B", task -> task.zeebeJobType("B"))
+        .done();
+  }
+
+  private static BpmnModelInstance handlerInNestedSubprocess() {
+    return Bpmn.createExecutableProcess(PROCESS_ID)
+        .startEvent()
+        .subProcess(
+            "outer",
+            outer ->
+                outer
+                    .embeddedSubProcess()
+                    .startEvent()
+                    .subProcess(
+                        "inner",
+                        inner ->
+                            inner
+                                .embeddedSubProcess()
+                                .startEvent()
+                                .serviceTask("A", COMPENSABLE_TASK)
+                                .endEvent())
+                    .endEvent(
+                        "throw",
+                        e -> e.compensateEventDefinition().compensateEventDefinitionDone()))
+        .endEvent()
+        .done();
+  }
+
+  private static BpmnModelInstance handlerInCompletedAdHocSubprocess() {
+    return Bpmn.createExecutableProcess(PROCESS_ID)
+        .startEvent()
+        .adHocSubProcess(
+            "ad-hoc",
+            adHoc -> {
+              adHoc.zeebeActiveElementsCollectionExpression("[\"A\"]");
+              adHoc.serviceTask("A", COMPENSABLE_TASK);
+            })
+        .endEvent("throw", e -> e.compensateEventDefinition().compensateEventDefinitionDone())
+        .done();
+  }
+
+  private static BpmnModelInstance handlerInNestedSubprocessOfMultiInstanceSubprocess() {
+    return Bpmn.createExecutableProcess(PROCESS_ID)
+        .startEvent()
+        .subProcess(
+            "mi",
+            mi ->
+                mi.multiInstance(m -> m.zeebeInputCollectionExpression("[1]"))
+                    .embeddedSubProcess()
+                    .startEvent()
+                    .subProcess(
+                        "inner",
+                        inner ->
+                            inner
+                                .embeddedSubProcess()
+                                .startEvent()
+                                .serviceTask("A", COMPENSABLE_TASK)
+                                .endEvent())
+                    .endEvent(
+                        "throw",
+                        e -> e.compensateEventDefinition().compensateEventDefinitionDone()))
+        .endEvent()
+        .done();
+  }
+
+  private static BpmnModelInstance handlerInNestedSubprocessOfAdHocSubprocess() {
+    return Bpmn.createExecutableProcess(PROCESS_ID)
+        .startEvent()
+        .adHocSubProcess(
+            "ad-hoc",
+            adHoc -> {
+              adHoc.zeebeActiveElementsCollectionExpression("[\"inner\"]");
+              adHoc
+                  .subProcess(
+                      "inner",
+                      inner ->
+                          inner
+                              .embeddedSubProcess()
+                              .startEvent()
+                              .serviceTask("A", COMPENSABLE_TASK)
+                              .endEvent())
+                  .intermediateThrowEvent(
+                      "throw", e -> e.compensateEventDefinition().compensateEventDefinitionDone());
+            })
+        .endEvent()
+        .done();
+  }
+
   /** Completes the task "A", which activates the compensation handler "Undo-A". */
   private void completeTaskAndAwaitHandler(final long processInstanceKey) {
     completeJob(processInstanceKey, "A");
+    awaitJobCreated(processInstanceKey, "Undo-A");
+  }
+
+  /** Completes the task "A" and throws an error at "B", which compensates "A" in the handler. */
+  private void triggerCompensationFromEventSubprocess(final long processInstanceKey) {
+    completeJob(processInstanceKey, "A");
+    ENGINE.job().ofInstance(processInstanceKey).withType("B").withErrorCode("error").throwError();
     awaitJobCreated(processInstanceKey, "Undo-A");
   }
 
