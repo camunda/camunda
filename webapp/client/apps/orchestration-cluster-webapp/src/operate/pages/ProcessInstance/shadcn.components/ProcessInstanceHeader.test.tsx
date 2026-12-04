@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {useState} from 'react';
 import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
@@ -16,7 +17,7 @@ import {
 	mockGetProcessDefinitionXmlEndpoint,
 	mockGetProcessInstanceWaitStateStatisticsEndpoint,
 } from '#/shared-test-modules/mock-handlers';
-import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
+import {createPaginatedResponse, createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {processInstanceHeaderHandlers} from '#/shared-test-modules/process-instance-header-handlers';
@@ -42,6 +43,29 @@ function renderHeader(instance: ReturnType<typeof createProcessInstance>) {
 			initialEntry: `/operate/processes/${instance.processInstanceKey}`,
 		},
 	);
+}
+
+function renderHeaderThatCompletes(instance: ReturnType<typeof createProcessInstance>) {
+	const Component = () => {
+		const [current, setCurrent] = useState(instance);
+		return (
+			<ProcessInstanceContext
+				value={{processInstanceId: current.processInstanceKey, processInstance: current, search: {}, selection: {}}}
+			>
+				<ProcessInstanceHeader
+					operations={
+						<button type="button" onClick={() => setCurrent({...current, state: 'COMPLETED', hasIncident: false})}>
+							Complete instance
+						</button>
+					}
+				/>
+			</ProcessInstanceContext>
+		);
+	};
+	return renderWithRouter(Component, {
+		path: '/operate/processes/$processInstanceId',
+		initialEntry: `/operate/processes/${instance.processInstanceKey}`,
+	});
 }
 
 describe('<ProcessInstanceHeader /> (DS)', () => {
@@ -107,6 +131,66 @@ describe('<ProcessInstanceHeader /> (DS)', () => {
 		await expect
 			.element(screen.getByRole('link', {name: /View process .*Tenant A/}))
 			.toHaveAttribute('href', expect.stringContaining('tenantId=tenant-a'));
+	});
+
+	it('should show an inline error and keep the instance details when wait-state statistics fail', async ({worker}) => {
+		const instance = createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, processDefinitionName: 'Order'});
+		worker.use(
+			mockGetProcessInstanceWaitStateStatisticsEndpoint({
+				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+			}),
+			...processInstanceHeaderHandlers(instance),
+		);
+
+		const screen = await renderHeader(instance);
+
+		await expect.element(screen.getByText('Could not load waiting status')).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Operation slot'})).toBeVisible();
+		await expect.element(screen.getByText('Order', {exact: true})).toBeVisible();
+	});
+
+	it('should recover and show the waiting status when retrying failed wait-state statistics', async ({worker}) => {
+		const instance = createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID});
+		worker.use(
+			mockGetProcessInstanceWaitStateStatisticsEndpoint({
+				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+			}),
+			...processInstanceHeaderHandlers(instance),
+		);
+		const screen = await renderHeader(instance);
+		await expect.element(screen.getByText('Could not load waiting status')).toBeVisible();
+		worker.use(
+			mockGetProcessInstanceWaitStateStatisticsEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({items: [{elementId: instance.processDefinitionId, waitingCount: 3}]}),
+				),
+			}),
+		);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Try again'}));
+
+		await expect.element(screen.getByText('3 waiting'), {timeout: 2000}).toBeVisible();
+		await expect.element(screen.getByText('Could not load waiting status')).not.toBeInTheDocument();
+	});
+
+	it('should hide the wait-state error once the instance no longer waits', async ({worker}) => {
+		const instance = createProcessInstance({
+			processInstanceKey: PROCESS_INSTANCE_ID,
+			state: 'ACTIVE',
+			hasIncident: false,
+		});
+		worker.use(
+			mockGetProcessInstanceWaitStateStatisticsEndpoint({
+				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+			}),
+			...processInstanceHeaderHandlers(instance),
+		);
+		const screen = await renderHeaderThatCompletes(instance);
+		await expect.element(screen.getByText('Could not load waiting status')).toBeVisible();
+
+		await userEvent.click(screen.getByRole('button', {name: 'Complete instance'}));
+
+		await expect.element(screen.getByText('Could not load waiting status')).not.toBeInTheDocument();
 	});
 
 	it('should link to called instances and expand the process filters panel', async ({worker}) => {
