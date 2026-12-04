@@ -9,6 +9,7 @@
 import {afterEach, describe, expect} from 'vitest';
 import {cleanup} from 'vitest-browser-react';
 import {http, HttpResponse} from 'msw';
+import type {SetupWorker} from 'msw/browser';
 import {z} from 'zod';
 import {useRouterState} from '@tanstack/react-router';
 import {endpoints, type ElementInstance} from '@camunda/camunda-api-zod-schemas/8.11';
@@ -80,10 +81,20 @@ afterEach(async () => {
 	sessionStorage.clear();
 });
 
-function renderDetails(search = '') {
+type RenderOptions = {
+	activeComponents?: ('operate' | 'tasklist')[];
+	multiTenancy?: {isEnabled: boolean; tenantId: string};
+};
+
+function renderDetails(search = '', {activeComponents = ['operate', 'tasklist'], multiTenancy}: RenderOptions = {}) {
+	const configuration = createSystemConfiguration({components: {active: activeComponents}});
 	sessionStorage.setItem(
 		'clientConfig',
-		JSON.stringify(createSystemConfiguration({components: {active: ['operate', 'tasklist']}})),
+		JSON.stringify(
+			multiTenancy === undefined
+				? configuration
+				: {...configuration, deployment: {...configuration.deployment, isMultiTenancyEnabled: multiTenancy.isEnabled}},
+		),
 	);
 
 	function Details() {
@@ -92,7 +103,11 @@ function renderDetails(search = '') {
 			<div style={{height: '600px', display: 'flex', flexDirection: 'column'}}>
 				<ProcessInstancePageProvider
 					processInstanceId={PROCESS_INSTANCE_ID}
-					processInstance={createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, state: 'ACTIVE'})}
+					processInstance={createProcessInstance({
+						processInstanceKey: PROCESS_INSTANCE_ID,
+						state: 'ACTIVE',
+						...(multiTenancy === undefined ? {} : {tenantId: multiTenancy.tenantId}),
+					})}
 					search={processInstanceSearchSchema.parse(routeSearch)}
 				>
 					<ProcessInstanceDetails />
@@ -410,5 +425,109 @@ describe('<ProcessInstanceDetails /> (design system)', () => {
 		await expect.element(screen.getByRole('row', {name: 'Message Name payment-received'})).toBeVisible();
 		await expect.element(screen.getByRole('row', {name: 'Correlation Key order-1'})).toBeVisible();
 		await expect.element(screen.getByRole('row', {name: 'Subscription State CREATED'})).toBeVisible();
+	});
+
+	async function renderSeveralCalledInstances(worker: SetupWorker, isMultiTenancyEnabled: boolean) {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2251799813685777'})],
+						page: {totalItems: 3},
+					}),
+				),
+			}),
+			...handlers(instanceOf('call-activity', 'CALL_ACTIVITY')),
+		);
+		const screen = await renderDetails(selected('call-activity'), {
+			multiTenancy: {isEnabled: isMultiTenancyEnabled, tenantId: 'tenant-a'},
+		});
+		return screen.getByRole('link', {name: 'View all called process instances'});
+	}
+
+	it('should scope the called instances list to the tenant when multi-tenancy is enabled', async ({worker}) => {
+		const link = await renderSeveralCalledInstances(worker, true);
+
+		await expect
+			.element(link)
+			.toHaveAttribute('href', expect.stringContaining(`parentProcessInstanceKey=%22${PROCESS_INSTANCE_ID}%22`));
+		await expect.element(link).toHaveAttribute('href', expect.stringContaining('tenantId=tenant-a'));
+	});
+
+	it('should not scope the called instances list to a tenant when multi-tenancy is disabled', async ({worker}) => {
+		const link = await renderSeveralCalledInstances(worker, false);
+
+		await expect
+			.element(link)
+			.toHaveAttribute('href', expect.stringContaining(`parentProcessInstanceKey=%22${PROCESS_INSTANCE_ID}%22`));
+		await expect.element(link).toHaveAttribute('href', expect.not.stringContaining('tenantId'));
+	});
+
+	it('should fall back to the definition id when the called process has no name', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [
+							createProcessInstance({
+								processInstanceKey: '2251799813685777',
+								processDefinitionName: null,
+								processDefinitionId: 'child-process',
+							}),
+						],
+					}),
+				),
+			}),
+			...handlers(instanceOf('call-activity', 'CALL_ACTIVITY')),
+		);
+		const screen = await renderDetails(selected('call-activity'));
+
+		await expect
+			.element(screen.getByRole('link', {name: 'View child-process instance 2251799813685777'}))
+			.toBeVisible();
+	});
+
+	it('should not link to Tasklist when Tasklist is not active', async ({worker}) => {
+		worker.use(
+			mockQueryUserTasksEndpoint({
+				successResponse: HttpResponse.json(createQueryUserTasksResponse({items: [createUserTask({assignee: 'demo'})]})),
+			}),
+			...handlers(instanceOf('camunda-task', 'USER_TASK')),
+		);
+		const screen = await renderDetails(selected('camunda-task'), {activeComponents: ['operate']});
+
+		await expect.element(screen.getByRole('row', {name: 'Assignee demo'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'Open Tasklist'})).not.toBeInTheDocument();
+	});
+
+	it('should stop showing the wait state once the element instance completes', async ({worker}) => {
+		worker.use(
+			mockQueryElementInstanceInspectionEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryElementInstanceInspectionResponse([
+						createElementInstanceInspection({elementInstanceKey: ELEMENT_INSTANCE_KEY}),
+					]),
+				),
+			}),
+			...handlers(),
+		);
+		const screen = await renderDetails(selected('service-task'));
+		await expect.element(screen.getByText('Waiting for message: payment-received')).toBeVisible();
+
+		worker.use(
+			mockGetElementInstanceEndpoint({
+				successResponse: HttpResponse.json(
+					createElementInstance({
+						elementInstanceKey: ELEMENT_INSTANCE_KEY,
+						elementId: 'service-task',
+						type: 'SERVICE_TASK',
+						state: 'COMPLETED',
+					}),
+				),
+			}),
+		);
+		await screen.router.options.context.queryClient.invalidateQueries();
+
+		await expect.element(screen.getByText('Waiting for message: payment-received')).not.toBeInTheDocument();
 	});
 });
