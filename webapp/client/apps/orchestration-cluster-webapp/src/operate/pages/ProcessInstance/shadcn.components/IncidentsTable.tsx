@@ -6,10 +6,20 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useMemo} from 'react';
+import {useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@tanstack/react-router';
-import {Button, EmptyState, linkVariants, Text} from '@camunda/design-system';
+import {
+	Button,
+	Dialog,
+	DialogBody,
+	DialogContent,
+	DialogHeader,
+	DialogTitle,
+	EmptyState,
+	linkVariants,
+	Text,
+} from '@camunda/design-system';
 import {CircleCheck, FunnelX, Search} from '@camunda/design-system/icons';
 import {cn} from '#/shared/cn';
 import {SortableTable} from '#/operate/shared/SortableTable/shadcn.components/SortableTable';
@@ -19,6 +29,8 @@ import type {ChildInstanceWithIncident, DecisionInstanceLookup, EnhancedIncident
 import {useIncidentsFilter} from '../useIncidentsFilter';
 import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSelection';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
+import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
+import {shouldOfferErrorMessageModal} from '../shouldOfferErrorMessageModal';
 import {IncidentOperation} from './IncidentOperation';
 
 type Props = {
@@ -51,6 +63,37 @@ const ExpansionField: React.FC<{label: string; children: React.ReactNode}> = ({l
 		{children}
 	</div>
 );
+
+const FullErrorMessage: React.FC<{incident: EnhancedIncident}> = ({incident}) => {
+	const {t} = useTranslation();
+	const [isOpen, setIsOpen] = useState(false);
+
+	return (
+		<>
+			<span className="min-w-0 break-words whitespace-pre-wrap">{incident.errorMessage}</span>
+			{shouldOfferErrorMessageModal(incident.errorMessage) && (
+				<Button variant="ghost" size="sm" onClick={() => setIsOpen(true)}>
+					{t('operate.processInstance.incidents.more')}
+				</Button>
+			)}
+			<Dialog open={isOpen} onOpenChange={setIsOpen}>
+				<DialogContent size="lg" aria-describedby={undefined} closeLabel={t('operate.shared.editors.close')}>
+					<DialogHeader>
+						<DialogTitle>
+							{t('operate.processInstance.incidents.errorModalTitle', {name: incident.elementName})}
+						</DialogTitle>
+					</DialogHeader>
+					<DialogBody className="space-y-4">
+						<p className="m-0 max-h-[60vh] overflow-auto text-sm break-words whitespace-pre-wrap">
+							{incident.errorMessage}
+						</p>
+						<CopyButton value={incident.errorMessage} />
+					</DialogBody>
+				</DialogContent>
+			</Dialog>
+		</>
+	);
+};
 
 const ElementName: React.FC<{
 	incident: EnhancedIncident;
@@ -277,8 +320,8 @@ const IncidentsTable: React.FC<Props> = ({
 						<dd className="m-0 text-sm">{incident.jobKey ?? t('operate.processInstance.header.none')}</dd>
 					</ExpansionField>
 					<ExpansionField label={t('operate.processInstance.incidents.errorMessage')}>
-						<dd className="m-0 flex items-start gap-2 text-sm">
-							<span className="min-w-0 break-words whitespace-pre-wrap">{incident.errorMessage}</span>
+						<dd className="m-0 flex flex-col items-start gap-2 text-sm">
+							<FullErrorMessage incident={incident} />
 						</dd>
 					</ExpansionField>
 				</dl>
