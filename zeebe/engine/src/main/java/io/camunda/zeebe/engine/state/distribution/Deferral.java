@@ -27,6 +27,12 @@ public record Deferral(ValueType valueType, Intent intent, String referenceKey) 
   /**
    * Returns the work's id in the deferral column families, built from protocol numbers so that
    * renaming an enum cannot orphan a deferral.
+   *
+   * <p><b>WARNING: CHANGING THIS FORMAT IS A BREAKING CHANGE.</b> The id is persisted as the
+   * RocksDB key of {@code COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID} and as the value of {@code
+   * COMMAND_DISTRIBUTION_DEFERRED_BY_DISTRIBUTION_KEY}, and replayed state depends on it. A new
+   * format no longer finds deferrals written with the old one: their distributions never complete.
+   * Changing it requires a state migration. {@code DeferralTest} pins the format.
    */
   public String toId() {
     return valueType.value() + ":" + intent.value() + ":" + referenceKey;
