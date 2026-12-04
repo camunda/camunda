@@ -128,9 +128,9 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
     if (node instanceof IntermediateThrowEvent) {
       ((IntermediateThrowEvent) node)
           .getEventDefinitions().stream()
-          .filter(LinkEventDefinition.class::isInstance)
-          .map(definition -> ((LinkEventDefinition) definition).getName())
-          .forEach(name -> next.addAll(getLinkCatchEvents(process, name)));
+              .filter(LinkEventDefinition.class::isInstance)
+              .map(definition -> ((LinkEventDefinition) definition).getName())
+              .forEach(name -> next.addAll(getLinkCatchEvents(process, name)));
     }
     return next;
   }
