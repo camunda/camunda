@@ -2315,13 +2315,9 @@ public interface CamundaClient extends AutoCloseable, JobClient {
    * <p>The response includes the task's lifecycle state: while a change to the task is in progress,
    * the task fields and variables are the ones from before the change.
    *
-   * <p>The command is marked as <strong>experimental</strong> and may undergo changes or
-   * improvements in future releases.
-   *
    * @param userTaskKey the key of the user task
    * @return a builder for the command
    */
-  @ExperimentalApi("https://github.com/camunda/camunda/issues/66211")
   LookupUserTaskCommandStep1 newLookupUserTaskCommand(long userTaskKey);
 
   /**
