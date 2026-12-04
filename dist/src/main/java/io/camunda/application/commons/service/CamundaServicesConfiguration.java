@@ -638,7 +638,6 @@ public class CamundaServicesConfiguration {
       final GatewayRestConfiguration gatewayRestConfiguration, final Camunda camunda) {
     final var storageType = camunda.getData().getSecondaryStorage().getType();
     return VariableNameLimits.of(
-        gatewayRestConfiguration.getMaxNameFieldLength(),
-        storageType.isElasticSearch() || storageType.isOpenSearch());
+        gatewayRestConfiguration.getMaxNameFieldLength(), storageType.isDocumentBased());
   }
 }

@@ -106,8 +106,7 @@ public class GatewayModuleConfiguration implements CloseableSilently {
     final var storageType = camunda.getData().getSecondaryStorage().getType();
     variableNameLimits =
         VariableNameLimits.of(
-            gatewayRestConfiguration.getMaxNameFieldLength(),
-            storageType.isElasticSearch() || storageType.isOpenSearch());
+            gatewayRestConfiguration.getMaxNameFieldLength(), storageType.isDocumentBased());
   }
 
   @Bean(destroyMethod = "close")

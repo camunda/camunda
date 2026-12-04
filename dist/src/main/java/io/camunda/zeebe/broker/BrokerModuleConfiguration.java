@@ -119,7 +119,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
                 .getEngine()
                 .getValidators()
                 .getMaxNameFieldLength(),
-            storageType.isElasticSearch() || storageType.isOpenSearch());
+            storageType.isDocumentBased());
   }
 
   @Bean
