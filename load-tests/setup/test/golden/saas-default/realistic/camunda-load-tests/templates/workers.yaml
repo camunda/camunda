@@ -32,7 +32,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -48,41 +48,6 @@ spec:
                 -XX:HeapDumpPath=/heap-dumps
             - name: LOG_LEVEL
               value: "INFO"
-            - name: ZEEBE_REST_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeRestAddress
-            - name: ZEEBE_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientId
-            - name: ZEEBE_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientSecret
-            - name: ZEEBE_AUTHORIZATION_SERVER_URL
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authServer
-            - name: ZEEBE_TOKEN_AUDIENCE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authorizationAudience
-            - name: ZEEBE_AUTH_TYPE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authType
-            - name: ZEEBE_GRPC_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeGrpcAddress
             - name: LOAD_TESTER_LOG_APPENDER
               value: "Stackdriver"
             - name: LOAD_TESTER_LOG_STACKDRIVER_SERVICEVERSION
@@ -96,10 +61,10 @@ spec:
               value: "true"
             - name: LOAD_TESTER_PERFORM_READ_BENCHMARKS
               value: "false"
-            - name: CAMUNDA_CLIENT_MODE
-              value: "saas"
-            - name: CAMUNDA_CLIENT_AUTH_METHOD
-              value: "oidc"
+            - name: CAMUNDA_CLIENT_GRPC_ADDRESS
+              value: "http://camunda-gateway:26500"
+            - name: CAMUNDA_CLIENT_REST_ADDRESS
+              value: "http://camunda-gateway:8080"
             - name: LOAD_TESTER_WORKER_CAPACITY
               value: "30"
             - name: LOAD_TESTER_WORKER_COMPLETION_DELAY
@@ -184,7 +149,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -200,41 +165,6 @@ spec:
                 -XX:HeapDumpPath=/heap-dumps
             - name: LOG_LEVEL
               value: "INFO"
-            - name: ZEEBE_REST_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeRestAddress
-            - name: ZEEBE_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientId
-            - name: ZEEBE_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientSecret
-            - name: ZEEBE_AUTHORIZATION_SERVER_URL
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authServer
-            - name: ZEEBE_TOKEN_AUDIENCE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authorizationAudience
-            - name: ZEEBE_AUTH_TYPE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authType
-            - name: ZEEBE_GRPC_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeGrpcAddress
             - name: LOAD_TESTER_LOG_APPENDER
               value: "Stackdriver"
             - name: LOAD_TESTER_LOG_STACKDRIVER_SERVICEVERSION
@@ -248,10 +178,10 @@ spec:
               value: "true"
             - name: LOAD_TESTER_PERFORM_READ_BENCHMARKS
               value: "false"
-            - name: CAMUNDA_CLIENT_MODE
-              value: "saas"
-            - name: CAMUNDA_CLIENT_AUTH_METHOD
-              value: "oidc"
+            - name: CAMUNDA_CLIENT_GRPC_ADDRESS
+              value: "http://camunda-gateway:26500"
+            - name: CAMUNDA_CLIENT_REST_ADDRESS
+              value: "http://camunda-gateway:8080"
             - name: LOAD_TESTER_WORKER_CAPACITY
               value: "30"
             - name: LOAD_TESTER_WORKER_COMPLETION_DELAY
@@ -330,7 +260,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -346,41 +276,6 @@ spec:
                 -XX:HeapDumpPath=/heap-dumps
             - name: LOG_LEVEL
               value: "INFO"
-            - name: ZEEBE_REST_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeRestAddress
-            - name: ZEEBE_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientId
-            - name: ZEEBE_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientSecret
-            - name: ZEEBE_AUTHORIZATION_SERVER_URL
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authServer
-            - name: ZEEBE_TOKEN_AUDIENCE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authorizationAudience
-            - name: ZEEBE_AUTH_TYPE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authType
-            - name: ZEEBE_GRPC_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeGrpcAddress
             - name: LOAD_TESTER_LOG_APPENDER
               value: "Stackdriver"
             - name: LOAD_TESTER_LOG_STACKDRIVER_SERVICEVERSION
@@ -394,10 +289,10 @@ spec:
               value: "true"
             - name: LOAD_TESTER_PERFORM_READ_BENCHMARKS
               value: "false"
-            - name: CAMUNDA_CLIENT_MODE
-              value: "saas"
-            - name: CAMUNDA_CLIENT_AUTH_METHOD
-              value: "oidc"
+            - name: CAMUNDA_CLIENT_GRPC_ADDRESS
+              value: "http://camunda-gateway:26500"
+            - name: CAMUNDA_CLIENT_REST_ADDRESS
+              value: "http://camunda-gateway:8080"
             - name: LOAD_TESTER_WORKER_CAPACITY
               value: "60"
             - name: LOAD_TESTER_WORKER_THREADS
@@ -484,7 +379,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -500,41 +395,6 @@ spec:
                 -XX:HeapDumpPath=/heap-dumps
             - name: LOG_LEVEL
               value: "INFO"
-            - name: ZEEBE_REST_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeRestAddress
-            - name: ZEEBE_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientId
-            - name: ZEEBE_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientSecret
-            - name: ZEEBE_AUTHORIZATION_SERVER_URL
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authServer
-            - name: ZEEBE_TOKEN_AUDIENCE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authorizationAudience
-            - name: ZEEBE_AUTH_TYPE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authType
-            - name: ZEEBE_GRPC_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeGrpcAddress
             - name: LOAD_TESTER_LOG_APPENDER
               value: "Stackdriver"
             - name: LOAD_TESTER_LOG_STACKDRIVER_SERVICEVERSION
@@ -548,10 +408,10 @@ spec:
               value: "true"
             - name: LOAD_TESTER_PERFORM_READ_BENCHMARKS
               value: "false"
-            - name: CAMUNDA_CLIENT_MODE
-              value: "saas"
-            - name: CAMUNDA_CLIENT_AUTH_METHOD
-              value: "oidc"
+            - name: CAMUNDA_CLIENT_GRPC_ADDRESS
+              value: "http://camunda-gateway:26500"
+            - name: CAMUNDA_CLIENT_REST_ADDRESS
+              value: "http://camunda-gateway:8080"
             - name: LOAD_TESTER_WORKER_CAPACITY
               value: "30"
             - name: LOAD_TESTER_WORKER_COMPLETION_DELAY
@@ -630,7 +490,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -646,41 +506,6 @@ spec:
                 -XX:HeapDumpPath=/heap-dumps
             - name: LOG_LEVEL
               value: "INFO"
-            - name: ZEEBE_REST_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeRestAddress
-            - name: ZEEBE_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientId
-            - name: ZEEBE_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientSecret
-            - name: ZEEBE_AUTHORIZATION_SERVER_URL
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authServer
-            - name: ZEEBE_TOKEN_AUDIENCE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authorizationAudience
-            - name: ZEEBE_AUTH_TYPE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authType
-            - name: ZEEBE_GRPC_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeGrpcAddress
             - name: LOAD_TESTER_LOG_APPENDER
               value: "Stackdriver"
             - name: LOAD_TESTER_LOG_STACKDRIVER_SERVICEVERSION
@@ -694,10 +519,10 @@ spec:
               value: "true"
             - name: LOAD_TESTER_PERFORM_READ_BENCHMARKS
               value: "false"
-            - name: CAMUNDA_CLIENT_MODE
-              value: "saas"
-            - name: CAMUNDA_CLIENT_AUTH_METHOD
-              value: "oidc"
+            - name: CAMUNDA_CLIENT_GRPC_ADDRESS
+              value: "http://camunda-gateway:26500"
+            - name: CAMUNDA_CLIENT_REST_ADDRESS
+              value: "http://camunda-gateway:8080"
             - name: LOAD_TESTER_WORKER_CAPACITY
               value: "30"
             - name: LOAD_TESTER_WORKER_COMPLETION_DELAY
@@ -776,7 +601,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: 684120619e64268ce712532745a03e9628327ca01cc4acd3302fb4b5cce74e6c
+        
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -792,41 +617,6 @@ spec:
                 -XX:HeapDumpPath=/heap-dumps
             - name: LOG_LEVEL
               value: "INFO"
-            - name: ZEEBE_REST_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeRestAddress
-            - name: ZEEBE_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientId
-            - name: ZEEBE_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: clientSecret
-            - name: ZEEBE_AUTHORIZATION_SERVER_URL
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authServer
-            - name: ZEEBE_TOKEN_AUDIENCE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authorizationAudience
-            - name: ZEEBE_AUTH_TYPE
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: authType
-            - name: ZEEBE_GRPC_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: c8-golden-saas-realistic-test-credentials
-                  key: zeebeGrpcAddress
             - name: LOAD_TESTER_LOG_APPENDER
               value: "Stackdriver"
             - name: LOAD_TESTER_LOG_STACKDRIVER_SERVICEVERSION
@@ -840,10 +630,10 @@ spec:
               value: "true"
             - name: LOAD_TESTER_PERFORM_READ_BENCHMARKS
               value: "false"
-            - name: CAMUNDA_CLIENT_MODE
-              value: "saas"
-            - name: CAMUNDA_CLIENT_AUTH_METHOD
-              value: "oidc"
+            - name: CAMUNDA_CLIENT_GRPC_ADDRESS
+              value: "http://camunda-gateway:26500"
+            - name: CAMUNDA_CLIENT_REST_ADDRESS
+              value: "http://camunda-gateway:8080"
             - name: LOAD_TESTER_WORKER_CAPACITY
               value: "30"
             - name: LOAD_TESTER_WORKER_THREADS

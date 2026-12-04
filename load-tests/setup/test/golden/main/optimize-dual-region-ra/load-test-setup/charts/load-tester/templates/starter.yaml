@@ -32,7 +32,7 @@ spec:
         camunda.io/purpose: load-test
       annotations:
         
-        checksum/saas-credentials: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        
     spec:
       imagePullSecrets:
         - name: harbor-registry
@@ -56,41 +56,6 @@ spec:
                 -XX:HeapDumpPath=/heap-dumps
             - name: LOG_LEVEL
               value: "INFO"
-            - name: ZEEBE_REST_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: load-test-credentials
-                  key: zeebeRestAddress
-            - name: ZEEBE_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: load-test-credentials
-                  key: clientId
-            - name: ZEEBE_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: load-test-credentials
-                  key: clientSecret
-            - name: ZEEBE_AUTHORIZATION_SERVER_URL
-              valueFrom:
-                secretKeyRef:
-                  name: load-test-credentials
-                  key: authServer
-            - name: ZEEBE_TOKEN_AUDIENCE
-              valueFrom:
-                secretKeyRef:
-                  name: load-test-credentials
-                  key: authorizationAudience
-            - name: ZEEBE_AUTH_TYPE
-              valueFrom:
-                secretKeyRef:
-                  name: load-test-credentials
-                  key: authType
-            - name: ZEEBE_GRPC_ADDRESS
-              valueFrom:
-                secretKeyRef:
-                  name: load-test-credentials
-                  key: zeebeGrpcAddress
             - name: LOAD_TESTER_LOG_APPENDER
               value: "Stackdriver"
             - name: LOAD_TESTER_LOG_STACKDRIVER_SERVICENAME
@@ -111,10 +76,10 @@ spec:
               value: "true"
             - name: LOAD_TESTER_PERFORM_READ_BENCHMARKS
               value: "true"
-            - name: CAMUNDA_CLIENT_MODE
-              value: "saas"
-            - name: CAMUNDA_CLIENT_AUTH_METHOD
-              value: "oidc"
+            - name: CAMUNDA_CLIENT_GRPC_ADDRESS
+              value: "http://camunda-gateway:26500"
+            - name: CAMUNDA_CLIENT_REST_ADDRESS
+              value: "http://camunda-gateway:8080"
             - name: LOAD_TESTER_STARTER_RATE
               value: "1"
             - name: LOAD_TESTER_STARTER_PROCESS_ID
