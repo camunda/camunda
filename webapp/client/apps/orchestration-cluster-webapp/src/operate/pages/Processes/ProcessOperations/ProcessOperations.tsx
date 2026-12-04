@@ -16,7 +16,7 @@ import {DrainingTag} from '#/operate/components/DrainingTag/DrainingTag';
 import {DangerButton} from '#/operate/shared/OperationItem/DangerButton';
 import {OperationItem} from '#/operate/shared/OperationItem/OperationItem';
 import {OperationItems} from '#/operate/shared/OperationItems/OperationItems';
-import {DeleteButtonContainer} from './styled';
+import {DeleteButtonContainer, SuspendedTag} from './styled';
 import {DeleteDefinitionModal} from '#/operate/shared/DeleteDefinitionModal/DeleteDefinitionModal';
 import {UnorderedList} from '#/operate/shared/DeleteDefinitionModal/styled';
 import {StructuredList} from '#/operate/shared/StructuredList/StructuredList';
@@ -104,9 +104,9 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 								align="left-top"
 								autoAlign
 							>
-								<Tag type="gray" size="md" tabIndex={0}>
+								<SuspendedTag size="md" tabIndex={0}>
 									{t('operate.processes.definitionSuspension.suspended')}
-								</Tag>
+								</SuspendedTag>
 							</Tooltip>
 						)}
 						<OperationItems>
