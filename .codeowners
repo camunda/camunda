@@ -59,6 +59,7 @@ camunda.Dockerfile          @camunda/orchestration-cluster
 /gradle/                    @camunda/orchestration-cluster
 # Convention-plugin exceptions (domain team owns, last match wins)
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.sbe-conventions.gradle.kts              @camunda/zeebe-distributed-platform
+/gradle/build-logic/conventions/src/main/kotlin/buildlogic.allowed-dependencies-conventions.gradle.kts @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.mutation-testing-conventions.gradle.kts              @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.netty-tcnative-runtime-conventions.gradle.kts @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.frontend-webjar-conventions.gradle.kts  @camunda/core-features
@@ -192,6 +193,7 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/dynamic-config/      @camunda/zeebe-distributed-platform
 /zeebe/dynamic-node-id-provider/ @camunda/zeebe-distributed-platform
 /zeebe/journal/             @camunda/zeebe-distributed-platform
+/zeebe/log-format/          @camunda/zeebe-distributed-platform
 /zeebe/logstreams/          @camunda/zeebe-distributed-platform
 /zeebe/metadata-store/      @camunda/zeebe-distributed-platform
 /zeebe/rebalance/           @camunda/zeebe-distributed-platform

@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Wire-format contract: changes to messages embedded in replicated logs and backup segments
+  (especially RecordData) must be strictly additive (new fields with incremented sinceVersion).
+  Never reorder, resize, or change the semantics of existing fields, template IDs, or schema IDs.
+-->
 <sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
   xmlns:xi="http://www.w3.org/2001/XInclude"
   package="io.camunda.zeebe.journal.file" id="7" version="2"

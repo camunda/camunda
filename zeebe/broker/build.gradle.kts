@@ -78,6 +78,7 @@ dependencies {
   testImplementation(libs.org.springframework.boot.spring.boot)
   testImplementation(projectArtifact(":zeebe-atomix-cluster", ArtifactKind.TESTS))
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
+  testImplementation(project(":zeebe-log-format"))
   testImplementation(project(":zeebe-bpmn-model"))
   testImplementation(projectArtifact(":zeebe-logstreams", ArtifactKind.TESTS))
   testImplementation(projectArtifact(":zeebe-util", ArtifactKind.TESTS))
