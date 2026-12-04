@@ -1,4 +1,7 @@
-plugins { id("buildlogic.server-conventions") }
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
+}
 
 java { disableAutoTargetJvm() }
 tasks.withType<JavaCompile>().configureEach { options.release.set(17) }
@@ -6,11 +9,10 @@ tasks.withType<JavaCompile>().configureEach { options.release.set(17) }
 // Maven surefire excludes *Test classes; failsafe runs them as ITs (require Docker/Testcontainers).
 tasks.named<Test>("test") { exclude("**/*Test.class", "**/*Test\$*.class") }
 
-// Extend the it task registered by java-conventions to also include *Test* patterns,
-// since all tests in this module require Docker/Testcontainers.
+// All tests in this module require Docker/Testcontainers, including *Test classes.
 tasks.named<Test>("it") {
   description = "Runs integration tests (require Docker)"
-  include("**/*Test.class", "**/*Test\$*.class")
+  setIncludes(setOf("**/*Test.class", "**/*Test\$*.class"))
 }
 
 dependencies {

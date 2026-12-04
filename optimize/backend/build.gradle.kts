@@ -6,6 +6,7 @@ import org.gradle.jvm.tasks.Jar
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.test-jar-conventions")
   id("buildlogic.optimize-conventions")
 }
