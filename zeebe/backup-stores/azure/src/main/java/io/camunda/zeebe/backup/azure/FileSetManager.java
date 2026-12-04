@@ -62,11 +62,25 @@ final class FileSetManager {
       final boolean createContainer,
       final Executor executor,
       final int maxConcurrentOperations) {
+    this(
+        containerClient,
+        blobBatchClient,
+        createContainer,
+        executor,
+        new Semaphore(maxConcurrentOperations));
+  }
+
+  FileSetManager(
+      final BlobContainerClient containerClient,
+      final BlobBatchClient blobBatchClient,
+      final boolean createContainer,
+      final Executor executor,
+      final Semaphore concurrencyLimit) {
     this.containerClient = containerClient;
     this.blobBatchClient = blobBatchClient;
     containerCreated = !createContainer;
     this.executor = executor;
-    concurrencyLimit = new Semaphore(maxConcurrentOperations);
+    this.concurrencyLimit = concurrencyLimit;
   }
 
   void save(final BackupIdentifier id, final String fileSetName, final NamedFileSet fileSet) {
