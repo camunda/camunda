@@ -97,9 +97,9 @@ test.describe('Operate Process Definition Suspension', () => {
       await page.keyboard.press('Escape');
     });
 
-    await test.step('find the process with the suspended definitions filter', async () => {
-      await operateFiltersPanelPage.toggleSuspendedDefinitionsOnly();
-      await operateFiltersPanelPage.selectProcess(latestName);
+    await test.step('find the suspended version by its marker', async () => {
+      await operateFiltersPanelPage.selectVersion('1 (Latest active)');
+      await operateFiltersPanelPage.selectVersion('2 (Suspended)');
       await expect(operateFiltersPanelPage.processVersionFilter).toContainText(
         '2 (Suspended)',
       );
