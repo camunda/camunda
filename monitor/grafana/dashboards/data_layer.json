@@ -7723,7 +7723,7 @@
       {
         "kind": "QueryVariable",
         "spec": {
-          "allValue": ".*",
+          "allValue": "|[^_].*",
           "allowCustomValue": true,
           "current": {
             "text": "All",
