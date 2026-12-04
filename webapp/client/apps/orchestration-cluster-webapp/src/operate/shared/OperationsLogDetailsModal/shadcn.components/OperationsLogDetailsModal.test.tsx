@@ -7,10 +7,11 @@
  */
 
 import {format, parseISO} from 'date-fns';
-import {describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {createAuditLog} from '#/shared-test-modules/api-mocks/audit-logs';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {it} from '#/vitest-modules/test-extend';
+import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {OperationsLogDetailsModal} from './OperationsLogDetailsModal';
 
 const OPERATE_ROOT_PATH = '/operate';
@@ -22,6 +23,17 @@ function renderModal(auditLog: ReturnType<typeof createAuditLog>) {
 }
 
 describe('<OperationsLogDetailsModal />', () => {
+	beforeEach(() => {
+		sessionStorage.setItem(
+			'clientConfig',
+			JSON.stringify(createSystemConfiguration({components: {active: ['tasklist']}})),
+		);
+	});
+
+	afterEach(() => {
+		sessionStorage.clear();
+	});
+
 	it('should render the status, actor, entity key and date rows', async () => {
 		const auditLog = createAuditLog({
 			operationType: 'CREATE',
@@ -52,6 +64,19 @@ describe('<OperationsLogDetailsModal />', () => {
 		await expect
 			.element(screen.getByRole('link', {name: 'View user task user-task-123'}))
 			.toHaveAttribute('href', '/tasklist/user-task-123');
+	});
+
+	it('should not link to the user task when Tasklist is not active', async () => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(createSystemConfiguration({components: {active: []}})));
+		const auditLog = createAuditLog({
+			entityType: 'USER_TASK',
+			entityKey: 'user-task-123',
+		});
+
+		const screen = await renderModal(auditLog);
+
+		await expect.element(screen.getByText('user-task-123').first()).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: 'View user task user-task-123'})).not.toBeInTheDocument();
 	});
 
 	it('should show a link to the batch operation when the audit log is part of a batch', async () => {
