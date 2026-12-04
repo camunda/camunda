@@ -62,51 +62,70 @@ function useDecisionFilterOptions({decisionDefinitionId, decisionDefinitionVersi
 		select: ({tenants}) => Object.fromEntries(tenants.map(({tenantId: id, name}) => [id, name])),
 		enabled: isMultiTenancyEnabled,
 	});
-	const showTenantInLabel = isMultiTenancyEnabled && specificTenantId === undefined;
+	const isTenantInLabel = isMultiTenancyEnabled && specificTenantId === undefined;
 
 	const decisionOptions = useMemo<DecisionOption[]>(() => {
-		const toOption = ({decisionDefinitionId: id, name, tenantId: definitionTenantId}: DecisionDefinition) => {
+		const toOption = ({decisionDefinitionId: id, name, tenantId: definitionTenantId, version}: DecisionDefinition) => {
 			const displayName = name ?? id;
 			return {
 				value: isMultiTenancyEnabled ? `${id}${KEY_SEPARATOR}${definitionTenantId}` : id,
-				label: showTenantInLabel
+				label: isTenantInLabel
 					? `${displayName} - ${tenantNames?.[definitionTenantId] ?? definitionTenantId}`
 					: displayName,
 				decisionDefinitionId: id,
 				tenantId: isMultiTenancyEnabled ? definitionTenantId : undefined,
+				version,
 			};
 		};
-		const options = new Map<string, DecisionOption>();
-		for (const definition of definitionsQuery.data ?? []) {
-			const option = toOption(definition);
-			if (!options.has(option.value)) {
-				options.set(option.value, {...option, version: definition.version});
-			}
-		}
-		for (const definition of [...(selectionQuery.data?.items ?? []), ...(versionsQuery.data ?? [])]) {
-			const option = toOption(definition);
+		const uniqueOptions = definitions.map(toOption).reduce<Map<string, DecisionOption>>((options, option) => {
 			if (!options.has(option.value) || options.get(option.value)?.version === undefined) {
-				options.set(option.value, {...option, version: definition.version});
+				options.set(option.value, option);
 			}
-		}
-		return [...options.values()];
-	}, [
-		definitionsQuery.data,
-		selectionQuery.data,
-		versionsQuery.data,
-		isMultiTenancyEnabled,
-		showTenantInLabel,
-		tenantNames,
-	]);
+			return options;
+		}, new Map<string, DecisionOption>());
+		return [...uniqueOptions.values()];
+	}, [definitions, isMultiTenancyEnabled, isTenantInLabel, tenantNames]);
 
 	const selectedValue = useMemo(() => {
 		if (decisionDefinitionId === undefined) {
 			return '';
 		}
-		return isMultiTenancyEnabled && specificTenantId !== undefined
-			? `${decisionDefinitionId}${KEY_SEPARATOR}${specificTenantId}`
-			: decisionDefinitionId;
-	}, [decisionDefinitionId, isMultiTenancyEnabled, specificTenantId]);
+		if (!isMultiTenancyEnabled) {
+			return decisionDefinitionId;
+		}
+		if (specificTenantId !== undefined) {
+			return `${decisionDefinitionId}${KEY_SEPARATOR}${specificTenantId}`;
+		}
+		const matchingOptions = decisionOptions.filter(({decisionDefinitionId: id}) => id === decisionDefinitionId);
+		if (matchingOptions.length === 1) {
+			return matchingOptions[0]?.value ?? decisionDefinitionId;
+		}
+		if (decisionDefinitionVersion === undefined) {
+			return decisionDefinitionId;
+		}
+		const matchingTenants = [
+			...new Set(
+				definitions
+					.filter(
+						(definition) =>
+							definition.decisionDefinitionId === decisionDefinitionId &&
+							definition.version === decisionDefinitionVersion,
+					)
+					.map(({tenantId: definitionTenantId}) => definitionTenantId),
+			),
+		];
+		if (matchingTenants.length === 1 && matchingTenants[0] !== undefined) {
+			return `${decisionDefinitionId}${KEY_SEPARATOR}${matchingTenants[0]}`;
+		}
+		return decisionDefinitionId;
+	}, [
+		decisionDefinitionId,
+		decisionDefinitionVersion,
+		decisionOptions,
+		definitions,
+		isMultiTenancyEnabled,
+		specificTenantId,
+	]);
 
 	const comboboxOptions = useMemo(() => decisionOptions.map(({value, label}) => ({value, label})), [decisionOptions]);
 

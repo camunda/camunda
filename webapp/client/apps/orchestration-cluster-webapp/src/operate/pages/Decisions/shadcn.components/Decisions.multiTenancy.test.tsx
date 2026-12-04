@@ -140,6 +140,18 @@ describe('Multi tenancy', () => {
 		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toMatchTextContent('Tenant A');
 	});
 
+	it('should disable the decision name until a tenant is selected', async ({worker}) => {
+		worker.use(
+			mockQueryDecisionDefinitionsEndpoint({successResponse: DECISION_DEFINITIONS}),
+			mockQueryDecisionInstancesEndpoint({successResponse: EMPTY_DECISION_INSTANCES}),
+			mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
+		);
+
+		const screen = await renderDecisionsPage();
+
+		await expect.element(screen.getByRole('combobox', {name: 'Name'})).toBeDisabled();
+	});
+
 	it('should set the tenant to the URL on change', async ({worker}) => {
 		worker.use(
 			mockQueryDecisionDefinitionsEndpoint({successResponse: DECISION_DEFINITIONS}),
@@ -222,6 +234,7 @@ describe('Multi tenancy', () => {
 			mockQueryDecisionDefinitionsEndpoint({successResponse: TWO_TENANT_DEFINITIONS}),
 			mockQueryDecisionInstancesEndpoint({successResponse: EMPTY_DECISION_INSTANCES}),
 			mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
+			mockGetDecisionDefinitionXmlEndpoint({successResponse: HttpResponse.text(DMN_XML)}),
 		);
 
 		const screen = await renderDecisionsPage({tenantId: 'all'});
@@ -231,7 +244,7 @@ describe('Multi tenancy', () => {
 		await expect.element(screen.getByRole('option', {name: 'Invoice Approval - Tenant A'})).toBeVisible();
 	});
 
-	it('should show the diagram and the delete action after picking a tenant entry', async ({worker}) => {
+	it('should show the delete action after picking a tenant entry', async ({worker}) => {
 		worker.use(
 			mockQueryDecisionDefinitionsEndpoint({successResponse: TWO_TENANT_DEFINITIONS}),
 			mockQueryDecisionInstancesEndpoint({successResponse: EMPTY_DECISION_INSTANCES}),
@@ -243,20 +256,35 @@ describe('Multi tenancy', () => {
 		await userEvent.click(screen.getByRole('combobox', {name: 'Name'}));
 		await userEvent.click(screen.getByRole('option', {name: 'Invoice Approval - Tenant A'}));
 
+		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toMatchTextContent('Tenant A');
 		await expect.element(screen.getByRole('button', {name: /Delete DRD/})).toBeVisible();
 		await expect.element(screen.getByText(/exists in more than one tenant/)).not.toBeInTheDocument();
 	});
 
-	it('should omit the tenant from the entry label when a tenant is selected', async ({worker}) => {
+	it('should show the tenant of the bookmarked version with all tenants and switch to another tenant', async ({
+		worker,
+	}) => {
 		worker.use(
-			mockQueryDecisionDefinitionsEndpoint({successResponse: DECISION_DEFINITIONS}),
+			mockQueryDecisionDefinitionsEndpoint({successResponse: TWO_TENANT_DEFINITIONS}),
 			mockQueryDecisionInstancesEndpoint({successResponse: EMPTY_DECISION_INSTANCES}),
 			mockCurrentUserEndpoint({successResponse: CURRENT_USER}),
+			mockGetDecisionDefinitionXmlEndpoint({successResponse: HttpResponse.text(DMN_XML)}),
 		);
 
-		const screen = await renderDecisionsPage({tenantId: '<default>'});
-		await userEvent.click(screen.getByRole('combobox', {name: 'Name'}));
+		const screen = await renderDecisionsPage({
+			tenantId: 'all',
+			decisionDefinitionId: 'invoice-approval',
+			decisionDefinitionVersion: '2',
+		});
 
-		await expect.element(screen.getByRole('option', {name: 'Invoice Approval', exact: true})).toBeVisible();
+		await expect
+			.element(screen.getByRole('combobox', {name: 'Name'}))
+			.toMatchTextContent('Invoice Approval - Tenant A');
+
+		await userEvent.click(screen.getByRole('combobox', {name: 'Name'}));
+		await userEvent.click(screen.getByRole('option', {name: 'Invoice Approval - Default Tenant'}));
+
+		await expect.element(screen.getByRole('combobox', {name: 'Select a tenant'})).toMatchTextContent('Default Tenant');
+		await expect.element(screen.getByRole('combobox', {name: 'Name'})).toMatchTextContent('Invoice Approval');
 	});
 });
