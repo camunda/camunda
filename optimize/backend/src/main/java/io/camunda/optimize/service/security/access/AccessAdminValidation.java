@@ -60,7 +60,7 @@ public class AccessAdminValidation {
 
   public void requireMember(
       final EntityType type, final String memberId, final Set<EntityType> allowed) {
-    if (!allowed.contains(type)) {
+    if (type == null || !allowed.contains(type)) {
       throw new BadRequestException("Member type must be one of " + allowed);
     }
     final var violations = new ArrayList<String>();

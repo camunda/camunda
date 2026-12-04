@@ -81,16 +81,17 @@ public class RoleAdminService {
     return roleRepository.getMembers(roleId);
   }
 
-  public void addMember(final String roleId, final EntityType type, final String memberId) {
+  public void addMember(final String roleId, final RoleMemberDto member) {
     getRole(roleId);
-    validation.requireMember(type, memberId, MEMBER_TYPES);
-    roleRepository.addMember(roleId, new RoleMemberDto(type, memberId));
+    validation.requireMember(member.memberType(), member.memberId(), MEMBER_TYPES);
+    roleRepository.addMember(roleId, member);
   }
 
-  public void removeMember(final String roleId, final EntityType type, final String memberId) {
+  public void removeMember(final String roleId, final RoleMemberDto member) {
     getRole(roleId);
-    validation.requireMember(type, memberId, MEMBER_TYPES);
-    adminHolders.requireOtherHolderWhenRemovingMember(EntityType.ROLE, roleId, type, memberId);
-    roleRepository.removeMember(roleId, new RoleMemberDto(type, memberId));
+    validation.requireMember(member.memberType(), member.memberId(), MEMBER_TYPES);
+    adminHolders.requireOtherHolderWhenRemovingMember(
+        EntityType.ROLE, roleId, member.memberType(), member.memberId());
+    roleRepository.removeMember(roleId, member);
   }
 }

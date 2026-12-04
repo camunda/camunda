@@ -53,7 +53,7 @@ class RoleAdminServiceTest {
     service.createRole(new RoleDto("ops", "Ops", null));
 
     // when / then
-    assertThatThrownBy(() -> service.addMember("ops", EntityType.USER, "a/b"))
+    assertThatThrownBy(() -> service.addMember("ops", new RoleMemberDto(EntityType.USER, "a/b")))
         .isInstanceOf(BadRequestException.class);
   }
 
@@ -72,7 +72,7 @@ class RoleAdminServiceTest {
     // given
     grantRootAdmin();
     service.createRole(new RoleDto("ops", "Ops", null));
-    service.addMember("ops", EntityType.USER, "alice");
+    service.addMember("ops", new RoleMemberDto(EntityType.USER, "alice"));
     authorizationService.grant(AuthorizationOwnerType.ROLE, "ops", "optimize");
     authorizationService.grant(AuthorizationOwnerType.USER, "bob", "optimize");
 
@@ -93,7 +93,7 @@ class RoleAdminServiceTest {
   void shouldRejectDeletingTheRoleThatIsTheLastOptimizeAdminHolder() {
     // given
     service.createRole(new RoleDto("admin", "Admin", null));
-    service.addMember("admin", EntityType.USER, "alice");
+    service.addMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
     authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize-admin");
     authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize");
 
@@ -106,7 +106,7 @@ class RoleAdminServiceTest {
   void shouldDeleteTheAdminRoleWhileAnotherHolderRemains() {
     // given
     service.createRole(new RoleDto("admin", "Admin", null));
-    service.addMember("admin", EntityType.USER, "alice");
+    service.addMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
     authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize-admin");
     authorizationService.grant(AuthorizationOwnerType.USER, "bob", "optimize-admin");
     authorizationService.grant(AuthorizationOwnerType.USER, "bob", "optimize");
@@ -123,12 +123,13 @@ class RoleAdminServiceTest {
   void shouldRejectRemovingTheLastMemberOfTheOnlyOptimizeAdminRole() {
     // given
     service.createRole(new RoleDto("admin", "Admin", null));
-    service.addMember("admin", EntityType.USER, "alice");
+    service.addMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
     authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize-admin");
     authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize");
 
     // then
-    assertThatThrownBy(() -> service.removeMember("admin", EntityType.USER, "alice"))
+    assertThatThrownBy(
+            () -> service.removeMember("admin", new RoleMemberDto(EntityType.USER, "alice")))
         .isInstanceOf(BadRequestException.class);
     assertThat(service.getMembers("admin")).hasSize(1);
   }
@@ -137,12 +138,12 @@ class RoleAdminServiceTest {
   void shouldRemoveAMemberOfTheAdminRoleWhileAnotherMemberRemains() {
     // given
     service.createRole(new RoleDto("admin", "Admin", null));
-    service.addMember("admin", EntityType.USER, "alice");
-    service.addMember("admin", EntityType.USER, "bob");
+    service.addMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
+    service.addMember("admin", new RoleMemberDto(EntityType.USER, "bob"));
     authorizationService.grant(AuthorizationOwnerType.ROLE, "admin", "optimize-admin");
 
     // when
-    service.removeMember("admin", EntityType.USER, "alice");
+    service.removeMember("admin", new RoleMemberDto(EntityType.USER, "alice"));
 
     // then
     assertThat(service.getMembers("admin"))
@@ -156,15 +157,15 @@ class RoleAdminServiceTest {
     service.createRole(new RoleDto("ops", "Ops", null));
 
     // when
-    service.addMember("ops", EntityType.USER, "alice");
-    service.addMember("ops", EntityType.USER, "alice");
+    service.addMember("ops", new RoleMemberDto(EntityType.USER, "alice"));
+    service.addMember("ops", new RoleMemberDto(EntityType.USER, "alice"));
 
     // then
     assertThat(service.getMembers("ops"))
         .containsExactly(new RoleMemberDto(EntityType.USER, "alice"));
 
     // when
-    service.removeMember("ops", EntityType.USER, "alice");
+    service.removeMember("ops", new RoleMemberDto(EntityType.USER, "alice"));
 
     // then
     assertThat(service.getMembers("ops")).isEmpty();
@@ -173,9 +174,10 @@ class RoleAdminServiceTest {
   @Test
   void shouldRejectAMemberOfTheWrongTypeOrOfAMissingRole() {
     service.createRole(new RoleDto("ops", "Ops", null));
-    assertThatThrownBy(() -> service.addMember("ops", EntityType.ROLE, "x"))
+    assertThatThrownBy(() -> service.addMember("ops", new RoleMemberDto(EntityType.ROLE, "x")))
         .isInstanceOf(BadRequestException.class);
-    assertThatThrownBy(() -> service.addMember("ghost", EntityType.USER, "alice"))
+    assertThatThrownBy(
+            () -> service.addMember("ghost", new RoleMemberDto(EntityType.USER, "alice")))
         .isInstanceOf(io.camunda.optimize.rest.exceptions.NotFoundException.class);
   }
 
