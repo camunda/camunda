@@ -44,7 +44,7 @@ const BatchStateIndicator: React.FC<Props> = ({state, ariaLabelPrefix}) => {
 		PARTIALLY_COMPLETED: t('operate.shared.batchStateIndicator.state.partiallyCompleted'),
 		SKIPPED: t('operate.shared.batchStateIndicator.state.skipped'),
 	};
-	const label = stateLabels[state];
+	const label = stateLabels[state] ?? state;
 	const resolvedAriaLabelPrefix = ariaLabelPrefix ?? t('operate.shared.batchStateIndicator.ariaLabelPrefix');
 
 	return (
