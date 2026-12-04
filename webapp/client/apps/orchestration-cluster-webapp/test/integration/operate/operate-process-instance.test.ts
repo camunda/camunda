@@ -110,6 +110,82 @@ test.describe('Operate Process Instance DS preview (/operate/processes/:processI
 		await expect(page).toHaveURL(new RegExp(`/operate/processes/${PROCESS_INSTANCE_ID}/variables$`));
 	});
 
+	test('should render the requested process instance when opening the legacy instances URL', async ({
+		network,
+		operatePreviewProcessInstancePage,
+		page,
+	}) => {
+		const legacyInstance = createProcessInstance({processInstanceKey: '2251799813685999'});
+		network.use(...processInstanceHeaderHandlers(legacyInstance));
+
+		await page.goto(`/operate/instances/${legacyInstance.processInstanceKey}`);
+
+		await expect(page).toHaveURL(new RegExp(`/operate/processes/${legacyInstance.processInstanceKey}/variables$`));
+		await expect(operatePreviewProcessInstancePage.headerText(legacyInstance.processInstanceKey)).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.diagram).toBeVisible();
+		await expect(operatePreviewProcessInstancePage.variablesTab).toBeVisible();
+	});
+
+	test('should keep existing history params and trim search text in the URL', async ({
+		operatePreviewProcessInstancePage,
+		page,
+	}) => {
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/variables?elementStatus=incidents');
+		await expect(operatePreviewProcessInstancePage.historyPanel).toBeVisible();
+
+		await page.getByRole('searchbox', {name: 'Search instance history'}).fill('  nested  ');
+
+		await expect(page).toHaveURL(/elementStatus=incidents/);
+		await expect(page).toHaveURL(/elementSearch=nested/);
+
+		await page.getByRole('button', {name: 'Clear search'}).click();
+
+		await expect(page).toHaveURL(/elementStatus=incidents/);
+		await expect(page).not.toHaveURL(/elementSearch=/);
+	});
+
+	test('should reset history controls after opening a different process instance', async ({
+		network,
+		operatePreviewProcessInstancePage,
+		page,
+	}) => {
+		const otherInstance = createProcessInstance({
+			processInstanceKey: '2251799813685998',
+			processDefinitionName: 'Parent Process',
+		});
+		network.use(
+			mockGetProcessInstanceCallHierarchyEndpoint({
+				successResponse: HttpResponse.json([
+					createCallHierarchy({
+						processInstanceKey: otherInstance.processInstanceKey,
+						processDefinitionName: otherInstance.processDefinitionName ?? otherInstance.processDefinitionId,
+					}),
+					createCallHierarchy({
+						processInstanceKey: PROCESS_INSTANCE_ID,
+						processDefinitionName: 'Child Process',
+					}),
+				]),
+			}),
+		);
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/variables');
+		await page.getByRole('switch', {name: 'End date'}).click();
+		await page.getByRole('searchbox', {name: 'Search instance history'}).fill('draft');
+		await expect(page.getByRole('searchbox', {name: 'Search instance history'})).toHaveValue('draft');
+
+		network.use(...processInstanceHeaderHandlers(otherInstance));
+		await expect(
+			operatePreviewProcessInstancePage.breadcrumbLink(
+				`View Process Parent Process - Instance ${otherInstance.processInstanceKey}`,
+			),
+		).toBeVisible();
+		await operatePreviewProcessInstancePage
+			.breadcrumbLink(`View Process Parent Process - Instance ${otherInstance.processInstanceKey}`)
+			.click();
+
+		await expect(page.getByRole('switch', {name: 'End date'})).not.toBeChecked();
+		await expect(page.getByRole('searchbox', {name: 'Search instance history'})).toHaveValue('');
+	});
+
 	test('should download the BPMN of the instance as a named file', async ({
 		operatePreviewProcessInstancePage,
 		page,
