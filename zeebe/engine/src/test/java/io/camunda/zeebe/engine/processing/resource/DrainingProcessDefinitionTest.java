@@ -40,6 +40,11 @@ import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
 import java.util.Arrays;
+<<<<<<< HEAD
+=======
+import java.util.List;
+import java.util.Map;
+>>>>>>> c6bed968 (fix: import Map in draining process definition test)
 import java.util.function.Consumer;
 import org.assertj.core.api.Assertions;
 import org.junit.Rule;
@@ -479,6 +484,51 @@ public class DrainingProcessDefinitionTest {
             ProcessInstanceCreationHelper.ERROR_MESSAGE_PROCESS_IS_DRAINING.formatted(
                 processId, metadata.getVersion(), metadata.getProcessDefinitionKey()));
     assertNoInstanceSpawned(metadata.getProcessDefinitionKey());
+  }
+
+  @Test
+  public void shouldContinueExistingInstanceAfterIncidentResolutionWhenDraining() {
+    // given - an instance whose start execution listener raised an incident while the process was
+    // activating; it keeps the deleted definition draining
+    final var processId = helper.getBpmnProcessId();
+    final var metadata =
+        engine
+            .deployment()
+            .withXmlResource(
+                Bpmn.createExecutableProcess(processId)
+                    .zeebeExecutionListener(el -> el.start().typeExpression("listenerType"))
+                    .startEvent()
+                    .endEvent()
+                    .done())
+            .deploy()
+            .getValue()
+            .getProcessesMetadata()
+            .getFirst();
+    final long processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    drainViaDeletion(metadata.getProcessDefinitionKey());
+
+    // when
+    engine
+        .variables()
+        .ofScope(processInstanceKey)
+        .withDocument(Map.of("listenerType", "listener"))
+        .update();
+    engine.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+    engine.job().ofInstance(processInstanceKey).withType("listener").complete();
+
+    // then - the existing instance completes and the definition finishes draining
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .isTrue();
+    assertDeletedLocally(metadata.getProcessDefinitionKey());
+    assertReportedDrained(metadata.getProcessDefinitionKey());
   }
 
   @Test
