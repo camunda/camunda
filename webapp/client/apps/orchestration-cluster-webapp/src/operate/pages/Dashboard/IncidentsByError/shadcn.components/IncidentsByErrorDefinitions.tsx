@@ -14,6 +14,7 @@ import {Link} from '@tanstack/react-router';
 import type {IncidentProcessInstanceStatisticsByDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {InstancesBar} from '#/operate/components/InstancesBar/shadcn.components/InstancesBar';
 import {incidentsByErrorDefinitionsQuery} from '#/operate/pages/Dashboard/IncidentsByError/incidentsByError.queries';
+import {truncateErrorMessage} from '#/operate/pages/Dashboard/IncidentsByError/truncateErrorMessage';
 import {dashboardTenantId, useDashboardTenants} from '#/operate/pages/Dashboard/processesLinkFilters';
 import {useExpansionRefreshToken} from '#/operate/pages/Dashboard/shadcn.components/ExpansionRefreshTokenContext';
 import {ExpandedRowErrorFallback} from '#/operate/pages/Dashboard/shadcn.components/ExpandedRowErrorFallback';
@@ -98,7 +99,7 @@ const IncidentsByErrorDefinitions: React.FC<Props> = ({errorHashCode, errorMessa
 							search={{
 								process: item.processDefinitionId,
 								version: item.processDefinitionVersion,
-								errorMessage,
+								errorMessage: truncateErrorMessage(errorMessage),
 								incidentErrorHashCode: errorHashCode,
 								tenantId,
 								incidents: true,
