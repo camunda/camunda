@@ -10,14 +10,20 @@ import {Page, Locator, expect} from '@playwright/test';
 import {relativizePath, Paths} from 'utils/relativizePath';
 import {defaultAssertionOptions} from '../utils/constants';
 import {waitForItemInList} from 'utils/waitForItemInList';
+import {adminDialog, clickRowAction} from 'utils/adminUi';
 
 export class IdentityTenantsPage {
   private page: Page;
   readonly tenantsList: Locator;
   readonly assignedUsersList: Locator;
   readonly createTenantButton: Locator;
-  readonly editTenantButton: (rowName?: string) => Locator;
-  readonly deleteTenantButton: (rowName?: string) => Locator;
+  readonly editTenantButton: (rowName: string) => Locator;
+  readonly deleteTenantButton: (rowName: string) => Locator;
+  readonly editTenantMenuItem: Locator;
+  readonly deleteTenantMenuItem: Locator;
+  readonly tenantCreatedHeading: Locator;
+  readonly tenantCreatedDismissButton: Locator;
+  readonly removeUserMenuItem: Locator;
   readonly createTenantModal: Locator;
   readonly closeCreateTenantModal: Locator;
   readonly tenantFieldId: Locator;
@@ -40,7 +46,7 @@ export class IdentityTenantsPage {
   readonly assignUserOption: (username: string) => Locator;
   readonly confirmAssignmentButton: Locator;
   readonly openTenantDetails: (rowName: string) => Locator;
-  readonly removeUserButton: (rowName?: string) => Locator;
+  readonly removeUserButton: (rowName: string) => Locator;
   readonly removeUserModal: Locator;
   readonly confirmRemoveUserButton: Locator;
   readonly usersEmptyState: Locator;
@@ -63,9 +69,27 @@ export class IdentityTenantsPage {
       this.tenantsList
         .getByRole('row', {name: rowName})
         .getByRole('button', {name: 'Delete', exact: true});
+    this.editTenantMenuItem = page.getByRole('menuitem', {
+      name: 'Edit',
+      exact: true,
+    });
+    this.deleteTenantMenuItem = page.getByRole('menuitem', {
+      name: 'Delete',
+      exact: true,
+    });
+    this.removeUserMenuItem = page.getByRole('menuitem', {
+      name: 'Remove user',
+      exact: true,
+    });
+    this.tenantCreatedHeading = page.getByRole('heading', {
+      name: 'Tenant created',
+    });
+    this.tenantCreatedDismissButton = page.getByRole('button', {
+      name: 'Got it',
+    });
 
     this.createTenantModal = page.getByRole('dialog', {
-      name: 'Create new tenant',
+      name: /^Create (new )?tenant$/,
     });
     this.closeCreateTenantModal = this.createTenantModal.getByRole('button', {
       name: 'Close',
@@ -75,6 +99,7 @@ export class IdentityTenantsPage {
     });
     this.tenantNameField = this.createTenantModal.getByRole('textbox', {
       name: 'Tenant name',
+      exact: true,
     });
     this.tenantDescriptionField = this.createTenantModal.getByRole('textbox', {
       name: 'Description',
@@ -84,13 +109,14 @@ export class IdentityTenantsPage {
       {name: 'Cancel'},
     );
     this.createTenantModalButton = this.createTenantModal.getByRole('button', {
-      name: 'Create tenant',
+      name: /^Create( tenant)?$/,
     });
     this.editTenantModal = page.getByRole('dialog', {
       name: 'Edit tenant',
     });
     this.editTenantNameField = this.editTenantModal.getByRole('textbox', {
       name: 'Tenant name',
+      exact: true,
     });
     this.editTenantDescriptionField = this.editTenantModal.getByRole(
       'textbox',
@@ -100,11 +126,10 @@ export class IdentityTenantsPage {
     );
     this.editTenantModalButton = this.editTenantModal.getByRole('button', {
       name: 'Edit tenant',
+      exact: true,
     });
 
-    this.deleteTenantModal = page.getByRole('dialog', {
-      name: 'Delete tenant',
-    });
+    this.deleteTenantModal = adminDialog(page, 'Delete tenant');
     this.closeDeleteTenantModal = this.deleteTenantModal.getByRole('button', {
       name: 'Close',
     });
@@ -114,7 +139,7 @@ export class IdentityTenantsPage {
     );
     this.deleteTenantModalDeleteButton = this.deleteTenantModal.getByRole(
       'button',
-      {name: 'Delete tenant'},
+      {name: /^Delete( tenant)?$/},
     );
 
     this.openTenantDetails = (rowName) =>
@@ -125,9 +150,7 @@ export class IdentityTenantsPage {
     this.assignUserModal = page.getByRole('dialog', {
       name: 'Assign user',
     });
-    this.assignUserSearchbox = this.assignUserModal.getByRole('combobox', {
-      name: 'Search by name, email, or username',
-    });
+    this.assignUserSearchbox = this.assignUserModal.getByRole('combobox');
     this.assignUserSearchboxResult = page.getByRole('listbox');
     this.assignUserOption = (username) =>
       this.assignUserSearchboxResult
@@ -135,7 +158,7 @@ export class IdentityTenantsPage {
         .filter({hasText: username})
         .first();
     this.confirmAssignmentButton = this.assignUserModal.getByRole('button', {
-      name: 'Assign user',
+      name: /^assign user$/i,
     });
     this.usersEmptyState = page.getByText(
       'No users assigned to this tenant yet',
@@ -151,9 +174,7 @@ export class IdentityTenantsPage {
     this.tenantRow = (tenantName) =>
       this.tenantsList.getByRole('row', {name: tenantName});
 
-    this.removeUserModal = page.getByRole('dialog', {
-      name: 'Remove user',
-    });
+    this.removeUserModal = adminDialog(page, 'Remove user');
     this.confirmRemoveUserButton = this.removeUserModal.getByRole('button', {
       name: 'Remove user',
     });
@@ -206,7 +227,11 @@ export class IdentityTenantsPage {
   }
 
   async removeUserFromTenant(userName: string) {
-    await this.removeUserButton(userName).click();
+    await clickRowAction(
+      this.userRow(userName),
+      this.removeUserButton(userName),
+      this.removeUserMenuItem,
+    );
     await expect(this.removeUserModal).toBeVisible();
     await this.confirmRemoveUserButton.click();
     await expect(this.removeUserModal).toBeHidden();
@@ -214,11 +239,12 @@ export class IdentityTenantsPage {
 
   async deleteTenant(tenantName: string) {
     await expect(async () => {
-      await expect(this.deleteTenantButton(tenantName)).toBeVisible({
-        timeout: 20000,
-      });
       await this.tenantsHeading.click();
-      await this.deleteTenantButton(tenantName).click();
+      await clickRowAction(
+        this.tenantRow(tenantName),
+        this.deleteTenantButton(tenantName),
+        this.deleteTenantMenuItem,
+      );
     }).toPass(defaultAssertionOptions);
 
     await expect(this.deleteTenantModal).toBeVisible();
@@ -232,11 +258,12 @@ export class IdentityTenantsPage {
     updatedDescription?: string,
   ) {
     await expect(async () => {
-      await expect(this.editTenantButton(currentName)).toBeVisible({
-        timeout: 20000,
-      });
       await this.tenantsHeading.click();
-      await this.editTenantButton(currentName).click();
+      await clickRowAction(
+        this.tenantRow(currentName),
+        this.editTenantButton(currentName),
+        this.editTenantMenuItem,
+      );
     }).toPass(defaultAssertionOptions);
 
     await expect(this.editTenantModal).toBeVisible();
@@ -260,5 +287,9 @@ export class IdentityTenantsPage {
     await this.fillTenantDescription(tenant.description);
     await this.createTenantModalButton.click();
     await expect(this.createTenantModal).toBeHidden();
+    if (await this.tenantCreatedDismissButton.isVisible()) {
+      await this.tenantCreatedDismissButton.click();
+      await expect(this.tenantCreatedHeading).toBeHidden();
+    }
   }
 }

@@ -54,6 +54,7 @@ test.describe.serial('groups CRUD', () => {
   }) => {
     await identityGroupsPage.createGroupButton.click();
     await identityGroupsPage.createGroupIdField.fill('invalid!!%');
+    await identityGroupsPage.createGroupIdField.blur();
     await expect(identityGroupsPage.createGroupModal).toContainText(
       'Please enter a valid group ID',
     );

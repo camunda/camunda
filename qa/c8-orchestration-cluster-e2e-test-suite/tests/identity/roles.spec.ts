@@ -18,6 +18,7 @@ import {navigateToApp} from '@pages/UtilitiesPage';
 import {captureFailureVideo, captureScreenshot} from '@setup';
 import {waitForItemInList} from '../../utils/waitForItemInList';
 import {cleanupRoles} from 'utils/rolesCleanup';
+import {isLegacyAdmin} from 'utils/adminUi';
 import {buildUrl, jsonHeaders} from 'utils/http';
 
 const createdRoleIds: string[] = [];
@@ -58,6 +59,7 @@ test.describe.serial('roles CRUD', () => {
   }) => {
     await identityRolesPage.clickCreateRoles();
     await identityRolesPage.idField.fill('invalid!!%');
+    await identityRolesPage.idField.blur();
     await expect(identityRolesPage.createRoleModal).toContainText(
       'Please enter a valid role ID',
     );
@@ -172,7 +174,7 @@ test.describe('Roles functionalities', () => {
       await identityAuthorizationsPage.navigateToAuthorizations();
       await identityAuthorizationsPage.createAuthorization({
         ownerType: 'Role',
-        ownerId: TEST_ROLE.name,
+        ownerId: TEST_ROLE.id,
         resourceType: 'Authorization',
         resourceId: '*',
         accessPermissions: ['Update', 'Read', 'Create', 'Delete'],
@@ -188,6 +190,7 @@ test.describe('Roles functionalities', () => {
     await test.step(`Logout and login with test user`, async () => {
       await identityHeader.logout();
       await loginPage.login(TEST_USER.username, TEST_USER.password);
+      await identityUsersPage.navigateToUsers();
       await expect(identityUsersPage.userCell(TEST_USER.email)).toBeVisible();
     });
 
@@ -291,7 +294,7 @@ test.describe('Roles functionalities', () => {
       await identityHeader.navigateToAuthorizations();
       await identityAuthorizationsPage.createAuthorization({
         ownerType: 'Role',
-        ownerId: TEST_ROLE.name,
+        ownerId: TEST_ROLE.id,
         resourceType: 'Authorization',
         resourceId: '*',
         accessPermissions: ['Update', 'Read', 'Create', 'Delete'],
@@ -302,7 +305,7 @@ test.describe('Roles functionalities', () => {
       await identityHeader.navigateToAuthorizations();
       await identityAuthorizationsPage.createAuthorization({
         ownerType: 'Role',
-        ownerId: TEST_ROLE.name,
+        ownerId: TEST_ROLE.id,
         resourceType: 'Role',
         resourceId: '*',
         accessPermissions: ['Create', 'Delete', 'Read', 'Update'],
@@ -360,7 +363,8 @@ test.describe('Roles functionalities', () => {
 });
 
 test.describe.serial('roles list sorting', () => {
-  const DEFAULT_PAGE_SIZE = 10;
+  // Large enough to span several pages in both the legacy (10) and the unified (20) page size.
+  const DEFAULT_PAGE_SIZE = 20;
   const sortRoleIds: string[] = [];
 
   test.beforeAll(async ({request}) => {
@@ -425,6 +429,10 @@ test.describe.serial('roles list sorting', () => {
   test('sorting a multi-page list returns to the first page', async ({
     page,
   }) => {
+    test.skip(
+      await isLegacyAdmin(page),
+      'The legacy Admin keeps the current page after sorting.',
+    );
     await page.getByRole('button', {name: 'Next'}).click();
     await expect(page.getByText(/^Page 2 of/)).toBeVisible();
 
