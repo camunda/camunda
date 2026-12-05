@@ -9,7 +9,14 @@ package io.camunda.zeebe.restore;
 
 import static java.util.Objects.requireNonNull;
 
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.RaftPartition;
+import io.atomix.raft.storage.RaftStorage;
+import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
+import io.atomix.raft.storage.system.Configuration;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
@@ -34,6 +41,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.SortedSet;
@@ -44,6 +53,9 @@ import org.slf4j.LoggerFactory;
 /** Restores a backup from the given {@link io.camunda.zeebe.backup.api.BackupStore}. */
 public class PartitionRestoreService {
   private static final Logger LOG = LoggerFactory.getLogger(PartitionRestoreService.class);
+  // Every replica must store the same time, but the copies can hold different configuration
+  // entries. Raft uses the time only as information, and the time must be positive.
+  private static final long RESTORED_CONFIGURATION_TIME = 1L;
   final BackupStore backupStore;
   final int partitionId;
 
@@ -52,13 +64,21 @@ public class PartitionRestoreService {
   private final int brokerId;
   private final SnapshotFileInfoProvider fileInfoProvider;
   private final MeterRegistry meterRegistry;
+  private final boolean storeRestoredMembers;
 
+  /**
+   * @param storeRestoredMembers whether the restore stores the members of {@code partition} as the
+   *     Raft configuration. Enable it only when the brokers start the partition on these members.
+   *     Else Raft and the topology disagree on the members. See {@link
+   *     #storeRestoredConfiguration}.
+   */
   public PartitionRestoreService(
       final BackupStore backupStore,
       final RaftPartition partition,
       final int brokerId,
       final SnapshotFileInfoProvider fileInfoProvider,
-      final MeterRegistry meterRegistry) {
+      final MeterRegistry meterRegistry,
+      final boolean storeRestoredMembers) {
     this.backupStore = backupStore;
     partitionId = partition.id().number();
     rootDirectory = partition.dataDirectory().toPath();
@@ -66,6 +86,7 @@ public class PartitionRestoreService {
     this.brokerId = brokerId;
     this.fileInfoProvider = requireNonNull(fileInfoProvider);
     this.meterRegistry = meterRegistry;
+    this.storeRestoredMembers = storeRestoredMembers;
   }
 
   /**
@@ -115,11 +136,74 @@ public class PartitionRestoreService {
         FileUtil.deleteFolder(restoreTarget);
       }
       restoredJournal.flush();
+      if (storeRestoredMembers) {
+        storeRestoredConfiguration(restoredJournal);
+      }
     }
 
     // TODO: As an additional consistency check:
     // - Validate journal.firstIndex <= snapshotIndex + 1
     // - Verify journal.lastEntry.asqn == checkpointPosition
+  }
+
+  /**
+   * Makes Raft use the members that hold the restored data. Without this, Raft takes the members
+   * from the newest configuration entry in the restored log. These are the members of the backed up
+   * cluster. If they differ from the restored members, a member with data stays inactive, and the
+   * partition can lose its leader.
+   *
+   * <p>The index of the last restored entry is necessary. Raft searches the log only after the
+   * index of the stored configuration, so it does not use an older entry.
+   *
+   * <p>The restore always stores the configuration, also when the log holds no configuration entry.
+   * The replicas list the backup copies independently, so they can restore different copies. The
+   * copies can have different log prefixes, and only some can hold a configuration entry. But every
+   * copy ends at the same checkpoint record, with the same index and term. The members come from
+   * the partition metadata. Thus every replica stores the same configuration.
+   *
+   * <p>A configuration index without a log entry is safe here. Every restored entry is committed,
+   * and all members store the same configuration before one of them starts. See
+   * https://github.com/camunda/camunda/issues/60088.
+   */
+  private void storeRestoredConfiguration(final Journal restoredJournal) {
+    final long lastIndex;
+    final long lastTerm;
+    try (final var reader = restoredJournal.openReader()) {
+      reader.seekToLast();
+      if (!reader.hasNext()) {
+        throw new IllegalStateException(
+            "Expected the restored log of partition %d to hold the checkpoint record, but it is empty"
+                .formatted(partitionId));
+      }
+      final var record = reader.next();
+      lastIndex = record.index();
+      lastTerm = new RaftEntrySBESerializer().readRaftLogEntry(record.data()).term();
+    }
+
+    // A fixed member order makes the stored configuration the same on every replica
+    final var members =
+        partition.members().stream()
+            .sorted(Comparator.comparing(MemberId::id))
+            .<RaftMember>map(
+                member ->
+                    new DefaultRaftMember(
+                        member, Type.ACTIVE, Instant.ofEpochMilli(RESTORED_CONFIGURATION_TIME)))
+            .toList();
+    final var configuration =
+        new Configuration(lastIndex, lastTerm, RESTORED_CONFIGURATION_TIME, members);
+    LOG.info(
+        "The restore stores the configuration {} of the restored members for partition {}. Raft then ignores the configuration entries in the restored log.",
+        configuration,
+        partitionId);
+    final var storage =
+        RaftStorage.builder(meterRegistry)
+            .withPrefix(partition.name())
+            .withPartitionId(partitionId)
+            .withDirectory(rootDirectory.toFile())
+            .build();
+    try (final var metaStore = storage.openMetaStore()) {
+      metaStore.storeConfiguration(configuration);
+    }
   }
 
   private static void validateBackupIds(final SortedSet<Long> backupIds) {
