@@ -222,6 +222,35 @@ describe('<Processes />', () => {
 		await expect.element(screen.getByRole('option', {name: '1 (Deleted)'})).toBeVisible();
 	});
 
+	it('should mark suspended versions and the latest active version in the version filter', async ({worker}) => {
+		worker.use(
+			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({
+								name: 'Order Process',
+								processDefinitionId: 'order-process',
+								version: 3,
+								state: 'SUSPENDED',
+							}),
+							createProcessDefinition({name: 'Order Process', processDefinitionId: 'order-process', version: 2}),
+							createProcessDefinition({name: 'Order Process', processDefinitionId: 'order-process', version: 1}),
+						],
+					}),
+				),
+			}),
+		);
+
+		const screen = await renderPage({process: 'order-process'});
+		await userEvent.click(screen.getByRole('combobox', {name: 'Version'}));
+
+		await expect.element(screen.getByRole('option', {name: '3 (Suspended)'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '2 (Latest active)'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '1', exact: true})).toBeVisible();
+	});
+
 	it('should not mark a version as deleted while it is still deployed for another tenant', async ({worker}) => {
 		worker.use(
 			mockQueryProcessInstancesEndpoint({successResponse: EMPTY_PROCESS_INSTANCES}),
@@ -279,7 +308,7 @@ describe('<Processes />', () => {
 		);
 
 		const screen = await renderPage();
-		await screen.getByRole('combobox', {name: 'Name'}).click({force: true});
+		await userEvent.click(screen.getByRole('combobox', {name: 'Name'}));
 
 		await expect.element(screen.getByRole('option', {name: 'Payment Process'})).toBeVisible();
 	});
@@ -311,7 +340,7 @@ describe('<Processes />', () => {
 		);
 
 		const screen = await renderPage();
-		await screen.getByRole('combobox', {name: 'Name'}).click({force: true});
+		await userEvent.click(screen.getByRole('combobox', {name: 'Name'}));
 
 		await expect.element(screen.getByRole('option').nth(0)).toHaveTextContent('Order Process');
 		await expect.element(screen.getByRole('option').nth(1)).toHaveTextContent('Payment Process');

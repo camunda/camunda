@@ -10,6 +10,7 @@ import {useEffect, useState} from 'react';
 import {afterEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
 import {
 	deleteResourceRequestBodySchema,
 	queryProcessInstancesRequestBodySchema,
@@ -19,8 +20,11 @@ import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
 	mockDeleteResourceEndpoint,
+	mockGetProcessDefinitionEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
 	mockQueryProcessInstancesEndpoint,
+	mockResumeProcessDefinitionsEndpoint,
+	mockSuspendProcessDefinitionsEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 import {
 	createProcessDefinition,
@@ -42,11 +46,40 @@ const ACTION_NAME = 'Delete Process Definition "Order Process - Version 2"';
 const HISTORY_ACTION_NAME = 'Delete Process Definition History "Order Process - Version 2"';
 const RUNNING_INSTANCES_TITLE = 'Only process definitions without running instances can be deleted.';
 const CONFIRMATION = 'Yes, I confirm I want to delete this process definition.';
+const VERSION_1 = {...DEFINITION, processDefinitionKey: '2251799813685111', version: 1} satisfies ProcessDefinition;
+const SUSPENDED_DEFINITION = {...DEFINITION, state: 'SUSPENDED'} satisfies ProcessDefinition;
+const SUSPEND_ACTION_NAME = 'Suspend Process Definition "Order Process - Version 2"';
+const RESUME_ACTION_NAME = 'Resume Process Definition "Order Process - Version 2"';
 const HISTORY_CONFIRMATION = 'Yes, I confirm I want to permanently delete this process definition history.';
 
 function mockDrainingDefinitions(items: ProcessDefinition[] = []) {
 	return mockQueryProcessDefinitionsEndpoint({
 		successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
+	});
+}
+
+function mockDefinitionVersions(items: ProcessDefinition[]) {
+	return mockQueryProcessDefinitionsEndpoint({
+		schema: z.object({filter: z.object({processDefinitionId: z.object({$eq: z.literal('order-process')})})}),
+		successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
+		failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+	});
+}
+
+function suspensionRequestSchema(includeProcessInstances: boolean) {
+	return z.strictObject({
+		processDefinitionKey: z.literal(DEFINITION.processDefinitionKey),
+		includeProcessInstances: z.literal(includeProcessInstances),
+	});
+}
+
+function suspensionResponse(
+	outcome: 'SUSPENDED' | 'ALREADY_SUSPENDED' | 'RESUMED',
+	batchOperationKey: string | null = null,
+) {
+	return HttpResponse.json({
+		processDefinitions: [{processDefinitionKey: DEFINITION.processDefinitionKey, processDefinitionVersion: 2, outcome}],
+		batchOperationKey,
 	});
 }
 
@@ -332,5 +365,108 @@ describe('<ProcessOperations />', () => {
 		await expect
 			.element(screen.getByText('Contact the administrator if you need access.', {exact: true}))
 			.toBeVisible();
+	});
+
+	it.for([
+		{outcome: 'SUSPENDED', title: 'Version 2 suspended'},
+		{outcome: 'ALREADY_SUSPENDED', title: 'Version 2 was already suspended'},
+	] as const)(
+		'should report a $outcome outcome once the version shows as suspended',
+		async ({outcome, title}, {worker}) => {
+			worker.use(
+				mockDefinitionVersions([DEFINITION, VERSION_1]),
+				mockRunningInstancesCount(0),
+				mockSuspendProcessDefinitionsEndpoint({
+					schema: suspensionRequestSchema(false),
+					successResponse: suspensionResponse(outcome),
+					failureResponse: new HttpResponse(null, {status: 400}),
+				}),
+				mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(SUSPENDED_DEFINITION)}),
+			);
+			const screen = await renderOperations();
+
+			await userEvent.click(screen.getByRole('button', {name: SUSPEND_ACTION_NAME}));
+			const dialog = screen.getByRole('dialog');
+			await expect
+				.element(
+					dialog.getByText(
+						'No new process instances can be started from "Order Process - Version 2" while it is suspended.',
+					),
+				)
+				.toBeVisible();
+			await expect
+				.element(dialog.getByRole('checkbox', {name: 'Also suspend the running process instances of this version'}))
+				.not.toBeChecked();
+			await userEvent.click(dialog.getByRole('button', {name: 'Suspend', exact: true}));
+
+			await expect.element(screen.getByText(title, {exact: true})).toBeVisible();
+			await expect.element(screen.getByText('Version 1 is now the latest active version', {exact: true})).toBeVisible();
+		},
+	);
+
+	it('should confirm the suspension only once the version shows as suspended', async ({worker}) => {
+		worker.use(
+			mockDefinitionVersions([DEFINITION]),
+			mockRunningInstancesCount(0),
+			mockSuspendProcessDefinitionsEndpoint({successResponse: suspensionResponse('SUSPENDED')}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(DEFINITION)}),
+		);
+		const screen = await renderOperations();
+
+		await userEvent.click(screen.getByRole('button', {name: SUSPEND_ACTION_NAME}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Suspend', exact: true}));
+
+		await expect.element(screen.getByRole('button', {name: SUSPEND_ACTION_NAME})).toBeDisabled();
+		await expect.element(screen.getByText('Version 2 suspended', {exact: true})).not.toBeInTheDocument();
+
+		worker.use(mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(SUSPENDED_DEFINITION)}));
+
+		await expect.element(screen.getByText('Version 2 suspended', {exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: SUSPEND_ACTION_NAME})).toBeEnabled();
+	});
+
+	it('should mark a suspended version and resume it', async ({worker}) => {
+		worker.use(
+			mockDefinitionVersions([SUSPENDED_DEFINITION, VERSION_1]),
+			mockRunningInstancesCount(0),
+			mockResumeProcessDefinitionsEndpoint({
+				schema: suspensionRequestSchema(false),
+				successResponse: suspensionResponse('RESUMED'),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(DEFINITION)}),
+		);
+		const screen = await renderOperations(SUSPENDED_DEFINITION);
+
+		await expect.element(screen.getByText('Suspended', {exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: SUSPEND_ACTION_NAME})).not.toBeInTheDocument();
+		await userEvent.click(screen.getByRole('button', {name: RESUME_ACTION_NAME}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Resume', exact: true}));
+
+		await expect.element(screen.getByText('Version 2 resumed', {exact: true})).toBeVisible();
+		await expect.element(screen.getByText('Version 2 is now the latest active version', {exact: true})).toBeVisible();
+	});
+
+	it('should also suspend the running instances when the user opts in', async ({worker}) => {
+		worker.use(
+			mockDefinitionVersions([DEFINITION]),
+			mockRunningInstancesCount(0),
+			mockSuspendProcessDefinitionsEndpoint({
+				schema: suspensionRequestSchema(true),
+				successResponse: suspensionResponse('SUSPENDED', '2251799813685999'),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(SUSPENDED_DEFINITION)}),
+		);
+		const screen = await renderOperations();
+
+		await userEvent.click(screen.getByRole('button', {name: SUSPEND_ACTION_NAME}));
+		const dialog = screen.getByRole('dialog');
+		await userEvent.click(dialog.getByText('Also suspend the running process instances of this version'));
+		await userEvent.click(dialog.getByRole('button', {name: 'Suspend', exact: true}));
+
+		await expect.element(screen.getByText('Version 2 suspended', {exact: true})).toBeVisible();
+		await expect.element(screen.getByText('No version of this process is active', {exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Go to operation details'})).toBeVisible();
 	});
 });

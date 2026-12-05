@@ -577,6 +577,42 @@ describe('Operations Log saved filters', () => {
 		await expect.element(screen.getByRole('option', {name: 'All versions'})).not.toBeInTheDocument();
 	});
 
+	it('should mark deleted and suspended versions in the version filter', async ({worker}) => {
+		worker.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							createProcessDefinition({...A_VERSION_1, processDefinitionKey: 'key-A-3', version: 3}),
+							createProcessDefinition({
+								...A_VERSION_1,
+								processDefinitionKey: 'key-A-2',
+								version: 2,
+								state: 'SUSPENDED',
+							}),
+							createProcessDefinition({...A_VERSION_1, state: 'DELETED'}),
+						],
+					}),
+				),
+			}),
+			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser())}),
+			mockQueryDecisionDefinitionsEndpoint({
+				successResponse: HttpResponse.json(createQueryDecisionDefinitionsResponse()),
+			}),
+			mockQueryAuditLogsEndpoint({successResponse: EMPTY_AUDIT}),
+		);
+
+		const screen = await renderPage('?tenantId=%3Ctenant-A%3E&process=invoice&version=3');
+		const versionField = screen.getByRole('combobox', {name: 'Version'});
+		await expect.element(versionField).toBeEnabled();
+		versionField.element().focus();
+		await userEvent.keyboard('{Space}');
+
+		await expect.element(screen.getByRole('option', {name: '3', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '2 (Suspended)'})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '1 (Deleted)'})).toBeVisible();
+	});
+
 	it('should never query an unscoped audit log when the selected version is missing', async ({worker}) => {
 		const auditRequests = vi.fn();
 		const resolutionRequests: QueryProcessDefinitionsRequestBody[] = [];

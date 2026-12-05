@@ -399,6 +399,18 @@ const ProcessVersionSelect: React.FC<{
 		distinctVersions.length > 1 || isAllVersionsSelected
 			? [{version: undefined, state: undefined}, ...distinctVersions]
 			: distinctVersions;
+	const getVersionLabel = (item: {version: number | undefined; state: string | undefined} | null) => {
+		if (item?.version === undefined) {
+			return t('operate.processes.filters.allVersions');
+		}
+		if (item.state === 'DELETED') {
+			return t('operate.operationsLog.filters.deletedVersion', {version: item.version});
+		}
+		if (item.state === 'SUSPENDED') {
+			return t('operate.operationsLog.filters.suspendedVersion', {version: item.version});
+		}
+		return String(item.version);
+	};
 	const items =
 		value !== undefined && !versions.some((item) => item.version === value)
 			? [...versions, {version: value, state: undefined}]
@@ -428,11 +440,7 @@ const ProcessVersionSelect: React.FC<{
 								key={item.version ?? ALL_VERSIONS}
 								value={item.version === undefined ? ALL_VERSIONS : String(item.version)}
 							>
-								{item.version === undefined
-									? t('operate.processes.filters.allVersions')
-									: item.state === 'DELETED'
-										? t('operate.operationsLog.filters.deletedVersion', {version: item.version})
-										: String(item.version)}
+								{getVersionLabel(item)}
 							</SelectItem>
 						))}
 					</SelectContent>

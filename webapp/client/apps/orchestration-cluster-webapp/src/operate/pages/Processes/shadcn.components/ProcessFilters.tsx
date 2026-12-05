@@ -120,6 +120,7 @@ const ProcessFilters: React.FC<Props> = ({
 		processItems,
 		selectedProcess,
 		versionNumbers,
+		getVersionLabel,
 		areDefinitionsReady,
 		areDefinitionsError,
 		areDefinitionsFetching,
@@ -200,7 +201,7 @@ const ProcessFilters: React.FC<Props> = ({
 							<SelectContent>
 								{versionNumbers.map((item) => (
 									<SelectItem key={item} value={String(item)}>
-										{item === ALL_VERSIONS ? t('operate.processes.filters.allVersions') : item}
+										{item === ALL_VERSIONS ? t('operate.processes.filters.allVersions') : getVersionLabel(item)}
 									</SelectItem>
 								))}
 							</SelectContent>

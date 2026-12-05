@@ -17,6 +17,7 @@ import {getClientConfig} from '#/shared/config/getClientConfig';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {latestDefinitionsQuery, selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
 import {useDiagramXml} from '../useDiagramXml';
+import {getLatestActiveVersion} from '../ProcessOperations/getLatestActiveVersion';
 import type {ProcessDefinitionSelection} from './processDefinitionSelection';
 
 type Params = {
@@ -117,6 +118,24 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		const versions = [...new Set(matchingDefinitions.map((def) => def.version))].sort((a, b) => b - a);
 		return versions.length > 1 || version === undefined ? ['all', ...versions] : versions;
 	}, [areDefinitionsReady, matchingDefinitions, version]);
+
+	const latestActiveVersion = useMemo(() => {
+		const latest = getLatestActiveVersion(matchingDefinitions);
+		return matchingDefinitions.some(({version}) => latest !== undefined && version > latest) ? latest : undefined;
+	}, [matchingDefinitions]);
+	const getVersionLabel = (item: number) => {
+		const definitions = matchingDefinitions.filter((definition) => definition.version === item);
+		if (definitions.every((definition) => definition.state === 'DELETED')) {
+			return t('operate.operationsLog.filters.deletedVersion', {version: item});
+		}
+		if (definitions.every((definition) => definition.state === 'SUSPENDED')) {
+			return t('operate.processes.filters.suspendedVersion', {version: item});
+		}
+		if (item === latestActiveVersion) {
+			return t('operate.processes.filters.latestActiveVersion', {version: item});
+		}
+		return String(item);
+	};
 
 	const selectedProcess = useMemo<ProcessItem | null>(() => {
 		const candidates = processItems.filter(
@@ -251,6 +270,7 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		processItems,
 		selectedProcess,
 		versionNumbers,
+		getVersionLabel,
 		processDefinitionSelection,
 		areDefinitionsReady,
 		areDefinitionsLoading,
