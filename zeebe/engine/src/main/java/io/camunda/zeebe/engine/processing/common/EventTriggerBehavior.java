@@ -300,9 +300,10 @@ public class EventTriggerBehavior {
   /**
    * Returns the source of an event payload that the given element caught, with that element as the
    * causing element. An error catch event gives {@code JOB_ERROR}, a message catch element gives
-   * {@code MESSAGE_CORRELATION}, a job worker element with a job type gives {@code JOB_COMPLETION},
-   * any other element gives {@code UNKNOWN}. The returned record is reused by the next call, so
-   * write the variables before you derive another source.
+   * {@code MESSAGE_CORRELATION}, a conditional catch event gives {@code CONDITIONAL_EVALUATION}, a
+   * job worker element with a job type gives {@code JOB_COMPLETION}, any other element gives {@code
+   * UNKNOWN}. The returned record is reused by the next call, so write the variables before you
+   * derive another source.
    */
   public VariableSourceRecord eventPayloadSource(
       final ExecutableFlowElement catchingElement, final long catchingElementInstanceKey) {
@@ -319,6 +320,11 @@ public class EventTriggerBehavior {
     }
     if (element instanceof final ExecutableCatchEvent catchEvent && catchEvent.isMessage()) {
       return VariableOperationType.MESSAGE_CORRELATION;
+    }
+    // Only an evaluate conditional request sends variables. A variable change that triggers a
+    // conditional catch event sends none.
+    if (element instanceof final ExecutableCatchEvent catchEvent && catchEvent.isConditional()) {
+      return VariableOperationType.CONDITIONAL_EVALUATION;
     }
     // Task headers alone create job worker properties, for example on a FEEL script task. Only a
     // job type tells that a job completed the payload.
