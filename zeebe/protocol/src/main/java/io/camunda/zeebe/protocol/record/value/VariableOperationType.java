@@ -81,7 +81,10 @@ public enum VariableOperationType {
    */
   TASK_LISTENER_COMPLETION,
 
-  /** The payload of a message, written by the client that published it. */
+  /**
+   * The payload of a message. The causing element is the element that caught the message. The
+   * identity on the record is not always the publisher's.
+   */
   MESSAGE_CORRELATION,
 
   /**
