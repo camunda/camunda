@@ -82,6 +82,7 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   private BrokerCfg brokerCfg;
   private AsyncSnapshotDirector snapshotDirector;
   private QueryService queryService;
+  private CommandApiService commandApiService;
   private ConcurrencyControl concurrencyControl;
   private InterPartitionCommandReceiverActor interPartitionCommandReceiver;
   private DiskSpaceUsageMonitor diskSpaceUsageMonitor;
@@ -492,7 +493,11 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
 
   @Override
   public CommandApiService getCommandApiService() {
-    return null;
+    return commandApiService;
+  }
+
+  public void setCommandApiService(final CommandApiService commandApiService) {
+    this.commandApiService = commandApiService;
   }
 
   @Override
