@@ -105,7 +105,7 @@ public class VariableHistoryHandler
             record.getIntent() == VariableIntent.CREATED
                 ? VariableHistoryOperationType.CREATE
                 : VariableHistoryOperationType.UPDATE)
-        .setVariableOperationType(source.getType())
+        .setVariableOperationType(VariableHistory.operationTypeOf(record))
         // an event from before the upgrade has a type but no causing element, which the protocol
         // reports as -1 and an empty string
         .setElementInstanceKey(nullIfNegative(source.getElementInstanceKey()))

@@ -44,13 +44,16 @@ public final class BpmnVariableMappingBehavior {
   private final VariableState variablesState;
   private final ElementInstanceState elementInstanceState;
   private final VariableBehavior variableBehavior;
-  private final VariableSourceRecord unknownSource = VariableSourceRecord.none();
   private final VariableSourceRecord inputMappingSource =
       new VariableSourceRecord().setType(VariableOperationType.INPUT_MAPPING);
   private final VariableSourceRecord outputMappingSource =
       new VariableSourceRecord().setType(VariableOperationType.OUTPUT_MAPPING);
   private final VariableSourceRecord userTaskCompletionSource =
       VariableSourceRecord.userTaskCompletion();
+  private final VariableSourceRecord userTaskCompletionLocalSource =
+      new VariableSourceRecord().setType(VariableOperationType.USER_TASK_COMPLETION_LOCAL);
+  private final VariableSourceRecord userTaskCompletionOutputMappingSource =
+      new VariableSourceRecord().setType(VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING);
   private final EventScopeInstanceState eventScopeInstanceState;
 
   private final EventTriggerBehavior eventTriggerBehavior;
@@ -86,7 +89,7 @@ public final class BpmnVariableMappingBehavior {
    * mapping and no variables are applied in that case.
    *
    * <p>The variables that the mappings write carry the source {@code INPUT_MAPPING} and the
-   * element. A native user task is the exception, see {@link #applyUserTaskInputMappings}.
+   * element.
    *
    * @param context The current bpmn element context
    * @param element The current bpmn element
@@ -94,25 +97,6 @@ public final class BpmnVariableMappingBehavior {
    */
   public Either<Failure, Void> applyInputMappings(
       final BpmnElementContext context, final ExecutableFlowNode element) {
-    return applyInputMappings(
-        context,
-        element,
-        mappingSource(inputMappingSource, element, context.getElementInstanceKey()));
-  }
-
-  /**
-   * Applies the input mappings of a native user task. It keeps the unknown source until
-   * camunda/pdp-3517-variable-trace#107 sets the types of the user task.
-   */
-  public Either<Failure, Void> applyUserTaskInputMappings(
-      final BpmnElementContext context, final ExecutableFlowNode element) {
-    return applyInputMappings(context, element, unknownSource);
-  }
-
-  private Either<Failure, Void> applyInputMappings(
-      final BpmnElementContext context,
-      final ExecutableFlowNode element,
-      final VariableSourceRecord source) {
     final Optional<InputMappings> inputMappings = element.getInputMappings();
 
     if (inputMappings.isEmpty()) {
@@ -135,7 +119,11 @@ public final class BpmnVariableMappingBehavior {
     if (result.isLeft()) {
       return Either.left(result.getLeft());
     }
-    return mapLocalVariables(context, element, result.get(), source);
+    return mapLocalVariables(
+        context,
+        element,
+        result.get(),
+        mappingSource(inputMappingSource, element, context.getElementInstanceKey()));
   }
 
   /**
@@ -173,19 +161,25 @@ public final class BpmnVariableMappingBehavior {
   }
 
   /**
-   * Applies the output mappings of a native user task. It keeps the sources that were written
-   * before event payloads got their own, until camunda/pdp-3517-variable-trace#107 sets the types
-   * of the user task.
+   * Applies the output mappings of a native user task, with the user task as the causing element.
+   * Without output mappings, the user's values carry {@code USER_TASK_COMPLETION}. With them, the
+   * values on the task carry {@code USER_TASK_COMPLETION_LOCAL} and the mapped results carry {@code
+   * USER_TASK_COMPLETION_OUTPUT_MAPPING}.
    */
   public Either<Failure, Void> applyUserTaskOutputMappings(
       final BpmnElementContext context, final ExecutableFlowNode element) {
+    final long elementInstanceKey = context.getElementInstanceKey();
     return applyOutputMappings(
-        context, element, unknownSource, userTaskCompletionSource, userTaskCompletionSource);
+        context,
+        element,
+        mappingSource(userTaskCompletionLocalSource, element, elementInstanceKey),
+        mappingSource(userTaskCompletionSource, element, elementInstanceKey),
+        mappingSource(userTaskCompletionOutputMappingSource, element, elementInstanceKey));
   }
 
   /**
-   * Sets the element that the mapping belongs to on the given source. The source is reused by the
-   * next call, so write the variables before that.
+   * Sets the causing element on the given source. The source is reused by the next call, so write
+   * the variables before that.
    */
   private static VariableSourceRecord mappingSource(
       final VariableSourceRecord source,
