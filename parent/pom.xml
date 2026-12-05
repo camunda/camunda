@@ -279,7 +279,7 @@
     <plugin.version.build-helper>3.9.0</plugin.version.build-helper>
     <plugin.version.checkstyle>3.6.0</plugin.version.checkstyle>
     <plugin.version.compiler>3.16.0</plugin.version.compiler>
-    <plugin.version.dependency-analyzer>1.17.2</plugin.version.dependency-analyzer>
+    <plugin.version.dependency-analyzer>1.18.0</plugin.version.dependency-analyzer>
     <plugin.version.dependency>3.11.0</plugin.version.dependency>
     <plugin.version.enforcer>3.7.0</plugin.version.enforcer>
     <plugin.version.exec>3.8.0</plugin.version.exec>
