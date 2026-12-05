@@ -12,13 +12,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration.ProcessInstanceRetentionMode;
+import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.util.AsyncDocumentPipeline.DocumentBatch;
 import io.camunda.exporter.tasks.util.SearchAfter;
-import io.camunda.search.schema.config.DeleterConfiguration;
-import io.camunda.search.schema.config.RetentionConfiguration;
-import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
+import io.camunda.exporter.tasks.utils.TestExporterResourceProvider;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.time.Duration;
@@ -46,11 +44,9 @@ final class OpensearchDeletionRepositoryTest {
   private final OpenSearchAsyncClient client = mock(OpenSearchAsyncClient.class);
   private final OpensearchDeletionRepository repository =
       new OpensearchDeletionRepository(
-          new DeleterConfiguration(),
-          new RetentionConfiguration(),
-          ProcessInstanceRetentionMode.PI_HIERARCHY,
           PARTITION_ID,
-          new ListViewTemplate("", false),
+          new HistoryConfiguration(),
+          new TestExporterResourceProvider("", false),
           client,
           Runnable::run,
           new CamundaExporterMetrics(new SimpleMeterRegistry()),
