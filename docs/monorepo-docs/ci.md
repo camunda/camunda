@@ -286,6 +286,25 @@ See [Metrics Collection](#metrics-collection) for the concrete `env:` snippet, i
 
 This keeps the job owner as a safe default — an ambiguous or unattributable failure is never confidently misrouted to the wrong team — while single-team failures are attributed to their real code owner. An explicitly provided `user_description` input still takes precedence over both. Resolution runs only on failed jobs, so the green path is unaffected.
 
+##### Setup failures are attributed to Engineering Operations
+
+A job that fails while setting up, before any test runs, says nothing about the tests of the job's owner. The shared setup actions owned by Engineering Operations therefore switch `TEST_OWNER` to `@camunda/engineering-operations` for their duration, using the [`begin-engops-ownership`](../../.github/actions/begin-engops-ownership/action.yml) and [`end-engops-ownership`](../../.github/actions/end-engops-ownership/action.yml) actions:
+
+- `setup-build`
+- `gcs-build-cache-auth`
+- `download-shared-build-artifact`
+- `restore-shared-m2`
+- `build-platform-docker`
+
+Each of them calls `begin-engops-ownership` as its first step and `end-engops-ownership` as its last step. `end-engops-ownership` restores the previous `TEST_OWNER` and only runs when every step before it succeeded. If a step in between fails, `TEST_OWNER` stays switched and `observe-build-status` submits Engineering Operations as the owner. This works because values written to `$GITHUB_ENV` override workflow- and job-level `env:`. Nested calls (e.g. `restore-shared-m2` calling `download-shared-build-artifact`) are counted, so only the outermost action switches and restores.
+
+Known gaps and caveats:
+
+- Failures before the repository is checked out (e.g. in `actions/checkout`) and lost self-hosted runners are not covered.
+- Do not wrap actions that compile or test product code, such as `build-zeebe`: a compile error caused by a change belongs to the owner of that change.
+- A caller that sets `continue-on-error: true` on a wrapped action keeps `TEST_OWNER` switched for the rest of the job if the action fails.
+- A step-level `env: TEST_OWNER:` on the `observe-build-status` step would override the switch.
+
 ### Legacy CI
 
 "Legacy CI" is a name for CI tests that has not been migrated to the Unified CI. Legacy tests do not meet the [inclusion criteria for Unified CI](#workflow-inclusion-criteria), such as running under 10 minutes.

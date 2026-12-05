@@ -110,6 +110,8 @@ outputs: {}
 runs:
   using: composite
   steps:
+  - name: Begin Engineering Operations ownership
+    uses: ./.github/actions/begin-engops-ownership
   - name: Check for Fork
     uses: ./.github/actions/is-fork
     id: is-fork
@@ -363,3 +365,6 @@ runs:
     # action allows per attempt when it pre-pulls Elasticsearch for the database ITs.
     run: echo "TESTCONTAINERS_PULL_TIMEOUT=600" >> "$GITHUB_ENV"
     shell: bash
+
+  - name: End Engineering Operations ownership
+    uses: ./.github/actions/end-engops-ownership
