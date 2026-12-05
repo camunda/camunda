@@ -198,10 +198,23 @@ runs:
       maven-cache-key-modifier: ${{ inputs.maven-cache-key-modifier }}
       test-run-order-key-modifier: ${{ inputs.test-run-order-key-modifier }}
       cache-download-timeout-mins: ${{ inputs.maven-cache-download-timeout-mins }}
+  - name: Import Gradle Secrets
+    if: steps.is-fork.outputs.is-fork != 'true' && inputs.build-tool == 'gradle'
+    id: gradle-secrets
+    uses: ./.github/actions/vault-action-with-retry
+    with:
+      url: ${{ inputs.vault-address }}
+      method: jwt
+      path: ${{ inputs.vault-jwt-path }}
+      role: ${{ inputs.vault-jwt-role }}
+      jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
+      secrets: |
+        secret/data/products/camunda/ci/github-actions GRADLE_ENCRYPTION_KEY | gradle-encryption-key
   - name: Setup Gradle
     if: inputs.build-tool == 'gradle'
     uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
     with:
+      cache-encryption-key: ${{ fromJSON(steps.gradle-secrets.outputs.secrets || '{}').gradle-encryption-key }}
       # Only main and stable pushes warm the shared cache; all other runs only read it.
       cache-read-only: >-
         ${{
