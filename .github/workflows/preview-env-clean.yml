@@ -77,7 +77,7 @@ jobs:
           secret/data/products/camunda/ci/camunda ARGOCD_TOKEN;
 
     # Clean up any (remaining) smoke-test preview environments older than 12 hours
-    - uses: camunda/infra-global-github-actions/argocd-delete-applications@47164bc3d1bce866f4f189f19fac7895ae51956d # argocd-delete-applications-1.0.2
+    - uses: camunda/infra-global-github-actions/argocd-delete-applications@9547751e1748d096c559639f012fd6c20315e8ab # argocd-delete-applications-1.0.3
       with:
         argocd-token: ${{ steps.secrets.outputs.ARGOCD_TOKEN }}
         github-token: ${{ github.token }}
