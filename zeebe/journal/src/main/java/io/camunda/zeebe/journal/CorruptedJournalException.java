@@ -13,7 +13,7 @@ import io.camunda.zeebe.util.exception.UnrecoverableException;
  * Represents a failure to read or write to the journal which resulted in an inconsistency. This is
  * an unrecoverable error which most likely requires manual intervention to fix (if possible).
  */
-public final class CorruptedJournalException extends UnrecoverableException {
+public sealed class CorruptedJournalException extends UnrecoverableException {
 
   public CorruptedJournalException(final String message) {
     super(message);
@@ -25,5 +25,13 @@ public final class CorruptedJournalException extends UnrecoverableException {
 
   public CorruptedJournalException(final String message, final Throwable cause) {
     super(message, cause);
+  }
+
+  /** A record the journal should contain reads back as the end of its written data. */
+  public static final class MissingRecord extends CorruptedJournalException {
+
+    public MissingRecord(final String message) {
+      super(message);
+    }
   }
 }
