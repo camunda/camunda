@@ -31,6 +31,8 @@ public record RoleFilter(
     List<RoleFilter> orFilters)
     implements FilterBase {
 
+  public static final RoleFilter EMPTY = new RoleFilter.Builder().build();
+
   public static RoleFilter of(
       final Function<RoleFilter.Builder, RoleFilter.Builder> builderFunction) {
     return builderFunction.apply(new RoleFilter.Builder()).build();

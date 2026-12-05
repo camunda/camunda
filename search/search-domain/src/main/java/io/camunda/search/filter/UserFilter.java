@@ -28,6 +28,8 @@ public record UserFilter(
     List<UserFilter> orFilters)
     implements FilterBase {
 
+  public static final UserFilter EMPTY = new UserFilter.Builder().build();
+
   public Builder toBuilder() {
     return new Builder()
         .usernameOperations(usernameOperations)
