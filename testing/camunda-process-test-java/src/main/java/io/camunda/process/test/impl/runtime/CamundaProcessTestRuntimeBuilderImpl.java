@@ -20,8 +20,8 @@ import io.camunda.client.CredentialsProvider;
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
 import io.camunda.process.test.api.CamundaProcessTestRuntimeMode;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
-import io.camunda.process.test.impl.cleanup.CleanupStrategyFactory;
-import io.camunda.process.test.impl.cleanup.DefaultCleanupStrategyFactory;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.impl.containers.CamundaContainer.MultiTenancyConfiguration;
 import io.camunda.process.test.impl.containers.ContainerFactory;
 import java.net.URI;
@@ -30,20 +30,17 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class CamundaProcessTestRuntimeBuilder {
+public class CamundaProcessTestRuntimeBuilderImpl implements CamundaProcessTestRuntimeBuilder {
 
   private static final Logger LOGGER =
-      LoggerFactory.getLogger(CamundaProcessTestRuntimeBuilder.class);
+      LoggerFactory.getLogger(CamundaProcessTestRuntimeBuilderImpl.class);
 
   private ContainerFactory containerFactory = new ContainerFactory();
-
-  private CleanupStrategyFactory cleanupStrategyFactory = new DefaultCleanupStrategyFactory();
 
   private String camundaDockerImageName =
       CamundaProcessTestRuntimeDefaults.CAMUNDA_DOCKER_IMAGE_NAME;
@@ -105,255 +102,215 @@ public class CamundaProcessTestRuntimeBuilder {
 
   private boolean isMultiTenancyEnabled = CamundaProcessTestRuntimeDefaults.MULTI_TENANCY_ENABLED;
 
-  private String coverageReportDirectory =
-      CamundaProcessTestRuntimeDefaults.COVERAGE_REPORT_DIRECTORY;
-
-  private List<String> coverageExcludedProcesses =
-      CamundaProcessTestRuntimeDefaults.COVERAGE_EXCLUDED_PROCESSES;
-
-  private List<String> coverageExcludedDecisions =
-      CamundaProcessTestRuntimeDefaults.COVERAGE_EXCLUDED_DECISIONS;
-
   private CamundaClientBuilderFactory camundaClientBuilderFactory =
       CamundaProcessTestRuntimeDefaults.CAMUNDA_CLIENT_BUILDER_FACTORY;
   private Consumer<CamundaClientBuilder> camundaClientOverrides = cb -> {};
 
-  private Optional<Duration> assertionTimeout =
-      CamundaProcessTestRuntimeDefaults.ASSERTION_PROPERTIES.getAssertionTimeout();
-  private Optional<Duration> assertionInterval =
-      CamundaProcessTestRuntimeDefaults.ASSERTION_PROPERTIES.getAssertionInterval();
-
   // ============ For testing =================
 
-  public CamundaProcessTestRuntimeBuilder withContainerFactory(
+  public CamundaProcessTestRuntimeBuilderImpl withContainerFactory(
       final ContainerFactory containerFactory) {
     this.containerFactory = containerFactory;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withCleanupStrategyFactory(
-      final CleanupStrategyFactory cleanupStrategyFactory) {
-    this.cleanupStrategyFactory = cleanupStrategyFactory;
-    return this;
-  }
-
   // ============ Configuration options =================
 
-  public CamundaProcessTestRuntimeBuilder withCamundaDockerImageName(final String dockerImageName) {
+  public CamundaProcessTestRuntimeBuilderImpl withCamundaDockerImageName(
+      final String dockerImageName) {
     camundaDockerImageName = dockerImageName;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withCamundaDockerImageVersion(
+  public CamundaProcessTestRuntimeBuilderImpl withCamundaDockerImageVersion(
       final String dockerImageVersion) {
     camundaDockerImageVersion = dockerImageVersion;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withElasticsearchDockerImageName(
+  public CamundaProcessTestRuntimeBuilderImpl withElasticsearchDockerImageName(
       final String dockerImageName) {
     elasticsearchDockerImageName = dockerImageName;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withElasticsearchDockerImageVersion(
+  public CamundaProcessTestRuntimeBuilderImpl withElasticsearchDockerImageVersion(
       final String dockerImageVersion) {
     elasticsearchDockerImageVersion = dockerImageVersion;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withConnectorsDockerImageName(
+  public CamundaProcessTestRuntimeBuilderImpl withConnectorsDockerImageName(
       final String dockerImageName) {
     connectorsDockerImageName = dockerImageName;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withConnectorsDockerImageVersion(
+  public CamundaProcessTestRuntimeBuilderImpl withConnectorsDockerImageVersion(
       final String dockerImageVersion) {
     connectorsDockerImageVersion = dockerImageVersion;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withCamundaEnv(final Map<String, String> envVars) {
+  public CamundaProcessTestRuntimeBuilderImpl withCamundaEnv(final Map<String, String> envVars) {
     camundaEnvVars.putAll(envVars);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withCamundaEnv(final String name, final String value) {
+  public CamundaProcessTestRuntimeBuilderImpl withCamundaEnv(
+      final String name, final String value) {
     camundaEnvVars.put(name, value);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withElasticsearchEnv(final Map<String, String> envVars) {
+  public CamundaProcessTestRuntimeBuilderImpl withElasticsearchEnv(
+      final Map<String, String> envVars) {
     elasticsearchEnvVars.putAll(envVars);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withElasticsearchEnv(
+  public CamundaProcessTestRuntimeBuilderImpl withElasticsearchEnv(
       final String name, final String value) {
     elasticsearchEnvVars.put(name, value);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withConnectorsEnv(final Map<String, String> envVars) {
+  public CamundaProcessTestRuntimeBuilderImpl withConnectorsEnv(final Map<String, String> envVars) {
     connectorsEnvVars.putAll(envVars);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withConnectorsEnv(final String name, final String value) {
+  public CamundaProcessTestRuntimeBuilderImpl withConnectorsEnv(
+      final String name, final String value) {
     connectorsEnvVars.put(name, value);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withCamundaExposedPort(final int port) {
+  public CamundaProcessTestRuntimeBuilderImpl withCamundaExposedPort(final int port) {
     camundaExposedPorts.add(port);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withElasticsearchExposedPort(final int port) {
+  public CamundaProcessTestRuntimeBuilderImpl withElasticsearchExposedPort(final int port) {
     elasticsearchExposedPorts.add(port);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withConnectorsExposedPort(final int port) {
+  public CamundaProcessTestRuntimeBuilderImpl withConnectorsExposedPort(final int port) {
     connectorsExposedPorts.add(port);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withCamundaLogger(final String loggerName) {
+  public CamundaProcessTestRuntimeBuilderImpl withCamundaLogger(final String loggerName) {
     camundaLoggerName = loggerName;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withElasticsearchLogger(final String loggerName) {
+  public CamundaProcessTestRuntimeBuilderImpl withElasticsearchLogger(final String loggerName) {
     elasticsearchLoggerName = loggerName;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withConnectorsLogger(final String loggerName) {
+  public CamundaProcessTestRuntimeBuilderImpl withConnectorsLogger(final String loggerName) {
     connectorsLoggerName = loggerName;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withConnectorsEnabled(final boolean enabled) {
+  public CamundaProcessTestRuntimeBuilderImpl withConnectorsEnabled(final boolean enabled) {
     connectorsEnabled = enabled;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withManagedScriptsEnabled(final boolean enabled) {
+  public CamundaProcessTestRuntimeBuilderImpl withManagedScriptsEnabled(final boolean enabled) {
     managedScriptsEnabled = enabled;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withManagedScriptsPythonVersion(final String version) {
+  public CamundaProcessTestRuntimeBuilderImpl withManagedScriptsPythonVersion(
+      final String version) {
     managedScriptsPythonVersion = version;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withManagedScriptsNodeVersion(final String version) {
+  public CamundaProcessTestRuntimeBuilderImpl withManagedScriptsNodeVersion(final String version) {
     managedScriptsNodeVersion = version;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withConnectorsSecret(
+  public CamundaProcessTestRuntimeBuilderImpl withConnectorsSecret(
       final String name, final String value) {
     connectorsSecrets.put(name, value);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withConnectorsSecrets(final Map<String, String> secrets) {
+  public CamundaProcessTestRuntimeBuilderImpl withConnectorsSecrets(
+      final Map<String, String> secrets) {
     connectorsSecrets.putAll(secrets);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withClusterSecret(final String name, final String value) {
+  public CamundaProcessTestRuntimeBuilderImpl withClusterSecret(
+      final String name, final String value) {
     clusterSecrets.put(name, value);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withClusterSecrets(final Map<String, String> secrets) {
+  public CamundaProcessTestRuntimeBuilderImpl withClusterSecrets(
+      final Map<String, String> secrets) {
     clusterSecrets.putAll(secrets);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withRuntimeMode(
+  public CamundaProcessTestRuntimeBuilderImpl withRuntimeMode(
       final CamundaProcessTestRuntimeMode runtimeMode) {
     this.runtimeMode = runtimeMode;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withRemoteCamundaMonitoringApiAddress(
+  public CamundaProcessTestRuntimeBuilderImpl withRemoteCamundaMonitoringApiAddress(
       final URI remoteCamundaMonitoringApiAddress) {
     this.remoteCamundaMonitoringApiAddress = remoteCamundaMonitoringApiAddress;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withRemoteConnectorsRestApiAddress(
+  public CamundaProcessTestRuntimeBuilderImpl withRemoteConnectorsRestApiAddress(
       final URI remoteConnectorsRestApiAddress) {
     this.remoteConnectorsRestApiAddress = remoteConnectorsRestApiAddress;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withRemoteRuntimeConnectionTimeout(
+  public CamundaProcessTestRuntimeBuilderImpl withRemoteRuntimeConnectionTimeout(
       final Duration remoteRuntimeConnectionTimeout) {
     this.remoteRuntimeConnectionTimeout = remoteRuntimeConnectionTimeout;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withMultiTenancyEnabled(final boolean enabled) {
+  public CamundaProcessTestRuntimeBuilderImpl withMultiTenancyEnabled(final boolean enabled) {
     isMultiTenancyEnabled = enabled;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withCamundaClientBuilderFactory(
+  public CamundaProcessTestRuntimeBuilderImpl withCamundaClientBuilderFactory(
       final CamundaClientBuilderFactory clientFactory) {
     camundaClientBuilderFactory = clientFactory;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withCamundaClientBuilderOverrides(
+  public CamundaProcessTestRuntimeBuilderImpl withCamundaClientBuilderOverrides(
       final Consumer<CamundaClientBuilder> clientOverridesFn) {
     camundaClientOverrides = clientOverridesFn;
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withCoverageReportDirectory(
-      final String coverageReportDirectory) {
-    this.coverageReportDirectory = coverageReportDirectory;
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilder withCoverageExcludedProcesses(
-      final List<String> coverageExcludedProcesses) {
-    this.coverageExcludedProcesses = coverageExcludedProcesses;
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilder withCoverageExcludedDecisions(
-      final List<String> coverageExcludedDecisions) {
-    this.coverageExcludedDecisions = coverageExcludedDecisions;
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilder withContainerProvider(
+  public CamundaProcessTestRuntimeBuilderImpl withContainerProvider(
       final CamundaProcessTestContainerProvider containerProvider) {
     containerProviders.add(containerProvider);
     return this;
   }
 
-  public CamundaProcessTestRuntimeBuilder withContainerProvidersServiceLoaderEnabled(
+  public CamundaProcessTestRuntimeBuilderImpl withContainerProvidersServiceLoaderEnabled(
       final boolean enabled) {
     containerProvidersServiceLoaderEnabled = enabled;
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilder withAssertionTimeout(final Duration assertionTimeout) {
-    this.assertionTimeout = Optional.ofNullable(assertionTimeout);
-    return this;
-  }
-
-  public CamundaProcessTestRuntimeBuilder withAssertionInterval(final Duration assertionInterval) {
-    this.assertionInterval = Optional.ofNullable(assertionInterval);
     return this;
   }
 
@@ -502,18 +459,6 @@ public class CamundaProcessTestRuntimeBuilder {
     return remoteRuntimeConnectionTimeout;
   }
 
-  public String getCoverageReportDirectory() {
-    return coverageReportDirectory;
-  }
-
-  public List<String> getCoverageExcludedProcesses() {
-    return coverageExcludedProcesses;
-  }
-
-  public List<String> getCoverageExcludedDecisions() {
-    return coverageExcludedDecisions;
-  }
-
   public CamundaClientBuilderFactory getConfiguredCamundaClientBuilderFactory() {
     return () -> {
       final CamundaClientBuilder clientBuilder = camundaClientBuilderFactory.get();
@@ -537,17 +482,5 @@ public class CamundaProcessTestRuntimeBuilder {
 
   public boolean isContainerProvidersServiceLoaderEnabled() {
     return containerProvidersServiceLoaderEnabled;
-  }
-
-  public Optional<Duration> getAssertionTimeout() {
-    return assertionTimeout;
-  }
-
-  public Optional<Duration> getAssertionInterval() {
-    return assertionInterval;
-  }
-
-  public CleanupStrategyFactory getCleanupStrategyFactory() {
-    return cleanupStrategyFactory;
   }
 }
