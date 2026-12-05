@@ -21,8 +21,8 @@ import com.azure.storage.common.sas.AccountSasService;
 import com.azure.storage.common.sas.AccountSasSignatureValues;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
-import io.camunda.zeebe.backup.azure.util.AzuriteContainer;
 import io.camunda.zeebe.backup.testkit.support.TestBackupProvider;
+import io.camunda.zeebe.test.testcontainers.AzuriteContainer;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -45,7 +45,7 @@ public class AzureBackupStoreContainerCredentialsIT {
     // given
     azureBackupConfig =
         new AzureBackupConfig.Builder()
-            .withConnectionString(AZURITE_CONTAINER.getConnectString())
+            .withConnectionString(AZURITE_CONTAINER.externalConnectionString())
             .withContainerName(containerName)
             .withCreateContainer(false)
             .build();
@@ -57,7 +57,7 @@ public class AzureBackupStoreContainerCredentialsIT {
 
     // when we create the container
     new BlobServiceClientBuilder()
-        .connectionString(AZURITE_CONTAINER.getConnectString())
+        .connectionString(AZURITE_CONTAINER.externalConnectionString())
         .buildClient()
         .getBlobContainerClient(containerName)
         .create();
@@ -77,12 +77,12 @@ public class AzureBackupStoreContainerCredentialsIT {
     // we create an azure client initially so that we can generate a sas token.
     final BlobServiceClient blobServiceClient =
         new BlobServiceClientBuilder()
-            .connectionString(AZURITE_CONTAINER.getConnectString())
+            .connectionString(AZURITE_CONTAINER.externalConnectionString())
             .buildClient();
 
     // Create an account SAS token
     final BlobContainerClient containerClient =
-        blobServiceClient.getBlobContainerClient(AZURITE_CONTAINER.getContainerName());
+        blobServiceClient.getBlobContainerClient(containerName);
     final String accountSasToken = createAccountSAS(blobServiceClient);
 
     final AzureBackupConfig azureConfigWithAccountSasToken =
@@ -104,14 +104,13 @@ public class AzureBackupStoreContainerCredentialsIT {
     // we create an azure client initially so that we can generate a sas token.
     final BlobServiceClient blobServiceClient =
         new BlobServiceClientBuilder()
-            .connectionString(AZURITE_CONTAINER.getConnectString())
+            .connectionString(AZURITE_CONTAINER.externalConnectionString())
             .buildClient();
 
     // Create a service SAS token
     final BlobContainerClient containerClient =
-        blobServiceClient.getBlobContainerClient(AZURITE_CONTAINER.getContainerName());
-    final String serviceSasToken =
-        createServiceSAS(blobServiceClient.getBlobContainerClient(containerName));
+        blobServiceClient.getBlobContainerClient(containerName);
+    final String serviceSasToken = createServiceSAS(containerClient);
 
     blobServiceClient.createBlobContainer(containerName);
 

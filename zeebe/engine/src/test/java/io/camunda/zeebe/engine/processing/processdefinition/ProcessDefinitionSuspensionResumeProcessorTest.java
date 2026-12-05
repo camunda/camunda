@@ -21,6 +21,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.camunda.security.core.authz.TenantAccess;
+import io.camunda.zeebe.engine.metrics.SuspensionMetrics;
+import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslTenantCheck;
@@ -43,8 +45,10 @@ import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -70,9 +74,14 @@ class ProcessDefinitionSuspensionResumeProcessorTest {
   private CslAuthorizationCheck cslCheck;
   private CslTenantCheck tenantCheck;
   private KeyGenerator keyGenerator;
+  private final StartEventHandover startEventHandover = mock(StartEventHandover.class);
 
   @BeforeEach
   void setUp() {
+    // a mocked handover still runs the state change of the command
+    when(startEventHandover.applyAndHandOver(any(), anyString(), any()))
+        .thenAnswer(invocation -> invocation.<Supplier<?>>getArgument(2).get());
+
     processingState = mock(ProcessingState.class);
     when(processingState.getProcessState()).thenReturn(processState);
 
@@ -113,7 +122,9 @@ class ProcessDefinitionSuspensionResumeProcessorTest {
             writers,
             cslCheck,
             tenantCheck,
-            commandDistributionBehavior);
+            commandDistributionBehavior,
+            startEventHandover,
+            new SuspensionMetrics(new SimpleMeterRegistry()));
     final var command =
         command(new ProcessDefinitionSuspensionRecord().setBpmnProcessId(PROCESS_ID));
 
@@ -151,7 +162,9 @@ class ProcessDefinitionSuspensionResumeProcessorTest {
             writers,
             cslCheck,
             tenantCheck,
-            commandDistributionBehavior);
+            commandDistributionBehavior,
+            startEventHandover,
+            new SuspensionMetrics(new SimpleMeterRegistry()));
 
     // when
     processor.processRecord(
@@ -202,7 +215,14 @@ class ProcessDefinitionSuspensionResumeProcessorTest {
 
   private ProcessDefinitionSuspensionResumeProcessor newProcessor() {
     return new ProcessDefinitionSuspensionResumeProcessor(
-        processingState, keyGenerator, writers, cslCheck, tenantCheck, commandDistributionBehavior);
+        processingState,
+        keyGenerator,
+        writers,
+        cslCheck,
+        tenantCheck,
+        commandDistributionBehavior,
+        startEventHandover,
+        new SuspensionMetrics(new SimpleMeterRegistry()));
   }
 
   @SuppressWarnings("unchecked")

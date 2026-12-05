@@ -14,7 +14,8 @@ import io.micrometer.core.instrument.Meter.Type;
 import java.time.Duration;
 
 /**
- * {@link SuspensionMetricsDoc} documents process instance, job and user task suspension metrics.
+ * {@link SuspensionMetricsDoc} documents process definition, process instance, job and user task
+ * suspension metrics.
  */
 @SuppressWarnings("NullableProblems")
 public enum SuspensionMetricsDoc implements ExtendedMeterDocumentation {
@@ -89,6 +90,38 @@ public enum SuspensionMetricsDoc implements ExtendedMeterDocumentation {
     @Override
     public String getDescription() {
       return "Number of user task suspension lifecycle events";
+    }
+
+    @Override
+    public KeyName[] getKeyNames() {
+      return ACTION_KEY_NAMES;
+    }
+
+    @Override
+    public KeyName[] getAdditionalKeyNames() {
+      return PartitionKeyNames.values();
+    }
+  },
+
+  /**
+   * Number of process definition versions suspended or resumed, counted once on the partition that
+   * received the command
+   */
+  PROCESS_DEFINITION_SUSPENSION_EVENTS {
+    @Override
+    public String getName() {
+      return "zeebe.process.definition.suspension.events.total";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.COUNTER;
+    }
+
+    @Override
+    public String getDescription() {
+      return "Number of process definition versions suspended or resumed, counted once on the"
+          + " partition that received the command";
     }
 
     @Override

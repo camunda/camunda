@@ -114,8 +114,8 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
 
 	if (isError || agentInstance === null) {
 		return (
-			<article aria-labelledby={headingId} className="flex flex-col gap-3 pt-2">
-				<Heading as="h2" variant="heading-sm" id={headingId}>
+			<article aria-labelledby={headingId} className="flex flex-col gap-3">
+				<Heading as="h2" variant="heading-sm" id={headingId} className="m-0 flex h-12 items-center">
 					{heading}
 				</Heading>
 				<Text as="span" variant="body-sm" className="text-[var(--neutral-foreground-subtle)]">
@@ -139,7 +139,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
 	return (
 		<article
 			aria-labelledby={headingId}
-			className="flex flex-col gap-3 pt-2"
+			className="flex flex-col gap-3"
 			onKeyDown={(event) => {
 				if (event.key === 'Escape' && event.target === conversationTriggerRef.current) {
 					setOpenSections((current) => current.filter((section) => section !== 'conversation'));
@@ -147,7 +147,7 @@ const AgentDetails: React.FC<AgentDetailsProps> = ({
 			}}
 		>
 			<div className="flex items-center gap-3">
-				<Heading as="h2" variant="heading-sm" id={headingId}>
+				<Heading as="h2" variant="heading-sm" id={headingId} className="m-0 flex h-12 items-center">
 					{heading}
 				</Heading>
 				{selectableAgentInstances.length > 1 ? (

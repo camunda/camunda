@@ -1,0 +1,47 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.service.db.repository;
+
+import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.security.api.model.authz.EntityType;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Groups and their members in the {@code group} index, stored as join parents and children. Writes
+ * refresh the index, so a change is visible to the next access check.
+ */
+public interface GroupRepository {
+
+  Optional<GroupDto> get(String groupId);
+
+  List<GroupDto> getAll();
+
+  /**
+   * Inserts the group, or replaces it when one with the same id exists; members are kept. A new
+   * group starts without members, even if a deleted group with the same id left some behind.
+   */
+  void upsert(GroupDto group);
+
+  /** Deletes the group and all its members; a no-op when the group does not exist. */
+  void delete(String groupId);
+
+  List<GroupMemberDto> getMembers(String groupId);
+
+  /** Adds the member to the group; a no-op when it is already a member. */
+  void addMember(String groupId, GroupMemberDto member);
+
+  /** Removes the member from the group; a no-op when it is not a member. */
+  void removeMember(String groupId, GroupMemberDto member);
+
+  /** Returns the ids of the groups that any of the given members belongs to. */
+  Set<String> getGroupIdsOfMembers(EntityType memberType, Collection<String> memberIds);
+}

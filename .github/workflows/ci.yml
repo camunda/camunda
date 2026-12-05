@@ -966,14 +966,14 @@ jobs:
           # ============================================================================
 
           # Zeebe modules owned by @camunda/core-features
-          CORE_FEATURES="':zeebe-auth',':camunda-load-tester',':zeebe-bpmn-model',':zeebe-dmn',':zeebe-expression-language',':zeebe-feel-integration',':zeebe-msgpack-core',':zeebe-msgpack-value',':zeebe-test-util',':zeebe-util',':zeebe-cluster-behavior',':zeebe-micrometer',':zeebe-db',':zeebe-workflow-engine',':zeebe-workflow-engine-api',':camunda-secret-store-api',':camunda-secret-store-file',':camunda-secret-store-aws',':camunda-secret-store-gcp',':camunda-secret-store-env',':camunda-secret-store-azure'"
+          CORE_FEATURES="':zeebe-auth',':camunda-load-tester',':zeebe-bpmn-model',':zeebe-dmn',':zeebe-expression-language',':zeebe-feel-integration',':zeebe-msgpack-core',':zeebe-msgpack-value',':zeebe-test-util',':zeebe-util',':zeebe-micrometer',':zeebe-db',':zeebe-workflow-engine',':zeebe-workflow-engine-api',':camunda-secret-store-api',':camunda-secret-store-file',':camunda-secret-store-aws',':camunda-secret-store-gcp',':camunda-secret-store-env',':camunda-secret-store-azure'"
           PROTOCOL="':zeebe-protocol',':zeebe-protocol-asserts',':zeebe-protocol-impl',':zeebe-protocol-jackson',':zeebe-protocol-test-util'"
           GATEWAY="':zeebe-gateway',':zeebe-gateway-grpc',':zeebe-gateway-protocol',':zeebe-gateway-protocol-impl',':zeebe-gateway-rest'"
           EXPORTER="':zeebe-elasticsearch-exporter',':zeebe-opensearch-exporter',':camunda-exporter',':rdbms-exporter',':zeebe-exporter-api',':zeebe-exporter-common',':zeebe-exporter-test'"
           BACKUP="':zeebe-backup',':zeebe-backup-store-azure',':zeebe-backup-store-common',':zeebe-backup-store-filesystem',':zeebe-backup-store-gcs',':zeebe-backup-store-s3',':zeebe-backup-testkit'"
 
           # Zeebe modules owned by @camunda/zeebe-distributed-platform
-          DISTRIBUTED="':zeebe-atomix-cluster',':zeebe-atomix-messaging-api',':zeebe-atomix-utils',':zeebe-broker',':zeebe-broker-client',':zeebe-cluster-behavior-tracker-api',':zeebe-cluster-behavior-tracker-impl',':zeebe-cluster-config-api',':zeebe-cluster-config-impl',':zeebe-cluster-config-openapi',':zeebe-cluster-config-rest',':dynamic-node-id-provider',':zeebe-journal',':zeebe-logstreams',':zeebe-metadata-store-api',':zeebe-metadata-store-impl',':zeebe-metadata-store-in-memory',':zeebe-metadata-store-testkit',':zeebe-restore',':zeebe-restore-standalone',':zeebe-scheduler',':zeebe-snapshots',':zeebe-stream-platform',':zeebe-transport'"
+          DISTRIBUTED="':zeebe-atomix-cluster',':zeebe-atomix-messaging-api',':zeebe-atomix-utils',':zeebe-broker',':zeebe-broker-client',':zeebe-cluster-behavior-api',':zeebe-cluster-behavior-encoding',':zeebe-cluster-behavior-impl',':zeebe-cluster-config-api',':zeebe-cluster-config-impl',':zeebe-cluster-config-openapi',':zeebe-cluster-config-rest',':dynamic-node-id-provider',':zeebe-journal',':zeebe-log-format',':zeebe-logstreams',':zeebe-metadata-store-api',':zeebe-metadata-store-impl',':zeebe-metadata-store-in-memory',':zeebe-metadata-store-testkit',':zeebe-restore',':zeebe-restore-standalone',':zeebe-scheduler',':zeebe-snapshots',':zeebe-stream-platform',':zeebe-transport'"
 
           # Zeebe modules owned by @camunda/core-features
           CLIENT="':camunda-client-java'"
@@ -3341,9 +3341,25 @@ jobs:
       - name: Install repository script test dependencies
         if: needs.detect-changes.outputs.scripts-changes == 'true'
         run: python3 -m pip install --quiet pytest -r .github/actions/read-db-versions/requirements.txt -r .github/scripts/oc-api-design-review/requirements.txt
-      - name: Install load-test script test dependencies
+      # setup-uv has no download timeout; bound each attempt, then fall back to GitHub Releases.
+      - name: Install load-test script test dependencies (attempt 1 of 3)
+        id: setup-uv-attempt-1
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true'
+        timeout-minutes: 1
+        continue-on-error: true
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install load-test script test dependencies (attempt 2 of 3)
+        id: setup-uv-attempt-2
+        if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' && steps.setup-uv-attempt-1.outcome != 'success'
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install load-test script test dependencies (attempt 3 of 3)
+        if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' && steps.setup-uv-attempt-1.outcome != 'success' && steps.setup-uv-attempt-2.outcome != 'success'
+        timeout-minutes: 1
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          download-from-astral-mirror: false
       - name: Run repository script unit tests
         if: needs.detect-changes.outputs.scripts-changes == 'true'
         run: pytest --verbose --color=yes --tb=short .github/scripts .github/actions/adjust-pom-for-license-analysis .github/actions/read-db-versions

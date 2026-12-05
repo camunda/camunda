@@ -113,6 +113,9 @@ final class InProcessRestoreStatusIT {
                 assertTargetPartitionState(client, StateEnum.RESTORING);
                 return true;
               });
+      assertThat(InProcessRestoreTestUtil.getRestoreStatus(client).getChangeId())
+          .describedAs("the status reports the cluster change that the restore request returned")
+          .isEqualTo(String.valueOf(changeId));
 
       InProcessRestoreTestUtil.restoreOriginalSnapshotFiles(originalSnapshotFiles);
 

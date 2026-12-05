@@ -106,6 +106,35 @@ public final class CaseCreationTest {
   }
 
   @Test
+  public void shouldCreateStageMarkedAsAlternative() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    final ProcessBuilder process =
+        Bpmn.createExecutableProcess(processId).zeebeCase(TITLE_VARIABLE);
+    final var flow =
+        process
+            .startEvent()
+            .serviceTask("wait", task -> task.zeebeJobType(processId))
+            .subProcess(
+                "stage-a",
+                stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent());
+    process.eventSubProcess(
+        "stage-b",
+        stage ->
+            stage.zeebeStage(true).startEvent().signal(Strings.newRandomValidBpmnId()).endEvent());
+    deploy(flow.endEvent().done());
+
+    // when
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // then
+    assertThat(awaitCaseStagesCreated(processInstanceKey))
+        .extracting(
+            record -> record.getValue().getElementId(), record -> record.getValue().isAlternative())
+        .containsExactly(tuple("stage-a", false), tuple("stage-b", true));
+  }
+
+  @Test
   public void shouldCreateCaseWhenCreatingWithAwaitingResult() {
     // given
     final var processId = deployCaseProcess();
@@ -658,7 +687,7 @@ public final class CaseCreationTest {
         stage ->
             stage
                 .name("Stage B")
-                .zeebeStage()
+                .zeebeStage(true)
                 .startEvent()
                 .signal(Strings.newRandomValidBpmnId())
                 .endEvent());
@@ -787,7 +816,8 @@ public final class CaseCreationTest {
                       tenantId,
                       processInstance.getStorageOrdinal(),
                       false,
-                      false,
+                      // stage-b is the event sub-process stage, which must be alternative
+                      "stage-b".equals(record.getValue().getElementId()),
                       List.of());
             });
   }

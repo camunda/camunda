@@ -13,10 +13,13 @@ import org.jspecify.annotations.Nullable;
 /**
  * One secret as Key Vault lists it: the reference name, without the path prefix, and the properties
  * that decide its {@link SecretStatus}, kept as Key Vault returned them so the status can be
- * derived later with the same clock and rules as resolution, without another call. Never a value:
- * listing does not read one.
+ * derived later with the same clock and rules as resolution, without another call. Never a value.
  *
- * @param name the reference name, the Key Vault secret name without the path prefix
+ * <p>In container mode, it is one field of the container secret, with the container secret's
+ * properties, as a field has none of its own.
+ *
+ * @param name the reference name: the Key Vault secret name without the path prefix, or the
+ *     container secret's field name
  * @param enabled whether the secret is enabled; {@code null} when Key Vault did not say
  * @param expiresOn when the secret expires, or {@code null} for never
  * @param notBefore when the secret becomes active, or {@code null} for always

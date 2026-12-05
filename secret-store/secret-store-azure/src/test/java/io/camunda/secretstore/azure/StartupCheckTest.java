@@ -530,7 +530,9 @@ final class StartupCheckTest {
 
   private static final class ContainerProbingResolver extends ProbingResolver {
 
-    private final ContainerSecretResolver wording = new ContainerSecretResolver(null, "camunda");
+    // the wording needs no client
+    private final ContainerSecretResolver wording =
+        new ContainerSecretResolver(null, "camunda", InstantSource.system(), "test store", null);
 
     ContainerProbingResolver(final RuntimeException failure) {
       super(

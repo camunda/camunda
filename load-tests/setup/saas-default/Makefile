@@ -1,8 +1,7 @@
 namespace ?= __NAMESPACE__
-curl_image ?= curlimages/curl:7.87.0
 
 # renovate: datasource=helm depName=camunda-load-tests registryUrl=https://camunda.github.io/camunda-load-tests-helm/
-version ?= 0.1.19
+version ?= 0.2.0
 
 # Optional: additional Helm configuration for the load test release.
 # Use this to pass extra `--set`/`-f` flags when installing/upgrading the load tests.
@@ -39,14 +38,14 @@ typical: additional_load_test_configuration = $(typical_configuration)
 typical: install-load-test
 
 saas_helm_flags = \
-		--set saas.enabled=true \
-		--set saas.credentials.clientId="$${ZEEBE_CLIENT_ID}" \
-		--set saas.credentials.clientSecret="$${ZEEBE_CLIENT_SECRET}" \
-		--set saas.credentials.zeebeRestAddress="$${ZEEBE_REST_ADDRESS}" \
-		--set saas.credentials.authServer="$${ZEEBE_AUTHORIZATION_SERVER_URL}" \
-		--set saas.credentials.authType="OAUTH" \
-		--set saas.credentials.zeebeGrpcAddress="$${ZEEBE_GRPC_ADDRESS}" \
-		--set saas.credentials.authorizationAudience="$${ZEEBE_TOKEN_AUDIENCE}" \
+		--set oidc.enabled=true \
+		--set-string oidc.credentials.clientId="$${ZEEBE_CLIENT_ID}" \
+		--set-string oidc.credentials.clientSecret="$${ZEEBE_CLIENT_SECRET}" \
+		--set-string oidc.credentials.zeebeRestAddress="$${ZEEBE_REST_ADDRESS}" \
+		--set-string oidc.credentials.authServer="$${ZEEBE_AUTHORIZATION_SERVER_URL}" \
+		--set-string oidc.credentials.authType="OAUTH" \
+		--set-string oidc.credentials.zeebeGrpcAddress="$${ZEEBE_GRPC_ADDRESS}" \
+		--set-string oidc.credentials.authorizationAudience="$${ZEEBE_TOKEN_AUDIENCE}" \
 		-f load-test-values.yaml \
 		-f load-test-values-generated.yaml \
 		$(additional_load_test_configuration)

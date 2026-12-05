@@ -228,13 +228,14 @@ outputs:
     value: >-
       ${{ steps.filter-dep-manifests.outputs.dep-manifest-change == 'true' }}
   fossa-changes:
-    description: Output whether FOSSA license analysis should be run based on GitHub event and files changed (dependency manifests or the license CI itself)
+    description: Output whether FOSSA license analysis should be run based on GitHub event and files changed (dependency manifests, FOSSA config, or the license CI itself)
     value: >-
       ${{
         github.event_name == 'push' ||
         github.event_name == 'schedule' ||
         steps.ci-github-actions.outputs.ci-relevant == 'true' ||
-        steps.filter-dep-manifests.outputs.dep-manifest-change == 'true'
+        steps.filter-dep-manifests.outputs.dep-manifest-change == 'true' ||
+        steps.filter-dep-manifests.outputs.fossa-config-change == 'true'
       }}
   c8-e2e-test-suite-changes:
     description: Output whether the C8 Orchestration Cluster E2E test suite lint check should be run based on GitHub event and files changed
@@ -504,6 +505,8 @@ runs:
           - '**/yarn.lock'
           - '**/go.mod'
           - '**/go.sum'
+        fossa-config-change:
+          - '**/.fossa.yml'
 
   - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
     id: filter-docs

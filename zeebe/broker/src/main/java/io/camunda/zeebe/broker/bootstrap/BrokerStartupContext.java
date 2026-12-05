@@ -29,8 +29,9 @@ import io.camunda.zeebe.broker.system.management.BrokerAdminServiceImpl;
 import io.camunda.zeebe.broker.system.management.CheckpointSchedulingService;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
+import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
-import io.camunda.zeebe.clusterbehavior.tracker.api.ClusterBehaviorTracker;
+import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
@@ -38,6 +39,7 @@ import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -174,6 +176,10 @@ public interface BrokerStartupContext {
 
   MeterRegistry getMeterRegistry();
 
+  default OpenTelemetry getOpenTelemetry() {
+    return OpenTelemetry.noop();
+  }
+
   /**
    * Returns the context for the given physical tenant.
    *
@@ -194,6 +200,11 @@ public interface BrokerStartupContext {
   void setCheckpointSchedulingService(CheckpointSchedulingService checkpointSchedulingService);
 
   NodeIdProvider getNodeIdProvider();
+
+  /** Returns the system partition, or {@code null} if it is disabled or not started. */
+  @Nullable SystemPartition getSystemPartition();
+
+  void setSystemPartition(@Nullable SystemPartition systemPartition);
 
   /** Returns the physical tenant IDs this broker should run. */
   PhysicalTenantIds getPhysicalTenantIds();

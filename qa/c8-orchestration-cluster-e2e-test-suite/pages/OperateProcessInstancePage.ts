@@ -812,34 +812,47 @@ class OperateProcessInstancePage {
   }
 
   getTreeItem(name: string | RegExp, exact?: boolean): Locator {
-    return this.page.getByRole('treeitem', {name, exact});
+    return this.treeNodeByOwnLabel(this.page, name, exact ?? false);
   }
 
   findTreeItemInHistory(name: string | RegExp, exact?: boolean): Locator {
-    return this.instanceHistory.getByRole('treeitem', {name, exact});
+    return this.historyNode(name, exact ?? false);
   }
 
   getSelectedTreeItemsInHistory(
     name: string | RegExp,
     exact?: boolean,
   ): Locator {
-    return this.instanceHistory.getByRole('treeitem', {
-      name,
-      exact,
-      selected: true,
-    });
+    return this.historyNode(name, exact ?? false).and(
+      this.page.locator('[aria-selected="true"]'),
+    );
   }
 
   async clickTreeItem(name: string | RegExp, exact?: boolean): Promise<void> {
-    await expect(this.getTreeItem(name, exact)).toBeVisible();
-    await this.getTreeItem(name, exact).click();
+    const ownLabel = this.getTreeItem(name, exact)
+      .locator('.cds--tree-node__label__details')
+      .first();
+    await expect(ownLabel).toBeVisible();
+    await ownLabel.click();
+  }
+
+  async clickFirstTreeItemInHistory(
+    name: string | RegExp,
+    exact?: boolean,
+  ): Promise<void> {
+    await this.findTreeItemInHistory(name, exact)
+      .first()
+      .locator('.cds--tree-node__label__details')
+      .first()
+      .click();
   }
 
   async expandTreeItemInHistory(
     name: string | RegExp,
     exact?: boolean,
+    index: number = 0,
   ): Promise<void> {
-    const treeItem = this.findTreeItemInHistory(name, exact).first();
+    const treeItem = this.findTreeItemInHistory(name, exact).nth(index);
     const isExpanded = await treeItem.getAttribute('aria-expanded');
 
     if (isExpanded === 'false') {
@@ -1036,24 +1049,39 @@ class OperateProcessInstancePage {
     await this.modifyDialogContinueButton.click();
   }
 
-  // A history tree node's own label lives in its `.cds--tree-node__label__details`
-  // cell. Tree items dropped their per-node aria-label (axe 4.14), so a parent's
-  // accessible name now spans its whole subtree; match the own label cell and
+  // A tree node's own label lives in its `.cds--tree-node__label__details`
+  // cell. Tree items have no per-node aria-label (axe 4.14), so a parent's
+  // accessible name spans its whole subtree; match the own label cell and
   // climb to the owning treeitem rather than relying on the accessible name.
-  private historyNodeByName(name: string | RegExp): Locator {
-    return this.instanceHistory
+  historyNode(
+    name: string | RegExp,
+    exact: boolean = typeof name === 'string',
+    scope: Locator = this.instanceHistory,
+  ): Locator {
+    return this.treeNodeByOwnLabel(scope, name, exact);
+  }
+
+  private treeNodeByOwnLabel(
+    scope: Page | Locator,
+    name: string | RegExp,
+    exact: boolean,
+  ): Locator {
+    const byOwnLabel = scope
       .locator('.cds--tree-node__label__details')
-      .filter({
-        has: this.page.getByText(name, {exact: typeof name === 'string'}),
-      })
-      .locator('..')
-      .locator('..');
+      .filter({has: this.page.getByText(name, {exact})})
+      .locator('xpath=ancestor::*[@role="treeitem"][1]');
+    // Planned placeholders keep an explicit aria-label carrying the
+    // "planned to be added" suffix, which is not part of their visible text.
+    const byExplicitLabel = scope
+      .getByRole('treeitem', {name, exact})
+      .and(scope.locator('[aria-label]'));
+    return byOwnLabel.or(byExplicitLabel);
   }
 
   async checkIfPresentExpandeingElementsInMainProcess(
     mainProcessName: string,
   ): Promise<number> {
-    const expandingElements = this.historyNodeByName(mainProcessName)
+    const expandingElements = this.historyNode(mainProcessName)
       .getByRole('group')
       .locator('.cds--tree-parent-node__toggle-icon');
     return await expandingElements.count();
@@ -1087,7 +1115,7 @@ class OperateProcessInstancePage {
   async getNestedParentLocatorInHistory(
     parentElementName: string,
   ): Promise<Locator> {
-    return this.historyNodeByName(parentElementName);
+    return this.historyNode(parentElementName);
   }
 
   async getNestedGroupInHistoryLocator(
@@ -1113,7 +1141,7 @@ class OperateProcessInstancePage {
     itemName: string,
     expectedStatus: string[],
   ): Promise<void> {
-    const historyItems = this.historyNodeByName(itemName);
+    const historyItems = this.historyNode(itemName);
     await expect(historyItems).toHaveCount(expectedStatus.length);
     const states = await Promise.all(
       (await historyItems.all()).map((historyItem) =>

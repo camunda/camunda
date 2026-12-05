@@ -1,0 +1,28 @@
+# owner: @camunda/reliability-testing
+#
+# One Camunda exporter per region instead of the autoconfigured one. Exporter positions are
+# replicated per exporter id, so each id must write to the same Elasticsearch on every broker, in
+# both regions: camundaregiona always writes to region A, camundaregionb always to region B,
+# whichever region leads the partition. ${HISTORY} is the orchestration.history block of
+# camunda-platform-values-defaults.yaml, so a change there reaches these exporters too.
+camunda:
+  data:
+    secondary-storage:
+      autoconfigure-camunda-exporter: false
+    exporters:
+      camundaregiona:
+        class-name: io.camunda.exporter.CamundaExporter
+        args:
+          connect:
+            type: elasticsearch
+            url: http://elasticsearch-es-http.${REGION_A_NAMESPACE}.svc.cluster.local:9200
+          createSchema: true
+          history: ${HISTORY}
+      camundaregionb:
+        class-name: io.camunda.exporter.CamundaExporter
+        args:
+          connect:
+            type: elasticsearch
+            url: http://elasticsearch-es-http.${REGION_B_NAMESPACE}.svc.cluster.local:9200
+          createSchema: true
+          history: ${HISTORY}

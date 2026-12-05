@@ -147,8 +147,6 @@ private fun org.gradle.api.initialization.Settings.registerProject(
     project(name).projectDir = settingsDir.resolve(directory)
 }
 
-registerProject(":operate-common", "operate/common")
-
 registerProject(":zeebe-gateway-grpc", "zeebe/gateway-grpc")
 
 if (!quickly) {
@@ -181,6 +179,8 @@ registerProject(":camunda-search-test-utils", "search/search-test-utils")
 registerProject(":zeebe-gateway-protocol", "zeebe/gateway-protocol")
 
 registerProject(":zeebe-protocol-impl", "zeebe/protocol-impl")
+
+registerProject(":zeebe-log-format", "zeebe/log-format")
 
 registerProject(":zeebe-exporter-filter", "zeebe/exporter-filter")
 
@@ -280,8 +280,6 @@ registerProject(":zeebe-journal", "zeebe/journal")
 
 registerProject(":camunda-search-domain", "search/search-domain")
 
-registerProject(":operate-webapp", "operate/webapp")
-
 registerProject(":camunda-spring-boot-4-starter", "clients/camunda-spring-boot-4-starter")
 
 registerProject(":zeebe-gateway-rest", "zeebe/gateway-rest")
@@ -368,10 +366,11 @@ registerProject(":zeebe-exporter-common", "zeebe/exporter-common")
 
 registerProject(":zeebe-exporter-config-support", "zeebe/exporter-config-support")
 
-registerProject(":zeebe-cluster-behavior", "zeebe/cluster-behavior")
+registerProject(":zeebe-cluster-behavior-api", "zeebe/cluster-behavior/api")
 
-registerProject(":zeebe-cluster-behavior-tracker-api", "zeebe/cluster-behavior-tracker/api")
-registerProject(":zeebe-cluster-behavior-tracker-impl", "zeebe/cluster-behavior-tracker/impl")
+registerProject(":zeebe-cluster-behavior-encoding", "zeebe/cluster-behavior/encoding")
+
+registerProject(":zeebe-cluster-behavior-impl", "zeebe/cluster-behavior/impl")
 
 registerProject(":zeebe-backup-store-gcs", "zeebe/backup-stores/gcs")
 
@@ -387,8 +386,6 @@ registerProject(
 )
 
 registerProject(":rdbms-exporter", "zeebe/exporters/rdbms-exporter")
-
-registerProject(":operate-webjar", "operate/client")
 
 registerProject(":webapp-webjar", "webapp/client")
 

@@ -48,10 +48,21 @@
  * refused as not found, naming the reason. The dates are compared with the clock of the node
  * reading the vault. A value cached before its secret expired or was disabled can still be served
  * until the next read of the vault drops it, at the latest when its cache entry expires ({@code
- * camunda.secrets.cache.ttl}). Listing returns every secret under the path prefix, matched
+ * camunda.secrets.cache.ttl}). A name Key Vault cannot hold, such as {@code API_KEY}, is refused
+ * with a hint to use container mode. Listing returns every secret under the path prefix, matched
  * case-insensitively and without the prefix, disabled, expired and not yet active ones included; it
- * reads no value. Container mode is not implemented yet (camunda/camunda#67226): every name is
- * reported as not found and no names are listed.
+ * reads no value.
+ *
+ * <p>In container mode, one read of the container secret's latest version serves every reference of
+ * a call. Its value must be a flat JSON object of string values, and each reference is a field
+ * name, which Key Vault's naming rules do not limit. Invalid JSON or a value that is not an object
+ * fails every reference as an invalid reference, a missing or {@code null} field is not found and a
+ * field that is not a string is an invalid reference; a message names the container secret, never
+ * its content. A disabled, expired, not yet active or empty container secret is refused, as in
+ * one-by-one mode, for every reference; an empty reference is refused without a read. Listing reads
+ * the container secret once and returns its top-level field names; a disabled or empty container
+ * secret lists none, and a missing one, a value that is not a JSON object, or any other failure to
+ * read it, makes the store unavailable.
  *
  * <p>See {@link io.camunda.secretstore.azure.AzureKeyVaultStoreConfig} for every setting and its
  * default.

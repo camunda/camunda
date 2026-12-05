@@ -36,6 +36,15 @@
             },
             "startTime": {
               "type": "long"
+            },
+            "completionDeferred": {
+              "type": "boolean"
+            },
+            "distributionKey": {
+              "type": "long"
+            },
+            "referenceKey": {
+              "type": "keyword"
             }
           }
         }

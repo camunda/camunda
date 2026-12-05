@@ -19,7 +19,7 @@ This is a small overview of the contents of the different modules:
 * `broker` contains the Zeebe broker which is the server side of Zeebe
 * `broker-client` client for internal communication between cluster components
 * `client-java` contains the Java Zeebe client
-* `cluster-behavior-tracker` the capabilities a broker supports and its view of the capabilities enabled in the cluster
+* `cluster-behavior` the capability catalog, the cluster behavior, and the tracker of the capabilities a broker supports and of those enabled in the cluster
 * `dmn` implementation of the DMN standard in the engine
 * `dynamic-config` dynamic configuration management for brokers
 * `engine` is the implementation of the event stream processor
@@ -40,6 +40,7 @@ This is a small overview of the contents of the different modules:
 * `gateway-protocol-impl` gRPC protocol service definition
 * `gateway-rest` gateway REST API implementation
 * `journal` contains the append-only log used by the consensus algorithm
+* `log-format` defines the SBE schemas, framing descriptors and wire-level reader for a partition's replicated log
 * `logstreams` is an implementation of an append-only log backed by the filesystem
 * `metadata-store` namespaced key-value store for cluster metadata, backed by the system partition
 * `micrometer` Micrometer helpers: stateful gauges, enum meters and bounded meter caches

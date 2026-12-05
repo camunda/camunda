@@ -11,6 +11,7 @@ import static io.camunda.spring.utils.PhysicalTenantConfigUtil.MAX_TENANT_ID_LEN
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import io.camunda.cluster.PartitionId;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -99,6 +100,22 @@ class PhysicalTenantConfigUtilTest {
         .withMessageContaining("Invalid physical tenant id")
         .withMessageContaining("must not exceed " + MAX_TENANT_ID_LENGTH)
         .withMessageNotContaining(tooLong);
+  }
+
+  @Test
+  void shouldRejectTenantIdReservedForTheSystemPartition() {
+    // when / then
+    assertThatExceptionOfType(InvalidPhysicalTenantIdException.class)
+        .isThrownBy(
+            () -> PhysicalTenantConfigUtil.validateTenantId(PartitionId.SYSTEM_PARTITION_GROUP))
+        .withMessageContaining("Invalid physical tenant id '_system'")
+        .withMessageContaining("reserved");
+  }
+
+  @Test
+  void shouldAcceptTenantIdSystemWithoutTheUnderscore() {
+    // when / then no exception
+    PhysicalTenantConfigUtil.validateTenantId("system");
   }
 
   @Test

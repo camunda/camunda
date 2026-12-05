@@ -25,6 +25,7 @@ public abstract class JobRegistryIndex<TBuilder> extends DefaultIndexMappingCrea
   public static final String ENTITY_ID = "entityId";
   public static final String STATUS = "status";
   public static final String ERROR_MESSAGE = "errorMessage";
+  public static final String REQUESTED_BY = "requestedBy";
   public static final String CREATED_AT = "createdAt";
   public static final String UPDATED_AT = "updatedAt";
 
@@ -37,6 +38,7 @@ public abstract class JobRegistryIndex<TBuilder> extends DefaultIndexMappingCrea
         .properties(ENTITY_ID, p -> p.keyword(k -> k))
         .properties(STATUS, p -> p.keyword(k -> k))
         .properties(ERROR_MESSAGE, p -> p.keyword(k -> k.ignoreAbove(IGNORE_ABOVE_CHAR_LIMIT)))
+        .properties(REQUESTED_BY, p -> p.keyword(k -> k.ignoreAbove(IGNORE_ABOVE_CHAR_LIMIT)))
         .properties(CREATED_AT, p -> p.date(d -> d.format(OPTIMIZE_DATE_FORMAT)))
         .properties(UPDATED_AT, p -> p.date(d -> d.format(OPTIMIZE_DATE_FORMAT)));
   }

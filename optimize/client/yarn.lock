@@ -1213,10 +1213,10 @@
     react-markdown "10.1.0"
     semver "7.8.5"
 
-"@camunda/design-system@1.5.1":
-  version "1.5.1"
-  resolved "https://registry.yarnpkg.com/@camunda/design-system/-/design-system-1.5.1.tgz#ab0a5c508a42a9b0b812cc8a04983d4bbff0cfc6"
-  integrity sha512-r7LvbGn3gFkn9ulcMZUUhSEd+r2UhuMY9ORcUcc53uXGHeDl/HV670etYiMyjHunUhYKvzhPAzxe+8+VTFp9eQ==
+"@camunda/design-system@1.6.0":
+  version "1.6.0"
+  resolved "https://registry.yarnpkg.com/@camunda/design-system/-/design-system-1.6.0.tgz#a10f8f98b4946cffb2827ef753cb2e7b27550b3e"
+  integrity sha512-bmVMwQMvTGdllFfSkMe7V6rOIwYNXs8UMSvwkxHQtRq92rgTxi40Rzbp1/+1yhYO+XUUnIKHEcn+o17n+ScgVg==
   dependencies:
     "@tanstack/react-table" "^8.20.5"
     "@tanstack/react-virtual" "^3.14.2"
@@ -1234,10 +1234,10 @@
     tabbable "^6.5.0"
     tailwind-merge "3.7.1"
 
-"@camunda8/orchestration-cluster-api@10.1.0":
-  version "10.1.0"
-  resolved "https://registry.yarnpkg.com/@camunda8/orchestration-cluster-api/-/orchestration-cluster-api-10.1.0.tgz#a639ac4c4ae2802365ea3f4a8802270c1e08f946"
-  integrity sha512-FOTVo39V/YN0EAi/MvkqOhtNfCbN3PI0MpZvzv1nwTc1GdlgA/B/Bz2fsdMOxbgYZ/10dR7UZMv3gh3vaJExRA==
+"@camunda8/orchestration-cluster-api@10.4.5":
+  version "10.4.5"
+  resolved "https://registry.yarnpkg.com/@camunda8/orchestration-cluster-api/-/orchestration-cluster-api-10.4.5.tgz#b2e604c935f834328e75f44a6df068bba9e64fb6"
+  integrity sha512-+keY95Y7iVgUuCxNqqM3d5QQ6s6/rACjsC1KSoxLq+WHJF07df3In9cIVYEYhgm8UdXYGwUedTicPPQO8kcOGg==
   dependencies:
     typed-env "^2.0.0"
     zod "^4"

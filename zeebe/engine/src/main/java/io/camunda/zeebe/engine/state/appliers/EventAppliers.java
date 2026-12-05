@@ -1050,7 +1050,12 @@ public final class EventAppliers implements EventApplier {
     final var distributionState = state.getDistributionState();
     register(
         CommandDistributionIntent.STARTED,
+        1,
         new CommandDistributionStartedApplier(distributionState));
+    register(
+        CommandDistributionIntent.STARTED,
+        2,
+        new CommandDistributionStartedV2Applier(distributionState));
     register(
         CommandDistributionIntent.DISTRIBUTING,
         1,
@@ -1063,8 +1068,16 @@ public final class EventAppliers implements EventApplier {
         CommandDistributionIntent.ACKNOWLEDGED,
         new CommandDistributionAcknowledgedApplier(distributionState));
     register(
+        CommandDistributionIntent.ACKNOWLEDGED,
+        2,
+        new CommandDistributionAcknowledgedV2Applier(distributionState));
+    register(
         CommandDistributionIntent.FINISHED,
         new CommandDistributionFinishedApplier(distributionState));
+    register(
+        CommandDistributionIntent.FINISHED,
+        2,
+        new CommandDistributionFinishedV2Applier(distributionState));
     register(
         CommandDistributionIntent.ENQUEUED,
         new CommandDistributionEnqueuedApplier(distributionState));
@@ -1074,7 +1087,18 @@ public final class EventAppliers implements EventApplier {
     register(
         CommandDistributionIntent.CONTINUED,
         new CommandDistributionContinuedApplier(distributionState));
-    register(CommandDistributionIntent.COMPLETED, NOOP_EVENT_APPLIER);
+    register(
+        CommandDistributionIntent.COMPLETED,
+        new CommandDistributionCompletedApplier(distributionState));
+    register(
+        CommandDistributionIntent.PARTITION_COMPLETED,
+        new CommandDistributionPartitionCompletedApplier(distributionState));
+    register(
+        CommandDistributionIntent.COMPLETION_DEFERRED,
+        new CommandDistributionCompletionDeferredApplier(distributionState));
+    register(
+        CommandDistributionIntent.DEFERRAL_COMPLETED,
+        new CommandDistributionDeferralCompletedApplier(distributionState));
   }
 
   private void registerAuthorizationAppliers(final MutableProcessingState state) {

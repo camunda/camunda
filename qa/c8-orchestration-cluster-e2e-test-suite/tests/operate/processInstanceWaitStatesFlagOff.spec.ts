@@ -51,6 +51,7 @@ test.describe.serial('Wait States Flag Off', () => {
 
   test('no waiting indicators render and no wait-states/search request fires when the flag is off', async ({
     page,
+    operateProcessInstancePage,
   }) => {
     let processInstanceKey = '';
 
@@ -112,7 +113,7 @@ test.describe.serial('Wait States Flag Off', () => {
         page.getByTestId('waiting-state-overlay').first(),
       ).toBeHidden();
 
-      await page.getByRole('treeitem', {name: 'task', exact: true}).click();
+      await operateProcessInstancePage.clickTreeItem('task', true);
       const detailsTabButton = page.getByRole('link', {name: /^Details$/i});
       await detailsTabButton.click();
       await expect(page.getByTestId('instance-header')).toBeVisible();

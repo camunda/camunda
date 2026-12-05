@@ -20,7 +20,7 @@ Top-level modules and what each owns. Each module's `README.md` (where present) 
 |-----------------------------------------------------------------|------------------------------------------------------------------------------------------|
 | `zeebe/`                                                        | Core process engine (broker, engine, protocol, exporters)                                |
 | `zeebe/gateway`                                                 | gRPC gateway for client access                                                           |
-| `operate/`                                                      | Process monitoring webapp                                                                |
+| `webapp/client/apps/orchestration-cluster-webapp/src/operate/`  | Process monitoring webapp (Operate)                                                      |
 | `webapp/client/apps/orchestration-cluster-webapp/src/tasklist/` | User task management webapp (Tasklist)                                                   |
 | `identity/`                                                     | Authentication and authorization                                                         |
 | `optimize/`                                                     | Process analytics (skipped with `-Dquickly`)                                             |
@@ -183,7 +183,7 @@ only through this contract; never read from RocksDB directly.
 All templates use `"dynamic": "strict"` — new fields must be explicitly added to the template
 definitions before the exporter writes them. Fields are additive-only; never change or remove a
 field once deployed — strict mapping will reject mistyped documents from the exporter, and any
-query in `search/` referencing the field breaks, surfacing in `operate/` and the Tasklist area of
+query in `search/` referencing the field breaks, surfacing in the Operate and Tasklist areas of
 the orchestration-cluster webapp. Never
 query ES/OS indices directly from application code; always go through `search/`.
 
@@ -195,8 +195,8 @@ the impact on existing index mappings.
 **`service/` as the REST-to-engine bridge**\
 All REST commands must flow through `service/` before reaching Zeebe. REST controllers in
 `zeebe/gateway-rest` must not call the Zeebe gRPC gateway directly. An interface change here breaks
-`zeebe/gateway-rest` at compile time; `operate/` and the orchestration-cluster webapp are indirect
-consumers via the REST API and will break at runtime.
+`zeebe/gateway-rest` at compile time; the orchestration-cluster webapp is an indirect consumer via
+the REST API and will break at runtime.
 
 **RDBMS schema** (`db/rdbms-schema`)\
 Schema changes are versioned Liquibase changesets and must be additive-only (new tables or columns).

@@ -163,17 +163,12 @@
 
     <dependency>
       <groupId>io.camunda</groupId>
-      <artifactId>zeebe-cluster-behavior</artifactId>
+      <artifactId>zeebe-cluster-behavior-api</artifactId>
     </dependency>
 
     <dependency>
       <groupId>io.camunda</groupId>
-      <artifactId>zeebe-cluster-behavior-tracker-api</artifactId>
-    </dependency>
-
-    <dependency>
-      <groupId>io.camunda</groupId>
-      <artifactId>zeebe-cluster-behavior-tracker-impl</artifactId>
+      <artifactId>zeebe-cluster-behavior-impl</artifactId>
     </dependency>
 
     <!--
@@ -255,6 +250,11 @@
     <dependency>
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-core</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-api</artifactId>
     </dependency>
 
     <dependency>
@@ -513,6 +513,12 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>dynamic-node-id-provider</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-log-format</artifactId>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 

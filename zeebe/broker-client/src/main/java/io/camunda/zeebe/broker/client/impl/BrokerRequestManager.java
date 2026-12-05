@@ -21,7 +21,6 @@ import io.camunda.zeebe.broker.client.api.PartitionNotFoundException;
 import io.camunda.zeebe.broker.client.api.RequestDispatchStrategy;
 import io.camunda.zeebe.broker.client.api.dto.BrokerRequest;
 import io.camunda.zeebe.broker.client.api.dto.BrokerResponse;
-import io.camunda.zeebe.dynamic.config.state.Mode;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.ErrorCode;
 import io.camunda.zeebe.protocol.record.MessageHeaderDecoder;
@@ -35,10 +34,11 @@ import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import io.opentelemetry.context.Context;
+import io.opentelemetry.context.propagation.TextMapSetter;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
@@ -56,14 +56,27 @@ final class BrokerRequestManager extends Actor {
           transport.sendRequestWithRetry(
               nodeAddressSupplier, BrokerRequestManager::responseValidation, request, timeout);
   private static final TransportRequestSender SENDER_WITHOUT_RETRY = ClientTransport::sendRequest;
-  private static final String SPAN_NAME_PREFIX = "zeebe.broker_client ";
-  private static final AttributeKey<Long> PARTITION_ID = AttributeKey.longKey("zeebe.partition.id");
-  private static final AttributeKey<String> BROKER_ID = AttributeKey.stringKey("zeebe.broker.id");
-  private static final AttributeKey<String> VALUE_TYPE = AttributeKey.stringKey("zeebe.value_type");
-  private static final AttributeKey<String> INTENT = AttributeKey.stringKey("zeebe.intent");
-  private static final AttributeKey<String> ERROR_CODE = AttributeKey.stringKey("zeebe.error.code");
+  private static final String SPAN_NAME_PREFIX = "camunda.broker_client ";
+  private static final AttributeKey<String> PHYSICAL_TENANT_ID =
+      AttributeKey.stringKey("camunda.physical_tenant.id");
+  private static final AttributeKey<Long> PARTITION_ID =
+      AttributeKey.longKey("camunda.partition.id");
+  private static final AttributeKey<String> BROKER_ID = AttributeKey.stringKey("camunda.broker.id");
+  private static final AttributeKey<String> VALUE_TYPE =
+      AttributeKey.stringKey("camunda.value_type");
+  private static final AttributeKey<String> INTENT = AttributeKey.stringKey("camunda.intent");
+  private static final AttributeKey<String> ERROR_CODE =
+      AttributeKey.stringKey("camunda.error.code");
   private static final AttributeKey<String> REJECTION_TYPE =
-      AttributeKey.stringKey("zeebe.rejection.type");
+      AttributeKey.stringKey("camunda.rejection.type");
+  // Only the traceparent crosses the internal hop; the tracestate carries vendor data that the
+  // broker does not need, and a field for it would cost every untraced request.
+  private static final TextMapSetter<BrokerRequest<?>> TRACEPARENT_SETTER =
+      (request, key, value) -> {
+        if (request != null && "traceparent".equals(key)) {
+          request.setTraceContext(value);
+        }
+      };
   private final ClientTransport clientTransport;
   private final RequestDispatchStrategy dispatchStrategy;
   private final BrokerTopologyManager topologyManager;
@@ -134,8 +147,9 @@ final class BrokerRequestManager extends Actor {
     }
     final CompletableFuture<BrokerResponse<T>> responseFuture = new CompletableFuture<>();
     // The broker client only continues traces and never starts one: requests of untraced callers
-    // create no span.
+    // create no span, and clear any trace context from an earlier attempt on a reused request.
     if (!Span.current().getSpanContext().isSampled()) {
+      request.setTraceContext(null);
       request.serializeValue();
       actor.run(() -> sendRequestInternal(request, responseFuture, sender, requestTimeout, null));
       return responseFuture;
@@ -149,6 +163,10 @@ final class BrokerRequestManager extends Actor {
                 SPAN_NAME_PREFIX + (separator >= 0 ? requestType.replace('#', ' ') : requestType))
             .setSpanKind(SpanKind.CLIENT)
             .setParent(Context.current());
+    final var physicalTenantId = request.getPartitionGroup();
+    if (physicalTenantId != null) {
+      spanBuilder.setAttribute(PHYSICAL_TENANT_ID, physicalTenantId);
+    }
     if (separator > 0 && separator + 1 < requestType.length()) {
       spanBuilder
           .setAttribute(VALUE_TYPE, requestType.substring(0, separator))
@@ -156,6 +174,13 @@ final class BrokerRequestManager extends Actor {
     }
     final var span = spanBuilder.startSpan();
     try {
+      // the context is lost when hopping to the actor, so it has to be captured on this thread
+      if (span.getSpanContext().isSampled()) {
+        W3CTraceContextPropagator.getInstance()
+            .inject(Context.current().with(span), request, TRACEPARENT_SETTER);
+      } else {
+        request.setTraceContext(null);
+      }
       request.serializeValue();
     } catch (final Throwable e) {
       span.recordException(e);
@@ -413,7 +438,7 @@ final class BrokerRequestManager extends Actor {
       return;
     }
 
-    if (!anyNodeRecovering(partitionGroup, inactiveNodes)) {
+    if (!topologyManager.isAnyRecovering(partitionGroup, inactiveNodes)) {
       throw new PartitionInactiveException(partitionId);
     }
 
@@ -421,18 +446,6 @@ final class BrokerRequestManager extends Actor {
     if (!recoveryRoutable) {
       throw new PartitionInRecoveryException(partitionId);
     }
-  }
-
-  private boolean anyNodeRecovering(final String partitionGroup, final Set<BrokerMemberId> nodes) {
-    final var partitionGroupConfiguration =
-        topologyManager.getClusterConfiguration().partitionGroup(partitionGroup);
-    if (partitionGroupConfiguration == null) {
-      return false;
-    }
-
-    return nodes.stream()
-        .map(node -> partitionGroupConfiguration.members().get(node.memberId()))
-        .anyMatch(member -> member != null && member.mode() == Mode.RECOVERING);
   }
 
   private static class RequestResult {

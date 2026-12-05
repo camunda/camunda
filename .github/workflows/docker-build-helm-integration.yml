@@ -384,9 +384,23 @@ jobs:
 
       - name: Get Maven project version
         id: maven-version
+        # Resolving ${project.version} reaches the Maven repos for the parent POM
+        # and exec plugin, so retry transient resolution failures and, on a real
+        # failure, print the captured output that -q + $() would otherwise swallow.
         run: |
-          VERSION=$(./mvnw -q -Dexec.executable=echo -Dexec.args="\${project.version}" --non-recursive exec:exec)
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2 3; do
+            if VERSION=$(./mvnw -q --errors -Dexec.executable=echo -Dexec.args="\${project.version}" --non-recursive exec:exec); then
+              echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::Maven version lookup failed (attempt ${attempt}/3):" >&2
+            printf '%s\n' "${VERSION}" >&2
+            if [ "${attempt}" -lt 3 ]; then
+              sleep $((attempt * 15))
+            fi
+          done
+          echo "::error::Failed to resolve Maven project version after 3 attempts" >&2
+          exit 1
 
       - name: Set semantic image tag
         id: set-image-tag

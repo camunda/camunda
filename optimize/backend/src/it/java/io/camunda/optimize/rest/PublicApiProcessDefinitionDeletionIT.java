@@ -81,6 +81,7 @@ public class PublicApiProcessDefinitionDeletionIT extends AbstractCCSMIT {
     assertThat(entry.getStatus()).isEqualTo(JobStatus.QUEUED);
     assertThat(entry.getEntityType()).isEqualTo(EntityType.PROCESS_DEFINITION);
     // the static access token has no per-caller identity, so the requester is recorded as unknown
+    assertThat(entry.getRequestedBy()).isEqualTo("unknown");
     logs.assertContains("from client [unknown]");
   }
 

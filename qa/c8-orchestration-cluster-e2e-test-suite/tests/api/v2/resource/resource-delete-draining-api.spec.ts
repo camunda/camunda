@@ -335,9 +335,9 @@ test.describe.parallel('Process Definition Draining Deletion API', () => {
       parentCount,
     );
     const drainingMessage =
-      `Expected to call process with BPMN process id '${childId}' and version ` +
+      `Expected to create instance of process with ID '${childId}' and version ` +
       `${child.processDefinitionVersion} (key ${child.processDefinitionKey}), ` +
-      'but it is being deleted.';
+      'but it is being deleted';
     const alreadyDeletedMessage =
       `Expected process with BPMN process id '${childId}' to be deployed, ` +
       'but not found.';
