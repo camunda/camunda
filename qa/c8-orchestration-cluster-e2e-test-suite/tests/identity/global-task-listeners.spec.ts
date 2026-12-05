@@ -59,14 +59,13 @@ test.describe.serial('global task listeners CRUD', () => {
       await identityGlobalTaskListenersPage.createGlobalTaskListenerTypeField.fill(
         'invalid type with spaces',
       );
+      await identityGlobalTaskListenersPage.createGlobalTaskListenerTypeField.blur();
     });
 
     await test.step('Verify validation error is shown', async () => {
       await expect(
         identityGlobalTaskListenersPage.createGlobalTaskListenerModal,
-      ).toContainText(
-        'Please enter a valid listener type (letters, digits, dots, dashes, and underscores only)',
-      );
+      ).toContainText('Please enter a valid listener type');
       await expect(
         identityGlobalTaskListenersPage.createGlobalTaskListenerTypeField,
       ).toHaveAttribute('aria-invalid', 'true');
@@ -113,7 +112,6 @@ test.describe.serial('global task listeners CRUD', () => {
       await identityGlobalTaskListenersPage.createGlobalTaskListenerTypeField.fill(
         NEW_LISTENER.type,
       );
-      await identityGlobalTaskListenersPage.createGlobalTaskListenerTypeField.blur();
       await identityGlobalTaskListenersPage.createGlobalTaskListenerEventTypeToggle.click();
       await expect(
         identityGlobalTaskListenersPage.createGlobalTaskListenerEventTypeMenu,

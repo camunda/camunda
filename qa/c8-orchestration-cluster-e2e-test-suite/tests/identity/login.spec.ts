@@ -11,6 +11,7 @@ import {navigateToApp} from '@pages/UtilitiesPage';
 import {expect} from '@playwright/test';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {relativizePath, Paths} from 'utils/relativizePath';
+import {adminLoginUrl} from 'utils/adminUi';
 
 test.describe.parallel('login page', () => {
   test.beforeEach(async ({page}) => {
@@ -44,7 +45,9 @@ test.describe.parallel('login page', () => {
     await expect(page).toHaveURL(`${relativizePath(Paths.users())}`);
     await identityHeader.logout();
     await expect(page).toHaveURL(
-      `${relativizePath(Paths.login('admin'))}?next=/admin/`,
+      new RegExp(
+        `${Paths.login('admin')}\\?(next=/admin/|redirect=${encodeURIComponent(Paths.users())})$`,
+      ),
     );
   });
 
@@ -52,7 +55,7 @@ test.describe.parallel('login page', () => {
     await expect(page).toHaveURL(`${relativizePath(Paths.login('admin'))}`);
     await page.goto(`${relativizePath(Paths.users())}`);
     await expect(page).toHaveURL(
-      `${relativizePath(Paths.login('admin'))}?next=${Paths.users()}`,
+      adminLoginUrl(Paths.login('admin'), Paths.users()),
     );
 
     await loginPage.login('demo', 'demo');

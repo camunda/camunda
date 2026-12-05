@@ -9,13 +9,17 @@
 import {Page, Locator, expect} from '@playwright/test';
 import {relativizePath, Paths} from 'utils/relativizePath';
 import {defaultAssertionOptions} from '../utils/constants';
+import {adminDialog, clickRowAction} from '../utils/adminUi';
 
 export class IdentityMappingRulesPage {
   private page: Page;
   readonly mappingRulesList: Locator;
   readonly createMappingRuleButton: Locator;
-  readonly editMappingRuleButton: (rowName?: string) => Locator;
-  readonly deleteMappingRuleButton: (rowName?: string) => Locator;
+  readonly mappingRuleRow: (rowName: string) => Locator;
+  readonly editMappingRuleButton: (rowName: string) => Locator;
+  readonly deleteMappingRuleButton: (rowName: string) => Locator;
+  readonly editMappingRuleMenuItem: Locator;
+  readonly deleteMappingRuleMenuItem: Locator;
   readonly createMappingRuleModal: Locator;
   readonly closeCreateMappingRuleModal: Locator;
   readonly createMappingRuleIdField: Locator;
@@ -55,18 +59,29 @@ export class IdentityMappingRulesPage {
 
     this.createMappingRuleButton = page.getByRole('button', {
       name: 'Create mapping rule',
+      exact: true,
     });
+    this.mappingRuleRow = (rowName) =>
+      this.mappingRulesList.getByRole('row').filter({hasText: rowName});
     this.editMappingRuleButton = (rowName) =>
-      this.mappingRulesList
-        .getByRole('row', {name: rowName})
-        .getByLabel('Edit');
+      this.mappingRuleRow(rowName).getByLabel('Edit');
     this.deleteMappingRuleButton = (rowName) =>
-      this.mappingRulesList
-        .getByRole('row', {name: rowName})
-        .getByRole('button', {name: 'Delete', exact: true});
+      this.mappingRuleRow(rowName).getByRole('button', {
+        name: 'Delete',
+        exact: true,
+      });
+    this.editMappingRuleMenuItem = page.getByRole('menuitem', {
+      name: 'Edit',
+      exact: true,
+    });
+    this.deleteMappingRuleMenuItem = page.getByRole('menuitem', {
+      name: 'Delete',
+      exact: true,
+    });
 
     this.createMappingRuleModal = page.getByRole('dialog', {
       name: 'Create new mapping rule',
+      exact: true,
     });
     this.closeCreateMappingRuleModal = this.createMappingRuleModal.getByRole(
       'button',
@@ -84,17 +99,20 @@ export class IdentityMappingRulesPage {
       'textbox',
       {
         name: 'Mapping rule name',
+        exact: true,
       },
     );
     this.createMappingRuleClaimNameField =
       this.createMappingRuleModal.getByRole('textbox', {name: 'Claim name'});
     this.createMappingRuleClaimValueField =
       this.createMappingRuleModal.getByRole('textbox', {name: 'Claim value'});
-    this.createMappingRuleModalCancelButton =
-      this.createMappingRuleModal.getByRole('button', {name: 'Cancel'});
+    this.createMappingRuleModalCancelButton = this.createMappingRuleModal
+      .getByRole('button', {name: 'Cancel'})
+      .filter({hasText: 'Cancel'});
     this.createMappingRuleModalCreateButton =
       this.createMappingRuleModal.getByRole('button', {
         name: 'Create mapping rule',
+        exact: true,
       });
 
     this.editMappingRuleModal = page.getByRole('dialog', {
@@ -116,6 +134,7 @@ export class IdentityMappingRulesPage {
       'textbox',
       {
         name: 'Mapping rule name',
+        exact: true,
       },
     );
     this.editMappingRuleClaimNameField = this.editMappingRuleModal.getByRole(
@@ -126,17 +145,16 @@ export class IdentityMappingRulesPage {
       'textbox',
       {name: 'Claim value'},
     );
-    this.editMappingRuleModalCancelButton = this.editMappingRuleModal.getByRole(
-      'button',
-      {name: 'Cancel'},
-    );
+    this.editMappingRuleModalCancelButton = this.editMappingRuleModal
+      .getByRole('button', {name: 'Cancel'})
+      .filter({hasText: 'Cancel'});
     this.editMappingRuleModalUpdateButton = this.editMappingRuleModal.getByRole(
       'button',
-      {name: 'Update mapping rule'},
+      {name: 'Update mapping rule', exact: true},
     );
 
-    this.deleteMappingRuleModal = page.getByRole('dialog', {
-      name: 'Delete mapping rule',
+    this.deleteMappingRuleModal = adminDialog(page, 'Delete mapping rule', {
+      exact: true,
     });
     this.closeDeleteMappingRuleModal = this.deleteMappingRuleModal.getByRole(
       'button',
@@ -148,10 +166,12 @@ export class IdentityMappingRulesPage {
       this.deleteMappingRuleModal.getByRole('button', {name: 'Cancel'});
     this.deleteMappingRuleModalDeleteButton =
       this.deleteMappingRuleModal.getByRole('button', {
-        name: 'Delete mapping rule',
+        name: /^Delete( mapping rule)?$/,
       });
 
-    this.emptyStateLocator = page.getByText('No mapping rules created yet');
+    this.emptyStateLocator = page.getByText(
+      /^No mapping rules (found\.|created yet)$/,
+    );
     this.usersNavItem = page.getByText('Users');
     this.rolesNavItem = page.getByText('Roles');
     this.mappingRulesNavItem = page.getByText('Mapping rules');
@@ -184,7 +204,11 @@ export class IdentityMappingRulesPage {
     newClaimName?: string,
     newClaimValue?: string,
   ) {
-    await this.editMappingRuleButton(currentName).click();
+    await clickRowAction(
+      this.mappingRuleRow(currentName),
+      this.editMappingRuleButton(currentName),
+      this.editMappingRuleMenuItem,
+    );
     await expect(this.editMappingRuleModal).toBeVisible();
     await this.editMappingRuleNameField.fill(newName);
     if (newClaimName) {
@@ -198,11 +222,13 @@ export class IdentityMappingRulesPage {
   }
 
   async deleteMappingRule(mappingRuleName: string) {
-    await expect(this.deleteMappingRuleButton(mappingRuleName)).toBeVisible({
-      timeout: 20000,
-    });
     await expect(async () => {
-      await this.deleteMappingRuleButton(mappingRuleName).click();
+      await clickRowAction(
+        this.mappingRuleRow(mappingRuleName),
+        this.deleteMappingRuleButton(mappingRuleName),
+        this.deleteMappingRuleMenuItem,
+        5000,
+      );
     }).toPass(defaultAssertionOptions);
     await expect(this.deleteMappingRuleModal).toBeVisible();
     await this.deleteMappingRuleModalDeleteButton.click();

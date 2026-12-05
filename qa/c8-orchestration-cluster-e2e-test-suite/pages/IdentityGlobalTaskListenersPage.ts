@@ -9,13 +9,17 @@
 import {Page, Locator, expect} from '@playwright/test';
 import {relativizePath, Paths} from 'utils/relativizePath';
 import {defaultAssertionOptions} from '../utils/constants';
+import {adminDialog, clickRowAction} from '../utils/adminUi';
 
 export class IdentityGlobalTaskListenersPage {
   private page: Page;
   readonly globalTaskListenersList: Locator;
   readonly createGlobalTaskListenerButton: Locator;
-  readonly editGlobalTaskListenerButton: (rowName?: string) => Locator;
-  readonly deleteGlobalTaskListenerButton: (rowName?: string) => Locator;
+  readonly globalTaskListenerRow: (rowName: string) => Locator;
+  readonly editGlobalTaskListenerButton: (rowName: string) => Locator;
+  readonly deleteGlobalTaskListenerButton: (rowName: string) => Locator;
+  readonly editGlobalTaskListenerMenuItem: Locator;
+  readonly deleteGlobalTaskListenerMenuItem: Locator;
 
   readonly createGlobalTaskListenerModal: Locator;
   readonly closeCreateGlobalTaskListenerModal: Locator;
@@ -49,27 +53,41 @@ export class IdentityGlobalTaskListenersPage {
       this.globalTaskListenersList.getByRole('cell', {name, exact: true});
 
     this.createGlobalTaskListenerButton = page.getByRole('button', {
-      name: /^Create (listener|global user task listener)$/,
+      name: /^Create (listener|global (user )?task listener)$/,
     });
 
+    this.globalTaskListenerRow = (rowName) =>
+      this.globalTaskListenersList.getByRole('row').filter({hasText: rowName});
+
     this.editGlobalTaskListenerButton = (rowName) =>
-      this.globalTaskListenersList
-        .getByRole('row', {name: rowName})
-        .getByLabel('Update user task listener');
+      this.globalTaskListenerRow(rowName).getByLabel(
+        'Update user task listener',
+      );
 
     this.deleteGlobalTaskListenerButton = (rowName) =>
-      this.globalTaskListenersList
-        .getByRole('row', {name: rowName})
-        .getByRole('button', {name: 'Delete', exact: true});
+      this.globalTaskListenerRow(rowName).getByRole('button', {
+        name: 'Delete',
+        exact: true,
+      });
+    this.editGlobalTaskListenerMenuItem = page.getByRole('menuitem', {
+      name: 'Edit',
+      exact: true,
+    });
+    this.deleteGlobalTaskListenerMenuItem = page.getByRole('menuitem', {
+      name: 'Delete',
+      exact: true,
+    });
 
     this.createGlobalTaskListenerModal = page.getByRole('dialog', {
       name: 'Create user task listener',
+      exact: true,
     });
     this.closeCreateGlobalTaskListenerModal =
       this.createGlobalTaskListenerModal.getByRole('button', {name: 'Close'});
     this.createGlobalTaskListenerIdField =
       this.createGlobalTaskListenerModal.getByRole('textbox', {
         name: 'Task listener ID',
+        exact: true,
       });
     this.createGlobalTaskListenerTypeField =
       this.createGlobalTaskListenerModal.getByRole('textbox', {
@@ -80,15 +98,30 @@ export class IdentityGlobalTaskListenersPage {
     // The design-system MultiSelect renders its list in a portal outside the
     // dialog, so this cannot be scoped to the modal.
     this.createGlobalTaskListenerEventTypeMenu = page.getByRole('listbox');
+    // The legacy Admin shows a duplicate ID as an alert, the unified one as a
+    // field error.
     this.createGlobalTaskListenerInlineError =
-      this.createGlobalTaskListenerModal.getByRole('alert');
+      this.createGlobalTaskListenerModal
+        .getByRole('alert')
+        .or(
+          this.createGlobalTaskListenerModal.getByText(
+            'A global task listener with this ID already exists',
+          ),
+        )
+        .first();
     this.createGlobalTaskListenerModalCancelButton =
-      this.createGlobalTaskListenerModal.getByRole('button', {name: 'Cancel'});
+      this.createGlobalTaskListenerModal
+        .getByRole('button', {name: 'Cancel'})
+        .filter({hasText: 'Cancel'});
     this.createGlobalTaskListenerModalCreateButton =
-      this.createGlobalTaskListenerModal.getByRole('button', {name: 'Create'});
+      this.createGlobalTaskListenerModal.getByRole('button', {
+        name: 'Create',
+        exact: true,
+      });
 
     this.editGlobalTaskListenerModal = page.getByRole('dialog', {
       name: 'Update user task listener',
+      exact: true,
     });
     this.closeEditGlobalTaskListenerModal =
       this.editGlobalTaskListenerModal.getByRole('button', {name: 'Close'});
@@ -97,13 +130,19 @@ export class IdentityGlobalTaskListenersPage {
         name: 'Listener type',
       });
     this.editGlobalTaskListenerModalCancelButton =
-      this.editGlobalTaskListenerModal.getByRole('button', {name: 'Cancel'});
+      this.editGlobalTaskListenerModal
+        .getByRole('button', {name: 'Cancel'})
+        .filter({hasText: 'Cancel'});
     this.editGlobalTaskListenerModalUpdateButton =
-      this.editGlobalTaskListenerModal.getByRole('button', {name: 'Update'});
+      this.editGlobalTaskListenerModal.getByRole('button', {
+        name: 'Update',
+        exact: true,
+      });
 
-    this.deleteGlobalTaskListenerModal = page.getByRole('dialog', {
-      name: 'Delete user task listener',
-    });
+    this.deleteGlobalTaskListenerModal = adminDialog(
+      page,
+      'Delete user task listener',
+    );
     this.closeDeleteGlobalTaskListenerModal =
       this.deleteGlobalTaskListenerModal.getByRole('button', {name: 'Close'});
     this.deleteGlobalTaskListenerModalCancelButton =
@@ -114,7 +153,7 @@ export class IdentityGlobalTaskListenersPage {
       });
 
     this.emptyStateLocator = page.getByText(
-      'No global user task listeners created yet',
+      /^No global (user )?task listeners (found\.|created yet)$/,
     );
   }
 
@@ -146,7 +185,11 @@ export class IdentityGlobalTaskListenersPage {
     newType: string,
     newEventTypeLabel?: string,
   ) {
-    await this.editGlobalTaskListenerButton(currentListenerId).click();
+    await clickRowAction(
+      this.globalTaskListenerRow(currentListenerId),
+      this.editGlobalTaskListenerButton(currentListenerId),
+      this.editGlobalTaskListenerMenuItem,
+    );
     await expect(this.editGlobalTaskListenerModal).toBeVisible();
     await this.editGlobalTaskListenerTypeField.clear();
     await this.editGlobalTaskListenerTypeField.fill(newType);
@@ -167,11 +210,13 @@ export class IdentityGlobalTaskListenersPage {
   }
 
   async deleteGlobalTaskListener(listenerId: string) {
-    await expect(this.deleteGlobalTaskListenerButton(listenerId)).toBeVisible({
-      timeout: 20000,
-    });
     await expect(async () => {
-      await this.deleteGlobalTaskListenerButton(listenerId).click();
+      await clickRowAction(
+        this.globalTaskListenerRow(listenerId),
+        this.deleteGlobalTaskListenerButton(listenerId),
+        this.deleteGlobalTaskListenerMenuItem,
+        5000,
+      );
     }).toPass(defaultAssertionOptions);
     await expect(this.deleteGlobalTaskListenerModal).toBeVisible();
     await this.deleteGlobalTaskListenerModalDeleteButton.click();

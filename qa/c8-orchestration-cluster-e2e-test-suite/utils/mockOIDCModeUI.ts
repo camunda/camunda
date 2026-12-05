@@ -36,4 +36,21 @@ export async function mockOIDCModeUI(
       body: `window.clientConfig = ${JSON.stringify(config)};`,
     });
   });
+
+  // The unified Admin reads delegated login from the system configuration API
+  // instead of the client config.
+  await page.route('**/v2/system/configuration', async (route: Route) => {
+    const response = await route.fetch();
+    const configuration = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...configuration,
+        authentication: {
+          ...configuration.authentication,
+          isLoginDelegated: true,
+        },
+      },
+    });
+  });
 }
