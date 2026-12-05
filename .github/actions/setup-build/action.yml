@@ -248,7 +248,7 @@ runs:
   # success -- so a mirror outage cannot fail an otherwise-ready runner.
   - name: Install tzdata
     if: inputs.time-zone != '' && runner.os == 'Linux'
-    uses: camunda/infra-global-github-actions/apt-install@35bad6aafa9872fbbe53725eab8e5365f2691897 # apt-install-1.0.0
+    uses: camunda/infra-global-github-actions/apt-install@9547751e1748d096c559639f012fd6c20315e8ab # apt-install-1.0.1
     with:
       packages: tzdata
       no-install-recommends: "false"
