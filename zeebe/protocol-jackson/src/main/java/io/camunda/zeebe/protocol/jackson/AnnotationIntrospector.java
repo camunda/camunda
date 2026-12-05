@@ -9,13 +9,16 @@ package io.camunda.zeebe.protocol.jackson;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties.Value;
+import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.cfg.MapperConfig;
 import com.fasterxml.jackson.databind.introspect.Annotated;
 import com.fasterxml.jackson.databind.introspect.AnnotatedClass;
+import com.fasterxml.jackson.databind.introspect.AnnotatedMember;
 import com.fasterxml.jackson.databind.introspect.AnnotatedMethod;
 import com.fasterxml.jackson.databind.introspect.NopAnnotationIntrospector;
 import io.camunda.zeebe.protocol.record.ImmutableProtocol;
+import java.util.Map;
 
 /**
  * A generic annotation introspector for the protocol's immutable concrete types.
@@ -66,6 +69,39 @@ final class AnnotationIntrospector extends NopAnnotationIntrospector {
     }
 
     return super.resolveSetterConflict(config, setter1, setter2);
+  }
+
+  @Override
+  public Object findDeserializationConverter(final Annotated ann) {
+    final AnnotatedMethod setter = protocolBuilderSetter(ann);
+    // Jackson can resolve the value in Record<?> as Object, but the setter requires a RecordValue.
+    if (setter != null && setter.getRawParameterType(0) == Object.class) {
+      return new UnmodifiableJsonCollections();
+    }
+    return super.findDeserializationConverter(ann);
+  }
+
+  @Override
+  public Object findDeserializationContentConverter(final AnnotatedMember member) {
+    final AnnotatedMethod setter = protocolBuilderSetter(member);
+    if (setter != null) {
+      final JavaType type = setter.getParameterType(0);
+      if (type.hasRawClass(Map.class) && type.getContentType().isJavaLangObject()) {
+        return new UnmodifiableJsonCollections();
+      }
+    }
+    return super.findDeserializationContentConverter(member);
+  }
+
+  private static AnnotatedMethod protocolBuilderSetter(final Annotated ann) {
+    if (ann instanceof AnnotatedMethod) {
+      final AnnotatedMethod method = (AnnotatedMethod) ann;
+      if (method.getParameterCount() == 1
+          && method.getDeclaringClass().isAnnotationPresent(ImmutableProtocol.Builder.class)) {
+        return method;
+      }
+    }
+    return null;
   }
 
   @Override
