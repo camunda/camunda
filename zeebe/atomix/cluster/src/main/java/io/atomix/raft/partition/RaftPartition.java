@@ -22,6 +22,7 @@ import io.atomix.cluster.MemberId;
 import io.atomix.primitive.partition.Partition;
 import io.atomix.primitive.partition.PartitionManagementService;
 import io.atomix.primitive.partition.PartitionMetadata;
+import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
@@ -275,6 +276,11 @@ public final class RaftPartition implements Partition, HealthMonitorable {
 
   public CompletableFuture<Void> stepDown() {
     return server.stepDown();
+  }
+
+  /** Hands leadership over to the given member, see {@link RaftServer#handOffLeadershipTo}. */
+  public CompletableFuture<LeadershipTransferResult> handOffLeadershipTo(final MemberId target) {
+    return server.handOffLeadershipTo(target);
   }
 
   /**
