@@ -22,6 +22,8 @@ public final class AuthorizationRejectionMapper {
       FORBIDDEN_MSG + ", required resource identifiers are one of '[*, %s]'";
   private static final String TENANT_MSG =
       "Expected to access tenant '%s', but the principal is not authorized.";
+  private static final String TENANT_MSG_WITHOUT_ID =
+      "Expected to access a tenant, but the principal is not authorized.";
   private static final String FORBIDDEN_MSG_WITH_PROPERTIES =
       FORBIDDEN_MSG + " or resource must match property constraints '[%s]'";
 
@@ -30,9 +32,11 @@ public final class AuthorizationRejectionMapper {
   public static Rejection toRejection(final AuthorizationRejection rejection) {
     return switch (rejection) {
       case AuthorizationRejection.Tenant t ->
-          new Rejection(RejectionType.FORBIDDEN, TENANT_MSG.formatted(t.tenantId()));
+          t.tenantId() == null
+              ? new Rejection(RejectionType.FORBIDDEN, TENANT_MSG_WITHOUT_ID)
+              : new Rejection(RejectionType.FORBIDDEN, TENANT_MSG.formatted(t.tenantId()));
       case AuthorizationRejection.Permission p ->
-          p.resourceId().equals("*")
+          "*".equals(p.resourceId()) || p.resourceId() == null
               ? new Rejection(
                   RejectionType.FORBIDDEN,
                   FORBIDDEN_MSG.formatted(p.permissionType(), p.resourceType()))
