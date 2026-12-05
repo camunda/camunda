@@ -460,7 +460,56 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * [[storeId | secretReference] | probeKey] -> ∅: the probes parked on a secret reference, as
    * {@link #JOBS_BY_SECRET_REFERENCE} for jobs. Cleared with {@link #SECRET_REFERENCES_BY_PROBE}.
    */
-  PROBES_BY_SECRET_REFERENCE(175, PARTITION_LOCAL);
+  PROBES_BY_SECRET_REFERENCE(175, PARTITION_LOCAL),
+
+  /**
+   * Marker for suspended process definitions: processDefinitionKey -> nil. An entry means the
+   * definition is suspended; it is only set and removed by event appliers. Global, so a partition
+   * added by scaling starts with the same suspended definitions.
+   */
+  SUSPENDED_PROCESS_DEFINITIONS(176, GLOBAL),
+
+  /** caseKey -> case: the cases, the primary storage of the case. */
+  CASE(177, PARTITION_LOCAL),
+
+  /**
+   * rootProcessInstanceKey -> caseKey: finds the case of a root process instance. Cleared with
+   * {@link #CASE}.
+   */
+  CASE_KEY_BY_ROOT_PROCESS_INSTANCE_KEY(178, PARTITION_LOCAL),
+
+  /** The Hub events partition 1 has received, keyed [seqNo]. Only partition 1 uses it. */
+  HUB_EVENT(179, PARTITION_LOCAL),
+
+  /** caseKey, elementId -> stage: the stages of the cases. */
+  CASE_STAGE(180, PARTITION_LOCAL),
+
+  /**
+   * distributionKey -> hooks: the commands that the distributing partition writes once a command
+   * distribution reaches a trigger. Removed when the distribution completed.
+   */
+  COMMAND_DISTRIBUTION_HOOKS(181, PARTITION_LOCAL),
+
+  /**
+   * [distributionKey | partitionId] -> nil: the partitions that deferred completing the work a
+   * command distribution started there, on acknowledging it or, for the distributing partition, on
+   * distributing it. Removed when the partition completed.
+   */
+  COMMAND_DISTRIBUTION_PENDING_COMPLETION(182, PARTITION_LOCAL),
+
+  /**
+   * [deferralId | distributionKey] -> nil: the deferrals of this partition, the distributions whose
+   * work it completes later, by the deferral id: the distributed command's value type and intent
+   * numbers and the feature's reference key of the work. Removed when the partition completed the
+   * work.
+   */
+  COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID(183, PARTITION_LOCAL),
+
+  /**
+   * distributionKey -> deferralId: the deferrals of this partition, as in {@link
+   * #COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID}, by distribution. Removed with the deferral.
+   */
+  COMMAND_DISTRIBUTION_DEFERRED_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

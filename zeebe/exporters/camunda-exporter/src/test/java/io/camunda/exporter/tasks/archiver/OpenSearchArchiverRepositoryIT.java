@@ -20,8 +20,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration;
 import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration.ProcessInstanceRetentionMode;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
-import io.camunda.exporter.tasks.archiver.ArchiveByIdTaskSupplier.IdWithRouting;
+import io.camunda.exporter.tasks.archiver.OpenSearchArchiverRepository.SearchAfterImpl;
 import io.camunda.exporter.tasks.util.DateOfArchivedDocumentsUtil;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.exporter.tasks.utils.TestExporterResourceProvider;
 import io.camunda.exporter.utils.CamundaExporterSchemaUtils;
 import io.camunda.search.connect.configuration.ConnectConfiguration;
@@ -74,6 +75,7 @@ import org.mockito.Mockito;
 import org.opensearch.client.json.jackson.JacksonJsonpMapper;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.Result;
 import org.opensearch.client.opensearch._types.mapping.Property;
@@ -576,9 +578,7 @@ final class OpenSearchArchiverRepositoryIT {
         .moveDocumentsById(
             batchOperationIndex,
             destIndexName,
-            Map.of("id", List.of("1", "2")),
-            Map.of(),
-            Map.of(),
+            FilterByKeysQuery.of(Map.of("id", List.of("1", "2"))),
             Runnable::run)
         .join();
 
@@ -604,9 +604,7 @@ final class OpenSearchArchiverRepositoryIT {
         .moveDocumentsById(
             batchOperationIndex,
             destIndexName,
-            Map.of("id", List.of("3", "4")),
-            Map.of(),
-            Map.of(),
+            FilterByKeysQuery.of(Map.of("id", List.of("3", "4"))),
             Runnable::run)
         .join();
 
@@ -1001,7 +999,7 @@ final class OpenSearchArchiverRepositoryIT {
                 verify(
                         genericClientSpy,
                         times(
-                            48) // number of index templates * 2 (for change policy requests and add
+                            52) // number of index templates * 2 (for change policy requests and add
                         // policy requests)
                         )
                     .executeAsync(captor.capture()));
@@ -1009,7 +1007,7 @@ final class OpenSearchArchiverRepositoryIT {
     final var putIndicesSettingsRequests = captor.getAllValues();
     assertThat(putIndicesSettingsRequests)
         .filteredOn(req -> req.getEndpoint().contains("_ism/add"))
-        .hasSize(24) // number of index templates
+        .hasSize(26) // number of index templates
         .allSatisfy(
             request -> {
               final var indexPattern =
@@ -1095,9 +1093,7 @@ final class OpenSearchArchiverRepositoryIT {
         repository
             .getArchiveDocIdsBatch(
                 processInstanceIndex,
-                Map.of("processInstanceKey", List.of("111")),
-                Map.of(),
-                Map.of(),
+                FilterByKeysQuery.of(Map.of("processInstanceKey", List.of("111"))),
                 null,
                 config.getReindexBatchSize())
             .join();
@@ -1111,8 +1107,9 @@ final class OpenSearchArchiverRepositoryIT {
       assertThat(doc.seqNo()).isNotNull();
       assertThat(doc.primaryTerm()).isNotNull();
     }
-    assertThat(batch.searchAfter()).hasSize(1);
-    assertThat(batch.searchAfter().getFirst().stringValue()).isEqualTo("4");
+    assertThat(batch.searchAfter())
+        .isInstanceOfSatisfying(
+            SearchAfterImpl.class, searchAfter -> verifyFieldValues(searchAfter.values(), "4"));
 
     // when searching for process instance key 999
     // then - we expect no documents to be returned
@@ -1120,16 +1117,14 @@ final class OpenSearchArchiverRepositoryIT {
         repository
             .getArchiveDocIdsBatch(
                 processInstanceIndex,
-                Map.of("processInstanceKey", List.of("999")),
-                Map.of(),
-                Map.of(),
+                FilterByKeysQuery.of(Map.of("processInstanceKey", List.of("999"))),
                 null,
                 config.getReindexBatchSize())
             .join();
 
     assertThat(emptyBatch.isEmpty()).isTrue();
     assertThat(emptyBatch.documents()).isEmpty();
-    assertThat(emptyBatch.searchAfter()).isEmpty();
+    assertThat(emptyBatch.searchAfter()).isNull();
 
     // when searching for process instance key 111 with reindex batch size of 2
     // then - we expect documents with IDs 1 and 2 to be returned
@@ -1137,9 +1132,7 @@ final class OpenSearchArchiverRepositoryIT {
         repository
             .getArchiveDocIdsBatch(
                 processInstanceIndex,
-                Map.of("processInstanceKey", List.of("111")),
-                Map.of(),
-                Map.of(),
+                FilterByKeysQuery.of(Map.of("processInstanceKey", List.of("111"))),
                 null,
                 2)
             .join();
@@ -1147,7 +1140,9 @@ final class OpenSearchArchiverRepositoryIT {
     assertThat(batchPg1.documents())
         .extracting(IdWithRouting::id)
         .containsExactlyInAnyOrder("1", "2");
-    assertThat(batchPg1.searchAfter().getFirst().stringValue()).isEqualTo("2");
+    assertThat(batchPg1.searchAfter())
+        .isInstanceOfSatisfying(
+            SearchAfterImpl.class, searchAfter -> verifyFieldValues(searchAfter.values(), "2"));
 
     // when searching for process instance key 111 with searchAfter from page 1
     // then - we expect document with ID 4 to be returned
@@ -1155,15 +1150,15 @@ final class OpenSearchArchiverRepositoryIT {
         repository
             .getArchiveDocIdsBatch(
                 processInstanceIndex,
-                Map.of("processInstanceKey", List.of("111")),
-                Map.of(),
-                Map.of(),
+                FilterByKeysQuery.of(Map.of("processInstanceKey", List.of("111"))),
                 batchPg1.searchAfter(),
                 2)
             .join();
 
     assertThat(batchPg2.documents()).extracting(IdWithRouting::id).containsExactlyInAnyOrder("4");
-    assertThat(batchPg2.searchAfter().getFirst().stringValue()).isEqualTo("4");
+    assertThat(batchPg2.searchAfter())
+        .isInstanceOfSatisfying(
+            SearchAfterImpl.class, searchAfter -> verifyFieldValues(searchAfter.values(), "4"));
 
     // when searching for process instance key 111 with searchAfter from page 2
     // then - we expect no documents to be returned
@@ -1171,16 +1166,14 @@ final class OpenSearchArchiverRepositoryIT {
         repository
             .getArchiveDocIdsBatch(
                 processInstanceIndex,
-                Map.of("processInstanceKey", List.of("111")),
-                Map.of(),
-                Map.of(),
+                FilterByKeysQuery.of(Map.of("processInstanceKey", List.of("111"))),
                 batchPg2.searchAfter(),
                 2)
             .join();
 
     assertThat(batchPg3.isEmpty()).isTrue();
     assertThat(batchPg3.documents()).isEmpty();
-    assertThat(batchPg3.searchAfter()).isEmpty();
+    assertThat(batchPg3.searchAfter()).isNull();
 
     // when searching for process instance key 111 with exclusion filter for joinRelation=activity
     // then - we expect only documents with joinRelation != activity (IDs 1 and 4)
@@ -1188,9 +1181,8 @@ final class OpenSearchArchiverRepositoryIT {
         repository
             .getArchiveDocIdsBatch(
                 processInstanceIndex,
-                Map.of("processInstanceKey", List.of("111")),
-                Map.of(),
-                Map.of("joinRelation", "activity"),
+                FilterByKeysQuery.of(Map.of("processInstanceKey", List.of("111")))
+                    .exclusion("joinRelation", "activity"),
                 null,
                 100)
             .join();
@@ -1206,9 +1198,9 @@ final class OpenSearchArchiverRepositoryIT {
         repository
             .getArchiveDocIdsBatch(
                 processInstanceIndex,
-                Map.of("processInstanceKey", List.of("111")),
-                Map.of("joinRelation", "variable"),
-                Map.of("joinRelation", "activity"),
+                FilterByKeysQuery.of(Map.of("processInstanceKey", List.of("111")))
+                    .inclusion("joinRelation", "variable")
+                    .exclusion("joinRelation", "activity"),
                 null,
                 100)
             .join();
@@ -1376,7 +1368,7 @@ final class OpenSearchArchiverRepositoryIT {
 
     // then - only the existing doc counts as deleted
     assertThat(result).succeedsWithin(Duration.ofSeconds(30));
-    assertThat(result.join()).as("not_found items must not be counted as deleted").isEqualTo(1L);
+    assertThat(result.join()).as("not_found items must not be counted as deleted").isEqualTo(1);
     testClient.indices().refresh(r -> r.index(indexName));
     assertThat(testClient.count(c -> c.index(indexName)).count()).isEqualTo(0L);
   }
@@ -1409,9 +1401,7 @@ final class OpenSearchArchiverRepositoryIT {
         .moveDocumentsById(
             processInstanceIndex,
             processInstanceIndex + "_dest",
-            Map.of("processInstanceKey", List.of("111", "333")),
-            Map.of(),
-            Map.of(),
+            FilterByKeysQuery.of(Map.of("processInstanceKey", List.of("111", "333"))),
             executor)
         .join(); // wait for completion
 
@@ -1940,6 +1930,11 @@ final class OpenSearchArchiverRepositoryIT {
     } catch (final Exception e) {
       LOGGER.warn("Could not reset ISM job interval", e);
     }
+  }
+
+  private void verifyFieldValues(final List<FieldValue> actual, final String... expected) {
+    final var actualStrings = actual.stream().map(FieldValue::stringValue).toList();
+    assertThat(actualStrings).containsExactly(expected);
   }
 
   private record TestAuditLogDocument(String id, String entityType) implements TDocument {}

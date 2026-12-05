@@ -25,6 +25,14 @@ class OperateIndexPage extends BasePage {
 	get heading() {
 		return this.page.getByRole('heading', {name: 'Dashboard'});
 	}
+
+	instancesByProcessLink(name: RegExp) {
+		return this.page.getByRole('link', {name});
+	}
+
+	incidentsByErrorLink(errorMessage: string) {
+		return this.page.getByRole('link').filter({hasText: errorMessage});
+	}
 }
 
 export {OperateIndexPage};

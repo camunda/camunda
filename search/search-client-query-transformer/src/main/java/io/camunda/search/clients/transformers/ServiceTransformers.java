@@ -94,6 +94,8 @@ import io.camunda.search.clients.transformers.entity.AuditLogEntityTransformer;
 import io.camunda.search.clients.transformers.entity.AuthorizationEntityTransformer;
 import io.camunda.search.clients.transformers.entity.BatchOperationEntityTransformer;
 import io.camunda.search.clients.transformers.entity.BatchOperationItemEntityTransformer;
+import io.camunda.search.clients.transformers.entity.CaseEntityTransformer;
+import io.camunda.search.clients.transformers.entity.CaseStageEntityTransformer;
 import io.camunda.search.clients.transformers.entity.ClusterVariableEntityTransformer;
 import io.camunda.search.clients.transformers.entity.CorrelatedMessageSubscriptionEntityTransformer;
 import io.camunda.search.clients.transformers.entity.DecisionDefinitionEntityTransformer;
@@ -119,6 +121,7 @@ import io.camunda.search.clients.transformers.entity.TenantMemberEntityTransform
 import io.camunda.search.clients.transformers.entity.UserEntityTransformer;
 import io.camunda.search.clients.transformers.entity.UserTaskEntityTransformer;
 import io.camunda.search.clients.transformers.entity.VariableEntityTransformer;
+import io.camunda.search.clients.transformers.entity.VariableHistoryEntityTransformer;
 import io.camunda.search.clients.transformers.entity.WaitStateEntityTransformer;
 import io.camunda.search.clients.transformers.filter.AgentDefinitionFilterTransformer;
 import io.camunda.search.clients.transformers.filter.AgentHistoryFilterTransformer;
@@ -127,6 +130,8 @@ import io.camunda.search.clients.transformers.filter.AuditLogFilterTransformer;
 import io.camunda.search.clients.transformers.filter.AuthorizationFilterTransformer;
 import io.camunda.search.clients.transformers.filter.BatchOperationFilterTransformer;
 import io.camunda.search.clients.transformers.filter.BatchOperationItemFilterTransformer;
+import io.camunda.search.clients.transformers.filter.CaseFilterTransformer;
+import io.camunda.search.clients.transformers.filter.CaseStageQueryFilterTransformer;
 import io.camunda.search.clients.transformers.filter.ClusterVariableFilterTransformer;
 import io.camunda.search.clients.transformers.filter.CorrelatedMessageSubscriptionFilterTransformer;
 import io.camunda.search.clients.transformers.filter.DateValueFilterTransformer;
@@ -164,6 +169,7 @@ import io.camunda.search.clients.transformers.filter.UsageMetricsTUFilterTransfo
 import io.camunda.search.clients.transformers.filter.UserFilterTransformer;
 import io.camunda.search.clients.transformers.filter.UserTaskFilterTransformer;
 import io.camunda.search.clients.transformers.filter.VariableFilterTransformer;
+import io.camunda.search.clients.transformers.filter.VariableHistoryItemFilterTransformer;
 import io.camunda.search.clients.transformers.filter.VariableValueFilterTransformer;
 import io.camunda.search.clients.transformers.filter.WaitStateFilterTransformer;
 import io.camunda.search.clients.transformers.filter.WaitStateStatisticsFilterTransformer;
@@ -173,6 +179,7 @@ import io.camunda.search.clients.transformers.result.DecisionRequirementsResultC
 import io.camunda.search.clients.transformers.result.DeployedResourceResultConfigTransformer;
 import io.camunda.search.clients.transformers.result.ProcessDefinitionResultConfigTransformer;
 import io.camunda.search.clients.transformers.result.ProcessInstanceResultConfigTransformer;
+import io.camunda.search.clients.transformers.result.VariableHistoryItemResultConfigTransformer;
 import io.camunda.search.clients.transformers.sort.AgentDefinitionFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.AgentHistoryFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.AgentInstanceFieldSortingTransformer;
@@ -180,6 +187,8 @@ import io.camunda.search.clients.transformers.sort.AuditLogSortTransformer;
 import io.camunda.search.clients.transformers.sort.AuthorizationFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.BatchOperationFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.BatchOperationItemFieldSortingTransformer;
+import io.camunda.search.clients.transformers.sort.CaseFieldSortingTransformer;
+import io.camunda.search.clients.transformers.sort.CaseStageFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.ClusterVariableFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.CorrelatedMessageSubscriptionFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.DecisionDefinitionFieldSortingTransformer;
@@ -206,6 +215,7 @@ import io.camunda.search.clients.transformers.sort.UsageMetricsFieldSortingTrans
 import io.camunda.search.clients.transformers.sort.UserFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.UserTaskFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.VariableFieldSortingTransformer;
+import io.camunda.search.clients.transformers.sort.VariableHistoryItemFieldSortingTransformer;
 import io.camunda.search.clients.transformers.sort.WaitStateFieldSortingTransformer;
 import io.camunda.search.filter.AgentDefinitionFilter;
 import io.camunda.search.filter.AgentInstanceFilter;
@@ -214,6 +224,8 @@ import io.camunda.search.filter.AuditLogFilter;
 import io.camunda.search.filter.AuthorizationFilter;
 import io.camunda.search.filter.BatchOperationFilter;
 import io.camunda.search.filter.BatchOperationItemFilter;
+import io.camunda.search.filter.CaseFilter;
+import io.camunda.search.filter.CaseStageQueryFilter;
 import io.camunda.search.filter.ClusterVariableFilter;
 import io.camunda.search.filter.CorrelatedMessageSubscriptionFilter;
 import io.camunda.search.filter.DateValueFilter;
@@ -252,6 +264,7 @@ import io.camunda.search.filter.UsageMetricsTUFilter;
 import io.camunda.search.filter.UserFilter;
 import io.camunda.search.filter.UserTaskFilter;
 import io.camunda.search.filter.VariableFilter;
+import io.camunda.search.filter.VariableHistoryItemFilter;
 import io.camunda.search.filter.VariableValueFilter;
 import io.camunda.search.filter.WaitStateStatisticsFilter;
 import io.camunda.search.query.AgentDefinitionQuery;
@@ -261,6 +274,8 @@ import io.camunda.search.query.AuditLogQuery;
 import io.camunda.search.query.AuthorizationQuery;
 import io.camunda.search.query.BatchOperationItemQuery;
 import io.camunda.search.query.BatchOperationQuery;
+import io.camunda.search.query.CaseQuery;
+import io.camunda.search.query.CaseStageQuery;
 import io.camunda.search.query.ClusterVariableQuery;
 import io.camunda.search.query.CorrelatedMessageSubscriptionQuery;
 import io.camunda.search.query.DecisionDefinitionQuery;
@@ -301,6 +316,7 @@ import io.camunda.search.query.UsageMetricsQuery;
 import io.camunda.search.query.UsageMetricsTUQuery;
 import io.camunda.search.query.UserQuery;
 import io.camunda.search.query.UserTaskQuery;
+import io.camunda.search.query.VariableHistoryItemQuery;
 import io.camunda.search.query.VariableNameQuery;
 import io.camunda.search.query.VariableQuery;
 import io.camunda.search.query.WaitStateStatisticsQuery;
@@ -309,6 +325,7 @@ import io.camunda.search.result.DecisionRequirementsQueryResultConfig;
 import io.camunda.search.result.DeployedResourceQueryResultConfig;
 import io.camunda.search.result.ProcessDefinitionQueryResultConfig;
 import io.camunda.search.result.ProcessInstanceQueryResultConfig;
+import io.camunda.search.result.VariableHistoryItemQueryResultConfig;
 import io.camunda.search.sort.AgentDefinitionSort;
 import io.camunda.search.sort.AgentInstanceHistorySort;
 import io.camunda.search.sort.AgentInstanceSort;
@@ -316,6 +333,8 @@ import io.camunda.search.sort.AuditLogSort;
 import io.camunda.search.sort.AuthorizationSort;
 import io.camunda.search.sort.BatchOperationItemSort;
 import io.camunda.search.sort.BatchOperationSort;
+import io.camunda.search.sort.CaseSort;
+import io.camunda.search.sort.CaseStageSort;
 import io.camunda.search.sort.ClusterVariableSort;
 import io.camunda.search.sort.CorrelatedMessageSubscriptionSort;
 import io.camunda.search.sort.DecisionDefinitionSort;
@@ -342,6 +361,7 @@ import io.camunda.search.sort.TenantSort;
 import io.camunda.search.sort.UsageMetricsSort;
 import io.camunda.search.sort.UserSort;
 import io.camunda.search.sort.UserTaskSort;
+import io.camunda.search.sort.VariableHistoryItemSort;
 import io.camunda.search.sort.VariableSort;
 import io.camunda.search.sort.WaitStateSort;
 import io.camunda.webapps.schema.descriptors.IndexDescriptors;
@@ -363,6 +383,7 @@ import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.AgentInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
+import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
@@ -376,6 +397,7 @@ import io.camunda.webapps.schema.descriptors.template.SequenceFlowTemplate;
 import io.camunda.webapps.schema.descriptors.template.TaskTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTUTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTemplate;
+import io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.VariableTemplate;
 import io.camunda.webapps.schema.descriptors.template.WaitStateTemplate;
 import io.camunda.webapps.schema.entities.CorrelatedMessageSubscriptionEntity;
@@ -410,6 +432,7 @@ import io.camunda.webapps.schema.entities.usermanagement.TenantEntity;
 import io.camunda.webapps.schema.entities.usermanagement.TenantMemberEntity;
 import io.camunda.webapps.schema.entities.usermanagement.UserEntity;
 import io.camunda.webapps.schema.entities.usertask.TaskEntity;
+import io.camunda.webapps.schema.entities.variablehistory.VariableHistoryEntity;
 import io.camunda.zeebe.util.collection.Tuple;
 import java.util.HashMap;
 import java.util.List;
@@ -479,6 +502,8 @@ public final class ServiceTransformers {
             AgentDefinitionQuery.class,
             AgentInstanceHistoryQuery.class,
             AgentInstanceQuery.class,
+            CaseQuery.class,
+            CaseStageQuery.class,
             AuthorizationQuery.class,
             BatchOperationQuery.class,
             BatchOperationItemQuery.class,
@@ -514,6 +539,7 @@ public final class ServiceTransformers {
             VariableNameQuery.class,
             ClusterVariableQuery.class,
             AuditLogQuery.class,
+            VariableHistoryItemQuery.class,
             IncidentProcessInstanceStatisticsByErrorQuery.class,
             IncidentProcessInstanceStatisticsByDefinitionQuery.class,
             GlobalJobStatisticsQuery.class,
@@ -531,6 +557,11 @@ public final class ServiceTransformers {
     mappers.put(AgentDefinitionEntity.class, new AgentDefinitionEntityTransformer());
     mappers.put(AgentHistoryEntity.class, new AgentHistoryEntityTransformer());
     mappers.put(AgentInstanceEntity.class, new AgentInstanceEntityTransformer());
+    mappers.put(
+        io.camunda.webapps.schema.entities.cases.CaseEntity.class, new CaseEntityTransformer());
+    mappers.put(
+        io.camunda.webapps.schema.entities.cases.CaseStageEntity.class,
+        new CaseStageEntityTransformer());
     mappers.put(AuthorizationEntity.class, new AuthorizationEntityTransformer());
     mappers.put(BatchOperationEntity.class, new BatchOperationEntityTransformer());
     mappers.put(
@@ -563,6 +594,7 @@ public final class ServiceTransformers {
     mappers.put(TenantMemberEntity.class, new TenantMemberEntityTransformer());
     mappers.put(UserEntity.class, new UserEntityTransformer());
     mappers.put(AuditLogEntity.class, new AuditLogEntityTransformer());
+    mappers.put(VariableHistoryEntity.class, new VariableHistoryEntityTransformer());
     mappers.put(GlobalListenerEntity.class, new GlobalListenerEntityTransformer());
     mappers.put(DeployedResourceEntity.class, new DeployedResourceEntityTransformer());
 
@@ -600,6 +632,9 @@ public final class ServiceTransformers {
     mappers.put(UsageMetricsSort.class, new UsageMetricsFieldSortingTransformer());
     mappers.put(UserSort.class, new UserFieldSortingTransformer());
     mappers.put(AuditLogSort.class, new AuditLogSortTransformer());
+    mappers.put(VariableHistoryItemSort.class, new VariableHistoryItemFieldSortingTransformer());
+    mappers.put(CaseSort.class, new CaseFieldSortingTransformer());
+    mappers.put(CaseStageSort.class, new CaseStageFieldSortingTransformer());
     mappers.put(
         IncidentProcessInstanceStatisticsByDefinitionSort.class,
         new IncidentFieldSortingTransformer());
@@ -647,6 +682,15 @@ public final class ServiceTransformers {
     mappers.put(
         AuditLogFilter.class,
         new AuditLogFilterTransformer(indexDescriptors.get(AuditLogTemplate.class)));
+    mappers.put(
+        VariableHistoryItemFilter.class,
+        new VariableHistoryItemFilterTransformer(
+            indexDescriptors.get(VariableHistoryTemplate.class)));
+    mappers.put(
+        CaseFilter.class, new CaseFilterTransformer(indexDescriptors.get(CaseTemplate.class)));
+    mappers.put(
+        CaseStageQueryFilter.class,
+        new CaseStageQueryFilterTransformer(indexDescriptors.get(CaseTemplate.class)));
     mappers.put(
         AuthorizationFilter.class,
         new AuthorizationFilterTransformer(indexDescriptors.get(AuthorizationIndex.class)));
@@ -763,6 +807,9 @@ public final class ServiceTransformers {
         ProcessDefinitionQueryResultConfig.class, new ProcessDefinitionResultConfigTransformer());
     mappers.put(
         DeployedResourceQueryResultConfig.class, new DeployedResourceResultConfigTransformer());
+    mappers.put(
+        VariableHistoryItemQueryResultConfig.class,
+        new VariableHistoryItemResultConfigTransformer());
 
     // aggregation
     mappers.put(

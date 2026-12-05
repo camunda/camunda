@@ -64,9 +64,13 @@ import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.PublishMessageRequest
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.PublishMessageResponse;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ResolveIncidentRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ResolveIncidentResponse;
+import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ResumeProcessDefinitionRequest;
+import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ResumeProcessDefinitionResponse;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.SetVariablesRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.SetVariablesResponse;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.StreamActivatedJobsRequest;
+import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.SuspendProcessDefinitionRequest;
+import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.SuspendProcessDefinitionResponse;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ThrowErrorRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ThrowErrorResponse;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.TopologyResponse;
@@ -482,6 +486,26 @@ public final class EndpointManager {
         responseObserver);
   }
 
+  public void suspendProcessDefinition(
+      final SuspendProcessDefinitionRequest request,
+      final ServerStreamObserver<SuspendProcessDefinitionResponse> responseObserver) {
+    sendRequest(
+        request,
+        RequestMapper::toSuspendProcessDefinitionRequest,
+        ResponseMapper::toSuspendProcessDefinitionResponse,
+        responseObserver);
+  }
+
+  public void resumeProcessDefinition(
+      final ResumeProcessDefinitionRequest request,
+      final ServerStreamObserver<ResumeProcessDefinitionResponse> responseObserver) {
+    sendRequest(
+        request,
+        RequestMapper::toResumeProcessDefinitionRequest,
+        ResponseMapper::toResumeProcessDefinitionResponse,
+        responseObserver);
+  }
+
   public void broadcastSignal(
       final BroadcastSignalRequest request,
       final ServerStreamObserver<BroadcastSignalResponse> responseObserver) {
@@ -602,13 +626,12 @@ public final class EndpointManager {
           "No security config registered for physical tenant: " + physicalTenantId);
     }
 
-    List<String> groups = List.of();
+    List<String> groups = null;
     Map<String, Object> tokenClaims = null;
     if (authorizationConverter.shouldIncludeAuthorizationClaims()) {
-      // the handler sets no groups when the tenant configures no groups claim
-      groups =
-          Objects.requireNonNullElse(
-              Context.current().call(AuthenticationHandler.GROUPS_CLAIMS::get), List.of());
+      // the handler sets groups only for a token whose provider has a groups claim, an empty list
+      // included, so null means that Camunda manages the groups of the user
+      groups = Context.current().call(AuthenticationHandler.GROUPS_CLAIMS::get);
       tokenClaims = Context.current().call(AuthenticationHandler.Oidc.USER_CLAIMS::get);
     }
 

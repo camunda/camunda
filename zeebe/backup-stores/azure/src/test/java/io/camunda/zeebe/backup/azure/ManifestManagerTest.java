@@ -12,13 +12,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobServiceClient;
 import com.azure.storage.blob.BlobServiceClientBuilder;
-import io.camunda.zeebe.backup.azure.util.AzuriteContainer;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
+import io.camunda.zeebe.test.testcontainers.AzuriteContainer;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -43,7 +43,7 @@ final class ManifestManagerTest {
     final String containerName = UUID.randomUUID().toString();
     final BlobServiceClient blobServiceClient =
         new BlobServiceClientBuilder()
-            .connectionString(AZURITE_CONTAINER.getConnectString())
+            .connectionString(AZURITE_CONTAINER.externalConnectionString())
             .buildClient();
     final BlobContainerClient blobContainerClient =
         blobServiceClient.getBlobContainerClient(containerName);

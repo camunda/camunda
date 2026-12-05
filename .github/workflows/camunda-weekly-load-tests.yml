@@ -1,12 +1,12 @@
 # description: Runs weekly load tests against main and every supported stable branch.
 #              Main: parallel endurance tests (realistic, rdbms-realistic (PostgreSQL),
-#              opensearch-realistic, ECS), TTL 28 days.
+#              opensearch-realistic, dual-region (two namespaces, one cluster), ECS), TTL 28 days.
 #              Stable branches (8.7, 8.8, 8.9, 8.10): one realistic-workload load test each, TTL 7
 #              days, as a stability signal between patch releases.
 #              Naming pattern: medic-YYYY-WW-<sha> (main),
 #              weekly-YYYY-WW-<sha>-stable-<branch> (stable).
-# calls: camunda-load-test.yml (3 parallel calls, one per main scenario) +
-#        camunda-ecs-weekly-load-test.yml (1 parallel call) — 4 load tests on main +
+# calls: camunda-load-test.yml (4 parallel calls, one per main scenario) +
+#        camunda-ecs-weekly-load-test.yml (1 parallel call) — 5 load tests on main +
 #        camunda-load-test.yml@stable/8.x (one call per stable branch, cross-branch ref) —
 #        each stable branch's own copy already sparse-checks-out its
 #        load-tests/setup/stable-8x folder from main, so no backport is needed to pick up
@@ -47,7 +47,8 @@ jobs:
     name: Collect test data
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     outputs:
       image-tag: ${{ steps.data.outputs.image-tag }}
       week-id: ${{ steps.data.outputs.week-id }}
@@ -74,8 +75,9 @@ jobs:
         with:
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   build-camunda-image:
     name: Build Camunda Image
@@ -83,7 +85,8 @@ jobs:
     if: ${{ inputs.reuse-tag == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,14 +96,10 @@ jobs:
           dockerhub-readonly: true
           harbor: true
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           minimus: true
-      - uses: ./.github/actions/build-frontend
-        name: Build Operate Frontend
-        with:
-          directory: ./operate/client
-          package-manager: "npm"
       - uses: ./.github/actions/build-frontend
         name: Build Unified Webapp Frontend
         with:
@@ -144,8 +143,9 @@ jobs:
         with:
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   build-load-test-images:
     name: Build Starter and Worker
@@ -153,7 +153,8 @@ jobs:
     if: ${{ inputs.reuse-tag == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,8 +164,9 @@ jobs:
           dockerhub-readonly: true
           harbor: true
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - run: ./mvnw -B -DskipTests -DskipChecks -P\!include-optimize -pl load-tests/load-tester -am install
       - name: Build Starter Image
         run: ./mvnw -pl load-tests/load-tester jib:build -P starter -P\!include-optimize -D image="${IMAGE_REPOSITORY}/starter:${IMAGE_TAG}"
@@ -181,8 +183,9 @@ jobs:
         with:
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   setup-rdbms-realistic-load-test:
     name: Postgres realistic load test
@@ -251,6 +254,30 @@ jobs:
       ttl: ${{ fromJSON(inputs.ttl || '28') }}
       reuse-tag: ${{ needs.test-data.outputs.image-tag }}
       scenario: realistic
+
+  # One zone-aware cluster over two namespaces (<name>-ra and <name>-rb), Optimize in region A.
+  setup-dual-region-test:
+    name: Dual region realistic load test
+    permissions:
+      contents: read
+      id-token: write # Teleport auth in called workflow
+    uses: ./.github/workflows/camunda-load-test.yml
+    secrets: inherit
+    needs:
+      - test-data
+      - build-camunda-image
+      - build-load-test-images
+    if: |
+      always() &&
+      needs.test-data.result == 'success' &&
+      (needs.build-camunda-image.result == 'success' || needs.build-camunda-image.result == 'skipped') &&
+      (needs.build-load-test-images.result == 'success' || needs.build-load-test-images.result == 'skipped')
+    with:
+      name: ${{ needs.test-data.outputs.image-tag }}-dual-region
+      ttl: ${{ fromJSON(inputs.ttl || '28') }}
+      reuse-tag: ${{ needs.test-data.outputs.image-tag }}
+      scenario: realistic
+      dual-region: true
 
   setup-ecs-benchmark:
     name: ECS Weekly Benchmark
@@ -356,7 +383,8 @@ jobs:
       - weekly-8-10
     if: failure()
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      id-token: write # Vault JWT login
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -366,9 +394,10 @@ jobs:
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
             secret/data/products/camunda/ci/github-actions SLACK_ZEEBOT_RELIABILITY_TESTING_ALERTS_WEBHOOK_URL;
@@ -395,5 +424,6 @@ jobs:
         with:
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

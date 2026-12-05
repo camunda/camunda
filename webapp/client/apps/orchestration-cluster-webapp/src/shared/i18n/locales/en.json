@@ -86,6 +86,28 @@
 		"admin": {
 			"configuredIdPatternInvalidError": "Must be at most 256 characters and match the ID pattern configured for this cluster: {{pattern}}",
 			"adminPanelNavAria": "Admin navigation",
+			"setup": {
+				"title": "Create admin user",
+				"username": "Username",
+				"usernamePlaceholder": "Enter username",
+				"usernameRequired": "Username is required",
+				"password": "Password",
+				"passwordPlaceholder": "Enter password",
+				"passwordRequirements": "Password must be at least 6 characters long and include at least one number.",
+				"passwordRequired": "Password is required",
+				"confirmPassword": "Confirm password",
+				"confirmPasswordPlaceholder": "Confirm password",
+				"confirmPasswordRequired": "Confirm password is required",
+				"passwordsDoNotMatch": "Passwords do not match",
+				"name": "Full name",
+				"namePlaceholder": "Enter full name",
+				"email": "Email",
+				"emailPlaceholder": "Enter email",
+				"emailInvalid": "Please enter a valid email",
+				"submit": "Create user",
+				"submitting": "Creating user",
+				"genericError": "An error occurred while creating the admin user. Please try again."
+			},
 			"headerNavItemUsers": "Users",
 			"headerNavItemGroups": "Groups",
 			"headerNavItemRoles": "Roles",
@@ -146,21 +168,21 @@
 				"claimValueColumn": "Claim value",
 				"searchByMappingRuleId": "Search by mapping rule ID",
 				"noMappingRules": "No mapping rules found.",
-				"addMappingRule": "Add mapping rule",
+				"addMappingRule": "Create mapping rule",
 				"editMappingRule": "Edit",
 				"deleteMappingRule": "Delete",
-				"addMappingRuleModalTitle": "Add mapping rule",
+				"addMappingRuleModalTitle": "Create new mapping rule",
 				"editMappingRuleModalTitle": "Edit mapping rule",
 				"deleteMappingRuleModalTitle": "Delete mapping rule",
 				"deleteMappingRuleConfirmation": "Are you sure you want to delete <strong>{{name}}</strong>? This action cannot be undone.",
 				"mappingRuleIdFieldLabel": "Mapping rule ID",
 				"mappingRuleIdFieldPlaceholder": "Enter a unique ID",
 				"mappingRuleIdRequiredError": "Mapping rule ID is required",
-				"mappingRuleIdInvalidError": "ID must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -",
+				"mappingRuleIdInvalidError": "Please enter a valid mapping rule ID: up to 256 characters, using only letters, numbers, and _ ~ @ . + -",
 				"mappingRuleIdAlreadyExistsError": "A mapping rule with this ID already exists",
-				"mappingRuleNameFieldLabel": "Name",
+				"mappingRuleNameFieldLabel": "Mapping rule name",
 				"mappingRuleNameFieldPlaceholder": "Enter a name",
-				"mappingRuleNameRequiredError": "Name is required",
+				"mappingRuleNameRequiredError": "Mapping rule name is required",
 				"claimNameFieldLabel": "Claim name",
 				"claimNameFieldPlaceholder": "Enter a claim name",
 				"claimNameRequiredError": "Claim name is required",
@@ -168,8 +190,9 @@
 				"claimValueFieldPlaceholder": "Enter a claim value",
 				"claimValueRequiredError": "Claim value is required",
 				"cancelButton": "Cancel",
-				"saveButton": "Save",
-				"deleteButton": "Delete",
+				"createButton": "Create mapping rule",
+				"updateButton": "Update mapping rule",
+				"deleteButton": "Delete mapping rule",
 				"createMappingRuleSuccess": "Mapping rule created",
 				"updateMappingRuleSuccess": "Mapping rule updated",
 				"deleteMappingRuleSuccess": "Mapping rule deleted",
@@ -203,7 +226,7 @@
 				"emailInvalid": "Please enter a valid email address",
 				"password": "Password",
 				"passwordRequired": "Password is required",
-				"confirmPassword": "Confirm password",
+				"confirmPassword": "Repeat password",
 				"confirmPasswordRequired": "Please confirm the password",
 				"passwordsDoNotMatch": "Passwords do not match",
 				"resetPassword": "Reset password",
@@ -234,7 +257,6 @@
 				"description": "Description",
 				"createGroup": "Create group",
 				"editGroup": "Edit group",
-				"updateGroup": "Update group",
 				"deleteGroup": "Delete group",
 				"cancel": "Cancel",
 				"enterGroupId": "Enter group ID",
@@ -373,6 +395,8 @@
 				"createClusterVariableError": "Failed to create cluster variable",
 				"updateClusterVariableError": "Failed to update cluster variable",
 				"deleteClusterVariableError": "Failed to delete cluster variable",
+				"changeNotConfirmed": "Couldn't confirm the change took effect",
+				"changeNotConfirmedDescription": "Refresh the page to see the latest state.",
 				"resourceSingular": "cluster variable",
 				"resourcePlural": "cluster variables"
 			},
@@ -389,23 +413,24 @@
 				"executionOrderAfter": "After model-level listeners",
 				"searchByListenerId": "Search by listener ID",
 				"noGlobalTaskListeners": "No global task listeners found.",
-				"addGlobalTaskListener": "Add global task listener",
+				"addGlobalTaskListener": "Create listener",
 				"editGlobalTaskListener": "Edit",
 				"deleteGlobalTaskListener": "Delete",
-				"addGlobalTaskListenerModalTitle": "Add global task listener",
-				"editGlobalTaskListenerModalTitle": "Edit global task listener",
-				"deleteGlobalTaskListenerModalTitle": "Delete global task listener",
+				"addGlobalTaskListenerModalTitle": "Create user task listener",
+				"editGlobalTaskListenerModalTitle": "Update user task listener",
+				"deleteGlobalTaskListenerModalTitle": "Delete user task listener",
 				"deleteGlobalTaskListenerConfirmation": "Are you sure you want to delete <strong>{{id}}</strong>? This action cannot be undone.",
-				"globalTaskListenerIdFieldLabel": "Listener ID",
+				"globalTaskListenerIdFieldLabel": "Task listener ID",
 				"globalTaskListenerIdFieldPlaceholder": "Enter a unique ID",
 				"globalTaskListenerIdFieldHelperText": "A unique identifier for this listener",
-				"globalTaskListenerIdRequiredError": "Listener ID is required",
-				"globalTaskListenerIdInvalidError": "Listener ID must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -",
+				"globalTaskListenerIdRequiredError": "ID is required",
+				"globalTaskListenerIdInvalidError": "Please enter a valid listener ID: up to 256 characters, using only letters, numbers, and _ ~ @ . + -",
+				"globalTaskListenerIdAlreadyExistsError": "A global task listener with this ID already exists",
 				"listenerTypeFieldLabel": "Listener type",
 				"listenerTypeFieldPlaceholder": "Enter a listener type",
 				"listenerTypeFieldHelperText": "Job type to be created",
 				"listenerTypeRequiredError": "Listener type is required",
-				"listenerTypeInvalidError": "Listener type must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -",
+				"listenerTypeInvalidError": "Please enter a valid listener type: up to 256 characters, using only letters, numbers, and _ ~ @ . + -",
 				"eventTypeFieldLabel": "Event types",
 				"selectEventTypesPlaceholder": "Choose events",
 				"eventTypeRequiredError": "At least one event type is required",
@@ -423,7 +448,8 @@
 				"priorityFieldHelperText": "Execution priority (higher values run first)",
 				"priorityMinError": "Priority must be a whole number, 0 or higher",
 				"cancelButton": "Cancel",
-				"saveButton": "Save",
+				"createButton": "Create",
+				"updateButton": "Update",
 				"deleteButton": "Delete",
 				"createGlobalTaskListenerSuccess": "Global task listener created",
 				"updateGlobalTaskListenerSuccess": "Global task listener updated",
@@ -440,7 +466,7 @@
 				"guideBody": "For more information, see the ",
 				"guideLinkLabel": "authorizations guide",
 				"resourceTypeFilterLabel": "Resource type",
-				"filterByOwnerId": "Filter by owner ID",
+				"filterByOwnerId": "Search by owner ID",
 				"createAuthorization": "Create authorization",
 				"noAuthorizationsFound": "No authorizations found.",
 				"ownerTypeColumn": "Owner type",
@@ -450,8 +476,7 @@
 				"permissionsColumn": "Permissions",
 				"deleteAuthorization": "Delete authorization",
 				"cancelButton": "Cancel",
-				"createButton": "Create",
-				"deleteButton": "Delete",
+				"createButton": "Create authorization",
 				"addAuthorizationModalTitle": "Create authorization",
 				"addAuthorizationIntro": "Grant an owner access to a resource with specific permissions. For more information, see the ",
 				"learnMoreLinkLabel": "authorizations guide",
@@ -468,7 +493,7 @@
 				"clientIdFieldLabel": "Client ID",
 				"clientIdFieldPlaceholder": "Enter client ID",
 				"ownerRequiredError": "Owner is required",
-				"ownerInvalidError": "Enter a valid ID of at most 256 characters matching the pattern {{pattern}}",
+				"ownerInvalidError": "Please enter a valid owner ID, max 256 characters and matching the pattern {{pattern}}",
 				"resourceTypeFieldLabel": "Resource type",
 				"resourceTypes": {
 					"AUDIT_LOG": "Audit log",
@@ -500,10 +525,11 @@
 				"resourceIdFieldLabel": "Resource ID",
 				"resourceIdFieldPlaceholder": "Enter resource ID, or * for all resources",
 				"resourceIdRequiredError": "Resource ID is required",
-				"resourceIdInvalidError": "Enter a valid resource ID of at most 256 characters matching the pattern {{pattern}}, or *",
+				"resourceIdInvalidError": "Please enter a valid Resource ID: up to 256 characters, matching the pattern {{pattern}}, or *",
 				"secretNameFieldPlaceholder": "Enter secret name, or * for all secrets",
 				"secretResourceIdHelperText": "Secrets are automatically prefixed with \"camunda.secrets.\". Enter * to grant access to all secrets.",
-				"secretResourceIdInvalidError": "Enter a valid secret name matching the pattern {{pattern}}, or *",
+				"secretResourceIdInvalidError": "Please enter a valid secret name matching the pattern {{pattern}}, or *",
+				"probeResourceIdInvalidError": "Please enter a valid probe ID of at most 256 characters without whitespace, or *",
 				"permissionsFieldLabel": "Select at least one permission",
 				"permissionsRequiredError": "Select at least one permission",
 				"permissionsUnavailable": "No permissions are available for the selected resource type.",
@@ -630,24 +656,30 @@
 				"createTenant": "Create tenant",
 				"editTenant": "Edit",
 				"deleteTenant": "Delete",
-				"addTenantModalTitle": "Create tenant",
+				"tenantCreatedTitle": "Tenant created",
+				"tenantCreatedDescription": "“{{name}}” was created successfully.",
+				"nextStepHeading": "Next step: assign entities to your new tenant",
+				"gotItButton": "Got it",
+				"connectorRoleInfo": "Assign the “connector” role to this tenant to automatically assign all clients with the same role.",
+				"connectorRoleInfoLink": "Learn more about tenants",
+				"addTenantModalTitle": "Create new tenant",
 				"editTenantModalTitle": "Edit tenant",
 				"deleteTenantModalTitle": "Delete tenant",
 				"deleteTenantConfirmation": "Are you sure you want to delete <strong>{{name}}</strong>? This action cannot be undone.",
 				"cancel": "Cancel",
-				"createButton": "Create",
-				"saveButton": "Save",
-				"deleteButton": "Delete",
+				"createButton": "Create tenant",
+				"updateButton": "Edit tenant",
+				"deleteButton": "Delete tenant",
 				"tenantIdFieldLabel": "Tenant ID",
 				"tenantIdFieldPlaceholder": "Enter a unique ID",
 				"tenantIdHelperText": "Up to 31 characters: letters, numbers, _ . -",
-				"tenantNameFieldLabel": "Name",
+				"tenantNameFieldLabel": "Tenant name",
 				"tenantNameFieldPlaceholder": "Enter a name",
 				"descriptionFieldLabel": "Description",
 				"descriptionFieldPlaceholder": "Enter a description (up to {{max}} characters)",
 				"tenantIdRequiredError": "Tenant ID is required",
-				"tenantIdInvalidError": "ID must be 1 to 31 characters, using only letters, numbers, and _ . -",
-				"tenantNameRequiredError": "Name is required",
+				"tenantIdInvalidError": "Please enter a valid Tenant ID: 1 to 31 characters, using only letters, numbers, and _ . -",
+				"tenantNameRequiredError": "Tenant name is required",
 				"descriptionTooLongError": "Description must be {{max}} characters or fewer",
 				"createTenantSuccess": "Tenant created",
 				"createTenantError": "Failed to create the tenant",
@@ -661,6 +693,8 @@
 				"roleNameColumn": "Name",
 				"mappingRuleIdColumn": "Mapping rule ID",
 				"mappingRuleNameColumn": "Name",
+				"mappingRuleClaimNameColumn": "Claim name",
+				"mappingRuleClaimValueColumn": "Claim value",
 				"clientIdColumn": "Client ID",
 				"members": {
 					"candidatesLoadError": "Options could not be loaded",
@@ -749,6 +783,31 @@
 			"tasksPanelLabel": "Tasks side panel",
 			"headerNavItemTasks": "Tasks",
 			"headerNavItemProcesses": "Processes",
+			"headerNavItemCases": "Cases",
+			"casesTitle": "Cases",
+			"casesOpenCount_one": "{{count}} open case",
+			"casesOpenCount_other": "{{count}} open cases",
+			"casesSearchLabel": "Search by business ID",
+			"casesClearSearch": "Clear search",
+			"casesColumnCase": "Case",
+			"casesColumnBusinessId": "Business ID",
+			"casesColumnStarted": "Started",
+			"casesColumnStatus": "Status",
+			"casesStartedRelativeLabel": "Started",
+			"casesStartedAbsoluteLabel": "Started on",
+			"casesStatusActive": "Active",
+			"casesStatusIncident": "Incident",
+			"casesStatusSuspended": "Suspended",
+			"casesStatusCompleted": "Completed",
+			"casesStatusTerminated": "Terminated",
+			"casesCaseLinkLabel": "{{title}}, {{businessId}}",
+			"casesNoOpenCasesHeading": "No open cases",
+			"casesNoOpenCasesDescription": "Cases that you can work on appear here.",
+			"casesNoMatchingCasesHeading": "No matching cases",
+			"casesNoMatchingCasesDescription": "No open case has a business ID that contains \"{{search}}\".",
+			"casesPageOutOfRangeHeading": "No cases on this page",
+			"casesPageOutOfRangeDescription": "The list may have fewer cases than when this link was saved.",
+			"casesGoToFirstPage": "Go to the first page",
 			"taskPanelNavAria": "Tasklist navigation",
 			"headerThemeLabel": "Theme",
 			"headerThemeSystem": "System",
@@ -917,10 +976,6 @@
 			"availableTasksDueAbsoluteLabel": "Due on",
 			"availableTasksCompletedRelativeLabel": "Completed",
 			"availableTasksCompletedAbsoluteLabel": "Completed on",
-			"availableTasksNavLinkAssignedToMe": "Task assigned to me: {{name}}",
-			"availableTasksNavLinkAssignedTask": "Assigned task: {{name}}",
-			"availableTasksNavLinkUnassignedTask": "Unassigned task: {{name}}",
-			"availableTasksNavLinkSuspendedTask": "{{label}} (suspended)",
 			"customFiltersModalDeleteModalHeading": "Delete filter",
 			"customFiltersModalDeleteModalBody": "The custom filter <strong>{{name}}</strong> will be deleted.",
 			"customFiltersModalConfirmDeletionButton": "Confirm deletion",
@@ -1017,7 +1072,7 @@
 			"taskEmptyTaskAvailablePrompt": "Select a task to view its details.",
 			"taskEmptyTutorial": "Follow our tutorial to <2>learn how to create tasks.</2>",
 			"taskEmptyTutorialCta": "View tutorial",
-			"taskFiltersHeaderAria": "Filters",
+			"taskFiltersHeaderAria": "Filters: {{filter}}",
 			"taskFiltersUnassigned": "Unassigned",
 			"taskFiltersCompleted": "Completed",
 			"taskFiltersAssignedToMe": "Assigned to me",
@@ -1168,13 +1223,66 @@
 					"filters": {
 						"searchByName": "Search by process name",
 						"selectVersion": "Select a process version",
-						"searchByElement": "Search by process element"
+						"searchByElement": "Search by process element",
+						"batchOperationKey": "Batch operation key",
+						"endDateRange": "End date range",
+						"errorMessage": "Error message",
+						"finishedInstances": "Finished instances",
+						"instancesStates": "Instance states",
+						"parentProcessInstanceKey": "Parent process instance key",
+						"processInstanceKey": "Process instance key(s)",
+						"removeFilter": "Remove filter: {{label}}",
+						"runningInstances": "Running instances",
+						"startDateRange": "Start date range"
+					},
+					"instancesTable": {
+						"title": "Process instances",
+						"panelLabel": "Process instances panel",
+						"processInstanceKey": "Process instance key",
+						"parentProcessInstanceKey": "Parent process instance key",
+						"versionTag": "Version tag",
+						"startDate": "Start date",
+						"endDate": "End date",
+						"operationState": "Operation state",
+						"operationStateLoading": "Loading operation states",
+						"emptyMessage": "No instances match these filters",
+						"emptyAdditionalInfo": "To see results, select at least one instance state",
+						"emptyFilteredDescription": "Change the filters or clear them to see more instances.",
+						"emptyNoStateHeading": "Select an instance state",
+						"emptyDefaultHeading": "No running instances yet",
+						"emptyDefaultDescription": "Instances appear here once a process starts. To see finished instances, select them in the filters."
+					},
+					"toolbar": {
+						"selectAll": "Select all instances",
+						"selected": "{{total}} instances selected",
+						"selected_other": "{{total}} instances selected",
+						"selected_one": "{{total}} instance selected"
+					},
+					"diagramPanel": {
+						"ariaLabel": "Diagram panel",
+						"multipleTenantsSelected": "Process \"{{name}}\" exists in more than one tenant",
+						"multipleVersionsSelected": "There is more than one version selected for process \"{{name}}\"",
+						"noProcessSelected": "Select a process",
+						"selectProcessInFilters": "To see a diagram, select a process in the filters panel",
+						"selectSingleTenant": "To see a diagram, select a single tenant",
+						"selectSingleVersion": "To see a diagram, select a single version"
+					},
+					"diagramHeader": {
+						"copyButtonDescription": "Process ID / click to copy",
+						"copyButtonTitle": "Copy process ID: {{id}}"
+					},
+					"migration": {
+						"noElementsHeading": "No elements to map",
+						"noElementsDescription": "The source process has no mappable elements or sequence flows. Exit the migration and select a different process.",
+						"selectTargetDescription": "Choose a target to see its diagram and map the source elements."
 					}
 				},
 				"migration": {
 					"migrate": "Migrate",
 					"selectSource": "To start the migration process, choose a process and version first.",
 					"diagramError": "Issue fetching diagram, contact admin if problem persists.",
+					"targetsError": "Failed to load the target processes or versions.",
+					"retry": "Retry",
 					"runningOnly": "You can only migrate instances in active or incident state.",
 					"helperTitle": "Migrate process instance versions",
 					"helperPurpose": "Migrate is used to migrate running process instances to a different process definition.",
@@ -1258,7 +1366,19 @@
 					"summaryDescription": "Planned modifications for \"{{processName}}\". Click \"Apply\" to proceed.",
 					"summaryHeading": "Element Modifications",
 					"affectedInstances": "Affected instances",
-					"batchMove": "Batch move"
+					"batchMove": "Batch move",
+					"targetScheduledDs_one": "Move {{count}} instance from “{{source}}” to “{{target}}”. Review the modification to confirm it.",
+					"targetScheduledDs_other": "Move {{count}} instances from “{{source}}” to “{{target}}”. Review the modification to confirm it.",
+					"targetPendingDs": "Move instances from “{{source}}” to “{{target}}”. Review the modification to confirm it.",
+					"reviewDs": "Review modification",
+					"helperReviewDs": "2. Click “Review modification”.",
+					"exitDescriptionDs": "Exiting discards your planned move.",
+					"exitDescriptionEmptyDs": "Exit batch modification mode.",
+					"undoAriaDs": "Undo move to “{{target}}”",
+					"frameTitleDs": "Batch modification mode",
+					"helperTitleDs": "Batch modification mode",
+					"summaryTitleDs": "Apply modifications",
+					"summaryHeadingDs": "Element modifications"
 				},
 				"toolbar": {
 					"delete": "Delete",
@@ -1290,6 +1410,7 @@
 					"noIncidents": "No process instances with an incident selected. Select at least one process instance with an incident to retry.",
 					"noSuspended": "No suspended process instances selected. Select at least one suspended process instance to resume.",
 					"actionMode": "Not available in batch modification mode",
+					"actionModeDs": "Not available in batch modification mode",
 					"started": "The batch operation \"{{operationType}}\" has been started",
 					"progressSubtitle": "You can track its progress in the Batch Operation page",
 					"details": "Go to operation details",
@@ -1555,7 +1676,7 @@
 						"selectSingleVersion": "To see a decision table or a literal expression, select a single version",
 						"multipleTenantsSelected": "Decision \"{{name}}\" exists in more than one tenant",
 						"selectSingleTenant": "To see a decision table or a literal expression, select a single tenant",
-						"noDecisionSelected": "There is no decision selected",
+						"noDecisionSelected": "Select a decision",
 						"selectDecisionInFilters": "To see a decision table or a literal expression, select a decision in the filters panel"
 					},
 					"filters": {
@@ -1634,6 +1755,8 @@
 					"unknownEvaluationFailure": "Evaluation failed with unknown error"
 				},
 				"ds": {
+					"title": "Operate decision instance",
+					"pageTitle": "Operate: Decision instance {{decisionInstanceId}} of {{name}}",
 					"drd": {
 						"title": "Decision requirements diagram",
 						"resize": "Resize DRD panel",
@@ -1656,7 +1779,11 @@
 					"variablesPanel": {
 						"tabsLabel": "Variable panel tabs",
 						"inputsAndOutputs": "Inputs and outputs",
-						"loadingResult": "Loading result"
+						"loadingResult": "Loading result",
+						"noResultHeading": "No result available",
+						"noInputHeading": "No input available",
+						"noOutputHeading": "No output available",
+						"evaluationFailedDescription": "The evaluation failed. Check the failure message above and the decision definition."
 					},
 					"forbidden": {
 						"heading": "You do not have permission to view this information"
@@ -1672,11 +1799,53 @@
 				"ds": {
 					"forbidden": {
 						"heading": "You do not have permission to view this information"
+					},
+					"incidents": {
+						"noMatchesHeading": "No incidents match these error types",
+						"noMatchesDescription": "Clear the error type filter to see all incidents.",
+						"emptyHeading": "No open incidents",
+						"emptyDescription": "Incidents appear here when an element in this instance fails.",
+						"noElementIncidentsHeading": "No incidents on this element",
+						"noElementIncidentsDescription": "Select another element, or clear the selection to see all incidents."
+					},
+					"operationsLog": {
+						"multiInstanceHeading": "Select a single element instance",
+						"noInstancesHeading": "This element has not run yet",
+						"noInstancesDescription": "Operations appear here once the element runs. Select another element in the instance history.",
+						"emptyHeading": "No operations yet",
+						"emptyDescription": "Operations on this instance, such as retries or variable changes, appear here.",
+						"noMatchesHeading": "No operations match these filters",
+						"noMatchesDescription": "Change the operation type or entity type filter to see more operations."
+					},
+					"listeners": {
+						"emptyAllHeading": "No listeners on this element",
+						"emptyTaskHeading": "No user task listeners on this element",
+						"emptyExecutionHeading": "No execution listeners on this element",
+						"emptyDescription": "Select another element in the diagram to see its listeners."
+					},
+					"variables": {
+						"emptyHeading": "This element has no variables",
+						"emptyDescription": "Variables appear here once the element sets them. Select another element to see its variables.",
+						"multiInstanceDescription": "To view the variables, select one element instance in the instance history.",
+						"noSearchResultsHeading": "No variables match your search",
+						"noSearchResultsDescription": "Change or clear the search term to see more variables.",
+						"noDocumentsHeading": "No document variables yet",
+						"noDocumentsDescription": "Document variables appear here once the instance receives documents."
+					},
+					"mappings": {
+						"noInputHeading": "No input mappings defined",
+						"noInputDescription": "Define input mappings on this element in the process model to map variables into its scope.",
+						"noOutputHeading": "No output mappings defined",
+						"noOutputDescription": "Define output mappings on this element in the process model to map variables out of its scope."
+					},
+					"details": {
+						"noElementHeading": "No element selected",
+						"noElementDescription": "Select an element in the diagram to see its details.",
+						"multiInstanceDescription": "To view the details, select one element instance in the instance history."
+					},
+					"diagram": {
+						"noDiagramDescription": "The process definition has no diagram to display. Check the model in Modeler."
 					}
-				},
-				"scaffold": {
-					"diagramPanelPlaceholder": "Diagram panel placeholder",
-					"bottomPanelPlaceholder": "Bottom panel placeholder"
 				},
 				"history": {
 					"title": "Instance History",
@@ -2232,6 +2401,12 @@
 				},
 				"notifications": {
 					"fetchFailed": "Couldn't fetch audit logs"
+				},
+				"ds": {
+					"emptyState": {
+						"noResultsTitle": "No operations match these filters",
+						"noResultsDescription": "Change the filters or clear them to see more operations."
+					}
 				}
 			},
 			"batchOperations": {
@@ -2262,7 +2437,11 @@
 				"pageSelectLabel_one": "Page of {{count}} page",
 				"pageSelectLabel_other": "Page of {{count}} pages",
 				"pageText": "page {{page}}",
-				"pageOf": "Page {{page}} of {{count}}"
+				"pageOf": "Page {{page}} of {{count}}",
+				"ds": {
+					"emptyHeading": "No batch operations yet",
+					"emptyDescription": "Select instances on the Processes or Decisions page and apply an action to start a batch operation."
+				}
 			},
 			"batchOperation": {
 				"title": "Batch Operations",
@@ -2293,7 +2472,6 @@
 					"noDecisionInstance": "No decision instance",
 					"noIncident": "No incident",
 					"viewProcessInstance": "View process instance {{key}}",
-					"viewDecisionInstance": "View decision instance {{key}}",
 					"failureReason": "Failure reason:",
 					"failureDetails": "Failure details",
 					"expandFailure": "Show failure details for item {{key}}",
@@ -2307,7 +2485,9 @@
 						"tableLabel": "Batch operation items",
 						"expandFailure": "Show failure details",
 						"collapseFailure": "Hide failure details",
-						"itemStatusPrefix": "Item status"
+						"itemStatusPrefix": "Item status",
+						"emptyHeading": "No items yet",
+						"emptyDescription": "Items appear here as the batch operation processes them."
 					}
 				},
 				"actions": {
@@ -2424,28 +2604,19 @@
 					"cancel": "Cancel",
 					"apply": "Apply"
 				},
-				"dateTimeRangeField": {
-					"requiredDateTime": "Enter a date and time",
+				"dateTimeRangePicker": {
 					"endBeforeStart": "The end must not be before the start",
 					"timeZone": "Time zone: {{timeZone}}",
-					"invalidDateTime": "Enter a date and time as YYYY-MM-DD HH:mm:ss",
-					"from": "From",
-					"to": "To",
-					"time": "Time",
+					"clearRange": "Clear date and time range",
+					"selectEndDate": "Pick end date",
+					"pickDayFirst": "Pick a date first",
 					"quickRanges": "Quick ranges",
-					"selectQuickRange": "Select a quick range",
 					"lastMinutes_one": "Last {{count}} minute",
 					"lastMinutes_other": "Last {{count}} minutes",
 					"lastHours_one": "Last {{count}} hour",
 					"lastHours_other": "Last {{count}} hours",
 					"lastDays_one": "Last {{count}} day",
 					"lastDays_other": "Last {{count}} days"
-				},
-				"dateTimeRangePicker": {
-					"clearRange": "Clear date and time range",
-					"selectEndDate": "Pick end date",
-					"pickDayFirst": "Pick a date first",
-					"pickEndDay": "Pick end date"
 				},
 				"advancedStringFilter": {
 					"operatorEquals": "equals",
@@ -2468,7 +2639,7 @@
 					"value": "Value",
 					"valueLabel": "value",
 					"loading": "Loading editor",
-					"copyValue": "Copy {{label}}",
+					"copyValue": "Copy {{label}}: {{value}}",
 					"copying": "Copying value",
 					"copied": "Copied {{label}} to clipboard",
 					"copyFailed": "Failed to copy {{label}} to clipboard",
@@ -2608,6 +2779,17 @@
 				},
 				"sortableTable": {
 					"sortBy": "Sort by {{label}}"
+				},
+				"ds": {
+					"operations": {
+						"retryTitle": "Retry instance {{processInstanceKey}}",
+						"cancelTitle": "Cancel instance {{processInstanceKey}}",
+						"modifyTitle": "Modify instance {{processInstanceKey}}",
+						"deleteTitle": "Delete instance {{processInstanceKey}}",
+						"suspendTitle": "Suspend instance {{processInstanceKey}}",
+						"resumeTitle": "Resume instance {{processInstanceKey}}"
+					},
+					"clearFilters": "Clear filters"
 				}
 			}
 		}

@@ -154,7 +154,7 @@ public class DrainingProcessDefinitionTest {
     assertThat(rejection)
         .hasRejectionType(RejectionType.NOT_FOUND)
         .hasRejectionReason(
-            "Expected to find process definition with process ID '%s', but none found"
+            "Expected to find process definition with process ID '%s', but no active definition was found"
                 .formatted(processId));
   }
 
@@ -203,6 +203,49 @@ public class DrainingProcessDefinitionTest {
   }
 
   @Test
+  public void shouldActivateProcessAfterIncidentResolutionWhenDraining() {
+    // given - an instance whose start execution listener raised an incident while the process was
+    // activating; it keeps the deleted definition draining
+    final var processId = helper.getBpmnProcessId();
+    final var metadata =
+        engine
+            .deployment()
+            .withXmlResource(
+                Bpmn.createExecutableProcess(processId)
+                    .zeebeExecutionListener(el -> el.start().typeExpression("listenerType"))
+                    .startEvent()
+                    .endEvent()
+                    .done())
+            .deploy()
+            .getValue()
+            .getProcessesMetadata()
+            .getFirst();
+    final long processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    drainViaDeletion(metadata.getProcessDefinitionKey());
+
+    // when
+    engine
+        .variables()
+        .ofScope(processInstanceKey)
+        .withDocument(Map.of("listenerType", "listener"))
+        .update();
+    engine.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+    engine.job().ofInstance(processInstanceKey).withType("listener").complete();
+
+    // then - the existing instance continues; draining only blocks new instances
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .isTrue();
+  }
+
+  @Test
   public void shouldRejectCreateInstanceWithResultWhenDraining() {
     // given - a definition kept draining by a still-running instance
     final var processId = helper.getBpmnProcessId();
@@ -222,7 +265,7 @@ public class DrainingProcessDefinitionTest {
     assertThat(rejection)
         .hasRejectionType(RejectionType.NOT_FOUND)
         .hasRejectionReason(
-            "Expected to find process definition with process ID '%s', but none found"
+            "Expected to find process definition with process ID '%s', but no active definition was found"
                 .formatted(processId));
   }
 
@@ -279,6 +322,43 @@ public class DrainingProcessDefinitionTest {
 
     // then
     assertCalledElementIncident(parentInstanceKey, child);
+  }
+
+  @Test
+  public void shouldCallLatestActiveVersionWhenLatestCalledVersionIsDraining() {
+    // given - child v1 is active and child v2 is draining
+    final var childId = helper.getBpmnProcessId() + "-child";
+    final var parentId = helper.getBpmnProcessId() + "-parent";
+    final long childV1Key = deployWithJob(childId, "end-v1").getProcessDefinitionKey();
+    final long childV2Key = deployWithJob(childId, "end-v2").getProcessDefinitionKey();
+    awaitJobCreated(engine.processInstance().ofBpmnProcessId(childId).withVersion(2).create());
+    drainViaDeletion(childV2Key);
+
+    // and - a parent calling the latest child version
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(parentId)
+                .startEvent()
+                .callActivity(
+                    "call",
+                    c -> c.zeebeProcessId(childId).zeebeBindingType(ZeebeBindingType.latest))
+                .endEvent()
+                .done())
+        .deploy();
+
+    // when
+    final long parentInstanceKey = engine.processInstance().ofBpmnProcessId(parentId).create();
+
+    // then - the active child v1 is called, like create-by-id does
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+                .withParentProcessInstanceKey(parentInstanceKey)
+                .withProcessDefinitionKey(childV1Key)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .describedAs("the call activity must call the latest active child version v1")
+        .isTrue();
   }
 
   @Test
@@ -376,9 +456,8 @@ public class DrainingProcessDefinitionTest {
     assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CALLED_ELEMENT_ERROR);
     assertThat(incident.getValue().getErrorMessage())
         .isEqualTo(
-            "Expected to call process with BPMN process id '%s' and version %d (key %d), but it is being deleted."
-                .formatted(
-                    child.getBpmnProcessId(), child.getVersion(), child.getProcessDefinitionKey()));
+            ProcessInstanceCreationHelper.ERROR_MESSAGE_PROCESS_IS_DRAINING.formatted(
+                child.getBpmnProcessId(), child.getVersion(), child.getProcessDefinitionKey()));
   }
 
   @Test
@@ -998,6 +1077,53 @@ public class DrainingProcessDefinitionTest {
     Assertions.assertThat(spawned.getValue().getProcessDefinitionKey())
         .describedAs("the message start subscription is handed to v1, skipping the DRAINING v2")
         .isEqualTo(v1Key);
+  }
+
+  @Test
+  public void shouldCorrelateBufferedMessageToLatestActiveVersionWhenLatestIsDraining() {
+    // given - two versions with a message start event; v2 holds the subscription
+    final var processId = helper.getBpmnProcessId();
+    final long v1Key = deployWithMessageStartAndJob(processId, "task-v1").getProcessDefinitionKey();
+    final long v2Key = deployWithMessageStartAndJob(processId, "task-v2").getProcessDefinitionKey();
+
+    // and - a message starts a v2 instance with correlation key "key"
+    engine
+        .message()
+        .withName("start-message")
+        .withCorrelationKey("key")
+        .withTimeToLive(Duration.ofHours(1))
+        .publish();
+    final long v2InstanceKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessDefinitionKey(v2Key)
+            .withElementType(BpmnElementType.PROCESS)
+            .getFirst()
+            .getKey();
+    awaitJobCreated(v2InstanceKey);
+
+    // and - a second message with the same correlation key is buffered, because the v2 instance
+    // still holds the correlation key
+    engine
+        .message()
+        .withName("start-message")
+        .withCorrelationKey("key")
+        .withTimeToLive(Duration.ofHours(1))
+        .publish();
+
+    // and - v2 is draining, so its subscription is handed over to v1
+    drainViaDeletion(v2Key);
+
+    // when - the v2 instance completes and releases the correlation key
+    engine.job().ofInstance(v2InstanceKey).withType(JOB_TYPE).complete();
+
+    // then - the buffered message starts v1, which now holds the subscription
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+                .withProcessDefinitionKey(v1Key)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .describedAs("the buffered message must be correlated to the active v1")
+        .isTrue();
   }
 
   @Test

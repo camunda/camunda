@@ -36,6 +36,10 @@ function getMappingRuleIdError(meta: FieldMetaState<string>): string | undefined
 	return meta.touched ? meta.error : undefined;
 }
 
+function keepInputFocusOnPress(event: React.MouseEvent) {
+	event.preventDefault();
+}
+
 type Props = {
 	isOpen: boolean;
 	idPattern: string | null | undefined;
@@ -99,6 +103,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 										size="icon-sm"
 										className="absolute top-2 right-2"
 										aria-label={t('admin.mappingRules.cancelButton')}
+										onMouseDown={keepInputFocusOnPress}
 										onClick={onClose}
 									>
 										<X aria-hidden />
@@ -117,6 +122,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 															placeholder={t('admin.mappingRules.mappingRuleIdFieldPlaceholder')}
 															value={input.value}
 															onChange={input.onChange}
+															onBlur={input.onBlur}
 															autoFocus
 															aria-invalid={Boolean(errorMessage)}
 															invalidText={errorMessage}
@@ -134,6 +140,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 														placeholder={t('admin.mappingRules.mappingRuleNameFieldPlaceholder')}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 													/>
@@ -149,6 +156,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 														placeholder={t('admin.mappingRules.claimNameFieldPlaceholder')}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 													/>
@@ -164,6 +172,7 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 														placeholder={t('admin.mappingRules.claimValueFieldPlaceholder')}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 													/>
@@ -173,11 +182,16 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 									</form>
 								</DialogBody>
 								<DialogFooter>
-									<Button type="button" variant="secondary" onClick={onClose}>
+									<Button type="button" variant="secondary" onMouseDown={keepInputFocusOnPress} onClick={onClose}>
 										{t('admin.mappingRules.cancelButton')}
 									</Button>
-									<Button type="button" loading={create.isPending} onClick={form.submit}>
-										{t('admin.mappingRules.saveButton')}
+									<Button
+										type="button"
+										loading={create.isPending}
+										onMouseDown={keepInputFocusOnPress}
+										onClick={form.submit}
+									>
+										{t('admin.mappingRules.createButton')}
 									</Button>
 								</DialogFooter>
 							</>

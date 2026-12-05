@@ -7,7 +7,7 @@
  */
 
 import {useReducer} from 'react';
-import {afterEach, describe, expect, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
@@ -40,6 +40,8 @@ import {
 import {createCallHierarchy} from '#/shared-test-modules/api-mocks/call-hierarchy';
 import {createVariable} from '#/shared-test-modules/api-mocks/variables';
 import {createPaginatedResponse, createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
+import {storeSessionState} from '#/shared/browser-storage/session-storage';
+import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {ProcessInstancePageProvider} from './ProcessInstancePageProvider';
 import {InstanceDiagram} from './InstanceDiagram';
@@ -174,6 +176,10 @@ async function renderModificationPage({
 function getDiagramElement(elementId: string) {
 	return document.querySelector<SVGElement>(`[data-element-id="${elementId}"]`)!;
 }
+
+beforeEach(() => {
+	storeSessionState('clientConfig', createSystemConfiguration());
+});
 
 afterEach(async () => {
 	await cleanup();
@@ -862,14 +868,14 @@ describe('Process instance modification summary', () => {
 			modifications: [cancelToken({elementId: 'task_1', elementInstanceKey: TASK_INSTANCE.elementInstanceKey})],
 			withVariables: true,
 		});
-		await expect.element(screen.getByRole('button', {name: 'Copy count'})).toHaveTextContent('1');
+		await expect.element(screen.getByRole('button', {name: /^Copy count: /})).toHaveTextContent('1');
 
 		await userEvent.click(screen.getByRole('button', {name: 'Review Modifications'}));
 		await userEvent.click(
 			screen.getByRole('dialog', {name: 'Apply Modifications'}).getByRole('button', {name: 'Apply'}),
 		);
 
-		await expect.element(screen.getByRole('button', {name: 'Copy count'})).toHaveTextContent('2');
+		await expect.element(screen.getByRole('button', {name: /^Copy count: /})).toHaveTextContent('2');
 	});
 
 	it('should not apply tokens added inside a sub process that is planned to be cancelled', async ({worker}) => {

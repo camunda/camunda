@@ -22,7 +22,8 @@ plugins { id("buildlogic.java-conventions") }
 
 val versionCatalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 val springBootVersion = versionCatalog.requiredVersion("spring-boot")
-val micrometerVersion = versionCatalog.requiredVersion("micrometer")
+val springVersion = versionCatalog.requiredVersion("spring")
+val micrometerVersion =versionCatalog.requiredVersion("micrometer")
 
 // Module coordinates pinned by the parent POM, mapped to the catalog entry holding their version.
 val forcedModules =
@@ -39,6 +40,7 @@ val forcedModules =
       "org.keycloak:keycloak-admin-client" to "keycloak-client",
       "org.keycloak:keycloak-client-common-synced" to "keycloak-client",
       "org.objenesis:objenesis" to "objenesis",
+      "org.conscrypt:conscrypt-openjdk-uber" to "parent-conscrypt",
       "org.ow2.asm:asm" to "asm",
       "commons-codec:commons-codec" to "commons-codec",
       "commons-collections:commons-collections" to "org-apache-commons-commons-collections",
@@ -79,7 +81,9 @@ val forcedModules =
 val bomManagedModules =
   listOf(
     // mcp-core requests a pre-release; the Spring Boot BOM manages it through reactor-bom.
-    "io.projectreactor:reactor-core"
+    "io.projectreactor:reactor-core",
+    // The CSL starter is built against a newer Spring Boot and requests its spring-session-core.
+    "org.springframework.session:spring-session-core",
   )
 val bomManagedVersions =
   bomManagedForcedModules(
@@ -127,6 +131,9 @@ dependencies {
     "testRuntimeOnly",
     versionCatalog.findLibrary("org-apache-logging-log4j-log4j-slf4j2-impl").get(),
   )
+  // The log4j2.component.properties that Maven gets from zeebe-build-tools, which the Gradle build
+  // does not use.
+  add("testRuntimeOnly", files(layout.settingsDirectory.dir("build-tools/src/main/resources")))
 }
 
 // Force versions in the same way they are pinned by maven.
@@ -137,11 +144,21 @@ configurations.configureEach {
     if (requested.group == "org.springframework.boot") {
       useVersion(springBootVersion)
     }
-    // context-propagation has independent versioning; only pin the BOM-managed artifacts.
+    // Maven pins the Spring Framework modules through the spring-framework-bom imported with
+    // version.spring, which overrides the newer version that Spring Security requests
+    // transitively. A Gradle platform() only adds constraints, so the higher transitive version
+    // would win; pin every Spring Framework module to version.spring instead.
+    if (requested.group == "org.springframework" && requested.name.startsWith("spring-")) {
+      useVersion(springVersion)
+      because("Maven pins Spring Framework to version.spring")
+    }
+    // context-propagation and micrometer-tracing have independent versioning (the latter is managed
+    // by the Spring Boot BOM); only pin the artifacts of the micrometer BOM.
     if (
       requested.group == "io.micrometer" &&
         requested.name.startsWith("micrometer-") &&
-        requested.name != "micrometer-bom"
+        requested.name != "micrometer-bom" &&
+        !requested.name.startsWith("micrometer-tracing")
     ) {
       useVersion(micrometerVersion)
     }

@@ -14,9 +14,14 @@ plugins {
 sbe {
   schemaFiles.from(
     layout.projectDirectory.file("src/main/resources/snapshot-schema.xml"),
-    layout.projectDirectory.file("src/main/resources/raft-entry-schema.xml"),
     layout.projectDirectory.file("src/main/resources/cluster-messaging.xml"),
   )
+}
+
+// Maven suppresses these checks for the message decoders (zeebe/atomix/pom.xml,
+// src/main/resources/suppression.xml); the code relies on switch fall-through.
+tasks.named<Checkstyle>("checkstyleMain") {
+  exclude("**/MessageDecoderV1.java", "**/MessageDecoderV2.java", "**/AbstractMessageDecoder.java")
 }
 
 val libsCatalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
@@ -34,6 +39,7 @@ dependencies {
   implementation(project(":zeebe-protocol"))
   implementation(project(":zeebe-snapshots"))
   implementation(project(":zeebe-journal"))
+  implementation(project(":zeebe-log-format"))
   api(libs.org.agrona.agrona)
   api(libs.io.netty.netty.transport)
   api(libs.io.netty.netty.codec.base)

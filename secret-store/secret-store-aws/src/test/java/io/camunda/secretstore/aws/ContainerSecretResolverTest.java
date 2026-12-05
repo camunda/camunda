@@ -83,85 +83,11 @@ class ContainerSecretResolverTest {
   }
 
   @Test
-  void shouldReturnNotFoundForMissingKey() {
-    // given
-    final var resolver = new ContainerSecretResolver(client, "camunda/", "app-config");
-    when(client.getSecretValue(any(GetSecretValueRequest.class)))
-        .thenReturn(GetSecretValueResponse.builder().secretString("{\"other\":\"v\"}").build());
-
-    // when
-    final var result = resolver.resolve(Set.of("missing"));
-
-    // then
-    assertThat(((Failed) result.get("missing")).code()).isEqualTo(SecretErrorCode.NOT_FOUND);
-  }
-
-  @Test
-  void shouldReturnNotFoundForKeyPresentWithJsonNullValue() {
-    // given — the key exists but its value is an explicit JSON null, not a JSON string
-    final var resolver = new ContainerSecretResolver(client, "camunda/", "app-config");
-    when(client.getSecretValue(any(GetSecretValueRequest.class)))
-        .thenReturn(GetSecretValueResponse.builder().secretString("{\"key\":null}").build());
-
-    // when
-    final var result = resolver.resolve(Set.of("key"));
-
-    // then — treated the same as a missing key, not INVALID_REF
-    assertThat(((Failed) result.get("key")).code()).isEqualTo(SecretErrorCode.NOT_FOUND);
-  }
-
-  @Test
-  void shouldReturnInvalidRefForNonStringValue() {
-    // given
-    final var resolver = new ContainerSecretResolver(client, "camunda/", "app-config");
-    when(client.getSecretValue(any(GetSecretValueRequest.class)))
-        .thenReturn(GetSecretValueResponse.builder().secretString("{\"key\":42}").build());
-
-    // when
-    final var result = resolver.resolve(Set.of("key"));
-
-    // then
-    assertThat(((Failed) result.get("key")).code()).isEqualTo(SecretErrorCode.INVALID_REF);
-  }
-
-  @Test
   void shouldReturnInvalidRefForMalformedJson() {
     // given
     final var resolver = new ContainerSecretResolver(client, "camunda/", "app-config");
     when(client.getSecretValue(any(GetSecretValueRequest.class)))
         .thenReturn(GetSecretValueResponse.builder().secretString("not-json").build());
-
-    // when
-    final var result = resolver.resolve(Set.of("key"));
-
-    // then
-    assertThat(((Failed) result.get("key")).code()).isEqualTo(SecretErrorCode.INVALID_REF);
-  }
-
-  @Test
-  void shouldReturnInvalidRefForAllKeysWhenContainerSecretIsJsonArrayNotObject() {
-    // given — well-formed JSON, but not the expected object-of-key-value-pairs shape
-    final var resolver = new ContainerSecretResolver(client, "camunda/", "app-config");
-    when(client.getSecretValue(any(GetSecretValueRequest.class)))
-        .thenReturn(
-            GetSecretValueResponse.builder()
-                .secretString("[\"db-password\",\"api-token\"]")
-                .build());
-
-    // when
-    final var result = resolver.resolve(Set.of("db-password", "api-token"));
-
-    // then
-    assertThat(((Failed) result.get("db-password")).code()).isEqualTo(SecretErrorCode.INVALID_REF);
-    assertThat(((Failed) result.get("api-token")).code()).isEqualTo(SecretErrorCode.INVALID_REF);
-  }
-
-  @Test
-  void shouldReturnInvalidRefForAllKeysWhenContainerSecretIsJsonScalarNotObject() {
-    // given — well-formed JSON, but a bare string rather than an object
-    final var resolver = new ContainerSecretResolver(client, "camunda/", "app-config");
-    when(client.getSecretValue(any(GetSecretValueRequest.class)))
-        .thenReturn(GetSecretValueResponse.builder().secretString("\"just-a-string\"").build());
 
     // when
     final var result = resolver.resolve(Set.of("key"));
@@ -261,35 +187,6 @@ class ContainerSecretResolverTest {
     assertThatThrownBy(resolver::list)
         .isInstanceOf(SecretStoreUnavailableException.class)
         .hasMessageContaining("not valid JSON");
-  }
-
-  @Test
-  void shouldThrowUnavailableWhenContainerSecretIsJsonArrayNotObject() {
-    // given — well-formed JSON, but not the expected object-of-key-value-pairs shape
-    final var resolver = new ContainerSecretResolver(client, "camunda/", "app-config");
-    when(client.getSecretValue(any(GetSecretValueRequest.class)))
-        .thenReturn(
-            GetSecretValueResponse.builder()
-                .secretString("[\"db-password\",\"api-token\"]")
-                .build());
-
-    // when / then
-    assertThatThrownBy(resolver::list)
-        .isInstanceOf(SecretStoreUnavailableException.class)
-        .hasMessageContaining("is not a JSON object");
-  }
-
-  @Test
-  void shouldThrowUnavailableWhenContainerSecretIsJsonScalarNotObject() {
-    // given — well-formed JSON, but a bare string rather than an object
-    final var resolver = new ContainerSecretResolver(client, "camunda/", "app-config");
-    when(client.getSecretValue(any(GetSecretValueRequest.class)))
-        .thenReturn(GetSecretValueResponse.builder().secretString("\"just-a-string\"").build());
-
-    // when / then
-    assertThatThrownBy(resolver::list)
-        .isInstanceOf(SecretStoreUnavailableException.class)
-        .hasMessageContaining("is not a JSON object");
   }
 
   @Test

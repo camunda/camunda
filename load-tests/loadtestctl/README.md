@@ -29,7 +29,7 @@ resolved dependency graph.
 
 ### verify
 
-`loadtestctl verify` checks that a deployed load test is up and running: the Camunda platform and load test client pods are ready, the k6 TestRuns (if any) are healthy, the client is connected to the gateway, and k6 reports metrics to Prometheus.
+`loadtestctl verify` checks that a deployed load test is up and running: the Camunda platform and load test client pods are ready, the k6 tests (if any) are healthy, the client is connected to the gateway, and k6 reports metrics to Prometheus.
 
 ```bash
 ./loadtestctl verify <namespace> [options]
@@ -271,6 +271,45 @@ Variables are substituted in the raw query file before YAML decoding:
 - `$RATE_INTERVAL`: `--rate-interval` lookback used when calculating counter rates.
 - `$SAMPLE_STEP`: `--sample-step` evaluation resolution used by subqueries, for example
   in `quantile_over_time` or `avg_over_time`.
+
+### physical-tenants
+
+Preview the starter rate and worker count for each tenant before deployment:
+
+```bash
+./loadtestctl physical-tenants profiles --tenant-count 10 --saturating-tenant-count 1
+```
+
+The [physical tenants workflow](../../.github/workflows/camunda-physical-tenants-load-test.yml)
+uses this command in its prepare job. The existing install workflow still deploys the test.
+Run `./loadtestctl physical-tenants profiles --help` for sizing inputs and CI output options.
+
+After the run has warmed up, query Prometheus for per-tenant load, fairness, latency, and export
+lag. With `./loadtestctl prometheus` running in another terminal:
+
+```bash
+./loadtestctl physical-tenants report c8-my-test --duration 900 \
+  --reference c8-my-test-reference --output report.md --json report.json
+```
+
+Omit `--reference` to report on one run. For historical runs, set `--end` and, if the reference
+window ends at a different time, `--reference-end`. The command uses the same
+`LOADTESTCTL_PROMETHEUS_*` connection settings as `report`. See the
+[metrics reference](../docs/noisy-neighbour-metrics.md) for queries and how to interpret the results.
+
+### open
+
+`loadtestctl open` port-forwards a web app of a load test together with Keycloak, prints the login and opens the browser. It runs in the foreground until Ctrl-C.
+
+```bash
+./loadtestctl open <optimize|identity|operate|tasklist> [-n <namespace>] [--no-browser] [--show-password]
+```
+
+- Keycloak is always forwarded on `localhost:18080`, as the OIDC redirect URIs are fixed to it. Optimize uses `localhost:8083`, Identity `localhost:8084`, Operate and Tasklist `localhost:8080`. Two load tests therefore cannot be open at once.
+- The namespace defaults to the one of the current `kubectl` context, `--namespace` overrides it.
+- The user is `demo`. The password comes from the `camunda-credentials` secret and is copied to the clipboard (`wl-copy`, `xclip` or `pbcopy`). Without a clipboard the command to read it is printed, and `--show-password` prints it.
+- The service names and ports are those of 8.8 and later, 8.7 has separate Operate and Tasklist services.
+- Optimize shows `No static resource for request '/'` when its image was built without the frontend (`build-frontend=false`, the dispatch default).
 
 ## Development
 

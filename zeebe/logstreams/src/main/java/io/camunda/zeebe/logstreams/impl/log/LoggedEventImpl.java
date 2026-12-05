@@ -7,7 +7,8 @@
  */
 package io.camunda.zeebe.logstreams.impl.log;
 
-import io.camunda.zeebe.logstreams.impl.serializer.DataFrameDescriptor;
+import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
+import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
 import io.camunda.zeebe.logstreams.log.LoggedEvent;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.util.buffer.BufferReader;

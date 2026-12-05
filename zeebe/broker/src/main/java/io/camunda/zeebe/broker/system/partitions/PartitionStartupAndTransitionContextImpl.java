@@ -41,7 +41,8 @@ import io.camunda.zeebe.broker.transport.snapshotapi.SnapshotApiRequestHandler;
 import io.camunda.zeebe.db.SnapshotCopy;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
-import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessorFactory;
+import io.camunda.zeebe.engine.api.EngineDependencies;
+import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.state.QueryService;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.scheduler.ActorControl;
@@ -56,6 +57,7 @@ import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import io.camunda.zeebe.util.health.ComponentTreeListener;
 import io.camunda.zeebe.util.health.HealthMonitor;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -78,7 +80,8 @@ public class PartitionStartupAndTransitionContextImpl
   private final ActorSchedulingService actorSchedulingService;
   private final BrokerCfg brokerCfg;
   private final RaftPartition raftPartition;
-  private final TypedRecordProcessorsFactory typedRecordProcessorsFactory;
+  private final EngineDependencies engineDependencies;
+  private final EngineFactory engineFactory;
   private final CommandApiService commandApiService;
   private final PersistedSnapshotStore persistedSnapshotStore;
   private final PartitionId partitionId;
@@ -90,6 +93,7 @@ public class PartitionStartupAndTransitionContextImpl
   private final StateController stateController;
   private DynamicPartitionConfig dynamicPartitionConfig;
   private StreamProcessor streamProcessor;
+  private final OpenTelemetry openTelemetry;
   private LogStream logStream;
   private AsyncSnapshotDirector snapshotDirector;
   private HealthMonitor criticalComponentsHealthMonitor;
@@ -139,7 +143,8 @@ public class PartitionStartupAndTransitionContextImpl
       final SnapshotCopy snapshotCopy,
       final BrokerClient brokerClient,
       final StateController stateController,
-      final TypedRecordProcessorsFactory typedRecordProcessorsFactory,
+      final EngineDependencies engineDependencies,
+      final EngineFactory engineFactory,
       final ExporterRepository exporterRepository,
       final PartitionProcessingState partitionProcessingState,
       final DiskSpaceUsageMonitor diskSpaceUsageMonitor,
@@ -147,7 +152,9 @@ public class PartitionStartupAndTransitionContextImpl
       final TopologyManager topologyManager,
       final BrokerHealthCheckService brokerHealthCheckService,
       final EngineSecurityConfig securityConfig,
-      final MeterRegistry startupMeterRegistry) {
+      final MeterRegistry startupMeterRegistry,
+      final OpenTelemetry openTelemetry) {
+    this.openTelemetry = openTelemetry;
     this.memberId = memberId;
     this.partitionCount = partitionCount;
     this.clusterCommunicationService = clusterCommunicationService;
@@ -157,7 +164,8 @@ public class PartitionStartupAndTransitionContextImpl
     this.brokerClient = brokerClient;
     this.stateController = stateController;
     this.snapshotCopy = snapshotCopy;
-    this.typedRecordProcessorsFactory = typedRecordProcessorsFactory;
+    this.engineDependencies = engineDependencies;
+    this.engineFactory = engineFactory;
     this.commandApiService = commandApiService;
     this.persistedSnapshotStore = persistedSnapshotStore;
     this.partitionListeners = Collections.unmodifiableList(partitionListeners);
@@ -258,6 +266,11 @@ public class PartitionStartupAndTransitionContextImpl
   @Override
   public void setStreamProcessor(final StreamProcessor streamProcessor) {
     this.streamProcessor = streamProcessor;
+  }
+
+  @Override
+  public OpenTelemetry getOpenTelemetry() {
+    return openTelemetry;
   }
 
   @Override
@@ -638,8 +651,13 @@ public class PartitionStartupAndTransitionContextImpl
   }
 
   @Override
-  public TypedRecordProcessorFactory getTypedRecordProcessorFactory() {
-    return typedRecordProcessorsFactory::createTypedStreamProcessor;
+  public EngineDependencies getEngineDependencies() {
+    return engineDependencies;
+  }
+
+  @Override
+  public EngineFactory getEngineFactory() {
+    return engineFactory;
   }
 
   @Override

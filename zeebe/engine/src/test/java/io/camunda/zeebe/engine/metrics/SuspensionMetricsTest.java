@@ -34,6 +34,8 @@ final class SuspensionMetricsTest {
   private static final String SUSPEND_DURATION_METRIC = "zeebe.process.instance.suspend.duration";
   private static final String USER_TASK_SUSPENSION_EVENTS_METRIC =
       "zeebe.user.task.suspension.events.total";
+  private static final String PROCESS_DEFINITION_SUSPENSION_EVENTS_METRIC =
+      "zeebe.process.definition.suspension.events.total";
 
   private final AtomicLong monotonicNanos = new AtomicLong();
   private SimpleMeterRegistry registry;
@@ -86,6 +88,18 @@ final class SuspensionMetricsTest {
     // then
     assertThat(jobSuspensionEventCount("suspended")).isEqualTo(2.0);
     assertThat(jobSuspensionEventCount("resumed")).isEqualTo(1.0);
+  }
+
+  @Test
+  void shouldCountProcessDefinitionSuspensionEventsByAmount() {
+    // when
+    metrics.definitionsSuspended(3);
+    metrics.definitionsResumed(2);
+    metrics.definitionsResumed(0);
+
+    // then
+    assertThat(processDefinitionSuspensionEventCount("suspended")).isEqualTo(3.0);
+    assertThat(processDefinitionSuspensionEventCount("resumed")).isEqualTo(2.0);
   }
 
   @Test
@@ -341,6 +355,10 @@ final class SuspensionMetricsTest {
 
   private double suspensionEventCount(final String action) {
     return taggedCounter(SUSPENSION_EVENTS_METRIC, action);
+  }
+
+  private double processDefinitionSuspensionEventCount(final String action) {
+    return taggedCounter(PROCESS_DEFINITION_SUSPENSION_EVENTS_METRIC, action);
   }
 
   private double jobSuspensionEventCount(final String action) {

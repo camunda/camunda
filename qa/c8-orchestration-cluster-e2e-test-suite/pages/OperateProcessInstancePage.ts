@@ -282,9 +282,9 @@ class OperateProcessInstancePage {
     this.addSingleFlowNodeInstanceButton = page.getByRole('button', {
       name: 'Add single element instance',
     });
-    this.moveSelectedInstanceButton = page.getByRole('button', {
-      name: 'Move selected instance in this element to another target',
-    });
+    this.moveSelectedInstanceButton = page.getByTitle(
+      'Move selected instance in this element to another target',
+    );
     this.executionListenerText = page.getByText('Execution listener');
     this.taskListenerText = page.getByText('Task listener');
     this.stateOverlayActive = this.diagram.getByRole('img', {
@@ -561,9 +561,11 @@ class OperateProcessInstancePage {
   }
 
   async navigateToRootScope() {
-    const rootNodeName = await this.rootProcessNode.getAttribute('aria-label');
+    // Tree items no longer carry an aria-label (axe 4.14 dropped it so the
+    // accessible name comes from visible content), so there is nothing to read
+    // back. Click the root node's own label cell to select the root scope.
     await this.rootProcessNode
-      .getByText(rootNodeName!, {exact: true})
+      .locator('.cds--tree-node__label__details')
       .first()
       .click();
   }
@@ -810,34 +812,47 @@ class OperateProcessInstancePage {
   }
 
   getTreeItem(name: string | RegExp, exact?: boolean): Locator {
-    return this.page.getByRole('treeitem', {name, exact});
+    return this.treeNodeByOwnLabel(this.page, name, exact ?? false);
   }
 
   findTreeItemInHistory(name: string | RegExp, exact?: boolean): Locator {
-    return this.instanceHistory.getByRole('treeitem', {name, exact});
+    return this.historyNode(name, exact ?? false);
   }
 
   getSelectedTreeItemsInHistory(
     name: string | RegExp,
     exact?: boolean,
   ): Locator {
-    return this.instanceHistory.getByRole('treeitem', {
-      name,
-      exact,
-      selected: true,
-    });
+    return this.historyNode(name, exact ?? false).and(
+      this.page.locator('[aria-selected="true"]'),
+    );
   }
 
   async clickTreeItem(name: string | RegExp, exact?: boolean): Promise<void> {
-    await expect(this.getTreeItem(name, exact)).toBeVisible();
-    await this.getTreeItem(name, exact).click();
+    const ownLabel = this.getTreeItem(name, exact)
+      .locator('.cds--tree-node__label__details')
+      .first();
+    await expect(ownLabel).toBeVisible();
+    await ownLabel.click();
+  }
+
+  async clickFirstTreeItemInHistory(
+    name: string | RegExp,
+    exact?: boolean,
+  ): Promise<void> {
+    await this.findTreeItemInHistory(name, exact)
+      .first()
+      .locator('.cds--tree-node__label__details')
+      .first()
+      .click();
   }
 
   async expandTreeItemInHistory(
     name: string | RegExp,
     exact?: boolean,
+    index: number = 0,
   ): Promise<void> {
-    const treeItem = this.findTreeItemInHistory(name, exact).first();
+    const treeItem = this.findTreeItemInHistory(name, exact).nth(index);
     const isExpanded = await treeItem.getAttribute('aria-expanded');
 
     if (isExpanded === 'false') {
@@ -1034,11 +1049,39 @@ class OperateProcessInstancePage {
     await this.modifyDialogContinueButton.click();
   }
 
+  // A tree node's own label lives in its `.cds--tree-node__label__details`
+  // cell. Tree items have no per-node aria-label (axe 4.14), so a parent's
+  // accessible name spans its whole subtree; match the own label cell and
+  // climb to the owning treeitem rather than relying on the accessible name.
+  historyNode(
+    name: string | RegExp,
+    exact: boolean = typeof name === 'string',
+    scope: Locator = this.instanceHistory,
+  ): Locator {
+    return this.treeNodeByOwnLabel(scope, name, exact);
+  }
+
+  private treeNodeByOwnLabel(
+    scope: Page | Locator,
+    name: string | RegExp,
+    exact: boolean,
+  ): Locator {
+    const byOwnLabel = scope
+      .locator('.cds--tree-node__label__details')
+      .filter({has: this.page.getByText(name, {exact})})
+      .locator('xpath=ancestor::*[@role="treeitem"][1]');
+    // Planned placeholders keep an explicit aria-label carrying the
+    // "planned to be added" suffix, which is not part of their visible text.
+    const byExplicitLabel = scope
+      .getByRole('treeitem', {name, exact})
+      .and(scope.locator('[aria-label]'));
+    return byOwnLabel.or(byExplicitLabel);
+  }
+
   async checkIfPresentExpandeingElementsInMainProcess(
     mainProcessName: string,
   ): Promise<number> {
-    const expandingElements = this.instanceHistory
-      .getByLabel(mainProcessName, {exact: true})
+    const expandingElements = this.historyNode(mainProcessName)
       .getByRole('group')
       .locator('.cds--tree-parent-node__toggle-icon');
     return await expandingElements.count();
@@ -1072,10 +1115,7 @@ class OperateProcessInstancePage {
   async getNestedParentLocatorInHistory(
     parentElementName: string,
   ): Promise<Locator> {
-    return this.instanceHistory.getByRole('treeitem', {
-      name: parentElementName,
-      exact: true,
-    });
+    return this.historyNode(parentElementName);
   }
 
   async getNestedGroupInHistoryLocator(
@@ -1101,15 +1141,14 @@ class OperateProcessInstancePage {
     itemName: string,
     expectedStatus: string[],
   ): Promise<void> {
-    const historyItems = this.instanceHistory.getByRole('treeitem', {
-      name: itemName,
-      exact: true,
-    });
+    const historyItems = this.historyNode(itemName);
     await expect(historyItems).toHaveCount(expectedStatus.length);
     const states = await Promise.all(
       (await historyItems.all()).map((historyItem) =>
         historyItem
-          .getByRole('img', {name: / state$/})
+          // The decorative state icon is inside an aria-hidden wrapper (axe 4.14),
+          // so it no longer resolves by role; read its aria-label off the DOM.
+          .locator('[role="img"][aria-label$=" state"]')
           .first()
           .getAttribute('aria-label'),
       ),
@@ -1148,15 +1187,6 @@ class OperateProcessInstancePage {
   }
 
   async verifyIncidents(errorTypes: string[], elementId?: string) {
-    // Activate the Incidents tab BEFORE selecting the diagram element, so the
-    // element selection is the last navigation. Operate's bottom-panel tab nav
-    // navigates with a `location` captured by useLocation(), so clicking the
-    // (already active) Incidents tab shortly after a selection change
-    // re-navigates with the stale search string and reverts ?elementId to the
-    // previously selected element. The incidents table then stays scoped to
-    // that element and this method asserts against its rows -- which
-    // verifyIncidentCount cannot catch, being a `>=` check that one stale row
-    // already satisfies.
     await this.clickIncidentsTab();
     if (elementId) {
       await this.clickOnElementInDiagram(elementId);

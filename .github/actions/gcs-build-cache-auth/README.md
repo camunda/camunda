@@ -17,7 +17,10 @@ It bundles the four steps every consumer would otherwise repeat verbatim:
    service account, no long-lived key) via
    [`vault-action-with-retry`](../vault-action-with-retry), up to three attempts.
 3. Authenticate via `google-github-actions/auth` using Workload Identity Federation,
-   up to three attempts.
+   up to three attempts. An attempt only counts as successful once its credentials
+   file exists ([`check-credentials.sh`](check-credentials.sh)): the auth step can
+   exit successfully without writing one, which would silently leave `gcloud` on
+   the runner's own identity.
 4. Install the gcloud CLI via `google-github-actions/setup-gcloud`.
 
 After this action runs, the caller issues its own `gcloud storage` command
@@ -46,15 +49,13 @@ Always set `timeout-minutes` (e.g. `3`) on the call site.
 
 ### Inputs
 
-|       Input        |                                                       Description                                                        | Required |                                Default                                |
-|--------------------|--------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------------------|
-| vault-addr         | Vault address (`secrets.VAULT_ADDR`)                                                                                     | true     |                                                                       |
-| vault-role-id      | Deprecated Vault AppRole role id (`secrets.VAULT_ROLE_ID`)                                                               | false    |                                                                       |
-| vault-secret-id    | Deprecated Vault AppRole secret id (`secrets.VAULT_SECRET_ID`)                                                           | false    |                                                                       |
-| vault-jwt-role     | Vault JWT role (`secrets.VAULT_JWT_ROLE`); when set, the action logs in via JWT/OIDC and the job needs `id-token: write` | false    |                                                                       |
-| vault-jwt-path     | Vault JWT auth backend path (`secrets.VAULT_JWT_PATH`)                                                                   | false    |                                                                       |
-| vault-jwt-audience | GitHub OIDC audience for the Vault JWT login (`secrets.VAULT_JWT_AUDIENCE`)                                              | false    |                                                                       |
-| secret-path        | Vault path to the SERVICE_ACCOUNT/WORKLOAD_IDENTITY_PROVIDER pair                                                        | false    | `secret/data/products/camunda/ci/build-cache/monorepo-build-cache-sa` |
+|       Input        |                                 Description                                 | Required |                                Default                                |
+|--------------------|-----------------------------------------------------------------------------|----------|-----------------------------------------------------------------------|
+| vault-addr         | Vault address (`secrets.VAULT_ADDR`)                                        | true     |                                                                       |
+| vault-jwt-role     | Vault JWT role (`secrets.VAULT_JWT_ROLE`); the job needs `id-token: write`  | false    |                                                                       |
+| vault-jwt-path     | Vault JWT auth backend path (`secrets.VAULT_JWT_PATH`)                      | false    |                                                                       |
+| vault-jwt-audience | GitHub OIDC audience for the Vault JWT login (`secrets.VAULT_JWT_AUDIENCE`) | false    |                                                                       |
+| secret-path        | Vault path to the SERVICE_ACCOUNT/WORKLOAD_IDENTITY_PROVIDER pair           | false    | `secret/data/products/camunda/ci/build-cache/monorepo-build-cache-sa` |
 
 ### Outputs
 

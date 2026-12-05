@@ -1,0 +1,14 @@
+# owner: @camunda/reliability-testing
+#
+# Every broker of both regions, addressed through the headless service of its zone, which publishes
+# not-ready addresses so they resolve during a cold start. ${REGION_A_NAMESPACE} and
+# ${REGION_B_NAMESPACE} are substituted by common.mk (envsubst).
+camunda:
+  cluster:
+    initial-contact-points:
+      - camunda-region-a-0.camunda-region-a.${REGION_A_NAMESPACE}.svc.cluster.local:26502
+      - camunda-region-a-1.camunda-region-a.${REGION_A_NAMESPACE}.svc.cluster.local:26502
+      - camunda-region-a-2.camunda-region-a.${REGION_A_NAMESPACE}.svc.cluster.local:26502
+      - camunda-region-b-0.camunda-region-b.${REGION_B_NAMESPACE}.svc.cluster.local:26502
+      - camunda-region-b-1.camunda-region-b.${REGION_B_NAMESPACE}.svc.cluster.local:26502
+      - camunda-region-b-2.camunda-region-b.${REGION_B_NAMESPACE}.svc.cluster.local:26502

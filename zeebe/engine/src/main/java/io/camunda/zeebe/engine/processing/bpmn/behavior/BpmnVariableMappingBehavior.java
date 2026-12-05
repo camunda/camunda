@@ -30,6 +30,7 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.util.Either;
 import java.util.Optional;
 import org.agrona.DirectBuffer;
@@ -43,7 +44,11 @@ public final class BpmnVariableMappingBehavior {
   private final VariableState variablesState;
   private final ElementInstanceState elementInstanceState;
   private final VariableBehavior variableBehavior;
-  private final VariableBehavior userTaskCompletionVariableBehavior;
+  private final VariableSourceRecord unknownSource = VariableSourceRecord.none();
+  private final VariableSourceRecord outputMappingSource =
+      new VariableSourceRecord().setType(VariableOperationType.OUTPUT_MAPPING);
+  private final VariableSourceRecord userTaskCompletionSource =
+      VariableSourceRecord.userTaskCompletion();
   private final EventScopeInstanceState eventScopeInstanceState;
 
   private final EventTriggerBehavior eventTriggerBehavior;
@@ -62,8 +67,6 @@ public final class BpmnVariableMappingBehavior {
     elementInstanceState = processingState.getElementInstanceState();
     variablesState = processingState.getVariableState();
     this.variableBehavior = variableBehavior;
-    userTaskCompletionVariableBehavior =
-        variableBehavior.withVariableSource(VariableSourceRecord.userTaskCompletion());
     eventScopeInstanceState = processingState.getEventScopeInstanceState();
     this.eventTriggerBehavior = eventTriggerBehavior;
     this.inputMappingResolver = inputMappingResolver;
@@ -108,7 +111,7 @@ public final class BpmnVariableMappingBehavior {
     if (result.isLeft()) {
       return Either.left(result.getLeft());
     }
-    return mapLocalVariables(context, element, result.get());
+    return mapLocalVariables(context, element, result.get(), unknownSource);
   }
 
   /**
@@ -126,24 +129,57 @@ public final class BpmnVariableMappingBehavior {
    *       seeding. This restores the pre-#59087 behavior.
    * </ul>
    *
+   * <p>The variables that the mappings write carry the source {@code OUTPUT_MAPPING} and the
+   * element. A native user task is the exception, see {@link #applyUserTaskOutputMappings}.
+   *
    * @param context The current bpmn element context
    * @param element The current bpmn element
    * @return either void if successful, otherwise a failure
    */
   public Either<Failure, Void> applyOutputMappings(
       final BpmnElementContext context, final ExecutableFlowNode element) {
-    return applyOutputMappings(context, element, variableBehavior);
+    final var payloadSource =
+        eventTriggerBehavior.eventPayloadSource(element, context.getElementInstanceKey());
+    return applyOutputMappings(
+        context,
+        element,
+        payloadSource,
+        payloadSource,
+        outputMappingSource(element, context.getElementInstanceKey()));
   }
 
+  /**
+   * Applies the output mappings of a native user task. It keeps the sources that were written
+   * before event payloads got their own, until camunda/pdp-3517-variable-trace#107 sets the types
+   * of the user task.
+   */
   public Either<Failure, Void> applyUserTaskOutputMappings(
       final BpmnElementContext context, final ExecutableFlowNode element) {
-    return applyOutputMappings(context, element, userTaskCompletionVariableBehavior);
+    return applyOutputMappings(
+        context, element, unknownSource, userTaskCompletionSource, userTaskCompletionSource);
   }
 
+  /** The returned record is reused by the next call, so write the variables before that. */
+  private VariableSourceRecord outputMappingSource(
+      final ExecutableFlowNode element, final long elementInstanceKey) {
+    return outputMappingSource
+        .setElementInstanceKey(elementInstanceKey)
+        .setElementId(element.getId());
+  }
+
+  /**
+   * @param localPayloadSource source of the event payload that is set as local variables of the
+   *     element
+   * @param propagatedPayloadSource source of the event payload that is merged or propagated into
+   *     the flow scope
+   * @param mappingResultSource source of the variables that the output mappings produce
+   */
   private Either<Failure, Void> applyOutputMappings(
       final BpmnElementContext context,
       final ExecutableFlowNode element,
-      final VariableBehavior outputVariableBehavior) {
+      final VariableSourceRecord localPayloadSource,
+      final VariableSourceRecord propagatedPayloadSource,
+      final VariableSourceRecord mappingResultSource) {
     final ProcessInstanceRecord record = context.getRecordValue();
     final long elementInstanceKey = context.getElementInstanceKey();
     final long processDefinitionKey = record.getProcessDefinitionKey();
@@ -173,7 +209,8 @@ public final class BpmnVariableMappingBehavior {
     if (outputMappings.isPresent()) {
       // set as local variables
       if (hasVariables) {
-        final Either<Failure, Void> variableEither = mapLocalVariables(context, element, variables);
+        final Either<Failure, Void> variableEither =
+            mapLocalVariables(context, element, variables, localPayloadSource);
         if (variableEither.isLeft()) {
           return variableEither;
         }
@@ -200,11 +237,12 @@ public final class BpmnVariableMappingBehavior {
           element,
           isMultiInstanceActivity ? context.getElementInstanceKey() : context.getFlowScopeKey(),
           resolveResult.get(),
-          outputVariableBehavior,
+          mappingResultSource,
           isMultiInstanceActivity);
 
     } else if (hasVariables && isCallActivityWithoutPropagation(element)) {
-      final Either<Failure, Void> variableEither = mapLocalVariables(context, element, variables);
+      final Either<Failure, Void> variableEither =
+          mapLocalVariables(context, element, variables, localPayloadSource);
       if (variableEither.isLeft()) {
         return variableEither;
       }
@@ -212,7 +250,7 @@ public final class BpmnVariableMappingBehavior {
       // merge/propagate the event variables by default
       final Either<Failure, Void> variableEither =
           propagateVariables(
-              context, element, elementInstanceKey, variables, outputVariableBehavior, true);
+              context, element, elementInstanceKey, variables, propagatedPayloadSource, true);
       if (variableEither.isLeft()) {
         return variableEither;
       }
@@ -227,7 +265,7 @@ public final class BpmnVariableMappingBehavior {
               element,
               context.getFlowScopeKey(),
               localVariables,
-              outputVariableBehavior,
+              propagatedPayloadSource,
               false);
       if (variableEither.isLeft()) {
         return variableEither;
@@ -241,12 +279,12 @@ public final class BpmnVariableMappingBehavior {
       final ExecutableFlowNode element,
       final long scopeKey,
       final DirectBuffer result,
-      final VariableBehavior outputVariableBehavior,
+      final VariableSourceRecord source,
       final boolean propagateUnmodifiedVariables) {
     final ProcessInstanceRecord record = context.getRecordValue();
     try {
       if (propagateUnmodifiedVariables) {
-        outputVariableBehavior.mergeDocumentWithPropagationOfUnmodifiedVariable(
+        variableBehavior.mergeDocumentWithPropagationOfUnmodifiedVariable(
             scopeKey,
             record.getProcessDefinitionKey(),
             record.getProcessInstanceKey(),
@@ -254,9 +292,10 @@ public final class BpmnVariableMappingBehavior {
             context.getStorageOrdinal(),
             context.getBpmnProcessId(),
             context.getTenantId(),
-            result);
+            result,
+            source);
       } else {
-        outputVariableBehavior.mergeDocument(
+        variableBehavior.mergeDocument(
             scopeKey,
             record.getProcessDefinitionKey(),
             record.getProcessInstanceKey(),
@@ -264,7 +303,8 @@ public final class BpmnVariableMappingBehavior {
             context.getStorageOrdinal(),
             context.getBpmnProcessId(),
             context.getTenantId(),
-            result);
+            result,
+            source);
       }
       return Either.right(null);
 
@@ -281,7 +321,8 @@ public final class BpmnVariableMappingBehavior {
   private @NonNull Either<Failure, Void> mapLocalVariables(
       final BpmnElementContext context,
       final ExecutableFlowNode element,
-      final DirectBuffer result) {
+      final DirectBuffer result,
+      final VariableSourceRecord source) {
     final ProcessInstanceRecord record = context.getRecordValue();
     try {
       variableBehavior.mergeLocalDocument(
@@ -292,7 +333,8 @@ public final class BpmnVariableMappingBehavior {
           context.getStorageOrdinal(),
           context.getBpmnProcessId(),
           context.getTenantId(),
-          result);
+          result,
+          source);
       return Either.right(null);
     } catch (final ValidationException e) {
       return Either.left(

@@ -10,6 +10,7 @@ For background on goals and test variants, see the [reliability testing document
 |----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `setup/`       | Makefiles, shell scripts, and Helm values for deploying load tests ([README](setup/README.md))                                                                                              |
 | `load-tester/` | Java load test applications (starters and workers) ([README](load-tester/README.md))                                                                                                        |
+| `loadtestctl/` | CLI to verify tests, access deployments, and generate reports ([README](loadtestctl/README.md))                                                                                             |
 | `docs/`        | Additional documentation: [metrics](docs/metrics.md), [scripts](docs/scripts/README.md), [past failures](docs/failures/README.md), [new stable branch checklist](docs/new-stable-branch.md) |
 
 ## Quick Start
@@ -491,7 +492,7 @@ If you need custom tuning, start with the closest `scenario` and then add target
 > Recent team learnings showed two easy-to-miss schema validation failures:
 >
 > - `orchestration.env[0].value=false` can fail with `got boolean, want string` when passed as a boolean-looking value.
-> - `orchestration.cpuThreadCount` is currently defined as a string in our default values (`"3"` in [`camunda-platform-values.yaml`](camunda-platform-values.yaml)), so `--set orchestration.cpuThreadCount=4` may fail while `--set-string 'orchestration.cpuThreadCount=4'` keeps the expected type.
+> - `orchestration.cpuThreadCount` is defined as a string in the Helm chart (default `"3"`), so `--set orchestration.cpuThreadCount=4` may fail while `--set-string 'orchestration.cpuThreadCount=4'` keeps the expected type.
 
 ##### Supported workload scenarios
 

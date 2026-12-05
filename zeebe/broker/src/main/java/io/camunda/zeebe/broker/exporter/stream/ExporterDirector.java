@@ -89,6 +89,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   private volatile HealthReport healthReport;
 
   private boolean inExportingPhase;
+  private boolean replayRequestedWhileExporting;
   private ExporterPhase exporterPhase;
   private final PartitionMessagingService partitionMessagingService;
   private final String exporterPositionsSendingSubject;
@@ -108,6 +109,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   private boolean idle;
   private final InstantSource clock;
   private final RecordMetadataBlock skipRecordDecoder = new RecordMetadataBlock();
+  private final @Nullable BackedUpPositionGate backedUpPositionGate;
 
   public ExporterDirector(
       final ExporterDirectorContext context, final ExporterPhase exporterPhase) {
@@ -163,6 +165,15 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     distributionInterval = context.getDistributionInterval();
     migrationStatusScanMaxRecords = context.getMigrationStatusScanMaxRecords();
     positionsToSkipFilter = context.getPositionsToSkipFilter();
+    final var backedUpPositionSource = context.getBackedUpPositionSource();
+    backedUpPositionGate =
+        backedUpPositionSource != null
+            ? new BackedUpPositionGate(
+                backedUpPositionSource,
+                context.getBackedUpPositionPollInterval(),
+                actor,
+                this::readNextEvent)
+            : null;
 
     // needs name to be initialized
     healthReport = HealthReport.healthy(this);
@@ -446,6 +457,9 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   @Override
   protected void onActorCloseRequested() {
     isOpened.set(false);
+    if (backedUpPositionGate != null) {
+      backedUpPositionGate.stop();
+    }
     containers.forEach(ExporterContainer::close);
     exporterDistributionService.close();
   }
@@ -577,6 +591,9 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       exporterDistributionTimer.cancel();
       exporterDistributionTimer = null;
     }
+    if (backedUpPositionGate != null) {
+      backedUpPositionGate.stop();
+    }
     if (logStreamReader != null) {
       // We have to close it, otherwise it will prevent journal segment deletion
       logStreamReader.close();
@@ -680,6 +697,13 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       return false;
     }
 
+    if (inExportingPhase) {
+      // the record being exported is abandoned, so the rewound reader redelivers it in order
+      replayRequestedWhileExporting = true;
+    } else {
+      // e.g. requested by a scheduled task: nothing else may read the rewound records
+      actor.submit(this::readNextEvent);
+    }
     return true;
   }
 
@@ -696,6 +720,9 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
 
     exporterDistributionTimer =
         actor.runAtFixedRate(distributionInterval, this::distributeExporterState);
+    if (backedUpPositionGate != null) {
+      backedUpPositionGate.start();
+    }
   }
 
   private void startPassiveExportingMode() {
@@ -757,7 +784,13 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
         && !idle
         && logStreamReader.hasNext()
         && !inExportingPhase
-        && !exporterPhase.equals(ExporterPhase.PAUSED);
+        && !exporterPhase.equals(ExporterPhase.PAUSED)
+        && isNextRecordBackedUp();
+  }
+
+  private boolean isNextRecordBackedUp() {
+    return backedUpPositionGate == null
+        || backedUpPositionGate.isAllowed(logStreamReader.peekNext().getPosition());
   }
 
   private void exportEvent(final LoggedEvent event) {
@@ -771,9 +804,16 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     }
 
     final AtomicReference<ExportOutcome> lastOutcome = new AtomicReference<>();
+    replayRequestedWhileExporting = false;
     final ActorFuture<Boolean> retryFuture =
         exportingRetryStrategy.runWithRetry(
             () -> {
+              if (replayRequestedWhileExporting) {
+                // a replay was accepted between two attempts, e.g. by an exporter that reopened
+                // from a scheduled task, so this record must not be exported out of order
+                lastOutcome.set(ExportOutcome.ABORT_REPLAY);
+                return true;
+              }
               final ExportOutcome outcome = recordExporter.export();
               lastOutcome.set(outcome);
               return outcome != ExportOutcome.RETRY;
@@ -883,7 +923,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
 
       final long lowestExportedPosition = state.getLowestPosition();
       final var status = scanUnexportedRecordsForPreviousVersion(lowestExportedPosition);
-      return explainIfPaused(status);
+      return explainIfBlocked(status);
     } catch (final Exception e) {
       LOG.warn(
           "Failed to determine partition {}'s exporting migration status", partitionId.number(), e);
@@ -897,22 +937,34 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   }
 
   /**
-   * Names a pause as the reason exporting hasn't caught up yet, since the operator's fix for that
-   * ({@code resume exporting}) is different from the fix for a genuine backlog. Left as-is for
-   * MIGRATED/UNKNOWN -- the peek that produced {@code status} already reflects the log's true
-   * content regardless of pause, so a pause never turns an otherwise-safe MIGRATED into something
-   * unsafe, and only naming it when the result is MIGRATION_IN_PROGRESS avoids reporting "not
-   * ready" for a pause that isn't actually blocking anything (e.g. nothing written since is on an
-   * old version).
+   * Names a pause or backup gate as the reason exporting hasn't caught up yet, since the operator's
+   * fix for those ({@code resume exporting} or taking/completing a backup) is different from the
+   * fix for a genuine backlog. Left as-is for MIGRATED/UNKNOWN -- the peek that produced {@code
+   * status} already reflects the log's true content regardless of pause or gating, so neither ever
+   * turns an otherwise-safe MIGRATED into something unsafe, and only naming them when the result is
+   * MIGRATION_IN_PROGRESS avoids reporting "not ready" when nothing old-version is actually
+   * blocked.
    */
-  private PartitionMigrationStatus explainIfPaused(final PartitionMigrationStatus status) {
-    if (status.code() != MigrationStatusCode.MIGRATION_IN_PROGRESS
-        || (exporterPhase != ExporterPhase.PAUSED && exporterPhase != ExporterPhase.SOFT_PAUSED)) {
+  private PartitionMigrationStatus explainIfBlocked(final PartitionMigrationStatus status) {
+    if (status.code() != MigrationStatusCode.MIGRATION_IN_PROGRESS) {
       return status;
     }
-    return new PartitionMigrationStatus(
-        MigrationStatusCode.MIGRATION_IN_PROGRESS,
-        status.detail() + "; exporting is " + exporterPhase + ", resume it to continue");
+    var detail = status.detail();
+    if (exporterPhase == ExporterPhase.PAUSED || exporterPhase == ExporterPhase.SOFT_PAUSED) {
+      detail += "; exporting is " + exporterPhase + ", resume it to continue";
+    }
+    if (backedUpPositionGate != null
+        && logStreamReader != null
+        && logStreamReader.hasNext()
+        && !backedUpPositionGate.isAllowed(logStreamReader.peekNext().getPosition())) {
+      detail +=
+          "; exporting is waiting for a common backup (backed up up to position "
+              + backedUpPositionGate.backedUpPosition()
+              + ")";
+    }
+    return detail.equals(status.detail())
+        ? status
+        : new PartitionMigrationStatus(MigrationStatusCode.MIGRATION_IN_PROGRESS, detail);
   }
 
   /**

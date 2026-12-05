@@ -39,6 +39,12 @@ var update = flag.Bool("update-golden", false,
 // Rendered k6 manifests (templates/k6) are left out of every scenario unless
 // its PathFilter selects them, as in the "k6" scenario.
 //
+// DualRegion renders the platform and load-test-setup charts as one half of a dual region cluster
+// (dual_region=true). The scenario name must end in -ra (region A) or -rb (region B), as the
+// namespace does. A set Workload is passed to both renders, unless PlatformOnly renders only the platform chart
+// with PlatformScenario. Only supported on versions with camunda-platform-values-dual-region.yaml
+// (main, stable-810).
+//
 // PlatformOnly, when true, renders only the platform chart. Use it for
 // scenarios whose assertions are scoped to platform-only templates.
 //
@@ -64,6 +70,7 @@ type scenario struct {
 	Workload            string // "" = default profile; e.g. "max", "realistic"
 	SetupTarget         string // named make target for template-load-test-setup variants
 	PhysicalTenantCount int
+	DualRegion          bool   // one half of a dual region cluster, named by the -ra/-rb suffix
 	PlatformOnly        bool
 	PathFilter          []string
 	ExtraArgs           []string // extra newLoadTest.sh flags, e.g. "--use-pgbouncer"
@@ -145,7 +152,37 @@ var defaultScenarios = []scenario{
 	{Name: "opensearch-physical-tenants", Storage: "opensearch", Optimize: true, PhysicalTenantCount: 1},
 	{Name: "rdbms-physical-tenants", Storage: "postgresql", Optimize: false, PhysicalTenantCount: 1},
 	{Name: "none-physical-tenants", Storage: "none", Optimize: false, PhysicalTenantCount: 1},
+	// Both halves of a dual region cluster, in the default load test setup (Elasticsearch, Optimize,
+	// realistic workload): every exporter id must target the same Elasticsearch in both regions,
+	// which only shows when region-a and region-b are compared. Region-b starts without load
+	// generators and without the leader balancer. Optimize runs in region A only, but the
+	// brokers of both regions export the zeebe-record indices to region A's Elasticsearch, so
+	// region-b renders the exporter without deploying Optimize.
+	{Name: "optimize-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	{Name: "optimize-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	// scenario=max adds its broker overrides to the dual region override file and shortens the
+	// archiver wait of the exporters, the one branch of the merge the scenarios above do not take.
+	// The max workload itself is covered by the max scenarios, so only the broker ConfigMap, where
+	// the merged override lands, is snapshot-tested.
+	{Name: "max-dual-region-config-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true,
+		PlatformOnly: true, PlatformScenario: "max",
+		PathFilter: []string{
+			"templates/orchestration/configmap.yaml",
+			"templates/orchestration/configmap-unified.yaml",
+			"templates/zeebe/configmap.yaml",
+		}},
+	// Without Optimize the legacy zeebe-record exporter is not generated, only the region exporters.
+	{Name: "elasticsearch-dual-region-ra", Storage: "elasticsearch", Optimize: false, DualRegion: true},
+	// Without secondary storage there is nothing to export to, so no exporters are generated.
+	{Name: "none-dual-region-ra", Storage: "none", DualRegion: true},
 }
+
+// dualRegionVersions are the setup versions with camunda-platform-values-dual-region.yaml.
+var dualRegionVersions = []string{"main", "stable-810"}
+
+// dualRegionVars are the make variables that render a namespace as one half of a dual region
+// cluster, which must end in -ra or -rb.
+var dualRegionVars = []string{"dual_region=true"}
 
 // versions lists the setup directories under test, each the name of a directory
 // under load-tests/setup/ that contains a newLoadTest.sh.
@@ -197,6 +234,10 @@ func generateScenarios(versions []string, scenarios []scenario) []versionedScena
 				continue
 			}
 
+			if s.DualRegion && !slices.Contains(dualRegionVersions, v) {
+				continue
+			}
+
 			scenario := versionedScenario{
 				Version:  v,
 				scenario: s,
@@ -224,6 +265,20 @@ func TestGoldenFiles(t *testing.T) {
 
 			ns := Scaffold(t, s.Version, namespace, s.Storage, strconv.FormatBool(s.Optimize), s.ExtraArgs...)
 			defer ns.Cleanup()
+
+			// Checked before Workload: that branch renders only the load-test-setup chart, while
+			// a dual region workload also changes the platform's application-override.yml.
+			if s.DualRegion {
+				scenario := s.Workload
+				if s.PlatformScenario != "" {
+					scenario = s.PlatformScenario
+				}
+				renderAndAssert(t, s.Version, s.Name, "platform", ns, "template", scenario, s.PathFilter, dualRegionVars...)
+				if !s.PlatformOnly {
+					renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter, dualRegionVars...)
+				}
+				return
+			}
 
 			if s.Workload != "" {
 				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter)
@@ -255,6 +310,30 @@ func TestGoldenFiles(t *testing.T) {
 				return
 			}
 			renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", "", s.PathFilter, extraVars...)
+		})
+	}
+}
+
+// saasScenarios are the Makefile targets of the saas-default setup that render the
+// camunda-load-tests chart. Goldens live under golden/saas-default/<name>/.
+var saasScenarios = []struct{ Name, Target string }{
+	{"default", "template"},
+	{"realistic", "realistic-template"},
+	{"typical", "typical-template"},
+}
+
+func TestSaasGoldenFiles(t *testing.T) {
+	for _, s := range saasScenarios {
+		namespace := "c8-golden-saas-" + s.Name
+		testName := "c8-golden-saas-default-" + s.Name
+
+		t.Run(testName, func(t *testing.T) {
+			t.Parallel()
+
+			ns := ScaffoldSaas(t, namespace)
+			defer ns.Cleanup()
+
+			renderAndAssert(t, "saas-default", s.Name, "camunda-load-tests", ns, s.Target, "", nil)
 		})
 	}
 }
@@ -320,6 +399,54 @@ func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
 	}
 }
 
+// TestShouldRejectUnsupportedDualRegionConfigurations checks that the Makefile refuses dual region
+// combinations it cannot deploy before anything is provisioned. The workflow validates its own
+// inputs, but a manual `make install dual_region=true ...` only goes through common.mk. The
+// checks are parse-time $(error)s, so `make -n` triggers them without rendering any chart.
+func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
+	// The scaffolded namespaces have Optimize disabled, so the other cases pass it explicitly.
+	withOptimize := append(slices.Clone(dualRegionVars), "enable_optimize=true")
+	cases := []struct {
+		name    string
+		version string
+		storage string
+		vars    []string
+		want    string
+	}{
+		{"unsupported-version", "stable-89", "elasticsearch", withOptimize,
+			"dual_region=true is not supported for this Camunda version"},
+		{"namespace-without-suffix", "main", "elasticsearch", withOptimize,
+			"dual_region=true requires a namespace ending in -ra or -rb"},
+		{"opensearch", "main", "opensearch", withOptimize,
+			"dual_region=true requires secondary_storage=elasticsearch or none"},
+		{"physical-tenants", "main", "elasticsearch", append(slices.Clone(withOptimize), "physical_tenant_count=1"),
+			"dual_region=true does not support physical_tenant_count > 0"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			suffix := "-ra"
+			if c.name == "namespace-without-suffix" {
+				suffix = ""
+			}
+			ns := Scaffold(t, c.version, "c8-golden-dual-region-reject-"+c.name+suffix, c.storage, "false")
+			defer ns.Cleanup()
+
+			// when
+			cmd := exec.Command("make", append([]string{"-n", "template"}, c.vars...)...)
+			cmd.Dir = ns.Dir
+			out, err := cmd.CombinedOutput()
+
+			// then
+			require.Error(t, err, "make accepted the configuration:\n%s", string(out))
+			require.Contains(t, string(out), c.want)
+		})
+	}
+}
+
 // renderAndAssert renders a chart via the scaffolded Makefile's make target and
 // compares (or writes) the resulting manifest tree against the golden directory.
 // pathFilter, when non-empty, restricts the comparison to that subset of
@@ -342,6 +469,7 @@ func TestNormalize(t *testing.T) {
 		"    deadline-date: \"2025-12-31\"\n" +
 		"  annotations:\n" +
 		"    checksum/config: abc123def456\n" +
+		"    configchecksum: 71293a5155b0c5399ca56ba09dc8c7cd\n" +
 		"spec:\n" +
 		"  containers:\n" +
 		"  - image: registry.example.com/camunda/zeebe:8.6.0\n"
@@ -350,6 +478,7 @@ func TestNormalize(t *testing.T) {
 
 	require.NotContains(t, got, "helm.sh/chart")
 	require.NotContains(t, got, "checksum/config")
+	require.NotContains(t, got, "configchecksum")
 	require.NotContains(t, got, "app.kubernetes.io/version")
 	require.NotContains(t, got, "2025-12-31")            // date value normalized away
 	require.Contains(t, got, "deadline-date: TEST_DATE") // label kept, value normalized
@@ -388,12 +517,22 @@ func TestShouldCollectOnlyPathFilterMatches(t *testing.T) {
 func TestShouldExcludeK6ManifestsUnlessPathFilterSelectsThem(t *testing.T) {
 	// given
 	root := t.TempDir()
-	writeTestManifest(t, root, "templates/k6/testrun.yaml", "kind: TestRun\n")
+	writeTestManifest(t, root, "templates/k6/statefulset.yaml", "kind: StatefulSet\n")
 	writeTestManifest(t, root, "templates/namespace.yaml", "kind: Namespace\n")
 
 	// when / then
 	require.Equal(t, []string{"templates/namespace.yaml"}, sortedKeys(collectManifests(t, root, nil)))
-	require.Equal(t, []string{"templates/k6/testrun.yaml"}, sortedKeys(collectManifests(t, root, []string{"templates/k6"})))
+	require.Equal(t, []string{"templates/k6/statefulset.yaml"}, sortedKeys(collectManifests(t, root, []string{"templates/k6"})))
+}
+
+func TestShouldExcludeReleaseConfigMap(t *testing.T) {
+	// given
+	root := t.TempDir()
+	writeTestManifest(t, root, "templates/common/configmap-release.yaml", "kind: ConfigMap\n")
+	writeTestManifest(t, root, "templates/common/configmap.yaml", "kind: ConfigMap\n")
+
+	// when / then
+	require.Equal(t, []string{"templates/common/configmap.yaml"}, sortedKeys(collectManifests(t, root, nil)))
 }
 
 func TestShouldReturnNoManifestsWhenPathFilterMatchesNothing(t *testing.T) {

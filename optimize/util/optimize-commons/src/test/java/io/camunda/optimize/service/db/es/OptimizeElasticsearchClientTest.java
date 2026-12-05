@@ -9,8 +9,11 @@ package io.camunda.optimize.service.db.es;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
@@ -22,10 +25,12 @@ import co.elastic.clients.elasticsearch._types.ErrorCause;
 import co.elastic.clients.elasticsearch._types.ErrorResponse;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
+import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import co.elastic.clients.elasticsearch.core.bulk.OperationType;
 import co.elastic.clients.elasticsearch.indices.DeleteIndexRequest;
 import co.elastic.clients.elasticsearch.indices.ElasticsearchIndicesClient;
+import co.elastic.clients.transport.rest5_client.low_level.Response;
 import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.service.db.schema.OptimizeIndexNameService;
@@ -35,6 +40,8 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
@@ -81,8 +88,14 @@ public class OptimizeElasticsearchClientTest {
     deleteIndexTask.execute(() -> underTest.deleteIndexByRawIndexNames("index1"));
 
     // and hit the client which failed
-    verify(elasticsearchClient.indices(), timeout(100).atLeastOnce())
-        .delete(any(DeleteIndexRequest.class));
+    // wait for the first delete attempt instead of racing a fixed Mockito timeout against the
+    // executor thread, so the verification cannot miss the call under CI load
+    await()
+        .atMost(10, TimeUnit.SECONDS)
+        .untilAsserted(
+            () ->
+                verify(elasticsearchClient.indices(), atLeastOnce())
+                    .delete(any(DeleteIndexRequest.class)));
     // then the delete operation is not completed
     assertThat(deleteIndexTask.isTerminated()).isFalse();
 
@@ -133,5 +146,30 @@ public class OptimizeElasticsearchClientTest {
     assertThatThrownBy(() -> underTest.doBulkRequest(bulkRequest, "process instances", true))
         .isInstanceOf(OptimizeRuntimeException.class)
         .hasMessageContaining("cluster_block_exception");
+  }
+
+  @Test
+  public void shouldThrowElasticsearchExceptionWhenSearchGetsClientErrorStatus()
+      throws IOException {
+    // given a 4xx answer, which Rest5Client returns as a regular response instead of throwing
+    underTest =
+        new OptimizeElasticsearchClient(
+            restClient, objectMapper, elasticsearchClient, indexNameService);
+    final Response notFound = mock(Response.class, Answers.RETURNS_DEEP_STUBS);
+    when(notFound.getStatusCode()).thenReturn(404);
+    when(notFound.getEntity())
+        .thenReturn(
+            new StringEntity(
+                "{\"error\":{\"type\":\"index_not_found_exception\",\"reason\":\"no such index\"},"
+                    + "\"status\":404}",
+                ContentType.APPLICATION_JSON));
+    when(restClient.performRequest(any())).thenReturn(notFound);
+    final SearchRequest searchRequest = SearchRequest.of(r -> r.index("missing-index"));
+
+    // when / then
+    assertThatThrownBy(() -> underTest.search(searchRequest))
+        .isInstanceOfSatisfying(
+            ElasticsearchException.class,
+            e -> assertThat(e.error().type()).isEqualTo("index_not_found_exception"));
   }
 }

@@ -285,6 +285,10 @@ function Diagram({
 		canvas.querySelectorAll('.op-non-selectable').forEach((element) => {
 			['tabindex', 'aria-pressed', 'aria-describedby'].forEach((attribute) => element.removeAttribute(attribute));
 			const label = getElementLabel(element);
+			if (label === '') {
+				['role', 'aria-label'].forEach((attribute) => element.removeAttribute(attribute));
+				return;
+			}
 			element.setAttribute('role', 'img');
 			element.setAttribute(
 				'aria-label',
@@ -545,7 +549,7 @@ function Diagram({
 					onBlur={() => setIsKeyboardFocused(false)}
 					onPointerOver={handleCanvasPointerOver}
 					onPointerLeave={() => setTooltipAnchor(null)}
-					className="absolute top-0 left-0 h-full min-h-[200px] w-full"
+					className="absolute top-0 left-0 h-full min-h-[200px] w-full select-none"
 				/>
 				<span
 					id={keyboardHintId}

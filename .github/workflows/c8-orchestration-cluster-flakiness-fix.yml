@@ -98,6 +98,10 @@ jobs:
     permissions:
       contents: read
       actions: write
+      # Reading the fix PRs either agent has open is what keeps this job from
+      # dispatching a test another PR already covers.
+      pull-requests: read
+      id-token: write # Vault JWT login
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -237,17 +241,53 @@ jobs:
           MAX_TARGETS: ${{ inputs.max_targets || '3' }}
         run: |
           set -euo pipefail
-          # Ask for extra candidates: some are dropped below because a fix branch
-          # for them already exists.
+          # The whole ranking, not a slice of it: the exclusions below -- a fix
+          # branch, or a fix PR either agent has open -- are applied first, and
+          # MAX_TARGETS is taken from what survives them. Truncating here would
+          # let a run of claimed tests at the top of the ranking dispatch
+          # nothing while eligible tests waited below the cut.
           node .github/scripts/oc-flakiness/pick.mjs \
             --reports "$RUNNER_TEMP/reports" --ledger "$RUNNER_TEMP/ledger.json" \
-            --max $(( MAX_TARGETS * 3 )) > "$RUNNER_TEMP/candidates.json"
+            --max 1000 > "$RUNNER_TEMP/candidates.json"
 
           gh api "repos/${REPO}/git/matching-refs/heads/flaky-fix/" --jq '.[].ref' \
             | sed 's#^refs/heads/##' > "$RUNNER_TEMP/branches.txt" || true
-          jq -c --rawfile branches "$RUNNER_TEMP/branches.txt" --argjson max "$MAX_TARGETS" '
+
+          # Specs an open bot fix PR already covers, as "<base ref>\t<spec>".
+          # The nightly triage agent fixes a whole root cause -- every spec one
+          # product change broke -- in a single PR, hours before this pick runs.
+          # That PR carries its own branch name and fingerprint, so the filter
+          # above cannot see it, and the tests it covers are picked again and
+          # fixed a second time, one branch and one PR per test.
+          #
+          # Not guarded with `|| true`: a guard that fails quietly is the state
+          # this change exists to end, and an empty claims list reads exactly
+          # like "nothing is covered". A failure here stops the dispatch.
+          {
+            gh pr list --repo "$REPO" --state open --label failing-test-fix \
+              --limit 100 --json number,baseRefName \
+              --jq '.[] | "\(.number) \(.baseRefName)"'
+            gh pr list --repo "$REPO" --state open --label flaky-test-fix \
+              --limit 100 --json number,baseRefName \
+              --jq '.[] | "\(.number) \(.baseRefName)"'
+          } | sort -u > "$RUNNER_TEMP/open-fix-prs.txt"
+          : > "$RUNNER_TEMP/claimed.txt"
+          while read -r number base; do
+            [[ -n "${number:-}" ]] || continue
+            gh api "repos/${REPO}/pulls/${number}/files" --paginate --jq '.[].filename' \
+              | sed -n "s#^qa/c8-orchestration-cluster-e2e-test-suite/#${base}\t#p" \
+              >> "$RUNNER_TEMP/claimed.txt"
+          done < "$RUNNER_TEMP/open-fix-prs.txt"
+
+          jq -c --rawfile branches "$RUNNER_TEMP/branches.txt" \
+                --rawfile claimed "$RUNNER_TEMP/claimed.txt" \
+                --argjson max "$MAX_TARGETS" '
             ($branches | split("\n")) as $taken
-            | [.[] | select(("flaky-fix/" + .version + "-" + .fp) as $b | $taken | index($b) | not)]
+            | ($claimed | split("\n")) as $busy
+            | [.[]
+               | select(("flaky-fix/" + .version + "-" + .fp) as $b | $taken | index($b) | not)
+               | select(((if .version == "main" then "main" else "stable/" + .version end)
+                          + "\t" + .file) as $c | $busy | index($c) | not)]
             | .[0:$max]
           ' "$RUNNER_TEMP/candidates.json" > "$RUNNER_TEMP/targets.json"
 
@@ -258,6 +298,19 @@ jobs:
             echo "|---|---|---|---|---|---|"
             jq -r '.[] | "| \(.version) | `\(.file)` › \(.titlePath | join(" › ")) | \(.cells | join(", ")) | \(.flaky) | \(.failed) | \(.passed) |"' \
               "$RUNNER_TEMP/targets.json"
+            covered=$(jq -r --rawfile claimed "$RUNNER_TEMP/claimed.txt" '
+              ($claimed | split("\n")) as $busy
+              | [.[]
+                 | select(((if .version == "main" then "main" else "stable/" + .version end)
+                            + "\t" + .file) as $c | $busy | index($c))
+                 | "- `\(.file)` (\(.version))"]
+              | .[0:10] | join("\n")' "$RUNNER_TEMP/candidates.json")
+            if [[ -n "$covered" ]]; then
+              echo
+              echo "Not dispatched -- an open fix PR already covers these:"
+              echo
+              echo "$covered"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
           jq . "$RUNNER_TEMP/targets.json"
 
@@ -267,9 +320,10 @@ jobs:
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
             secret/data/products/qa/ci/common SLACK_BOT_USER_OAUTH_TOKEN ;
@@ -277,15 +331,16 @@ jobs:
       - name: Generate GitHub App Token
         id: github-token
         if: github.event_name == 'schedule' || inputs.dispatch
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
           github-app-private-key-vault-key: GITHUB_APP_SECRET
           github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
-          vault-auth-method: approle
-          vault-auth-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-auth-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-url: ${{ secrets.VAULT_ADDR }}
           owner: camunda
           repositories: camunda
@@ -424,6 +479,8 @@ jobs:
           if [[ -n "$(jq -r '.ts // ""' <<< "$board")" ]]; then
             bash "$s/board-store.sh" publish "$date_key" > /dev/null \
               || echo "::warning::could not rewrite the daily board message"
+            bash "$s/board-store.sh" thread "$date_key" > /dev/null \
+              || echo "::warning::could not rewrite the merged-fixes reply"
             exit 0
           fi
 
@@ -438,6 +495,11 @@ jobs:
           bash "$s/board-store.sh" ts "$date_key" \
             "$(jq -r .ts <<< "$posted")" "$(jq -r .channel <<< "$posted")" > /dev/null \
             || echo "::warning::posted the board but could not store its message id"
+
+          # The merged fixes hang off the board as a thread reply, so the
+          # message itself stays about the day's own runs.
+          bash "$s/board-store.sh" thread "$date_key" > /dev/null \
+            || echo "::warning::could not post the merged-fixes reply"
 
       - name: Dispatch one run per test
         if: github.event_name == 'schedule' || inputs.dispatch
@@ -489,14 +551,18 @@ jobs:
           job_name: "c8-orchestration-cluster-flakiness-fix/pick"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   janitor:
     name: Delete abandoned flaky-fix branches
     if: github.event_name == 'schedule' || inputs.spec == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -508,15 +574,16 @@ jobs:
 
       - name: Generate GitHub App Token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
           github-app-private-key-vault-key: GITHUB_APP_SECRET
           github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
-          vault-auth-method: approle
-          vault-auth-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-auth-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-url: ${{ secrets.VAULT_ADDR }}
           owner: camunda
           repositories: camunda
@@ -550,8 +617,9 @@ jobs:
           job_name: "c8-orchestration-cluster-flakiness-fix/janitor"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # ─── Fix mode: one test ───────────────────────────────────────────────────
   prepare:
@@ -559,6 +627,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.spec != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     outputs:
       skip: ${{ steps.prep.outputs.skip }}
       target_ref: ${{ steps.prep.outputs.target_ref }}
@@ -632,18 +703,23 @@ jobs:
           job_name: "c8-orchestration-cluster-flakiness-fix/prepare"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   baseline:
     name: Baseline
     needs: [prepare]
     if: needs.prepare.outputs.skip == 'false'
     uses: ./.github/workflows/c8-orchestration-cluster-flakiness-shards.yml
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
-      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
     with:
       version: ${{ inputs.version }}
       test_ref: ${{ needs.prepare.outputs.target_ref }}
@@ -660,10 +736,14 @@ jobs:
     needs: [prepare, baseline]
     if: ${{ !cancelled() && needs.baseline.outputs.verdict == 'scored' }}
     uses: ./.github/workflows/c8-orchestration-cluster-flakiness-agent.yml
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
-      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
     with:
       version: ${{ inputs.version }}
       target_ref: ${{ needs.prepare.outputs.target_ref }}
@@ -681,10 +761,14 @@ jobs:
     needs: [prepare, fix1]
     if: ${{ !cancelled() && needs.fix1.outputs.changed == 'true' }}
     uses: ./.github/workflows/c8-orchestration-cluster-flakiness-shards.yml
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
-      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
     with:
       version: ${{ inputs.version }}
       test_ref: ${{ needs.fix1.outputs.sha }}
@@ -702,6 +786,9 @@ jobs:
     if: ${{ !cancelled() && needs.validate1.outputs.verdict != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     outputs:
       run_iter2: ${{ steps.next.outputs.run_iter2 }}
       base: ${{ steps.next.outputs.base }}
@@ -742,18 +829,23 @@ jobs:
           job_name: "c8-orchestration-cluster-flakiness-fix/plan-iter2"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   fix2:
     name: Fix attempt 2
     needs: [prepare, plan-iter2]
     if: ${{ !cancelled() && needs.plan-iter2.outputs.run_iter2 == 'true' }}
     uses: ./.github/workflows/c8-orchestration-cluster-flakiness-agent.yml
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
-      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
     with:
       version: ${{ inputs.version }}
       target_ref: ${{ needs.prepare.outputs.target_ref }}
@@ -771,10 +863,14 @@ jobs:
     needs: [prepare, fix2]
     if: ${{ !cancelled() && needs.fix2.outputs.changed == 'true' }}
     uses: ./.github/workflows/c8-orchestration-cluster-flakiness-shards.yml
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
-      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
     with:
       version: ${{ inputs.version }}
       test_ref: ${{ needs.fix2.outputs.sha }}
@@ -792,9 +888,14 @@ jobs:
     if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.skip == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     outputs:
-      action: ${{ steps.final.outputs.action }}
-      reason: ${{ steps.final.outputs.reason }}
+      # `act` is allowed to overrule the verdict: only it knows whether the
+      # target branch gained the same fix while this run was validating.
+      action: ${{ steps.act.outputs.action || steps.final.outputs.action }}
+      reason: ${{ steps.act.outputs.reason || steps.final.outputs.reason }}
       rate: ${{ steps.final.outputs.rate }}
       pr_url: ${{ steps.act.outputs.pr_url }}
     steps:
@@ -843,15 +944,16 @@ jobs:
 
       - name: Generate GitHub App Token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
           github-app-private-key-vault-key: GITHUB_APP_SECRET
           github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
-          vault-auth-method: approle
-          vault-auth-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-auth-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-url: ${{ secrets.VAULT_ADDR }}
           owner: camunda
           repositories: camunda
@@ -879,12 +981,59 @@ jobs:
           gh api "repos/${REPO}/git/ref/heads/${BRANCH}" > /dev/null 2>&1 && branch_exists=true
           pr_url=""
 
+          superseded=false
+
           if [[ "$ACTION" == "open_pr" ]]; then
             best_sha="$ITER1_SHA"
             [[ "$BEST" == "iter2" ]] && best_sha="$ITER2_SHA"
             # Attempt 2 may have moved the branch past (or away from) the better attempt 1.
             gh api -X PATCH "repos/${REPO}/git/refs/heads/${BRANCH}" -f sha="$best_sha" -F force=true > /dev/null
 
+            # Validating a fix takes the better part of two hours, and the
+            # target branch moves underneath it: the nightly triage agent, or a
+            # person, may land the same correction meanwhile. A diff against the
+            # merge base cannot see that -- it still shows our change -- so each
+            # file this branch touches is compared against the target as it
+            # stands now. All equal means there is nothing left to propose.
+            # `status` first: for a rename `filename` is the destination alone,
+            # so comparing it would call the branch superseded while its removal
+            # of the old path is still unlanded. Only a file the branch modified
+            # in place can be judged by its contents; anything else keeps the
+            # branch and lets the PR be opened.
+            gh api "repos/${REPO}/compare/${TARGET_REF}...${BRANCH}" --paginate \
+              --jq '.files[]? | "\(.status) \(.filename)"' > "$RUNNER_TEMP/changed.txt"
+            superseded=true
+            while read -r status changed_file; do
+              [[ -n "$changed_file" ]] || continue
+              if [[ "$status" != "modified" ]]; then
+                superseded=false
+                break
+              fi
+              # A failed read must never read as a match. `gh api` can put
+              # an error body on stdout, so a value is kept only when the call
+              # succeeded and returned something that is actually a blob id:
+              # two identical error bodies would otherwise delete the branch.
+              if ! head_blob=$(gh api "repos/${REPO}/contents/${changed_file}?ref=${BRANCH}" \
+                --jq '.sha' 2>/dev/null); then
+                head_blob=""
+              fi
+              if ! base_blob=$(gh api "repos/${REPO}/contents/${changed_file}?ref=${TARGET_REF}" \
+                --jq '.sha' 2>/dev/null); then
+                base_blob=""
+              fi
+              if [[ ! "$head_blob" =~ ^[0-9a-f]{40}$ || "$head_blob" != "$base_blob" ]]; then
+                superseded=false
+                break
+              fi
+            done < "$RUNNER_TEMP/changed.txt"
+          fi
+
+          if [[ "$superseded" == "true" ]]; then
+            ACTION=superseded
+            REASON="the same change is already on ${TARGET_REF}"
+          fi
+
+          if [[ "$ACTION" == "open_pr" ]]; then
             gh label create flaky-test-fix --repo "$REPO" --color FBCA04 \
               --description "Bot-opened fix for a flaky orchestration cluster E2E/API test" 2>/dev/null || true
             title=$(jq -r '.[-1]' <<< "$TITLE_PATH" | cut -c1-70)
@@ -949,7 +1098,11 @@ jobs:
             gh api -X DELETE "repos/${REPO}/git/refs/heads/${BRANCH}"
             echo "Deleted ${BRANCH}: ${REASON}"
           fi
-          echo "pr_url=${pr_url}" >> "$GITHUB_OUTPUT"
+          {
+            echo "pr_url=${pr_url}"
+            echo "action=${ACTION}"
+            echo "reason=${REASON}"
+          } >> "$GITHUB_OUTPUT"
 
           {
             echo "### ${ACTION}"
@@ -969,8 +1122,8 @@ jobs:
         env:
           TOKEN: ${{ steps.github-token.outputs.token }}
           REPO: ${{ github.repository }}
-          ACTION: ${{ steps.final.outputs.action }}
-          REASON: ${{ steps.final.outputs.reason }}
+          ACTION: ${{ steps.act.outputs.action || steps.final.outputs.action }}
+          REASON: ${{ steps.act.outputs.reason || steps.final.outputs.reason }}
           PR_URL: ${{ steps.act.outputs.pr_url }}
           FP: ${{ needs.prepare.outputs.fp }}
           VERSION: ${{ inputs.version }}
@@ -984,6 +1137,14 @@ jobs:
             delete_branch)  cooldown=$(date -u -d '7 days'  +%Y-%m-%dT%H:%M:%SZ) ;;
             not_reproduced) cooldown=$(date -u -d '3 days'  +%Y-%m-%dT%H:%M:%SZ) ;;
             blocked)        cooldown=$(date -u -d '1 day'   +%Y-%m-%dT%H:%M:%SZ) ;;
+            # Someone else's fix landed. Give the nightlies one night to say
+            # whether it held: if it did, the test stops being a candidate on
+            # its own; if it did not, the agent may pick it up again tomorrow.
+            # Expressed as a wall-clock time rather than "+1 day" because this
+            # verdict arrives mid-morning, two hours or so after the 06:00 pick
+            # that dispatched the run -- a 24-hour cooldown would outlive
+            # tomorrow's pick and hold the test back a second night.
+            superseded)     cooldown=$(date -u -d 'tomorrow' +%Y-%m-%dT05:00:00Z) ;;
             *)              cooldown="" ;;
           esac
           run_url="${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}"
@@ -1038,8 +1199,9 @@ jobs:
           job_name: "c8-orchestration-cluster-flakiness-fix/decide"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # ─── Live Slack board ─────────────────────────────────────────────────────
   # One row of the pick job's daily message, rewritten the moment this run
@@ -1054,6 +1216,9 @@ jobs:
     # The verdict is already on the state branch, in the run summary and -- for
     # a fix -- in the PR. Reporting it to Slack failing must not turn a run
     # that opened a fix PR red; the job itself still shows the failure.
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1073,24 +1238,26 @@ jobs:
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
             secret/data/products/qa/ci/common SLACK_BOT_USER_OAUTH_TOKEN ;
 
       - name: Generate GitHub App Token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
           github-app-private-key-vault-key: GITHUB_APP_SECRET
           github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
-          vault-auth-method: approle
-          vault-auth-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-auth-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-url: ${{ secrets.VAULT_ADDR }}
           owner: camunda
           repositories: camunda
@@ -1161,8 +1328,9 @@ jobs:
           job_name: "c8-orchestration-cluster-flakiness-fix/board"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # ─── Copilot review round ─────────────────────────────────────────────────
   # The fix PR is opened ready for review, so Copilot reviews it within a couple
@@ -1177,6 +1345,9 @@ jobs:
     if: always() && needs.decide.outputs.pr_url != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     outputs:
       pr: ${{ steps.copilot_review.outputs.pr }}
       threads: ${{ steps.copilot_review.outputs.thread_count }}
@@ -1196,15 +1367,16 @@ jobs:
 
       - name: Generate GitHub App Token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
           github-app-private-key-vault-key: GITHUB_APP_SECRET
           github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
-          vault-auth-method: approle
-          vault-auth-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-auth-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-url: ${{ secrets.VAULT_ADDR }}
           owner: camunda
           repositories: camunda
@@ -1361,8 +1533,9 @@ jobs:
           job_name: "c8-orchestration-cluster-flakiness-fix/flaky-review-fetch"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   flaky-review-agent:
     name: Answer the Copilot review
@@ -1372,6 +1545,9 @@ jobs:
       && needs.flaky-review-fetch.outputs.threads != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     outputs:
       job_id: ${{ job.check_run_id }}
     env:
@@ -1400,9 +1576,10 @@ jobs:
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
-          method: approle
-          roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secretId: ${{ secrets.VAULT_SECRET_ID }}
+          method: jwt
+          role: ${{ secrets.VAULT_JWT_ROLE }}
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           exportEnv: false
           secrets: |
             secret/data/products/qa/ci/common CLAUDE_API_KEY | ANTHROPIC_API_KEY ;
@@ -1470,7 +1647,8 @@ jobs:
           flaky test \`${SPEC}\` on ${VERSION}. Copilot has reviewed it. Answer that review now, in
           this run -- this is the ONLY automated round, and the human reviewer sees the result next.
 
-          Read "## Review-Response Agent" in /tmp/flaky-agent-manual.md before you start. It is the
+          Read "## Review-Response Agent" in /tmp/flaky-agent-manual.md before you start, and follow
+          its "## Code Comments" section for any code comment you add or keep. It is the
           contract for this step, with two differences that OVERRIDE it here, because this workflow
           keeps you credential-free:
 
@@ -1585,6 +1763,9 @@ jobs:
     if: always() && needs.flaky-review-agent.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1604,8 +1785,9 @@ jobs:
           job_id: ${{ needs.flaky-review-agent.outputs.job_id }}
           build_status: ${{ needs.flaky-review-agent.result }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   # Publication is a job of its own, on a runner the responder never touched.
   # The agent could otherwise leave something behind that runs here while a
@@ -1622,6 +1804,9 @@ jobs:
       && needs.flaky-review-fetch.outputs.threads != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
     env:
       SUITE_PATH: qa/c8-orchestration-cluster-e2e-test-suite
     steps:
@@ -1655,15 +1840,16 @@ jobs:
 
       - name: Generate GitHub App Token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
           github-app-private-key-vault-key: GITHUB_APP_SECRET
           github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
-          vault-auth-method: approle
-          vault-auth-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-auth-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-auth-method: jwt
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           vault-url: ${{ secrets.VAULT_ADDR }}
           owner: camunda
           repositories: camunda
@@ -2024,5 +2210,6 @@ jobs:
           job_name: "c8-orchestration-cluster-flakiness-fix/review-publish"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

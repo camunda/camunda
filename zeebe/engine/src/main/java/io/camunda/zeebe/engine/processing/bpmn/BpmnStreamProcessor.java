@@ -35,10 +35,12 @@ import io.camunda.zeebe.engine.state.immutable.ProcessState;
 import io.camunda.zeebe.engine.state.immutable.SuspensionState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.ExceededBatchRecordSizeException;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
@@ -47,8 +49,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 
+@NullMarked
 @ExcludeAuthorizationCheck
 public final class BpmnStreamProcessor
     implements TypedRecordProcessor<ProcessInstanceRecord>, SuspensionAware<ProcessInstanceRecord> {
@@ -68,6 +72,9 @@ public final class BpmnStreamProcessor
   private final EventTriggerBehavior eventTriggerBehavior;
   private final VariableBehavior variableBehavior;
   private final EventScopeInstanceState eventScopeInstanceState;
+
+  private final VariableSourceRecord listenerCompletionSource =
+      new VariableSourceRecord().setType(VariableOperationType.EXECUTION_LISTENER_COMPLETION);
 
   public BpmnStreamProcessor(
       final BpmnBehaviors bpmnBehaviors,
@@ -445,7 +452,10 @@ public final class BpmnStreamProcessor
                       context.getStorageOrdinal(),
                       context.getBpmnProcessId(),
                       context.getTenantId(),
-                      eventTrigger.getVariables());
+                      eventTrigger.getVariables(),
+                      listenerCompletionSource
+                          .setElementInstanceKey(context.getElementInstanceKey())
+                          .setElementId(context.getElementId()));
                 } catch (final ValidationException e) {
                   throw new IllegalArgumentException(
                       "Failed to merge variables produced by execution listener into scope "

@@ -54,6 +54,7 @@ import io.camunda.client.api.command.CreateDocumentLinkCommandStep1;
 import io.camunda.client.api.command.CreateGlobalTaskListenerCommandStep1;
 import io.camunda.client.api.command.CreateGroupCommandStep1;
 import io.camunda.client.api.command.CreateMappingRuleCommandStep1;
+import io.camunda.client.api.command.CreateProbeCommandStep1;
 import io.camunda.client.api.command.CreateProcessInstanceCommandStep1;
 import io.camunda.client.api.command.CreateRoleCommandStep1;
 import io.camunda.client.api.command.CreateTenantCommandStep1;
@@ -89,11 +90,13 @@ import io.camunda.client.api.command.ResolveIncidentCommandStep1;
 import io.camunda.client.api.command.ResolveProcessInstanceIncidentsCommandStep1;
 import io.camunda.client.api.command.ResolveSecretsCommandStep1;
 import io.camunda.client.api.command.ResumeBatchOperationStep1;
+import io.camunda.client.api.command.ResumeProcessDefinitionCommandStep1;
 import io.camunda.client.api.command.ResumeProcessInstanceCommandStep1;
 import io.camunda.client.api.command.SetVariablesCommandStep1;
 import io.camunda.client.api.command.StatusRequestStep1;
 import io.camunda.client.api.command.StreamJobsCommandStep1;
 import io.camunda.client.api.command.SuspendBatchOperationStep1;
+import io.camunda.client.api.command.SuspendProcessDefinitionCommandStep1;
 import io.camunda.client.api.command.SuspendProcessInstanceCommandStep1;
 import io.camunda.client.api.command.TenantScopedClusterVariableCreationCommandStep1;
 import io.camunda.client.api.command.TenantScopedClusterVariableDeletionCommandStep1;
@@ -224,6 +227,7 @@ import io.camunda.client.api.statistics.request.ProcessInstanceWaitStateStatisti
 import io.camunda.client.api.statistics.request.UsageMetricsStatisticsRequest;
 import io.camunda.client.api.worker.JobClient;
 import io.camunda.client.api.worker.JobWorkerBuilderStep1;
+import io.camunda.client.api.worker.probe.ProbeWorkerBuilderStep1;
 import io.camunda.client.impl.command.ActivateAdHocSubProcessActivitiesCommandImpl;
 import io.camunda.client.impl.command.AddClockCommandImpl;
 import io.camunda.client.impl.command.AssignClientToGroupCommandImpl;
@@ -254,6 +258,7 @@ import io.camunda.client.impl.command.CreateDocumentLinkCommandImpl;
 import io.camunda.client.impl.command.CreateGlobalTaskListenerCommandImpl;
 import io.camunda.client.impl.command.CreateGroupCommandImpl;
 import io.camunda.client.impl.command.CreateMappingRuleCommandImpl;
+import io.camunda.client.impl.command.CreateProbeCommandImpl;
 import io.camunda.client.impl.command.CreateProcessInstanceCommandImpl;
 import io.camunda.client.impl.command.CreateRoleCommandImpl;
 import io.camunda.client.impl.command.CreateTenantCommandImpl;
@@ -291,11 +296,13 @@ import io.camunda.client.impl.command.ResolveIncidentCommandImpl;
 import io.camunda.client.impl.command.ResolveProcessInstanceIncidentsCommandImpl;
 import io.camunda.client.impl.command.ResolveSecretsCommandImpl;
 import io.camunda.client.impl.command.ResumeBatchOperationCommandImpl;
+import io.camunda.client.impl.command.ResumeProcessDefinitionCommandImpl;
 import io.camunda.client.impl.command.ResumeProcessInstanceCommandImpl;
 import io.camunda.client.impl.command.SetVariablesCommandImpl;
 import io.camunda.client.impl.command.StatusRequestImpl;
 import io.camunda.client.impl.command.StreamJobsCommandImpl;
 import io.camunda.client.impl.command.SuspendBatchOperationCommandImpl;
+import io.camunda.client.impl.command.SuspendProcessDefinitionCommandImpl;
 import io.camunda.client.impl.command.SuspendProcessInstanceCommandImpl;
 import io.camunda.client.impl.command.TenantScopedCreateClusterVariableImpl;
 import io.camunda.client.impl.command.TenantScopedDeleteClusterVariableImpl;
@@ -429,6 +436,7 @@ import io.camunda.client.impl.util.JobWorkerExecutors;
 import io.camunda.client.impl.util.VersionUtil;
 import io.camunda.client.impl.worker.JobClientImpl;
 import io.camunda.client.impl.worker.JobWorkerBuilderImpl;
+import io.camunda.client.impl.worker.probe.ProbeWorkerBuilderImpl;
 import io.camunda.zeebe.gateway.protocol.GatewayGrpc;
 import io.camunda.zeebe.gateway.protocol.GatewayGrpc.GatewayStub;
 import io.grpc.CallCredentials;
@@ -810,6 +818,16 @@ public final class CamundaClientImpl implements CamundaClient {
   }
 
   @Override
+  public SuspendProcessDefinitionCommandStep1 newSuspendProcessDefinitionCommand() {
+    return new SuspendProcessDefinitionCommandImpl(config, httpClient, jsonMapper);
+  }
+
+  @Override
+  public ResumeProcessDefinitionCommandStep1 newResumeProcessDefinitionCommand() {
+    return new ResumeProcessDefinitionCommandImpl(config, httpClient, jsonMapper);
+  }
+
+  @Override
   public DeleteProcessInstanceCommandStep1 newDeleteProcessInstanceCommand(
       final long processInstanceKey) {
     return new DeleteProcessInstanceCommandImpl(processInstanceKey, config, httpClient, jsonMapper);
@@ -939,6 +957,17 @@ public final class CamundaClientImpl implements CamundaClient {
     return new JobWorkerBuilderImpl(
         config,
         jobClient,
+        executorResource.scheduledExecutor(),
+        executorResource.jobHandlingExecutor(),
+        closeables);
+  }
+
+  @Override
+  public ProbeWorkerBuilderStep1 newProbeWorker() {
+    return new ProbeWorkerBuilderImpl(
+        config,
+        httpClient,
+        jsonMapper,
         executorResource.scheduledExecutor(),
         executorResource.jobHandlingExecutor(),
         closeables);
@@ -1814,6 +1843,11 @@ public final class CamundaClientImpl implements CamundaClient {
   }
 
   @Override
+  public CreateProbeCommandStep1 newCreateProbeCommand() {
+    return new CreateProbeCommandImpl(config, httpClient, jsonMapper);
+  }
+
+  @Override
   public IncidentProcessInstanceStatisticsByDefinitionRequest
       newIncidentProcessInstanceStatisticsByDefinitionRequest(final int errorHashCode) {
     return new IncidentProcessInstanceStatisticsByDefinitionRequestImpl(
@@ -1904,7 +1938,7 @@ public final class CamundaClientImpl implements CamundaClient {
 
   @Override
   public ListSecretsCommandStep1 newListSecretsCommand() {
-    return new ListSecretsCommandImpl(httpClient);
+    return new ListSecretsCommandImpl(httpClient, jsonMapper);
   }
 
   private JobClient newJobClient() {

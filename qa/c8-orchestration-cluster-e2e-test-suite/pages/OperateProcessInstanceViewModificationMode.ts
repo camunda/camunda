@@ -97,9 +97,9 @@ export class OperateProcessInstanceViewModificationModePage {
     this.moveAllButtononPopup = page
       .getByTestId('popover')
       .getByRole('button', {name: /Move all/i});
-    this.cancelButtonPopup = page.getByRole('button', {
-      name: /Cancel selected instance in this (flow node|element)/i,
-    });
+    this.cancelButtonPopup = page.getByTitle(
+      /Cancel selected instance in this (flow node|element)/i,
+    );
     this.reviewModificationsButton = page.getByRole('button', {
       name: /Apply Modifications|Review Modifications/,
     });
@@ -138,9 +138,9 @@ export class OperateProcessInstanceViewModificationModePage {
     this.addSingleFlowNodeInstanceButton = page.getByRole('button', {
       name: 'Add single element instance',
     });
-    this.moveSelectedInstanceButton = page.getByRole('button', {
-      name: /Move selected instance in this (flow node|element) to another target/,
-    });
+    this.moveSelectedInstanceButton = page.getByTitle(
+      /Move selected instance in this (flow node|element) to another target/,
+    );
     this.modificationModeText = page.getByText(
       'Process Instance Modification Mode',
     );
@@ -608,8 +608,6 @@ export class OperateProcessInstanceViewModificationModePage {
     const jsonEditorModal =
       this.newVariableByIndex(variableIndex).jsonEditorModal;
     await expect(jsonEditorModal.header).toBeVisible();
-    // await expect(jsonEditorModal.inputField).toBeVisible();
-    // await expect(jsonEditorModal.inputField).toBeEnabled();
     await expect(this.page.getByRole('dialog').getByRole('code')).toBeVisible();
     await this.fillMonacoEditor(jsonEditorModal.inputField, json);
     await jsonEditorModal.applyButton.click();
@@ -627,8 +625,6 @@ export class OperateProcessInstanceViewModificationModePage {
     const jsonEditorModal =
       this.editableExistingVariableByName(variableName).jsonEditorModal;
     await expect(jsonEditorModal.header).toBeVisible();
-    // await expect(jsonEditorModal.inputField).toBeVisible();
-    // await expect(jsonEditorModal.inputField).toBeEnabled();
     await expect(this.page.getByRole('dialog').getByRole('code')).toBeVisible();
     await jsonEditorModal.inputField.evaluate((el: HTMLElement) => el.focus());
     await this.clearMonacoEditor();

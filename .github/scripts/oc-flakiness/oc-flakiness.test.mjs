@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 
-import {initBoard, mergeTargets, render, setRow} from './board.mjs';
+import {initBoard, mergeTargets, render, renderPostMerge, setRow} from './board.mjs';
 import {cellForArtifact} from './cells.mjs';
 import {final, next} from './decide.mjs';
 import {pick} from './pick.mjs';
@@ -530,6 +530,19 @@ test('should replace only the row of the test that finished', () => {
   assert.match(text, /:white_check_mark: 1 fixed \(1 at 100%\)/);
   assert.match(text, /<https:\/\/github\.com\/camunda\/camunda\/pull\/123\|PR #123 fixed — 100% pass rate>/);
   assert.match(text, /\*1\/2 run\(s\) resolved\*/);
+});
+
+test('should report a run whose fix landed on the target branch first as resolved, not as a fix', () => {
+  const board = setRow(initBoard({targets: [targets[0]], date: '2026-11-12'}), {
+    fp: 'aaaa1111',
+    status: 'superseded',
+    detail: 'the same change is already on stable/8.10',
+  });
+  const text = render(board);
+  assert.match(text, /:no_entry_sign: 1 skipped/);
+  assert.match(text, /superseded — the same change landed on the target branch first/);
+  assert.match(text, /\*1\/1 run\(s\) resolved\*/);
+  assert.doesNotMatch(text, /fixed/);
 });
 
 test('should report a fix that only cleared the threshold without claiming it is fixed outright', () => {
@@ -1064,7 +1077,7 @@ test('the board names every unsettled fix and sums up the ones that held', () =>
   });
 
   // when
-  const text = render(board, {now: new Date('2026-11-17T06:00:00Z')});
+  const text = renderPostMerge(board);
 
   // then
   assert.match(text, /Merged fixes — 5 under watch/);
@@ -1081,6 +1094,19 @@ test('the board names every unsettled fix and sums up the ones that held', () =>
     'the nights behind the count are what makes it worth reading',
   );
   assert.match(text, /1 of them merged before the report window starts/);
+  assert.doesNotMatch(
+    render(board, {now: new Date('2026-11-17T06:00:00Z')}),
+    /Merged fixes/,
+    'the board message carries the day\'s own runs; the merged fixes go in the thread',
+  );
+});
+
+test('there is no merged-fixes reply to post before anything has merged', () => {
+  // given
+  const board = initBoard({targets: [], date: '2026-11-17'});
+
+  // when / then
+  assert.equal(renderPostMerge(board), '');
 });
 
 test('a second pick in a day replaces the post-merge verdicts it carries', () => {

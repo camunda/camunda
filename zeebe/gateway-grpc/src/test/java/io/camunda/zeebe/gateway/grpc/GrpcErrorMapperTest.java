@@ -101,6 +101,28 @@ final class GrpcErrorMapperTest {
   }
 
   @Test
+  void shouldAddDetailsForPartitionInRecoveryException() throws InvalidProtocolBufferException {
+    // given - the request was rejected by other partitions before a recovering one was found
+    final var exception = new PartitionInRecoveryException(3);
+    final var detailException =
+        new BrokerErrorException(new BrokerError(ErrorCode.RESOURCE_EXHAUSTED, "backpressure"));
+    final Status expectedDetail =
+        StatusProto.fromThrowable(
+            new GrpcErrorMapper(NOPLogger.NOP_LOGGER).mapError(detailException));
+    exception.addSuppressed(detailException);
+
+    // when
+    final Status status = StatusProto.fromThrowable(errorMapper.mapError(exception));
+
+    // then
+    assertThat(status.getCode()).isEqualTo(Code.UNAVAILABLE.value());
+    assertThat(status.getDetailsCount()).isEqualTo(1);
+    final Status statusDetail = status.getDetails(0).unpack(Status.class);
+    assertThat(statusDetail.getCode()).isEqualTo(expectedDetail.getCode());
+    assertThat(statusDetail.getMessage()).isEqualTo(expectedDetail.getMessage());
+  }
+
+  @Test
   void shouldAddDetailsForRequestRetriesExhaustedException() throws InvalidProtocolBufferException {
     // given
     final var exception = new RequestRetriesExhaustedException();

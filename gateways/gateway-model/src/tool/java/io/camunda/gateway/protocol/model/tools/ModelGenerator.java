@@ -36,9 +36,9 @@ import org.yaml.snakeyaml.Yaml;
  *
  * <p>Each emission is built as a Roaster {@link JavaSource} so the structure (fields, ctor,
  * accessors, builder, enums) is shaped via an AST API rather than concatenated strings; the
- * resulting source text is prepended with the project's standard license header (read from the
- * file path passed as the third CLI argument, normally wired to the
- * {@code ${license.header.file}} Maven property).
+ * resulting source text is prepended with the project's standard license header (read from the file
+ * path passed as the third CLI argument, normally wired to the {@code ${license.header.file}} Maven
+ * property).
  */
 public final class ModelGenerator {
 
@@ -62,21 +62,19 @@ public final class ModelGenerator {
 
   /**
    * Static type-name overrides mirroring the deleted advanced execution's {@code <typeMappings>}.
-   * Only entries that cannot be derived from the spec live here — currently just the
-   * {@code OffsetDateTime} format mapping, which openapi-generator emits as a Java type but
-   * which we want surfaced as {@code String} so downstream code can validate the format
-   * manually. Filter-property aliases (e.g. {@code JobKeyFilterProperty} →
-   * {@code BasicStringFilterProperty}) are detected structurally at load time, see
-   * {@link #buildFilterPropertyAliases}.
+   * Only entries that cannot be derived from the spec live here — currently just the {@code
+   * OffsetDateTime} format mapping, which openapi-generator emits as a Java type but which we want
+   * surfaced as {@code String} so downstream code can validate the format manually. Filter-property
+   * aliases (e.g. {@code JobKeyFilterProperty} → {@code BasicStringFilterProperty}) are detected
+   * structurally at load time, see {@link #buildFilterPropertyAliases}.
    */
   private static final Map<String, String> STATIC_TYPE_OVERRIDES =
       Map.of("OffsetDateTime", "String");
 
   /**
-   * Property-key fingerprint of {@code BasicStringFilter}: any polymorphic parent whose
-   * "advanced" branch has exactly these properties is structurally a
-   * {@code BasicStringFilterProperty}. The matching {@code AdvancedStringFilter} fingerprint
-   * adds {@code $like}.
+   * Property-key fingerprint of {@code BasicStringFilter}: any polymorphic parent whose "advanced"
+   * branch has exactly these properties is structurally a {@code BasicStringFilterProperty}. The
+   * matching {@code AdvancedStringFilter} fingerprint adds {@code $like}.
    */
   private static final Set<String> BASIC_STRING_FILTER_PROPS =
       Set.of("$eq", "$neq", "$exists", "$in", "$notIn");
@@ -89,16 +87,24 @@ public final class ModelGenerator {
       Set.of("BasicStringFilterProperty", "StringFilterProperty");
 
   private final Map<String, Map<String, Object>> schemas = new LinkedHashMap<>();
+
   /** All allOf-$ref parent relationships; used for property/required inheritance lookup. */
   private final Map<String, String> parentOf = new LinkedHashMap<>();
-  /** Subset of parentOf where the child has its own properties — produces a Java {@code extends}. */
+
+  /**
+   * Subset of parentOf where the child has its own properties — produces a Java {@code extends}.
+   */
   private final Map<String, String> javaParentOf = new LinkedHashMap<>();
-  /** branch schema name -> ordered set of parent schema names whose oneOf list includes the branch. */
+
+  /**
+   * branch schema name -> ordered set of parent schema names whose oneOf list includes the branch.
+   */
   private final Map<String, Set<String>> oneOfParentsOf = new LinkedHashMap<>();
+
   /**
    * Filter-property aliases discovered structurally at load time: maps a polymorphic parent like
-   * {@code JobKeyFilterProperty} to its canonical equivalent {@code BasicStringFilterProperty}
-   * when their "advanced" branches share the same property fingerprint.
+   * {@code JobKeyFilterProperty} to its canonical equivalent {@code BasicStringFilterProperty} when
+   * their "advanced" branches share the same property fingerprint.
    */
   private final Map<String, String> filterPropertyAliases = new LinkedHashMap<>();
 
@@ -176,9 +182,7 @@ public final class ModelGenerator {
             for (final var entry : list) {
               if (entry instanceof Map<?, ?> m && m.containsKey("$ref")) {
                 final String branch = refName((String) m.get("$ref"));
-                oneOfParentsOf
-                    .computeIfAbsent(branch, k -> new LinkedHashSet<>())
-                    .add(parentName);
+                oneOfParentsOf.computeIfAbsent(branch, k -> new LinkedHashSet<>()).add(parentName);
               }
             }
           }
@@ -186,16 +190,16 @@ public final class ModelGenerator {
   }
 
   /**
-   * Detect polymorphic filter-property parents that are structurally equivalent to
-   * {@code BasicStringFilterProperty} or {@code StringFilterProperty} and register them as
-   * aliases. This replaces an otherwise-static list of ~18 explicit type mappings; if the spec
-   * grows another {@code <Foo>KeyFilterProperty} with the same shape, no code change is needed.
+   * Detect polymorphic filter-property parents that are structurally equivalent to {@code
+   * BasicStringFilterProperty} or {@code StringFilterProperty} and register them as aliases. This
+   * replaces an otherwise-static list of ~18 explicit type mappings; if the spec grows another
+   * {@code <Foo>KeyFilterProperty} with the same shape, no code change is needed.
    *
    * <p>Detection rule: the schema is a polymorphic parent with a single $ref oneOf branch (the
-   * "advanced" filter class), and that class's own property keys equal exactly the canonical
-   * {@code $eq/$neq/$exists/$in/$notIn} fingerprint (or that fingerprint plus {@code $like}).
-   * The exact-match string branch is ignored — every filter-property schema carries one of those
-   * and it does not affect the Java type the consumer sees.
+   * "advanced" filter class), and that class's own property keys equal exactly the canonical {@code
+   * $eq/$neq/$exists/$in/$notIn} fingerprint (or that fingerprint plus {@code $like}). The
+   * exact-match string branch is ignored — every filter-property schema carries one of those and it
+   * does not affect the Java type the consumer sees.
    */
   @SuppressWarnings("unchecked")
   void buildFilterPropertyAliases() {
@@ -246,7 +250,10 @@ public final class ModelGenerator {
     return out;
   }
 
-  /** Whether {@code advanced.$eq} resolves to {@code String} — distinguishes string from enum filters. */
+  /**
+   * Whether {@code advanced.$eq} resolves to {@code String} — distinguishes string from enum
+   * filters.
+   */
   @SuppressWarnings("unchecked")
   private boolean filterValueIsString(final Map<String, Object> advanced) {
     if (!(advanced.get("properties") instanceof Map<?, ?> props)) {
@@ -265,10 +272,10 @@ public final class ModelGenerator {
 
   void emitAll(final Path outDir) throws IOException {
     Files.createDirectories(outDir);
-    final var counters = new java.util.concurrent.atomic.LongAdder[] {
-      new java.util.concurrent.atomic.LongAdder(),
-      new java.util.concurrent.atomic.LongAdder(),
-    };
+    final var counters =
+        new java.util.concurrent.atomic.LongAdder[] {
+          new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder(),
+        };
     final Set<String> emittedFiles =
         java.util.concurrent.ConcurrentHashMap.newKeySet(schemas.size());
     // Per-schema emission is independent (no shared mutable state across schemas), and
@@ -309,8 +316,8 @@ public final class ModelGenerator {
 
   /**
    * Write {@code content} to {@code path} only if the file is missing or its current contents
-   * differ. Skipping no-op writes lets Maven incremental compilation, spotless, and downstream
-   * jar packaging short-circuit when the spec hasn't changed.
+   * differ. Skipping no-op writes lets Maven incremental compilation, spotless, and downstream jar
+   * packaging short-circuit when the spec hasn't changed.
    */
   private static boolean writeIfChanged(final Path path, final String content) throws IOException {
     if (Files.exists(path)) {
@@ -383,7 +390,8 @@ public final class ModelGenerator {
     }
     final List<Object> values = (List<Object>) schema.get("enum");
     for (final var v : values) {
-      e.addEnumConstant(enumConstant(String.valueOf(v)) + "(\"" + escapeJava(String.valueOf(v)) + "\")");
+      e.addEnumConstant(
+          enumConstant(String.valueOf(v)) + "(\"" + escapeJava(String.valueOf(v)) + "\")");
     }
     e.addField().setPrivate().setFinal(true).setName("value").setType(String.class);
     e.addMethod()
@@ -409,7 +417,11 @@ public final class ModelGenerator {
             .setName("fromValue")
             .setReturnType(name)
             .setBody(
-                "for (final " + name + " b : " + name + ".values()) {\n"
+                "for (final "
+                    + name
+                    + " b : "
+                    + name
+                    + ".values()) {\n"
                     + "  if (b.value.equalsIgnoreCase(value)) {\n"
                     + "    return b;\n"
                     + "  }\n"
@@ -471,7 +483,12 @@ public final class ModelGenerator {
         subTypes.append("}");
         iface.addAnnotation(JSON_SUB_TYPES).setLiteralValue(subTypes.toString());
       }
-      iface.addMethod().setPublic().setName("get" + capitalize(javaName(prop))).setReturnType(String.class).setBody(null);
+      iface
+          .addMethod()
+          .setPublic()
+          .setName("get" + capitalize(javaName(prop)))
+          .setReturnType(String.class)
+          .setBody(null);
     }
     addGeneratedAnnotation(iface);
     return iface;
@@ -552,7 +569,8 @@ public final class ModelGenerator {
     }
     final List<Object> values = (List<Object>) schema.get("enum");
     for (final var v : values) {
-      e.addEnumConstant(enumConstant(String.valueOf(v)) + "(\"" + escapeJava(String.valueOf(v)) + "\")");
+      e.addEnumConstant(
+          enumConstant(String.valueOf(v)) + "(\"" + escapeJava(String.valueOf(v)) + "\")");
     }
     e.addField().setPrivate().setFinal(true).setName("value").setType(String.class);
     e.addMethod()
@@ -578,7 +596,11 @@ public final class ModelGenerator {
             .setName("fromValue")
             .setReturnType(name)
             .setBody(
-                "for (final " + name + " b : " + name + ".values()) {\n"
+                "for (final "
+                    + name
+                    + " b : "
+                    + name
+                    + ".values()) {\n"
                     + "  if (b.value.equalsIgnoreCase(value)) {\n"
                     + "    return b;\n"
                     + "  }\n"
@@ -625,8 +647,7 @@ public final class ModelGenerator {
     if (ownProps.isEmpty() && javaParent == null) {
       return;
     }
-    final MethodSource<JavaClassSource> ctor =
-        cls.addMethod().setConstructor(true).setProtected();
+    final MethodSource<JavaClassSource> ctor = cls.addMethod().setConstructor(true).setProtected();
     ctor.getJavaDoc()
         .setText(
             "Sole construction path. Public callers go through "
@@ -665,7 +686,13 @@ public final class ModelGenerator {
     for (final String arg : ownProps.keySet()) {
       final String fn = javaName(arg);
       if (useNullGuard) {
-        body.append("if (").append(fn).append(" != null) this.").append(fn).append(" = ").append(fn).append(";\n");
+        body.append("if (")
+            .append(fn)
+            .append(" != null) this.")
+            .append(fn)
+            .append(" = ")
+            .append(fn)
+            .append(";\n");
       } else {
         body.append("this.").append(fn).append(" = ").append(fn).append(";\n");
       }
@@ -711,10 +738,20 @@ public final class ModelGenerator {
                 .setName("add" + capitalized + "Item")
                 .setReturnType(enclosing)
                 .setBody(
-                    "if (this." + fieldName + " == null) {\n"
-                        + "  this." + fieldName + " = " + collectionInit + ";\n"
+                    "if (this."
+                        + fieldName
+                        + " == null) {\n"
+                        + "  this."
+                        + fieldName
+                        + " = "
+                        + collectionInit
+                        + ";\n"
                         + "}\n"
-                        + "this." + fieldName + ".add(" + fieldName + "Item);\n"
+                        + "this."
+                        + fieldName
+                        + ".add("
+                        + fieldName
+                        + "Item);\n"
                         + "return this;");
         add.addParameter(itemType, fieldName + "Item");
       }
@@ -738,13 +775,13 @@ public final class ModelGenerator {
     if (required && !nullableFlag) {
       getter.addAnnotation(NOT_NULL);
     }
-    final AnnotationSource<?> schemaAnno = getter.addAnnotation(SCHEMA).setStringValue("name", propName);
+    final AnnotationSource<?> schemaAnno =
+        getter.addAnnotation(SCHEMA).setStringValue("name", propName);
     if (description != null) {
       schemaAnno.setStringValue("description", description);
     }
     schemaAnno.setLiteralValue(
-        "requiredMode",
-        "Schema.RequiredMode." + (required ? "REQUIRED" : "NOT_REQUIRED"));
+        "requiredMode", "Schema.RequiredMode." + (required ? "REQUIRED" : "NOT_REQUIRED"));
     getter.addAnnotation(JSON_PROPERTY).setStringValue(propName);
     // Mark the getter return as nullable whenever the underlying field can hold null. NullAway
     // treats method-level @Nullable as a nullable return; equivalent for our purposes and
@@ -846,10 +883,7 @@ public final class ModelGenerator {
       final List<String> ownPropNames,
       final boolean hasParent) {
     final MethodSource<?> equals =
-        cls.addMethod()
-            .setPublic()
-            .setName("equals")
-            .setReturnType("boolean");
+        cls.addMethod().setPublic().setName("equals").setReturnType("boolean");
     equals.addAnnotation(Override.class);
     equals.addParameter("Object", "o").addAnnotation(NULLABLE);
     final StringBuilder eq = new StringBuilder();
@@ -864,7 +898,13 @@ public final class ModelGenerator {
           eq.append(" &&\n    ");
         }
         final String fn = javaName(ownPropNames.get(i));
-        eq.append("Objects.equals(this.").append(fn).append(", ").append(varName).append(".").append(fn).append(")");
+        eq.append("Objects.equals(this.")
+            .append(fn)
+            .append(", ")
+            .append(varName)
+            .append(".")
+            .append(fn)
+            .append(")");
       }
       if (hasParent) {
         eq.append(" &&\n    super.equals(o)");
@@ -901,7 +941,8 @@ public final class ModelGenerator {
     ts.append("StringBuilder sb = new StringBuilder();\n");
     ts.append("sb.append(\"class ").append(name).append(" {\\n\");\n");
     if (hasParent) {
-      ts.append("sb.append(\"    \").append(toIndentedString(super.toString())).append(\"\\n\");\n");
+      ts.append(
+          "sb.append(\"    \").append(toIndentedString(super.toString())).append(\"\\n\");\n");
     }
     for (final String prop : ownPropNames) {
       final String fn = javaName(prop);
@@ -974,9 +1015,7 @@ public final class ModelGenerator {
     final JavaInterfaceSource iBuild =
         Roaster.create(JavaInterfaceSource.class).setName("IBuild").setPublic();
     final List<Map.Entry<String, Map<String, Object>>> parentOptional =
-        javaParentOf.containsKey(name)
-            ? collectParentOptionalProps(name, requiredSet)
-            : List.of();
+        javaParentOf.containsKey(name) ? collectParentOptionalProps(name, requiredSet) : List.of();
     for (final var opt : parentOptional) {
       final String type = javaTypeForProperty(opt.getValue(), javaName(opt.getKey()));
       final boolean hasDefault = hasDefaultInit(opt.getValue(), type);
@@ -1019,11 +1058,7 @@ public final class ModelGenerator {
     for (final String r : required) {
       final var ps = findProperty(name, r);
       final String type = javaTypeForProperty(ps, javaName(r));
-      impl.addField()
-          .setPrivate()
-          .setName(javaName(r))
-          .setType(type)
-          .addAnnotation(NULLABLE);
+      impl.addField().setPrivate().setName(javaName(r)).setType(type).addAnnotation(NULLABLE);
     }
     // Parent-optional fields
     for (final var opt : parentOptional) {
@@ -1079,7 +1114,11 @@ public final class ModelGenerator {
               .setName(javaName(opt.getKey()))
               .setReturnType("IBuild")
               .setBody(
-                  "this." + javaName(opt.getKey()) + " = " + javaName(opt.getKey()) + ";\nreturn this;");
+                  "this."
+                      + javaName(opt.getKey())
+                      + " = "
+                      + javaName(opt.getKey())
+                      + ";\nreturn this;");
       m.addAnnotation(Override.class);
       final ParameterSource<?> p = m.addParameter(type, javaName(opt.getKey()));
       if (!hasDefault) {
@@ -1099,7 +1138,11 @@ public final class ModelGenerator {
               .setName(javaName(entry.getKey()))
               .setReturnType("IBuild")
               .setBody(
-                  "this." + javaName(entry.getKey()) + " = " + javaName(entry.getKey()) + ";\nreturn this;");
+                  "this."
+                      + javaName(entry.getKey())
+                      + " = "
+                      + javaName(entry.getKey())
+                      + ";\nreturn this;");
       m.addAnnotation(Override.class);
       final ParameterSource<?> p = m.addParameter(type, javaName(entry.getKey()));
       if (!hasDefault) {
@@ -1193,8 +1236,7 @@ public final class ModelGenerator {
   }
 
   /** Own properties = top-level + inline allOf object entries (no parent-chain inlining). */
-  private Map<String, Map<String, Object>> collectOwnProperties(
-      final Map<String, Object> schema) {
+  private Map<String, Map<String, Object>> collectOwnProperties(final Map<String, Object> schema) {
     final Map<String, Map<String, Object>> out = new LinkedHashMap<>();
     addPropertiesFromSchema(schema, out);
     return out;
@@ -1278,8 +1320,8 @@ public final class ModelGenerator {
   }
 
   /**
-   * Order: own props (declaration order) first, then parent's allCtorArgs recursively. Mirrors
-   * the deleted EnrichSpec.allCtorArgNames closure.
+   * Order: own props (declaration order) first, then parent's allCtorArgs recursively. Mirrors the
+   * deleted EnrichSpec.allCtorArgNames closure.
    */
   private List<String> allCtorArgNames(final String name) {
     final List<String> out = new ArrayList<>();
@@ -1385,21 +1427,23 @@ public final class ModelGenerator {
       return resolveRef(refName(ref));
     }
     if (fragment.get("allOf") instanceof List<?> list) {
-      final var first = list.stream()
-          .filter(Map.class::isInstance)
-          .map(o -> (Map<String, Object>) o)
-          .filter(m -> m.containsKey("$ref"))
-          .findFirst();
+      final var first =
+          list.stream()
+              .filter(Map.class::isInstance)
+              .map(o -> (Map<String, Object>) o)
+              .filter(m -> m.containsKey("$ref"))
+              .findFirst();
       if (first.isPresent()) {
         return resolveRef(refName((String) first.get().get("$ref")));
       }
     }
     if (fragment.get("oneOf") instanceof List<?> list) {
-      final var first = list.stream()
-          .filter(Map.class::isInstance)
-          .map(o -> (Map<String, Object>) o)
-          .filter(m -> m.containsKey("$ref"))
-          .findFirst();
+      final var first =
+          list.stream()
+              .filter(Map.class::isInstance)
+              .map(o -> (Map<String, Object>) o)
+              .filter(m -> m.containsKey("$ref"))
+              .findFirst();
       if (first.isPresent()) {
         return resolveRef(refName((String) first.get().get("$ref")));
       }
@@ -1486,7 +1530,8 @@ public final class ModelGenerator {
     if ("string".equals(propSchema.get("type")) && propSchema.get("enum") != null) {
       return capitalize(javaFieldName) + "Enum";
     }
-    if ("array".equals(propSchema.get("type")) && propSchema.get("items") instanceof Map<?, ?> items) {
+    if ("array".equals(propSchema.get("type"))
+        && propSchema.get("items") instanceof Map<?, ?> items) {
       final var im = (Map<String, Object>) items;
       if ("string".equals(im.get("type")) && im.get("enum") != null) {
         return "List<" + capitalize(javaFieldName) + "Enum>";
@@ -1507,7 +1552,8 @@ public final class ModelGenerator {
     if ("string".equals(propSchema.get("type")) && propSchema.get("enum") instanceof List<?>) {
       return propSchema;
     }
-    if ("array".equals(propSchema.get("type")) && propSchema.get("items") instanceof Map<?, ?> items) {
+    if ("array".equals(propSchema.get("type"))
+        && propSchema.get("items") instanceof Map<?, ?> items) {
       final var im = (Map<String, Object>) items;
       if ("string".equals(im.get("type")) && im.get("enum") instanceof List<?>) {
         return im;
@@ -1521,9 +1567,9 @@ public final class ModelGenerator {
   // ============================================================
 
   /**
-   * Default initializer for a property: own {@code default:} first, then any allOf $ref's
-   * {@code default:}, then any direct $ref's {@code default:}. Enums get an
-   * {@code EnumName.CONSTANT} initializer; primitives get a literal.
+   * Default initializer for a property: own {@code default:} first, then any allOf $ref's {@code
+   * default:}, then any direct $ref's {@code default:}. Enums get an {@code EnumName.CONSTANT}
+   * initializer; primitives get a literal.
    */
   private String resolvedDefaultLiteral(final Map<String, Object> propSchema, final String type) {
     if (propSchema == null) {
@@ -1666,9 +1712,9 @@ public final class ModelGenerator {
   /**
    * Convert an enum value to its UPPER_SNAKE_CASE Java constant name. Mirrors openapi-generator's
    * behaviour: splits camelCase boundaries with underscores, then upper-cases and replaces any
-   * remaining non-alphanumeric runs with a single underscore. Examples:
-   * "tenantId" -> "TENANT_ID", "processInstanceKey" -> "PROCESS_INSTANCE_KEY",
-   * "BPMN_PROCESS_ID" -> "BPMN_PROCESS_ID", "ASC" -> "ASC".
+   * remaining non-alphanumeric runs with a single underscore. Examples: "tenantId" -> "TENANT_ID",
+   * "processInstanceKey" -> "PROCESS_INSTANCE_KEY", "BPMN_PROCESS_ID" -> "BPMN_PROCESS_ID", "ASC"
+   * -> "ASC".
    */
   private static String enumConstant(final String s) {
     if (s == null || s.isEmpty()) {

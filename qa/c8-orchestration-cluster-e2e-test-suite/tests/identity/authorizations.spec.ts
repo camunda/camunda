@@ -85,13 +85,8 @@ test.describe.serial('component authorizations CRUD', () => {
       ownerType: NEW_COMPONENT_AUTHORIZATION.ownerType,
     });
 
-    // No owner is selected here: the owner field is now a search that only
-    // lists existing owners, and this role is intentionally never created.
-    // Resource ID validation is field-level and independent of the owner.
-    // selectAuthorizationOwnerType() already waits for the owner combobox's
-    // trigger to be visible, so no extra readiness wait is needed before
-    // moving on -- the search input itself only mounts once that trigger is
-    // opened, which this test never does.
+    // No owner selected: the owner search only lists existing owners, and this
+    // role is never created. Resource ID validation does not depend on the owner.
     await identityAuthorizationsPage.fillResourceId('invalid!!%');
     await expect(
       identityAuthorizationsPage.createAuthorizationModal,
@@ -171,6 +166,35 @@ test.describe.serial('component authorizations CRUD', () => {
       clickNext: true,
       timeout: 30000,
     });
+  });
+
+  test('filters the authorizations list by owner ID', async ({
+    page,
+    identityHeader,
+    identityAuthorizationsPage,
+  }) => {
+    await identityHeader.navigateToAuthorizations();
+    await identityAuthorizationsPage.selectResourceType(
+      NEW_COMPONENT_AUTHORIZATION.resourceType,
+    );
+    await expect(
+      identityAuthorizationsPage.getAuthorizationCell(NEW_AUTH_ROLE.id),
+    ).toBeVisible();
+
+    await identityAuthorizationsPage.ownerIdSearchInput.fill(
+      `${NEW_AUTH_ROLE.id}-no-match`,
+    );
+    await expect(
+      page.getByText('No results found', {exact: true}),
+    ).toBeVisible();
+    await expect(
+      identityAuthorizationsPage.getAuthorizationCell(NEW_AUTH_ROLE.id),
+    ).toBeHidden();
+
+    await identityAuthorizationsPage.ownerIdSearchInput.fill(NEW_AUTH_ROLE.id);
+    await expect(
+      identityAuthorizationsPage.getAuthorizationCell(NEW_AUTH_ROLE.id),
+    ).toBeVisible();
   });
 
   test('delete component authorization for role', async ({

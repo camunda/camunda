@@ -86,6 +86,28 @@
 		"admin": {
 			"configuredIdPatternInvalidError": "Doit comporter au plus 256 caractères et correspondre au modèle d'ID configuré pour ce cluster : {{pattern}}",
 			"adminPanelNavAria": "Navigation Admin",
+			"setup": {
+				"title": "Créer un utilisateur administrateur",
+				"username": "Nom d'utilisateur",
+				"usernamePlaceholder": "Saisissez le nom d'utilisateur",
+				"usernameRequired": "Nom d'utilisateur requis",
+				"password": "Mot de passe",
+				"passwordPlaceholder": "Saisissez le mot de passe",
+				"passwordRequirements": "Le mot de passe doit contenir au moins 6 caractères dont au moins un chiffre.",
+				"passwordRequired": "Mot de passe requis",
+				"confirmPassword": "Confirmer le mot de passe",
+				"confirmPasswordPlaceholder": "Confirmez le mot de passe",
+				"confirmPasswordRequired": "Confirmation du mot de passe requise",
+				"passwordsDoNotMatch": "Les mots de passe ne correspondent pas",
+				"name": "Nom complet",
+				"namePlaceholder": "Saisissez le nom complet",
+				"email": "E-mail",
+				"emailPlaceholder": "Saisissez l'e-mail",
+				"emailInvalid": "Veuillez saisir un e-mail valide",
+				"submit": "Créer l'utilisateur",
+				"submitting": "Création de l'utilisateur",
+				"genericError": "Une erreur s'est produite lors de la création de l'utilisateur administrateur. Veuillez réessayer."
+			},
 			"headerNavItemUsers": "Utilisateurs",
 			"headerNavItemGroups": "Groupes",
 			"headerNavItemRoles": "Rôles",
@@ -146,21 +168,21 @@
 				"claimValueColumn": "Valeur de la revendication",
 				"searchByMappingRuleId": "Rechercher par ID de règle de mappage",
 				"noMappingRules": "Aucune règle de mappage trouvée.",
-				"addMappingRule": "Ajouter une règle de mappage",
+				"addMappingRule": "Créer une règle de mappage",
 				"editMappingRule": "Modifier",
 				"deleteMappingRule": "Supprimer",
-				"addMappingRuleModalTitle": "Ajouter une règle de mappage",
+				"addMappingRuleModalTitle": "Créer une nouvelle règle de mappage",
 				"editMappingRuleModalTitle": "Modifier la règle de mappage",
 				"deleteMappingRuleModalTitle": "Supprimer la règle de mappage",
 				"deleteMappingRuleConfirmation": "Voulez-vous vraiment supprimer <strong>{{name}}</strong> ? Cette action est irréversible.",
 				"mappingRuleIdFieldLabel": "ID de règle de mappage",
 				"mappingRuleIdFieldPlaceholder": "Saisissez un ID unique",
 				"mappingRuleIdRequiredError": "L'ID de la règle de mappage est requis",
-				"mappingRuleIdInvalidError": "L'ID doit comporter au maximum 256 caractères et ne contenir que des lettres, des chiffres et _ ~ @ . + -",
+				"mappingRuleIdInvalidError": "Saisissez un ID de règle de mappage valide : au maximum 256 caractères, uniquement des lettres, des chiffres et _ ~ @ . + -",
 				"mappingRuleIdAlreadyExistsError": "Une règle de mappage avec cet ID existe déjà",
-				"mappingRuleNameFieldLabel": "Nom",
+				"mappingRuleNameFieldLabel": "Nom de la règle de mappage",
 				"mappingRuleNameFieldPlaceholder": "Saisissez un nom",
-				"mappingRuleNameRequiredError": "Le nom est requis",
+				"mappingRuleNameRequiredError": "Le nom de la règle de mappage est requis",
 				"claimNameFieldLabel": "Nom de la revendication",
 				"claimNameFieldPlaceholder": "Saisissez le nom de la revendication",
 				"claimNameRequiredError": "Le nom de la revendication est requis",
@@ -168,8 +190,9 @@
 				"claimValueFieldPlaceholder": "Saisissez la valeur de la revendication",
 				"claimValueRequiredError": "La valeur de la revendication est requise",
 				"cancelButton": "Annuler",
-				"saveButton": "Enregistrer",
-				"deleteButton": "Supprimer",
+				"createButton": "Créer une règle de mappage",
+				"updateButton": "Mettre à jour la règle de mappage",
+				"deleteButton": "Supprimer la règle de mappage",
 				"createMappingRuleSuccess": "Règle de mappage créée",
 				"updateMappingRuleSuccess": "Règle de mappage mise à jour",
 				"deleteMappingRuleSuccess": "Règle de mappage supprimée",
@@ -203,7 +226,7 @@
 				"emailInvalid": "Veuillez saisir une adresse e-mail valide",
 				"password": "Mot de passe",
 				"passwordRequired": "Le mot de passe est requis",
-				"confirmPassword": "Confirmer le mot de passe",
+				"confirmPassword": "Répéter le mot de passe",
 				"confirmPasswordRequired": "Veuillez confirmer le mot de passe",
 				"passwordsDoNotMatch": "Les mots de passe ne correspondent pas",
 				"resetPassword": "Réinitialiser le mot de passe",
@@ -234,7 +257,6 @@
 				"description": "Description",
 				"createGroup": "Créer un groupe",
 				"editGroup": "Modifier le groupe",
-				"updateGroup": "Mettre à jour le groupe",
 				"deleteGroup": "Supprimer le groupe",
 				"cancel": "Annuler",
 				"enterGroupId": "Saisissez l'ID du groupe",
@@ -373,6 +395,8 @@
 				"createClusterVariableError": "Impossible de créer la variable de cluster",
 				"updateClusterVariableError": "Impossible de mettre à jour la variable de cluster",
 				"deleteClusterVariableError": "Impossible de supprimer la variable de cluster",
+				"changeNotConfirmed": "Impossible de confirmer que la modification a été appliquée",
+				"changeNotConfirmedDescription": "Actualisez la page pour voir l'état le plus récent.",
 				"resourceSingular": "variable de cluster",
 				"resourcePlural": "variables de cluster"
 			},
@@ -389,23 +413,24 @@
 				"executionOrderAfter": "Après les écouteurs de niveau modèle",
 				"searchByListenerId": "Rechercher par ID d'écouteur",
 				"noGlobalTaskListeners": "Aucun écouteur global de tâche trouvé.",
-				"addGlobalTaskListener": "Ajouter un écouteur global de tâche",
+				"addGlobalTaskListener": "Créer un écouteur",
 				"editGlobalTaskListener": "Modifier",
 				"deleteGlobalTaskListener": "Supprimer",
-				"addGlobalTaskListenerModalTitle": "Ajouter un écouteur global de tâche",
-				"editGlobalTaskListenerModalTitle": "Modifier l'écouteur global de tâche",
-				"deleteGlobalTaskListenerModalTitle": "Supprimer l'écouteur global de tâche",
+				"addGlobalTaskListenerModalTitle": "Créer un écouteur de tâche utilisateur",
+				"editGlobalTaskListenerModalTitle": "Mettre à jour l'écouteur de tâche utilisateur",
+				"deleteGlobalTaskListenerModalTitle": "Supprimer l'écouteur de tâche utilisateur",
 				"deleteGlobalTaskListenerConfirmation": "Voulez-vous vraiment supprimer <strong>{{id}}</strong> ? Cette action est irréversible.",
-				"globalTaskListenerIdFieldLabel": "ID de l'écouteur",
+				"globalTaskListenerIdFieldLabel": "ID de l'écouteur de tâche",
 				"globalTaskListenerIdFieldPlaceholder": "Saisissez un ID unique",
 				"globalTaskListenerIdFieldHelperText": "Un identifiant unique pour cet écouteur",
-				"globalTaskListenerIdRequiredError": "L'ID de l'écouteur est requis",
-				"globalTaskListenerIdInvalidError": "L'ID de l'écouteur doit comporter au maximum 256 caractères et ne contenir que des lettres, des chiffres et _ ~ @ . + -",
+				"globalTaskListenerIdRequiredError": "L'ID est requis",
+				"globalTaskListenerIdInvalidError": "Saisissez un ID d'écouteur valide : au maximum 256 caractères, uniquement des lettres, des chiffres et _ ~ @ . + -",
+				"globalTaskListenerIdAlreadyExistsError": "Un écouteur de tâche global avec cet ID existe déjà",
 				"listenerTypeFieldLabel": "Type d'écouteur",
 				"listenerTypeFieldPlaceholder": "Saisissez un type d'écouteur",
 				"listenerTypeFieldHelperText": "Type de tâche à créer",
 				"listenerTypeRequiredError": "Le type d'écouteur est requis",
-				"listenerTypeInvalidError": "Le type d'écouteur doit comporter au maximum 256 caractères et ne contenir que des lettres, des chiffres et _ ~ @ . + -",
+				"listenerTypeInvalidError": "Saisissez un type d'écouteur valide : au maximum 256 caractères, uniquement des lettres, des chiffres et _ ~ @ . + -",
 				"eventTypeFieldLabel": "Types d'événement",
 				"selectEventTypesPlaceholder": "Choisir les événements",
 				"eventTypeRequiredError": "Au moins un type d'événement est requis",
@@ -423,7 +448,8 @@
 				"priorityFieldHelperText": "Priorité d'exécution (les valeurs les plus élevées s'exécutent en premier)",
 				"priorityMinError": "La priorité doit être un nombre entier égal ou supérieur à 0",
 				"cancelButton": "Annuler",
-				"saveButton": "Enregistrer",
+				"createButton": "Créer",
+				"updateButton": "Mettre à jour",
 				"deleteButton": "Supprimer",
 				"createGlobalTaskListenerSuccess": "Écouteur global de tâche créé",
 				"updateGlobalTaskListenerSuccess": "Écouteur global de tâche mis à jour",
@@ -440,7 +466,7 @@
 				"guideBody": "Pour plus d'informations, consultez le ",
 				"guideLinkLabel": "guide des autorisations",
 				"resourceTypeFilterLabel": "Type de ressource",
-				"filterByOwnerId": "Filtrer par ID de propriétaire",
+				"filterByOwnerId": "Rechercher par ID de propriétaire",
 				"createAuthorization": "Créer une autorisation",
 				"noAuthorizationsFound": "Aucune autorisation trouvée.",
 				"ownerTypeColumn": "Type de propriétaire",
@@ -450,8 +476,7 @@
 				"permissionsColumn": "Autorisations d'accès",
 				"deleteAuthorization": "Supprimer l'autorisation",
 				"cancelButton": "Annuler",
-				"createButton": "Créer",
-				"deleteButton": "Supprimer",
+				"createButton": "Créer une autorisation",
 				"addAuthorizationModalTitle": "Créer une autorisation",
 				"addAuthorizationIntro": "Accordez à un propriétaire l'accès à une ressource avec des permissions spécifiques. Pour plus d'informations, consultez le ",
 				"learnMoreLinkLabel": "guide des autorisations",
@@ -468,7 +493,7 @@
 				"clientIdFieldLabel": "ID de client",
 				"clientIdFieldPlaceholder": "Saisissez l'ID de client",
 				"ownerRequiredError": "Le propriétaire est obligatoire",
-				"ownerInvalidError": "Saisissez un ID valide d'au plus 256 caractères correspondant au motif {{pattern}}",
+				"ownerInvalidError": "Saisissez un ID de propriétaire valide, au maximum 256 caractères et correspondant au motif {{pattern}}",
 				"resourceTypeFieldLabel": "Type de ressource",
 				"resourceTypes": {
 					"AUDIT_LOG": "Journal d'audit",
@@ -500,10 +525,11 @@
 				"resourceIdFieldLabel": "ID de ressource",
 				"resourceIdFieldPlaceholder": "Saisissez l'ID de ressource, ou * pour toutes les ressources",
 				"resourceIdRequiredError": "L'ID de ressource est obligatoire",
-				"resourceIdInvalidError": "Saisissez un ID de ressource valide d'au plus 256 caractères correspondant au motif {{pattern}}, ou *",
+				"resourceIdInvalidError": "Saisissez un ID de ressource valide : au maximum 256 caractères, correspondant au motif {{pattern}}, ou *",
 				"secretNameFieldPlaceholder": "Saisissez le nom du secret, ou * pour tous les secrets",
 				"secretResourceIdHelperText": "Les secrets sont automatiquement préfixés par \"camunda.secrets.\". Saisissez * pour accorder l'accès à tous les secrets.",
 				"secretResourceIdInvalidError": "Saisissez un nom de secret valide correspondant au motif {{pattern}}, ou *",
+				"probeResourceIdInvalidError": "Saisissez un ID de sonde valide d'au plus 256 caractères sans espace, ou *",
 				"permissionsFieldLabel": "Sélectionnez au moins une permission",
 				"permissionsRequiredError": "Sélectionnez au moins une permission",
 				"permissionsUnavailable": "Aucune permission n'est disponible pour le type de ressource sélectionné.",
@@ -630,24 +656,30 @@
 				"createTenant": "Créer un locataire",
 				"editTenant": "Modifier",
 				"deleteTenant": "Supprimer",
-				"addTenantModalTitle": "Créer un locataire",
+				"tenantCreatedTitle": "Locataire créé",
+				"tenantCreatedDescription": "« {{name}} » a été créé avec succès.",
+				"nextStepHeading": "Prochaine étape : attribuez des entités à votre nouveau locataire",
+				"gotItButton": "Compris",
+				"connectorRoleInfo": "Attribuez le rôle « connector » à ce locataire pour attribuer automatiquement tous les clients ayant le même rôle.",
+				"connectorRoleInfoLink": "En savoir plus sur les locataires",
+				"addTenantModalTitle": "Créer un nouveau locataire",
 				"editTenantModalTitle": "Modifier le locataire",
 				"deleteTenantModalTitle": "Supprimer le locataire",
 				"deleteTenantConfirmation": "Voulez-vous vraiment supprimer <strong>{{name}}</strong> ? Cette action est irréversible.",
 				"cancel": "Annuler",
-				"createButton": "Créer",
-				"saveButton": "Enregistrer",
-				"deleteButton": "Supprimer",
+				"createButton": "Créer un locataire",
+				"updateButton": "Modifier le locataire",
+				"deleteButton": "Supprimer le locataire",
 				"tenantIdFieldLabel": "ID du locataire",
 				"tenantIdFieldPlaceholder": "Saisissez un ID unique",
 				"tenantIdHelperText": "Jusqu'à 31 caractères : lettres, chiffres, _ . -",
-				"tenantNameFieldLabel": "Nom",
+				"tenantNameFieldLabel": "Nom du locataire",
 				"tenantNameFieldPlaceholder": "Saisissez un nom",
 				"descriptionFieldLabel": "Description",
 				"descriptionFieldPlaceholder": "Saisissez une description (jusqu'à {{max}} caractères)",
 				"tenantIdRequiredError": "L'ID du locataire est obligatoire",
-				"tenantIdInvalidError": "L'ID doit comporter de 1 à 31 caractères, uniquement des lettres, des chiffres et _ . -",
-				"tenantNameRequiredError": "Le nom est obligatoire",
+				"tenantIdInvalidError": "Saisissez un ID de locataire valide : de 1 à 31 caractères, uniquement des lettres, des chiffres et _ . -",
+				"tenantNameRequiredError": "Le nom du locataire est requis",
 				"descriptionTooLongError": "La description doit comporter {{max}} caractères maximum",
 				"createTenantSuccess": "Locataire créé",
 				"createTenantError": "Impossible de créer le locataire",
@@ -661,6 +693,8 @@
 				"roleNameColumn": "Nom",
 				"mappingRuleIdColumn": "ID de la règle de mappage",
 				"mappingRuleNameColumn": "Nom",
+				"mappingRuleClaimNameColumn": "Nom du claim",
+				"mappingRuleClaimValueColumn": "Valeur du claim",
 				"clientIdColumn": "ID du client",
 				"members": {
 					"candidatesLoadError": "Impossible de charger les options",
@@ -749,6 +783,31 @@
 			"tasksPanelLabel": "Panneau des tâches",
 			"headerNavItemTasks": "Tâches",
 			"headerNavItemProcesses": "Processus",
+			"headerNavItemCases": "Dossiers",
+			"casesTitle": "Dossiers",
+			"casesOpenCount_one": "{{count}} dossier ouvert",
+			"casesOpenCount_other": "{{count}} dossiers ouverts",
+			"casesSearchLabel": "Rechercher par ID métier",
+			"casesClearSearch": "Effacer la recherche",
+			"casesColumnCase": "Dossier",
+			"casesColumnBusinessId": "ID métier",
+			"casesColumnStarted": "Démarré",
+			"casesColumnStatus": "Statut",
+			"casesStartedRelativeLabel": "Démarré",
+			"casesStartedAbsoluteLabel": "Démarré le",
+			"casesStatusActive": "Actif",
+			"casesStatusIncident": "Incident",
+			"casesStatusSuspended": "Suspendu",
+			"casesStatusCompleted": "Terminé",
+			"casesStatusTerminated": "Annulé",
+			"casesCaseLinkLabel": "{{title}}, {{businessId}}",
+			"casesNoOpenCasesHeading": "Aucun dossier ouvert",
+			"casesNoOpenCasesDescription": "Les dossiers sur lesquels vous pouvez travailler apparaissent ici.",
+			"casesNoMatchingCasesHeading": "Aucun dossier correspondant",
+			"casesNoMatchingCasesDescription": "Aucun dossier ouvert n’a un ID métier contenant « {{search}} ».",
+			"casesPageOutOfRangeHeading": "Aucun dossier sur cette page",
+			"casesPageOutOfRangeDescription": "La liste contient peut-être moins de dossiers qu’au moment où ce lien a été enregistré.",
+			"casesGoToFirstPage": "Aller à la première page",
 			"taskPanelNavAria": "Navigation Tasklist",
 			"headerThemeLabel": "Thème",
 			"headerThemeSystem": "Système",
@@ -917,10 +976,6 @@
 			"availableTasksDueAbsoluteLabel": "Dû le",
 			"availableTasksCompletedRelativeLabel": "Terminée",
 			"availableTasksCompletedAbsoluteLabel": "Terminée le",
-			"availableTasksNavLinkAssignedToMe": "Tâche assignée à moi: {{name}}",
-			"availableTasksNavLinkAssignedTask": "Tâche assignée: {{name}}",
-			"availableTasksNavLinkUnassignedTask": "Tâche non assignée: {{name}}",
-			"availableTasksNavLinkSuspendedTask": "{{label}} (suspendue)",
 			"customFiltersModalDeleteModalHeading": "Supprimer le filtre",
 			"customFiltersModalDeleteModalBody": "Le filtre personnalisé <strong>{{name}}</strong> sera supprimé.",
 			"customFiltersModalConfirmDeletionButton": "Confirmer la suppression",
@@ -1014,7 +1069,7 @@
 			"taskEmptyTaskAvailablePrompt": "Sélectionnez une tâche pour voir ses détails.",
 			"taskEmptyTutorial": "Suivez notre tutoriel pour <2>apprendre à créer des tâches.</2>",
 			"taskEmptyTutorialCta": "Voir le tutoriel",
-			"taskFiltersHeaderAria": "Filtres",
+			"taskFiltersHeaderAria": "Filtres: {{filter}}",
 			"taskFiltersUnassigned": "Non assignée",
 			"taskFiltersCompleted": "Terminée",
 			"taskFiltersAssignedToMe": "Assignée à moi",
@@ -1159,13 +1214,66 @@
 					"filters": {
 						"searchByName": "Rechercher par nom de processus",
 						"selectVersion": "Sélectionner une version de processus",
-						"searchByElement": "Rechercher par élément de processus"
+						"searchByElement": "Rechercher par élément de processus",
+						"batchOperationKey": "Clé d'opération par lot",
+						"endDateRange": "Plage de dates de fin",
+						"errorMessage": "Message d'erreur",
+						"finishedInstances": "Instances terminées",
+						"instancesStates": "États des instances",
+						"parentProcessInstanceKey": "Clé de l'instance de processus parente",
+						"processInstanceKey": "Clé(s) d'instance de processus",
+						"removeFilter": "Supprimer le filtre : {{label}}",
+						"runningInstances": "Instances en cours",
+						"startDateRange": "Plage de dates de début"
+					},
+					"instancesTable": {
+						"title": "Instances de processus",
+						"panelLabel": "Panneau des instances de processus",
+						"processInstanceKey": "Clé d'instance de processus",
+						"parentProcessInstanceKey": "Clé d'instance de processus parente",
+						"versionTag": "Étiquette de version",
+						"startDate": "Date de début",
+						"endDate": "Date de fin",
+						"operationState": "État de l'opération",
+						"operationStateLoading": "Chargement des états des opérations",
+						"emptyMessage": "Aucune instance ne correspond à ces filtres",
+						"emptyAdditionalInfo": "Pour voir des résultats, sélectionnez au moins un état d'instance",
+						"emptyFilteredDescription": "Modifiez ou effacez les filtres pour voir plus d’instances.",
+						"emptyNoStateHeading": "Sélectionnez un état d’instance",
+						"emptyDefaultHeading": "Aucune instance en cours pour le moment",
+						"emptyDefaultDescription": "Les instances apparaissent ici dès qu’un processus démarre. Pour voir les instances terminées, sélectionnez-les dans les filtres."
+					},
+					"toolbar": {
+						"selectAll": "Sélectionner toutes les instances",
+						"selected": "{{total}} instances sélectionnées",
+						"selected_other": "{{total}} instances sélectionnées",
+						"selected_one": "{{total}} instance sélectionnée"
+					},
+					"diagramPanel": {
+						"ariaLabel": "Panneau du diagramme",
+						"multipleTenantsSelected": "Le processus « {{name}} » existe dans plusieurs locataires",
+						"multipleVersionsSelected": "Plusieurs versions sont sélectionnées pour le processus « {{name}} »",
+						"noProcessSelected": "Sélectionnez un processus",
+						"selectProcessInFilters": "Pour voir un diagramme, sélectionnez un processus dans le panneau des filtres",
+						"selectSingleTenant": "Pour voir un diagramme, sélectionnez un seul locataire",
+						"selectSingleVersion": "Pour voir un diagramme, sélectionnez une seule version"
+					},
+					"diagramHeader": {
+						"copyButtonDescription": "ID du processus / Cliquer pour copier",
+						"copyButtonTitle": "Copier l'ID du processus : {{id}}"
+					},
+					"migration": {
+						"noElementsHeading": "Aucun élément à associer",
+						"noElementsDescription": "Le processus source ne contient aucun élément ni flux de séquence associable. Quittez la migration et sélectionnez un autre processus.",
+						"selectTargetDescription": "Choisissez une cible pour voir son diagramme et associer les éléments source."
 					}
 				},
 				"migration": {
 					"migrate": "Migrer",
 					"selectSource": "Pour démarrer la migration, choisissez d’abord un processus et une version.",
 					"diagramError": "Erreur lors de la récupération du diagramme. Contactez l’administrateur si le problème persiste.",
+					"targetsError": "Impossible de charger les processus ou versions cibles.",
+					"retry": "Réessayer",
 					"runningOnly": "Vous ne pouvez migrer que des instances à l’état actif ou en incident.",
 					"helperTitle": "Migrer les versions des instances de processus",
 					"helperPurpose": "La migration permet de migrer des instances de processus en cours vers une autre définition de processus.",
@@ -1249,7 +1357,19 @@
 					"summaryDescription": "Modifications prévues pour « {{processName}} ». Cliquez sur « Appliquer » pour continuer.",
 					"summaryHeading": "Modifications des éléments",
 					"affectedInstances": "Instances concernées",
-					"batchMove": "Déplacement par lot"
+					"batchMove": "Déplacement par lot",
+					"targetScheduledDs_one": "Déplacer {{count}} instance de « {{source}} » vers « {{target}} ». Vérifiez la modification pour la confirmer.",
+					"targetScheduledDs_other": "Déplacer {{count}} instances de « {{source}} » vers « {{target}} ». Vérifiez la modification pour la confirmer.",
+					"targetPendingDs": "Déplacer des instances de « {{source}} » vers « {{target}} ». Vérifiez la modification pour la confirmer.",
+					"reviewDs": "Vérifier la modification",
+					"helperReviewDs": "2. Cliquez sur « Vérifier la modification ».",
+					"exitDescriptionDs": "Quitter annule le déplacement prévu.",
+					"exitDescriptionEmptyDs": "Quitter le mode de modification par lot.",
+					"undoAriaDs": "Annuler le déplacement vers « {{target}} »",
+					"frameTitleDs": "Mode de modification par lot",
+					"helperTitleDs": "Mode de modification par lot",
+					"summaryTitleDs": "Appliquer les modifications",
+					"summaryHeadingDs": "Modifications des éléments"
 				},
 				"toolbar": {
 					"delete": "Supprimer",
@@ -1281,6 +1401,7 @@
 					"noIncidents": "Aucune instance de processus avec incident sélectionnée. Sélectionnez au moins une instance avec incident pour réessayer.",
 					"noSuspended": "Aucune instance de processus suspendue sélectionnée. Sélectionnez au moins une instance suspendue à reprendre.",
 					"actionMode": "Non disponible en mode de modification par lots",
+					"actionModeDs": "Non disponible en mode de modification par lot",
 					"started": "L’opération par lots « {{operationType}} » a été démarrée",
 					"progressSubtitle": "Vous pouvez suivre sa progression sur la page de l’opération par lots",
 					"details": "Voir les détails de l’opération",
@@ -1548,7 +1669,7 @@
 					"diagramPanel": {
 						"multipleTenantsSelected": "La décision \"{{name}}\" existe dans plusieurs locataires",
 						"multipleVersionsSelected": "Plusieurs versions sont sélectionnées pour la décision \"{{name}}\"",
-						"noDecisionSelected": "Aucune décision n'est sélectionnée",
+						"noDecisionSelected": "Sélectionnez une décision",
 						"selectDecisionInFilters": "Pour voir une table de décision ou une expression littérale, sélectionnez une décision dans le panneau de filtres",
 						"selectSingleTenant": "Pour voir une table de décision ou une expression littérale, sélectionnez un seul locataire",
 						"selectSingleVersion": "Pour voir une table de décision ou une expression littérale, sélectionnez une seule version"
@@ -1625,6 +1746,8 @@
 					"unknownEvaluationFailure": "L'évaluation a échoué avec une erreur inconnue"
 				},
 				"ds": {
+					"title": "Instance de décision Operate",
+					"pageTitle": "Operate : Instance de décision {{decisionInstanceId}} de {{name}}",
 					"drd": {
 						"title": "Diagramme des exigences de décision",
 						"resize": "Redimensionner le panneau DRD",
@@ -1647,7 +1770,11 @@
 					"variablesPanel": {
 						"tabsLabel": "Onglets du panneau des variables",
 						"inputsAndOutputs": "Entrées et sorties",
-						"loadingResult": "Chargement du résultat"
+						"loadingResult": "Chargement du résultat",
+						"noResultHeading": "Aucun résultat disponible",
+						"noInputHeading": "Aucune entrée disponible",
+						"noOutputHeading": "Aucune sortie disponible",
+						"evaluationFailedDescription": "L'évaluation a échoué. Consultez le message d'échec ci-dessus et la définition de décision."
 					},
 					"forbidden": {
 						"heading": "Vous n'avez pas la permission de consulter ces informations"
@@ -1663,11 +1790,53 @@
 				"ds": {
 					"forbidden": {
 						"heading": "Vous n'avez pas la permission de consulter ces informations"
+					},
+					"incidents": {
+						"noMatchesHeading": "Aucun incident ne correspond à ces types d’erreur",
+						"noMatchesDescription": "Effacez le filtre de type d’erreur pour voir tous les incidents.",
+						"emptyHeading": "Aucun incident ouvert",
+						"emptyDescription": "Les incidents apparaissent ici lorsqu’un élément de cette instance échoue.",
+						"noElementIncidentsHeading": "Aucun incident sur cet élément",
+						"noElementIncidentsDescription": "Sélectionnez un autre élément ou effacez la sélection pour voir tous les incidents."
+					},
+					"operationsLog": {
+						"multiInstanceHeading": "Sélectionnez une seule instance d’élément",
+						"noInstancesHeading": "Cet élément ne s’est pas encore exécuté",
+						"noInstancesDescription": "Les opérations apparaissent ici dès que l’élément s’exécute. Sélectionnez un autre élément dans l’historique de l’instance.",
+						"emptyHeading": "Aucune opération pour le moment",
+						"emptyDescription": "Les opérations sur cette instance, comme les nouvelles tentatives ou les modifications de variables, apparaissent ici.",
+						"noMatchesHeading": "Aucune opération ne correspond à ces filtres",
+						"noMatchesDescription": "Modifiez le filtre de type d’opération ou de type d’entité pour voir plus d’opérations."
+					},
+					"listeners": {
+						"emptyAllHeading": "Aucun listener sur cet élément",
+						"emptyTaskHeading": "Aucun listener de tâche utilisateur sur cet élément",
+						"emptyExecutionHeading": "Aucun listener d'exécution sur cet élément",
+						"emptyDescription": "Sélectionnez un autre élément dans le diagramme pour voir ses listeners."
+					},
+					"variables": {
+						"emptyHeading": "Cet élément n'a pas de variables",
+						"emptyDescription": "Les variables apparaissent ici dès que l'élément les définit. Sélectionnez un autre élément pour voir ses variables.",
+						"multiInstanceDescription": "Pour voir les variables, sélectionnez une seule instance d'élément dans l'historique de l'instance.",
+						"noSearchResultsHeading": "Aucune variable ne correspond à votre recherche",
+						"noSearchResultsDescription": "Modifiez ou effacez le terme de recherche pour voir plus de variables.",
+						"noDocumentsHeading": "Aucune variable de document pour l'instant",
+						"noDocumentsDescription": "Les variables de document apparaissent ici dès que l'instance reçoit des documents."
+					},
+					"mappings": {
+						"noInputHeading": "Aucun mapping d'entrée défini",
+						"noInputDescription": "Définissez des mappings d'entrée pour cet élément dans le modèle de processus afin d'associer des variables à sa portée.",
+						"noOutputHeading": "Aucun mapping de sortie défini",
+						"noOutputDescription": "Définissez des mappings de sortie pour cet élément dans le modèle de processus afin d'exporter des variables hors de sa portée."
+					},
+					"details": {
+						"noElementHeading": "Aucun élément sélectionné",
+						"noElementDescription": "Sélectionnez un élément dans le diagramme pour voir ses détails.",
+						"multiInstanceDescription": "Pour voir les détails, sélectionnez une seule instance d'élément dans l'historique de l'instance."
+					},
+					"diagram": {
+						"noDiagramDescription": "La définition de processus ne contient aucun diagramme à afficher. Vérifiez le modèle dans Modeler."
 					}
-				},
-				"scaffold": {
-					"diagramPanelPlaceholder": "Espace réservé du panneau de diagramme",
-					"bottomPanelPlaceholder": "Espace réservé du panneau inférieur"
 				},
 				"history": {
 					"title": "Historique de l’instance",
@@ -2223,6 +2392,12 @@
 				},
 				"notifications": {
 					"fetchFailed": "Impossible de récupérer les journaux d'audit"
+				},
+				"ds": {
+					"emptyState": {
+						"noResultsTitle": "Aucune opération ne correspond à ces filtres",
+						"noResultsDescription": "Modifiez ou effacez les filtres pour voir plus d’opérations."
+					}
 				}
 			},
 			"batchOperations": {
@@ -2253,7 +2428,11 @@
 				"pageSelectLabel_one": "Page sur {{count}} page",
 				"pageSelectLabel_other": "Page sur {{count}} pages",
 				"pageText": "page {{page}}",
-				"pageOf": "Page {{page}} sur {{count}}"
+				"pageOf": "Page {{page}} sur {{count}}",
+				"ds": {
+					"emptyHeading": "Aucune opération par lots pour le moment",
+					"emptyDescription": "Sélectionnez des instances sur la page Processus ou Décisions et appliquez une action pour lancer une opération par lots."
+				}
 			},
 			"batchOperation": {
 				"title": "Opérations par lots",
@@ -2284,7 +2463,6 @@
 					"noDecisionInstance": "Aucune instance de décision",
 					"noIncident": "Aucun incident",
 					"viewProcessInstance": "Voir l'instance de processus {{key}}",
-					"viewDecisionInstance": "Voir l'instance de décision {{key}}",
 					"failureReason": "Raison de l'échec :",
 					"failureDetails": "Détails de l'échec",
 					"expandFailure": "Afficher les détails de l'échec pour l'élément {{key}}",
@@ -2298,7 +2476,9 @@
 						"tableLabel": "Éléments de l'opération par lots",
 						"expandFailure": "Afficher les détails de l'échec",
 						"collapseFailure": "Masquer les détails de l'échec",
-						"itemStatusPrefix": "Statut de l'élément"
+						"itemStatusPrefix": "Statut de l'élément",
+						"emptyHeading": "Aucun élément pour le moment",
+						"emptyDescription": "Les éléments apparaissent ici au fur et à mesure que l’opération par lots les traite."
 					}
 				},
 				"actions": {
@@ -2415,28 +2595,19 @@
 					"cancel": "Annuler",
 					"apply": "Appliquer"
 				},
-				"dateTimeRangeField": {
-					"requiredDateTime": "Saisissez une date et une heure",
+				"dateTimeRangePicker": {
 					"endBeforeStart": "La fin ne peut pas précéder le début",
 					"timeZone": "Fuseau horaire : {{timeZone}}",
-					"invalidDateTime": "Saisissez une date et une heure au format YYYY-MM-DD HH:mm:ss",
-					"from": "De",
-					"to": "À",
-					"time": "Heure",
+					"clearRange": "Effacer la plage de dates et d'heures",
+					"selectEndDate": "Choisir la date de fin",
+					"pickDayFirst": "Choisissez d'abord une date",
 					"quickRanges": "Plages rapides",
-					"selectQuickRange": "Sélectionner une plage rapide",
 					"lastMinutes_one": "Dernière {{count}} minute",
 					"lastMinutes_other": "Dernières {{count}} minutes",
 					"lastHours_one": "Dernière {{count}} heure",
 					"lastHours_other": "Dernières {{count}} heures",
 					"lastDays_one": "Dernier {{count}} jour",
 					"lastDays_other": "Derniers {{count}} jours"
-				},
-				"dateTimeRangePicker": {
-					"clearRange": "Effacer la plage de dates et d'heures",
-					"selectEndDate": "Choisir la date de fin",
-					"pickDayFirst": "Choisissez d'abord une date",
-					"pickEndDay": "Choisir la date de fin"
 				},
 				"advancedStringFilter": {
 					"operatorEquals": "est égal à",
@@ -2459,7 +2630,7 @@
 					"value": "Valeur",
 					"valueLabel": "valeur",
 					"loading": "Chargement de l’éditeur",
-					"copyValue": "Copier {{label}}",
+					"copyValue": "Copier {{label}} : {{value}}",
 					"copying": "Copie de la valeur",
 					"copied": "{{label}} copié dans le presse-papiers",
 					"copyFailed": "Impossible de copier {{label}} dans le presse-papiers",
@@ -2599,6 +2770,17 @@
 				},
 				"sortableTable": {
 					"sortBy": "Trier par {{label}}"
+				},
+				"ds": {
+					"operations": {
+						"retryTitle": "Réessayer l'instance {{processInstanceKey}}",
+						"cancelTitle": "Annuler l'instance {{processInstanceKey}}",
+						"modifyTitle": "Modifier l'instance {{processInstanceKey}}",
+						"deleteTitle": "Supprimer l'instance {{processInstanceKey}}",
+						"suspendTitle": "Suspendre l'instance {{processInstanceKey}}",
+						"resumeTitle": "Reprendre l'instance {{processInstanceKey}}"
+					},
+					"clearFilters": "Effacer les filtres"
 				}
 			}
 		}

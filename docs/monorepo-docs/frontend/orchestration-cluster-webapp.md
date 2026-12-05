@@ -1,8 +1,8 @@
 # Orchestration cluster webapp
 
 `@camunda/orchestration-cluster-webapp` is the unified React webapp for Operate, Tasklist, and
-Admin. Tasklist lives here under `src/tasklist/`; the app is replacing the remaining legacy
-frontends shipped from `operate/client` and `identity/client`.
+Admin. Operate and Tasklist live here under `src/operate/` and `src/tasklist/`; the app is
+replacing the remaining legacy frontend shipped from `identity/client`.
 
 ## Tech stack
 

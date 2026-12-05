@@ -10,7 +10,9 @@ package io.camunda.zeebe.protocol.impl.record;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.encoding.AgentInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
+import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
 import io.camunda.zeebe.protocol.record.ChannelType;
+import io.camunda.zeebe.protocol.record.InternalOperationType;
 import io.camunda.zeebe.protocol.record.MessageHeaderDecoder;
 import io.camunda.zeebe.protocol.record.MessageHeaderEncoder;
 import io.camunda.zeebe.protocol.record.RecordMetadataDecoder;
@@ -61,6 +63,7 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
   private AgentInfo agent;
   private ChannelType requestChannelType = ChannelType.NULL_VAL;
   private final DirectBuffer requestToolName = new UnsafeBuffer(0, 0);
+  private final DirectBuffer traceContext = new UnsafeBuffer(0, 0);
 
   // always the current version by default
   private int protocolVersion = Protocol.PROTOCOL_VERSION;
@@ -68,6 +71,8 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
   private int recordVersion = DEFAULT_RECORD_VERSION;
   private long operationReference;
   private long batchOperationReference;
+  private long internalOperationReference;
+  private int internalOperationTypeCode;
 
   public RecordMetadata() {
     reset();
@@ -93,6 +98,8 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     rejectionType = decoder.rejectionType();
     operationReference = decoder.operationReference();
     batchOperationReference = decoder.batchOperationReference();
+    internalOperationReference = decoder.internalOperationReference();
+    internalOperationTypeCode = decoder.internalOperationType();
     final var requestChannelType = decoder.requestChannelType();
     if (requestChannelType != ChannelType.NULL_VAL
         && requestChannelType != ChannelType.SBE_UNKNOWN) {
@@ -149,6 +156,13 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     } else {
       decoder.skipRequestToolName();
     }
+
+    final int traceContextLength = decoder.traceContextLength();
+    if (traceContextLength > 0) {
+      decoder.wrapTraceContext(traceContext);
+    } else {
+      decoder.skipTraceContext();
+    }
   }
 
   @Override
@@ -161,7 +175,9 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
         + RecordMetadataEncoder.agentHeaderLength()
         + (agent != null ? agent.getLength() : 0)
         + RecordMetadataEncoder.requestToolNameHeaderLength()
-        + requestToolName.capacity();
+        + requestToolName.capacity()
+        + RecordMetadataEncoder.traceContextHeaderLength()
+        + traceContext.capacity();
   }
 
   @Override
@@ -180,7 +196,9 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
         .recordVersion(recordVersion)
         .operationReference(operationReference)
         .batchOperationReference(batchOperationReference)
-        .requestChannelType(requestChannelType);
+        .requestChannelType(requestChannelType)
+        .internalOperationReference(internalOperationReference)
+        .internalOperationType((short) internalOperationTypeCode);
 
     encoder
         .brokerVersion()
@@ -211,6 +229,7 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     }
 
     encoder.putRequestToolName(requestToolName, 0, requestToolName.capacity());
+    encoder.putTraceContext(traceContext, 0, traceContext.capacity());
 
     return headerEncoder.encodedLength() + encoder.encodedLength();
   }
@@ -344,6 +363,32 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     return this;
   }
 
+  public boolean hasTraceContext() {
+    return traceContext.capacity() > 0;
+  }
+
+  public String getTraceContext() {
+    return BufferUtil.bufferAsString(traceContext);
+  }
+
+  public RecordMetadata traceContext(final @Nullable String traceContext) {
+    if (traceContext == null || traceContext.isEmpty()) {
+      this.traceContext.wrap(0, 0);
+    } else {
+      this.traceContext.wrap(traceContext.getBytes(StandardCharsets.UTF_8));
+    }
+    return this;
+  }
+
+  public RecordMetadata traceContext(final DirectBuffer buffer) {
+    if (buffer.capacity() == 0) {
+      traceContext.wrap(0, 0);
+    } else {
+      traceContext.wrap(BufferUtil.cloneBuffer(buffer));
+    }
+    return this;
+  }
+
   public RecordMetadata brokerVersion(final VersionInfo brokerVersion) {
     this.brokerVersion = brokerVersion;
     return this;
@@ -380,6 +425,30 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     return batchOperationReference;
   }
 
+  /**
+   * Marks the record as part of an internal operation, or clears it with {@link
+   * InternalOperationReference#NONE}.
+   */
+  public RecordMetadata internalOperation(final InternalOperationReference internalOperation) {
+    internalOperationTypeCode = internalOperation.typeCode();
+    internalOperationReference = internalOperation.key();
+    return this;
+  }
+
+  public InternalOperationReference getInternalOperation() {
+    return InternalOperationReference.ofStored(
+        internalOperationTypeCode, internalOperationReference);
+  }
+
+  public long getInternalOperationReference() {
+    return internalOperationReference;
+  }
+
+  /** The stored code of the internal operation type, including codes this version doesn't know. */
+  public int getInternalOperationTypeCode() {
+    return internalOperationTypeCode;
+  }
+
   public RecordMetadata reset() {
     recordType = RecordType.NULL_VAL;
     requestId = RecordMetadataEncoder.requestIdNullValue();
@@ -395,10 +464,13 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     agent = null;
     requestChannelType = ChannelType.NULL_VAL;
     requestToolName.wrap(0, 0);
+    traceContext.wrap(0, 0);
     brokerVersion = CURRENT_BROKER_VERSION;
     recordVersion = DEFAULT_RECORD_VERSION;
     operationReference = RecordMetadataEncoder.operationReferenceNullValue();
     batchOperationReference = RecordMetadataEncoder.batchOperationReferenceNullValue();
+    internalOperationReference = RecordMetadataEncoder.internalOperationReferenceNullValue();
+    internalOperationTypeCode = InternalOperationType.UNSPECIFIED.code();
     return this;
   }
 
@@ -418,9 +490,12 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
         recordVersion,
         operationReference,
         batchOperationReference,
+        internalOperationReference,
+        internalOperationTypeCode,
         agent,
         requestChannelType,
-        requestToolName);
+        requestToolName,
+        traceContext);
   }
 
   @Override
@@ -444,10 +519,13 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
         && Objects.equals(agent, that.agent)
         && requestChannelType == that.requestChannelType
         && requestToolName.equals(that.requestToolName)
+        && traceContext.equals(that.traceContext)
         && brokerVersion.equals(that.brokerVersion)
         && recordVersion == that.recordVersion
         && operationReference == that.operationReference
-        && batchOperationReference == that.batchOperationReference;
+        && batchOperationReference == that.batchOperationReference
+        && internalOperationReference == that.internalOperationReference
+        && internalOperationTypeCode == that.internalOperationTypeCode;
   }
 
   @Override
@@ -481,6 +559,10 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     if (batchOperationReference != RecordMetadataEncoder.batchOperationReferenceNullValue()) {
       builder.append(", batchOperationReference=").append(batchOperationReference);
     }
+    final var internalOperation = getInternalOperation();
+    if (internalOperation.isPresent()) {
+      builder.append(", internalOperation=").append(internalOperation);
+    }
     if (agent != null) {
       builder.append(", agent=").append(agent);
     }
@@ -489,6 +571,9 @@ public final class RecordMetadata implements BufferWriter, BufferReader {
     }
     if (requestToolName.capacity() > 0) {
       builder.append(", requestToolName=").append(BufferUtil.bufferAsString(requestToolName));
+    }
+    if (traceContext.capacity() > 0) {
+      builder.append(", traceContext=").append(BufferUtil.bufferAsString(traceContext));
     }
 
     builder.append('}');

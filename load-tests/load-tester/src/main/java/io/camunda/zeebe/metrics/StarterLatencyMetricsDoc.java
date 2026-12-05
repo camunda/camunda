@@ -112,11 +112,17 @@ public enum StarterLatencyMetricsDoc implements ExtendedMeterDocumentation {
       Duration.ofMillis(75),
       Duration.ofMillis(100),
       Duration.ofMillis(250),
+      Duration.ofMillis(300),
+      Duration.ofMillis(400),
       Duration.ofMillis(500),
       Duration.ofMillis(750),
       Duration.ofSeconds(1),
       Duration.ofMillis(2500),
-      Duration.ofSeconds(5)
+      Duration.ofSeconds(5),
+      Duration.ofMillis(7500),
+      Duration.ofSeconds(10),
+      Duration.ofSeconds(15),
+      Duration.ofSeconds(30)
     };
 
     @Override
@@ -148,8 +154,8 @@ public enum StarterLatencyMetricsDoc implements ExtendedMeterDocumentation {
     private static final KeyName[] KEY_NAMES =
         new KeyName[] {
           StarterLatencyMetricKeyNames.QUERY_NAME,
-          StarterMetricKeyNames.OUTCOME,
-          StarterMetricKeyNames.ERROR
+          ResultMetricKeyNames.OUTCOME,
+          ResultMetricKeyNames.ERROR
         };
 
     private static final Duration[] BUCKETS = {
@@ -201,7 +207,7 @@ public enum StarterLatencyMetricsDoc implements ExtendedMeterDocumentation {
 
     @Override
     public String getDescription() {
-      return "The number of process instances that have been started by the starter, but are not yet available for querying.";
+      return "The number of tracked process instances that have been started by the starter, but are not yet available for querying. Only a sample of the started instances is tracked, see starter.data.availability.sampling.percentage.";
     }
 
     @Override
@@ -212,6 +218,77 @@ public enum StarterLatencyMetricsDoc implements ExtendedMeterDocumentation {
     @Override
     public Type getType() {
       return Type.GAUGE;
+    }
+  },
+
+  SAMPLING_PERCENTAGE {
+
+    @Override
+    public String getDescription() {
+      return "The percentage of started process instances whose data availability is tracked: every n-th instance of each partition, derived from the starter rate and the configured sampling percentage, so at least one instance per second at the configured rate.";
+    }
+
+    @Override
+    public String getName() {
+      return "starter.data.availability.sampling.percentage";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.GAUGE;
+    }
+  },
+
+  /**
+   * The number of process instances that were removed from the awaiting list because they were not
+   * found within the maximum availability duration (90 s). These are still recorded in {@link
+   * #DATA_AVAILABILITY_LATENCY} so a plateau at the limit stays visible, but this counter separates
+   * true timeouts from instances that were genuinely found at the limit.
+   */
+  DATA_AVAILABILITY_TIMED_OUT {
+    private static final KeyName[] KEY_NAMES = new KeyName[] {StarterMetricKeyNames.PARTITION};
+
+    @Override
+    public KeyName[] getKeyNames() {
+      return KEY_NAMES;
+    }
+
+    @Override
+    public String getDescription() {
+      return "The number of process instances removed from the awaiting list because they were not found within the maximum availability duration.";
+    }
+
+    @Override
+    public String getName() {
+      return "starter.data.availability.timed.out";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.COUNTER;
+    }
+  },
+
+  /**
+   * The number of availability checks whose result page was full, i.e. every instance of a full
+   * batch was found. A check queries at most one page of the oldest pending instances, so a full
+   * page means the number of confirmed instances per check hit its cap and the next check runs
+   * immediately.
+   */
+  DATA_AVAILABILITY_FULL_PAGE {
+    @Override
+    public String getDescription() {
+      return "The number of availability checks whose result page was full, meaning the confirmed instances per check hit the batch limit.";
+    }
+
+    @Override
+    public String getName() {
+      return "starter.data.availability.full.page";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.COUNTER;
     }
   };
 

@@ -9,6 +9,7 @@ package io.camunda.exporter.rdbms.handlers;
 
 import static io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated.MAIN_INDEX;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -16,6 +17,7 @@ import static org.mockito.Mockito.verify;
 
 import io.camunda.db.rdbms.write.domain.DecisionInstanceDbModel;
 import io.camunda.db.rdbms.write.service.DecisionInstanceWriter;
+import io.camunda.search.entities.DecisionInstanceEntity.DecisionInstanceState;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.DecisionEvaluationIntent;
@@ -126,6 +128,84 @@ class DecisionInstanceExportHandlerTest {
         .extracting(DecisionInstanceDbModel::decisionDefinitionId)
         .containsExactly("d1", "d2", "d3");
     verify(value, times(1)).getEvaluatedDecisions();
+  }
+
+  @Test
+  void shouldSetCalledDecisionAsRootOfEveryDecisionInstance() {
+    // given - required decisions come first, the called (root) decision last
+    final var value =
+        ImmutableDecisionEvaluationRecordValue.builder()
+            .from(factory.generateObject(DecisionEvaluationRecordValue.class))
+            .withDecisionKey(300L)
+            .withEvaluatedDecisions(
+                List.of(
+                    ImmutableEvaluatedDecisionValue.builder()
+                        .from(evaluatedDecision("d1"))
+                        .withDecisionKey(100L)
+                        .build(),
+                    ImmutableEvaluatedDecisionValue.builder()
+                        .from(evaluatedDecision("d2"))
+                        .withDecisionKey(200L)
+                        .build(),
+                    ImmutableEvaluatedDecisionValue.builder()
+                        .from(evaluatedDecision("d3"))
+                        .withDecisionKey(300L)
+                        .build()))
+            .build();
+    final Record<DecisionEvaluationRecordValue> record =
+        factory.generateRecord(
+            ValueType.DECISION_EVALUATION,
+            r -> r.withIntent(DecisionEvaluationIntent.EVALUATED).withValue(value));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(decisionInstanceWriter, times(3)).create(dbModelCaptor.capture());
+    assertThat(dbModelCaptor.getAllValues())
+        .extracting(
+            DecisionInstanceDbModel::decisionDefinitionKey,
+            DecisionInstanceDbModel::rootDecisionDefinitionKey)
+        .containsExactly(tuple(100L, 300L), tuple(200L, 300L), tuple(300L, 300L));
+  }
+
+  @Test
+  void shouldExportFailedEvaluationWithFailureMessageOnLastDecision() {
+    // given - the failing decision is the last one of a FAILED record
+    final var value =
+        ImmutableDecisionEvaluationRecordValue.builder()
+            .from(factory.generateObject(DecisionEvaluationRecordValue.class))
+            .withEvaluationFailureMessage("boom")
+            .withEvaluatedDecisions(List.of(evaluatedDecision("d1"), evaluatedDecision("d2")))
+            .build();
+    final Record<DecisionEvaluationRecordValue> record =
+        factory.generateRecord(
+            ValueType.DECISION_EVALUATION,
+            r -> r.withIntent(DecisionEvaluationIntent.FAILED).withValue(value));
+
+    // when
+    assertThat(handler.canExport(record)).isTrue();
+    handler.export(record);
+
+    // then
+    verify(decisionInstanceWriter, times(2)).create(dbModelCaptor.capture());
+    assertThat(dbModelCaptor.getAllValues())
+        .extracting(
+            DecisionInstanceDbModel::state, DecisionInstanceDbModel::evaluationFailureMessage)
+        .containsExactly(
+            tuple(DecisionInstanceState.EVALUATED, null),
+            tuple(DecisionInstanceState.FAILED, "boom"));
+  }
+
+  @Test
+  void shouldNotExportOtherIntents() {
+    // given
+    final Record<DecisionEvaluationRecordValue> record =
+        factory.generateRecord(
+            ValueType.DECISION_EVALUATION, r -> r.withIntent(DecisionEvaluationIntent.EVALUATE));
+
+    // when - then
+    assertThat(handler.canExport(record)).isFalse();
   }
 
   private EvaluatedDecisionValue evaluatedDecision(final String decisionId) {

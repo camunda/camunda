@@ -433,11 +433,16 @@ public final class DeploymentCreateProcessor
 
   private void unsubscribeFromPreviousTimer(
       final ProcessMetadata processMetadata, final TimerInstance timer) {
-    final DirectBuffer timerBpmnId =
-        processState
-            .getProcessByKeyAndTenant(timer.getProcessDefinitionKey(), timer.getTenantId())
-            .getBpmnProcessId();
+    final var timerProcess =
+        processState.getProcessByKeyAndTenant(timer.getProcessDefinitionKey(), timer.getTenantId());
+    if (timerProcess == null) {
+      // Older versions could leave a timer behind on a deleted process. It can never fire, and it
+      // used to fail every deployment, so clusters that already have one are cleaned up here.
+      catchEventBehavior.unsubscribeFromTimerEvent(timer);
+      return;
+    }
 
+    final DirectBuffer timerBpmnId = timerProcess.getBpmnProcessId();
     if (timerBpmnId.equals(processMetadata.getBpmnProcessIdBuffer())
         && timer.getTenantId().equals(processMetadata.getTenantId())) {
       catchEventBehavior.unsubscribeFromTimerEvent(timer);

@@ -24,6 +24,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
@@ -65,6 +67,46 @@ public class BatchOperationUpdateTaskTest {
         .asInstanceOf(InstanceOfAssertFactories.type(Integer.class))
         .isEqualTo(1);
     assertThat(repository.documentUpdates).containsExactly(new DocumentUpdate("1", 0L, 0L, 0L, 0L));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = BatchOperationState.class,
+      names = {"PARTIALLY_COMPLETED", "FAILED"})
+  void shouldUpdatePartiallyCompletedOrFailedBatchOperationWithoutItemsWithZeroCounts(
+      final BatchOperationState state) {
+    // given a terminal batch operation that has no items, for example because every partition
+    // failed to run the query
+    repository.batchOperations.add(new NotFinishedBatchOperation("1", state, 0));
+
+    // when
+    final var result = task.execute();
+
+    // then it is updated like a completed one, which is what sets its end date
+    assertThat(result)
+        .succeedsWithin(REQUEST_TIMEOUT)
+        .asInstanceOf(InstanceOfAssertFactories.type(Integer.class))
+        .isEqualTo(1);
+    assertThat(repository.documentUpdates).containsExactly(new DocumentUpdate("1", 0L, 0L, 0L, 0L));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = BatchOperationState.class,
+      names = {"CREATED", "ACTIVE", "SUSPENDED"})
+  void shouldNotUpdateNonTerminalBatchOperationWithoutItems(final BatchOperationState state) {
+    // given a batch operation that has not finished, so its empty total is not final
+    repository.batchOperations.add(new NotFinishedBatchOperation("1", state, 0));
+
+    // when
+    final var result = task.execute();
+
+    // then no zeroed update is written, as it could not set an end date anyway
+    assertThat(result)
+        .succeedsWithin(REQUEST_TIMEOUT)
+        .asInstanceOf(InstanceOfAssertFactories.type(Integer.class))
+        .isEqualTo(0);
+    assertThat(repository.documentUpdates).isEmpty();
   }
 
   @Test
@@ -137,7 +179,7 @@ public class BatchOperationUpdateTaskTest {
     final var bounded = new BatchOperationUpdateTask(repository, 25, LOGGER, Runnable::run);
 
     // when
-    bounded.execute().toCompletableFuture().join();
+    assertThat(bounded.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then
     Mockito.verify(repository).getNotFinishedBatchOperations(25, null);
@@ -209,9 +251,9 @@ public class BatchOperationUpdateTaskTest {
         .bulkUpdate(Mockito.any());
 
     // when
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - the next cycle reads fewer batch operations, so it fans out into a smaller write
     final var reads = ArgumentCaptor.forClass(Integer.class);
@@ -231,12 +273,12 @@ public class BatchOperationUpdateTaskTest {
             CompletableFuture.failedFuture(new BulkRequestTooLargeException("circuit_breaking")))
         .when(repository)
         .bulkUpdate(Mockito.any());
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
 
     // when - the smaller cycle succeeds
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
-    task.execute().toCompletableFuture().join();
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - not sticky, since the fan-out depends on which operations the batch holds
     final var reads = ArgumentCaptor.forClass(Integer.class);
@@ -263,11 +305,11 @@ public class BatchOperationUpdateTaskTest {
         .doCallRealMethod()
         .when(repository)
         .bulkUpdate(Mockito.any());
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
 
     // when - the cycle at the reduced read gets its first page through, then is refused again
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - an accepted page does not restore the read the refused page was sized from
     Mockito.verify(repository).getNotFinishedBatchOperations(4, null);
@@ -286,13 +328,13 @@ public class BatchOperationUpdateTaskTest {
             CompletableFuture.failedFuture(new BulkRequestTooLargeException("circuit_breaking")))
         .when(repository)
         .bulkUpdate(Mockito.any());
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
 
     // when - nothing is left unfinished, so the cycle writes nothing
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
     repository.batchOperations.clear();
-    task.execute().toCompletableFuture().join();
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - only a cycle that writes restores the read
     final var reads = ArgumentCaptor.forClass(Integer.class);
@@ -312,14 +354,14 @@ public class BatchOperationUpdateTaskTest {
             CompletableFuture.failedFuture(new BulkRequestTooLargeException("circuit_breaking")))
         .when(repository)
         .bulkUpdate(Mockito.any());
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
 
     // when - the cycle still reads an operation, but none of them can be finalized yet, so the
     // bulk update is empty and never reaches the store
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
     repository.finishedOperationsCount.clear();
-    task.execute().toCompletableFuture().join();
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then - a cycle that wrote nothing must not restore the read, or the next one rebuilds the
     // same refused write
@@ -341,9 +383,9 @@ public class BatchOperationUpdateTaskTest {
         .bulkUpdate(Mockito.any());
 
     // when
-    assertThat(task.execute().toCompletableFuture()).failsWithin(REQUEST_TIMEOUT);
+    assertThat(task.execute()).failsWithin(REQUEST_TIMEOUT);
     Mockito.doCallRealMethod().when(repository).bulkUpdate(Mockito.any());
-    task.execute().toCompletableFuture().join();
+    assertThat(task.execute()).succeedsWithin(REQUEST_TIMEOUT);
 
     // then
     final var reads = ArgumentCaptor.forClass(Integer.class);

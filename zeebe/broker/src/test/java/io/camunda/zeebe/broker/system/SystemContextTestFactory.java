@@ -18,11 +18,14 @@ import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.service.UserServices;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -115,9 +118,11 @@ public final class SystemContextTestFactory {
         shutdownTimeout,
         brokerCfg,
         scheduler,
+        PhysicalTenantActorSchedulers.shared(scheduler),
         cluster,
         brokerClient,
         meterRegistry,
+        OpenTelemetry.noop(),
         singleValueMap(
             physicalTenantIds,
             new PhysicalTenantContext(
@@ -126,7 +131,8 @@ public final class SystemContextTestFactory {
                 featureFlags,
                 brokerCfg,
                 exporterRepository,
-                new SecretStoreRegistry(Map.of()))),
+                new SecretStoreRegistry(Map.of()),
+                TestEngineFactory.create())),
         tenantId -> userServices,
         passwordEncoder,
         authConfig -> jwtDecoder,
@@ -191,16 +197,19 @@ public final class SystemContextTestFactory {
                   featureFlagsFrom(tenantCfg),
                   tenantCfg,
                   exporterRepository,
-                  new SecretStoreRegistry(Map.of())));
+                  new SecretStoreRegistry(Map.of()),
+                  TestEngineFactory.create()));
         });
 
     return new SystemContext(
         shutdownTimeout,
         rootBrokerCfg,
         scheduler,
+        PhysicalTenantActorSchedulers.shared(scheduler),
         cluster,
         brokerClient,
         meterRegistry,
+        OpenTelemetry.noop(),
         contextsByTenant,
         tenantId -> userServices,
         passwordEncoder,

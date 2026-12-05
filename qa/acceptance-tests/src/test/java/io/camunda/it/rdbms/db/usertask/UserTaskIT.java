@@ -163,6 +163,89 @@ public class UserTaskIT {
   }
 
   @TestTemplate
+  public void shouldFindUserTasksByRootProcessInstanceKey(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final long rootProcessInstanceKey = nextKey();
+    final var inRoot =
+        UserTaskFixtures.createRandomized(
+            b ->
+                b.processInstanceKey(rootProcessInstanceKey)
+                    .rootProcessInstanceKey(rootProcessInstanceKey));
+    final var inCalledProcess =
+        UserTaskFixtures.createRandomized(
+            b -> b.processInstanceKey(nextKey()).rootProcessInstanceKey(rootProcessInstanceKey));
+    final var inOtherRoot =
+        UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(nextKey()));
+    createAndSaveUserTask(rdbmsService, inRoot);
+    createAndSaveUserTask(rdbmsService, inCalledProcess);
+    createAndSaveUserTask(rdbmsService, inOtherRoot);
+
+    // when
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                new UserTaskQuery(
+                    new UserTaskFilter.Builder()
+                        .rootProcessInstanceKeys(rootProcessInstanceKey)
+                        .build(),
+                    UserTaskSort.of(b -> b),
+                    SearchQueryPage.of(b -> b.from(0).size(10))));
+
+    // then
+    assertThat(searchResult.items())
+        .extracting(UserTaskEntity::userTaskKey)
+        .containsExactlyInAnyOrder(inRoot.userTaskKey(), inCalledProcess.userTaskKey());
+  }
+
+  @TestTemplate
+  public void shouldNotMatchUserTasksWithoutRootProcessInstanceKeyByNegatedOperators(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given - a task exported before 8.9 has no root process instance key
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final long rootA = nextKey();
+    final long rootB = nextKey();
+    final var inRootA = UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(rootA));
+    final var inRootB = UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(rootB));
+    final var withoutRoot = UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(null));
+    createAndSaveUserTask(rdbmsService, inRootA);
+    createAndSaveUserTask(rdbmsService, inRootB);
+    createAndSaveUserTask(rdbmsService, withoutRoot);
+    final var keys =
+        new Long[] {inRootA.userTaskKey(), inRootB.userTaskKey(), withoutRoot.userTaskKey()};
+
+    // when
+    final var notEquals = searchRootKeyOperations(rdbmsService, keys, Operation.neq(rootA));
+    final var notIn = searchRootKeyOperations(rdbmsService, keys, Operation.notIn(rootB));
+    final var notExists = searchRootKeyOperations(rdbmsService, keys, Operation.exists(false));
+
+    // then - NULL never matches != or NOT IN; $exists: false finds it
+    assertThat(notEquals).containsExactly(inRootB.userTaskKey());
+    assertThat(notIn).containsExactly(inRootA.userTaskKey());
+    assertThat(notExists).containsExactly(withoutRoot.userTaskKey());
+  }
+
+  private static java.util.List<Long> searchRootKeyOperations(
+      final RdbmsService rdbmsService, final Long[] userTaskKeys, final Operation<Long> operation) {
+    return rdbmsService
+        .getUserTaskReader()
+        .search(
+            new UserTaskQuery(
+                new UserTaskFilter.Builder()
+                    .userTaskKeys(userTaskKeys)
+                    .rootProcessInstanceKeyOperations(operation)
+                    .build(),
+                UserTaskSort.of(b -> b),
+                SearchQueryPage.of(b -> b.from(0).size(10))))
+        .items()
+        .stream()
+        .map(UserTaskEntity::userTaskKey)
+        .toList();
+  }
+
+  @TestTemplate
   public void shouldMarkAndClearUserTaskSuspension(
       final CamundaRdbmsTestApplication testApplication) {
     // given
@@ -728,6 +811,106 @@ public class UserTaskIT {
     assertThat(searchResult.total()).isEqualTo(1);
     assertThat(searchResult.items()).hasSize(1);
     assertUserTaskEntity(searchResult.items().getFirst(), userTask);
+  }
+
+  @TestTemplate
+  public void shouldFindNoUserTaskByCandidateGroupsAuthorizationWhenCallerHasNoGroups(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    createAndSaveRandomUserTasks(rdbmsService);
+
+    // when - the only grant is property-based on candidateGroups, the caller has no groups
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                UserTaskQuery.of(b -> b),
+                ResourceAccessChecks.of(
+                    AuthorizationCheck.enabled(
+                        RequiredAuthorization.of(
+                            b -> b.userTask().read().authorizedByCandidateGroups())),
+                    TenantCheck.disabled(),
+                    CamundaAuthentication.of(
+                        builder -> builder.user(generateRandomString("user")))));
+
+    // then
+    assertThat(searchResult.total()).isZero();
+    assertThat(searchResult.items()).isEmpty();
+  }
+
+  @TestTemplate
+  public void shouldFindNoUserTaskByAssigneeAuthorizationWhenCallerHasNoUsername(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    createAndSaveRandomUserTasks(rdbmsService);
+
+    // when - the only grant is property-based on assignee, the caller is a client without username
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                UserTaskQuery.of(b -> b),
+                ResourceAccessChecks.of(
+                    AuthorizationCheck.enabled(
+                        RequiredAuthorization.of(b -> b.userTask().read().authorizedByAssignee())),
+                    TenantCheck.disabled(),
+                    CamundaAuthentication.of(
+                        builder -> builder.clientId(generateRandomString("client")))));
+
+    // then
+    assertThat(searchResult.total()).isZero();
+    assertThat(searchResult.items()).isEmpty();
+  }
+
+  @TestTemplate
+  public void shouldFindNoUserTaskByCandidateUsersAuthorizationWhenCallerHasNoUsername(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    createAndSaveRandomUserTasks(rdbmsService);
+
+    // when - the only grant is property-based on candidateUsers, the caller has no username
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                UserTaskQuery.of(b -> b),
+                ResourceAccessChecks.of(
+                    AuthorizationCheck.enabled(
+                        RequiredAuthorization.of(
+                            b -> b.userTask().read().authorizedByCandidateUsers())),
+                    TenantCheck.disabled(),
+                    CamundaAuthentication.of(
+                        builder -> builder.clientId(generateRandomString("client")))));
+
+    // then
+    assertThat(searchResult.total()).isZero();
+    assertThat(searchResult.items()).isEmpty();
+  }
+
+  @TestTemplate
+  public void shouldFindNoUserTaskByUserTaskAuthorizationWithNonNumericResourceId(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    createAndSaveRandomUserTasks(rdbmsService);
+
+    // when - the only grant is on a user task resource ID that is not a user task key
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                UserTaskQuery.of(b -> b),
+                ResourceAccessChecks.of(
+                    AuthorizationCheck.enabled(
+                        RequiredAuthorization.of(b -> b.userTask().read().resourceId("abc"))),
+                    TenantCheck.disabled()));
+
+    // then
+    assertThat(searchResult.total()).isZero();
+    assertThat(searchResult.items()).isEmpty();
   }
 
   @TestTemplate

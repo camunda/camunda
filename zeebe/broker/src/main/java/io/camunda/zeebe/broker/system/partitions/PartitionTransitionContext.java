@@ -30,7 +30,8 @@ import io.camunda.zeebe.broker.transport.partitionapi.InterPartitionCommandSende
 import io.camunda.zeebe.broker.transport.snapshotapi.SnapshotApiRequestHandler;
 import io.camunda.zeebe.db.SnapshotCopy;
 import io.camunda.zeebe.db.ZeebeDb;
-import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessorFactory;
+import io.camunda.zeebe.engine.api.EngineDependencies;
+import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.state.QueryService;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -40,6 +41,7 @@ import io.camunda.zeebe.stream.impl.StreamProcessor;
 import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import io.camunda.zeebe.util.health.ComponentTreeListener;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.Collection;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -66,6 +68,10 @@ public interface PartitionTransitionContext extends PartitionContext {
 
   void setStreamProcessor(StreamProcessor streamProcessor);
 
+  default OpenTelemetry getOpenTelemetry() {
+    return OpenTelemetry.noop();
+  }
+
   void setCurrentTerm(long term);
 
   void setCurrentRole(Role role);
@@ -78,7 +84,9 @@ public interface PartitionTransitionContext extends PartitionContext {
 
   CommandApiService getCommandApiService();
 
-  TypedRecordProcessorFactory getTypedRecordProcessorFactory();
+  EngineDependencies getEngineDependencies();
+
+  EngineFactory getEngineFactory();
 
   ConcurrencyControl getConcurrencyControl();
 

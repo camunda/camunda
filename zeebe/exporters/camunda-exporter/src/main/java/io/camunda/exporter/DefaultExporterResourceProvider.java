@@ -21,6 +21,8 @@ import io.camunda.exporter.handlers.AgentHistoryHandler;
 import io.camunda.exporter.handlers.AgentInstanceHandler;
 import io.camunda.exporter.handlers.AuthorizationCreatedUpdatedHandler;
 import io.camunda.exporter.handlers.AuthorizationDeletedHandler;
+import io.camunda.exporter.handlers.CaseHandler;
+import io.camunda.exporter.handlers.CaseStageHandler;
 import io.camunda.exporter.handlers.ClusterVariableCreatedUpdatedHandler;
 import io.camunda.exporter.handlers.ClusterVariableDeletedHandler;
 import io.camunda.exporter.handlers.CorrelatedMessageSubscriptionFromMessageStartEventSubscriptionHandler;
@@ -58,9 +60,8 @@ import io.camunda.exporter.handlers.MessageSubscriptionFromProcessMessageSubscri
 import io.camunda.exporter.handlers.MigratedVariableHandler;
 import io.camunda.exporter.handlers.PostImporterQueueFromIncidentHandler;
 import io.camunda.exporter.handlers.ProcessCreatedHandler;
-import io.camunda.exporter.handlers.ProcessDefinitionSuspensionHandler;
-import io.camunda.exporter.handlers.ProcessDrainingHandler;
 import io.camunda.exporter.handlers.ProcessFullyDeletedHandler;
+import io.camunda.exporter.handlers.ProcessStateHandler;
 import io.camunda.exporter.handlers.ResourceCreatedHandler;
 import io.camunda.exporter.handlers.ResourceDeletedHandler;
 import io.camunda.exporter.handlers.RoleCreateUpdateHandler;
@@ -82,6 +83,7 @@ import io.camunda.exporter.handlers.UserTaskJobBasedHandler;
 import io.camunda.exporter.handlers.UserTaskProcessInstanceHandler;
 import io.camunda.exporter.handlers.UserTaskVariableHandler;
 import io.camunda.exporter.handlers.VariableHandler;
+import io.camunda.exporter.handlers.VariableHistoryHandler;
 import io.camunda.exporter.handlers.auditlog.AuditLogHandlerBuilder;
 import io.camunda.exporter.handlers.batchoperation.BatchOperationChunkCreatedHandler;
 import io.camunda.exporter.handlers.batchoperation.BatchOperationChunkCreatedItemHandler;
@@ -129,6 +131,7 @@ import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.AgentInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
+import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
@@ -144,6 +147,7 @@ import io.camunda.webapps.schema.descriptors.template.SnapshotTaskVariableTempla
 import io.camunda.webapps.schema.descriptors.template.TaskTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTUTemplate;
 import io.camunda.webapps.schema.descriptors.template.UsageMetricTemplate;
+import io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.VariableTemplate;
 import io.camunda.webapps.schema.descriptors.template.WaitStateTemplate;
 import io.camunda.zeebe.exporter.api.context.Context;
@@ -360,6 +364,8 @@ public class DefaultExporterResourceProvider implements ExporterResourceProvider
                 indexDescriptors.get(AgentInstanceTemplate.class).getFullQualifiedName()),
             new AgentHistoryHandler(
                 indexDescriptors.get(AgentHistoryTemplate.class).getFullQualifiedName()),
+            new CaseHandler(indexDescriptors.get(CaseTemplate.class).getFullQualifiedName()),
+            new CaseStageHandler(indexDescriptors.get(CaseTemplate.class).getFullQualifiedName()),
             new JobHandler(indexDescriptors.get(JobTemplate.class).getFullQualifiedName()),
             new MigratedVariableHandler(
                 indexDescriptors.get(VariableTemplate.class).getFullQualifiedName()),
@@ -435,23 +441,24 @@ public class DefaultExporterResourceProvider implements ExporterResourceProvider
             new ResourceDeletedHandler(
                 indexDescriptors.get(DeployedResourceIndex.class).getFullQualifiedName())));
 
-    // DRAINING and SUSPENSION are distributed to every partition, so register these on the
-    // deployment partition only: concurrent writes to the same process-definition document could
-    // otherwise race.
+    // The DRAINING, SUSPENDED and RESUMED events are distributed to every partition,
+    // so handle them on the deployment partition only: concurrent writes to the same
+    // process-definition document could otherwise race.
     if (partitionId == PROCESS_DEFINITION_PARTITION) {
       exportHandlers.add(
-          new ProcessDrainingHandler(
-              indexDescriptors.get(ProcessIndex.class).getFullQualifiedName()));
+          new ProcessStateHandler(indexDescriptors.get(ProcessIndex.class).getFullQualifiedName()));
       exportHandlers.add(
           new ProcessFullyDeletedHandler(
-              indexDescriptors.get(ProcessIndex.class).getFullQualifiedName()));
-      exportHandlers.add(
-          new ProcessDefinitionSuspensionHandler(
               indexDescriptors.get(ProcessIndex.class).getFullQualifiedName()));
     }
 
     if (configuration.getAuditLog().isEnabled()) {
       addAuditLogHandlers(configuration.getAuditLog(), partitionId);
+      // the history follows the audit log check, so it is registered only with the audit log
+      if (configuration.getAuditLog().isVariableHistoryEnabled()) {
+        addVariableHistoryHandler(
+            configuration.getAuditLog(), configuration.getIndex().getVariableSizeThreshold());
+      }
     }
 
     if (configuration.getWaitState().isEnabled()) {
@@ -589,5 +596,14 @@ public class DefaultExporterResourceProvider implements ExporterResourceProvider
         .forEach(auditLogBuilder::addHandlers);
 
     exportHandlers.addAll(auditLogBuilder.build());
+  }
+
+  private void addVariableHistoryHandler(
+      final AuditLogConfiguration auditLog, final int variableSizeThreshold) {
+    exportHandlers.add(
+        new VariableHistoryHandler(
+            indexDescriptors.get(VariableHistoryTemplate.class).getFullQualifiedName(),
+            variableSizeThreshold,
+            auditLog));
   }
 }

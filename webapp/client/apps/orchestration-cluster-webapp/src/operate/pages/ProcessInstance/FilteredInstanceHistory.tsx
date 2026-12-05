@@ -50,7 +50,6 @@ function SearchResultRow({item, businessObjects}: {item: ElementInstance; busine
 		<HistoryTreeNode
 			id={`search-result-${item.elementInstanceKey}`}
 			value={item.elementInstanceKey}
-			aria-label={label}
 			renderIcon={() => (
 				<SearchResultIcon>
 					<ElementInstanceIcon businessObject={businessObjects?.[item.elementId]} root={item.type === 'PROCESS'} />
@@ -59,7 +58,7 @@ function SearchResultRow({item, businessObjects}: {item: ElementInstance; busine
 			onSelect={() => void selection.selectElementInstance(item)}
 			label={
 				<HistoryBar>
-					<HistoryState>
+					<HistoryState aria-hidden>
 						<StateIcon state={item.hasIncident ? 'INCIDENT' : item.state} size={16} />
 					</HistoryState>
 					<HistoryName>{label}</HistoryName>

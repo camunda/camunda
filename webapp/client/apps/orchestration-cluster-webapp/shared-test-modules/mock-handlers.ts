@@ -272,11 +272,6 @@ const mockSystemConfigurationEndpoint = createEndpointMock({
 	method: endpoints.getSystemConfiguration.method,
 });
 
-const mockOperateClientConfigEndpoint = createEndpointMock({
-	endpoint: '/operate/client-config.js',
-	method: 'GET',
-});
-
 const mockLicenseEndpoint = createEndpointMock({
 	endpoint: endpoints.getLicense.getUrl(),
 	method: endpoints.getLicense.method,
@@ -613,6 +608,11 @@ const mockCreateUserEndpoint = createEndpointMock({
 	method: endpoints.createUser.method,
 });
 
+const mockCreateAdminUserEndpoint = createEndpointMock({
+	endpoint: '/v2/setup/user',
+	method: 'POST',
+});
+
 const mockUpdateUserEndpoint = createEndpointMock({
 	endpoint: endpoints.updateUser.getUrl({username: ':username'}),
 	method: endpoints.updateUser.method,
@@ -800,7 +800,6 @@ export {
 	mockLoginEndpoint,
 	mockLogoutEndpoint,
 	mockSystemConfigurationEndpoint,
-	mockOperateClientConfigEndpoint,
 	mockLicenseEndpoint,
 	mockSaasTokenEndpoint,
 	mockC3OrganizationsEndpoint,
@@ -901,6 +900,7 @@ export {
 	mockQueryGroupsEndpoint,
 	mockGetUserEndpoint,
 	mockCreateUserEndpoint,
+	mockCreateAdminUserEndpoint,
 	mockUpdateUserEndpoint,
 	mockDeleteUserEndpoint,
 	mockGetGroupEndpoint,

@@ -22,7 +22,7 @@ plugins {
 
 val isCi =
   providers.environmentVariable("CI").map { it.equals("true", ignoreCase = true) }.getOrElse(false)
-val quickly = providers.gradleProperty("quickly").asEnabledFlag().orElse(false)
+val quickly = providers.gradleProperty("quickly").asEnabledFlag()
 
 // Single source of truth shared with the Maven spotless config.
 val ktfmtVersion =
@@ -35,10 +35,10 @@ val ktfmtVersion =
 extensions.configure<SpotlessExtension> {
   isEnforceCheck = isCi
 
+  // Markdown and kotlin mirror the spotless config of the root pom.xml, entry for entry and in the
+  // same order; the pom step mirrors what Maven does per module. Excludes go on the file tree
+  // rather than on targetExclude, which only filters after the walk.
   flexmark {
-    // Directory excludes live on the file tree so the walk skips them. A targetExclude is
-    // subtracted from the target after both trees are listed, which still walks every
-    // node_modules directory.
     target(
       fileTree(projectDir) {
         include("**/*.md")
@@ -46,24 +46,20 @@ extensions.configure<SpotlessExtension> {
           "**/target/**",
           "**/node_modules/**",
           "**/build/**",
-          "operate/client/**",
+          "**/.gradle/**",
+          ".claude/worktrees/**",
+          "optimize/client/**",
           "webapp/client/**",
+          ".github/instructions/**",
+          ".claude/agents/**",
+          ".claude/skills/**",
+          ".agents/skills/**",
+          ".github/agents/**",
+          ".github/workflows/**",
+          "load-tests/skills/**",
+          "docs/monorepo-docs/**",
         )
       }
-    )
-    // Keep in sync with the <markdown><excludes> list in the root pom.xml, which is the Maven
-    // source of truth. Formatting a file here that Maven excludes makes the two formatters fight.
-    targetExclude(
-      "optimize/client/**/*.md",
-      ".github/instructions/**/*.md",
-      ".claude/agents/**/*.md",
-      ".claude/skills/**/*.md",
-      ".agents/agents/**/*.md",
-      ".agents/skills/**/*.md",
-      ".github/agents/**/*.md",
-      ".github/workflows/**/*.md",
-      "load-tests/skills/**/*.md",
-      "docs/monorepo-docs/**/*.md",
     )
     flexmark()
   }
@@ -72,7 +68,7 @@ extensions.configure<SpotlessExtension> {
     target(
       fileTree(projectDir) {
         include("**/*.kt")
-        exclude("**/build/**", "**/node_modules/**", "**/target/**")
+        exclude("**/target/**", "**/node_modules/**", "**/build/**")
       }
     )
     ktfmt(ktfmtVersion).googleStyle()

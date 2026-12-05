@@ -26,6 +26,7 @@ import io.atomix.raft.storage.system.MetaStore;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.atomix.utils.concurrent.ThreadContextFactory;
 import io.camunda.zeebe.journal.file.SegmentAllocator;
+import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.util.FileUtil;
@@ -37,6 +38,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.Objects;
 
 /**
@@ -66,6 +68,7 @@ public final class RaftStorage {
   private final ReceivableSnapshotStore persistedSnapshotStore;
   private final int journalIndexDensity;
   private final SegmentAllocator segmentAllocator;
+  private final Duration slowFlushThreshold;
   private final MeterRegistry meterRegistry;
   private final RaftLogFlusher.Factory flusherFactory;
 
@@ -79,6 +82,7 @@ public final class RaftStorage {
       final ReceivableSnapshotStore persistedSnapshotStore,
       final int journalIndexDensity,
       final SegmentAllocator segmentAllocator,
+      final Duration slowFlushThreshold,
       final MeterRegistry meterRegistry) {
     this.prefix = prefix;
     this.partitionId = partitionId;
@@ -89,6 +93,7 @@ public final class RaftStorage {
     this.persistedSnapshotStore = persistedSnapshotStore;
     this.journalIndexDensity = journalIndexDensity;
     this.segmentAllocator = segmentAllocator;
+    this.slowFlushThreshold = slowFlushThreshold;
     this.meterRegistry = meterRegistry;
 
     try {
@@ -198,6 +203,7 @@ public final class RaftStorage {
         .withFreeDiskSpace(freeDiskSpace)
         .withJournalIndexDensity(journalIndexDensity)
         .withSegmentAllocator(segmentAllocator)
+        .withSlowFlushThreshold(slowFlushThreshold)
         .withMetaStore(metaStore)
         .withFlusher(flusherFactory.createFlusher(threadFactory))
         .build();
@@ -266,6 +272,7 @@ public final class RaftStorage {
     private ReceivableSnapshotStore persistedSnapshotStore;
     private int journalIndexDensity = DEFAULT_JOURNAL_INDEX_DENSITY;
     private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
+    private Duration slowFlushThreshold = SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD;
     private int partitionId = DEFAULT_PARTITION_ID;
     private final MeterRegistry meterRegistry;
 
@@ -374,6 +381,17 @@ public final class RaftStorage {
     }
 
     /**
+     * Journal flushes taking longer than this threshold are logged as slow.
+     *
+     * @param slowFlushThreshold the duration above which a flush is logged
+     * @return this builder for chaining
+     */
+    public Builder withSlowFlushThreshold(final Duration slowFlushThreshold) {
+      this.slowFlushThreshold = checkNotNull(slowFlushThreshold, "slowFlushThreshold");
+      return this;
+    }
+
+    /**
      * The ID of the partition on which this storage resides.
      *
      * @param partitionId the storage's partition ID
@@ -401,6 +419,7 @@ public final class RaftStorage {
           persistedSnapshotStore,
           journalIndexDensity,
           segmentAllocator,
+          slowFlushThreshold,
           meterRegistry);
     }
   }

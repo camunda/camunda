@@ -15,6 +15,7 @@ import type {SetupWorker} from 'msw/browser';
 import {z} from 'zod';
 import {useRouterState} from '@tanstack/react-router';
 import type {DocumentReference, Variable} from '@camunda/camunda-api-zod-schemas/8.11';
+import {Toaster, toast} from '@camunda/design-system';
 import {it} from '#/vitest-modules/test-extend';
 import {preloadMonaco} from '#/vitest-modules/preload-monaco';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
@@ -36,6 +37,7 @@ import {variableRow} from '#/shared-test-modules/variable-row';
 import {createPaginatedResponse, createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
 import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
+import {Notifications} from '#/shared/notifications/shadcn.components/Notifications';
 import {ProcessInstancePageProvider} from '../ProcessInstancePageProvider';
 import {ProcessInstanceVariables} from './ProcessInstanceVariables';
 import {processInstanceSearchSchema} from '../processInstanceSearch';
@@ -49,6 +51,7 @@ const PROCESS_INSTANCE_ID = '2251799813685280';
 afterEach(async () => {
 	await cleanup();
 	notificationsStore.reset();
+	toast.dismiss();
 });
 
 function variablesResponse(
@@ -81,6 +84,8 @@ function renderVariables(
 				>
 					<ProcessInstanceVariables />
 				</ProcessInstancePageProvider>
+				<Toaster />
+				<Notifications />
 			</div>
 		);
 	}
@@ -230,15 +235,17 @@ describe('<ProcessInstanceVariables />', () => {
 		);
 		const screen = await renderVariables();
 
-		await expect.element(screen.getByRole('button', {name: 'Copy amount'})).toHaveTextContent('100');
-		await expect.element(screen.getByRole('button', {name: 'Copy customer'})).toHaveTextContent('{ "name": "Jane" }');
+		await expect.element(screen.getByRole('button', {name: /^Copy amount: /})).toHaveTextContent('100');
+		await expect
+			.element(screen.getByRole('button', {name: /^Copy customer: /}))
+			.toHaveTextContent('{ "name": "Jane" }');
 	});
 
 	it('should show an empty message when the scope has no variables', async ({worker}) => {
 		worker.use(mockQueryVariablesEndpoint({successResponse: variablesResponse([])}));
 		const screen = await renderVariables();
 
-		await expect.element(screen.getByText('The element has no variables')).toBeVisible();
+		await expect.element(screen.getByText('This element has no variables')).toBeVisible();
 		await expect.element(screen.getByRole('button', {name: 'Copy variables'})).toBeDisabled();
 		await expect.element(screen.getByRole('searchbox')).not.toBeInTheDocument();
 	});
@@ -263,7 +270,7 @@ describe('<ProcessInstanceVariables />', () => {
 		const screen = await renderVariables();
 
 		await expect.element(screen.getByText('Variables could not be fetched')).toBeVisible();
-		await expect.element(screen.getByText('Refresh the page to try again')).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Try again'})).toBeVisible();
 	});
 
 	it('should ask for a single instance when the selected element has several', async ({worker}) => {
@@ -274,9 +281,7 @@ describe('<ProcessInstanceVariables />', () => {
 		);
 		const screen = await renderVariables('?elementId=user-task');
 
-		await expect
-			.element(screen.getByText('To view the variables, select a single element instance in the instance history.'))
-			.toBeVisible();
+		await expect.element(screen.getByText('Select a single element instance')).toBeVisible();
 	});
 
 	it('should ask for a single instance when the selected element count is only a lower bound', async ({worker}) => {
@@ -292,9 +297,7 @@ describe('<ProcessInstanceVariables />', () => {
 		);
 		const screen = await renderVariables('?elementId=user-task');
 
-		await expect
-			.element(screen.getByText('To view the variables, select a single element instance in the instance history.'))
-			.toBeVisible();
+		await expect.element(screen.getByText('Select a single element instance')).toBeVisible();
 	});
 
 	it('should show an empty message for an element that has not run', async ({worker}) => {
@@ -305,13 +308,13 @@ describe('<ProcessInstanceVariables />', () => {
 		);
 		const screen = await renderVariables('?elementId=user-task');
 
-		await expect.element(screen.getByText('The element has no variables')).toBeVisible();
+		await expect.element(screen.getByText('This element has no variables')).toBeVisible();
 	});
 
 	it('should show an empty message for a placeholder instance', async () => {
 		const screen = await renderVariables('?elementId=user-task&elementInstanceKey=1&isPlaceholder=true');
 
-		await expect.element(screen.getByText('The element has no variables')).toBeVisible();
+		await expect.element(screen.getByText('This element has no variables')).toBeVisible();
 	});
 
 	it('should scope variables to the selected element instance', async ({worker}) => {
@@ -390,11 +393,9 @@ describe('<ProcessInstanceVariables />', () => {
 		await userEvent.click(dialog.getByRole('button', {name: 'Close'}).first());
 		await expect.element(dialog).not.toBeInTheDocument();
 
-		await userEvent.click(screen.getByRole('button', {name: 'Copy payload'}));
+		await userEvent.click(screen.getByRole('button', {name: /^Copy payload: /}));
 
-		await expect
-			.poll(() => notificationsStore.notifications.map(({title}) => title))
-			.toContain('Copied payload to clipboard');
+		await expect.element(screen.getByText('Copied payload to clipboard')).toBeVisible();
 	});
 
 	it('should open the full value of a variable', async ({worker}) => {
@@ -430,9 +431,7 @@ describe('<ProcessInstanceVariables />', () => {
 
 		await userEvent.click(screen.getByRole('button', {name: 'Open'}));
 
-		await expect
-			.poll(() => notificationsStore.notifications.map(({title}) => title))
-			.toContain('Failed to fetch full amount');
+		await expect.element(screen.getByText('Failed to fetch full amount')).toBeVisible();
 		await expect.element(screen.getByRole('button', {name: 'Open'})).toHaveFocus();
 		await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
 	});
@@ -479,7 +478,7 @@ describe('<ProcessInstanceVariables />', () => {
 				);
 			await expect.element(row.getByRole('button', {name: 'Open'})).toBeVisible();
 			await expect.element(row.getByRole('button', {name: /^View documents for variable /})).not.toBeInTheDocument();
-			await expect.element(row.getByRole('button', {name: 'Copy invoice'})).not.toBeInTheDocument();
+			await expect.element(row.getByRole('button', {name: /^Copy invoice: /})).not.toBeInTheDocument();
 		});
 
 		it('should mark an expired document and disable its actions', async ({worker}) => {
@@ -575,7 +574,7 @@ describe('<ProcessInstanceVariables />', () => {
 			const screen = await renderVariables();
 
 			const row = variableRow(screen, 'nestedDecoy');
-			await expect.element(row.getByRole('button', {name: 'Copy nestedDecoy'})).toBeVisible();
+			await expect.element(row.getByRole('button', {name: /^Copy nestedDecoy: /})).toBeVisible();
 			await expect.element(row.getByRole('button', {name: /^Preview document for /})).not.toBeInTheDocument();
 			await expect.element(row.getByRole('button', {name: /^View documents for variable /})).not.toBeInTheDocument();
 		});
@@ -596,21 +595,17 @@ describe('<ProcessInstanceVariables />', () => {
 			);
 			const screen = await renderVariables();
 			await expect.element(variableRow(screen, 'amount')).toBeVisible();
-			await expect
-				.element(screen.getByRole('tab', {name: 'All', exact: true}))
-				.toHaveAttribute('aria-selected', 'true');
+			await expect.element(screen.getByRole('radio', {name: 'All', exact: true})).toBeChecked();
 
-			await userEvent.click(screen.getByRole('tab', {name: 'Documents', exact: true}));
+			await userEvent.click(screen.getByRole('radio', {name: 'Documents', exact: true}));
 
-			await expect
-				.element(screen.getByRole('tab', {name: 'Documents', exact: true}))
-				.toHaveAttribute('aria-selected', 'true');
+			await expect.element(screen.getByRole('radio', {name: 'Documents', exact: true})).toBeChecked();
 			await expect.element(variableRow(screen, 'amount')).not.toBeInTheDocument();
 			await expect.element(variableRow(screen, 'invoice')).toBeVisible();
 			await expect.element(variableRow(screen, 'nestedDecoy')).not.toBeInTheDocument();
 			await expect.element(variableRow(screen, 'stringDecoy')).not.toBeInTheDocument();
 
-			await userEvent.click(screen.getByRole('tab', {name: 'All', exact: true}));
+			await userEvent.click(screen.getByRole('radio', {name: 'All', exact: true}));
 
 			await expect.element(variableRow(screen, 'amount')).toBeVisible();
 			await expect.element(variableRow(screen, 'invoice')).toBeVisible();
@@ -627,9 +622,9 @@ describe('<ProcessInstanceVariables />', () => {
 			const screen = await renderVariables();
 			await expect.element(variableRow(screen, 'amount')).toBeVisible();
 
-			await userEvent.click(screen.getByRole('tab', {name: 'Documents', exact: true}));
+			await userEvent.click(screen.getByRole('radio', {name: 'Documents', exact: true}));
 
-			await expect.element(screen.getByText('There are no document variables')).toBeVisible();
+			await expect.element(screen.getByText('No document variables yet')).toBeVisible();
 			await expect.element(variableRow(screen, 'nestedDecoy')).not.toBeInTheDocument();
 		});
 
@@ -641,7 +636,7 @@ describe('<ProcessInstanceVariables />', () => {
 			const screen = await renderVariables('', {isModificationModeEnabled: true});
 
 			await expect.element(variableRow(screen, 'amount')).toBeVisible();
-			await expect.element(screen.getByRole('tablist', {name: 'Variable filter'})).not.toBeInTheDocument();
+			await expect.element(screen.getByRole('group', {name: 'Variable filter'})).not.toBeInTheDocument();
 			await expect.element(screen.getByRole('searchbox')).not.toBeInTheDocument();
 		});
 
@@ -766,14 +761,14 @@ describe('<ProcessInstanceVariables />', () => {
 			);
 			const screen = await renderVariables();
 			await expect.element(variableRow(screen, 'amount')).toBeVisible();
-			await userEvent.click(screen.getByRole('tab', {name: 'Documents', exact: true}));
+			await userEvent.click(screen.getByRole('radio', {name: 'Documents', exact: true}));
 			await expect.element(variableRow(screen, 'amount')).not.toBeInTheDocument();
 
 			await userEvent.click(screen.getByRole('button', {name: 'Enter modification mode'}));
 
 			await expect.element(variableRow(screen, 'amount')).toBeVisible();
 			await expect.element(variableRow(screen, 'invoice')).toBeVisible();
-			await expect.element(screen.getByRole('tablist', {name: 'Variable filter'})).not.toBeInTheDocument();
+			await expect.element(screen.getByRole('group', {name: 'Variable filter'})).not.toBeInTheDocument();
 		});
 
 		it('should keep loading document candidates when a page has no documents', async ({worker}) => {
@@ -798,11 +793,11 @@ describe('<ProcessInstanceVariables />', () => {
 			const screen = await renderVariables();
 			await expect.element(variableRow(screen, 'decoy-00')).toBeVisible();
 
-			await userEvent.click(screen.getByRole('tab', {name: 'Documents', exact: true}));
+			await userEvent.click(screen.getByRole('radio', {name: 'Documents', exact: true}));
 
 			await expect.element(variableRow(screen, 'invoice')).toBeVisible();
 			await expect.element(variableRow(screen, 'decoy-00')).not.toBeInTheDocument();
-			await expect.element(screen.getByText('There are no document variables')).not.toBeInTheDocument();
+			await expect.element(screen.getByText('No document variables yet')).not.toBeInTheDocument();
 		});
 
 		it('should keep loading documents while the filtered page is underfilled', async ({worker}) => {
@@ -830,7 +825,7 @@ describe('<ProcessInstanceVariables />', () => {
 			const screen = await renderVariables();
 			await expect.element(variableRow(screen, 'decoy-00')).toBeVisible();
 
-			await userEvent.click(screen.getByRole('tab', {name: 'Documents', exact: true}));
+			await userEvent.click(screen.getByRole('radio', {name: 'Documents', exact: true}));
 
 			await expect.element(variableRow(screen, 'first')).toBeVisible();
 			await expect.element(variableRow(screen, 'second')).toBeVisible();
@@ -857,10 +852,10 @@ describe('<ProcessInstanceVariables />', () => {
 			const screen = await renderVariables();
 			await expect.element(variableRow(screen, 'decoy-00')).toBeVisible();
 
-			await userEvent.click(screen.getByRole('tab', {name: 'Documents', exact: true}));
+			await userEvent.click(screen.getByRole('radio', {name: 'Documents', exact: true}));
 
 			await expect.element(screen.getByText('Variables could not be fetched')).toBeVisible();
-			await expect.element(screen.getByText('There are no document variables')).not.toBeInTheDocument();
+			await expect.element(screen.getByText('No document variables yet')).not.toBeInTheDocument();
 		});
 
 		it('should not report a failed full value fetch for a complete document list', async ({worker}) => {
@@ -877,9 +872,7 @@ describe('<ProcessInstanceVariables />', () => {
 			const screen = await renderVariables();
 			const row = variableRow(screen, 'files');
 			await userEvent.click(row.getByRole('button', {name: 'Open'}));
-			await expect
-				.poll(() => notificationsStore.notifications.map(({title}) => title))
-				.toContain('Failed to fetch full files');
+			await expect.element(screen.getByText('Failed to fetch full files')).toBeVisible();
 
 			await userEvent.click(row.getByRole('button', {name: /^View documents for variable /}));
 

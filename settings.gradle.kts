@@ -71,7 +71,7 @@ fun starterPomVersion(key: String): String {
     return baseStarterVersion
 }
 
-val quickly = providers.gradleProperty("quickly").asEnabledFlag().getOrElse(false)
+val quickly = providers.gradleProperty("quickly").asEnabledFlag().get()
 
 rootProject.name = "camunda-8-root"
 
@@ -120,7 +120,7 @@ dependencyResolutionManagement {
         }
 
         // mavenLocal — only when explicitly requested via -PuseMavenLocal
-        if (providers.gradleProperty("useMavenLocal").isPresent) {
+        if (providers.gradleProperty("useMavenLocal").asEnabledFlag().get()) {
             mavenLocal()
         }
     }
@@ -146,8 +146,6 @@ private fun org.gradle.api.initialization.Settings.registerProject(
     include(name)
     project(name).projectDir = settingsDir.resolve(directory)
 }
-
-registerProject(":operate-common", "operate/common")
 
 registerProject(":zeebe-gateway-grpc", "zeebe/gateway-grpc")
 
@@ -181,6 +179,8 @@ registerProject(":camunda-search-test-utils", "search/search-test-utils")
 registerProject(":zeebe-gateway-protocol", "zeebe/gateway-protocol")
 
 registerProject(":zeebe-protocol-impl", "zeebe/protocol-impl")
+
+registerProject(":zeebe-log-format", "zeebe/log-format")
 
 registerProject(":zeebe-exporter-filter", "zeebe/exporter-filter")
 
@@ -229,6 +229,15 @@ registerProject(":zeebe-cluster-config-impl", "zeebe/dynamic-config/impl")
 registerProject(":zeebe-cluster-config-openapi", "zeebe/dynamic-config/openapi")
 registerProject(":zeebe-cluster-config-rest", "zeebe/dynamic-config/rest")
 
+registerProject(":zeebe-metadata-store-api", "zeebe/metadata-store/api")
+registerProject(":zeebe-metadata-store-impl", "zeebe/metadata-store/impl")
+registerProject(":zeebe-metadata-store-in-memory", "zeebe/metadata-store/metadata-stores/in-memory")
+registerProject(":zeebe-metadata-store-testkit", "zeebe/metadata-store/metadata-stores/testkit")
+
+registerProject(":zeebe-cluster-gossip-api", "zeebe/cluster-gossip/api")
+registerProject(":zeebe-cluster-gossip-testkit", "zeebe/cluster-gossip/testkit")
+registerProject(":zeebe-cluster-gossip-swim", "zeebe/cluster-gossip/swim")
+
 registerProject(":zeebe-qa-integration-tests", "zeebe/qa/integration-tests")
 
 registerProject(":dynamic-node-id-provider", "zeebe/dynamic-node-id-provider")
@@ -263,15 +272,13 @@ registerProject(":zeebe-backup-testkit", "zeebe/backup-stores/testkit")
 
 registerProject(":zeebe-workflow-engine", "zeebe/engine")
 
+registerProject(":zeebe-workflow-engine-api", "zeebe/engine-api")
+
 registerProject(":document-api", "document/api")
 
 registerProject(":zeebe-journal", "zeebe/journal")
 
 registerProject(":camunda-search-domain", "search/search-domain")
-
-registerProject(":operate-qa-it-tests", "operate/qa/integration-tests")
-
-registerProject(":operate-webapp", "operate/webapp")
 
 registerProject(":camunda-spring-boot-4-starter", "clients/camunda-spring-boot-4-starter")
 
@@ -335,6 +342,8 @@ registerProject(":zeebe-feel-tagged-parameters", "zeebe/feel-tagged-parameters")
 
 include(":debug-cli")
 
+registerProject(":es9-index-migrator", "migration/es9-index-migrator")
+
 registerProject(":zeebe-opensearch-exporter", "zeebe/exporters/opensearch-exporter")
 
 registerProject(":zeebe-msgpack-core", "zeebe/msgpack-core")
@@ -357,6 +366,12 @@ registerProject(":zeebe-exporter-common", "zeebe/exporter-common")
 
 registerProject(":zeebe-exporter-config-support", "zeebe/exporter-config-support")
 
+registerProject(":zeebe-cluster-behavior-api", "zeebe/cluster-behavior/api")
+
+registerProject(":zeebe-cluster-behavior-encoding", "zeebe/cluster-behavior/encoding")
+
+registerProject(":zeebe-cluster-behavior-impl", "zeebe/cluster-behavior/impl")
+
 registerProject(":zeebe-backup-store-gcs", "zeebe/backup-stores/gcs")
 
 registerProject(":camunda-db-rdbms-schema", "db/rdbms-schema")
@@ -371,8 +386,6 @@ registerProject(
 )
 
 registerProject(":rdbms-exporter", "zeebe/exporters/rdbms-exporter")
-
-registerProject(":operate-webjar", "operate/client")
 
 registerProject(":webapp-webjar", "webapp/client")
 
@@ -399,7 +412,7 @@ registerProject(":zeebe-exporter-test", "zeebe/exporter-test")
 
 registerProject(":zeebe-db", "zeebe/zb-db")
 
-registerProject(":operate-data-generator", "operate/data-generator")
+registerProject(":webapp-data-generator", "webapp/data-generator")
 
 registerProject(":zeebe-bpmn-model", "zeebe/bpmn-model")
 

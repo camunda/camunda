@@ -148,6 +148,7 @@ export default defineConfig({
 				'8.11/process-instance': resolve(__dirname, 'lib/8.11/process-instance.ts'),
 				'8.11/resource': resolve(__dirname, 'lib/8.11/resource.ts'),
 				'8.11/role': resolve(__dirname, 'lib/8.11/role.ts'),
+				'8.11/secret': resolve(__dirname, 'lib/8.11/secret.ts'),
 				'8.11/signal': resolve(__dirname, 'lib/8.11/signal.ts'),
 				'8.11/tenant': resolve(__dirname, 'lib/8.11/tenant.ts'),
 				'8.11/usage-metrics': resolve(__dirname, 'lib/8.11/usage-metrics.ts'),

@@ -16,6 +16,7 @@
 package io.camunda.client;
 
 import static io.camunda.client.ClientProperties.CLOUD_REGION;
+import static io.camunda.client.ClientProperties.CONNECT_TIMEOUT;
 import static io.camunda.client.ClientProperties.DEFAULT_JOB_WORKER_TENANT_FILTER_MODE;
 import static io.camunda.client.ClientProperties.DEFAULT_JOB_WORKER_TENANT_IDS;
 import static io.camunda.client.ClientProperties.DEFAULT_REQUEST_TIMEOUT;
@@ -36,6 +37,7 @@ import static io.camunda.client.impl.CamundaClientBuilderImpl.DEFAULT_MESSAGE_TT
 import static io.camunda.client.impl.CamundaClientBuilderImpl.DEFAULT_REST_ADDRESS;
 import static io.camunda.client.impl.CamundaClientEnvironmentVariables.CAMUNDA_CLIENT_WORKER_STREAM_ENABLED;
 import static io.camunda.client.impl.CamundaClientEnvironmentVariables.CA_CERTIFICATE_VAR;
+import static io.camunda.client.impl.CamundaClientEnvironmentVariables.CONNECT_TIMEOUT_VAR;
 import static io.camunda.client.impl.CamundaClientEnvironmentVariables.DEFAULT_JOB_WORKER_TENANT_FILTER_MODE_VAR;
 import static io.camunda.client.impl.CamundaClientEnvironmentVariables.DEFAULT_JOB_WORKER_TENANT_IDS_VAR;
 import static io.camunda.client.impl.CamundaClientEnvironmentVariables.DEFAULT_TENANT_ID_VAR;
@@ -53,6 +55,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -76,6 +79,7 @@ import java.io.FileNotFoundException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -91,6 +95,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.AdditionalAnswers;
 
 @ExtendWith(EnvironmentExtension.class)
 public final class CamundaClientTest {
@@ -130,6 +135,7 @@ public final class CamundaClientTest {
           .containsExactly(CommandWithTenantStep.DEFAULT_TENANT_IDENTIFIER);
       assertThat(configuration.preferRestOverGrpc()).isTrue();
       assertThat(configuration.getMaxHttpConnections()).isEqualTo(DEFAULT_MAX_HTTP_CONNECTIONS);
+      assertThat(configuration.getConnectTimeout()).isEqualTo(Duration.ofSeconds(10));
       assertThat(configuration.jobHandlingExecutor()).isNull();
       assertThat(configuration.jobWorkerSchedulingExecutor()).isNull();
     }
@@ -459,6 +465,151 @@ public final class CamundaClientTest {
 
     // then
     assertThat(builder.getKeepAlive()).isEqualTo(Duration.ofSeconds(15));
+  }
+
+  @Test
+  public void shouldSetConnectTimeout() {
+    // given
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+    builder.connectTimeout(Duration.ofSeconds(3));
+
+    // when
+    builder.build().close();
+
+    // then
+    assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ofSeconds(3));
+  }
+
+  @Test
+  public void shouldSetConnectTimeoutWithProperty() {
+    // given
+    final Properties properties = new Properties();
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+    properties.setProperty(CONNECT_TIMEOUT, "4000");
+    builder.withProperties(properties);
+
+    // when
+    builder.build().close();
+
+    // then
+    assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ofSeconds(4));
+  }
+
+  @Test
+  public void shouldOverrideConnectTimeoutWithEnvVar() {
+    // given
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+    builder.connectTimeout(Duration.ofSeconds(3));
+    Environment.system().put(CONNECT_TIMEOUT_VAR, "5000");
+
+    // when
+    builder.build().close();
+
+    // then
+    assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ofSeconds(5));
+  }
+
+  @Test
+  public void shouldAcceptZeroConnectTimeout() {
+    // given
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+
+    // when
+    builder.connectTimeout(Duration.ZERO);
+    builder.build().close();
+
+    // then
+    assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ZERO);
+  }
+
+  @Test
+  public void shouldRejectNegativeConnectTimeout() {
+    // when/then
+    assertThatThrownBy(() -> new CamundaClientBuilderImpl().connectTimeout(Duration.ofSeconds(-2)))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  public void shouldAcceptMaximumConnectTimeout() {
+    // given
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+
+    // when
+    builder.connectTimeout(Duration.ofHours(1));
+    builder.build().close();
+
+    // then
+    assertThat(builder.getConnectTimeout()).isEqualTo(Duration.ofHours(1));
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutAboveMaximum() {
+    // when/then
+    assertThatThrownBy(
+            () -> new CamundaClientBuilderImpl().connectTimeout(Duration.ofHours(1).plusMillis(1)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("1 hour")
+        .hasMessageContaining("Duration.ZERO");
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutOfLongMaxMillis() {
+    // when/then
+    assertThatThrownBy(
+            () -> new CamundaClientBuilderImpl().connectTimeout(Duration.ofMillis(Long.MAX_VALUE)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not exceed 1 hour");
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutOfForever() {
+    // when/then
+    assertThatThrownBy(
+            () -> new CamundaClientBuilderImpl().connectTimeout(ChronoUnit.FOREVER.getDuration()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not exceed 1 hour");
+  }
+
+  @Test
+  public void shouldRejectForeverConnectTimeoutOfConfigurationWithClearMessage() {
+    // given a configuration whose duration does not fit into milliseconds
+    final CamundaClientConfiguration configuration =
+        mock(CamundaClientConfiguration.class, AdditionalAnswers.delegatesTo(builderConfig()));
+    doReturn(ChronoUnit.FOREVER.getDuration()).when(configuration).getConnectTimeout();
+
+    // when/then the message names the limit and Duration.ZERO
+    assertThatThrownBy(() -> CamundaClient.newClientBuilder().withConfiguration(configuration))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Duration.ZERO");
+  }
+
+  private static CamundaClientConfiguration builderConfig() {
+    return new CamundaClientBuilderImpl();
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutAboveMaximumFromEnvVar() {
+    // given
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+    Environment.system().put(CONNECT_TIMEOUT_VAR, String.valueOf(Long.MAX_VALUE));
+
+    // when/then
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not exceed 1 hour");
+  }
+
+  @Test
+  public void shouldRejectConnectTimeoutAboveMaximumFromProperty() {
+    // given
+    final Properties properties = new Properties();
+    properties.setProperty(CONNECT_TIMEOUT, String.valueOf(Long.MAX_VALUE));
+    final CamundaClientBuilderImpl builder = new CamundaClientBuilderImpl();
+
+    // when/then
+    assertThatThrownBy(() -> builder.withProperties(properties))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not exceed 1 hour");
   }
 
   @Test
@@ -1710,6 +1861,11 @@ public final class CamundaClientTest {
             }
 
             @Override
+            public Duration getConnectTimeout() {
+              return Duration.ofSeconds(3);
+            }
+
+            @Override
             public List<ClientInterceptor> getInterceptors() {
               return Collections.singletonList(interceptor);
             }
@@ -1829,6 +1985,7 @@ public final class CamundaClientTest {
           .isEqualTo(source.getDefaultRequestTimeoutOffset());
       assertThat(builder.getCaCertificatePath()).isEqualTo(source.getCaCertificatePath());
       assertThat(builder.getKeepAlive()).isEqualTo(source.getKeepAlive());
+      assertThat(builder.getConnectTimeout()).isEqualTo(source.getConnectTimeout());
       assertThat(builder.getOverrideAuthority()).isEqualTo(source.getOverrideAuthority());
       assertThat(builder.getMaxMessageSize()).isEqualTo(source.getMaxMessageSize());
       assertThat(builder.getMaxMetadataSize()).isEqualTo(source.getMaxMetadataSize());

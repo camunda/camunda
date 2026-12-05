@@ -12,46 +12,42 @@ import static java.util.Objects.requireNonNull;
 import io.atomix.cluster.messaging.ManagedMessagingService;
 import io.camunda.zeebe.broker.clustering.ClusterServicesImpl;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
-import io.camunda.zeebe.broker.system.EmbeddedGatewayService;
 import io.camunda.zeebe.broker.system.management.BrokerAdminService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
+import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 final class BrokerContextImpl implements BrokerContext {
 
   private final ClusterServicesImpl clusterServices;
-  private final EmbeddedGatewayService embeddedGatewayService;
   private final DiskSpaceUsageMonitor diskSpaceUsageMonitor;
   private final PartitionManager partitionManager;
   private final Map<String, PartitionManager> partitionManagers;
   private final BrokerAdminService brokerAdminService;
   private final ManagedMessagingService apiMessagingService;
+  private final @Nullable SystemPartition systemPartition;
 
   BrokerContextImpl(
       final DiskSpaceUsageMonitor diskSpaceUsageMonitor,
       final ClusterServicesImpl clusterServices,
-      final EmbeddedGatewayService embeddedGatewayService,
       final PartitionManager partitionManager,
       final Map<String, PartitionManager> partitionManagers,
       final BrokerAdminService brokerAdminService,
-      final ManagedMessagingService apiMessagingService) {
+      final ManagedMessagingService apiMessagingService,
+      final @Nullable SystemPartition systemPartition) {
     this.diskSpaceUsageMonitor = diskSpaceUsageMonitor;
     this.clusterServices = requireNonNull(clusterServices);
-    this.embeddedGatewayService = embeddedGatewayService;
     this.partitionManager = requireNonNull(partitionManager);
     this.partitionManagers = requireNonNull(partitionManagers);
     this.brokerAdminService = requireNonNull(brokerAdminService);
     this.apiMessagingService = requireNonNull(apiMessagingService);
+    this.systemPartition = systemPartition;
   }
 
   @Override
   public ClusterServicesImpl getClusterServices() {
     return clusterServices;
-  }
-
-  @Override
-  public EmbeddedGatewayService getEmbeddedGatewayService() {
-    return embeddedGatewayService;
   }
 
   @Override
@@ -77,5 +73,10 @@ final class BrokerContextImpl implements BrokerContext {
   @Override
   public ManagedMessagingService getApiMessagingService() {
     return apiMessagingService;
+  }
+
+  @Override
+  public @Nullable SystemPartition getSystemPartition() {
+    return systemPartition;
   }
 }

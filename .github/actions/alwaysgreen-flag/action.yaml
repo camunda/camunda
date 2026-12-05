@@ -11,14 +11,8 @@ inputs:
   vault-addr:
     description: Vault address
     required: true
-  vault-role-id:
-    description: AppRole role id
-    required: false
-  vault-secret-id:
-    description: AppRole secret id
-    required: false
   vault-jwt-role:
-    description: 'Vault JWT role; when set, the action logs in via JWT/OIDC and the job needs id-token: write'
+    description: 'Vault JWT role; the job needs id-token: write'
     required: false
   vault-jwt-path:
     description: 'Vault JWT auth backend path'
@@ -54,12 +48,10 @@ runs:
       uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
       with:
         url: ${{ inputs.vault-addr }}
-        method: ${{ inputs.vault-jwt-role != '' && 'jwt' || 'approle' }}
+        method: jwt
         path: ${{ inputs.vault-jwt-path }}
         role: ${{ inputs.vault-jwt-role }}
         jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
-        roleId: ${{ inputs.vault-jwt-role == '' && inputs.vault-role-id || '' }}
-        secretId: ${{ inputs.vault-jwt-role == '' && inputs.vault-secret-id || '' }}
         exportEnv: false
         secrets: |
           secret/data/products/qa/ci/common ALWAYSGREEN_FIX_AGENT ;

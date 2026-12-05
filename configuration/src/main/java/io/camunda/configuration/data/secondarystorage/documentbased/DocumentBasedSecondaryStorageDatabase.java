@@ -526,7 +526,9 @@ public abstract class DocumentBasedSecondaryStorageDatabase
         .toIndexNameMap()
         .forEach(
             (indexName, shards) ->
-                validatePositive(".number-of-shards-per-index." + indexName, shards));
+                validatePositive(
+                    ".number-of-shards-per-index." + NumberOfShardsPerIndex.propertyName(indexName),
+                    shards));
 
     return shardsPerIndex;
   }

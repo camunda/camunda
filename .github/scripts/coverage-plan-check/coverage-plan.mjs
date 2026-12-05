@@ -3,7 +3,7 @@
 // VENDORED FILE — do not edit here.
 //
 // Source of truth: camunda/c8-cross-component-e2e-tests, scripts/coverage-plan.mjs
-// Vendored at:     c7dfd6cb38bf23e44b755c4e59b9e2f36dcaf21b
+// Vendored at:     4ba674e9382e255b9e8e59d2142b4b1a971f1a5c
 //
 // The schema this enforces is owned by that repository, which also holds the
 // validator's tests. Editing the copy here makes this repository enforce a
@@ -26,6 +26,24 @@ import process from 'node:process';
 import {fileURLToPath} from 'node:url';
 import YAML from 'yaml';
 
+// The trackers that hold epics.
+//
+// Here rather than in either reader, because both need the same answer and a
+// routing constant that drifts between two files is a plan the gate cannot
+// find. coverage-plan-sweep decides which board items get plans;
+// coverage-gate decides which references in a PR body resolve to one.
+export const EPIC_REPO = 'camunda/product-hub';
+
+// The Experience teams' tracker. Their epics moved here from product-hub.
+//
+// It is NOT product-hub under another name: its issues carry no `component:`
+// labels at all, which is why the sweep needs a fallback to route them. See
+// EXPERIENCE_SURFACE_EXCEPTIONS in coverage-plan-sweep.mjs.
+export const EXPERIENCE_REPO = 'camunda/experience-pdp';
+
+/** Every tracker whose issues get plans, and whose references resolve. */
+export const EPIC_REPOS = new Set([EPIC_REPO, EXPERIENCE_REPO]);
+
 export const STATUSES = ['planned', 'stub', 'automated', 'excluded'];
 
 // The whole pyramid, not just its top. A plan that can only say "ui" or "api"
@@ -37,7 +55,10 @@ export const SURFACES = ['unit', 'component', 'integration', 'api', 'ui'];
 // extractor, the run command and the report parser: an API case can be a
 // Playwright spec or a JUnit IT, and the two are generated nothing alike.
 export const FRAMEWORKS = {
-  playwright: {extensions: ['.spec.ts', '.spec.js'], language: 'typescript'},
+  playwright: {
+    extensions: ['.spec.ts', '.spec.js', '.test.ts'],
+    language: 'typescript',
+  },
   vitest: {extensions: ['.test.ts', '.test.tsx'], language: 'typescript'},
   junit: {extensions: ['.java'], language: 'java'},
 };
@@ -97,6 +118,38 @@ export function planFileNameForEpic(epicRef) {
   const match = /^[\w.-]+\/([\w.-]+)#(\d+)$/.exec(epicRef ?? '');
   if (!match) return null;
   return `${match[1]}-${match[2]}.yml`;
+}
+
+/**
+ * The open prerequisites that block a case from being generated.
+ *
+ * A plan records a case it is not yet possible to WRITE HONESTLY as a
+ * prerequisite rather than as an exclusion, because the case is still wanted —
+ * it is the suite that cannot assert it yet. coverage/product-hub-3824.yml is
+ * the worked example: DUP-10 needs ClusterPage to let an override differ from
+ * the source cluster's own value, and its own note says that until then "an
+ * assertion here passes whatever the product does".
+ *
+ * That sentence is why this is read rather than left as prose. A generated
+ * DUP-10 would be a test that goes green without exercising anything — the
+ * silent success this whole pipeline exists to prevent, produced BY the
+ * pipeline, on a plan that already said so in a field nobody read.
+ *
+ * Only `status: open` blocks. A prerequisite someone has since closed is
+ * history, and leaving it in the plan is how the reason stays readable.
+ *
+ * @param {object} plan
+ * @param {string} caseId
+ * @returns {{what?: string, why?: string}[]}
+ */
+export function openPrerequisitesFor(plan, caseId) {
+  if (caseId == null) return [];
+  const id = String(caseId);
+  return (plan?.prerequisites ?? []).filter((pre) => {
+    if (pre == null || typeof pre !== 'object') return false;
+    if (String(pre.status ?? 'open') !== 'open') return false;
+    return (pre.blocks ?? []).map(String).includes(id);
+  });
 }
 
 export function validateCoveragePlan(plan, options = {}) {
@@ -388,6 +441,64 @@ export function validateCoveragePlan(plan, options = {}) {
           }
         }
       }
+    }
+  }
+
+  // A guard is only as good as the field it reads. `blocks:` mistyped as
+  // `block:`, or a case id that matches nothing, silently un-blocks the case
+  // it was written to protect -- and the symptom is a generated test that
+  // passes, which is exactly what nobody looks at.
+  if (plan.prerequisites != null) {
+    if (!Array.isArray(plan.prerequisites)) {
+      at('prerequisites', 'must be a list');
+    } else {
+      // seenIds, not a fresh walk of plan.specs. This function collects
+      // errors and returns them; it does not throw. Re-walking `cases` would
+      // break that for a plan whose `cases` is a mapping or a string -- the
+      // loop above already recorded "must be a non-empty list" and carried
+      // on, and a TypeError here would abort the CLI before it printed that
+      // diagnostic or looked at the remaining plans. String() so this does
+      // not quietly depend on the id type-check above staying as it is.
+      const ids = new Set([...seenIds.keys()].map(String));
+      plan.prerequisites.forEach((pre, i) => {
+        const where = `prerequisites[${i}]`;
+        if (pre == null || typeof pre !== 'object') {
+          at(where, 'must be a mapping');
+          return;
+        }
+        if (pre.what == null) {
+          at(
+            where,
+            'what: is required — a prerequisite nobody can read is not one',
+          );
+        }
+        if (
+          pre.status != null &&
+          !['open', 'done'].includes(String(pre.status))
+        ) {
+          at(where, `status: expected "open" or "done", got "${pre.status}"`);
+        }
+        if (pre.blocks == null) {
+          warnings.push(
+            `${where}: blocks: not set — this prerequisite stops nothing from ` +
+              'being generated',
+          );
+          return;
+        }
+        if (!Array.isArray(pre.blocks)) {
+          at(`${where}.blocks`, 'must be a list of case ids');
+          return;
+        }
+        for (const id of pre.blocks) {
+          if (!ids.has(String(id))) {
+            at(
+              `${where}.blocks`,
+              `names "${id}", which is not a case in this plan — so it blocks ` +
+                'nothing',
+            );
+          }
+        }
+      });
     }
   }
 

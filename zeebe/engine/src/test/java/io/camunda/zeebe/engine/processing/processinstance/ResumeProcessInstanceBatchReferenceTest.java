@@ -112,6 +112,46 @@ public final class ResumeProcessInstanceBatchReferenceTest {
     assertResumedOnceWithBatchReference(instance.processInstanceKey(), 3L);
   }
 
+  @Test
+  public void shouldCarryResumeBatchReferenceWhenCancelBatchEndsInstanceWhileResuming() {
+    // given
+    final var instance = suspendWhileWaitingForEndListener();
+    ENGINE
+        .processInstance()
+        .withInstanceKey(instance.processInstanceKey())
+        .withBatchOperationReference(5L)
+        .expectResuming()
+        .resume();
+    awaitResumeChainRejected(instance.processInstanceKey());
+
+    // when - another batch cancels the instance while it is still RESUMING
+    ENGINE
+        .processInstance()
+        .withInstanceKey(instance.processInstanceKey())
+        .withBatchOperationReference(6L)
+        .cancel();
+
+    // then
+    final List<Record<ProcessInstanceRecordValue>> records =
+        RecordingExporter.processInstanceRecords()
+            .withProcessInstanceKey(instance.processInstanceKey())
+            .limitToProcessInstanceTerminated()
+            .toList();
+    assertThat(records)
+        .filteredOn(r -> r.getIntent() == ProcessInstanceIntent.RESUMED)
+        .singleElement()
+        .extracting(Record::getBatchOperationReference)
+        .isEqualTo(5L);
+    assertThat(records)
+        .filteredOn(
+            r ->
+                r.getIntent() == ProcessInstanceIntent.ELEMENT_TERMINATED
+                    && r.getKey() == instance.processInstanceKey())
+        .singleElement()
+        .extracting(Record::getBatchOperationReference)
+        .isEqualTo(6L);
+  }
+
   private static ListenerInstance suspendWhileWaitingForEndListener() {
     final String processId = Strings.newRandomValidBpmnId();
     final String listenerType = Strings.newRandomValidBpmnId();

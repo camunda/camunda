@@ -199,6 +199,9 @@ public abstract class DatabaseTestService {
       final String idField,
       final Class<T> type);
 
+  /** The database's version counter of the document, which goes up on every write but a noop. */
+  public abstract long getDocumentVersion(final String indexName, final String entryId);
+
   public abstract <T> Optional<T> getDatabaseEntryById(
       final String indexName, final String entryId, final Class<T> type);
 
@@ -321,4 +324,7 @@ public abstract class DatabaseTestService {
   public abstract List<String> getAllIndicesWithReadOnlyAlias(String aliasNameWithPrefix);
 
   public abstract String[] getIndexNames() throws IOException;
+
+  /** Number of primary shards of the index behind the given Optimize alias (without prefix). */
+  public abstract int getNumberOfShards(String indexAliasName) throws IOException;
 }

@@ -6,8 +6,23 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {expect, type Locator, type Page} from '@playwright/test';
+import {
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Response,
+} from '@playwright/test';
 import {waitForAssertion} from '../utils/waitForAssertion';
+import {getBatchOperationState} from '../utils/requestHelpers/batch-operation-requestHelpers';
+
+// BatchOperationState, minus the states a cancel can still act on. A finished
+// batch cannot be cancelled, so reaching one of these ends the retry loop.
+const FINISHED_BATCH_STATES = /^(completed|partially_completed|failed)$/i;
+// A new batch can take minutes to become visible to the cancel command, so the
+// loop is bounded by elapsed time rather than a number of attempts, matching
+// the lifecycle budget the batch request helpers already use.
+const CANCEL_ACCEPTANCE_TIMEOUT_MS = 240_000;
 
 export class OperateOperationsDetailsPage {
   private page: Page;
@@ -44,7 +59,7 @@ export class OperateOperationsDetailsPage {
     });
     this.suspendButton = page.getByRole('button', {name: /^Suspend$/i});
     this.resumeButton = page.getByRole('button', {name: /^Resume$/i});
-    this.optionsMenuButton = page.getByRole('button', {name: /Options/i});
+    this.optionsMenuButton = page.getByRole('button', {name: /More actions/i});
     this.itemsTable = page.getByRole('table');
     this.itemsTableRows = this.itemsTable.getByRole('row');
     this.stateBadge = this.state;
@@ -78,16 +93,10 @@ export class OperateOperationsDetailsPage {
   }
 
   /**
-   * Drives the Suspend button until the suspend command is accepted.
-   *
-   * The button is driven by the read model, so it turns on before the freshly
-   * created batch is visible to the suspend command. An immediate click 404s
-   * ("Batch operation not found") and the UI does not retry (the original
-   * nightly failure). Re-issue Suspend across that eventual-consistency window,
-   * reloading between attempts (the detail view does not auto-refresh, #52021),
-   * until the state flips to Suspended. Throws immediately if the batch finishes
-   * cancelling first — a Completed/Failed batch can no longer be suspended, so
-   * further attempts would be pointless.
+   * Re-clicks Suspend until the state flips to Suspended. The button enables
+   * before the new batch is visible to the command (404, not retried by the UI),
+   * and the view needs a reload to refresh (#52021). Throws if the batch
+   * finishes first, since it can no longer be suspended.
    */
   async suspendUntilCommandAccepted(maxAttempts = 10): Promise<void> {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -113,6 +122,99 @@ export class OperateOperationsDetailsPage {
 
     throw new Error(
       `Batch did not reach Suspended within ${maxAttempts} attempts.`,
+    );
+  }
+
+  /**
+   * Clicks Options > Cancel and reports whether the engine accepted it, by
+   * watching the cancellation call the click fires rather than any later view
+   * of the batch. 204 is acceptance; a 404 inside the eventual-consistency
+   * window, or no call at all because the menu would not open, is not.
+   */
+  private async issueCancelAndAwaitAcceptance(
+    batchOperationKey: string,
+    timeout = 15_000,
+  ): Promise<boolean> {
+    const isCancellationCall = (response: Response) =>
+      response.request().method() === 'POST' &&
+      response
+        .url()
+        .includes(`/batch-operations/${batchOperationKey}/cancellation`);
+
+    const [response] = await Promise.all([
+      this.page
+        .waitForResponse(isCancellationCall, {timeout})
+        .catch(() => null),
+      this.clickCancelFromOptionsMenu().catch(() => null),
+    ]);
+
+    return response?.status() === 204;
+  }
+
+  /**
+   * Re-issues Options > Cancel until the engine accepts the command, and stops
+   * there, leaving the page exactly as the accepted click left it.
+   *
+   * Two separate things used to be conflated here. One is that the command can
+   * be refused: the options menu is driven by the read model, so Cancel is
+   * clickable before the freshly created batch is visible to the cancel
+   * command, and that click 404s without the UI retrying it. The other is
+   * whether the detail view then shows the new state by itself, which is
+   * precisely what #52021 covers. Deciding acceptance from the page, and
+   * reloading to get a fresh answer, collapsed the second question into the
+   * first and would have let these tests pass against a view that never
+   * updates on its own.
+   *
+   * Acceptance is therefore the 204 on the cancellation call itself, not a
+   * later state read: the batch endpoint serves an eventually consistent read
+   * model, so an accepted command that has not been indexed yet would read as
+   * a failure. The state read is kept only as a backstop, for an attempt whose
+   * response was missed. The page is never reloaded here; asserting that the
+   * tile converges is left to the caller, where it stays a real regression
+   * guard.
+   *
+   * Throws if the batch finishes first, in any of its finished states, since
+   * a finished batch can no longer be cancelled and retrying is pointless.
+   */
+  async cancelUntilCommandAccepted(
+    request: APIRequestContext,
+    batchOperationKey: string,
+    timeoutMs = CANCEL_ACCEPTANCE_TIMEOUT_MS,
+  ): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    let lastState = 'unknown';
+
+    while (Date.now() < deadline) {
+      // A command accepted on an earlier pass whose response went unobserved
+      // still shows up here once the read model catches up.
+      lastState = await getBatchOperationState(request, batchOperationKey);
+      if (/^cancell?ed$/i.test(lastState)) {
+        return;
+      }
+      if (FINISHED_BATCH_STATES.test(lastState)) {
+        throw new Error(
+          `Batch reached "${lastState}" before the cancel command was ` +
+            `accepted; a finished batch can no longer be cancelled.`,
+        );
+      }
+
+      if (await this.issueCancelAndAwaitAcceptance(batchOperationKey)) {
+        return;
+      }
+
+      await this.page.waitForTimeout(1_000);
+    }
+
+    // Backstop for a last pass whose response went unobserved: the read model
+    // may have caught up with a command that was in fact accepted.
+    lastState = await getBatchOperationState(request, batchOperationKey);
+    if (/^cancell?ed$/i.test(lastState)) {
+      return;
+    }
+
+    throw new Error(
+      `Cancel command was not accepted within ${timeoutMs}ms; ` +
+        `the engine still reports "${lastState}".`,
     );
   }
 

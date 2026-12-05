@@ -7,8 +7,8 @@
  */
 package io.camunda.qa.util.cluster;
 
-import io.camunda.operate.conditions.DatabaseInfo;
-import io.camunda.operate.property.OperateProperties;
+import io.camunda.configuration.UnifiedConfiguration;
+import io.camunda.configuration.data.secondarystorage.documentbased.DocumentBasedSecondaryStorageDatabase;
 import io.camunda.webapps.schema.descriptors.index.DecisionIndex;
 import io.camunda.webapps.schema.descriptors.index.DecisionRequirementsIndex;
 import io.camunda.webapps.schema.descriptors.index.FormIndex;
@@ -38,151 +38,122 @@ import org.springframework.context.annotation.Profile;
 @Profile("test")
 public class IndexTemplateDescriptorsConfigurator {
 
-  @Bean
-  public DecisionIndex getDecisionIndex(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new DecisionIndex(operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  private final String indexPrefix;
+  private final boolean isElasticsearch;
+
+  public IndexTemplateDescriptorsConfigurator(final UnifiedConfiguration unifiedConfiguration) {
+    final var secondaryStorage = unifiedConfiguration.getCamunda().getData().getSecondaryStorage();
+    indexPrefix =
+        secondaryStorage
+            .elasticsearchOrOpensearch()
+            .map(DocumentBasedSecondaryStorageDatabase::getIndexPrefix)
+            .orElse("");
+    final var type = secondaryStorage.getType();
+    isElasticsearch = !type.isOpenSearch() && !type.isRdbms();
   }
 
   @Bean
-  public DecisionRequirementsIndex getDecisionRequirementsIndex(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new DecisionRequirementsIndex(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public DecisionIndex getDecisionIndex() {
+    return new DecisionIndex(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public UsageMetricTemplate getUsageMetricTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new UsageMetricTemplate(
-        operateProperties.getIndexPrefix(databaseInfo.getCurrent()),
-        databaseInfo.isElasticsearchDb());
+  public DecisionRequirementsIndex getDecisionRequirementsIndex() {
+    return new DecisionRequirementsIndex(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public UsageMetricTUTemplate getUsageMetricTU(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new UsageMetricTUTemplate(
-        operateProperties.getIndexPrefix(databaseInfo.getCurrent()),
-        databaseInfo.isElasticsearchDb());
+  public UsageMetricTemplate getUsageMetricTemplate() {
+    return new UsageMetricTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public ProcessIndex getProcessIndex(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new ProcessIndex(operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public UsageMetricTUTemplate getUsageMetricTU() {
+    return new UsageMetricTUTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public DecisionInstanceTemplate getDecisionInstanceTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new DecisionInstanceTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public ProcessIndex getProcessIndex() {
+    return new ProcessIndex(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public MessageSubscriptionTemplate getMessageSubscriptionTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new MessageSubscriptionTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public DecisionInstanceTemplate getDecisionInstanceTemplate() {
+    return new DecisionInstanceTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public FlowNodeInstanceTemplate getFlowNodeInstanceTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new FlowNodeInstanceTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public MessageSubscriptionTemplate getMessageSubscriptionTemplate() {
+    return new MessageSubscriptionTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public IncidentTemplate getIncidentTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new IncidentTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public FlowNodeInstanceTemplate getFlowNodeInstanceTemplate() {
+    return new FlowNodeInstanceTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public ListViewTemplate getListViewTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new ListViewTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public IncidentTemplate getIncidentTemplate() {
+    return new IncidentTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public MessageTemplate getMessageTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new MessageTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public ListViewTemplate getListViewTemplate() {
+    return new ListViewTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public PostImporterQueueTemplate getPostImporterQueueTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new PostImporterQueueTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public MessageTemplate getMessageTemplate() {
+    return new MessageTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public SequenceFlowTemplate getSequenceFlowTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new SequenceFlowTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public PostImporterQueueTemplate getPostImporterQueueTemplate() {
+    return new PostImporterQueueTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public JobTemplate getJobTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new JobTemplate(operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public SequenceFlowTemplate getSequenceFlowTemplate() {
+    return new SequenceFlowTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public VariableTemplate getVariableTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new VariableTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public JobTemplate getJobTemplate() {
+    return new JobTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public OperationTemplate getOperationTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new OperationTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public VariableTemplate getVariableTemplate() {
+    return new VariableTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public BatchOperationTemplate getBatchOperationTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    return new BatchOperationTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public OperationTemplate getOperationTemplate() {
+    return new OperationTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public DraftTaskVariableTemplate getDraftTaskVariableTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    // Just take the provided DatabaseInfo, no need to distinguish between Tasklist or Operate
-    return new DraftTaskVariableTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public BatchOperationTemplate getBatchOperationTemplate() {
+    return new BatchOperationTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public FormIndex getFormIndex(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    // Just take the provided DatabaseInfo, no need to distinguish between Tasklist or Operate
-    return new FormIndex(operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public DraftTaskVariableTemplate getDraftTaskVariableTemplate() {
+    return new DraftTaskVariableTemplate(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public SnapshotTaskVariableTemplate getSnapshotTaskVariableTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    // Just take the provided DatabaseInfo, no need to distinguish between Tasklist or Operate
-    return new SnapshotTaskVariableTemplate(
-        operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public FormIndex getFormIndex() {
+    return new FormIndex(indexPrefix, isElasticsearch);
   }
 
   @Bean
-  public TaskTemplate getTaskTemplate(
-      final OperateProperties operateProperties, final DatabaseInfo databaseInfo) {
-    // Just take the provided DatabaseInfo, no need to distinguish between Tasklist or Operate
-    return new TaskTemplate(operateProperties.getIndexPrefix(), databaseInfo.isElasticsearchDb());
+  public SnapshotTaskVariableTemplate getSnapshotTaskVariableTemplate() {
+    return new SnapshotTaskVariableTemplate(indexPrefix, isElasticsearch);
+  }
+
+  @Bean
+  public TaskTemplate getTaskTemplate() {
+    return new TaskTemplate(indexPrefix, isElasticsearch);
   }
 }

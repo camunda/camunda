@@ -197,6 +197,12 @@ make realistic # Installs the camunda platform and load tester with the realisti
 After running the script, check the deployment via kubectl (this path doesn't dispatch a GHA workflow, so `gh run view` won't show anything). Use the kubectl commands in the
 [Check status](#check-status) section below.
 
+### Physical tenants runs
+
+Only for the physical tenants mode. The sizing rules (broker RocksDB memory, PostgreSQL connections,
+offered load) and the broker counters to measure on live in the `physical-tenants-load-test` skill —
+load it before dispatching one.
+
 ---
 
 ## Check status

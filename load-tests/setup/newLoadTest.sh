@@ -42,30 +42,30 @@ elasticsearch_version=""
 case "$target_version" in
   main)
     # renovate: version=camunda-platform-8.10
-    camunda_platform_helm_chart_version="15.4.2"
+    camunda_platform_helm_chart_version="15.4.6"
     allowed_storage=(elasticsearch opensearch postgresql mysql mariadb mssql oracle none)
     ;;
   stable-87)
     # renovate: version=camunda-platform-8.7
-    camunda_platform_helm_chart_version="12.14.3"
+    camunda_platform_helm_chart_version="12.14.6"
     allowed_storage=(elasticsearch none)
     elasticsearch_version="8.17.4"
     ;;
   stable-88)
     # renovate: version=camunda-platform-8.8
-    camunda_platform_helm_chart_version="13.14.5"
+    camunda_platform_helm_chart_version="13.14.9"
     allowed_storage=(elasticsearch opensearch none)
     elasticsearch_version="8.18.0"
     ;;
   stable-89)
     # renovate: version=camunda-platform-8.9
-    camunda_platform_helm_chart_version="14.12.2"
+    camunda_platform_helm_chart_version="14.12.6"
     allowed_storage=(elasticsearch opensearch postgresql mysql mariadb mssql oracle none)
     elasticsearch_version="8.18.0"
     ;;
   stable-810)
     # renovate: version=camunda-platform-8.10
-    camunda_platform_helm_chart_version="15.4.2"
+    camunda_platform_helm_chart_version="15.4.6"
     allowed_storage=(elasticsearch opensearch postgresql mysql mariadb mssql oracle none)
     elasticsearch_version="8.18.0"
     ;;
@@ -92,6 +92,10 @@ Options:
                                     to the Cluster's \`-rw\` Service. Requires
                                     secondary_storage=postgresql. See "Connection pooling
                                     (PgBouncer)" in charts/load-test-setup/README.md.
+  --availability-zone <zone>       Pin the workloads to this zone, for example europe-west1-b,
+                                    instead of the zone derived from the namespace name. Use it
+                                    where two namespaces must not share a zone, such as the two
+                                    regions of a dual region load test.
   -h, --help                       Show this help message.
 
 Examples:
@@ -110,10 +114,19 @@ EOF
 }
 
 use_pgbouncer=false
+availability_zone_override=""
 remaining_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --target-version|-t)
+      shift 2
+      ;;
+    --availability-zone)
+      availability_zone_override="${2:-}"
+      if [[ ! "$availability_zone_override" =~ ^[a-z]+-[a-z]+[0-9]+-[a-z]$ ]]; then
+        echo "Error: --availability-zone requires a zone such as europe-west1-b, got '${availability_zone_override}'." >&2
+        exit 1
+      fi
       shift 2
       ;;
     --use-pgbouncer)
@@ -173,7 +186,9 @@ fi
 # `hashmod_zone` is deterministic, so the zone baked into namespace.yaml and
 # the values files matches any re-applied manifest after TTL deletion. Every
 # load test pins its workloads to one zone; there is no unpinned mode.
-availability_zone="$(hashmod_zone "$namespace")"
+# --availability-zone replaces the derived zone, so callers that need two namespaces in
+# different zones (dual region) do not depend on how their names hash.
+availability_zone="${availability_zone_override:-$(hashmod_zone "$namespace")}"
 
 git_author=${GIT_AUTHOR:-$(compute_git_author)}
 deadline_date="$(compute_deadline_date "$ttl_days")"
@@ -199,6 +214,14 @@ cp -v  "$VERSION_DIR/values/values-stable.yaml"                                 
 cp -v  "$SCRIPT_DIR/scenarios/load-tester-values-realistic-benchmark.yaml"      "$TARGET_DIRECTORY/"
 cp -v  "$VERSION_DIR/values/camunda-platform-values-defaults.yaml"              "$TARGET_DIRECTORY/"
 cp -v  "$VERSION_DIR/values/camunda-platform-values-${secondary_storage}.yaml"   "$TARGET_DIRECTORY/"
+
+# The dual region fragments, for the versions that have them: their presence in the namespace
+# folder is what lets the Makefile accept dual_region=true.
+for dual_region_file in "$VERSION_DIR"/values/camunda-platform-values-dual-region*.yaml; do
+  if [[ -e "$dual_region_file" ]]; then
+    cp -v "$dual_region_file" "$TARGET_DIRECTORY/"
+  fi
+done
 
 # Don't configure Elasticsearch unless specifically enabled (secondary storage,
 # or via Optimize)

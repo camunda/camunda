@@ -46,10 +46,16 @@ test.describe('Optimize startup and accessibility', () => {
     });
 
     await test.step('login initiation redirects to the Optimize OIDC provider', async () => {
-      const response = await request.get(redirectLocation, {
-        maxRedirects: 0,
-        timeout: 5000,
-      });
+      // Spring Security returns a relative Location (`/oauth2/authorization/oidc`),
+      // which Playwright's request would otherwise resolve against the configured
+      // baseURL (the core gateway on :8080) and hit a 404. Anchor it to Optimize.
+      const response = await request.get(
+        new URL(redirectLocation, OPTIMIZE_BASE_URL).toString(),
+        {
+          maxRedirects: 0,
+          timeout: 5000,
+        },
+      );
       expect(response.status()).toBe(302);
 
       const authorizationLocation = response.headers()['location'] ?? '';

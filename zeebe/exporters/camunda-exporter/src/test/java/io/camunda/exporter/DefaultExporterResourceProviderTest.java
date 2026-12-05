@@ -20,9 +20,10 @@ import io.camunda.exporter.errorhandling.Error;
 import io.camunda.exporter.exceptions.PersistenceException;
 import io.camunda.exporter.handlers.ExportHandler;
 import io.camunda.exporter.handlers.ProcessCreatedHandler;
-import io.camunda.exporter.handlers.ProcessDefinitionSuspensionHandler;
-import io.camunda.exporter.handlers.ProcessDrainingHandler;
 import io.camunda.exporter.handlers.ProcessFullyDeletedHandler;
+import io.camunda.exporter.handlers.ProcessStateHandler;
+import io.camunda.exporter.handlers.VariableHandler;
+import io.camunda.exporter.handlers.VariableHistoryHandler;
 import io.camunda.exporter.handlers.auditlog.AuditLogCleanupHandler;
 import io.camunda.exporter.handlers.auditlog.AuditLogHandler;
 import io.camunda.exporter.handlers.batchoperation.BatchOperationChunkCreatedItemHandler;
@@ -37,6 +38,7 @@ import io.camunda.webapps.schema.descriptors.index.ProcessIndex;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.descriptors.template.OperationTemplate;
+import io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.AuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.AuditLogTransformerRegistry;
 import io.camunda.zeebe.exporter.common.waitstate.transformers.WaitStateTransformerRegistry;
@@ -298,6 +300,73 @@ public class DefaultExporterResourceProviderTest {
         .hasSize(expectedTransformers.size());
   }
 
+  @Test
+  void shouldNotRegisterTheVariableHistoryHandlerWhenItsSwitchIsOff() {
+    // given the audit log is on, and the history switch is off
+    final var config = new ExporterConfiguration();
+    config.getAuditLog().setVariableHistoryEnabled(false);
+
+    // when
+    final var provider = new DefaultExporterResourceProvider();
+    provider.init(
+        config,
+        mock(ExporterEntityCacheProvider.class),
+        new ExporterTestContext().setPartitionId(PROCESS_DEFINITION_PARTITION),
+        new ExporterMetadata(TestObjectMapper.objectMapper()),
+        TestObjectMapper.objectMapper());
+
+    // then the audit log keeps its handlers, and the history has none
+    final var handlers = provider.getExportHandlers();
+    assertThat(handlers).noneMatch(VariableHistoryHandler.class::isInstance);
+    assertThat(handlers).anyMatch(AuditLogHandler.class::isInstance);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {PROCESS_DEFINITION_PARTITION, 2})
+  void shouldRegisterTheVariableHistoryHandlerWhenItsSwitchIsOn(final int partitionId) {
+    // given
+    final var config = new ExporterConfiguration();
+    config.getAuditLog().setVariableHistoryEnabled(true);
+
+    // when
+    final var provider = new DefaultExporterResourceProvider();
+    provider.init(
+        config,
+        mock(ExporterEntityCacheProvider.class),
+        new ExporterTestContext().setPartitionId(partitionId),
+        new ExporterMetadata(TestObjectMapper.objectMapper()),
+        TestObjectMapper.objectMapper());
+
+    // then the variable handler stays, and the history handler writes to its own index
+    final var handlers = provider.getExportHandlers();
+    assertThat(handlers).filteredOn(VariableHistoryHandler.class::isInstance).hasSize(1);
+    assertThat(handlers).anyMatch(VariableHandler.class::isInstance);
+    assertThat(handlers)
+        .filteredOn(VariableHistoryHandler.class::isInstance)
+        .extracting(ExportHandler::getIndexName)
+        .containsExactly(new VariableHistoryTemplate("", true).getFullQualifiedName());
+  }
+
+  @Test
+  void shouldNotRegisterTheVariableHistoryHandlerWhenTheAuditLogIsDisabled() {
+    // given the history switch is on, but the audit log is off
+    final var config = new ExporterConfiguration();
+    config.getAuditLog().setVariableHistoryEnabled(true);
+    config.getAuditLog().setEnabled(false);
+
+    // when
+    final var provider = new DefaultExporterResourceProvider();
+    provider.init(
+        config,
+        mock(ExporterEntityCacheProvider.class),
+        new ExporterTestContext().setPartitionId(PROCESS_DEFINITION_PARTITION),
+        new ExporterMetadata(TestObjectMapper.objectMapper()),
+        TestObjectMapper.objectMapper());
+
+    // then
+    assertThat(provider.getExportHandlers()).noneMatch(VariableHistoryHandler.class::isInstance);
+  }
+
   /**
    * Verifies that all `ExportHandlers` declare a `ValueType` in `getHandledValueType()` that
    * matches their `RecordValue` type parameter according to `ValueTypeMapping`.
@@ -308,8 +377,9 @@ public class DefaultExporterResourceProviderTest {
   void shouldHaveAllHandlersWithCorrectValueTypeMatchingRecordValueTypeParameter() {
     // given
     final var config = new ExporterConfiguration();
-    // enable audit log and batch operation export to include their handlers
+    // enable audit log, variable history and batch operation export to include their handlers
     config.getAuditLog().setEnabled(true);
+    config.getAuditLog().setVariableHistoryEnabled(true);
     config.getBatchOperation().setExportItemsOnCreation(true);
 
     final var provider = new DefaultExporterResourceProvider();
@@ -388,7 +458,7 @@ public class DefaultExporterResourceProviderTest {
   }
 
   @Test
-  void shouldRegisterProcessCreatedDrainingAndDeletionHandlersOnDeploymentPartition() {
+  void shouldRegisterProcessCreatedStateAndDeletionHandlersOnDeploymentPartition() {
     // given
     final var config = new ExporterConfiguration();
     final var provider = new DefaultExporterResourceProvider();
@@ -404,13 +474,18 @@ public class DefaultExporterResourceProviderTest {
 
     // then
     assertThat(handlers).anyMatch(ProcessCreatedHandler.class::isInstance);
-    assertThat(handlers).anyMatch(ProcessDrainingHandler.class::isInstance);
+    assertThat(handlers).anyMatch(ProcessStateHandler.class::isInstance);
     assertThat(handlers).anyMatch(ProcessFullyDeletedHandler.class::isInstance);
-    assertThat(handlers).anyMatch(ProcessDefinitionSuspensionHandler.class::isInstance);
+    assertThat(handlers)
+        .filteredOn(
+            handler ->
+                !(handler instanceof AuditLogHandler || handler instanceof AuditLogCleanupHandler))
+        .extracting(ExportHandler::getHandledValueType)
+        .doesNotContain(ValueType.PROCESS_DEFINITION_SUSPENSION);
   }
 
   @Test
-  void shouldNotRegisterProcessDrainingOrDeletionHandlersOnNonDeploymentPartition() {
+  void shouldNotRegisterProcessStateOrDeletionHandlersOnNonDeploymentPartition() {
     // given
     final var config = new ExporterConfiguration();
     final var provider = new DefaultExporterResourceProvider();
@@ -426,9 +501,8 @@ public class DefaultExporterResourceProviderTest {
 
     // then
     assertThat(handlers).anyMatch(ProcessCreatedHandler.class::isInstance);
-    assertThat(handlers).noneMatch(ProcessDrainingHandler.class::isInstance);
+    assertThat(handlers).noneMatch(ProcessStateHandler.class::isInstance);
     assertThat(handlers).noneMatch(ProcessFullyDeletedHandler.class::isInstance);
-    assertThat(handlers).noneMatch(ProcessDefinitionSuspensionHandler.class::isInstance);
   }
 
   @Test

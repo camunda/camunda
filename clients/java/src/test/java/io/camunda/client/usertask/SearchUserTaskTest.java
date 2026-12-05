@@ -323,6 +323,46 @@ public final class SearchUserTaskTest extends ClientRestTest {
     assertThat(request.getFilter().getProcessInstanceKey().get$Eq()).isEqualTo("456");
   }
 
+  @Test
+  void shouldSearchUserTaskByRootProcessInstanceKey() {
+    // when
+    client.newUserTaskSearchRequest().filter(f -> f.rootProcessInstanceKey(456L)).send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getFilter().getRootProcessInstanceKey().get$Eq()).isEqualTo("456");
+  }
+
+  @ParameterizedTest(name = "[{index}] should apply {0}")
+  @MethodSource("provideKeyFilters")
+  @DisplayName("Should search user tasks by rootProcessInstanceKey using advanced filters")
+  void shouldSearchUserTasksByRootProcessInstanceKeyUsingAdvancedFilter(
+      final Consumer<BasicLongProperty> filter,
+      final Consumer<BasicStringFilterProperty> assertion) {
+    // when
+    client.newUserTaskSearchRequest().filter(f -> f.rootProcessInstanceKey(filter)).send().join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getFilter().getRootProcessInstanceKey()).isNotNull().satisfies(assertion);
+  }
+
+  @Test
+  void shouldSearchUserTaskByRootProcessInstanceKeyInOrFilter() {
+    // when
+    client
+        .newUserTaskSearchRequest()
+        .filter(f -> f.orFilters(Collections.singletonList(o -> o.rootProcessInstanceKey(789L))))
+        .send()
+        .join();
+
+    // then
+    final UserTaskSearchQuery request = gatewayService.getLastRequest(UserTaskSearchQuery.class);
+    assertThat(request.getFilter().get$Or())
+        .singleElement()
+        .satisfies(o -> assertThat(o.getRootProcessInstanceKey().get$Eq()).isEqualTo("789"));
+  }
+
   static Stream<Arguments> provideKeyFilters() {
     return Stream.of(
         longKeyFilterCase("eq:123", b -> b.eq(123L), f -> assertThat(f.get$Eq()).isEqualTo("123")),

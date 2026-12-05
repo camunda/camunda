@@ -316,6 +316,13 @@
         </foreach>
       </if>
       <if
+        test="filter.rootProcessInstanceKeyOperations != null and !filter.rootProcessInstanceKeyOperations.isEmpty()">
+        <foreach collection="filter.rootProcessInstanceKeyOperations" item="operation">
+          AND ut.ROOT_PROCESS_INSTANCE_KEY
+          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        </foreach>
+      </if>
+      <if
         test="filter.processDefinitionKeyOperations != null and !filter.processDefinitionKeyOperations.isEmpty()">
         <foreach collection="filter.processDefinitionKeyOperations" item="operation">
           AND ut.PROCESS_DEFINITION_KEY

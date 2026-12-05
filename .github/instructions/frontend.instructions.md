@@ -1,5 +1,5 @@
 ---
-applyTo: "operate/client/**,identity/client/**,optimize/client/**,webapp/client/**"
+applyTo: "identity/client/**,optimize/client/**,webapp/client/**"
 ---
 
 # Frontend Development Conventions
@@ -7,30 +7,19 @@ applyTo: "operate/client/**,identity/client/**,optimize/client/**,webapp/client/
 The frontends live under `client/` directories. The orchestration cluster webapp at `webapp/client/`
 is the unified frontend replacing the legacy apps. Read `webapp/client/README.md` and
 `docs/monorepo-docs/frontend/frontend.md` before working on the unified app. For the legacy apps
-(Operate, Identity, Optimize), read the module's `client/README.md` before making changes.
+(Identity, Optimize), read the module's `client/README.md` before making changes.
 
 ## Tech Stack
 
 - React, TypeScript, Vite, Carbon Design System (`@carbon/react`). Check each app's `package.json` for current versions.
-- Testing: Vitest (Operate), react-scripts (Optimize legacy). Identity has no unit test framework.
+- Testing: react-scripts (Optimize legacy). Identity has no unit test framework.
 - Linting: ESLint, Prettier
 - E2E: Playwright — cross-app E2E tests in `qa/c8-orchestration-cluster-e2e-test-suite/`, visual regression tests in each app's `client/` directory
-- Package manager: npm (Operate, Identity), Yarn (Optimize)
+- Package manager: npm (Identity), Yarn (Optimize)
 
 ## Common Commands
 
 Run these from the respective `client/` directory.
-
-### Operate (npm)
-
-```bash
-npm ci                # Install dependencies
-npm run build         # Build for production
-npm run test          # Run unit tests
-npm run lint          # Lint (TypeScript + ESLint + Prettier check)
-npm run format        # Auto-format with Prettier
-npm run start         # Start dev server
-```
 
 ### Identity (npm)
 
@@ -57,8 +46,6 @@ yarn e2e:lint         # ESLint + TypeScript for the E2E tests
 ## Conventions
 
 - Use Carbon Design System components; do not introduce alternative UI component libraries.
-- Follow existing patterns in each app — Operate and Identity have different
-  conventions despite sharing the same tech stack.
 - Frontends are built as part of the Maven build by default. Skip with `-PskipFrontendBuild`.
 
 ## Orchestration Cluster Webapp (npm)
@@ -88,4 +75,4 @@ npm run test:docs-screenshots  # Playwright docs.camunda.io images (needs Docker
 - For the docs.camunda.io image tests in `test/docs-screenshots/`, see `.agents/skills/frontend-docs-screenshots/`.
 - Follow the pod areas + shared + routes architecture. See `.agents/skills/frontend-feature/`.
 - For Tasklist pod work in `src/tasklist/`, see `.agents/skills/tasklist-frontend/`.
-- For migrating legacy Operate code to the unified app, see `.agents/skills/frontend-operate-migrator/`.
+- For Operate pod work in `src/operate/`, see `.agents/skills/operate-frontend/`.

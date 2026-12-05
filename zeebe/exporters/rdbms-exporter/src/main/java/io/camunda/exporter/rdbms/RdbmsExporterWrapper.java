@@ -40,7 +40,6 @@ import io.camunda.exporter.rdbms.handlers.JobMetricsBatchExportHandler;
 import io.camunda.exporter.rdbms.handlers.MappingRuleExportHandler;
 import io.camunda.exporter.rdbms.handlers.MessageSubscriptionExportHandler;
 import io.camunda.exporter.rdbms.handlers.MessageSubscriptionFromMessageStartEventSubscriptionExportHandler;
-import io.camunda.exporter.rdbms.handlers.ProcessDefinitionSuspensionExportHandler;
 import io.camunda.exporter.rdbms.handlers.ProcessExportHandler;
 import io.camunda.exporter.rdbms.handlers.ProcessInstanceBusinessIdExportHandler;
 import io.camunda.exporter.rdbms.handlers.ProcessInstanceExportHandler;
@@ -241,16 +240,15 @@ public class RdbmsExporterWrapper implements Exporter {
       final ExporterConfiguration config,
       final HistoryCleanupService historyCleanupService) {
 
+    builder.withHandler(
+        ValueType.PROCESS,
+        new ProcessExportHandler(
+            rdbmsWriters.getProcessDefinitionWriter(),
+            cacheRegistry.processCache(),
+            config.getExtensionProperties(),
+            partitionId == PROCESS_DEFINITION_PARTITION));
+
     if (partitionId == PROCESS_DEFINITION_PARTITION) {
-      builder.withHandler(
-          ValueType.PROCESS,
-          new ProcessExportHandler(
-              rdbmsWriters.getProcessDefinitionWriter(),
-              cacheRegistry.processCache(),
-              config.getExtensionProperties()));
-      builder.withHandler(
-          ValueType.PROCESS_DEFINITION_SUSPENSION,
-          new ProcessDefinitionSuspensionExportHandler(rdbmsWriters.getProcessDefinitionWriter()));
       builder.withHandler(
           ValueType.MAPPING_RULE,
           new MappingRuleExportHandler(rdbmsWriters.getMappingRuleWriter()));
@@ -294,7 +292,7 @@ public class RdbmsExporterWrapper implements Exporter {
         new IncidentExportHandler(
             rdbmsWriters.getIncidentWriter(),
             cacheRegistry.processCache(),
-            rdbmsWriters.getErrorMessageSize()));
+            rdbmsWriters.getTreePathSize()));
     builder.withHandler(
         ValueType.INCIDENT,
         new ProcessInstanceIncidentExportHandler(rdbmsWriters.getProcessInstanceWriter()));
@@ -307,7 +305,7 @@ public class RdbmsExporterWrapper implements Exporter {
             rdbmsWriters.getProcessInstanceWriter(),
             historyCleanupService,
             cacheRegistry.processCache(),
-            rdbmsWriters.getErrorMessageSize()));
+            rdbmsWriters.getTreePathSize()));
     builder.withHandler(
         ValueType.PROCESS_INSTANCE_BUSINESS_ID,
         new ProcessInstanceBusinessIdExportHandler(rdbmsWriters.getProcessInstanceWriter()));
@@ -316,7 +314,7 @@ public class RdbmsExporterWrapper implements Exporter {
         new FlowNodeExportHandler(
             rdbmsWriters.getFlowNodeInstanceWriter(),
             cacheRegistry.processCache(),
-            rdbmsWriters.getErrorMessageSize()));
+            rdbmsWriters.getTreePathSize()));
     builder.withHandler(
         ValueType.PROCESS_INSTANCE,
         new FlowNodeInstanceNameFromAdHocActivityHandler(

@@ -7,10 +7,12 @@
  */
 package io.camunda.secretstore.azure;
 
+import static io.camunda.secretstore.SecretErrorCode.INVALID_REF;
 import static io.camunda.secretstore.SecretErrorCode.NOT_FOUND;
 import static java.util.stream.Collectors.toMap;
 
 import io.camunda.secretstore.SecretResolutionResult;
+import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import java.util.List;
 import java.util.Map;
@@ -44,13 +46,40 @@ interface AzureSecretResolver {
     return Integer.MAX_VALUE;
   }
 
+  /**
+   * Makes the one call to the vault that this mode's minimal permission allows, so the startup
+   * check fails exactly when this mode cannot work.
+   *
+   * @throws RuntimeException as the SDK throws it, for {@link StartupCheck} to classify
+   */
+  void validateConnectivity();
+
+  /** What {@link #validateConnectivity()} does, as the end of "cannot ...", for the log. */
+  String probeDescription();
+
+  /**
+   * Tells the operator what to grant when the vault answers {@link #validateConnectivity()} with
+   * 403: the role, or the access-policy permission, this mode needs.
+   */
+  String accessDeniedHint();
+
+  /**
+   * Whether a 403 to {@link #validateConnectivity()} means that secrets fail to resolve too, rather
+   * than only that the probe is not permitted.
+   */
+  boolean accessDeniedFailsResolution();
+
+  /** Refuses an empty reference name, which both modes reject before reading the vault. */
+  static Failed emptyNameRefusal() {
+    return new Failed(
+        INVALID_REF, "Invalid secret reference: the secret name must not be empty", null);
+  }
+
   static Map<String, SecretResolutionResult> notFound(final Set<String> names) {
     return names.stream()
         .collect(
             toMap(
                 Function.identity(),
-                name ->
-                    new SecretResolutionResult.Failed(
-                        NOT_FOUND, "Secret not found: " + name, null)));
+                name -> new Failed(NOT_FOUND, "Secret not found: " + name, null)));
   }
 }

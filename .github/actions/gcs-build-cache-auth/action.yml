@@ -10,14 +10,8 @@ inputs:
   vault-addr:
     description: Vault address (secrets.VAULT_ADDR)
     required: true
-  vault-role-id:
-    description: Vault AppRole role id (secrets.VAULT_ROLE_ID)
-    required: false
-  vault-secret-id:
-    description: Vault AppRole secret id (secrets.VAULT_SECRET_ID)
-    required: false
   vault-jwt-role:
-    description: 'Vault JWT role; when set, the action logs in via JWT/OIDC and the job needs id-token: write'
+    description: 'Vault JWT role; the job needs id-token: write'
     required: false
   vault-jwt-path:
     description: 'Vault JWT auth backend path'
@@ -43,17 +37,16 @@ runs:
       uses: ./.github/actions/vault-action-with-retry
       with:
         url: ${{ inputs.vault-addr }}
-        method: ${{ inputs.vault-jwt-role != '' && 'jwt' || 'approle' }}
+        method: jwt
         path: ${{ inputs.vault-jwt-path }}
         role: ${{ inputs.vault-jwt-role }}
         jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
-        roleId: ${{ inputs.vault-jwt-role == '' && inputs.vault-role-id || '' }}
-        secretId: ${{ inputs.vault-jwt-role == '' && inputs.vault-secret-id || '' }}
         secrets: |
           ${{ inputs.secret-path }} SERVICE_ACCOUNT | GCS_SA;
           ${{ inputs.secret-path }} WORKLOAD_IDENTITY_PROVIDER | GCS_WIF;
-    # Each attempt is a literal copy gated on its predecessor's outcome -- keep the `with:` blocks
-    # identical. The last attempt omits `continue-on-error` so an exhausted retry fails the job.
+    # Each attempt is a literal copy gated on its predecessor's check -- keep the `with:` blocks
+    # identical. An attempt only counts once check-credentials.sh has seen its credentials file:
+    # the auth step can exit 0 without writing one (INC-9592). The final check fails the job.
     - name: Authenticate to GCS via WIF (attempt 1 of 3)
       id: auth-attempt-1
       if: steps.is-fork.outputs.is-fork != 'true'
@@ -62,9 +55,18 @@ runs:
       with:
         workload_identity_provider: ${{ fromJSON(steps.gcs-secrets.outputs.secrets).GCS_WIF }}
         service_account: ${{ fromJSON(steps.gcs-secrets.outputs.secrets).GCS_SA }}
+    - name: Check credentials of attempt 1
+      id: creds-1
+      if: steps.is-fork.outputs.is-fork != 'true'
+      shell: bash
+      env:
+        ATTEMPT: '1'
+        AUTH_OUTCOME: ${{ steps.auth-attempt-1.outcome }}
+        CREDS_FILE: ${{ steps.auth-attempt-1.outputs.credentials_file_path }}
+      run: bash "${GITHUB_ACTION_PATH}/check-credentials.sh"
     # The auth post hook only removes the last attempt's credentials file.
     - name: Clean up and wait before attempt 2
-      if: steps.auth-attempt-1.outcome == 'failure'
+      if: steps.creds-1.outputs.ok == 'false'
       shell: bash
       env:
         CREDS_FILE: ${{ steps.auth-attempt-1.outputs.credentials_file_path }}
@@ -73,14 +75,23 @@ runs:
         sleep 10
     - name: Authenticate to GCS via WIF (attempt 2 of 3)
       id: auth-attempt-2
-      if: steps.auth-attempt-1.outcome == 'failure'
+      if: steps.creds-1.outputs.ok == 'false'
       continue-on-error: true
       uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
       with:
         workload_identity_provider: ${{ fromJSON(steps.gcs-secrets.outputs.secrets).GCS_WIF }}
         service_account: ${{ fromJSON(steps.gcs-secrets.outputs.secrets).GCS_SA }}
+    - name: Check credentials of attempt 2
+      id: creds-2
+      if: steps.creds-1.outputs.ok == 'false'
+      shell: bash
+      env:
+        ATTEMPT: '2'
+        AUTH_OUTCOME: ${{ steps.auth-attempt-2.outcome }}
+        CREDS_FILE: ${{ steps.auth-attempt-2.outputs.credentials_file_path }}
+      run: bash "${GITHUB_ACTION_PATH}/check-credentials.sh"
     - name: Clean up and wait before attempt 3
-      if: steps.auth-attempt-2.outcome == 'failure'
+      if: steps.creds-2.outputs.ok == 'false'
       shell: bash
       env:
         CREDS_FILE: ${{ steps.auth-attempt-2.outputs.credentials_file_path }}
@@ -88,10 +99,20 @@ runs:
         if [[ -n "${CREDS_FILE}" ]]; then rm -f "${CREDS_FILE}"; fi
         sleep 10
     - name: Authenticate to GCS via WIF (attempt 3 of 3)
-      if: steps.auth-attempt-2.outcome == 'failure'
+      id: auth-attempt-3
+      if: steps.creds-2.outputs.ok == 'false'
       uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
       with:
         workload_identity_provider: ${{ fromJSON(steps.gcs-secrets.outputs.secrets).GCS_WIF }}
         service_account: ${{ fromJSON(steps.gcs-secrets.outputs.secrets).GCS_SA }}
+    - name: Check credentials of attempt 3
+      if: steps.creds-2.outputs.ok == 'false'
+      shell: bash
+      env:
+        ATTEMPT: '3'
+        AUTH_OUTCOME: ${{ steps.auth-attempt-3.outcome }}
+        CREDS_FILE: ${{ steps.auth-attempt-3.outputs.credentials_file_path }}
+        FAIL_ON_MISSING: 'true'
+      run: bash "${GITHUB_ACTION_PATH}/check-credentials.sh"
     - if: steps.is-fork.outputs.is-fork != 'true'
       uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3

@@ -53,7 +53,7 @@ describe('<EditMappingRuleModal />', () => {
 
 		await expect.element(screen.getByRole('textbox', {name: 'Mapping rule ID'})).toHaveValue('my-rule');
 		await expect.element(screen.getByRole('textbox', {name: 'Mapping rule ID'})).toBeDisabled();
-		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('My rule');
+		await expect.element(screen.getByRole('textbox', {name: 'Mapping rule name'})).toHaveValue('My rule');
 		await expect.element(screen.getByRole('textbox', {name: 'Claim name'})).toHaveValue('email');
 	});
 
@@ -76,10 +76,10 @@ describe('<EditMappingRuleModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'Updated name');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'Updated name');
+		await userEvent.click(screen.getByRole('button', {name: 'Update mapping rule'}));
 
-		await vi.waitFor(() => expect(mockOnClose).toHaveBeenCalledOnce());
+		await expect.poll(() => mockOnClose).toHaveBeenCalledOnce();
 	});
 
 	it('should keep the dialog open when the update fails', async ({worker}) => {
@@ -106,8 +106,8 @@ describe('<EditMappingRuleModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'Updated name');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'Updated name');
+		await userEvent.click(screen.getByRole('button', {name: 'Update mapping rule'}));
 
 		await expect.element(screen.getByText('Failed to update mapping rule')).toBeVisible();
 		await expect.element(screen.getByText('Invalid request to change mapping rules')).toBeVisible();
