@@ -151,7 +151,7 @@ runs:
       with:
         node-version: 24
 
-    - uses: camunda/infra-global-github-actions/setup-yarn-cache@20cb58c9ce170db539d649284bae2c35440ababd # setup-yarn-cache-1.0.3
+    - uses: camunda/infra-global-github-actions/setup-yarn-cache@9547751e1748d096c559639f012fd6c20315e8ab # setup-yarn-cache-1.0.4
       if: ${{ inputs.source-build == 'true' }}
       with:
         directory: identity/client
