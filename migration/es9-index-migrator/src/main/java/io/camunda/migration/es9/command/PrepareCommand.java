@@ -5,12 +5,16 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.command;
 
+import io.camunda.migration.es9.classify.IndexClassifier;
+import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.ElasticsearchClientFactory;
+import io.camunda.migration.es9.es.Retrier;
+import io.camunda.migration.es9.es.StateStore;
+import io.camunda.migration.es9.prepare.PrepareExecutor;
 import java.nio.file.Path;
-import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.core.env.StandardEnvironment;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -18,9 +22,7 @@ import picocli.CommandLine.Option;
     mixinStandardHelpOptions = true,
     name = "prepare",
     description = "Detects what has to be migrated; changes no data.")
-final class PrepareCommand implements Mode {
-
-  private static final Logger LOG = LoggerFactory.getLogger(PrepareCommand.class);
+public final class PrepareCommand implements Mode {
 
   @Option(
       names = "--termination-log",
@@ -29,8 +31,14 @@ final class PrepareCommand implements Mode {
 
   @Override
   public ModeResult run() throws Exception {
-    LOG.info("prepare: not implemented yet, nothing to migrate");
-    TerminationMessage.write(terminationLog, List.of());
-    return new ModeResult.Done();
+    final var environment = new StandardEnvironment();
+    try (final var client = ElasticsearchClientFactory.create(environment)) {
+      final var retrier = new Retrier();
+      return new PrepareExecutor(
+              new ClusterInspector(client, retrier),
+              new StateStore(client, retrier),
+              new IndexClassifier())
+          .run(terminationLog);
+    }
   }
 }

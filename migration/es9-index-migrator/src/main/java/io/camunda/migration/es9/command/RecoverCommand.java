@@ -5,31 +5,23 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.command;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import picocli.CommandLine.Command;
-import picocli.CommandLine.Option;
 
 @Command(
     mixinStandardHelpOptions = true,
-    name = "migrate",
-    description = "Rewrites the pre-8 indices of one group.")
-final class MigrateCommand implements Mode {
+    name = "recover",
+    description = "Brings a failed migration back to a clean state.")
+public final class RecoverCommand implements Mode {
 
-  private static final Logger LOG = LoggerFactory.getLogger(MigrateCommand.class);
-
-  @Option(
-      names = "--group",
-      required = true,
-      description = "Index group to migrate: oc or optimize",
-      converter = GroupConverter.class)
-  private Group group;
+  private static final Logger LOG = LoggerFactory.getLogger(RecoverCommand.class);
 
   @Override
   public ModeResult run() {
-    LOG.info("migrate --group={}: not implemented yet, nothing to do", group.id());
+    LOG.info("recover: not implemented yet, nothing to do");
     return new ModeResult.Done();
   }
 }
