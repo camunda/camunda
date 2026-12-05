@@ -1,8 +1,10 @@
 # description: Central reusable workflow for deploying load tests. All load test creation
-#              routes through this workflow. Builds Docker images (or reuses existing ones),
-#              then deploys via newLoadTest.sh + `make install` to a GKE cluster.
+#              routes through this workflow. Builds Docker images (or reuses existing ones) with
+#              camunda-load-test-build.yml, then deploys via newLoadTest.sh + `make install` to a
+#              GKE cluster.
 # called-by: camunda-daily-load-tests.yml, camunda-weekly-load-tests.yml,
 #            camunda-pr-load-test.yaml, camunda-release-load-test.yaml
+# calls: camunda-load-test-build.yml
 # also: triggerable manually via workflow_dispatch for ad-hoc load tests
 # monitoring: https://dashboard.benchmark.camunda.cloud/
 # type: CI
@@ -358,13 +360,11 @@ jobs:
           | Connectors tag | \`${CONNECTORS_TAG:-—}\` |
           EOF
 
-  calculate-image-tag:
-    name: Calculate Image Tag
+  validate-inputs:
+    name: Validate inputs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
-    outputs:
-      image-tag: ${{ inputs.orchestration-tag != '' && inputs.orchestration-tag || (inputs.reuse-tag != '' && inputs.reuse-tag || steps.image-tag.outputs.image-tag) }}
     steps:
       - name: Validate mutually exclusive inputs
         if: ${{ inputs.orchestration-tag != '' && inputs.reuse-tag != '' }}
@@ -397,14 +397,6 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      - name: Get image tag
-        id: image-tag
-        if: ${{ inputs.orchestration-tag == '' && inputs.reuse-tag == '' }}
-        run: |
-          image_tag="${NAME}-$(git rev-parse --short HEAD)"
-          echo "image-tag=${image_tag}" >> "$GITHUB_OUTPUT"
-          echo "**Built image tag:** \`${image_tag}\`" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Validate Docker image tags exist
         if: ${{ inputs.orchestration-tag != '' || inputs.optimize-tag != '' || inputs.identity-tag != '' || inputs.connectors-tag != '' }}
         # Add -x to trace the call to the script and make it easier to reproduce it locally.
@@ -417,200 +409,54 @@ jobs:
             "${CONNECTORS_TAG}" \
             "${ENABLE_OPTIMIZE}"
 
-  build-camunda-image:
-    name: Build Camunda
-    needs: calculate-image-tag
-    if: ${{ inputs.reuse-tag == '' && inputs.orchestration-tag == '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  build:
+    name: Build images
+    needs: validate-inputs
+    # A re-deploy with reuse-tag builds nothing.
+    if: ${{ !cancelled() && needs.validate-inputs.result == 'success' && inputs.reuse-tag == '' }}
     permissions:
-      id-token: write # Vault JWT login
-    env:
-      CALCULATED_IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-build
-        with:
-          dockerhub-readonly: true
-          harbor: true
-          vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
-          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
-          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          minimus: true
-      - uses: ./.github/actions/build-frontend
-        name: Build Unified Webapp Frontend
-        id: build-webapp-fe
-        if: ${{ inputs.build-frontend }}
-        with:
-          directory: ./webapp/client
-          package-manager: "npm"
-      - uses: ./.github/actions/build-frontend
-        name: Build Identity Frontend
-        id: build-identity-fe
-        if: ${{ inputs.build-frontend }}
-        with:
-          directory: ./identity/client
-          package-manager: "npm"
-      - uses: ./.github/actions/build-frontend
-        name: Build Optimize Frontend
-        id: build-optimize-fe
-        if: ${{ inputs.build-frontend && env.ENABLE_OPTIMIZE == 'true' }}
-        with:
-          directory: ./optimize/client
-          package-manager: "yarn"
-      - uses: ./.github/actions/build-zeebe
-        name: Build Camunda Platform
-        id: build-camunda
-        with:
-          maven-extra-args: -PskipFrontendBuild ${{ env.ENABLE_OPTIMIZE == 'true' && '-Pinclude-optimize' || '-P\!include-optimize' }}
-      - uses: ./.github/actions/build-platform-docker
-        name: Build Camunda Docker Image
-        with:
-          repository: '${{ env.IMAGE_REPOSITORY }}/camunda'
-          revision: ${{ inputs.ref }}
-          push: true
-          version: ${{ env.CALCULATED_IMAGE_TAG }}
-          distball: ${{ steps.build-camunda.outputs.distball }}
-          dockerfile: 'camunda.Dockerfile'
-      - uses: ./.github/actions/build-platform-docker
-        name: Build Optimize Docker Image
-        if: ${{ env.ENABLE_OPTIMIZE == 'true' }}
-        with:
-          repository: '${{ env.IMAGE_REPOSITORY }}/optimize'
-          revision: ${{ inputs.ref }}
-          push: true
-          version: ${{ env.CALCULATED_IMAGE_TAG }}
-          distball: 'optimize-distro/target/camunda-optimize-*.tar.gz'
-          dockerfile: 'optimize.Dockerfile'
-      - name: Observe build status
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/observe-build-status
-        with:
-          build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      id-token: write # Vault JWT login in called workflow
+    uses: ./.github/workflows/camunda-load-test-build.yml
+    secrets: inherit
+    with:
+      name: ${{ inputs.name }}
+      ref: ${{ inputs.ref }}
+      orchestration-tag: ${{ inputs.orchestration-tag }}
+      build-optimize: ${{ inputs.enable-optimize }}
+      build-frontend: ${{ inputs.build-frontend }}
 
-  build-load-test-images:
-    name: Build Starter and Worker
-    if: ${{ inputs.reuse-tag == '' || inputs.orchestration-tag != '' }}
+  resolve-image-tags:
+    name: Resolve image tags
+    needs:
+      - validate-inputs
+      - build
+    # Runs when the build succeeded or was skipped, so that the deploy needs no result checks.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: calculate-image-tag
-    permissions:
-      id-token: write # Vault JWT login
-    env:
-      IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      image-tag: ${{ steps.resolve.outputs.image-tag }}
+      metrics-exporter-built: ${{ steps.resolve.outputs.metrics-exporter-built }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-build
-        with:
-          dockerhub-readonly: true
-          harbor: true
-          vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
-          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
-          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-      - run: ./mvnw -B -D skipTests -D skipChecks -P\!include-optimize -pl load-tests/load-tester -am install
-      # registry.camunda.cloud intermittently stops answering the manifest PUT at the end of the
-      # push. jib's own retries all fall inside a ~5 minute window, so they re-hit the same bad
-      # spell and the job fails. Each attempt here is capped well above the ~15s a healthy push
-      # takes, so a hung one is abandoned quickly and the registry is sampled again a minute later.
-      #
-      # This is mitigation, not a fix — it makes a hanging registry survivable, it does not stop it
-      # hanging. Drop both wrappers once these images are published to GAR instead
-      # (camunda/team-infrastructure#992), which removes the dependency on this registry altogether.
-      - name: Build Starter Image
-        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
-        with:
-          max_attempts: 3
-          retry_wait_seconds: 60
-          timeout_minutes: 2
-          shell: bash
-          command: ./mvnw -pl load-tests/load-tester jib:build -P starter -P\!include-optimize -D image="${IMAGE_REPOSITORY}/starter:${IMAGE_TAG}"
-      - name: Build Worker Image
-        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
-        with:
-          max_attempts: 3
-          retry_wait_seconds: 60
-          timeout_minutes: 2
-          shell: bash
-          command: ./mvnw -pl load-tests/load-tester jib:build -P worker -P\!include-optimize -D image="${IMAGE_REPOSITORY}/worker:${IMAGE_TAG}"
-      - name: Observe build status
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/observe-build-status
-        with:
-          build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-
-  build-metrics-exporter-image:
-    name: Build Metrics Exporter
-    if: ${{ inputs.reuse-tag == '' || inputs.orchestration-tag != '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: calculate-image-tag
-    permissions:
-      id-token: write # Vault JWT login
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.ref }}
-      - uses: ./.github/actions/setup-build
-        with:
-          dockerhub-readonly: true
-          harbor: true
-          vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
-          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
-          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build and push image
-        working-directory: ./load-tests/metrics-exporter
-        run: make docker "IMAGE=registry.camunda.cloud/team-reliability-testing/metrics-exporter:${IMAGE_TAG}" DOCKER_PUSH=true
+      - name: Resolve image tags
+        id: resolve
         env:
-          IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
-
-      - name: Observe build status
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/observe-build-status
-        with:
-          build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
-          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
-          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          BUILT_IMAGE_TAG: ${{ needs.build.outputs.image-tag }}
+        run: |
+          if [[ -n "${REUSE_TAG}" ]]; then
+            echo "image-tag=${REUSE_TAG}" >> "$GITHUB_OUTPUT"
+            echo "metrics-exporter-built=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "image-tag=${BUILT_IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+            echo "metrics-exporter-built=true" >> "$GITHUB_OUTPUT"
+          fi
 
   deploy-cluster-under-test:
     name: Deploy cluster under test
-    needs:
-      - calculate-image-tag
-      - build-camunda-image
-      - build-load-test-images
-      - build-metrics-exporter-image
-    # To have the possibility to re-deploy the tests without rebuilding the images,
-    # the deploy will be run, when build is skipped or successful.
-    if: |
-      always() &&
-      needs.calculate-image-tag.result == 'success' &&
-      (needs.build-camunda-image.result == 'success' || needs.build-camunda-image.result == 'skipped') &&
-      (needs.build-load-test-images.result == 'success' || needs.build-load-test-images.result == 'skipped') &&
-      (needs.build-metrics-exporter-image.result == 'success' || needs.build-metrics-exporter-image.result == 'skipped')
+    needs: resolve-image-tags
+    # A skipped build job (reuse-tag) would otherwise skip this job through the implicit success().
+    if: ${{ !cancelled() && needs.resolve-image-tags.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -686,11 +532,11 @@ jobs:
         shell: bash --noprofile --norc -exo pipefail {0}
         env:
           INSTALL_TARGET: ${{ inputs.stable-vms && 'install-stable' || 'install' }}
-          CALCULATED_IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
+          CALCULATED_IMAGE_TAG: ${{ needs.resolve-image-tags.outputs.image-tag }}
           RESOLVED_IMAGE_REGISTRY: ${{ inputs.orchestration-tag != '' && 'docker.io' || 'registry.camunda.cloud' }}
           CAMUNDA_REPO: ${{ inputs.orchestration-tag != '' && 'camunda/camunda' || 'team-zeebe/camunda' }}
           OPTIMIZE_REPO: ${{ inputs.orchestration-tag != '' && 'camunda/optimize' || 'team-zeebe/optimize' }}
-          METRICS_EXPORTER_BUILT: ${{ needs.build-metrics-exporter-image.result == 'success' }}
+          METRICS_EXPORTER_BUILT: ${{ needs.resolve-image-tags.outputs.metrics-exporter-built }}
         run: |-
           # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
           # before the option existed rejects it as an unknown argument.
