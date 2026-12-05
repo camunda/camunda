@@ -24,6 +24,12 @@ public interface AuthorizationRepository {
   /** Inserts the authorization, or replaces it when one with the same id exists. */
   void upsert(AuthorizationDto authorization);
 
+  /**
+   * Inserts the authorization unless one with the same id exists, atomically in the database, so
+   * concurrent callers never overwrite each other. Returns whether it was inserted.
+   */
+  boolean insertIfAbsent(AuthorizationDto authorization);
+
   /** Deletes the authorization; a no-op when it does not exist. */
   void delete(String id);
 }

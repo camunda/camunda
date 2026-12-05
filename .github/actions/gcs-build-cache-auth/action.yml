@@ -10,14 +10,8 @@ inputs:
   vault-addr:
     description: Vault address (secrets.VAULT_ADDR)
     required: true
-  vault-role-id:
-    description: Vault AppRole role id (secrets.VAULT_ROLE_ID)
-    required: false
-  vault-secret-id:
-    description: Vault AppRole secret id (secrets.VAULT_SECRET_ID)
-    required: false
   vault-jwt-role:
-    description: 'Vault JWT role; when set, the action logs in via JWT/OIDC and the job needs id-token: write'
+    description: 'Vault JWT role; the job needs id-token: write'
     required: false
   vault-jwt-path:
     description: 'Vault JWT auth backend path'
@@ -43,12 +37,10 @@ runs:
       uses: ./.github/actions/vault-action-with-retry
       with:
         url: ${{ inputs.vault-addr }}
-        method: ${{ inputs.vault-jwt-role != '' && 'jwt' || 'approle' }}
-        path: ${{ inputs.vault-jwt-role != '' && inputs.vault-jwt-path || '' }}
+        method: jwt
+        path: ${{ inputs.vault-jwt-path }}
         role: ${{ inputs.vault-jwt-role }}
         jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
-        roleId: ${{ inputs.vault-jwt-role == '' && inputs.vault-role-id || '' }}
-        secretId: ${{ inputs.vault-jwt-role == '' && inputs.vault-secret-id || '' }}
         secrets: |
           ${{ inputs.secret-path }} SERVICE_ACCOUNT | GCS_SA;
           ${{ inputs.secret-path }} WORKLOAD_IDENTITY_PROVIDER | GCS_WIF;

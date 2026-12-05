@@ -21,6 +21,7 @@ Follow these guides to install each of them:
 * docker https://docs.docker.com/install/
 * kubens/kubectx https://github.com/ahmetb/kubectx
 * yq (mikefarah, v4) https://github.com/mikefarah/yq, for the generated physical tenant and dual region values
+* envsubst (GNU gettext, `gettext-base` on Debian and Ubuntu), for the dual region values
 * OPTIONAL go https://golang.org/doc/install
 
 For detailed instructions on accessing the benchmark cluster, see the [benchmark cluster access guide](https://github.com/camunda/infra-core/blob/stage/docs/kubernetes-cluster/benchmark-cluster-access.md).
@@ -404,6 +405,29 @@ tenants.
 In the GitHub workflow, set the `physical-tenant-count` input (with `secondary-storage-type` set to
 the storage you want all tenants to share).
 
+By default every tenant runs the scenario's rate. To give tenants different traffic, pass
+`physical_tenant_profiles`: a space-separated list of `<starter-rate>[:<worker-replicas>]` entries, the
+i-th applying to `pt<i>`. A tenant without an entry keeps the scenario defaults, and the default tenant
+is configured through the usual load test flags.
+
+```sh
+# pt1 saturates, pt2 is heavy, pt3 is quiet
+make install physical_tenant_count=3 physical_tenant_profiles="150:6 50:2 5:1" scenario=max
+```
+
+The [`Camunda physical tenants load test`](../../.github/workflows/camunda-physical-tenants-load-test.yml)
+workflow builds these profiles from the cluster capacity: every tenant runs at a multiple of its
+allowance (its weighted share of the capacity), and saturating tenants offer more than the whole
+cluster can process. It deploys the mixed scenario of the noisy neighbour epic. Run it with
+`saturating-tenant-count: 0` for the reference without a noisy neighbour, and with the same inputs for
+every build you compare. The job summary lists the rate of every tenant. To preview the profiles
+without deploying, see [`loadtestctl physical-tenants profiles`](../loadtestctl/README.md#physical-tenants).
+
+Set `tenant-count` to change the total number of tenants, including the default tenant. The default
+is 10. Set `broker-count` to change the number of brokers from 3. For fewer than 3 brokers, set
+`orchestration.replicationFactor` in `platform-helm-values` to no more than the broker count. For a
+single-tenant run, set both `tenant-count: 1` and `saturating-tenant-count: 0`.
+
 Verify the tenants receive writes — for rdbms, table names fold to the RDBMS's default identifier
 case (e.g. Postgres lowercases unquoted identifiers):
 
@@ -417,6 +441,19 @@ UNION ALL SELECT 'pt1', COUNT(*) FROM pt1_process_instance;"
 For elasticsearch/opensearch, check indices named `default-*`/`pt1-*` etc. instead.
 
 This will deploy the full Camunda Platform (including `orchestration cluster`, `elasticsearch`, `optimize`, `connectors`, `identity` and `keycloak`) and load test applications (e.g. `starter` and `worker`).
+
+##### Broker memory for physical tenants
+
+The physical-tenants workflow's `broker-memory` input sets both the request and limit per broker.
+It defaults to `12Gi` for the 10-tenant scenario and its reference runs. Extra
+`platform-helm-values` are applied afterward. Manual `make install` runs retain the `4Gi` baseline;
+use `additional_platform_configuration` to override both memory values together.
+
+For a custom topology, budget at least 320 MiB of container memory per partition on the busiest
+broker. This gives RocksDB its 32 MiB minimum per partition when its budget is 10% of container
+memory. With 10 tenants, 3 partitions per tenant, replication factor 3, and 3 brokers, each broker
+hosts 30 partitions and needs about 9.4 GiB before headroom. Check the target node pool's
+allocatable memory before increasing the request.
 
 ##### Sizing for extra tenants (elasticsearch/opensearch)
 
@@ -441,7 +478,9 @@ values.
 A load test can run as **one zone-aware cluster spread over two namespaces**, `<name>-ra` and
 `<name>-rb`, to exercise cross-namespace replication and Elasticsearch export between regions.
 Each namespace is scaffolded and installed like a normal load test (3 brokers, its own Elasticsearch);
-the settings that join them come from `generate-dual-region-values.sh`. Any scenario works
+the settings that join them come from static fragments in the version's `values/` folder
+(`camunda-platform-values-dual-region.yaml` and `camunda-platform-values-dual-region-*.tmpl.yaml`), copied into the
+namespace folder like its other values files, as they are written for the chart of that version. The `.tmpl.yaml` files hold `${...}` placeholders that `make` fills in with `envsubst`, the other file is used as is. Any scenario works
 (`realistic`, `typical`, `max`, …): the load generators run in region A and drive the whole cluster.
 
 ```sh
@@ -451,10 +490,8 @@ the settings that join them come from `generate-dual-region-values.sh`. Any scen
 ./newLoadTest.sh --availability-zone europe-west1-b c8-demo-ra elasticsearch 1 true
 ./newLoadTest.sh --availability-zone europe-west1-c c8-demo-rb elasticsearch 1 true
 
-make -C c8-demo-ra install dual_region=true dual_region_zone=region-a \
-  dual_region_peer_namespace=c8-demo-rb dual_region_cluster_name=c8-demo
-make -C c8-demo-rb install dual_region=true dual_region_zone=region-b \
-  dual_region_peer_namespace=c8-demo-ra dual_region_cluster_name=c8-demo
+make -C c8-demo-ra install dual_region=true
+make -C c8-demo-rb install dual_region=true
 ```
 
 Region A runs the load generators and, where the scenario enables it (`max`), the leader balancer
@@ -465,24 +502,21 @@ The install order doesn't matter. Each partition has half its replicas in each r
 majority of them, so no partition elects a leader, and nothing is processed or exported, until
 both namespaces run.
 
-The `dual_region_*` variables of `common.mk`:
+`dual_region=true` takes no other input. The namespaces must be named `<cluster name>-ra` (region A)
+and `<cluster name>-rb` (region B): the suffix selects the half, each namespace finds the other by
+name, and the cluster name, identical in both (brokers only join their own), is the name without it.
 
-|           Variable           |                                 Meaning                                  |
-|------------------------------|--------------------------------------------------------------------------|
-| `dual_region`                | `true` to enable                                                         |
-| `dual_region_zone`           | `region-a` or `region-b`: the zone of the brokers in this namespace      |
-| `dual_region_peer_namespace` | the namespace of the other region                                        |
-| `dual_region_cluster_name`   | cluster name, identical in both namespaces (brokers only join their own) |
-
-With `dual_region=true` the Makefile generates two files, following the documented
+With `dual_region=true` the Makefile layers two things on top, following the documented
 [zone-aware Helm setup](https://docs.camunda.io/docs/self-managed/deployment/helm/configure/multi-region-zone-awareness/):
 
-- `camunda-platform-dual-region-values.yaml`, passed with `-f`: the platform chart's own
-  `orchestration.partitioning` (zone-aware scheme, one zone per namespace) and the shared cluster
-  name. The chart derives the cluster size, replication factor and the namespace-qualified
+- `camunda-platform-values-dual-region.yaml`, passed with `-f`, plus `--set` for the local zone and the shared
+  cluster name: the platform chart's own `orchestration.partitioning` (zone-aware scheme, one zone
+  per namespace). The chart derives the cluster size, replication factor and the namespace-qualified
   advertised host from it, and names the broker StatefulSet `camunda-<zone>`, so the pods are
   `camunda-region-a-0`, …. The `camunda` and `camunda-gateway` services keep their names.
-- `camunda-platform-dual-region-override.yaml`, passed as `application-override.yml`: what the chart
+- `camunda-platform-values-dual-region-override.yaml`, assembled from the other `camunda-platform-values-dual-region-*.tmpl.yaml` fragments
+  (namespaces and the history and retention blocks of the defaults file substituted in) and passed
+  as `application-override.yml`: what the chart
   leaves to the user for a cluster spanning more than one zone. That is the initial contact points
   (every broker of both zones, e.g. `camunda-region-a-0.camunda-region-a.<namespace>.svc`) and, with `secondary_storage=elasticsearch`, one Camunda
   exporter per region (`camundaregiona`, `camundaregionb`) in place of the autoconfigured one. Each
@@ -491,16 +525,16 @@ With `dual_region=true` the Makefile generates two files, following the document
   Elasticsearch. `scenario=max` sets its consistency checks through the same `application-override.yml`
   slot, so with `scenario=max` this file also carries those overrides; other scenarios don't touch it.
 
-Optimize runs in region A only, as the
+Optimize is optional. With `enable_optimize=true` in both namespaces it runs in region A only, as the
 [dual-region docs](https://docs.camunda.io/docs/self-managed/concepts/multi-region/dual-region/#deploy-the-management-platform-in-a-single-region)
-deploy it in a single region next to the cluster. Scaffold and install both namespaces with
-`enable_optimize=true`: region B then skips the Optimize deployment, and the brokers of both
-regions export the `zeebe-record` indices to region A's Elasticsearch, which Optimize reads. The
-chart does not enable that exporter for a cluster spanning two regions, so the generated override
-adds it. Optimize is unavailable while region A is down, as the docs describe.
+deploy it in a single region next to the cluster: region B skips the Optimize deployment, and the
+brokers of both regions export the `zeebe-record` indices to region A's Elasticsearch, which
+Optimize reads. The chart does not enable that exporter for a cluster spanning two regions, so the
+generated override adds it. Optimize is unavailable while region A is down, as the docs describe.
+Without Optimize that exporter is not generated.
 
 Limits: `secondary_storage=elasticsearch` or `none` only, no physical tenants, and
-`main`/`stable-810` only (`dual_region_supported`: the zone-aware chart values need chart v15). The
+`main`/`stable-810` only (the versions with `camunda-platform-values-dual-region.yaml`: the zone-aware chart values need chart v15). The
 brokers only become ready once both namespaces are installed.
 
 In the GitHub workflow, set the `dual-region` input of `camunda-load-test.yml`. It deploys

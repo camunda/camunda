@@ -1234,10 +1234,10 @@
     tabbable "^6.5.0"
     tailwind-merge "3.7.1"
 
-"@camunda8/orchestration-cluster-api@10.1.0":
-  version "10.1.0"
-  resolved "https://registry.yarnpkg.com/@camunda8/orchestration-cluster-api/-/orchestration-cluster-api-10.1.0.tgz#a639ac4c4ae2802365ea3f4a8802270c1e08f946"
-  integrity sha512-FOTVo39V/YN0EAi/MvkqOhtNfCbN3PI0MpZvzv1nwTc1GdlgA/B/Bz2fsdMOxbgYZ/10dR7UZMv3gh3vaJExRA==
+"@camunda8/orchestration-cluster-api@10.4.5":
+  version "10.4.5"
+  resolved "https://registry.yarnpkg.com/@camunda8/orchestration-cluster-api/-/orchestration-cluster-api-10.4.5.tgz#b2e604c935f834328e75f44a6df068bba9e64fb6"
+  integrity sha512-+keY95Y7iVgUuCxNqqM3d5QQ6s6/rACjsC1KSoxLq+WHJF07df3In9cIVYEYhgm8UdXYGwUedTicPPQO8kcOGg==
   dependencies:
     typed-env "^2.0.0"
     zod "^4"

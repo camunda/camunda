@@ -418,6 +418,9 @@ public final class ProtocolFactory {
               .withValueType(valueType)
               .withIntent(random.nextObject(typeInfo.getIntentClass()))
               .withCommandValue(generateObject(typeInfo.getValueClass()))
+              .withCompletionDeferred(random.nextBoolean())
+              .withDistributionKey(random.nextLong())
+              .withReferenceKey(random.nextObject(String.class))
               .build();
         });
 

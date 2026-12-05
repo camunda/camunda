@@ -59,6 +59,7 @@ camunda.Dockerfile          @camunda/orchestration-cluster
 /gradle/                    @camunda/orchestration-cluster
 # Convention-plugin exceptions (domain team owns, last match wins)
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.sbe-conventions.gradle.kts              @camunda/zeebe-distributed-platform
+/gradle/build-logic/conventions/src/main/kotlin/buildlogic.allowed-dependencies-conventions.gradle.kts @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.mutation-testing-conventions.gradle.kts              @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.netty-tcnative-runtime-conventions.gradle.kts @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.frontend-webjar-conventions.gradle.kts  @camunda/core-features
@@ -192,6 +193,7 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/dynamic-config/      @camunda/zeebe-distributed-platform
 /zeebe/dynamic-node-id-provider/ @camunda/zeebe-distributed-platform
 /zeebe/journal/             @camunda/zeebe-distributed-platform
+/zeebe/log-format/          @camunda/zeebe-distributed-platform
 /zeebe/logstreams/          @camunda/zeebe-distributed-platform
 /zeebe/metadata-store/      @camunda/zeebe-distributed-platform
 /zeebe/rebalance/           @camunda/zeebe-distributed-platform
@@ -277,11 +279,6 @@ mwnw*                       @camunda/engineering-operations
 # Broker core features packages
 /zeebe/broker/src/main/java/io/camunda/zeebe/broker/engine/ @camunda/core-features
 /zeebe/broker/src/test/java/io/camunda/zeebe/broker/engine/ @camunda/core-features
-
-# Operate
-/operate/                   @camunda/core-features
-/operate/common/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java @camunda/core-features
-/operate/webapp/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java @camunda/core-features
 
 # Optimize
 /optimize/                  @camunda/core-features
@@ -379,16 +376,6 @@ optimize.Dockerfile         @camunda/core-features
 /zeebe/exporter-test/       @camunda/data-layer
 /zeebe/exporters/           @camunda/data-layer
 
-# Operate data processing
-/operate/archiver/          @camunda/data-layer
-/operate/importer/          @camunda/data-layer
-/operate/importer-8_6/      @camunda/data-layer
-/operate/importer-8_7/      @camunda/data-layer
-/operate/importer-common/   @camunda/data-layer
-/operate/schema/            @camunda/data-layer
-/operate/common/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java @camunda/data-layer
-/operate/webapp/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java @camunda/data-layer
-
 # Acceptance tests
 # Note: trailing /* (wildcard) not trailing / (globstar) — ensures these override the broad
 # /qa/ rule regardless of codeowners-plus sort order. Add new subdirs explicitly as they appear.
@@ -444,6 +431,10 @@ optimize.Dockerfile         @camunda/core-features
 # Tasklist frontend skills
 /.agents/skills/tasklist-frontend/ @camunda/employee-engagement-tasklist
 
+# Physical tenants load testing skills, owned by Distributed Systems until the epic is done
+/load-tests/skills/physical-tenants-load-test/ @camunda/zeebe-distributed-platform
+/load-tests/skills/noisy-neighbour-report/ @camunda/zeebe-distributed-platform
+
 /.github/workflows/zeebe-release-stable-dry-run.yml @camunda/engineering-operations
 /.github/workflows/c8-orchestration-cluster-e2e-nightly-close-stale-fix-prs.yml    @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-e2e-tests-on-demand.yml               @camunda/test-automation-team
@@ -473,10 +464,6 @@ optimize.Dockerfile         @camunda/core-features
 /zeebe/qa/integration-tests/src/test/java/io/camunda/zeebe/it/shared/*/*     @camunda/core-features @camunda/zeebe-distributed-platform
 /zeebe/qa/integration-tests/src/test/java/io/camunda/zeebe/it/shared/*/*/*   @camunda/core-features @camunda/zeebe-distributed-platform
 /zeebe/qa/integration-tests/src/test/java/io/camunda/zeebe/it/util/*         @camunda/core-features @camunda/zeebe-distributed-platform
-
-# Operate frontend: overrides the broad /operate/ rule above, which predates the
-# operate-frontend/operate-backend team split.
-/operate/client/            @camunda/operate-admin-pod
 
 # Optimize frontend: overrides the broad /optimize/ rule above.
 /optimize/client/           @camunda/optimize

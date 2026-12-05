@@ -25,7 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * A probe that no worker collects ends at its deadline in the engine, and the gateway waits past
  * that deadline, so the client gets the engine's {@code 404 NO_WORKER} and not a gateway time-out
- * (AT19, D40, D49).
+ * (AT4, D40, D49).
  */
 @ZeebeIntegration
 final class ProbeNoWorkerIT {
@@ -34,7 +34,12 @@ final class ProbeNoWorkerIT {
 
   @TestZeebe(purgeAfterEach = false)
   private static final TestStandaloneBroker BROKER =
-      new TestStandaloneBroker().withUnauthenticatedAccess();
+      new TestStandaloneBroker()
+          .withUnauthenticatedAccess()
+          // The engine can write a probe's time-out up to one check interval after its deadline,
+          // and the gateway waits only 500 ms past it (D49). A short interval keeps the client's
+          // 404 from turning into a gateway time-out; see camunda/camunda#71634.
+          .withProcessingConfig(p -> p.setScheduledTasksCheckInterval(Duration.ofMillis(200)));
 
   @AutoClose private final HttpClient httpClient = HttpClient.newHttpClient();
 

@@ -687,7 +687,7 @@ public final class CaseCreationTest {
         stage ->
             stage
                 .name("Stage B")
-                .zeebeStage()
+                .zeebeStage(true)
                 .startEvent()
                 .signal(Strings.newRandomValidBpmnId())
                 .endEvent());
@@ -816,7 +816,8 @@ public final class CaseCreationTest {
                       tenantId,
                       processInstance.getStorageOrdinal(),
                       false,
-                      false,
+                      // stage-b is the event sub-process stage, which must be alternative
+                      "stage-b".equals(record.getValue().getElementId()),
                       List.of());
             });
   }

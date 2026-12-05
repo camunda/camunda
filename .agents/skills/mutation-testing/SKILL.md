@@ -21,8 +21,10 @@ survivor means, and prove every claimed kill. Human-facing overview and property
   `zeebe/dynamic-config/impl` is `:zeebe-cluster-config-impl`. A project without a `pitest` task is
   not set up, so say so.
 - Only `:zeebe-cluster-config-api`, `:zeebe-cluster-config-impl`, `:zeebe-metadata-store-api`,
-  `:zeebe-metadata-store-impl`, `:zeebe-cluster-behavior-api` and
-  `:zeebe-cluster-behavior-impl` default to a whole-module run, each on its own package.
+  `:zeebe-metadata-store-impl`, `:zeebe-cluster-behavior-api`,
+  `:zeebe-cluster-behavior-encoding` and `:zeebe-cluster-behavior-impl` default to a whole-module
+  run. Each scans its own package, except the three `cluster-behavior` modules, which all scan
+  `io.camunda.zeebe.clusterbehavior.*`.
   Every other project fails fast without `-Ppit.targetClasses`.
 - PIT is never bound to `check` or `verify`. Only the `main` branch has it; stable branches do not.
 

@@ -21,6 +21,7 @@
 
   <modules>
     <module>api</module>
+    <module>encoding</module>
     <module>impl</module>
   </modules>
 </project>

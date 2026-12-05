@@ -41,6 +41,24 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldInsertOnlyWhenNoMappingRuleWithTheIdExists() {
+    // given
+    final String mappingRuleId = uniqueId();
+    final MappingRuleDto first = new MappingRuleDto(mappingRuleId, "groups", "analysts", "A");
+
+    // when
+    final boolean firstInserted = mappingRuleRepository.insertIfAbsent(first);
+    final boolean secondInserted =
+        mappingRuleRepository.insertIfAbsent(
+            new MappingRuleDto(mappingRuleId, "$.department", "finance", "Finance department"));
+
+    // then the second insert leaves the first untouched
+    assertThat(firstInserted).isTrue();
+    assertThat(secondInserted).isFalse();
+    assertThat(mappingRuleRepository.get(mappingRuleId)).contains(first);
+  }
+
+  @Test
   void shouldDeleteOnlyTheGivenMappingRule() {
     // given
     final MappingRuleDto deleted = new MappingRuleDto(uniqueId(), "groups", "analysts", "A");

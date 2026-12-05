@@ -183,6 +183,16 @@
       enabled: false,
     },
     {
+      description: "Legacy operate/client no longer ships from main and is not covered by CI, but the main release build still installs it; don't update it there.",
+      matchBaseBranches: [
+        "main",
+      ],
+      matchFileNames: [
+        "operate/client/**",
+      ],
+      enabled: false,
+    },
+    {
       description: "Identify updates related to builds, tooling, etc. that should be routed to Engineering Operations team.",
       matchManagers: [
         "dockerfile",

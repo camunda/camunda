@@ -272,6 +272,31 @@ Variables are substituted in the raw query file before YAML decoding:
 - `$SAMPLE_STEP`: `--sample-step` evaluation resolution used by subqueries, for example
   in `quantile_over_time` or `avg_over_time`.
 
+### physical-tenants
+
+Preview the starter rate and worker count for each tenant before deployment:
+
+```bash
+./loadtestctl physical-tenants profiles --tenant-count 10 --saturating-tenant-count 1
+```
+
+The [physical tenants workflow](../../.github/workflows/camunda-physical-tenants-load-test.yml)
+uses this command in its prepare job. The existing install workflow still deploys the test.
+Run `./loadtestctl physical-tenants profiles --help` for sizing inputs and CI output options.
+
+After the run has warmed up, query Prometheus for per-tenant load, fairness, latency, and export
+lag. With `./loadtestctl prometheus` running in another terminal:
+
+```bash
+./loadtestctl physical-tenants report c8-my-test --duration 900 \
+  --reference c8-my-test-reference --output report.md --json report.json
+```
+
+Omit `--reference` to report on one run. For historical runs, set `--end` and, if the reference
+window ends at a different time, `--reference-end`. The command uses the same
+`LOADTESTCTL_PROMETHEUS_*` connection settings as `report`. See the
+[metrics reference](../docs/noisy-neighbour-metrics.md) for queries and how to interpret the results.
+
 ### open
 
 `loadtestctl open` port-forwards a web app of a load test together with Keycloak, prints the login and opens the browser. It runs in the foreground until Ctrl-C.

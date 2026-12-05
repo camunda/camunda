@@ -37,6 +37,7 @@ import io.camunda.zeebe.broker.system.management.BrokerAdminServiceImpl;
 import io.camunda.zeebe.broker.system.management.CheckpointSchedulingService;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
+import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
@@ -58,6 +59,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import org.agrona.concurrent.SnowflakeIdGenerator;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 
@@ -105,6 +107,7 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   private CheckpointSchedulingService checkpointSchedulingService =
       mock(CheckpointSchedulingService.class);
   private NodeIdProvider nodeIdProvider = mock(NodeIdProvider.class);
+  private @Nullable SystemPartition systemPartition;
   private PhysicalTenantIds physicalTenantIds = PhysicalTenantIds.DEFAULT;
 
   @Override
@@ -481,5 +484,15 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
 
   public void setFeatureFlags(final FeatureFlags featureFlags) {
     this.featureFlags = featureFlags;
+  }
+
+  @Override
+  public @Nullable SystemPartition getSystemPartition() {
+    return systemPartition;
+  }
+
+  @Override
+  public void setSystemPartition(final @Nullable SystemPartition systemPartition) {
+    this.systemPartition = systemPartition;
   }
 }

@@ -14,14 +14,17 @@ import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.broker.partitioning.startup.RaftPartitionFactory;
+import io.camunda.zeebe.broker.partitioning.startup.RaftPartitionFactory.PartitionSettings;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.unit.DataSize;
@@ -270,6 +273,39 @@ public final class RaftPartitionFactoryTest {
         brokerCfg.getExperimental().getRaft().getSegmentPreallocationStrategy().segmentAllocator();
     assertThat(partition.getPartitionConfig().getStorageConfig().getSegmentAllocator())
         .isEqualTo(expected);
+  }
+
+  @Test
+  void shouldUsePartitionSettingsInsteadOfTheOnesOfTheDataPartitions(
+      @TempDir final Path directory) {
+    // given
+    final var brokerCfg = new BrokerCfg();
+    brokerCfg.getCluster().getRaft().setEnablePriorityElection(false);
+    brokerCfg.getExperimental().init(brokerCfg, "");
+    final var settings =
+        new PartitionSettings(
+            DataSize.ofMegabytes(32).toBytes(), Duration.ofSeconds(7), Duration.ofSeconds(3), true);
+
+    // when
+    final var partition =
+        new RaftPartitionFactory(brokerCfg)
+            .createRaftPartition(
+                new PartitionMetadata(
+                    new PartitionId("test", 1),
+                    Set.of(MemberId.from("1")),
+                    Map.of(),
+                    1,
+                    MemberId.from("1")),
+                directory,
+                meterRegistry,
+                settings);
+
+    // then
+    final var config = partition.getPartitionConfig();
+    assertThat(config.getStorageConfig().getSegmentSize()).isEqualTo(settings.logSegmentSize());
+    assertThat(config.getElectionTimeout()).isEqualTo(settings.electionTimeout());
+    assertThat(config.getHeartbeatInterval()).isEqualTo(settings.heartbeatInterval());
+    assertThat(config.isPriorityElectionEnabled()).isTrue();
   }
 
   private RaftPartition buildRaftPartition(final BrokerCfg brokerCfg) {

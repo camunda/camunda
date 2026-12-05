@@ -215,6 +215,16 @@ on:
         type: boolean
         required: false
         default: false
+      physical-tenant-profiles:
+        description: 'Per-tenant traffic profiles for pt1..ptN: space-separated <starter-rate>:<worker-replicas> entries, the i-th applying to pt<i> (e.g. "150:6 50:3 5:1"). Tenants without an entry use the scenario defaults.'
+        type: string
+        required: false
+        default: ""
+      use-pgbouncer:
+        description: 'Route PostgreSQL traffic through a PgBouncer pooler (only with secondary-storage-type postgresql)'
+        type: boolean
+        required: false
+        default: false
       enable-optimize-report-metrics:
         description: 'Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
         type: boolean
@@ -282,6 +292,8 @@ env:
   ORCHESTRATION_TAG: ${{ inputs.orchestration-tag }}
   PERFORM_READ_BENCHMARKS: ${{ inputs.perform-read-benchmarks }}
   PHYSICAL_TENANT_COUNT: ${{ inputs.physical-tenant-count }}
+  PHYSICAL_TENANT_PROFILES: ${{ inputs.physical-tenant-profiles }}
+  USE_PGBOUNCER: ${{ inputs.use-pgbouncer }}
   PLATFORM_HELM_VALUES: ${{ inputs.platform-helm-values }}
   REF: ${{ inputs.ref }}
   REUSE_TAG: ${{ inputs.reuse-tag}}
@@ -337,6 +349,8 @@ jobs:
           | Enable chaos | \`${ENABLE_CHAOS}\` |
           | Physical tenant count | \`${PHYSICAL_TENANT_COUNT}\` |
           | Dual region | \`${DUAL_REGION}\` |
+          | Physical tenant profiles | \`${PHYSICAL_TENANT_PROFILES}\` |
+          | PgBouncer | \`${USE_PGBOUNCER}\` |
           | Build frontend | \`${BUILD_FRONTEND}\` |
           | Perform read benchmarks | \`${PERFORM_READ_BENCHMARKS}\` |
           | Optimize tag | \`${OPTIMIZE_TAG:-—}\` |
@@ -368,7 +382,7 @@ jobs:
             echo "::error::Invalid input combination: 'dual-region' cannot be combined with physical-tenant-count."
             exit 1
           fi
-          # Only versions whose platform chart supports zone-aware partitioning (dual_region_supported).
+          # Only versions whose platform chart supports zone-aware partitioning (the version has camunda-platform-values-dual-region.yaml).
           if [[ "${TARGET_VERSION}" != "main" && "${TARGET_VERSION}" != "stable-810" ]]; then
             echo "::error::Invalid input combination: 'dual-region' requires target-version 'main' or 'stable-810', got '${TARGET_VERSION}'."
             exit 1
@@ -426,8 +440,6 @@ jobs:
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
           minimus: true
       - uses: ./.github/actions/build-frontend
         name: Build Unified Webapp Frontend
@@ -484,8 +496,6 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
   build-load-test-images:
     name: Build Starter and Worker
@@ -510,8 +520,6 @@ jobs:
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
       - run: ./mvnw -B -D skipTests -D skipChecks -P\!include-optimize -pl load-tests/load-tester -am install
       # registry.camunda.cloud intermittently stops answering the manifest PUT at the end of the
       # push. jib's own retries all fall inside a ~5 minute window, so they re-hit the same bad
@@ -547,8 +555,6 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
   build-metrics-exporter-image:
     name: Build Metrics Exporter
@@ -571,8 +577,6 @@ jobs:
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build and push image
@@ -591,8 +595,6 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
   deploy-cluster-under-test:
     name: Deploy cluster under test
@@ -663,6 +665,10 @@ jobs:
           git config user.name "${GITHUB_ACTOR}"
           # Render the load-test folder. newLoadTest.sh no longer creates the namespace — that
           # happens on `make install` via `kubectl apply -f resources/namespace.yaml`.
+          scaffold_flags=()
+          if [[ "${USE_PGBOUNCER}" == "true" ]]; then
+            scaffold_flags+=(--use-pgbouncer)
+          fi
           for namespace in ${NAMESPACES}; do
             zone_args=()
             # The two regions must run in different zones, or one zone failure takes out both.
@@ -673,7 +679,7 @@ jobs:
                 *-rb) zone_args=(--availability-zone europe-west1-c) ;;
               esac
             fi
-            ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
+            ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${scaffold_flags[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
           done
 
       - name: Install latest Camunda Platform
@@ -686,6 +692,13 @@ jobs:
           OPTIMIZE_REPO: ${{ inputs.orchestration-tag != '' && 'camunda/optimize' || 'team-zeebe/optimize' }}
           METRICS_EXPORTER_BUILT: ${{ needs.build-metrics-exporter-image.result == 'success' }}
         run: |-
+          # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
+          # before the option existed rejects it as an unknown argument.
+          profile_args=()
+          if [[ -n "${PHYSICAL_TENANT_PROFILES}" ]]; then
+            profile_args=(--physical-tenant-profiles "${PHYSICAL_TENANT_PROFILES}")
+          fi
+
           install_namespace() {
             local namespace="$1"
             shift
@@ -710,6 +723,7 @@ jobs:
               --platform-helm-values "${PLATFORM_HELM_VALUES}" \
               --load-test-setup-helm-values "${LOAD_TEST_SETUP_HELM_VALUES}" \
               --scenario "${SCENARIO}" \
+              "${profile_args[@]}" \
               "$@"
           }
 
@@ -727,14 +741,10 @@ jobs:
           # --set k6.tests.default.enabled=true.
           install_namespace "${NAMESPACE}-rb" \
             --load-test-load "${LOAD_TEST_LOAD}" \
-            --dual-region-zone region-b \
-            --dual-region-peer-namespace "${NAMESPACE}-ra" \
-            --dual-region-cluster-name "${NAMESPACE}"
+            --dual-region
           install_namespace "${NAMESPACE}-ra" \
             --load-test-load "${LOAD_TEST_LOAD}" \
-            --dual-region-zone region-a \
-            --dual-region-peer-namespace "${NAMESPACE}-rb" \
-            --dual-region-cluster-name "${NAMESPACE}"
+            --dual-region
 
       - name: Annotate namespace with workflow run URL
         env:
@@ -766,5 +776,3 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}

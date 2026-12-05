@@ -25,6 +25,12 @@ public interface MappingRuleRepository {
   /** Inserts the mapping rule, or replaces it when one with the same id exists. */
   void upsert(MappingRuleDto mappingRule);
 
+  /**
+   * Inserts the mapping rule unless one with the same id exists, atomically in the database, so
+   * concurrent callers never overwrite each other. Returns whether it was inserted.
+   */
+  boolean insertIfAbsent(MappingRuleDto mappingRule);
+
   /** Deletes the mapping rule; a no-op when it does not exist. */
   void delete(String mappingRuleId);
 }

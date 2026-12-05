@@ -10,6 +10,8 @@ package io.camunda.optimize.service.db.repository.es;
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 import static io.camunda.optimize.service.db.DatabaseConstants.MAPPING_RULE_INDEX_NAME;
 
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.Refresh;
 import co.elastic.clients.elasticsearch._types.Time;
 import co.elastic.clients.elasticsearch.core.GetResponse;
@@ -31,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -94,12 +97,30 @@ public class MappingRuleRepositoryES implements MappingRuleRepository {
 
   @Override
   public void upsert(final MappingRuleDto mappingRule) {
+    index(mappingRule, OpType.Index);
+  }
+
+  @Override
+  public boolean insertIfAbsent(final MappingRuleDto mappingRule) {
+    try {
+      index(mappingRule, OpType.Create);
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.CONFLICT.value()) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  private void index(final MappingRuleDto mappingRule, final OpType opType) {
     try {
       esClient.index(
           OptimizeIndexRequestBuilderES.of(
               b ->
                   b.optimizeIndex(esClient, MAPPING_RULE_INDEX_NAME)
                       .id(mappingRule.mappingRuleId())
+                      .opType(opType)
                       .refresh(Refresh.True)
                       .document(mappingRule.toDocument())));
     } catch (final IOException e) {

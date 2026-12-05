@@ -254,6 +254,19 @@ public final class DistributionStateTest {
   }
 
   @Test
+  public void shouldBeFinishedOnceRemoved() {
+    // given
+    distributionState.addCommandDistribution(1, createCommandDistributionRecord());
+    assertThat(distributionState.isFinished(1)).isFalse();
+
+    // when
+    distributionState.removeCommandDistribution(1);
+
+    // then
+    assertThat(distributionState.isFinished(1)).isTrue();
+  }
+
+  @Test
   public void shouldRemoveDistribution() {
     // given
     final var distributionRecord = createCommandDistributionRecord();
@@ -506,6 +519,50 @@ public final class DistributionStateTest {
     assertThat(found).containsExactly(1L, 3L);
   }
 
+  @Test
+  public void shouldFindDeferralsOnlyByExactDeferralId() {
+    // given
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final var suspend123 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "123");
+    final var resume12 = suspension(ProcessDefinitionSuspensionIntent.RESUME, "12");
+    // SUSPEND and BROADCAST share the intent number 0
+    final var broadcast12 = new Deferral(ValueType.SIGNAL, SignalIntent.BROADCAST, "12");
+    distributionState.addDeferral(1L, suspend12);
+    distributionState.addDeferral(2L, suspend123);
+    distributionState.addDeferral(3L, resume12);
+    distributionState.addDeferral(4L, broadcast12);
+
+    // when
+    final var deferredFor12 = distributionState.getDeferredDistributionKeys(suspend12);
+    final var deferredFor123 = distributionState.getDeferredDistributionKeys(suspend123);
+    final var deferredForBroadcast12 = distributionState.getDeferredDistributionKeys(broadcast12);
+
+    // then
+    assertThat(deferredFor12).containsExactly(1L);
+    assertThat(deferredFor123).containsExactly(2L);
+    assertThat(deferredForBroadcast12).containsExactly(4L);
+    assertThat(distributionState.getDeferralId(3L)).contains(resume12.toId());
+  }
+
+  @Test
+  public void shouldIgnoreRemovingAMissingDeferral() {
+    // given
+    final var deferral = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    distributionState.addDeferral(1L, deferral);
+
+    // when
+    distributionState.removeDeferral(2L);
+
+    // then
+    assertThat(distributionState.hasDeferral(2L)).isFalse();
+    assertThat(distributionState.getDeferredDistributionKeys(deferral)).containsExactly(1L);
+  }
+
+  private static Deferral suspension(
+      final ProcessDefinitionSuspensionIntent intent, final String referenceKey) {
+    return new Deferral(ValueType.PROCESS_DEFINITION_SUSPENSION, intent, referenceKey);
+  }
+
   private CommandDistributionRecord createContinuationCommand(
       final String queueName, final String id) {
     return new CommandDistributionRecord()
@@ -588,6 +645,53 @@ public final class DistributionStateTest {
     assertThat(firstHook).map(CommandDistributionHook::getCommandValue).contains(firstHookValue);
     assertThat(secondHook).isEmpty();
     assertThat(thirdHook).map(CommandDistributionHook::getCommandValue).contains(thirdHookValue);
+  }
+
+  @Test
+  public void shouldTrackPendingCompletionsPerPartition() {
+    // given
+    distributionState.addCommandDistribution(10L, createCommandDistributionRecord());
+    distributionState.addPendingCompletion(10L, 2);
+    distributionState.addPendingCompletion(10L, 3);
+
+    // when
+    distributionState.removePendingCompletion(10L, 2);
+
+    // then
+    assertThat(distributionState.hasPendingPartition(10L, 2)).isFalse();
+    assertThat(distributionState.hasPendingPartition(10L, 3)).isTrue();
+    assertThat(distributionState.hasPendingCompletion(10L)).isTrue();
+  }
+
+  @Test
+  public void shouldHaveNoPendingCompletionAfterRemovingTheLast() {
+    // given
+    distributionState.addCommandDistribution(10L, createCommandDistributionRecord());
+    distributionState.addCommandDistribution(11L, createCommandDistributionRecord());
+    distributionState.addPendingCompletion(10L, 2);
+    distributionState.addPendingCompletion(11L, 2);
+
+    // when
+    distributionState.removePendingCompletion(10L, 2);
+
+    // then
+    assertThat(distributionState.hasPendingCompletion(10L)).isFalse();
+    assertThat(distributionState.hasPendingCompletion(11L)).isTrue();
+  }
+
+  @Test
+  public void shouldHavePendingPartitionUntilAcknowledgedAndCompleted() {
+    // given
+    distributionState.addCommandDistribution(10L, createCommandDistributionRecord());
+
+    // when
+    distributionState.addPendingDistribution(10L, 2);
+    distributionState.addPendingCompletion(10L, 3);
+
+    // then
+    assertThat(distributionState.hasPendingPartition(10L, 2)).isTrue();
+    assertThat(distributionState.hasPendingPartition(10L, 3)).isTrue();
+    assertThat(distributionState.hasPendingPartition(10L, 4)).isFalse();
   }
 
   private static CommandDistributionHook hook(final ProcessDefinitionSuspensionRecord hookValue) {

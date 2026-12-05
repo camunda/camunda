@@ -173,6 +173,12 @@ data:
               - CREATE
               resourceId: '*'
               resourceType: MESSAGE
+            - ownerId: orchestration
+              ownerType: CLIENT
+              permissions:
+              - CREATE_DECISION_INSTANCE
+              resourceId: '*'
+              resourceType: DECISION_DEFINITION
         multiTenancy:
           checksEnabled: false
           apiEnabled: true

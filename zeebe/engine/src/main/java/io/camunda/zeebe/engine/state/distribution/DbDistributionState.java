@@ -23,6 +23,8 @@ import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.agrona.collections.MutableBoolean;
 import org.agrona.collections.MutableLong;
@@ -55,6 +57,26 @@ public class DbDistributionState implements MutableDistributionState {
 
   private final DbEnumValue<Trigger> triggerKey;
   private final DbCompositeKey<DbForeignKey<DbLong>, DbEnumValue<Trigger>> distributionHookKey;
+
+  /** [distribution key | partition id] => [DbNil] */
+  private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DbNil>
+      pendingCompletionColumnFamily;
+
+  /**
+   * [deferral id | distribution key] => [DbNil]: completeCommand knows only the deferral id, so it
+   * finds every distribution waiting on it by that prefix.
+   */
+  private final ColumnFamily<DbCompositeKey<DbString, DbLong>, DbNil>
+      deferredByDeferralIdColumnFamily;
+
+  private final DbString deferralId;
+  private final DbCompositeKey<DbString, DbLong> deferralIdDistributionKey;
+
+  /**
+   * [distribution key] => [deferral id]: acknowledging, the mismatch check and removing a deferral
+   * know only the distribution, which the column family above can't find without a scan.
+   */
+  private final ColumnFamily<DbLong, DbString> deferredByDistributionKeyColumnFamily;
 
   /** [distribution key | partition id] => [DistributionMetadata] */
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DistributionMetadata>
@@ -113,6 +135,28 @@ public class DbDistributionState implements MutableDistributionState {
             transactionContext,
             distributionHookKey,
             new PersistedDistributionHook());
+
+    pendingCompletionColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_PENDING_COMPLETION,
+            transactionContext,
+            distributionPartitionKey,
+            DbNil.INSTANCE);
+
+    deferralId = new DbString();
+    deferralIdDistributionKey = new DbCompositeKey<>(deferralId, distributionKey);
+    deferredByDeferralIdColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID,
+            transactionContext,
+            deferralIdDistributionKey,
+            DbNil.INSTANCE);
+    deferredByDistributionKeyColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_DEFERRED_BY_DISTRIBUTION_KEY,
+            transactionContext,
+            distributionKey,
+            new DbString());
 
     distributionMetadataColumnFamily =
         zeebeDb.createColumnFamily(
@@ -302,6 +346,12 @@ public class DbDistributionState implements MutableDistributionState {
   }
 
   @Override
+  public boolean isFinished(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    return !commandDistributionRecordColumnFamily.exists(this.distributionKey);
+  }
+
+  @Override
   public CommandDistributionRecord getCommandDistributionRecord(
       final long distributionKey, final int partition) {
     this.distributionKey.wrapLong(distributionKey);
@@ -414,6 +464,88 @@ public class DbDistributionState implements MutableDistributionState {
           return false;
         });
     return Optional.ofNullable(nextDistributionKey.get());
+  }
+
+  @Override
+  public void addPendingCompletion(final long distributionKey, final int partition) {
+    this.distributionKey.wrapLong(distributionKey);
+    partitionKey.wrapInt(partition);
+    pendingCompletionColumnFamily.insert(distributionPartitionKey, DbNil.INSTANCE);
+  }
+
+  @Override
+  public void removePendingCompletion(final long distributionKey, final int partition) {
+    this.distributionKey.wrapLong(distributionKey);
+    partitionKey.wrapInt(partition);
+    pendingCompletionColumnFamily.deleteExisting(distributionPartitionKey);
+  }
+
+  @Override
+  public void addDeferral(final long distributionKey, final Deferral deferral) {
+    deferralId.wrapString(deferral.toId());
+    this.distributionKey.wrapLong(distributionKey);
+    deferredByDeferralIdColumnFamily.insert(deferralIdDistributionKey, DbNil.INSTANCE);
+    deferredByDistributionKeyColumnFamily.insert(this.distributionKey, deferralId);
+  }
+
+  @Override
+  public void removeDeferral(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    final var storedDeferralId = deferredByDistributionKeyColumnFamily.get(this.distributionKey);
+    if (storedDeferralId == null) {
+      return;
+    }
+    deferralId.wrapBuffer(storedDeferralId.getBuffer());
+    deferredByDeferralIdColumnFamily.deleteExisting(deferralIdDistributionKey);
+    deferredByDistributionKeyColumnFamily.deleteExisting(this.distributionKey);
+  }
+
+  @Override
+  public boolean hasPendingCompletion(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    final var hasPending = new MutableBoolean();
+    pendingCompletionColumnFamily.whileEqualPrefix(
+        this.distributionKey,
+        ignored -> {
+          hasPending.set(true);
+          return false;
+        });
+    return hasPending.get();
+  }
+
+  @Override
+  public boolean hasPendingPartition(final long distributionKey, final int partition) {
+    if (hasPendingDistribution(distributionKey, partition)) {
+      return true;
+    }
+    this.distributionKey.wrapLong(distributionKey);
+    partitionKey.wrapInt(partition);
+    return pendingCompletionColumnFamily.exists(distributionPartitionKey);
+  }
+
+  @Override
+  public boolean hasDeferral(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    return deferredByDistributionKeyColumnFamily.exists(this.distributionKey);
+  }
+
+  @Override
+  public Optional<String> getDeferralId(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    return Optional.ofNullable(deferredByDistributionKeyColumnFamily.get(this.distributionKey))
+        .map(DbString::toString);
+  }
+
+  @Override
+  public List<Long> getDeferredDistributionKeys(final Deferral deferral) {
+    deferralId.wrapString(deferral.toId());
+    final var distributionKeys = new ArrayList<Long>();
+    deferredByDeferralIdColumnFamily.whileEqualPrefix(
+        deferralId,
+        key -> {
+          distributionKeys.add(key.second().getValue());
+        });
+    return distributionKeys;
   }
 
   @Override

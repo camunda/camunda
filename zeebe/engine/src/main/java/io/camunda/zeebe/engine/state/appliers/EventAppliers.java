@@ -1068,6 +1068,10 @@ public final class EventAppliers implements EventApplier {
         CommandDistributionIntent.ACKNOWLEDGED,
         new CommandDistributionAcknowledgedApplier(distributionState));
     register(
+        CommandDistributionIntent.ACKNOWLEDGED,
+        2,
+        new CommandDistributionAcknowledgedV2Applier(distributionState));
+    register(
         CommandDistributionIntent.FINISHED,
         new CommandDistributionFinishedApplier(distributionState));
     register(
@@ -1086,6 +1090,15 @@ public final class EventAppliers implements EventApplier {
     register(
         CommandDistributionIntent.COMPLETED,
         new CommandDistributionCompletedApplier(distributionState));
+    register(
+        CommandDistributionIntent.PARTITION_COMPLETED,
+        new CommandDistributionPartitionCompletedApplier(distributionState));
+    register(
+        CommandDistributionIntent.COMPLETION_DEFERRED,
+        new CommandDistributionCompletionDeferredApplier(distributionState));
+    register(
+        CommandDistributionIntent.DEFERRAL_COMPLETED,
+        new CommandDistributionDeferralCompletedApplier(distributionState));
   }
 
   private void registerAuthorizationAppliers(final MutableProcessingState state) {

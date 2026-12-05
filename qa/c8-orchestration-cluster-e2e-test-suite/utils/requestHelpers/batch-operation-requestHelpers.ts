@@ -121,6 +121,25 @@ export async function createCompletedBatchOperation(
   return key;
 }
 
+/**
+ * Reads a batch's state from the engine, without asserting on it.
+ *
+ * expectBatchState() polls until a state matches and fails the test otherwise;
+ * this is for callers that need to branch on whatever the state currently is.
+ */
+export async function getBatchOperationState(
+  request: APIRequestContext,
+  batchOperationKey: string,
+): Promise<string> {
+  const res = await request.get(
+    buildUrl('/batch-operations/{batchOperationKey}', {batchOperationKey}),
+    {headers: jsonHeaders()},
+  );
+  await assertStatusCode(res, 200);
+  const body = await res.json();
+  return body.state as string;
+}
+
 export async function expectBatchState(
   request: APIRequestContext,
   batchOperationKey: string,

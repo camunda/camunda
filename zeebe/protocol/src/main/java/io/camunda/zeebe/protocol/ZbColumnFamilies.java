@@ -488,7 +488,28 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * distributionKey -> hooks: the commands that the distributing partition writes once a command
    * distribution reaches a trigger. Removed when the distribution completed.
    */
-  COMMAND_DISTRIBUTION_HOOKS(181, PARTITION_LOCAL);
+  COMMAND_DISTRIBUTION_HOOKS(181, PARTITION_LOCAL),
+
+  /**
+   * [distributionKey | partitionId] -> nil: the partitions that deferred completing the work a
+   * command distribution started there, on acknowledging it or, for the distributing partition, on
+   * distributing it. Removed when the partition completed.
+   */
+  COMMAND_DISTRIBUTION_PENDING_COMPLETION(182, PARTITION_LOCAL),
+
+  /**
+   * [deferralId | distributionKey] -> nil: the deferrals of this partition, the distributions whose
+   * work it completes later, by the deferral id: the distributed command's value type and intent
+   * numbers and the feature's reference key of the work. Removed when the partition completed the
+   * work.
+   */
+  COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID(183, PARTITION_LOCAL),
+
+  /**
+   * distributionKey -> deferralId: the deferrals of this partition, as in {@link
+   * #COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID}, by distribution. Removed with the deferral.
+   */
+  COMMAND_DISTRIBUTION_DEFERRED_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

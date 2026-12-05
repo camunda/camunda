@@ -12,11 +12,12 @@ import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM
 import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.MAPPING_RULE_ID;
 import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.NAME;
 
+import io.camunda.security.core.auth.MappingRuleMatcher;
 import java.util.HashMap;
 import java.util.Map;
 
-public record MappingRuleDto(
-    String mappingRuleId, String claimName, String claimValue, String name) {
+public record MappingRuleDto(String mappingRuleId, String claimName, String claimValue, String name)
+    implements MappingRuleMatcher.MappingRule {
 
   public Map<String, Object> toDocument() {
     final Map<String, Object> document = new HashMap<>();
