@@ -22,24 +22,16 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 final class Es9MigratorAppTest {
 
-  static Stream<Arguments> modes() {
-    return Stream.of(
-        Arguments.of((Object) new String[] {"migrate", "--group=oc"}),
-        Arguments.of((Object) new String[] {"migrate", "--group=optimize"}),
-        Arguments.of((Object) new String[] {"recover"}));
-  }
-
   static Stream<Arguments> failures() {
     return Stream.of(
         Arguments.of(new ModeResult.NeedsHumanClean("some reason"), 10),
         Arguments.of(new ModeResult.NeedsHumanUnclean("some reason"), 20));
   }
 
-  @ParameterizedTest
-  @MethodSource("modes")
-  void shouldExitZeroForEveryStubMode(final String[] args) {
+  @Test
+  void shouldExitZeroForTheRecoverStub() {
     // when
-    final var exitCode = Es9MigratorApp.execute(args);
+    final var exitCode = Es9MigratorApp.execute("recover");
 
     // then
     assertThat(exitCode).isZero();

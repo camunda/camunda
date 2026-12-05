@@ -40,10 +40,6 @@ public final class PrepareExecutor {
 
   private static final Logger LOG = LoggerFactory.getLogger(PrepareExecutor.class);
 
-  /** Streams that {@code migrate} deletes; any other with a pre-8 backing index is unknown. */
-  private static final Set<String> DELETABLE_STREAM_PREFIXES =
-      Set.of("ilm-history-5", ".logs-deprecation.");
-
   private final ClusterInspector inspector;
   private final StateStore stateStore;
   private final IndexClassifier classifier;
@@ -215,7 +211,7 @@ public final class PrepareExecutor {
             .map(c -> c.index().name())
             .collect(Collectors.toSet());
     return inspector.streamsWithPre8Backing(pre8).stream()
-        .filter(s -> DELETABLE_STREAM_PREFIXES.stream().noneMatch(s::startsWith))
+        .filter(s -> !classifier.isDeletableStream(s))
         .map(s -> ReasonCode.UNKNOWN_INDEX.with("data stream " + s))
         .toList();
   }

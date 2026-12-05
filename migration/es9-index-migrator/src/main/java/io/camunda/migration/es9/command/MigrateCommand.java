@@ -7,9 +7,16 @@
  */
 package io.camunda.migration.es9.command;
 
+import io.camunda.migration.es9.classify.IndexClassifier;
+import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.ElasticsearchClientFactory;
+import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.es.Retrier;
+import io.camunda.migration.es9.migrate.MigrateExecutor;
 import io.camunda.migration.es9.model.Group;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.env.StandardEnvironment;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -29,8 +36,15 @@ public final class MigrateCommand implements Mode {
   private Group group;
 
   @Override
-  public ModeResult run() {
-    LOG.info("migrate --group={}: not implemented yet, nothing to do", group.id());
-    return new ModeResult.Done();
+  public ModeResult run() throws Exception {
+    LOG.info("migrate --group={}", group.id());
+    try (final var client = ElasticsearchClientFactory.create(new StandardEnvironment())) {
+      final var retrier = new Retrier();
+      return new MigrateExecutor(
+              new ClusterInspector(client, retrier),
+              new IndexDeleter(client, retrier),
+              new IndexClassifier())
+          .run(group);
+    }
   }
 }
