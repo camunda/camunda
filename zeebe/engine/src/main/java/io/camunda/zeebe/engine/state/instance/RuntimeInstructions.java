@@ -36,7 +36,6 @@ public class RuntimeInstructions extends UnpackedObject implements DbValue {
           final var newInstruction = runtimeInstructions.add();
           newInstruction.setType(instruction.getType());
           newInstruction.setAfterElementId(instruction.getAfterElementId());
-          newInstruction.setProcessIds(instruction.getProcessIds());
         });
   }
 }
