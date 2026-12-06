@@ -773,12 +773,8 @@ public final class ElementInstanceStateTest {
   public void shouldReturnStubbedCallActivityProcessIds() {
     // given
     final long processInstanceKey = 100L;
-    elementInstanceState.addRuntimeInstructions(
-        processInstanceKey,
-        List.of(
-            new ProcessInstanceCreationRuntimeInstruction()
-                .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-                .setProcessIds(List.of("child-a", "child-b"))));
+    elementInstanceState.addStubbedCallActivities(
+        processInstanceKey, List.of("child-a", "child-b"));
 
     // when
     final var processIds =
@@ -808,12 +804,7 @@ public final class ElementInstanceStateTest {
   public void shouldRemoveStubbedCallActivityProcessIdsWithRuntimeInstructions() {
     // given
     final long processInstanceKey = 100L;
-    elementInstanceState.addRuntimeInstructions(
-        processInstanceKey,
-        List.of(
-            new ProcessInstanceCreationRuntimeInstruction()
-                .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-                .setProcessIds(List.of("child-a"))));
+    elementInstanceState.addStubbedCallActivities(processInstanceKey, List.of("child-a"));
     assertThat(elementInstanceState.getStubbedCallActivityProcessIds(processInstanceKey))
         .containsExactly("child-a");
 
@@ -825,7 +816,7 @@ public final class ElementInstanceStateTest {
   }
 
   @Test
-  public void shouldNotReturnStubInstructionForElementLookup() {
+  public void shouldStoreTerminateInstructionsAndStubbedCallActivitiesSeparately() {
     // given
     final long processInstanceKey = 100L;
     elementInstanceState.addRuntimeInstructions(
@@ -833,18 +824,19 @@ public final class ElementInstanceStateTest {
         List.of(
             new ProcessInstanceCreationRuntimeInstruction()
                 .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
-                .setAfterElementId("taskA"),
-            new ProcessInstanceCreationRuntimeInstruction()
-                .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-                .setProcessIds(List.of("child-a"))));
+                .setAfterElementId("taskA")));
+    elementInstanceState.addStubbedCallActivities(processInstanceKey, List.of("child-a"));
 
     // when/then
     assertThat(elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, "taskA"))
         .extracting(RuntimeInstructionValue::getType)
         .containsExactly(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
-    assertThat(elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, ""))
-        .isEmpty();
     assertThat(elementInstanceState.getStubbedCallActivityProcessIds(processInstanceKey))
         .containsExactly("child-a");
+
+    elementInstanceState.removeRuntimeInstructions(processInstanceKey);
+    assertThat(elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, "taskA"))
+        .isEmpty();
+    assertThat(elementInstanceState.getStubbedCallActivityProcessIds(processInstanceKey)).isEmpty();
   }
 }

@@ -510,7 +510,15 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * distributionKey -> referenceId: the distributions as in {@link
    * #COMMAND_DISTRIBUTION_BY_REFERENCE_ID}, by distribution. Removed with it.
    */
-  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL);
+  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL),
+
+  /**
+   * rootProcessInstanceKey -> the process ids of the call activities to stub, given by the {@code
+   * STUB_CALL_ACTIVITIES} runtime instruction. Kept apart from {@link #RUNTIME_INSTRUCTIONS} so
+   * that the encoding written for released event appliers stays unchanged. Cleared together with
+   * {@link #RUNTIME_INSTRUCTIONS}.
+   */
+  STUBBED_CALL_ACTIVITIES_BY_ROOT_PROCESS_INSTANCE_KEY(185, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

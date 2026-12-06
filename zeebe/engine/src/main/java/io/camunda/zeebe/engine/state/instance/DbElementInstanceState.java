@@ -25,7 +25,6 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue;
-import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -77,6 +76,9 @@ public final class DbElementInstanceState implements MutableElementInstanceState
 
   private final RuntimeInstructions runtimeInstructions;
   private final ColumnFamily<DbLong, RuntimeInstructions> runtimeInstructionsByProcessInstanceKey;
+  private final StubbedCallActivities stubbedCallActivities;
+  private final ColumnFamily<DbLong, StubbedCallActivities>
+      stubbedCallActivitiesByRootProcessInstanceKey;
 
   // Business ID index: [businessId | processDefinitionId | tenantId | processInstanceKey] => NIL
   private final DbString businessId = new DbString();
@@ -160,6 +162,14 @@ public final class DbElementInstanceState implements MutableElementInstanceState
             transactionContext,
             elementInstanceKey,
             runtimeInstructions);
+
+    stubbedCallActivities = new StubbedCallActivities();
+    stubbedCallActivitiesByRootProcessInstanceKey =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.STUBBED_CALL_ACTIVITIES_BY_ROOT_PROCESS_INSTANCE_KEY,
+            transactionContext,
+            elementInstanceKey,
+            stubbedCallActivities);
 
     businessIdIndexKey = new BusinessIdIndexKey(businessId, processDefinitionId, tenantId);
     processInstanceByBusinessIdIndexKey =
@@ -374,9 +384,18 @@ public final class DbElementInstanceState implements MutableElementInstanceState
   }
 
   @Override
+  public void addStubbedCallActivities(
+      final long rootProcessInstanceKey, final List<String> processIds) {
+    stubbedCallActivities.setProcessIds(processIds);
+    elementInstanceKey.wrapLong(rootProcessInstanceKey);
+    stubbedCallActivitiesByRootProcessInstanceKey.insert(elementInstanceKey, stubbedCallActivities);
+  }
+
+  @Override
   public void removeRuntimeInstructions(final long processInstanceKey) {
     elementInstanceKey.wrapLong(processInstanceKey);
     runtimeInstructionsByProcessInstanceKey.deleteIfExists(elementInstanceKey);
+    stubbedCallActivitiesByRootProcessInstanceKey.deleteIfExists(elementInstanceKey);
   }
 
   @Override
@@ -637,9 +656,6 @@ public final class DbElementInstanceState implements MutableElementInstanceState
       return List.of();
     }
     return instructions.getRuntimeInstructions().stream()
-        .filter(
-            instruction ->
-                instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
         .filter(instruction -> instruction.getAfterElementId().equals(elementId))
         .toList();
   }
@@ -647,15 +663,12 @@ public final class DbElementInstanceState implements MutableElementInstanceState
   @Override
   public List<String> getStubbedCallActivityProcessIds(final long rootProcessInstanceKey) {
     elementInstanceKey.wrapLong(rootProcessInstanceKey);
-    final var instructions = runtimeInstructionsByProcessInstanceKey.get(elementInstanceKey);
-    if (instructions == null) {
+    final var stubbedCallActivities =
+        stubbedCallActivitiesByRootProcessInstanceKey.get(elementInstanceKey);
+    if (stubbedCallActivities == null) {
       return List.of();
     }
-    return instructions.getRuntimeInstructions().stream()
-        .filter(instruction -> instruction.getType() == RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-        .findFirst()
-        .map(RuntimeInstructionValue::getProcessIds)
-        .orElse(List.of());
+    return stubbedCallActivities.getProcessIds();
   }
 
   @Override

@@ -117,7 +117,20 @@ public interface MutableElementInstanceState extends ElementInstanceState {
       List<ProcessInstanceCreationRuntimeInstructionValue> runtimeInstructions);
 
   /**
-   * Removes all runtime instructions associated with the given process instance key.
+   * Stores the process ids of the call activities to stub for the root process instance with the
+   * given key, as given by its {@code STUB_CALL_ACTIVITIES} runtime instruction.
+   *
+   * <p>They are stored apart from the other runtime instructions, so that {@link
+   * #addRuntimeInstructions} keeps writing the encoding that released event appliers produced.
+   *
+   * @param rootProcessInstanceKey the key of the root process instance
+   * @param processIds the process ids of the call activities to stub
+   */
+  void addStubbedCallActivities(long rootProcessInstanceKey, List<String> processIds);
+
+  /**
+   * Removes all runtime instructions associated with the given process instance key, including the
+   * stubbed call activities.
    *
    * <p>This should be called when the process instance is removed from state to prevent stale
    * runtime instructions from being evaluated after the instance no longer exists.

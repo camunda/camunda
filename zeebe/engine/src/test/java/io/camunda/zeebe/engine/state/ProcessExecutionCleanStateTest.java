@@ -1068,8 +1068,14 @@ public final class ProcessExecutionCleanStateTest {
     Awaitility.await()
         .untilAsserted(
             () ->
-                assertThat(engineRule.collectState().get(ZbColumnFamilies.RUNTIME_INSTRUCTIONS))
-                    .describedAs("Expected the runtime instructions to be stored for the instance")
+                assertThat(
+                        engineRule
+                            .collectState()
+                            .get(
+                                ZbColumnFamilies
+                                    .STUBBED_CALL_ACTIVITIES_BY_ROOT_PROCESS_INSTANCE_KEY))
+                    .describedAs(
+                        "Expected the stubbed call activities to be stored for the instance")
                     .isNotEmpty());
   }
 
