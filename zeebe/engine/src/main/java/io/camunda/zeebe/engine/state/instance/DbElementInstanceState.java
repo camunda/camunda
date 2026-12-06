@@ -25,6 +25,7 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -636,8 +637,25 @@ public final class DbElementInstanceState implements MutableElementInstanceState
       return List.of();
     }
     return instructions.getRuntimeInstructions().stream()
+        .filter(
+            instruction ->
+                instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
         .filter(instruction -> instruction.getAfterElementId().equals(elementId))
         .toList();
+  }
+
+  @Override
+  public List<String> getStubbedCallActivityProcessIds(final long rootProcessInstanceKey) {
+    elementInstanceKey.wrapLong(rootProcessInstanceKey);
+    final var instructions = runtimeInstructionsByProcessInstanceKey.get(elementInstanceKey);
+    if (instructions == null) {
+      return List.of();
+    }
+    return instructions.getRuntimeInstructions().stream()
+        .filter(instruction -> instruction.getType() == RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+        .findFirst()
+        .map(RuntimeInstructionValue::getProcessIds)
+        .orElse(List.of());
   }
 
   @Override

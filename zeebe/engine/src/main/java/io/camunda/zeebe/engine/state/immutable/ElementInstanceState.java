@@ -163,6 +163,15 @@ public interface ElementInstanceState {
       long processInstanceKey, String elementId);
 
   /**
+   * Returns the process ids of the call activities to stub, as given by the {@code
+   * STUB_CALL_ACTIVITIES} runtime instruction of the root process instance.
+   *
+   * @param rootProcessInstanceKey the key of the root process instance
+   * @return the process ids to stub, empty if the root process instance has no such instruction
+   */
+  List<String> getStubbedCallActivityProcessIds(long rootProcessInstanceKey);
+
+  /**
    * Verifies if there is an active process instance with the given business id. This method is used
    * to enforce uniqueness of business id per process definition (scoped by tenant, across
    * versions).
