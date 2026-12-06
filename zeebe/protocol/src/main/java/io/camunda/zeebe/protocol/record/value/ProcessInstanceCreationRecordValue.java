@@ -103,5 +103,14 @@ public interface ProcessInstanceCreationRecordValue
     RuntimeInstructionType getType();
 
     String getAfterElementId();
+
+    /**
+     * Returns the process ids of the call activities to stub. Only used by {@link
+     * RuntimeInstructionType#STUB_CALL_ACTIVITIES}; empty for other instruction types.
+     *
+     * @return the called process ids, or an empty list if not set
+     * @since 8.11
+     */
+    List<String> getProcessIds();
   }
 }

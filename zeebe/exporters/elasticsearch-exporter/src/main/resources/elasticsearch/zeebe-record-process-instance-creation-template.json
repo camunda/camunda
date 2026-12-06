@@ -48,6 +48,9 @@
                 },
                 "afterElementId": {
                   "type": "keyword"
+                },
+                "processIds": {
+                  "type": "keyword"
                 }
               }
             },

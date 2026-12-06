@@ -18,5 +18,13 @@ package io.camunda.zeebe.protocol.record.value;
 /** Defines the types of runtime instructions that can be used in process instance creation. */
 public enum RuntimeInstructionType {
   /** Instruction to terminate a process instance. */
-  TERMINATE_PROCESS_INSTANCE
+  TERMINATE_PROCESS_INSTANCE,
+  /**
+   * Instruction to stub the call activities that call the listed process ids, for the lifetime of
+   * the created process instance. The ids are carried in {@link
+   * ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue#getProcessIds()}.
+   *
+   * @since 8.11
+   */
+  STUB_CALL_ACTIVITIES
 }

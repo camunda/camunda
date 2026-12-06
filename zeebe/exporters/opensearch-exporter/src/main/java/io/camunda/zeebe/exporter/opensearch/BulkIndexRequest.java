@@ -19,6 +19,8 @@ import io.camunda.zeebe.protocol.record.value.DecisionEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.EvaluatedDecisionValue;
 import io.camunda.zeebe.protocol.record.value.JobBatchRecordValue;
 import io.camunda.zeebe.protocol.record.value.JobRecordValue;
+import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue;
+import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
@@ -55,6 +57,7 @@ final class BulkIndexRequest {
           .addMixIn(UserTaskRecordValue.class, UserTaskMixin.class)
           .addMixIn(DecisionEvaluationRecordValue.class, BusinessIdMixin.class)
           .addMixIn(ClusterVariableRecordValue.class, ClusterVariableMixin.class)
+          .addMixIn(ProcessInstanceCreationRecordValue.class, ProcessInstanceCreationMixin.class)
           .addMixIn(StorageOrdinalRelated.class, StorageOrdinalMixin.class)
           .addMixIn(ProcessInstanceRecordValue.class, ProcessInstanceMixin.class)
           .addMixIn(CheckpointRecordValue.class, CheckpointMixin.class)
@@ -86,6 +89,7 @@ final class BulkIndexRequest {
   private static final String RESUME_FROM_USER_TASK_KEY_PROPERTY = "resumeFromUserTaskKey";
   private static final String CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY =
       "contiguousWithBackupPosition";
+  private static final String PROCESS_IDS_PROPERTY = "processIds";
   private final List<IndexOperation> operations = new ArrayList<>();
   private BulkIndexAction lastIndexedMetadata;
   private int memoryUsageBytes = 0;
@@ -238,6 +242,16 @@ final class BulkIndexRequest {
 
   @JsonIgnoreProperties({METADATA_PROPERTY, KIND_PROPERTY, SECRET_REFERENCES_PROPERTY})
   private static final class ClusterVariableMixin {}
+
+  /**
+   * Applied on the property rather than on the runtime instruction type: the instruction
+   * implementation declares its own {@code @JsonIgnoreProperties}, which would shadow a mix-in on
+   * its value interface.
+   */
+  private abstract static class ProcessInstanceCreationMixin {
+    @JsonIgnoreProperties({PROCESS_IDS_PROPERTY})
+    abstract List<ProcessInstanceCreationRuntimeInstructionValue> getRuntimeInstructions();
+  }
 
   /**
    * The storage ordinal is only used to route a record's document to its storage location; it must
