@@ -46,6 +46,7 @@ const CopyButton: React.FC<Props> = ({value, transformValue, hasIconOnly, toolti
 	const {t} = useTranslation();
 	const [copiedValue, setCopiedValue] = useState<string | null>(null);
 	const [previousValue, setPreviousValue] = useState(value);
+	const [hasError, setHasError] = useState(false);
 	const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const copyGenerationRef = useRef(0);
 
@@ -56,72 +57,110 @@ const CopyButton: React.FC<Props> = ({value, transformValue, hasIconOnly, toolti
 		}
 	}
 
-	// Reset any copied state left over from a previous value whenever `value` changes, so
-	// cycling back to a value copied earlier (e.g. A -> B -> A) doesn't re-enter the "Copied"
-	// state without a new copy action. Adjusting state during render (rather than in an effect)
-	// avoids an extra render pass, per https://react.dev/learn/you-might-not-need-an-effect.
-	// Any pending feedback timeout from the previous value is harmless: it is cleared before
-	// scheduling a new one in handleCopy, or it fires and redundantly resets the already-null state.
+	// Reset any copied or error state left over from a previous value whenever `value` changes.
 	if (value !== previousValue) {
 		setPreviousValue(value);
 		setCopiedValue(null);
+		setHasError(false);
 	}
 
 	const isCopied = copiedValue !== null && copiedValue === value;
 
-	// Invalidate any in-flight copy whenever `value` changes, so a clipboard write that was
-	// started for an earlier presentation of this value cannot resolve into "Copied" after the
-	// prop has cycled away and back (e.g. A -> B -> A while the write is still pending).
+	// Invalidate any in-flight copy whenever `value` changes.
 	useEffect(() => {
 		copyGenerationRef.current += 1;
 	}, [value]);
 
 	useEffect(() => {
 		return () => {
-			// Invalidate any in-flight copy so its resolution can't call setState or schedule a
-			// timeout after this component has unmounted.
 			copyGenerationRef.current += 1;
 			resetTimeout();
 		};
 	}, []);
 
-	const handleCopy = useCallback(() => {
-		if (navigator.clipboard === undefined) {
-			return;
-		}
+	const fallbackCopyTextToClipboard = (text: string) => {
+		const textArea = document.createElement('textarea');
+		textArea.value = text;
+		
+		// Avoid scrolling to bottom
+		textArea.style.top = '0';
+		textArea.style.left = '0';
+		textArea.style.position = 'fixed';
 
+		document.body.appendChild(textArea);
+		textArea.focus();
+		textArea.select();
+
+		try {
+			const successful = document.execCommand('copy');
+			if (!successful) {
+				throw new Error('Fallback copy failed');
+			}
+		} finally {
+			document.body.removeChild(textArea);
+		}
+	};
+
+	const handleCopy = useCallback(() => {
 		const sourceValue = value;
 		const copiedText = transformValue?.(sourceValue) ?? sourceValue;
 		const copyGeneration = copyGenerationRef.current;
 
-		navigator.clipboard
-			.writeText(copiedText)
-			.then(() => {
-				if (copyGenerationRef.current !== copyGeneration) {
-					return;
-				}
+		const onSuccess = () => {
+			if (copyGenerationRef.current !== copyGeneration) return;
+			setCopiedValue(sourceValue);
+			setHasError(false);
+			resetTimeout();
+			copyTimeoutRef.current = setTimeout(() => {
+				setCopiedValue(null);
+			}, COPY_FEEDBACK_TIMEOUT_MS);
+		};
 
-				setCopiedValue(sourceValue);
-				resetTimeout();
-				copyTimeoutRef.current = setTimeout(() => {
-					setCopiedValue(null);
-				}, COPY_FEEDBACK_TIMEOUT_MS);
-			})
-			.catch(() => {});
+		const onError = () => {
+			if (copyGenerationRef.current !== copyGeneration) return;
+			setHasError(true);
+			resetTimeout();
+			copyTimeoutRef.current = setTimeout(() => {
+				setHasError(false);
+			}, COPY_FEEDBACK_TIMEOUT_MS);
+		};
+
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(copiedText).then(onSuccess).catch(() => {
+				try {
+					fallbackCopyTextToClipboard(copiedText);
+					onSuccess();
+				} catch {
+					onError();
+				}
+			});
+		} else {
+			try {
+				fallbackCopyTextToClipboard(copiedText);
+				onSuccess();
+			} catch {
+				onError();
+			}
+		}
 	}, [transformValue, value]);
 
-	const label = isCopied ? t('operate.shared.copyButton.copied') : t('operate.shared.copyButton.copy');
-	const tooltipLabel = isCopied
-		? t('operate.shared.copyButton.copiedToClipboard')
-		: t('operate.shared.copyButton.copyToClipboard');
+	const label = hasError 
+		? t('operate.shared.copyButton.copyFailed') 
+		: isCopied 
+			? t('operate.shared.copyButton.copied') 
+			: t('operate.shared.copyButton.copy');
+
+	const tooltipLabel = hasError
+		? t('operate.shared.copyButton.copyFailed')
+		: isCopied
+			? t('operate.shared.copyButton.copiedToClipboard')
+			: t('operate.shared.copyButton.copyToClipboard');
+			
 	const Icon = isCopied ? Check : Copy;
 
-	// IconButton keeps focus when the label flips to "Copied", and a focused
-	// element's accessible-name change alone is not reliably announced by all
-	// screen readers, so broadcast the state change via a dedicated live region.
 	const liveAnnouncement = (
 		<span className="sr-only" role="status" aria-live="polite">
-			{isCopied ? tooltipLabel : ''}
+			{hasError ? tooltipLabel : isCopied ? tooltipLabel : ''}
 		</span>
 	);
 
