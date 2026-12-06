@@ -166,6 +166,20 @@ public final class ProcessInstanceClient {
       return this;
     }
 
+    public ProcessInstanceCreationClient withRuntimeStubCallActivitiesInstruction(
+        final String... processIds) {
+      return withRuntimeInstruction(
+          new ProcessInstanceCreationRuntimeInstruction()
+              .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+              .setProcessIds(List.of(processIds)));
+    }
+
+    public ProcessInstanceCreationClient withRuntimeInstruction(
+        final ProcessInstanceCreationRuntimeInstruction instruction) {
+      processInstanceCreationRecord.addRuntimeInstruction(instruction);
+      return this;
+    }
+
     public ProcessInstanceCreationWithResultClient withResult() {
       return new ProcessInstanceCreationWithResultClient(writer, processInstanceCreationRecord);
     }

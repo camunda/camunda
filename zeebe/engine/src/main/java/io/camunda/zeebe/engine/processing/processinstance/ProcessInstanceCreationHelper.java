@@ -38,6 +38,7 @@ import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
@@ -324,8 +325,7 @@ public class ProcessInstanceCreationHelper {
         .flatMap(valid -> validateTargetsSupportedElementType(process, startInstructions))
         .flatMap(
             valid -> validateElementNotBelongingToEventBasedGateway(process, startInstructions))
-        .flatMap(
-            valid -> validateRuntimeInstructionAfterElementsExist(process, runtimeInstructions))
+        .flatMap(valid -> validateRuntimeInstructions(process, runtimeInstructions))
         .flatMap(valid -> validateTags(tags))
         .flatMap(valid -> validateBusinessIdFormat(businessId))
         .flatMap(
@@ -494,12 +494,87 @@ public class ProcessInstanceCreationHelper {
         .orElse(VALID);
   }
 
+  private Either<Rejection, ?> validateRuntimeInstructions(
+      final ExecutableProcess process,
+      final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
+    return validateStubCallActivitiesInstructions(runtimeInstructions)
+        .flatMap(valid -> validateTerminateInstructionsHaveNoProcessIds(runtimeInstructions))
+        .flatMap(
+            valid -> validateRuntimeInstructionAfterElementsExist(process, runtimeInstructions));
+  }
+
+  private Either<Rejection, ?> validateStubCallActivitiesInstructions(
+      final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
+
+    final var stubInstructions =
+        runtimeInstructions.stream()
+            .filter(
+                instruction -> instruction.getType() == RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+            .toList();
+
+    if (stubInstructions.size() > 1) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with at most one runtime instruction 'STUB_CALL_ACTIVITIES' but got %d."
+                  .formatted(stubInstructions.size())));
+    }
+
+    for (final var instruction : stubInstructions) {
+      final var processIds = instruction.getProcessIds();
+      final var afterElementId = instruction.getAfterElementId();
+
+      if (processIds.isEmpty()) {
+        return Either.left(
+            new Rejection(
+                RejectionType.INVALID_ARGUMENT,
+                "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but no process ids were given."));
+      }
+      if (processIds.stream().anyMatch(String::isBlank)) {
+        return Either.left(
+            new Rejection(
+                RejectionType.INVALID_ARGUMENT,
+                "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but a process id is blank."));
+      }
+      if (!afterElementId.isEmpty()) {
+        return Either.left(
+            new Rejection(
+                RejectionType.INVALID_ARGUMENT,
+                "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but it must not have an after element id, got '%s'."
+                    .formatted(afterElementId)));
+      }
+    }
+    return VALID;
+  }
+
+  private Either<Rejection, ?> validateTerminateInstructionsHaveNoProcessIds(
+      final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
+
+    final var hasProcessIds =
+        runtimeInstructions.stream()
+            .filter(
+                instruction ->
+                    instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+            .anyMatch(instruction -> !instruction.getProcessIds().isEmpty());
+
+    if (hasProcessIds) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'TERMINATE_PROCESS_INSTANCE' but it must not have process ids."));
+    }
+    return VALID;
+  }
+
   private Either<Rejection, ?> validateRuntimeInstructionAfterElementsExist(
       final ExecutableProcess process,
       final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
 
     final var unknownIds =
         runtimeInstructions.stream()
+            .filter(
+                instruction ->
+                    instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
             .map(ProcessInstanceCreationRuntimeInstruction::getAfterElementId)
             .filter(elementId -> !isElementOfProcess(process, elementId))
             .distinct()
