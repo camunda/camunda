@@ -23,8 +23,12 @@ import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.value.ImmutableJobBatchRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableJobRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceCreationRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceCreationRuntimeInstructionValue;
 import io.camunda.zeebe.protocol.record.value.JobBatchRecordValue;
 import io.camunda.zeebe.protocol.record.value.JobRecordValue;
+import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import io.camunda.zeebe.test.util.testcontainers.TestSearchContainers;
 import io.camunda.zeebe.util.VersionUtil;
@@ -192,6 +196,34 @@ final class OpensearchExporterIT {
     assertThat(response.found()).isTrue();
     assertThat(response.index()).isEqualTo(indexRouter.indexFor(record));
     assertThat(response.id()).isEqualTo(indexRouter.idFor(record));
+  }
+
+  @Test
+  void shouldExportProcessInstanceCreationRecordWithStubCallActivitiesInstruction() {
+    // given
+    final ProcessInstanceCreationRecordValue value =
+        ImmutableProcessInstanceCreationRecordValue.builder()
+            .from(factory.generateObject(ProcessInstanceCreationRecordValue.class))
+            .withRuntimeInstructions(
+                List.of(
+                    ImmutableProcessInstanceCreationRuntimeInstructionValue.builder()
+                        .withType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                        .withAfterElementId("")
+                        .withProcessIds(List.of("child-a", "child-b"))
+                        .build()))
+            .build();
+    final Record<ProcessInstanceCreationRecordValue> record =
+        factory.generateRecord(
+            ValueType.PROCESS_INSTANCE_CREATION,
+            builder ->
+                builder.withValue(value).withBrokerVersion(VersionUtil.getVersionLowerCase()));
+
+    // when
+    export(record);
+
+    // then
+    final var response = testClient.getExportedDocumentFor(record);
+    assertThat(response.source()).isEqualTo(record);
   }
 
   // both tests below are regression tests for https://github.com/camunda/camunda/issues/4640

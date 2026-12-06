@@ -20,12 +20,15 @@ import io.camunda.zeebe.protocol.impl.record.value.decision.DecisionEvaluationRe
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRecord;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
 import io.camunda.zeebe.protocol.jackson.ZeebeProtocolModule;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableKind;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import io.camunda.zeebe.util.VersionUtil;
 import io.camunda.zeebe.util.buffer.BufferUtil;
@@ -947,6 +950,129 @@ final class BulkIndexRequestTest {
                             "secretReference", "secret",
                             "path", "/customHeaders"));
               });
+    }
+
+    @Test
+    void shouldIndexRuntimeInstructionWithoutProcessIdsOnPreviousVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.PROCESS_INSTANCE_CREATION,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getPreviousVersion())
+                      .withValue(creationRecordWithStubCallActivitiesInstruction()));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> runtimeInstructionsOf(source))
+          .describedAs(
+              "Expect that runtime instructions are NOT serialized with processIds on previous"
+                  + " version")
+          .allSatisfy(
+              instructions ->
+                  assertThat(instructions)
+                      .singleElement()
+                      .satisfies(
+                          instruction -> {
+                            assertThat(instruction).containsEntry("type", "STUB_CALL_ACTIVITIES");
+                            assertThat(instruction).doesNotContainKey("processIds");
+                          }));
+    }
+
+    @Test
+    void shouldIndexRuntimeInstructionWithProcessIdsOnCurrentVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.PROCESS_INSTANCE_CREATION,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getVersion())
+                      .withValue(creationRecordWithStubCallActivitiesInstruction()));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> runtimeInstructionsOf(source))
+          .describedAs(
+              "Expect that runtime instructions are serialized with processIds on current version")
+          .allSatisfy(
+              instructions ->
+                  assertThat(instructions)
+                      .singleElement()
+                      .satisfies(
+                          instruction ->
+                              assertThat(instruction)
+                                  .containsEntry("processIds", List.of("child-a", "child-b"))));
+    }
+
+    @Test
+    void shouldIndexTerminateRuntimeInstructionWithEmptyProcessIdsOnCurrentVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.PROCESS_INSTANCE_CREATION,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getVersion())
+                      .withValue(
+                          new ProcessInstanceCreationRecord()
+                              .setBpmnProcessId("process")
+                              .addRuntimeInstruction(
+                                  new ProcessInstanceCreationRuntimeInstruction()
+                                      .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+                                      .setAfterElementId("task"))));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> runtimeInstructionsOf(source))
+          .describedAs(
+              "Expect that a terminate instruction is serialized with an empty processIds list on"
+                  + " current version")
+          .allSatisfy(
+              instructions ->
+                  assertThat(instructions)
+                      .singleElement()
+                      .satisfies(
+                          instruction -> {
+                            assertThat(instruction)
+                                .containsEntry("type", "TERMINATE_PROCESS_INSTANCE");
+                            assertThat(instruction).containsEntry("processIds", List.of());
+                          }));
+    }
+
+    private static ProcessInstanceCreationRecord creationRecordWithStubCallActivitiesInstruction() {
+      return new ProcessInstanceCreationRecord()
+          .setBpmnProcessId("process")
+          .addRuntimeInstruction(
+              new ProcessInstanceCreationRuntimeInstruction()
+                  .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                  .setProcessIds(List.of("child-a", "child-b")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> runtimeInstructionsOf(
+        final Map<String, Object> source) {
+      final var value = (Map<String, Object>) source.get("value");
+      return (List<Map<String, Object>>) value.get("runtimeInstructions");
     }
   }
 }
