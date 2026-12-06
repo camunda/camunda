@@ -898,6 +898,78 @@ public final class ProcessExecutionCleanStateTest {
   }
 
   @Test
+  public void testProcessCompletedWithRuntimeStubCallActivitiesInstruction() {
+    // given
+    engineRule
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(PROCESS_ID)
+                .startEvent()
+                .serviceTask("task", t -> t.zeebeJobType("test"))
+                .endEvent()
+                .done())
+        .deploy();
+
+    final var processInstanceKey =
+        engineRule
+            .processInstance()
+            .ofBpmnProcessId(PROCESS_ID)
+            .withRuntimeStubCallActivitiesInstruction("child-a", "child-b")
+            .create();
+
+    assertThatRuntimeInstructionsAreStored();
+
+    // when
+    engineRule.job().ofInstance(processInstanceKey).withType("test").complete();
+
+    RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+        .withProcessInstanceKey(processInstanceKey)
+        .withElementType(BpmnElementType.PROCESS)
+        .await();
+
+    // then
+    assertThatStateIsEmpty();
+  }
+
+  @Test
+  public void testProcessCanceledWithRuntimeStubCallActivitiesInstruction() {
+    // given
+    engineRule
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(PROCESS_ID)
+                .startEvent()
+                .serviceTask("task", t -> t.zeebeJobType("test"))
+                .endEvent()
+                .done())
+        .deploy();
+
+    final var processInstanceKey =
+        engineRule
+            .processInstance()
+            .ofBpmnProcessId(PROCESS_ID)
+            .withRuntimeStubCallActivitiesInstruction("child-a", "child-b")
+            .create();
+
+    RecordingExporter.jobRecords(JobIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+
+    assertThatRuntimeInstructionsAreStored();
+
+    // when
+    engineRule.processInstance().withInstanceKey(processInstanceKey).cancel();
+
+    RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_TERMINATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .withElementType(BpmnElementType.PROCESS)
+        .await();
+
+    // then
+    assertThatStateIsEmpty();
+  }
+
+  @Test
   public void shouldCleanUpCaseStateWhenProcessInstanceCompletes() {
     // given
     engineRule.deployment().withXmlResource(caseProcess()).deploy();
@@ -990,6 +1062,15 @@ public final class ProcessExecutionCleanStateTest {
                 .signal(Strings.newRandomValidBpmnId())
                 .endEvent());
     return flow.endEvent().done();
+  }
+
+  private void assertThatRuntimeInstructionsAreStored() {
+    Awaitility.await()
+        .untilAsserted(
+            () ->
+                assertThat(engineRule.collectState().get(ZbColumnFamilies.RUNTIME_INSTRUCTIONS))
+                    .describedAs("Expected the runtime instructions to be stored for the instance")
+                    .isNotEmpty());
   }
 
   private void assertThatStateIsEmpty() {
