@@ -7,16 +7,20 @@
  */
 package io.camunda.zeebe.metadata.store.impl.entry;
 
+import io.camunda.zeebe.metadata.store.api.ClusterMetadataStoreException.InvalidArgumentException;
 import io.camunda.zeebe.metadata.store.api.Namespace;
+import io.camunda.zeebe.metadata.store.api.StoreKey;
 import io.camunda.zeebe.metadata.store.api.StoreValue;
 import io.camunda.zeebe.metadata.store.impl.state.Entry;
 import io.camunda.zeebe.metadata.store.impl.state.Entry.NamespaceEntry;
 import io.camunda.zeebe.metadata.store.impl.state.Entry.Operation;
+import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Writes an {@link Entry} as the msgpack document of a log entry and reads it back. The same
@@ -46,16 +50,70 @@ public final class EntryCodec {
     return bytes;
   }
 
+  /**
+   * Reads an entry that is the whole buffer and checks it: the format version, the properties, the
+   * ids, the order of the namespaces and keys, and the rules of their names. A replica that cannot
+   * read an entry never skips it.
+   *
+   * @throws InvalidEntryException if the bytes are not an entry this version can apply, with the
+   *     cause in the message
+   */
   public static Entry decode(final DirectBuffer buffer) {
+    final var length = buffer.capacity();
     final var document = new MetaStoreEntry();
-    document.wrap(buffer, 0, buffer.capacity());
+    final var reader = new MsgPackReader().wrap(buffer, 0, length);
+    try {
+      document.read(reader);
+    } catch (final RuntimeException e) {
+      throw unreadable(e);
+    }
+    // an entry is exactly one document: another one appended, or any other bytes, would be applied
+    // by the leader's reader and silently ignored by this one
+    if (reader.hasNext()) {
+      throw new InvalidEntryException(
+          "Expected the entry to be one document, but %d bytes follow it"
+              .formatted(length - reader.getOffset()));
+    }
 
     final var namespaces = new ArrayList<NamespaceEntry>();
+    Namespace previous = null;
     for (final var changes : document.namespaces) {
-      namespaces.add(read(changes));
+      final var namespace = read(changes);
+      requireAfter(previous, namespace.namespace());
+      previous = namespace.namespace();
+      namespaces.add(namespace);
     }
     return new Entry(
         asString(document.producerVersion.getValue()), document.timestamp.getValue(), namespaces);
+  }
+
+  /** The cause that a read reports, which the object values wrap once for every level. */
+  private static InvalidEntryException unreadable(final RuntimeException error) {
+    Throwable root = error;
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      if (cause instanceof final InvalidEntryException invalid) {
+        return invalid;
+      }
+      root = cause;
+    }
+    return new InvalidEntryException(
+        "Expected a readable entry, but it could not be read: " + root.getMessage(), error);
+  }
+
+  private static void requireAfter(final @Nullable Namespace previous, final Namespace namespace) {
+    if (previous == null) {
+      return;
+    }
+    final int order = NAMESPACE_ORDER.compare(previous, namespace);
+    if (order == 0) {
+      throw new InvalidEntryException(
+          "Expected each namespace once in an entry, but '%s' appears again".formatted(namespace));
+    }
+    if (order > 0) {
+      throw new InvalidEntryException(
+          "Expected the namespaces of an entry sorted by scope id and name, but '%s' follows '%s'"
+              .formatted(namespace, previous));
+    }
   }
 
   private static void write(final NamespaceChanges target, final NamespaceEntry source) {
@@ -100,27 +158,81 @@ public final class EntryCodec {
   }
 
   private static NamespaceEntry read(final NamespaceChanges source) {
-    final var namespace =
-        new Namespace(EntryIds.scope(source.scope.getValue()), asString(source.name.getValue()));
+    final var namespace = namespace(source);
     final var operations = new ArrayList<Operation>();
+    String previousKey = null;
     for (final var change : source.changes) {
-      operations.add(read(change));
+      final var operation = read(namespace, change);
+      requireAfter(namespace, previousKey, operation.key());
+      previousKey = operation.key();
+      operations.add(operation);
     }
     return switch (source.lifecycle.getValue()) {
       case EntryIds.LIFECYCLE_NONE -> new NamespaceEntry.KeysChanged(namespace, operations);
       case EntryIds.LIFECYCLE_CREATED -> new NamespaceEntry.Created(namespace, operations);
-      case EntryIds.LIFECYCLE_DELETED -> new NamespaceEntry.Deleted(namespace);
+      case EntryIds.LIFECYCLE_DELETED -> {
+        if (!operations.isEmpty()) {
+          throw new InvalidEntryException(
+              "Expected a deleted namespace '%s' to have no changes, but it has %d"
+                  .formatted(namespace, operations.size()));
+        }
+        yield new NamespaceEntry.Deleted(namespace);
+      }
       default -> throw EntryIds.unknown("lifecycle", source.lifecycle.getValue());
     };
   }
 
-  private static Operation read(final KeyChange source) {
+  private static Namespace namespace(final NamespaceChanges source) {
+    final var scope = EntryIds.scope(source.scope.getValue());
+    try {
+      return new Namespace(scope, asString(source.name.getValue()));
+    } catch (final InvalidArgumentException e) {
+      throw new InvalidEntryException(String.valueOf(e.getMessage()), e);
+    }
+  }
+
+  private static Operation read(final Namespace namespace, final KeyChange source) {
     final var key = asString(source.key.getValue());
+    try {
+      if (StoreKey.of(namespace, key).isEmpty()) {
+        throw new InvalidEntryException(
+            "Expected a non-empty key in namespace '%s', but got an empty one"
+                .formatted(namespace));
+      }
+    } catch (final InvalidArgumentException e) {
+      throw new InvalidEntryException(String.valueOf(e.getMessage()), e);
+    }
+    final var value = source.value.getValue();
     return switch (source.operation.getValue()) {
-      case EntryIds.OPERATION_PUT -> new Operation.Put(key, asValue(source.value.getValue()));
-      case EntryIds.OPERATION_DELETE -> new Operation.Delete(key);
+      case EntryIds.OPERATION_PUT -> new Operation.Put(key, asValue(value));
+      case EntryIds.OPERATION_DELETE -> {
+        if (value.capacity() > 0) {
+          throw new InvalidEntryException(
+              "Expected the delete of key '%s' to have an empty value, but it has %d bytes"
+                  .formatted(key, value.capacity()));
+        }
+        yield new Operation.Delete(key);
+      }
       default -> throw EntryIds.unknown("operation", source.operation.getValue());
     };
+  }
+
+  private static void requireAfter(
+      final Namespace namespace, final @Nullable String previous, final String key) {
+    if (previous == null) {
+      return;
+    }
+    final int order = previous.compareTo(key);
+    if (order == 0) {
+      throw new InvalidEntryException(
+          "Expected each key once in namespace '%s', but '%s' appears again"
+              .formatted(namespace, key));
+    }
+    if (order > 0) {
+      throw new InvalidEntryException(
+          "Expected the keys of namespace '%s' sorted by key, but '%s' follows '%s'"
+              .formatted(namespace, key, previous));
+    }
   }
 
   private static String asString(final DirectBuffer buffer) {
