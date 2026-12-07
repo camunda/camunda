@@ -352,6 +352,23 @@ class HubPhysicalTenantTest {
   }
 
   @Test
+  void shouldResolveAHubManagedTenantWithoutAnInitializationBlock() {
+    // given
+    environment.setProperty("camunda.hub.base-url", BASE_URL);
+    environment.setProperty(
+        "camunda.physical-tenants.tenantb.data.secondary-storage.elasticsearch.index-prefix",
+        "tenantb");
+    environment.setProperty("camunda.physical-tenants.tenantb.hub.managed", "true");
+    environment.setProperty("camunda.physical-tenants.tenantb.hub.target", "hub-target-b");
+
+    // when
+    final var resolver = newResolver();
+
+    // then
+    assertThat(hubOf(resolver, "tenantb").isManaged()).isTrue();
+  }
+
+  @Test
   void shouldHandTheHubSettingsOfEachTenantToItsBrokerConfig() {
     // given
     environment.setProperty("camunda.hub.base-url", BASE_URL);

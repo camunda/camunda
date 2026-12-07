@@ -25,7 +25,7 @@ import org.springframework.core.env.Environment;
  * Required-override policy for physical-tenant configuration: every explicitly-configured physical
  * tenant must declare its own {@code initialization} block under {@code
  * camunda.physical-tenants.<id>.security.initialization.*}, unless authorization is disabled for
- * that tenant.
+ * that tenant or Hub manages it.
  *
  * <p>The {@code initialization} block seeds tenant-scoped identity (users, roles, authorizations,
  * tenants, …). Unlike the cluster-wide settings guarded by {@link
@@ -34,16 +34,19 @@ import org.springframework.core.env.Environment;
  * authorizations in every tenant, defeating tenant isolation. Each tenant therefore has to provide
  * its own.
  *
+ * <p>A hub-managed tenant is exempt: Hub is the only source of its identity data, and identity
+ * setup creates nothing for it, so a local block would never take effect.
+ *
  * <p>The {@value PhysicalTenantIds#DEFAULT_PHYSICAL_TENANT_ID} tenant is exempt: it represents the
  * root configuration and keeps the top-level {@code camunda.security.initialization}, whether it is
  * synthesized from the root or declared explicitly.
  *
  * <p>Enforcement is <em>key inspection</em> over the declared {@code physical-tenants.<id>.*} keys
- * — the same walk {@link PhysicalTenantResolver#discover(Environment)} does. The one value it binds
- * is the tenant's effective {@code security.authorizations.enabled} (per-tenant override, else
- * root, else the default), which determines whether the tenant is exempt. A non-default tenant with
- * authorization enabled that declares no key at or under {@code security.initialization} fails
- * resolution.
+ * — the same walk {@link PhysicalTenantResolver#discover(Environment)} does. The only values it
+ * binds are the tenant's effective {@code security.authorizations.enabled} and {@code hub.managed}
+ * (per-tenant override, else root, else the default), which determine whether the tenant is exempt.
+ * A non-default tenant with authorization enabled, not managed by Hub, that declares no key at or
+ * under {@code security.initialization} fails resolution.
  */
 @NullMarked
 final class PhysicalTenantRequiredOverrideValidation {
@@ -61,6 +64,9 @@ final class PhysicalTenantRequiredOverrideValidation {
    * are both built from it, so the two cannot drift apart.
    */
   private static final String AUTHORIZATIONS_ENABLED = "security.authorizations.enabled";
+
+  /** Relative name of the flag that hands the identity data of a tenant to Hub. */
+  private static final String HUB_MANAGED = "hub.managed";
 
   private PhysicalTenantRequiredOverrideValidation() {}
 
@@ -88,6 +94,8 @@ final class PhysicalTenantRequiredOverrideValidation {
             // the initialization block only takes effect when authorization is enabled, so a
             // tenant running with authorization disabled is not required to declare one.
             .filter(id -> authorizationEnabledFor(binder, id))
+            // identity setup creates nothing for a hub-managed tenant, so its block would be unused
+            .filter(id -> !effectiveFlag(binder, id, HUB_MANAGED, false))
             .toList();
     if (!missing.isEmpty()) {
       throw new UnifiedConfigurationException(
@@ -119,15 +127,24 @@ final class PhysicalTenantRequiredOverrideValidation {
    * initialization block rather than silently exempting the tenant.
    */
   private static boolean authorizationEnabledFor(final Binder binder, final String tenantId) {
+    return effectiveFlag(binder, tenantId, AUTHORIZATIONS_ENABLED, true);
+  }
+
+  /** The per-tenant value of the flag if declared, else the root value, else the default. */
+  private static boolean effectiveFlag(
+      final Binder binder,
+      final String tenantId,
+      final String relativeName,
+      final boolean defaultValue) {
     final var perTenant =
         binder.bind(
-            Camunda.PREFIX + ".physical-tenants." + tenantId + "." + AUTHORIZATIONS_ENABLED,
+            Camunda.PREFIX + ".physical-tenants." + tenantId + "." + relativeName,
             Bindable.of(Boolean.class));
     if (perTenant.isBound()) {
       return perTenant.get();
     }
     return binder
-        .bind(Camunda.PREFIX + "." + AUTHORIZATIONS_ENABLED, Bindable.of(Boolean.class))
-        .orElse(true);
+        .bind(Camunda.PREFIX + "." + relativeName, Bindable.of(Boolean.class))
+        .orElse(defaultValue);
   }
 }
