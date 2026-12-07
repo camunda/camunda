@@ -36,10 +36,10 @@ import org.junit.Test;
 
 public class CreateProcessInstanceWithStubCallActivitiesInstructionTest {
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
-
   @ClassRule
   public static final EngineRule ENGINE = EngineRule.singlePartition().maxCommandsInBatch(1);
+
+  private static final ObjectMapper MAPPER = new ObjectMapper();
 
   @Rule
   public final RecordingExporterTestWatcher recordingExporterTestWatcher =
