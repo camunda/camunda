@@ -12,7 +12,11 @@ type WaitUntilReadyOptions<TData> = {
 	isReady?: (data: TData) => boolean;
 	retry?: number;
 	retryDelay?: number;
+	supersedeKey?: string;
+	holdGeneration?: boolean;
 };
+
+const SUPERSEDED = Symbol('superseded');
 
 const DEFAULT_RETRY = 5;
 const DEFAULT_RETRY_DELAY = 1000;
@@ -23,21 +27,68 @@ const DEFAULT_RETRY_DELAY = 1000;
 // would join one in-flight query, so the second call's `isReady` would never run.
 let pollSequence = 0;
 
+const latestPollBySupersedeKey = new Map<string, QueryKey>();
+const generationBySupersedeKey = new Map<string, number>();
+let generationSequence = 0;
+
+function getSupersedeGeneration(supersedeKey: string): number {
+	return generationBySupersedeKey.get(supersedeKey) ?? 0;
+}
+
+function releaseSupersedeGeneration(supersedeKey: string, generation: number) {
+	if (generationBySupersedeKey.get(supersedeKey) === generation) {
+		generationBySupersedeKey.delete(supersedeKey);
+	}
+}
+
+type Query<TData, TQueryKey extends QueryKey> = {
+	queryKey: TQueryKey;
+	queryFn?: QueryFunction<TData, TQueryKey, never> | undefined;
+};
+
+function waitUntilReady<TData, TQueryKey extends QueryKey = QueryKey>(
+	queryClient: QueryClient,
+	query: Query<TData, TQueryKey>,
+	options?: WaitUntilReadyOptions<TData> & {supersedeKey?: undefined},
+): Promise<TData | undefined>;
+function waitUntilReady<TData, TQueryKey extends QueryKey = QueryKey>(
+	queryClient: QueryClient,
+	query: Query<TData, TQueryKey>,
+	options: WaitUntilReadyOptions<TData>,
+): Promise<TData | typeof SUPERSEDED | undefined>;
 async function waitUntilReady<TData, TQueryKey extends QueryKey = QueryKey>(
 	queryClient: QueryClient,
-	query: {queryKey: TQueryKey; queryFn?: QueryFunction<TData, TQueryKey, never> | undefined},
-	{isReady = () => true, retry = DEFAULT_RETRY, retryDelay = DEFAULT_RETRY_DELAY}: WaitUntilReadyOptions<TData> = {},
-): Promise<TData | undefined> {
+	query: Query<TData, TQueryKey>,
+	{
+		isReady = () => true,
+		retry = DEFAULT_RETRY,
+		retryDelay = DEFAULT_RETRY_DELAY,
+		supersedeKey,
+		holdGeneration = false,
+	}: WaitUntilReadyOptions<TData> = {},
+): Promise<TData | typeof SUPERSEDED | undefined> {
 	const {queryKey, queryFn} = query;
 	if (queryFn === undefined) {
 		return undefined;
 	}
 
 	const cachedBeforeWait = queryClient.getQueryData(queryKey);
+	const pollKey = ['waitUntilReady', ++pollSequence, ...queryKey];
+	const generation = ++generationSequence;
+	const isSuperseded = () => supersedeKey !== undefined && latestPollBySupersedeKey.get(supersedeKey) !== pollKey;
+
+	if (supersedeKey !== undefined) {
+		const previousPollKey = latestPollBySupersedeKey.get(supersedeKey);
+		latestPollBySupersedeKey.set(supersedeKey, pollKey);
+		generationBySupersedeKey.set(supersedeKey, generation);
+		if (previousPollKey !== undefined) {
+			void queryClient.cancelQueries({queryKey: previousPollKey});
+		}
+	}
 
 	try {
 		const data = await queryClient.query({
-			queryKey: ['waitUntilReady', ++pollSequence, ...queryKey],
+			queryKey: pollKey,
 			queryFn: async (context) => {
 				const data = await queryFn({...context, queryKey});
 				if (!isReady(data)) {
@@ -49,14 +100,24 @@ async function waitUntilReady<TData, TQueryKey extends QueryKey = QueryKey>(
 			retryDelay,
 			gcTime: 0,
 		});
+		if (isSuperseded()) {
+			return SUPERSEDED;
+		}
 		// Skip the write if the real key was updated meanwhile: that entry is newer than this snapshot.
 		if (queryClient.getQueryData(queryKey) === cachedBeforeWait) {
 			queryClient.setQueryData<TData>(queryKey as QueryKey, data as TData);
 		}
 		return data;
 	} catch {
-		return undefined;
+		return isSuperseded() ? SUPERSEDED : undefined;
+	} finally {
+		if (supersedeKey !== undefined && !isSuperseded()) {
+			latestPollBySupersedeKey.delete(supersedeKey);
+			if (!holdGeneration) {
+				releaseSupersedeGeneration(supersedeKey, generation);
+			}
+		}
 	}
 }
 
-export {waitUntilReady};
+export {waitUntilReady, getSupersedeGeneration, releaseSupersedeGeneration, SUPERSEDED};
