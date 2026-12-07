@@ -3347,17 +3347,17 @@ jobs:
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true'
         timeout-minutes: 1
         continue-on-error: true
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install load-test script test dependencies (attempt 2 of 3)
         id: setup-uv-attempt-2
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' && steps.setup-uv-attempt-1.outcome != 'success'
         timeout-minutes: 1
         continue-on-error: true
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install load-test script test dependencies (attempt 3 of 3)
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' && steps.setup-uv-attempt-1.outcome != 'success' && steps.setup-uv-attempt-2.outcome != 'success'
         timeout-minutes: 1
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           download-from-astral-mirror: false
       - name: Run repository script unit tests
