@@ -882,7 +882,10 @@ jobs:
             echo "::warning::Dispatch attempt $attempt/4 failed (HTTP $code): $(head -c 300 /tmp/dispatch-resp.json | tr -d '\n')"
             # A non-429 4xx is a real defect (bad payload, revoked token, renamed
             # event); retrying cannot fix it, so stop rather than waste attempts.
-            if [[ "$code" =~ ^4 && "$code" != "429" ]]; then
+            # GitHub also returns 403 for primary and secondary rate limits, so
+            # keep retrying a 403 whose body names a rate limit.
+            if [[ "$code" =~ ^4 && "$code" != "429" ]] \
+               && ! { [[ "$code" == "403" ]] && grep -qi 'rate limit' /tmp/dispatch-resp.json; }; then
               break
             fi
             [[ $attempt -lt 4 ]] && sleep $((attempt * 10))
