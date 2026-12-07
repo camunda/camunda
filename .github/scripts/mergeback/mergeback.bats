@@ -118,6 +118,38 @@ make_remote() {
   [ "$(jq -r '.action_count' <<<"$output")" -eq 1 ]
   [ "$(jq -r '.source_missing[0].commits[0].missing_on' <<<"$output")" = target ]
   [ "$(jq -r '.source_missing[0].commits[0].subject' <<<"$output")" = "feat: fix a|b in app.js" ]
+  # No cherry-pick trailer, so no backport note.
+  [ "$(jq -r '.source_missing[0].commits[0] | has("backport_of")' <<<"$output")" = false ]
+}
+
+@test "triage: an adjusted backport of a commit already on target stays actionable, noted as such" {
+  # release-8.11.0-alpha2 shape: the fix landed on main, its backport to the release was adjusted to
+  # apply (new patch-id), so git cherry calls it missing on target. The note names the original.
+  commit base $'app.js=A\nB\nC'
+  git branch release
+  commit "fix: harden B" $'app.js=A\nB-main\nC'
+  original="$(git rev-parse HEAD)"
+  git checkout -q release && commit $'fix: harden B\n\n(cherry picked from commit '"$original"')' $'app.js=A\nB-release\nC'
+  echo '{"status":"conflict","paths":["app.js"]}' > c.json
+  run_json "$TRIAGE" main release c.json
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.action_count' <<<"$output")" -eq 1 ]
+  [ "$(jq -r '.source_missing[0].commits[0].backport_of' <<<"$output")" = "$original" ]
+  [ "$(jq -r '.source_missing[0].commits[0].backport_status' <<<"$output")" = on_target ]
+}
+
+@test "triage: a backport whose original was reverted on target is noted reverted_on_target" {
+  commit base $'app.js=A\nB\nC'
+  git branch release
+  commit "fix: harden B" $'app.js=A\nB-main\nC'
+  original="$(git rev-parse HEAD)"
+  git revert --no-edit "$original" >/dev/null
+  git checkout -q release && commit $'fix: harden B\n\n(cherry picked from commit '"$original"')' $'app.js=A\nB-release\nC'
+  echo '{"status":"conflict","paths":["app.js"]}' > c.json
+  run_json "$TRIAGE" main release c.json
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.action_count' <<<"$output")" -eq 1 ]
+  [ "$(jq -r '.source_missing[0].commits[0].backport_status' <<<"$output")" = reverted_on_target ]
 }
 
 @test "triage: a target-only re-fix on a conflicting line (missing on release) is flagged, missing_on=release" {
@@ -375,6 +407,14 @@ release_tip() {
   [[ "$output" != *"<!channel>"* ]]
   [[ "$output" != *"<@U1>"* ]]
   [[ "$output" == *"act now on a missing required change"* ]]
+}
+
+@test "render: a backport note names the original and where it stands on target" {
+  echo '{"release_ref":"release-8.11.0-alpha2","target_ref":"main","conflicting_paths":2,"action_count":2,"verdict":"v","source_missing":[{"path":"a.java","owner":"","commits":[{"sha":"eace6029b55","author":"m","subject":"fix: x","missing_on":"target","backport_of":"dfc0b4954d3d85cf4ae3755e625117967ee8c9ab","backport_status":"on_target"}]},{"path":"b.java","owner":"","commits":[{"sha":"1111111","author":"m","subject":"fix: y","missing_on":"target","backport_of":"2222222222222222222222222222222222222222","backport_status":"reverted_on_target"}]}],"version_build_gap":[],"source_drift":[],"version_build":[]}' > t.json
+  run_json "$RENDER" t.json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'backport of `dfc0b4954d3`, original already on `main`'* ]]
+  [[ "$output" == *':warning: original reverted on `main`'* ]]
 }
 
 @test "render: discloses unlisted conflicts and leaves unclear ones to the release manager" {

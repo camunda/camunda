@@ -37,12 +37,21 @@ jq -c --arg footer "$footer" --arg run_url "$run_url" \
 
   # Full (pre-clip) mrkdwn body for one actionable path. Its own function so the SAME text drives
   # both rendering and the truncation check below.
-  def path_body($max_commits):
+  def backport_note($target):
+    if (.backport_of // "") == "" then ""
+    else "  — backport of `" + (.backport_of[:11] | slack_safe) + "`, "
+      + ( if .backport_status == "on_target" then "original already on `" + $target + "`"
+          elif .backport_status == "reverted_on_target" then ":warning: original reverted on `" + $target + "`"
+          else "original not on `" + $target + "`" end )
+    end;
+
+  def path_body($max_commits; $target):
     . as $p
     | ( $p.commits[:$max_commits]
         | map("   - *Ref:* `" + (.sha | slack_safe) + "` *Author:* `" + (.author | slack_safe)
               + "` *Message:* " + (.subject | slack_safe)
-              + (if (.missing_on // "") != "" then "  _(missing on " + (.missing_on | slack_safe) + ")_" else "" end))
+              + (if (.missing_on // "") != "" then "  _(missing on " + (.missing_on | slack_safe) + ")_" else "" end)
+              + backport_note($target))
         | join("\n") ) as $commit_lines
     | ( "- `" + ($p.path | slack_safe) + "`"
         + (if $p.owner != "" then "  — owner `" + ($p.owner | slack_safe) + "`" else "" end)
@@ -51,7 +60,7 @@ jq -c --arg footer "$footer" --arg run_url "$run_url" \
            then "\n   - …(" + (($p.commits | length) - $max_commits | tostring) + " more commit(s))"
            else "" end) );
 
-  def actionable_list(emoji; title; arr):
+  def actionable_list(emoji; title; arr; $target):
     if (arr | length) > 0 then
       [ { type: "section",
           text: { type: "mrkdwn",
@@ -59,26 +68,27 @@ jq -c --arg footer "$footer" --arg run_url "$run_url" \
                          + (if (arr | length) > $max_paths
                             then "  — showing first " + ($max_paths | tostring) else "" end)) } } ]
       + ( arr[:$max_paths] | map(
-          path_body($max_commits)
+          path_body($max_commits; $target)
           | clip(2900)
           | { type: "section", text: { type: "mrkdwn", text: . } } ) )
     else [] end;
 
   # Fire the truncation notice whenever anything is cut — too many paths, too many commits, or a body
   # clipped by clip(2900). Checked on the same path_body text that renders.
-  ( ((.source_missing | length) > $max_paths)
+  (.target_ref // "" | slack_safe) as $target
+  | ( ((.source_missing | length) > $max_paths)
     or ((.version_build_gap | length) > $max_paths)
     or (((.needs_review // []) | length) > $max_paths)
     or ([.source_missing[], .version_build_gap[]] | any(.commits | length > $max_commits))
-    or ([ (.source_missing[], .version_build_gap[]) | path_body($max_commits) | length > 2900 ] | any)
+    or ([ (.source_missing[], .version_build_gap[]) | path_body($max_commits; $target) | length > 2900 ] | any)
   ) as $content_truncated
 
   # One global block budget: the per-bucket cap cannot see the cross-bucket total, so concatenate all
   # actionable sections and clip to what the fixed chrome ($reserved_blocks) leaves, keeping the
   # whole message within max_blocks.
-  | ( actionable_list(":blob_detective:"; "Source changes maybe missing on target or release"; .source_missing)
-      + actionable_list(":package:"; "Dependency/build changes maybe missing on target"; .version_build_gap)
-      + actionable_list(":mag:"; "Conflicts needing manual review — cause not identified; resolve at merge-back"; (.needs_review // [])) ) as $actionable
+  | ( actionable_list(":blob_detective:"; "Source changes maybe missing on target or release"; .source_missing; $target)
+      + actionable_list(":package:"; "Dependency/build changes maybe missing on target"; .version_build_gap; $target)
+      + actionable_list(":mag:"; "Conflicts needing manual review — cause not identified; resolve at merge-back"; (.needs_review // []); $target) ) as $actionable
   | (((.version_build // []) | length) + ((.source_drift // []) | length)) as $unlisted
   # The list is never the full merge-back picture: quiet buckets are hidden, attribution is
   # best-effort, and the branches keep moving after this run. Say so, so the release manager
