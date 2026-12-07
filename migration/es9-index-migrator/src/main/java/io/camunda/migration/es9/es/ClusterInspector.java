@@ -103,9 +103,7 @@ public final class ClusterInspector {
               unreadable,
               system,
               closed || unreadable || system ? -1 : exactDocCount(name),
-              !entry.getValue().aliases().isEmpty(),
-              intSetting(name, "index.number_of_shards", indexSettings.numberOfShards()),
-              intSetting(name, "index.number_of_replicas", indexSettings.numberOfReplicas())));
+              !entry.getValue().aliases().isEmpty()));
     }
     LOG.debug("scanned {} indices, {} created before ES 8", response.size(), indices.size());
     return indices;

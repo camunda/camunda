@@ -16,7 +16,6 @@ package io.camunda.migration.es9.model;
  *     it through the system features or the stream, not by copying it
  * @param docCount documents after a refresh; {@code _cat/indices} counts can be stale
  * @param aliased whether any alias points at the index
- * @param shards primary shard count
  */
 public record IndexInfo(
     String name,
@@ -24,16 +23,9 @@ public record IndexInfo(
     boolean unreadable,
     boolean system,
     long docCount,
-    boolean aliased,
-    int shards,
-    int replicas) {
+    boolean aliased) {
 
   public boolean empty() {
     return docCount == 0;
-  }
-
-  /** Primary and replica shards, which the temporary copy of this index adds while it exists. */
-  public int totalShards() {
-    return shards * (1 + replicas);
   }
 }

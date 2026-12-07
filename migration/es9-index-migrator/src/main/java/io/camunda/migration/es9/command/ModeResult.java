@@ -7,10 +7,10 @@
  */
 package io.camunda.migration.es9.command;
 
-/**
- * What a {@link Mode} reports to {@link io.camunda.migration.es9.Es9MigratorApp}, which alone maps
- * it to an exit code.
- */
+import org.jspecify.annotations.NullMarked;
+
+/** What a {@link Mode} reports to {@code Es9MigratorApp}, which alone maps it to an exit code. */
+@NullMarked
 public sealed interface ModeResult {
 
   /** Everything the mode was asked to do is finished. */

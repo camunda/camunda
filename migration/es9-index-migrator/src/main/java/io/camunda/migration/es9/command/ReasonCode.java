@@ -7,10 +7,13 @@
  */
 package io.camunda.migration.es9.command;
 
+import org.jspecify.annotations.NullMarked;
+
 /**
  * The machine-readable start of a reason that a {@link ModeResult} or a HOLD carries, written as
  * {@code <code>: <detail>}.
  */
+@NullMarked
 public enum ReasonCode {
   HOLD_UNRESOLVED("hold_unresolved"),
   BLOCKED_PREFLIGHT("blocked_preflight"),

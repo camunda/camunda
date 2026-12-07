@@ -15,6 +15,7 @@ import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.es.StateStore;
 import io.camunda.migration.es9.prepare.PrepareExecutor;
 import java.nio.file.Path;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.core.env.StandardEnvironment;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -23,6 +24,7 @@ import picocli.CommandLine.Option;
     mixinStandardHelpOptions = true,
     name = "prepare",
     description = "Detects what has to be migrated; changes no data.")
+@NullMarked
 public final class PrepareCommand implements Mode {
 
   /** Shards that must be free below the cluster limit when there is work to do. */

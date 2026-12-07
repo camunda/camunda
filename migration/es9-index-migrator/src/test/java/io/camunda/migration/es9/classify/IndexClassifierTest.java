@@ -21,7 +21,7 @@ final class IndexClassifierTest {
   private final IndexClassifier classifier = new IndexClassifier();
 
   private static IndexInfo index(final String name, final long docs, final boolean aliased) {
-    return new IndexInfo(name, false, false, false, docs, aliased, 1, 1);
+    return new IndexInfo(name, false, false, false, docs, aliased);
   }
 
   @Test
@@ -47,7 +47,7 @@ final class IndexClassifierTest {
   @Test
   void shouldHandleIndicesThatEsReportsAsSystemAsOptimizeWork() {
     // given
-    final var system = new IndexInfo(".tasks", false, false, true, 0, false, 1, 1);
+    final var system = new IndexInfo(".tasks", false, false, true, 0, false);
 
     // when
     final var result = classifier.classify(system);
@@ -215,7 +215,7 @@ final class IndexClassifierTest {
   void shouldBlockUnreadableIndexWhateverItsName() {
     // when
     final var result =
-        classifier.classify(new IndexInfo("analytics_state", false, true, false, -1, false, 1, 1));
+        classifier.classify(new IndexInfo("analytics_state", false, true, false, -1, false));
 
     // then
     assertThat(result.action()).isEqualTo(Action.BLOCKED);
