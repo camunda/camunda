@@ -17,6 +17,7 @@ import {TruncatedText} from '#/operate/shared/TruncatedText/shadcn.components/Tr
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {STICKY_LAST_COLUMN_CLASS_NAME} from './stickyLastColumn';
 import type {ChildInstanceWithIncident, DecisionInstanceLookup, EnhancedIncident} from '../incidents.types';
+import {DEFAULT_SORT} from '../useIncidentsTab';
 import {useIncidentsFilter} from '../useIncidentsFilter';
 import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSelection';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
@@ -261,7 +262,7 @@ const IncidentsTable: React.FC<Props> = ({
 				STICKY_LAST_COLUMN_CLASS_NAME,
 			)}
 			columns={columns}
-			defaultSort={{field: 'creationTime', order: 'DESC'}}
+			defaultSort={DEFAULT_SORT[0]}
 			rows={state === 'empty' ? [] : incidents}
 			rowKey={(incident) => incident.incidentKey}
 			emptyState={emptyState}
