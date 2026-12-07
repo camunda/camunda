@@ -1,7 +1,7 @@
 # description: Reusable workflow that builds the images of a load test with the given tag: Camunda,
 #              Optimize, the load test client (starter and worker) and the metrics exporter.
 #              It deploys nothing.
-# called-by: camunda-load-test.yml
+# called-by: camunda-load-test.yml, manual workflow_dispatch
 # type: CI
 # owner: @camunda/reliability-testing
 #
@@ -12,7 +12,7 @@ name: "Camunda load test: build images"
 
 on:
   workflow_call:
-    inputs:
+    inputs: &inputs
       image-tag:
         description: Tag of the images to build
         type: string
@@ -41,6 +41,9 @@ on:
       image-tag:
         description: Tag of the built images
         value: ${{ inputs.image-tag }}
+
+  workflow_dispatch:
+    inputs: *inputs
 
 env:
   IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
