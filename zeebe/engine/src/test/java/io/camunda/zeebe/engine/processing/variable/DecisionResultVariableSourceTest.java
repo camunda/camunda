@@ -16,6 +16,7 @@ import io.camunda.zeebe.model.bpmn.builder.BusinessRuleTaskBuilder;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.util.Strings;
@@ -120,6 +121,40 @@ public final class DecisionResultVariableSourceTest {
     assertThat(variableRecords(processInstanceKey, "result"))
         .extracting(DecisionResultVariableSourceTest::sourceOf)
         .containsExactly(tuple(VariableOperationType.DECISION_RESULT, taskKey, "task"));
+  }
+
+  @Test
+  public void shouldSourceEachResultOfMultiInstanceBusinessRuleTaskFromItsOwnInstance() {
+    // given
+    deployProcess(
+        t ->
+            t.multiInstance(
+                m ->
+                    m.sequential()
+                        .zeebeInputCollectionExpression("[\"blue\",\"red\"]")
+                        .zeebeInputElement("lightsaberColor")));
+
+    // when
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // then
+    final var innerInstanceKeys =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementType(BpmnElementType.BUSINESS_RULE_TASK)
+            .limit(2)
+            .map(Record::getKey)
+            .toList();
+    assertThat(variableRecords(processInstanceKey, "result"))
+        .extracting(
+            record -> record.getValue().getValue(), DecisionResultVariableSourceTest::sourceOf)
+        .containsExactly(
+            tuple(
+                "\"Jedi\"",
+                tuple(VariableOperationType.DECISION_RESULT, innerInstanceKeys.get(0), "task")),
+            tuple(
+                "\"Sith\"",
+                tuple(VariableOperationType.DECISION_RESULT, innerInstanceKeys.get(1), "task")));
   }
 
   /** Deploys the decision and a process with the business rule task "task" that calls it. */

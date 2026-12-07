@@ -15,6 +15,7 @@ import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.util.Strings;
@@ -191,6 +192,86 @@ public final class ScriptResultVariableSourceTest {
         .containsExactlyInAnyOrder(
             tuple("x", tuple(VariableOperationType.EXECUTION_LISTENER_COMPLETION, taskKey, "task")),
             tuple("result", tuple(VariableOperationType.SCRIPT_RESULT, taskKey, "task")));
+  }
+
+  @Test
+  public void shouldKeepListenerSourceOfEndListenerVariableOnScriptTask() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .scriptTask(
+                    "task",
+                    t ->
+                        t.zeebeExpression("= 1 + 1")
+                            .zeebeResultVariable("result")
+                            .zeebeEndExecutionListener(listenerType))
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when
+    ENGINE
+        .job()
+        .ofInstance(processInstanceKey)
+        .withType(listenerType)
+        .withVariable("x", 1)
+        .complete();
+
+    // then
+    final long taskKey = elementInstanceKey(processInstanceKey, "task");
+    assertThat(variableRecords(processInstanceKey))
+        .extracting(record -> record.getValue().getName(), ScriptResultVariableSourceTest::sourceOf)
+        .containsExactlyInAnyOrder(
+            tuple("x", tuple(VariableOperationType.EXECUTION_LISTENER_COMPLETION, taskKey, "task")),
+            tuple("result", tuple(VariableOperationType.SCRIPT_RESULT, taskKey, "task")));
+  }
+
+  @Test
+  public void shouldSourceEachResultOfMultiInstanceScriptTaskFromItsOwnInstance() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .scriptTask(
+                    "task",
+                    t ->
+                        t.zeebeExpression("= item * 10")
+                            .zeebeResultVariable("result")
+                            .multiInstance(
+                                m ->
+                                    m.sequential()
+                                        .zeebeInputCollectionExpression("[1,2]")
+                                        .zeebeInputElement("item")))
+                .endEvent()
+                .done())
+        .deploy();
+
+    // when
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // then
+    final var innerInstanceKeys =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementType(BpmnElementType.SCRIPT_TASK)
+            .limit(2)
+            .map(Record::getKey)
+            .toList();
+    assertThat(variableRecords(processInstanceKey, "result"))
+        .extracting(
+            record -> record.getValue().getValue(), ScriptResultVariableSourceTest::sourceOf)
+        .containsExactly(
+            tuple(
+                "10", tuple(VariableOperationType.SCRIPT_RESULT, innerInstanceKeys.get(0), "task")),
+            tuple(
+                "20",
+                tuple(VariableOperationType.SCRIPT_RESULT, innerInstanceKeys.get(1), "task")));
   }
 
   private static long elementInstanceKey(final long processInstanceKey, final String elementId) {
