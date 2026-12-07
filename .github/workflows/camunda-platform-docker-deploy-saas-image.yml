@@ -34,7 +34,7 @@ jobs:
       contents: 'read'
       id-token: 'write'
     steps:
-      - uses: camunda/infra-global-github-actions/start-build-monitor@ead99f6c9c536f5c47e443929d47e8fcfdb05a81 # start-build-monitor-1.0.1
+      - uses: camunda/infra-global-github-actions/start-build-monitor@9547751e1748d096c559639f012fd6c20315e8ab # start-build-monitor-1.0.2
         continue-on-error: true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
