@@ -170,7 +170,8 @@ final class Es9PrepareIT {
     http(
         "PUT",
         url + "/_cluster/settings",
-        "{\"persistent\":{\"cluster.max_shards_per_node\":null}}");
+        "{\"persistent\":{\"cluster.max_shards_per_node\":null},"
+            + "\"transient\":{\"cluster.max_shards_per_node\":null}}");
   }
 
   @Test
@@ -329,6 +330,114 @@ final class Es9PrepareIT {
     assertThat(blockedReason(result))
         .contains(
             ReasonCode.UNRECOVERABLE_SWAP.with(COPY_OF_COPIED_OC) + " is closed or unreadable");
+  }
+
+  @Test
+  void shouldNotBlockOnAClosedCopyWhoseSwapNeverStarted() throws Exception {
+    // given: migrate does not clone a copy before its swap started, so closed does not matter
+    restore(COPIED_OC);
+    createCopy(false, 0);
+    http(
+        "POST",
+        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC + "/_close",
+        "");
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+  }
+
+  @Test
+  void shouldCountUnassignedShardsAsInUse() throws Exception {
+    // given: a replica that no node can hold stays unassigned
+    restore(COPIED_OC);
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/unrelated-index",
+        "{\"settings\":{\"number_of_replicas\":1}}");
+    final var health = client.cluster().health();
+    final int inUse =
+        health.activeShards() + health.initializingShards() + health.unassignedShards();
+    assertThat(health.unassignedShards()).isPositive();
+
+    // when: the limit leaves one shard less than required, and exactly the required
+    limitShardsPerNode(inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1);
+    final var blocked = prepare();
+    limitShardsPerNode(inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS);
+    final var allowed = prepare();
+
+    // then
+    assertThat(blockedReason(blocked)).contains("shards are free of the limit");
+    assertThat(allowed).isInstanceOf(ModeResult.Done.class);
+  }
+
+  @Test
+  void shouldPreferTheTransientShardLimitOverThePersistentOne() throws Exception {
+    // given: the persistent limit would allow the migration, the transient one does not
+    restore(COPIED_OC);
+    final var health = client.cluster().health();
+    final int inUse =
+        health.activeShards() + health.initializingShards() + health.unassignedShards();
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
+        String.format(
+            """
+            {"persistent":{"cluster.max_shards_per_node":%d},
+            "transient":{"cluster.max_shards_per_node":%d}}\
+            """,
+            inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS,
+            inUse + PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1));
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(blockedReason(result)).contains("shards are free of the limit");
+  }
+
+  @Test
+  void shouldCopyANonEmptyOutOfDateIndexThatHasAnAlias() throws Exception {
+    // given
+    restore(UNKNOWN_OUT_OF_DATE);
+    http(
+        "POST",
+        "http://" + elasticsearch.getHttpHostAddress() + "/_aliases",
+        String.format(
+            """
+            {"actions":[{"add":{"index":"%s","alias":"operate-variable-alias"}}]}\
+            """,
+            UNKNOWN_OUT_OF_DATE));
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"oc\"]}");
+  }
+
+  @Test
+  void shouldReportTheGroupOfAnIndexThatStillCarriesAMarker() throws Exception {
+    // given: an ES 8 index that the swap already created, with the marker not yet removed
+    http(
+        "PUT",
+        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPIED_OC,
+        String.format(
+            """
+            {"settings":{"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
+            {"source_name":"%s","baselines":{"0":0},"swap_started":true}}}}\
+            """,
+            COPIED_OC));
+
+    // when
+    final var result = prepare();
+
+    // then
+    assertThat(result).isInstanceOf(ModeResult.Done.class);
+    assertThat(terminationDir.resolve("message")).hasContent("{\"groups\":[\"oc\"]}");
   }
 
   @Test

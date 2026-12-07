@@ -184,6 +184,10 @@ public final class PrepareExecutor {
     return groups;
   }
 
+  static boolean migrateDeletes(final String stream) {
+    return DELETABLE_STREAM_PREFIXES.stream().anyMatch(stream::startsWith);
+  }
+
   private List<String> streamBlockers(final List<Classification> classified) throws IOException {
     final var pre8 =
         classified.stream()
@@ -191,7 +195,7 @@ public final class PrepareExecutor {
             .map(c -> c.index().name())
             .collect(Collectors.toSet());
     return inspector.streamsWithPre8Backing(pre8).stream()
-        .filter(s -> DELETABLE_STREAM_PREFIXES.stream().noneMatch(s::startsWith))
+        .filter(s -> !migrateDeletes(s))
         .map(s -> ReasonCode.UNKNOWN_INDEX.with("data stream " + s))
         .toList();
   }
