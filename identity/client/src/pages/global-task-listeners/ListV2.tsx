@@ -9,7 +9,7 @@
 import { FC } from "react";
 import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { useQuery } from "@tanstack/react-query";
 import { globalTaskListenerQueries } from "src/utility/api/global-task-listeners/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
@@ -32,6 +32,7 @@ const List: FC = () => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery(globalTaskListenerQueries.search(pageParams));
 
   const [addGlobalTaskListener, addGlobalTaskListenerModal] = useModal(
@@ -45,8 +46,15 @@ const List: FC = () => {
   const [deleteGlobalTaskListener, deleteGlobalTaskListenerModal] =
     useEntityModal(DeleteModal, noop);
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    globalTaskListeners?.page?.totalItems,
+    isFetching,
+  );
+
   const shouldShowEmptyState =
-    success && !search && globalTaskListeners.items.length === 0;
+    success && !search && !globalTaskListeners?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
