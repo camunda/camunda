@@ -251,9 +251,13 @@ test.describe('Batch Operations', () => {
     operateOperationsDetailsPage,
   }) => {
     test.slow();
+    // A larger batch than the suspend tests use: cancelling waiting instances is
+    // near-instant, and the Options-menu cancel path is slower than the single
+    // Suspend-button click, so the batch needs to stay in-progress long enough
+    // for the command to be accepted before it completes under nightly load.
     const batchKey = await createCancellationBatch(
       request,
-      2000,
+      4000,
       'batch_suspension_long_process',
     );
     await operateOperationsDetailsPage.goto(batchKey);
