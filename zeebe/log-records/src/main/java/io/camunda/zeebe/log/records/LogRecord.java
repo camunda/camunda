@@ -13,8 +13,8 @@ import java.util.Objects;
 
 /**
  * One decoded record from a partition's log. A reader older than the partition's broker can meet
- * value types it does not know; those are returned as {@link Unknown} instead of failing, so
- * callers can skip and report them (including the broker version that wrote them).
+ * value types or enum literals it does not know; those are returned as {@link Unknown} instead of
+ * failing, so callers can skip and report them (including the broker version that wrote them).
  */
 public sealed interface LogRecord {
 
@@ -67,7 +67,8 @@ public sealed interface LogRecord {
   }
 
   /**
-   * A record whose value type this reader does not recognize.
+   * A record this reader could not decode into a typed {@link Record} (either an unrecognized value
+   * type, or a known value type from a newer broker containing an unrecognized enum constant).
    *
    * @param partitionId the partition this record belongs to
    * @param position the record's position in the partition's log

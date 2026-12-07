@@ -10,14 +10,17 @@ package io.camunda.zeebe.log.records;
 import io.camunda.zeebe.log.format.MalformedLogEntryException;
 import io.camunda.zeebe.log.format.RawLogRecord;
 import io.camunda.zeebe.log.format.RawLogRecordCursor;
+import io.camunda.zeebe.msgpack.value.UnknownEnumValueException;
 import io.camunda.zeebe.protocol.impl.record.CopiedRecord;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.protocol.record.MessageHeaderDecoder;
 import io.camunda.zeebe.protocol.record.RecordMetadataDecoder;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -39,9 +42,11 @@ import org.jspecify.annotations.Nullable;
  * every record into a self-contained {@link List} and closes the cursor.
  *
  * <p>Records whose {@link ValueType} this reader does not recognize are returned as {@link
- * LogRecord.Unknown} without inspecting their value payload. Unsupported pre-8.3 metadata versions
- * ({@code < 3}), truncated slices, or undecodable metadata/MsgPack payloads (including unrecognized
- * enum literals inside a known {@link ValueType}) throw {@link MalformedLogEntryException}.
+ * LogRecord.Unknown} without inspecting their value payload. Records of a known {@link ValueType}
+ * written by a strictly newer broker version whose MsgPack payload contains an unrecognized enum
+ * constant also decode to {@link LogRecord.Unknown}. Unsupported pre-8.3 metadata versions ({@code
+ * < 3}), truncated slices, or corrupted metadata/MsgPack payloads (including unrecognized enum
+ * constants from this or an older broker version) throw {@link MalformedLogEntryException}.
  *
  * @param <E> checked exception thrown by the underlying {@link RawLogRecordCursor}, or {@link
  *     RuntimeException} for unchecked cursors
@@ -58,6 +63,10 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
           + RecordMetadataDecoder.rejectionTypeEncodingLength();
 
   private static final Set<ValueType> KNOWN_VALUE_TYPES = computeKnownValueTypes();
+  private static final Comparator<VersionInfo> VERSION_ORDER =
+      Comparator.comparingInt(VersionInfo::getMajorVersion)
+          .thenComparingInt(VersionInfo::getMinorVersion)
+          .thenComparingInt(VersionInfo::getPatchVersion);
 
   private final RawLogRecordCursor<E> source;
   private final FlyweightLogRecordView view;
@@ -129,15 +138,9 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
    *     use an unsupported pre-8.3 metadata version
    */
   public static LogRecord decode(final int partitionId, final RawLogRecord record) {
-    Objects.requireNonNull(record, "record");
     final var headerDecoder = new MessageHeaderDecoder();
     final var metadataDecoder = new RecordMetadataDecoder();
-    wrapMetadataHeader(
-        Objects.requireNonNull(record.metadataBuffer(), "metadataBuffer"),
-        record.metadataOffset(),
-        record.metadataLength(),
-        headerDecoder,
-        metadataDecoder);
+    wrapAndValidate(record, headerDecoder, metadataDecoder);
     return decodeFromWrapped(partitionId, record, metadataDecoder);
   }
 
@@ -145,14 +148,12 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
       final int partitionId,
       final RawLogRecord record,
       final RecordMetadataDecoder metadataDecoder) {
-    final var metadataBuffer = Objects.requireNonNull(record.metadataBuffer(), "metadataBuffer");
+    final var metadataBuffer = record.metadataBuffer();
     final int metadataOffset = record.metadataOffset();
     final int metadataLength = record.metadataLength();
-    final var valueBuffer = Objects.requireNonNull(record.valueBuffer(), "valueBuffer");
+    final var valueBuffer = record.valueBuffer();
     final int valueOffset = record.valueOffset();
     final int valueLength = record.valueLength();
-
-    validateSlice(valueBuffer, valueOffset, valueLength, "record value");
 
     final ValueType valueType;
     try {
@@ -162,16 +163,7 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
               ? UnifiedRecordValue.fromValueType(valueType)
               : null;
       if (recordValue == null) {
-        return new LogRecord.Unknown(
-            partitionId,
-            record.position(),
-            record.sourceRecordPosition(),
-            record.key(),
-            record.timestamp(),
-            metadataDecoder.recordType(),
-            metadataDecoder.valueTypeRaw(),
-            metadataDecoder.intent(),
-            readBrokerVersion(metadataDecoder));
+        return toUnknown(partitionId, record, metadataDecoder);
       }
 
       if (valueLength == 0) {
@@ -186,7 +178,16 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
 
       final var metadata = new RecordMetadata();
       metadata.wrap(new UnsafeBuffer(metadataBytes), 0, metadataBytes.length);
-      recordValue.wrap(new UnsafeBuffer(valueBytes));
+      try {
+        recordValue.wrap(new UnsafeBuffer(valueBytes));
+      } catch (final RuntimeException e) {
+        if (hasUnknownEnumCause(e)
+            && isNewerBrokerVersion(
+                metadata.getBrokerVersion(), RecordMetadata.CURRENT_BROKER_VERSION)) {
+          return toUnknown(partitionId, record, metadataDecoder);
+        }
+        throw e;
+      }
       return new LogRecord.Known(
           new CopiedRecord<>(
               recordValue,
@@ -202,6 +203,55 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
       throw new MalformedLogEntryException(
           "Failed to decode record at position %d".formatted(record.position()), e);
     }
+  }
+
+  private static LogRecord.Unknown toUnknown(
+      final int partitionId,
+      final RawLogRecord record,
+      final RecordMetadataDecoder metadataDecoder) {
+    return new LogRecord.Unknown(
+        partitionId,
+        record.position(),
+        record.sourceRecordPosition(),
+        record.key(),
+        record.timestamp(),
+        metadataDecoder.recordType(),
+        metadataDecoder.valueTypeRaw(),
+        metadataDecoder.intent(),
+        readBrokerVersion(metadataDecoder));
+  }
+
+  private static boolean hasUnknownEnumCause(final Throwable throwable) {
+    for (Throwable current = throwable; current != null; current = current.getCause()) {
+      if (current instanceof UnknownEnumValueException) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static boolean isNewerBrokerVersion(
+      final VersionInfo recordVersion, final VersionInfo readerVersion) {
+    return !readerVersion.equals(VersionInfo.UNKNOWN)
+        && VERSION_ORDER.compare(recordVersion, readerVersion) > 0;
+  }
+
+  private static void wrapAndValidate(
+      final RawLogRecord record,
+      final MessageHeaderDecoder headerDecoder,
+      final RecordMetadataDecoder metadataDecoder) {
+    Objects.requireNonNull(record, "record");
+    wrapMetadataHeader(
+        Objects.requireNonNull(record.metadataBuffer(), "metadataBuffer"),
+        record.metadataOffset(),
+        record.metadataLength(),
+        headerDecoder,
+        metadataDecoder);
+    validateSlice(
+        Objects.requireNonNull(record.valueBuffer(), "valueBuffer"),
+        record.valueOffset(),
+        record.valueLength(),
+        "record value");
   }
 
   private static void wrapMetadataHeader(
@@ -289,13 +339,8 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
     }
 
     void wrap(final RawLogRecord record) {
-      this.record = Objects.requireNonNull(record, "record");
-      wrapMetadataHeader(
-          Objects.requireNonNull(record.metadataBuffer(), "metadataBuffer"),
-          record.metadataOffset(),
-          record.metadataLength(),
-          headerDecoder,
-          metadataDecoder);
+      wrapAndValidate(record, headerDecoder, metadataDecoder);
+      this.record = record;
     }
 
     @Override
@@ -351,6 +396,11 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
     @Override
     public boolean isKnownValueType() {
       return KNOWN_VALUE_TYPES.contains(metadataDecoder.valueType());
+    }
+
+    @Override
+    public RawLogRecord raw() {
+      return record;
     }
 
     @Override

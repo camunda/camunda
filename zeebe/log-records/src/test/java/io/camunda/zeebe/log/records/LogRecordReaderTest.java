@@ -583,7 +583,7 @@ final class LogRecordReaderTest {
   }
 
   @Test
-  void shouldAcceptAdditiveMsgPackPropertyAndRejectUnknownEnumLiteral() {
+  void shouldAcceptAdditiveMsgPackPropertyAndHandleUnknownEnumLiteralByBrokerVersion() {
     // 1. Additive property inside a known MsgPack map is accepted
     final var variable = new Variable(1, -1, 10, "a", "1");
     final var baseMap = encodeValue(variable.record());
@@ -608,22 +608,180 @@ final class LogRecordReaderTest {
     assertThat(((LogRecord.Known) records.getFirst()).record().getValueType())
         .isEqualTo(ValueType.VARIABLE);
 
-    // 2. Unrecognized enum literal inside a known ValueType fails with MalformedLogEntryException
+    // 2. Unrecognized enum literal from a strictly newer broker decodes to LogRecord.Unknown
     final var piVal =
         MsgPackConverter.convertToMsgPack(Map.of("bpmnElementType", "FUTURE_BPMN_ELEMENT"));
-
-    final var piMeta =
+    final var current = RecordMetadata.CURRENT_BROKER_VERSION;
+    final var newerPatch =
+        new VersionInfo(
+            current.getMajorVersion(), current.getMinorVersion(), current.getPatchVersion() + 1);
+    final var newerBrokerMeta =
         encodeMetadata(
             new RecordMetadata()
                 .recordType(RecordType.EVENT)
                 .valueType(ValueType.PROCESS_INSTANCE)
-                .intent(ProcessInstanceIntent.ELEMENT_ACTIVATED));
+                .intent(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .brokerVersion(newerPatch));
+    final var newerRecords =
+        LogRecordReader.readAll(
+            PARTITION_ID, RawLogRecord.readFrom(singleRecord(newerBrokerMeta, piVal)));
+    assertThat(newerRecords)
+        .containsExactly(
+            new LogRecord.Unknown(
+                PARTITION_ID,
+                1L,
+                -1L,
+                1L,
+                10L,
+                RecordType.EVENT,
+                ValueType.PROCESS_INSTANCE.value(),
+                ProcessInstanceIntent.ELEMENT_ACTIVATED.value(),
+                newerPatch.toString()));
+
+    // 3. Unrecognized enum literal from the same (or older) broker fails as malformed
+    final var sameBrokerMeta =
+        encodeMetadata(
+            new RecordMetadata()
+                .recordType(RecordType.EVENT)
+                .valueType(ValueType.PROCESS_INSTANCE)
+                .intent(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .brokerVersion(current));
     assertThatThrownBy(
             () ->
                 LogRecordReader.readAll(
-                    PARTITION_ID, RawLogRecord.readFrom(singleRecord(piMeta, piVal))))
+                    PARTITION_ID, RawLogRecord.readFrom(singleRecord(sameBrokerMeta, piVal))))
         .isInstanceOf(MalformedLogEntryException.class)
         .hasCauseInstanceOf(RuntimeException.class);
+
+    // 4. Genuine MsgPack corruption from a newer broker still fails as malformed (not Unknown)
+    final var corruptVal = new byte[] {(byte) 0xDE, 0x00};
+    assertThatThrownBy(
+            () ->
+                LogRecordReader.readAll(
+                    PARTITION_ID, RawLogRecord.readFrom(singleRecord(newerBrokerMeta, corruptVal))))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasCauseInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void shouldCompareBrokerVersionsForNewerEnumFallback() {
+    final var reader = new VersionInfo(8, 11, 2);
+
+    assertThat(LogRecordReader.isNewerBrokerVersion(new VersionInfo(9, 0, 0), reader)).isTrue();
+    assertThat(LogRecordReader.isNewerBrokerVersion(new VersionInfo(8, 12, 0), reader)).isTrue();
+    assertThat(LogRecordReader.isNewerBrokerVersion(new VersionInfo(8, 11, 3), reader)).isTrue();
+
+    assertThat(LogRecordReader.isNewerBrokerVersion(new VersionInfo(8, 11, 2), reader)).isFalse();
+    assertThat(LogRecordReader.isNewerBrokerVersion(new VersionInfo(8, 11, 1), reader)).isFalse();
+    assertThat(LogRecordReader.isNewerBrokerVersion(new VersionInfo(8, 10, 9), reader)).isFalse();
+    assertThat(LogRecordReader.isNewerBrokerVersion(new VersionInfo(7, 99, 99), reader)).isFalse();
+    assertThat(LogRecordReader.isNewerBrokerVersion(VersionInfo.UNKNOWN, reader)).isFalse();
+    assertThat(LogRecordReader.isNewerBrokerVersion(new VersionInfo(9, 0, 0), VersionInfo.UNKNOWN))
+        .isFalse();
+  }
+
+  @Test
+  void shouldExposeRawLogRecordForKnownAndUnknownRecords() {
+    // given: one known record with an additive MsgPack property, and one unknown record
+    final var variable = new Variable(1, -1, 10, "a", "1");
+    final var baseMap = encodeValue(variable.record());
+    final var extraMap = MsgPackConverter.convertToMsgPack(Map.of("futureField", 123));
+    final var extendedVal = new byte[baseMap.length + extraMap.length - 1];
+    System.arraycopy(baseMap, 0, extendedVal, 0, baseMap.length);
+    extendedVal[0] = (byte) (baseMap[0] + 1);
+    System.arraycopy(extraMap, 1, extendedVal, baseMap.length, extraMap.length - 1);
+
+    final var knownMeta =
+        encodeMetadata(
+            new RecordMetadata()
+                .recordType(RecordType.EVENT)
+                .valueType(ValueType.VARIABLE)
+                .intent(VariableIntent.CREATED));
+    final var unknownMeta = extendMetadataToV99(UNKNOWN_VALUE_TYPE);
+    final var unknownVal = new byte[] {(byte) 0xFF, 0x02, 0x03};
+
+    final var buffer = new ExpandableArrayBuffer();
+    int off = writeRawRecord(buffer, 0, 1, -1, 1, 10, knownMeta, extendedVal);
+    off += writeRawRecord(buffer, off, 2, 1, 2, 20, unknownMeta, unknownVal);
+    final var appData = new UnsafeBuffer(buffer, 0, off);
+
+    // when / then
+    try (var reader = LogRecordReader.open(PARTITION_ID, RawLogRecord.readFrom(appData))) {
+      final var first = reader.next();
+      assertThat(first).isNotNull();
+      assertThat(first.isKnownValueType()).isTrue();
+      assertThat(
+              copySlice(
+                  first.raw().metadataBuffer(),
+                  first.raw().metadataOffset(),
+                  first.raw().metadataLength()))
+          .isEqualTo(knownMeta);
+      assertThat(
+              copySlice(
+                  first.raw().valueBuffer(), first.raw().valueOffset(), first.raw().valueLength()))
+          .isEqualTo(extendedVal);
+      assertThat(first.decode()).isInstanceOf(LogRecord.Known.class);
+
+      final var second = reader.next();
+      assertThat(second).isNotNull();
+      assertThat(second.isKnownValueType()).isFalse();
+      assertThat(
+              copySlice(
+                  second.raw().metadataBuffer(),
+                  second.raw().metadataOffset(),
+                  second.raw().metadataLength()))
+          .isEqualTo(unknownMeta);
+      assertThat(
+              copySlice(
+                  second.raw().valueBuffer(),
+                  second.raw().valueOffset(),
+                  second.raw().valueLength()))
+          .isEqualTo(unknownVal);
+      assertThat(second.decode()).isInstanceOf(LogRecord.Unknown.class);
+
+      assertThat(reader.next()).isNull();
+    }
+  }
+
+  @Test
+  void shouldValidateValueSliceBoundsOnNextBeforeRawAccess() {
+    final var meta =
+        encodeMetadata(
+            new RecordMetadata()
+                .recordType(RecordType.EVENT)
+                .valueType(ValueType.VARIABLE)
+                .intent(VariableIntent.CREATED));
+    final var badRecord =
+        new StubRawLogRecord(
+            new UnsafeBuffer(meta), 0, meta.length, new UnsafeBuffer(new byte[2]), 1, 2);
+    final RawLogRecordCursor<RuntimeException> cursor =
+        new RawLogRecordCursor<>() {
+          private boolean delivered;
+
+          @Override
+          public @Nullable RawLogRecord next() {
+            if (delivered) {
+              return null;
+            }
+            delivered = true;
+            return badRecord;
+          }
+
+          @Override
+          public void close() {}
+        };
+
+    try (var reader = LogRecordReader.open(PARTITION_ID, cursor)) {
+      assertThatThrownBy(reader::next)
+          .isInstanceOf(MalformedLogEntryException.class)
+          .hasMessageContaining("record value");
+    }
+  }
+
+  private static byte[] copySlice(final DirectBuffer buffer, final int offset, final int length) {
+    final var bytes = new byte[length];
+    buffer.getBytes(offset, bytes);
+    return bytes;
   }
 
   @Test

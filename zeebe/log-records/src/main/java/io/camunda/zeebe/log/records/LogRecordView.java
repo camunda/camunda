@@ -8,6 +8,7 @@
 package io.camunda.zeebe.log.records;
 
 import io.camunda.zeebe.log.format.MalformedLogEntryException;
+import io.camunda.zeebe.log.format.RawLogRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 
@@ -54,17 +55,30 @@ public interface LogRecordView {
   /**
    * Whether this reader has a decoder registered for {@link #valueType()}.
    *
-   * <p>Returning {@code true} does not guarantee that {@link #decode()} will succeed on records
-   * written by a newer broker whose MsgPack payload introduces an unrecognized enum literal.
+   * <p>Returning {@code true} does not guarantee that {@link #decode()} returns {@link
+   * LogRecord.Known}: a record written by a newer broker whose MsgPack payload contains an
+   * unrecognized enum constant decodes to {@link LogRecord.Unknown}.
    */
   boolean isKnownValueType();
+
+  /**
+   * Returns the underlying wire-level {@link RawLogRecord} (including raw metadata and value
+   * buffers) without copying or decoding.
+   *
+   * <p>The returned view shares this {@link LogRecordView}'s lifetime and is only valid until the
+   * next {@link LogRecordReader#next()} or {@link LogRecordReader#close()} call. Callers that want
+   * to retain the raw bytes must copy them from {@link RawLogRecord#metadataBuffer()} and {@link
+   * RawLogRecord#valueBuffer()} before advancing.
+   */
+  RawLogRecord raw();
 
   /**
    * Copies and decodes this record into a self-contained {@link LogRecord} (either {@link
    * LogRecord.Known} or {@link LogRecord.Unknown}) that outlives the current cursor position.
    *
    * @throws MalformedLogEntryException if the metadata variable-length fields or value payload are
-   *     corrupted, or if a known value type's payload contains an unrecognized enum literal
+   *     corrupted, or if a record from this or an older broker version contains an unrecognized
+   *     enum constant
    */
   LogRecord decode();
 }
