@@ -343,6 +343,41 @@ public class ExporterEnableTest {
         .untilAsserted(() -> verify(exporter, times(2)).open(any()));
   }
 
+  @Test
+  public void shouldRetryOpenAndNotCloseDirectorWhenEnablingAnExporterWhoseTargetIsUnreachable() {
+    // given - an exporter whose target (e.g. secondary storage) is unreachable, so open fails
+    rule.startExporterDirector(exporterDescriptors);
+    final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var exporter = exporters.get(EXPORTER_ID_2);
+    doThrow(new RuntimeException("open failed")).doCallRealMethod().when(exporter).open(any());
+
+    // when - the exporter is enabled at runtime while the target is unreachable
+    final var enabled =
+        rule.getDirector()
+            .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor);
+
+    // then - the open is retried instead of failing the Exporter actor, and the director stays
+    // open, so a restart is not needed to recover once the target is reachable again
+    Awaitility.await("exporter open has been retried")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> verify(exporter, times(2)).open(any()));
+    assertThat(rule.getDirector().getPhase().join()).isNotEqualTo(ExporterPhase.CLOSED);
+
+    // when - the target becomes reachable and a record is written
+    Awaitility.await("enable completes once the exporter opened")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> assertThat(enabled).isDone());
+    rule.writeEvent(JobIntent.CREATED, new JobRecord());
+
+    // then - the record is exported without a restart
+    Awaitility.await()
+        .untilAsserted(
+            () ->
+                assertThat(exporter.getExportedRecords())
+                    .extracting(Record::getIntent)
+                    .containsExactly(JobIntent.CREATED));
+  }
+
   private static Context.RecordFilter acceptingOnly(final ValueType valueType) {
     return new Context.RecordFilter() {
       @Override
