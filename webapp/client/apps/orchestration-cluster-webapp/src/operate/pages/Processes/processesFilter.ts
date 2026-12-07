@@ -298,6 +298,7 @@ function mapProcessInstancesSort(sort: string | undefined): ResolvedProcessInsta
 }
 
 export {
+	DEFAULT_SORT,
 	mapProcessInstancesFilter,
 	mapProcessInstancesSort,
 	processesSearchDefaults,

@@ -208,4 +208,4 @@ function useIncidentsTab() {
 	};
 }
 
-export {useIncidentsTab};
+export {DEFAULT_SORT, useIncidentsTab};

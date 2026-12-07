@@ -35,7 +35,7 @@ import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {useProcessInstancesSearch} from '../useProcessInstancesSearch';
 import {useProcessInstancesSelection} from '../useProcessInstancesSelection';
 import {batchOperationItemsForInstancesQueryOptions} from '../batchOperationItems.queries';
-import type {ProcessesSearch} from '../processesFilter';
+import {DEFAULT_SORT, type ProcessesSearch} from '../processesFilter';
 import {processBulkOperationMachine} from '../processBulkOperationMachine';
 import {useDiagramXml} from '../useDiagramXml';
 import {getElementName} from '../getElementName';
@@ -489,7 +489,7 @@ const InstancesTable: React.FC<Props> = ({
 				rows={processInstances}
 				rowKey={(row) => row.processInstanceKey}
 				ariaLabel={t('operate.processes.instancesTable.tableLabel')}
-				defaultSort={{field: 'startDate', order: 'DESC'}}
+				defaultSort={DEFAULT_SORT[0]}
 				isFetching={isRefreshing}
 				emptyState={emptyState}
 				selectionType="checkbox"
