@@ -34,6 +34,7 @@ function createUserTask(overrides?: Partial<UserTask>): UserTask {
 		externalFormReference: null,
 		businessId: null,
 		displayName: null,
+		variables: [],
 		tags: [],
 		priority: 50,
 		isSuspended: false,

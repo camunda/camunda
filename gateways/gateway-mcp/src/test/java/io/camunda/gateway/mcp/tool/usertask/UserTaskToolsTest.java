@@ -180,6 +180,23 @@ class UserTaskToolsTest extends OperationalToolsTest {
   class GetUserTask {
 
     @Test
+    void shouldNotReturnVariablesInUserTask() {
+      // given
+      when(userTaskServices.getByKey(anyLong(), any())).thenReturn(USER_TASK_ENTITY);
+
+      // when
+      final CallToolResult result =
+          mcpClient.callTool(
+              CallToolRequest.builder("getUserTask").arguments(Map.of("userTaskKey", 5L)).build());
+
+      // then
+      assertThat(result.isError()).isFalse();
+      @SuppressWarnings("unchecked")
+      final var userTask = (Map<String, Object>) result.structuredContent();
+      assertThat(userTask).doesNotContainKey("variables");
+    }
+
+    @Test
     void shouldGetUserTaskByKey() {
       // given
       when(userTaskServices.getByKey(anyLong(), any())).thenReturn(USER_TASK_ENTITY);
@@ -365,6 +382,27 @@ class UserTaskToolsTest extends OperationalToolsTest {
       assertThat(capturedQuery.page().after()).isEqualTo("WzEwMjRd");
 
       assertTextContentFallback(result);
+    }
+
+    @Test
+    void shouldNotReturnVariablesInSearchResult() {
+      // given
+      when(userTaskServices.search(any(UserTaskQuery.class), any()))
+          .thenReturn(USER_TASK_SEARCH_QUERY_RESULT);
+
+      // when
+      final CallToolResult result =
+          mcpClient.callTool(
+              CallToolRequest.builder("searchUserTasks").arguments(Map.of()).build());
+
+      // then
+      assertThat(result.isError()).isFalse();
+      @SuppressWarnings("unchecked")
+      final var items =
+          (List<Map<String, Object>>)
+              ((Map<String, Object>) result.structuredContent()).get("items");
+      assertThat(items).hasSize(1);
+      assertThat(items.get(0)).doesNotContainKey("variables");
     }
 
     @Test

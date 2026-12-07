@@ -90,7 +90,8 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "customHeaders": {},
                         "priority": 50,
                         "isSuspended": false,
-                        "tags": []
+                        "tags": [],
+                        "variables": []
                     }
                 ],
                 "page": {
@@ -316,7 +317,8 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "customHeaders": {},
                         "priority": 50,
                         "isSuspended": true,
-                        "tags": []
+                        "tags": [],
+                        "variables": []
             }
             """;
 
@@ -489,6 +491,31 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
         .json(EXPECTED_SEARCH_RESPONSE, JsonCompareMode.STRICT);
 
     verify(userTaskServices).search(eq(new UserTaskQuery.Builder().build()), any());
+  }
+
+  @Test
+  void shouldReturnEmptyVariablesWhenIncludeVariablesIsSet() {
+    // given
+    // TODO: serve the named variables and replace this test (camunda/camunda#72353)
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+        {
+          "includeVariables": ["orderNumber", "customerName"]
+        }
+        """;
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .json(EXPECTED_SEARCH_RESPONSE, JsonCompareMode.STRICT);
   }
 
   @Test

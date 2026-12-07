@@ -321,6 +321,11 @@ components:
         isTruncated:
           description: Whether the value is truncated or not.
           type: boolean
+      x-properties-added-in-version:
+        - propertyName: value
+          addedInVersion: "8.8"
+        - propertyName: isTruncated
+          addedInVersion: "8.8"
 
     VariableResult:
       description: Variable search response item.
@@ -377,6 +382,16 @@ components:
           allOf:
             - $ref: 'keys.yaml#/components/schemas/ProcessInstanceKey'
       x-properties-added-in-version:
+        - propertyName: name
+          addedInVersion: "8.8"
+        - propertyName: tenantId
+          addedInVersion: "8.8"
+        - propertyName: variableKey
+          addedInVersion: "8.8"
+        - propertyName: scopeKey
+          addedInVersion: "8.8"
+        - propertyName: processInstanceKey
+          addedInVersion: "8.8"
         - propertyName: rootProcessInstanceKey
           addedInVersion: "8.9"
 
