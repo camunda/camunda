@@ -14,6 +14,7 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.util.Strings;
@@ -27,7 +28,8 @@ import org.junit.Test;
 
 /**
  * Checks the source of the result variable of a FEEL script task. The source names the operation,
- * and the script task that evaluated the expression.
+ * and the script task that evaluated the expression. A script task with a job type is a job worker
+ * task, and its variables are checked in {@link EventPayloadVariableSourceTest}.
  */
 public final class ScriptResultVariableSourceTest {
 
@@ -38,9 +40,10 @@ public final class ScriptResultVariableSourceTest {
       new RecordingExporterTestWatcher();
 
   private final String processId = Strings.newRandomValidBpmnId();
+  private final String listenerType = Strings.newRandomValidBpmnId();
 
   @Test
-  public void shouldSourceCreatedResultVariableFromScriptTask() {
+  public void shouldSourceCreatedResultVariableFromScriptResult() {
     // given
     ENGINE
         .deployment()
@@ -58,12 +61,76 @@ public final class ScriptResultVariableSourceTest {
     // then
     final long taskKey = elementInstanceKey(processInstanceKey, "task");
     assertThat(variableRecords(processInstanceKey, "result"))
-        .extracting(ScriptResultVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, taskKey, "task"));
+        .extracting(Record::getIntent, ScriptResultVariableSourceTest::sourceOf)
+        .containsExactly(
+            tuple(
+                VariableIntent.CREATED,
+                tuple(VariableOperationType.SCRIPT_RESULT, taskKey, "task")));
   }
 
   @Test
-  public void shouldSourceResultVariableOfScriptTaskWithTaskHeaderFromScriptTask() {
+  public void shouldSourceUpdatedResultVariableFromScriptResult() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .scriptTask("task", t -> t.zeebeExpression("= 1 + 1").zeebeResultVariable("result"))
+                .endEvent()
+                .done())
+        .deploy();
+
+    // when
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("result", 0).create();
+
+    // then
+    final long taskKey = elementInstanceKey(processInstanceKey, "task");
+    assertThat(variableRecords(processInstanceKey, "result"))
+        .filteredOn(record -> record.getIntent() == VariableIntent.UPDATED)
+        .extracting(ScriptResultVariableSourceTest::sourceOf)
+        .containsExactly(tuple(VariableOperationType.SCRIPT_RESULT, taskKey, "task"));
+  }
+
+  @Test
+  public void shouldSourceLocalCopyFromScriptResultWithOutputMapping() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .scriptTask(
+                    "task",
+                    t ->
+                        t.zeebeExpression("= 1 + 1")
+                            .zeebeResultVariable("result")
+                            .zeebeOutputExpression("result", "total"))
+                .endEvent()
+                .done())
+        .deploy();
+
+    // when
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // then
+    final long taskKey = elementInstanceKey(processInstanceKey, "task");
+    assertThat(variableRecords(processInstanceKey))
+        .extracting(
+            record -> record.getValue().getName(),
+            record -> record.getValue().getScopeKey(),
+            ScriptResultVariableSourceTest::sourceOf)
+        .containsExactlyInAnyOrder(
+            tuple("result", taskKey, tuple(VariableOperationType.SCRIPT_RESULT, taskKey, "task")),
+            tuple(
+                "total",
+                processInstanceKey,
+                tuple(VariableOperationType.OUTPUT_MAPPING, taskKey, "task")));
+  }
+
+  @Test
+  public void shouldSourceResultVariableOfScriptTaskWithTaskHeaderFromScriptResult() {
     // given
     ENGINE
         .deployment()
@@ -87,7 +154,43 @@ public final class ScriptResultVariableSourceTest {
     final long taskKey = elementInstanceKey(processInstanceKey, "task");
     assertThat(variableRecords(processInstanceKey, "result"))
         .extracting(ScriptResultVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, taskKey, "task"));
+        .containsExactly(tuple(VariableOperationType.SCRIPT_RESULT, taskKey, "task"));
+  }
+
+  @Test
+  public void shouldKeepListenerSourceOfStartListenerVariableOnScriptTask() {
+    // given
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .scriptTask(
+                    "task",
+                    t ->
+                        t.zeebeExpression("= 1 + 1")
+                            .zeebeResultVariable("result")
+                            .zeebeStartExecutionListener(listenerType))
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when
+    ENGINE
+        .job()
+        .ofInstance(processInstanceKey)
+        .withType(listenerType)
+        .withVariable("x", 1)
+        .complete();
+
+    // then
+    final long taskKey = elementInstanceKey(processInstanceKey, "task");
+    assertThat(variableRecords(processInstanceKey))
+        .extracting(record -> record.getValue().getName(), ScriptResultVariableSourceTest::sourceOf)
+        .containsExactlyInAnyOrder(
+            tuple("x", tuple(VariableOperationType.EXECUTION_LISTENER_COMPLETION, taskKey, "task")),
+            tuple("result", tuple(VariableOperationType.SCRIPT_RESULT, taskKey, "task")));
   }
 
   private static long elementInstanceKey(final long processInstanceKey, final String elementId) {
@@ -98,11 +201,17 @@ public final class ScriptResultVariableSourceTest {
         .getKey();
   }
 
-  private static List<Record<VariableRecordValue>> variableRecords(
-      final long processInstanceKey, final String name) {
+  /** Returns the variable records until the process instance is completed. */
+  private static List<Record<VariableRecordValue>> variableRecords(final long processInstanceKey) {
     return RecordingExporter.records()
         .betweenProcessInstance(processInstanceKey)
         .variableRecords()
+        .toList();
+  }
+
+  private static List<Record<VariableRecordValue>> variableRecords(
+      final long processInstanceKey, final String name) {
+    return variableRecords(processInstanceKey).stream()
         .filter(record -> record.getValue().getName().equals(name))
         .toList();
   }
