@@ -304,7 +304,8 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
 
   /**
    * Enables an exporter with the given id and descriptor. The exporter will start exporting records
-   * after this operation completes.
+   * after this operation completes. Opening the exporter is retried until successful or the
+   * exporter director closes; the returned future completes only once the exporter opened.
    *
    * <p>It is expected that the exporter to initialize from the metadata is of same type as the
    * exporter to enable. The caller of this method must verify that.
@@ -335,36 +336,6 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     return exporterEnabled;
   }
 
-  /**
-   * Enables an exporter with the given id and descriptor. The exporter will start exporting records
-   * after this operation completes. Opening the exporter is retried until successful or the
-   * exporter director closes.
-   *
-   * <p>It is expected that the exporter to initialize from the metadata is of same type as the
-   * exporter to enable. The caller of this method must verify that.
-   *
-   * @param exporterId id of the exporter to enable
-   * @param initializationInfo the info required to initialize the exporter state
-   * @param descriptor the descriptor of the exporter to enable
-   * @return future which will be completed after the exporter is enabled.
-   */
-  public ActorFuture<Boolean> enableExporterWithRetry(
-      final String exporterId,
-      final ExporterInitializationInfo initializationInfo,
-      final ExporterDescriptor descriptor) {
-    final var exporterEnabled = new CompletableActorFuture<Boolean>();
-    enableExporter(exporterId, initializationInfo, descriptor)
-        .onComplete(
-            (nothing, error) -> {
-              if (error == null) {
-                exporterEnabled.complete(true);
-              } else {
-                exporterEnabled.completeExceptionally(error);
-              }
-            });
-    return exporterEnabled;
-  }
-
   private void addExporter(
       final String exporterId,
       final ExporterInitializationInfo initializationInfo,
@@ -375,14 +346,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     if (pendingOpen != null) {
       // The exporter is already being enabled and its open is still pending, e.g. its target is
       // unreachable. Await that open instead of reporting completion before the exporter runs.
-      pendingOpen.onComplete(
-          (nothing, error) -> {
-            if (error == null) {
-              exporterEnabled.complete(null);
-            } else {
-              exporterEnabled.completeExceptionally(error);
-            }
-          });
+      pendingOpen.onComplete((nothing, error) -> exporterEnabled.completeWith(pendingOpen));
       return;
     }
 
