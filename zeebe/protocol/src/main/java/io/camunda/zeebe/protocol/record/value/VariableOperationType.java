@@ -143,7 +143,14 @@ public enum VariableOperationType {
   /** The result variable of a business rule task with a called decision, written by the engine. */
   DECISION_RESULT,
 
-  /** The copy from the parent into the child process instance of a call activity, by the engine. */
+  /**
+   * The copy from the parent into the child process instance of a call activity, by the engine. It
+   * holds the variables visible from the call activity, or only its local variables, such as the
+   * input mapping results, when parent variables do not propagate.
+   *
+   * <p>The causing element is the call activity. It belongs to the parent process instance, not to
+   * the process instance of the variable.
+   */
   CALL_ACTIVITY_INPUT,
 
   /**
