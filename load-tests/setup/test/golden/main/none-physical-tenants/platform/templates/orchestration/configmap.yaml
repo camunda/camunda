@@ -186,6 +186,19 @@ data:
               - EVALUATE
               resourceId: '*'
               resourceType: EXPRESSION
+            - ownerId: orchestration
+              ownerType: CLIENT
+              permissions:
+              - CREATE
+              - ANSWER
+              resourceId: '*'
+              resourceType: PROBE
+            - ownerId: orchestration
+              ownerType: CLIENT
+              permissions:
+              - READ
+              resourceId: '*'
+              resourceType: SECRET
         multiTenancy:
           checksEnabled: false
           apiEnabled: true

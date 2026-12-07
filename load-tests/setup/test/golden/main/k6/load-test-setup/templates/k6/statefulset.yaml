@@ -27,7 +27,7 @@ spec:
         app.kubernetes.io/name: "k6-data-read"
         app.kubernetes.io/component: k6
       annotations:
-        checksum/k6-files: 0ba70641d8f0757a10087b9efc2bf2607fe27dd9ae19ab90ab9585b71223de31
+        checksum/k6-files: b0f4961fa6e64ee3487fd44f2266b351471cc9c212bf45a179ee1ee101e4ff7f
     spec:
       containers:
         - name: k6
@@ -186,7 +186,7 @@ spec:
         app.kubernetes.io/name: "k6-default"
         app.kubernetes.io/component: k6
       annotations:
-        checksum/k6-files: 0ba70641d8f0757a10087b9efc2bf2607fe27dd9ae19ab90ab9585b71223de31
+        checksum/k6-files: b0f4961fa6e64ee3487fd44f2266b351471cc9c212bf45a179ee1ee101e4ff7f
     spec:
       containers:
         - name: k6
