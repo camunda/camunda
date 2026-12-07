@@ -26,9 +26,11 @@ import io.camunda.zeebe.protocol.record.value.ImmutableAgentInstanceDefinitionVa
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableCaseRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableCaseStageRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableClusterBehaviorRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableDocumentReferenceMetadataValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableDocumentReferenceValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableElementInstanceWalkRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableEncodedClusterBehaviorValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableProcessDefinitionSuspensionRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableProcessDefinitionSuspensionResolvedVersionValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceRecordValue;
@@ -98,6 +100,54 @@ class CompactRecordLoggerTest {
 
       // then
       assertThat(summary).isEqualTo("PI:K123 EI:K456 parent:K345 idx:K567");
+    }
+
+    @Test
+    void shouldSummarizeClusterBehaviorRecord() {
+      // given
+      final var record =
+          ImmutableRecord.builder()
+              .withValueType(ValueType.CLUSTER_BEHAVIOR)
+              .withValue(
+                  ImmutableClusterBehaviorRecordValue.builder()
+                      .withClusterBehavior(
+                          ImmutableEncodedClusterBehaviorValue.builder()
+                              .withFirstUnsupportedCapability(3)
+                              .withCapabilityBitmask(List.of(23L, 64L))
+                              .withBehaviorVersion("8.11.0")
+                              .build())
+                      .build())
+              .build();
+
+      // when
+      final var summary = compactRecordLogger.summarizeClusterBehavior(record);
+
+      // then
+      assertThat(summary).isEqualTo("version:8.11.0 firstUnsupported:3");
+    }
+
+    @Test
+    void shouldSummarizeClusterBehaviorRecordWithUnknownVersion() {
+      // given
+      final var record =
+          ImmutableRecord.builder()
+              .withValueType(ValueType.CLUSTER_BEHAVIOR)
+              .withValue(
+                  ImmutableClusterBehaviorRecordValue.builder()
+                      .withClusterBehavior(
+                          ImmutableEncodedClusterBehaviorValue.builder()
+                              .withFirstUnsupportedCapability(0)
+                              .withCapabilityBitmask(List.of())
+                              .withBehaviorVersion("")
+                              .build())
+                      .build())
+              .build();
+
+      // when
+      final var summary = compactRecordLogger.summarizeClusterBehavior(record);
+
+      // then
+      assertThat(summary).isEqualTo("version:unknown firstUnsupported:0");
     }
 
     @Test
