@@ -180,6 +180,21 @@ orchestration:
           resourceId: "*"
           permissions:
             - EVALUATE
+        # Grant the orchestration client what the probes k6 test (test.probes.js) needs: create
+        # probes, poll and answer as an idle runtime, and reference secrets in probe inputs.
+        - ownerType: CLIENT
+          ownerId: orchestration
+          resourceType: PROBE
+          resourceId: "*"
+          permissions:
+            - CREATE
+            - ANSWER
+        - ownerType: CLIENT
+          ownerId: orchestration
+          resourceType: SECRET
+          resourceId: "*"
+          permissions:
+            - READ
 
   # For simplicity of the deployment, we override the names to camunda
   # This means we will have pods like: camunda-0, camunda-1, camunda-2

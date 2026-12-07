@@ -154,6 +154,16 @@ Use the [`load-tester` subchart](../../../load-tester/README.md) instead for:
   input is false). Also disabled for 8.7, which does not have the
   `/v2/process-definitions/search` endpoint (`k6_data_read_supported=false` in
   `stable-87/Makefile`).
+* `probes`, off by default: loads `POST /v2/probes` against the 2-second target
+  (camunda/camunda#68875). The connector runtime answers the probes, so its image must answer
+  them (`connectors-tag` workflow input, for example `SNAPSHOT`). The header of
+  [`test.probes.js`](k6/scripts/test.probes.js) lists its phases (steady probes, Desktop Modeler
+  bursts, idle pollers) and the `PROBE_*` variables that tune them. Turn it on with the
+  `load-test-setup-helm-values` workflow input:
+
+  ```text
+  --set k6.tests.probes.enabled=true --set 'k6.tests.probes.env[0].name=PROBE_START_MINUTES' --set-string 'k6.tests.probes.env[0].value=15'
+  ```
 
 ### Run mode
 
