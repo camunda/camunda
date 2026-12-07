@@ -11,7 +11,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.metadata.store.api.NamespaceScope;
+import io.camunda.zeebe.metadata.store.impl.entry.EntryIds.LifecycleId;
+import io.camunda.zeebe.metadata.store.impl.entry.EntryIds.OperationId;
+import io.camunda.zeebe.metadata.store.impl.entry.EntryIds.ScopeId;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Pins the ids of the entry format. An id that is stored in a log is never changed or reused, so a
@@ -21,37 +26,46 @@ final class EntryIdsTest {
 
   @Test
   void shouldPinTheScopeIds() {
-    assertThat(EntryIds.scopeId(NamespaceScope.CLUSTER)).isEqualTo(1);
-    assertThat(EntryIds.scopeId(NamespaceScope.PHYSICAL_TENANT)).isEqualTo(2);
-    assertThat(EntryIds.scope(1)).isEqualTo(NamespaceScope.CLUSTER);
-    assertThat(EntryIds.scope(2)).isEqualTo(NamespaceScope.PHYSICAL_TENANT);
+    assertThat(ScopeId.of(NamespaceScope.CLUSTER).id).isEqualTo(1);
+    assertThat(ScopeId.of(NamespaceScope.PHYSICAL_TENANT).id).isEqualTo(2);
+    assertThat(ScopeId.fromId(1).scope).isEqualTo(NamespaceScope.CLUSTER);
+    assertThat(ScopeId.fromId(2).scope).isEqualTo(NamespaceScope.PHYSICAL_TENANT);
   }
 
   @Test
   void shouldHaveAnIdForEveryScope() {
     for (final var scope : NamespaceScope.values()) {
-      assertThat(EntryIds.scope(EntryIds.scopeId(scope))).isEqualTo(scope);
+      assertThat(ScopeId.fromId(ScopeId.of(scope).id).scope).isEqualTo(scope);
     }
   }
 
   @Test
   void shouldPinTheLifecycleIds() {
-    assertThat(EntryIds.LIFECYCLE_NONE).isEqualTo(0);
-    assertThat(EntryIds.LIFECYCLE_CREATED).isEqualTo(1);
-    assertThat(EntryIds.LIFECYCLE_DELETED).isEqualTo(2);
+    assertThat(LifecycleId.NONE.id).isEqualTo(0);
+    assertThat(LifecycleId.CREATED.id).isEqualTo(1);
+    assertThat(LifecycleId.DELETED.id).isEqualTo(2);
   }
 
   @Test
   void shouldPinTheOperationIds() {
-    assertThat(EntryIds.OPERATION_PUT).isEqualTo(1);
-    assertThat(EntryIds.OPERATION_DELETE).isEqualTo(2);
+    assertThat(OperationId.PUT.id).isEqualTo(1);
+    assertThat(OperationId.DELETE.id).isEqualTo(2);
   }
 
-  @Test
-  void shouldRejectAnUnknownScopeIdWithItsId() {
-    assertThatThrownBy(() -> EntryIds.scope(3))
+  @ParameterizedTest
+  @ValueSource(ints = {-1, 3})
+  void shouldRejectAnUnknownIdWithItsId(final int id) {
+    assertThatThrownBy(() -> ScopeId.fromId(id))
         .isInstanceOf(InvalidEntryException.class)
         .hasMessageContaining("scope id")
-        .hasMessageContaining("3");
+        .hasMessageContaining(String.valueOf(id));
+    assertThatThrownBy(() -> LifecycleId.fromId(id))
+        .isInstanceOf(InvalidEntryException.class)
+        .hasMessageContaining("lifecycle id")
+        .hasMessageContaining(String.valueOf(id));
+    assertThatThrownBy(() -> OperationId.fromId(id))
+        .isInstanceOf(InvalidEntryException.class)
+        .hasMessageContaining("operation id")
+        .hasMessageContaining(String.valueOf(id));
   }
 }

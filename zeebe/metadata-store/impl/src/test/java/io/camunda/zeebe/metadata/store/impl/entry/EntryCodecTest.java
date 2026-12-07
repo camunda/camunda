@@ -8,6 +8,7 @@
 package io.camunda.zeebe.metadata.store.impl.entry;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.metadata.store.api.Namespace;
 import io.camunda.zeebe.metadata.store.api.StoreValue;
@@ -15,6 +16,7 @@ import io.camunda.zeebe.metadata.store.impl.state.Entry;
 import io.camunda.zeebe.metadata.store.impl.state.Entry.NamespaceEntry;
 import io.camunda.zeebe.metadata.store.impl.state.Entry.Operation;
 import java.util.List;
+import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
 
@@ -128,5 +130,41 @@ final class EntryCodecTest {
                 namespace ->
                     new NamespaceEntry.KeysChanged(namespace, List.of(new Operation.Put("a", V1))))
             .toList());
+  }
+
+  @Test
+  void shouldWriteTheSameBytesIntoABufferAtAnOffset() {
+    // given
+    final var entry =
+        new Entry(
+            "8.11.0",
+            1L,
+            List.of(new NamespaceEntry.KeysChanged(CONFIG, List.of(new Operation.Put("a", V1)))));
+    final var buffer = new ExpandableArrayBuffer(1);
+
+    // when
+    final var length = EntryCodec.encode(entry, buffer, 7);
+
+    // then
+    final var bytes = new byte[length];
+    buffer.getBytes(7, bytes);
+    assertThat(bytes).isEqualTo(EntryCodec.encode(entry));
+    assertThat(EntryCodec.decode(new UnsafeBuffer(buffer, 7, length))).isEqualTo(entry);
+  }
+
+  @Test
+  void shouldNotWriteIntoABufferThatIsTooSmall() {
+    // given
+    final var entry =
+        new Entry(
+            "8.11.0",
+            1L,
+            List.of(new NamespaceEntry.KeysChanged(CONFIG, List.of(new Operation.Put("a", V1)))));
+    final var buffer = new UnsafeBuffer(new byte[4]);
+
+    // when / then
+    assertThatThrownBy(() -> EntryCodec.encode(entry, buffer, 0))
+        .isInstanceOf(IndexOutOfBoundsException.class);
+    assertThat(buffer.byteArray()).containsOnly(0);
   }
 }

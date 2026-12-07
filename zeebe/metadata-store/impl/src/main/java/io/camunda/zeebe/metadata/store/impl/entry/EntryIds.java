@@ -16,34 +16,82 @@ import io.camunda.zeebe.metadata.store.api.NamespaceScope;
  */
 final class EntryIds {
 
-  static final int SCOPE_CLUSTER = 1;
-  static final int SCOPE_PHYSICAL_TENANT = 2;
-
-  static final int LIFECYCLE_NONE = 0;
-  static final int LIFECYCLE_CREATED = 1;
-  static final int LIFECYCLE_DELETED = 2;
-
-  static final int OPERATION_PUT = 1;
-  static final int OPERATION_DELETE = 2;
-
   private EntryIds() {}
 
-  static int scopeId(final NamespaceScope scope) {
-    return switch (scope) {
-      case CLUSTER -> SCOPE_CLUSTER;
-      case PHYSICAL_TENANT -> SCOPE_PHYSICAL_TENANT;
-    };
-  }
-
-  static NamespaceScope scope(final int id) {
-    return switch (id) {
-      case SCOPE_CLUSTER -> NamespaceScope.CLUSTER;
-      case SCOPE_PHYSICAL_TENANT -> NamespaceScope.PHYSICAL_TENANT;
-      default -> throw unknown("scope", id);
-    };
-  }
-
-  static InvalidEntryException unknown(final String kind, final int id) {
+  private static InvalidEntryException unknown(final String kind, final int id) {
     return new InvalidEntryException("Expected a known %s id, but got %d".formatted(kind, id));
+  }
+
+  /** The scope of a namespace. */
+  enum ScopeId {
+    CLUSTER(1, NamespaceScope.CLUSTER),
+    PHYSICAL_TENANT(2, NamespaceScope.PHYSICAL_TENANT);
+
+    final int id;
+    final NamespaceScope scope;
+
+    ScopeId(final int id, final NamespaceScope scope) {
+      this.id = id;
+      this.scope = scope;
+    }
+
+    static ScopeId of(final NamespaceScope scope) {
+      return switch (scope) {
+        case CLUSTER -> CLUSTER;
+        case PHYSICAL_TENANT -> PHYSICAL_TENANT;
+      };
+    }
+
+    static ScopeId fromId(final int id) {
+      for (final var value : values()) {
+        if (value.id == id) {
+          return value;
+        }
+      }
+      throw unknown("scope", id);
+    }
+  }
+
+  /** What happens to a namespace in an entry, besides the changes of its keys. */
+  enum LifecycleId {
+    NONE(0),
+    CREATED(1),
+    DELETED(2);
+
+    final int id;
+
+    LifecycleId(final int id) {
+      this.id = id;
+    }
+
+    static LifecycleId fromId(final int id) {
+      for (final var value : values()) {
+        if (value.id == id) {
+          return value;
+        }
+      }
+      throw unknown("lifecycle", id);
+    }
+  }
+
+  /** The change of a key; 0 is never used. */
+  enum OperationId {
+    PUT(1),
+    DELETE(2);
+
+    final int id;
+
+    OperationId(final int id) {
+      this.id = id;
+    }
+
+    static OperationId fromId(final int id) {
+      for (final var value : values()) {
+        if (value.id == id) {
+          return value;
+        }
+      }
+      throw unknown("operation", id);
+    }
   }
 }
