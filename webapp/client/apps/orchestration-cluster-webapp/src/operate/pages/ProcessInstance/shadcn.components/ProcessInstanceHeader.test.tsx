@@ -109,6 +109,31 @@ describe('<ProcessInstanceHeader /> (DS)', () => {
 			.toHaveAttribute('href', expect.stringContaining('tenantId=tenant-a'));
 	});
 
+	it('should hide the waiting badge and keep the instance details when the waiting status cannot be loaded', async ({
+		worker,
+	}) => {
+		const instance = createProcessInstance({
+			processInstanceKey: PROCESS_INSTANCE_ID,
+			processDefinitionName: 'Order',
+			processDefinitionVersionTag: 'v1-tag',
+			businessId: 'order-4711',
+			tenantId: 'tenant-a',
+		});
+		worker.use(
+			mockGetProcessInstanceWaitStateStatisticsEndpoint({
+				successResponse: HttpResponse.json({}, {status: 500}),
+			}),
+			...processInstanceHeaderHandlers(instance),
+		);
+		const screen = await renderHeader(instance);
+
+		await expect.element(screen.getByRole('table')).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Operation slot'})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: /View process .*Tenant A/})).toBeVisible();
+		await expect.element(screen.getByText(/\bwaiting\b/i)).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+	});
+
 	it('should link to called instances and expand the process filters panel', async ({worker}) => {
 		storeStateLocally('operate.panelStates', {
 			isProcessesFiltersCollapsed: true,
