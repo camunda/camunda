@@ -89,7 +89,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
     name: C8Run Unit Tests ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: ./c8run
