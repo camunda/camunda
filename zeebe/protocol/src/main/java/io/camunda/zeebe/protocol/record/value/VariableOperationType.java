@@ -33,8 +33,28 @@ public enum VariableOperationType {
   /** A set variables request. */
   API,
 
-  /** Variables produced by native user task output processing. */
+  /**
+   * The values that the user sends when completing a native user task. The engine writes them with
+   * this type when the task has no output mappings. With output mappings, it sets them on the task
+   * as {@link #USER_TASK_COMPLETION_LOCAL} and writes the mapped results as {@link
+   * #USER_TASK_COMPLETION_OUTPUT_MAPPING}.
+   */
   USER_TASK_COMPLETION,
+
+  /**
+   * The values that the user sends when completing a native user task, set on the task itself. The
+   * engine writes them only when the task has output mappings, so that the mappings can read them.
+   * The audit log does not record them, and the variable history stores them as {@link
+   * #USER_TASK_COMPLETION}.
+   */
+  USER_TASK_COMPLETION_LOCAL,
+
+  /**
+   * The results of the output mappings of a native user task, written by the engine. The audit log
+   * records these writes with the identity on the record. The variable history stores them as
+   * {@link #OUTPUT_MAPPING}, with the engine as the actor.
+   */
+  USER_TASK_COMPLETION_OUTPUT_MAPPING,
 
   /** A create process instance request with variables. */
   PROCESS_INSTANCE_CREATION,
@@ -77,7 +97,7 @@ public enum VariableOperationType {
    * A set variables request on a user task with {@code updating} task listeners, applied when the
    * last listener job completes. The request sets the values, and the worker that completes that
    * job is credited with the change. A user task completion with {@code completing} listeners keeps
-   * {@link #USER_TASK_COMPLETION}.
+   * its own types, for example {@link #USER_TASK_COMPLETION}.
    */
   TASK_LISTENER_COMPLETION,
 
@@ -105,7 +125,10 @@ public enum VariableOperationType {
   /** The result of an input mapping, written by the engine. */
   INPUT_MAPPING,
 
-  /** The result of an output mapping, written by the engine. */
+  /**
+   * The result of an output mapping, written by the engine. A native user task uses {@link
+   * #USER_TASK_COMPLETION_OUTPUT_MAPPING} instead.
+   */
   OUTPUT_MAPPING,
 
   /** The result variable of a FEEL script task, written by the engine. */

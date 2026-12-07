@@ -75,7 +75,7 @@ public final class UserTaskProcessor extends JobWorkerTaskSupportingProcessor<Ex
   @Override
   protected Either<Failure, ?> onActivateInternal(
       final ExecutableUserTask element, final BpmnElementContext context) {
-    return variableMappingBehavior.applyUserTaskInputMappings(context, element);
+    return variableMappingBehavior.applyInputMappings(context, element);
   }
 
   @Override

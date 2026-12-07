@@ -18,8 +18,15 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 public class VariableHistoryItemVariableOperationTypeTest {
 
+  /**
+   * The engine writes these two types, but the variable history stores the regular types for them,
+   * so the search enum and the public API enum do not need them.
+   */
   @ParameterizedTest
-  @EnumSource(VariableOperationType.class)
+  @EnumSource(
+      value = VariableOperationType.class,
+      mode = EnumSource.Mode.EXCLUDE,
+      names = {"USER_TASK_COMPLETION_LOCAL", "USER_TASK_COMPLETION_OUTPUT_MAPPING"})
   void shouldContainProtocolVariableOperationType(final VariableOperationType protocolType) {
     // given
     final List<String> names =
