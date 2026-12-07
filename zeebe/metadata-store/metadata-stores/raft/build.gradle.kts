@@ -1,8 +1,11 @@
+import buildlogic.ArtifactKind
+import buildlogic.projectArtifact
+
 plugins { id("buildlogic.server-conventions") }
 
 dependencies {
   api(project(":zeebe-metadata-store-api"))
-  implementation(project(":zeebe-metadata-store-impl"))
+  api(project(":zeebe-metadata-store-impl"))
   api(project(":zeebe-atomix-cluster"))
   api(project(":zeebe-scheduler"))
   implementation(project(":zeebe-util"))
