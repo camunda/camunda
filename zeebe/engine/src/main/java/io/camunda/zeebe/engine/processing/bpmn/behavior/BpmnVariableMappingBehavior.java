@@ -45,6 +45,8 @@ public final class BpmnVariableMappingBehavior {
   private final ElementInstanceState elementInstanceState;
   private final VariableBehavior variableBehavior;
   private final VariableSourceRecord unknownSource = VariableSourceRecord.none();
+  private final VariableSourceRecord inputMappingSource =
+      new VariableSourceRecord().setType(VariableOperationType.INPUT_MAPPING);
   private final VariableSourceRecord outputMappingSource =
       new VariableSourceRecord().setType(VariableOperationType.OUTPUT_MAPPING);
   private final VariableSourceRecord userTaskCompletionSource =
@@ -83,12 +85,34 @@ public final class BpmnVariableMappingBehavior {
    * result assigned to a whole name shadows it totally. Evaluation stops at the first failing
    * mapping and no variables are applied in that case.
    *
+   * <p>The variables that the mappings write carry the source {@code INPUT_MAPPING} and the
+   * element. A native user task is the exception, see {@link #applyUserTaskInputMappings}.
+   *
    * @param context The current bpmn element context
    * @param element The current bpmn element
    * @return either void if successful, otherwise a failure
    */
   public Either<Failure, Void> applyInputMappings(
       final BpmnElementContext context, final ExecutableFlowNode element) {
+    return applyInputMappings(
+        context,
+        element,
+        mappingSource(inputMappingSource, element, context.getElementInstanceKey()));
+  }
+
+  /**
+   * Applies the input mappings of a native user task. It keeps the unknown source until
+   * camunda/pdp-3517-variable-trace#107 sets the types of the user task.
+   */
+  public Either<Failure, Void> applyUserTaskInputMappings(
+      final BpmnElementContext context, final ExecutableFlowNode element) {
+    return applyInputMappings(context, element, unknownSource);
+  }
+
+  private Either<Failure, Void> applyInputMappings(
+      final BpmnElementContext context,
+      final ExecutableFlowNode element,
+      final VariableSourceRecord source) {
     final Optional<InputMappings> inputMappings = element.getInputMappings();
 
     if (inputMappings.isEmpty()) {
@@ -111,7 +135,7 @@ public final class BpmnVariableMappingBehavior {
     if (result.isLeft()) {
       return Either.left(result.getLeft());
     }
-    return mapLocalVariables(context, element, result.get(), unknownSource);
+    return mapLocalVariables(context, element, result.get(), source);
   }
 
   /**
@@ -145,7 +169,7 @@ public final class BpmnVariableMappingBehavior {
         element,
         payloadSource,
         payloadSource,
-        outputMappingSource(element, context.getElementInstanceKey()));
+        mappingSource(outputMappingSource, element, context.getElementInstanceKey()));
   }
 
   /**
@@ -159,12 +183,15 @@ public final class BpmnVariableMappingBehavior {
         context, element, unknownSource, userTaskCompletionSource, userTaskCompletionSource);
   }
 
-  /** The returned record is reused by the next call, so write the variables before that. */
-  private VariableSourceRecord outputMappingSource(
-      final ExecutableFlowNode element, final long elementInstanceKey) {
-    return outputMappingSource
-        .setElementInstanceKey(elementInstanceKey)
-        .setElementId(element.getId());
+  /**
+   * Sets the element that the mapping belongs to on the given source. The source is reused by the
+   * next call, so write the variables before that.
+   */
+  private static VariableSourceRecord mappingSource(
+      final VariableSourceRecord source,
+      final ExecutableFlowNode element,
+      final long elementInstanceKey) {
+    return source.setElementInstanceKey(elementInstanceKey).setElementId(element.getId());
   }
 
   /**
