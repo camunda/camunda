@@ -406,9 +406,22 @@ test.describe('task details page', () => {
     await taskPanelPageV1.assertCompletedHeadingVisible();
     await page.goto(taskUrl);
 
-    await taskDetailsPageV1.assertFieldValue('Name*', 'Gaius Julius Caesar');
-    await taskDetailsPageV1.assertFieldValue('Address*', 'Rome');
-    await taskDetailsPageV1.assertFieldValue('Age', '55');
+    // Reload so the form re-fetches once the importer has surfaced the
+    // completed task's variables, which can lag behind completion on a loaded
+    // cluster and otherwise leave the freshly-navigated form empty.
+    await waitForAssertion({
+      assertion: async () => {
+        await taskDetailsPageV1.assertFieldValue(
+          'Name*',
+          'Gaius Julius Caesar',
+        );
+        await taskDetailsPageV1.assertFieldValue('Address*', 'Rome');
+        await taskDetailsPageV1.assertFieldValue('Age', '55');
+      },
+      onFailure: async () => {
+        await page.reload();
+      },
+    });
   });
 
   test('task completion with prefilled form', async ({
