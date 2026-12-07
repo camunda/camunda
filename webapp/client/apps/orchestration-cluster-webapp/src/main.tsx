@@ -16,8 +16,14 @@ import {getBootConfig} from '#/shared/config/getBootConfig';
 import {parseSearchValueSafe} from '#/shared/parseSearchValueSafe';
 import {loadOsano} from '#/shared/osano';
 import {preserveProcessSearchStrings} from '#/operate/shared/utils/migrateLegacyProcessSearch';
+import {toggleRuntimeFeature} from '#/shared/feature-flags';
 
 initI18next();
+
+window.toggleFeature = (flagName) => {
+	toggleRuntimeFeature(flagName);
+	window.location.reload();
+};
 
 const router = createRouter({
 	routeTree,

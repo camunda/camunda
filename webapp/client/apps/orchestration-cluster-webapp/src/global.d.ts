@@ -27,6 +27,7 @@ export declare global {
 				addEventListener: (eventType: string, callback: (arg: {ANALYTICS: 'ACCEPT' | 'DENY'}) => void) => void;
 			};
 		};
+		toggleFeature?: (flagName: string) => void;
 	}
 
 	interface ImportMetaEnv {
