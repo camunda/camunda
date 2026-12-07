@@ -295,7 +295,7 @@ jobs:
       - name: Print metadata
         uses: ./.github/actions/print-metadata
       - name: Install strace
-        uses: camunda/infra-global-github-actions/apt-install@35bad6aafa9872fbbe53725eab8e5365f2691897 # apt-install-1.0.0
+        uses: camunda/infra-global-github-actions/apt-install@9547751e1748d096c559639f012fd6c20315e8ab # apt-install-1.0.1
         with:
           packages: strace
           no-install-recommends: "false"

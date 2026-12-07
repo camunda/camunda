@@ -277,7 +277,7 @@ jobs:
       # Installed before the Maven build so an apt outage fails the job before
       # spending minutes on the build; the composite below then skips its own install.
       - name: Install xmllint
-        uses: camunda/infra-global-github-actions/apt-install@35bad6aafa9872fbbe53725eab8e5365f2691897 # apt-install-1.0.0
+        uses: camunda/infra-global-github-actions/apt-install@9547751e1748d096c559639f012fd6c20315e8ab # apt-install-1.0.1
         with:
           packages: libxml2-utils
       - uses: ./.github/actions/setup-build
@@ -2328,7 +2328,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install bats and xmllint
-        uses: camunda/infra-global-github-actions/apt-install@35bad6aafa9872fbbe53725eab8e5365f2691897 # apt-install-1.0.0
+        uses: camunda/infra-global-github-actions/apt-install@9547751e1748d096c559639f012fd6c20315e8ab # apt-install-1.0.1
         with:
           packages: bats libxml2-utils
       - name: Run ci-relevance tests
