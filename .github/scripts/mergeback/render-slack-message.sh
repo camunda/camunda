@@ -7,6 +7,7 @@
 #
 #   render-slack-message.sh [triage_json_file]   # reads stdin if no file given
 #   RUN_URL   (optional) link to the workflow run; used in the footer + truncation notice.
+#   REPO_URL  (optional) repository URL (e.g. https://github.com/camunda/camunda); links commit SHAs.
 #
 # Safety: every piece of untrusted Git metadata (path, owner, commit subject/author) goes through
 # `slack_safe`, which neutralises the `< > &` that open Slack's link/mention syntax (<!here>, <@U…>).
@@ -21,6 +22,7 @@ set -euo pipefail
 
 triage_json_file="${1:-}"
 run_url="${RUN_URL:-}"
+repo_url="${REPO_URL:-}"
 footer="Triggered by GitHub Actions${run_url:+ • <${run_url}|view workflow run>}"
 
 doc="$(if [ -n "$triage_json_file" ]; then cat "$triage_json_file"; else cat; fi)"
@@ -30,15 +32,18 @@ doc="$(if [ -n "$triage_json_file" ]; then cat "$triage_json_file"; else cat; fi
 # can never push the message over Slack's limit.
 reserved_blocks=5
 
-jq -c --arg footer "$footer" --arg run_url "$run_url" \
+jq -c --arg footer "$footer" --arg run_url "$run_url" --arg repo_url "$repo_url" \
   --argjson max_items 20 --argjson max_paths_per_commit 10 --argjson max_blocks 50 \
   --argjson reserved_blocks "$reserved_blocks" '
   def slack_safe: gsub("&";"&amp;") | gsub("<";"&lt;") | gsub(">";"&gt;");
   def clip(n): if (. | length) > n then (.[:n] + "…") else . end;
+  def commit_ref($sha):
+    if $repo_url == "" then "`" + ($sha[:11] | slack_safe) + "`"
+    else "<" + $repo_url + "/commit/" + ($sha | slack_safe) + "|" + ($sha[:11] | slack_safe) + ">" end;
 
   def backport_note($target):
     if (.backport_of // "") == "" then ""
-    else "  — backport of `" + (.backport_of[:11] | slack_safe) + "`, "
+    else "  — backport of " + commit_ref(.backport_of) + ", "
       + ( if .backport_status == "on_target" then "original already on `" + $target + "`"
           elif .backport_status == "reverted_on_target" then ":warning: original reverted on `" + $target + "`"
           else "original not on `" + $target + "`" end )
@@ -64,7 +69,7 @@ jq -c --arg footer "$footer" --arg run_url "$run_url" \
     if .commit == null then (.paths[0] | path_line)
     else
       .commit as $c
-      | "- *Ref:* `" + ($c.sha | slack_safe) + "` *Author:* `" + ($c.author | slack_safe)
+      | "- *Ref:* " + commit_ref($c.sha) + " *Author:* `" + ($c.author | slack_safe)
         + "` *Message:* " + ($c.subject | slack_safe)
         + (if ($c.missing_on // "") != "" then "  _(missing on " + ($c.missing_on | slack_safe) + ")_" else "" end)
         + ($c | backport_note($target))

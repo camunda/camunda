@@ -417,6 +417,14 @@ release_tip() {
   [[ "$output" == *':warning: original reverted on `main`'* ]]
 }
 
+@test "render: links commit SHAs when REPO_URL is set" {
+  echo '{"release_ref":"r","target_ref":"main","conflicting_paths":1,"action_count":1,"verdict":"v","source_missing":[{"path":"a.java","owner":"","commits":[{"sha":"eace6029b55","author":"m","subject":"fix: x","missing_on":"target","backport_of":"dfc0b4954d3d85cf4ae3755e625117967ee8c9ab","backport_status":"on_target"}]}],"version_build_gap":[],"source_drift":[],"version_build":[]}' > t.json
+  run bash -c 'REPO_URL=https://github.com/camunda/camunda bash "$1" "$2" 2>/dev/null' _ "$RENDER" t.json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"<https://github.com/camunda/camunda/commit/eace6029b55|eace6029b55>"* ]]
+  [[ "$output" == *"<https://github.com/camunda/camunda/commit/dfc0b4954d3d85cf4ae3755e625117967ee8c9ab|dfc0b4954d3>"* ]]
+}
+
 @test "render: discloses unlisted conflicts and leaves unclear ones to the release manager" {
   # 8.10.0 shape: one actionable path, but the merge-back also hit a mechanical pom conflict.
   echo '{"release_ref":"release-8.10.0","target_ref":"stable/8.10","conflicting_paths":2,"action_count":1,"verdict":"v","source_missing":[{"path":"ci.yml","owner":"","commits":[]}],"version_build_gap":[],"needs_review":[],"source_drift":[],"version_build":["pom.xml"]}' > t.json

@@ -201,6 +201,7 @@ jobs:
         if: ${{ inputs.dry_run && steps.triage.outputs.actionable != '' && steps.triage.outputs.actionable != '0' }}
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
           {
@@ -238,6 +239,7 @@ jobs:
         env:
           SLACK_WEBHOOK_URL: ${{ steps.slack-secrets.outputs.SLACK_TOPMONOREPORELEASE_WEBHOOK_URL }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
 
