@@ -13,30 +13,18 @@ import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
 import static io.camunda.qa.util.multidb.CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.search.response.Case;
 import io.camunda.qa.util.auth.Authenticated;
 import io.camunda.qa.util.auth.Permissions;
 import io.camunda.qa.util.auth.TestUser;
 import io.camunda.qa.util.auth.UserDefinition;
 import io.camunda.qa.util.multidb.MultiDbTest;
 import io.camunda.qa.util.multidb.MultiDbTestApplication;
-import io.camunda.security.api.model.config.initialization.InitializationConfiguration;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
-import java.net.http.HttpResponse.BodyHandlers;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.StreamSupport;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -73,7 +61,7 @@ class CaseSearchAuthorizationIT {
       new TestUser(UNAUTHORIZED_USERNAME, PASSWORD, List.of());
 
   @BeforeAll
-  static void setUp(@Authenticated final CamundaClient adminClient) throws Exception {
+  static void setUp(@Authenticated final CamundaClient adminClient) {
     deployCaseProcess(adminClient, PROCESS_ID_A);
     deployCaseProcess(adminClient, PROCESS_ID_B);
     startCase(adminClient, PROCESS_ID_A);
@@ -84,26 +72,18 @@ class CaseSearchAuthorizationIT {
         .ignoreExceptions()
         .untilAsserted(
             () -> {
-              final var cases =
-                  searchCases(
-                      adminClient,
-                      InitializationConfiguration.DEFAULT_USER_USERNAME,
-                      InitializationConfiguration.DEFAULT_USER_PASSWORD);
+              final var cases = searchCases(adminClient);
               assertThat(cases)
-                  .extracting(item -> item.get("processDefinitionId").asText())
+                  .extracting(Case::getProcessDefinitionId)
                   .containsExactlyInAnyOrder(PROCESS_ID_A, PROCESS_ID_B);
-              assertThat(cases).allSatisfy(item -> assertThat(item.get("stages")).hasSize(1));
+              assertThat(cases).allSatisfy(item -> assertThat(item.getStages()).hasSize(1));
             });
   }
 
   @Test
-  void shouldReturnAllCasesForAdmin(@Authenticated final CamundaClient client) throws Exception {
+  void shouldReturnAllCasesForAdmin(@Authenticated final CamundaClient client) {
     // when
-    final var processIds =
-        searchCaseProcessIds(
-            client,
-            InitializationConfiguration.DEFAULT_USER_USERNAME,
-            InitializationConfiguration.DEFAULT_USER_PASSWORD);
+    final var processIds = searchCaseProcessIds(client);
 
     // then
     assertThat(processIds).containsExactlyInAnyOrder(PROCESS_ID_A, PROCESS_ID_B);
@@ -111,9 +91,9 @@ class CaseSearchAuthorizationIT {
 
   @Test
   void shouldReturnOnlyPermittedCases(
-      @Authenticated(AUTHORIZED_USERNAME) final CamundaClient client) throws Exception {
+      @Authenticated(AUTHORIZED_USERNAME) final CamundaClient client) {
     // when
-    final var processIds = searchCaseProcessIds(client, AUTHORIZED_USERNAME, PASSWORD);
+    final var processIds = searchCaseProcessIds(client);
 
     // then
     assertThat(processIds).containsExactly(PROCESS_ID_A);
@@ -121,24 +101,24 @@ class CaseSearchAuthorizationIT {
 
   @Test
   void shouldReturnTheStagesOfPermittedCases(
-      @Authenticated(AUTHORIZED_USERNAME) final CamundaClient client) throws Exception {
+      @Authenticated(AUTHORIZED_USERNAME) final CamundaClient client) {
     // when
-    final var cases = searchCases(client, AUTHORIZED_USERNAME, PASSWORD);
+    final var cases = searchCases(client);
 
     // then
     assertThat(cases).hasSize(1);
-    final var stages = cases.get(0).get("stages");
+    final var stages = cases.get(0).getStages();
     assertThat(stages)
         .as("a wrong stage authorization query would return the permitted case without stages")
         .hasSize(1);
-    assertThat(stages.get(0).get("elementId").asText()).isEqualTo("stage");
+    assertThat(stages.get(0).getElementId()).isEqualTo("stage");
   }
 
   @Test
   void shouldReturnNoCasesWithoutPermission(
-      @Authenticated(UNAUTHORIZED_USERNAME) final CamundaClient client) throws Exception {
+      @Authenticated(UNAUTHORIZED_USERNAME) final CamundaClient client) {
     // when
-    final var processIds = searchCaseProcessIds(client, UNAUTHORIZED_USERNAME, PASSWORD);
+    final var processIds = searchCaseProcessIds(client);
 
     // then
     assertThat(processIds).isEmpty();
@@ -172,51 +152,13 @@ class CaseSearchAuthorizationIT {
         .execute();
   }
 
-  private static List<String> searchCaseProcessIds(
-      final CamundaClient camundaClient, final String username, final String password)
-      throws Exception {
-    return searchCases(camundaClient, username, password).stream()
-        .map(item -> item.get("processDefinitionId").asText())
+  private static List<String> searchCaseProcessIds(final CamundaClient client) {
+    return searchCases(client).stream().map(Case::getProcessDefinitionId).toList();
+  }
+
+  private static List<Case> searchCases(final CamundaClient client) {
+    return client.newCaseSearchRequest().page(p -> p.limit(100)).send().join().items().stream()
+        .filter(item -> item.getProcessDefinitionId().endsWith(RUN_ID))
         .toList();
-  }
-
-  /**
-   * Temporary raw HTTP call to {@code POST /v2/cases/search}. Replace it with the Java client case
-   * search, which follows in a separate PR for https://github.com/camunda/camunda/issues/66834.
-   *
-   * <p>Authenticates as the given user and returns the returned cases that belong to this test run.
-   */
-  private static List<JsonNode> searchCases(
-      final CamundaClient camundaClient, final String username, final String password)
-      throws Exception {
-    final var request =
-        HttpRequest.newBuilder()
-            .uri(createUri(camundaClient, "v2/cases/search"))
-            .header("Content-Type", "application/json")
-            .header("Authorization", basicAuthentication(username, password))
-            .POST(BodyPublishers.ofString("{\"page\": {\"limit\": 100}}"))
-            .build();
-    final var response = HttpClient.newHttpClient().send(request, BodyHandlers.ofString());
-    assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(200);
-
-    final var objectMapper =
-        new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-    final JsonNode root = objectMapper.readTree(response.body());
-    return StreamSupport.stream(root.get("items").spliterator(), false)
-        .filter(item -> item.get("processDefinitionId").asText().endsWith(RUN_ID))
-        .toList();
-  }
-
-  private static String basicAuthentication(final String username, final String password) {
-    return "Basic "
-        + Base64.getEncoder()
-            .encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
-  }
-
-  private static URI createUri(final CamundaClient client, final String path)
-      throws URISyntaxException {
-    final String base = client.getConfiguration().getRestAddress().toString();
-    final String separator = base.endsWith("/") ? "" : "/";
-    return new URI(base + separator + path);
   }
 }

@@ -9,19 +9,24 @@ package io.camunda.it.cases;
 
 import static io.camunda.it.util.TestHelper.DEFAULT_TENANT_ID;
 import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
-import static io.camunda.it.util.TestHelper.sendRawSearchRequest;
 import static io.camunda.it.util.TestHelper.startProcessInstance;
 import static io.camunda.qa.util.multidb.CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.search.enums.CaseStageState;
+import io.camunda.client.api.search.enums.CaseState;
+import io.camunda.client.api.search.filter.CaseFilter;
+import io.camunda.client.api.search.response.Case;
+import io.camunda.client.api.search.response.CaseStage;
+import io.camunda.client.api.search.response.SearchResponse;
+import io.camunda.client.api.search.sort.CaseSort;
 import io.camunda.qa.util.multidb.MultiDbTest;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.StreamSupport;
+import java.util.function.Consumer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -33,9 +38,6 @@ import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 @DisabledIfSystemProperty(named = "test.integration.camunda.database.type", matches = "rdbms.*$")
 class CaseSearchIT {
 
-  // The raw HTTP search helper is temporary. Replace it with the Java client case search, which
-  // follows in a separate PR for https://github.com/camunda/camunda/issues/66834.
-  private static final String SEARCH_PATH = "v2/cases/search";
   private static final String STAGE_ONE = "stageOne";
   private static final String STAGE_TWO = "stageTwo";
 
@@ -100,51 +102,41 @@ class CaseSearchIT {
         .ignoreExceptions()
         .untilAsserted(
             () -> {
-              final var items = search(Map.of("processDefinitionId", caseProcessId)).get("items");
+              final var items =
+                  client
+                      .newCaseSearchRequest()
+                      .filter(f -> f.processDefinitionId(caseProcessId))
+                      .send()
+                      .join()
+                      .items();
               assertThat(items).hasSize(2);
-              items.forEach(item -> assertThat(item.get("stages")).hasSize(2));
+              items.forEach(item -> assertThat(item.getStages()).hasSize(2));
             });
   }
 
   @Test
   void shouldReturnCasesWithTheirStages() {
     // when
-    final var response = searchCases(Map.of());
+    final var response = searchCases(f -> {});
 
     // then
-    assertThat(response.get("items")).hasSize(2);
-    for (final JsonNode item : response.get("items")) {
-      assertThat(item.fieldNames())
-          .toIterable()
-          .containsExactlyInAnyOrder(
-              "caseKey",
-              "processInstanceKey",
-              "processDefinitionId",
-              "tenantId",
-              "businessId",
-              "title",
-              "state",
-              "stages");
-      assertThat(item.get("processDefinitionId").asText()).isEqualTo(caseProcessId);
-      assertThat(item.get("tenantId").asText()).isEqualTo(DEFAULT_TENANT_ID);
-      assertThat(item.get("state").asText()).isEqualTo("ACTIVE");
+    assertThat(response.items()).hasSize(2);
+    for (final Case item : response.items()) {
+      assertThat(item.getProcessDefinitionId()).isEqualTo(caseProcessId);
+      assertThat(item.getTenantId()).isEqualTo(DEFAULT_TENANT_ID);
+      assertThat(item.getState()).isEqualTo(CaseState.ACTIVE);
 
-      final var stages = item.get("stages");
-      assertThat(stages).hasSize(2);
-      final var stageOne = stage(stages, STAGE_ONE);
-      final var stageTwo = stage(stages, STAGE_TWO);
+      assertThat(item.getStages()).hasSize(2);
+      final var stageOne = stage(item, STAGE_ONE);
+      final var stageTwo = stage(item, STAGE_TWO);
       // start and nextStageIds are not asserted because the engine does not write the stage graph
       // yet. End-to-end coverage is tracked in https://github.com/camunda/camunda/issues/66838.
-      assertThat(stageOne.fieldNames())
-          .toIterable()
-          .containsExactlyInAnyOrder(
-              "elementId", "name", "start", "alternative", "state", "nextStageIds");
-      assertThat(stageOne.get("name").asText()).isEqualTo("Stage one");
-      assertThat(stageTwo.get("name").asText()).isEqualTo("Stage two");
-      assertThat(stageOne.get("alternative").asBoolean()).isFalse();
-      assertThat(stageTwo.get("alternative").asBoolean()).isFalse();
-      assertThat(stageOne.get("state").asText()).isEqualTo("NOT_STARTED");
-      assertThat(stageTwo.get("state").asText()).isEqualTo("NOT_STARTED");
+      assertThat(stageOne.getName()).isEqualTo("Stage one");
+      assertThat(stageTwo.getName()).isEqualTo("Stage two");
+      assertThat(stageOne.isAlternative()).isFalse();
+      assertThat(stageTwo.isAlternative()).isFalse();
+      assertThat(stageOne.getState()).isEqualTo(CaseStageState.NOT_STARTED);
+      assertThat(stageTwo.getState()).isEqualTo(CaseStageState.NOT_STARTED);
     }
     assertThat(titles(response)).containsExactlyInAnyOrder("Loan for Alice", "Loan for Bob");
   }
@@ -153,24 +145,23 @@ class CaseSearchIT {
   void shouldNotReturnCaseForOrdinaryProcessInstance() {
     // when
     final var response =
-        search(Map.of("processInstanceKey", String.valueOf(ordinaryProcessInstanceKey)));
+        client
+            .newCaseSearchRequest()
+            .filter(f -> f.processInstanceKey(ordinaryProcessInstanceKey))
+            .send()
+            .join();
 
     // then
-    assertThat(response.get("items")).isEmpty();
+    assertThat(response.items()).isEmpty();
   }
 
   @Test
   void shouldFilterByCaseKey() {
     // given
-    final var caseKey =
-        searchCases(Map.of("businessId", businessIdBob))
-            .get("items")
-            .get(0)
-            .get("caseKey")
-            .asText();
+    final var caseKey = searchCases(f -> f.businessId(businessIdBob)).items().get(0).getCaseKey();
 
     // when
-    final var response = searchCases(Map.of("caseKey", caseKey));
+    final var response = searchCases(f -> f.caseKey(caseKey));
 
     // then
     assertThat(titles(response)).containsExactly("Loan for Bob");
@@ -179,31 +170,28 @@ class CaseSearchIT {
   @Test
   void shouldFilterByProcessInstanceKey() {
     // when
-    final var response =
-        searchCases(Map.of("processInstanceKey", String.valueOf(processInstanceKeyAlice)));
+    final var response = searchCases(f -> f.processInstanceKey(processInstanceKeyAlice));
 
     // then
     assertThat(titles(response)).containsExactly("Loan for Alice");
-    assertThat(response.get("items").get(0).get("processInstanceKey").asText())
-        .isEqualTo(String.valueOf(processInstanceKeyAlice));
+    assertThat(response.items().get(0).getProcessInstanceKey()).isEqualTo(processInstanceKeyAlice);
   }
 
   @Test
   void shouldFilterByBusinessId() {
     // when
-    final var response = searchCases(Map.of("businessId", businessIdBob));
+    final var response = searchCases(f -> f.businessId(businessIdBob));
 
     // then
     assertThat(titles(response)).containsExactly("Loan for Bob");
-    assertThat(response.get("items").get(0).get("businessId").asText()).isEqualTo(businessIdBob);
-    assertThat(String.valueOf(processInstanceKeyBob))
-        .isEqualTo(response.get("items").get(0).get("processInstanceKey").asText());
+    assertThat(response.items().get(0).getBusinessId()).isEqualTo(businessIdBob);
+    assertThat(response.items().get(0).getProcessInstanceKey()).isEqualTo(processInstanceKeyBob);
   }
 
   @Test
   void shouldFilterByTenantId() {
     // when
-    final var response = searchCases(Map.of("tenantId", DEFAULT_TENANT_ID));
+    final var response = searchCases(f -> f.tenantId(DEFAULT_TENANT_ID));
 
     // then
     assertThat(titles(response)).containsExactlyInAnyOrder("Loan for Alice", "Loan for Bob");
@@ -212,7 +200,7 @@ class CaseSearchIT {
   @Test
   void shouldFilterByTitleLike() {
     // when
-    final var response = searchCases(Map.of("title", Map.of("$like", "Loan for A*")));
+    final var response = searchCases(f -> f.title(t -> t.like("Loan for A*")));
 
     // then
     assertThat(titles(response)).containsExactly("Loan for Alice");
@@ -221,12 +209,12 @@ class CaseSearchIT {
   @Test
   void shouldFilterByState() {
     // when
-    final var active = searchCases(Map.of("state", "ACTIVE"));
-    final var completed = searchCases(Map.of("state", "COMPLETED"));
+    final var active = searchCases(f -> f.state(CaseState.ACTIVE));
+    final var completed = searchCases(f -> f.state(CaseState.COMPLETED));
 
     // then
-    assertThat(active.get("items")).hasSize(2);
-    assertThat(completed.get("items")).isEmpty();
+    assertThat(active.items()).hasSize(2);
+    assertThat(completed.items()).isEmpty();
   }
 
   @Test
@@ -234,27 +222,25 @@ class CaseSearchIT {
     // when
     final var notStarted =
         searchCases(
-            Map.of("stages", List.of(Map.of("elementId", STAGE_TWO, "state", "NOT_STARTED"))));
+            f -> f.stages(List.of(s -> s.elementId(STAGE_TWO).state(CaseStageState.NOT_STARTED))));
     final var completed =
         searchCases(
-            Map.of("stages", List.of(Map.of("elementId", STAGE_TWO, "state", "COMPLETED"))));
+            f -> f.stages(List.of(s -> s.elementId(STAGE_TWO).state(CaseStageState.COMPLETED))));
     final var separateEntries =
         searchCases(
-            Map.of(
-                "stages", List.of(Map.of("elementId", STAGE_TWO), Map.of("elementId", "unknown"))));
+            f -> f.stages(List.of(s -> s.elementId(STAGE_TWO), s -> s.elementId("unknown"))));
 
     // then
-    assertThat(notStarted.get("items")).hasSize(2);
-    assertThat(completed.get("items")).isEmpty();
-    assertThat(separateEntries.get("items")).isEmpty();
+    assertThat(notStarted.items()).hasSize(2);
+    assertThat(completed.items()).isEmpty();
+    assertThat(separateEntries.items()).isEmpty();
   }
 
   @Test
   void shouldSortByTitle() {
     // when
-    final var ascending = searchCases(Map.of(), List.of(Map.of("field", "title", "order", "ASC")));
-    final var descending =
-        searchCases(Map.of(), List.of(Map.of("field", "title", "order", "DESC")));
+    final var ascending = searchCases(f -> {}, s -> s.title().asc());
+    final var descending = searchCases(f -> {}, s -> s.title().desc());
 
     // then
     assertThat(titles(ascending)).containsExactly("Loan for Alice", "Loan for Bob");
@@ -272,31 +258,28 @@ class CaseSearchIT {
         .getProcessInstanceKey();
   }
 
-  private static JsonNode searchCases(final Map<String, Object> filter) {
-    return searchCases(filter, List.of());
+  private static SearchResponse<Case> searchCases(final Consumer<CaseFilter> filter) {
+    return searchCases(filter, s -> {});
   }
 
-  private static JsonNode searchCases(
-      final Map<String, Object> filter, final List<Map<String, String>> sort) {
-    final var scopedFilter = new java.util.HashMap<>(filter);
-    scopedFilter.put("processDefinitionId", caseProcessId);
-    return sendRawSearchRequest(client, SEARCH_PATH, Map.of("filter", scopedFilter, "sort", sort));
+  private static SearchResponse<Case> searchCases(
+      final Consumer<CaseFilter> filter, final Consumer<CaseSort> sort) {
+    return client
+        .newCaseSearchRequest()
+        .filter(f -> filter.accept(f.processDefinitionId(caseProcessId)))
+        .sort(sort)
+        .send()
+        .join();
   }
 
-  private static JsonNode search(final Map<String, Object> filter) {
-    return sendRawSearchRequest(client, SEARCH_PATH, Map.of("filter", filter));
+  private static List<String> titles(final SearchResponse<Case> response) {
+    return response.items().stream().map(Case::getTitle).toList();
   }
 
-  private static List<String> titles(final JsonNode response) {
-    return StreamSupport.stream(response.get("items").spliterator(), false)
-        .map(item -> item.get("title").asText())
-        .toList();
-  }
-
-  private static JsonNode stage(final JsonNode stages, final String elementId) {
-    return StreamSupport.stream(stages.spliterator(), false)
-        .filter(stage -> elementId.equals(stage.get("elementId").asText()))
+  private static CaseStage stage(final Case item, final String elementId) {
+    return item.getStages().stream()
+        .filter(stage -> elementId.equals(stage.getElementId()))
         .findFirst()
-        .orElseThrow(() -> new AssertionError("no stage " + elementId + " in " + stages));
+        .orElseThrow(() -> new AssertionError("no stage " + elementId + " in " + item.getStages()));
   }
 }
