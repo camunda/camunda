@@ -73,7 +73,9 @@ public final class PhysicalTenantResolver implements PhysicalTenantIds {
           new DocumentStoreIsolationValidation(),
           new PrimaryStorageBackupIsolationValidation(),
           new SnapshotRepositoryIsolationValidation(),
-          new ArchiverlessSecondaryStorageValidation());
+          new ArchiverlessSecondaryStorageValidation(),
+          new HubBaseUrlValidation(),
+          new HubTargetUniquenessValidation());
 
   /** Rules for the secret stores, which run before a store resolves any secret reference. */
   private static final List<CrossTenantValidation> SECRET_STORE_VALIDATIONS =

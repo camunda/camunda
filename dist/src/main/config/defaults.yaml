@@ -1511,6 +1511,18 @@ camunda: # Type: io.camunda.configuration.Camunda
     # Defaults to {@link EngineConfiguration#DEFAULT_EXPRESSION_EVALUATION_TIMEOUT}.
     timeout: null # Type: Duration, Env: CAMUNDA_EXPRESSION_TIMEOUT
   
+  hub: # Type: io.camunda.configuration.Hub  
+    # The base URL of Hub, for example `https://hub.camunda.io`. Required as soon as one physical tenant
+    # is hub-managed. Cluster-wide: it must not be set per physical tenant.
+    base-url: null # Type: String, Env: CAMUNDA_HUB_BASEURL
+    # Whether Hub manages the identity data of the physical tenant. Set at the root, it applies to every
+    # physical tenant that does not set its own value. A feature flag for development: nothing about it is
+    # stored, so it may change on any restart.
+    managed: false # Type: Boolean, Env: CAMUNDA_HUB_MANAGED
+    # The name of the physical tenant in the feed of Hub. If not set, the physical tenant ID. Every
+    # hub-managed physical tenant needs its own target.
+    target: null # Type: String, Env: CAMUNDA_HUB_TARGET
+  
   license: # Type: io.camunda.configuration.License  
     key: null # Type: String, Env: CAMUNDA_LICENSE_KEY
   

@@ -391,6 +391,8 @@ document.assigned
 document.default-store-id
 document.thread-pool-size
 expression.timeout
+hub.managed
+hub.target
 mode
 monitoring.jfr
 monitoring.metrics.actor
