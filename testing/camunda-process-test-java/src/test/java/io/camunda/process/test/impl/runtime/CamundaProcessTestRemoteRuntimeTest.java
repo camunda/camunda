@@ -32,6 +32,7 @@ import io.camunda.client.api.response.PartitionInfo;
 import io.camunda.client.api.response.Topology;
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
 import io.camunda.process.test.api.CamundaProcessTestRuntimeMode;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Arrays;
@@ -67,7 +68,7 @@ public class CamundaProcessTestRemoteRuntimeTest {
   @Test
   void shouldCreateRuntimeWithDefaults() {
     // given
-    final CamundaProcessTestRuntimeBuilder builder =
+    final CamundaProcessTestRuntimeBuilderImpl builder =
         CamundaProcessTestContainerRuntime.newBuilder()
             .withRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE);
 
