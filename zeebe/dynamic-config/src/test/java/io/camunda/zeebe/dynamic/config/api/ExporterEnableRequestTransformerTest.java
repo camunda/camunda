@@ -81,9 +81,27 @@ final class ExporterEnableRequestTransformerTest {
   }
 
   @Test
-  void shouldGenerateOperationsForATenantThatHasNeverConfiguredTheExporter() {
-    // given — enable does not require the exporter to already exist on the partition
+  void shouldRejectAnExporterThatIsNotConfiguredAnywhere() {
+    // given — enable, like disable, requires the exporter to be configured on a partition
     final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.empty());
+    final var clusterConfiguration =
+        withPartitionGroups(Map.of(TENANT_A, groupWithMembers(configWithoutExporter)));
+
+    // when
+    final var result = transformer.phases(clusterConfiguration);
+
+    // then
+    EitherAssert.assertThat(result).isLeft();
+    assertThat(result.getLeft())
+        .isInstanceOf(NotFound.class)
+        .hasMessageContaining("no matching exporters were found");
+  }
+
+  @Test
+  void shouldGenerateOperationsForATenantThatHasNeverConfiguredTheExporterWhenInitializingFrom() {
+    // given — the initializeFrom bootstrap can add an exporter that does not exist yet
+    final var transformer =
+        new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.of("otherExporter"));
     final var clusterConfiguration =
         withPartitionGroups(Map.of(TENANT_A, groupWithMembers(configWithoutExporter)));
 
@@ -94,6 +112,50 @@ final class ExporterEnableRequestTransformerTest {
     EitherAssert.assertThat(result).isRight();
     final var phase = (PartitionGroupPhase) result.get().getFirst();
     assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_A);
+  }
+
+  @Test
+  void shouldSkipPartitionsWhereTheExporterIsAlreadyEnabled() {
+    // given — enabling an already enabled exporter is rejected by the applier
+    final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.empty());
+    final var clusterConfiguration =
+        withPartitionGroups(
+            Map.of(
+                TENANT_A, groupWithMembers(configWithDisabledExporter),
+                TENANT_B, groupWithMembers(configWithEnabledExporter)));
+
+    // when
+    final var result = transformer.phases(clusterConfiguration);
+
+    // then
+    EitherAssert.assertThat(result).isRight();
+    final var phase = (PartitionGroupPhase) result.get().getFirst();
+    assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_A);
+  }
+
+  @Test
+  void shouldSkipPartitionsWhereTheExporterConfigurationIsNotFound() {
+    // given — enabling an exporter without configuration is rejected by the applier
+    final var configWithConfigNotFoundExporter =
+        new DynamicPartitionConfig(
+            new ExportingConfig(
+                ExportingState.EXPORTING,
+                Map.of(
+                    EXPORTER_ID, new ExporterState(1, State.CONFIG_NOT_FOUND, Optional.empty()))));
+    final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.empty());
+    final var clusterConfiguration =
+        withPartitionGroups(
+            Map.of(
+                TENANT_A, groupWithMembers(configWithConfigNotFoundExporter),
+                TENANT_B, groupWithMembers(configWithDisabledExporter)));
+
+    // when
+    final var result = transformer.phases(clusterConfiguration);
+
+    // then
+    EitherAssert.assertThat(result).isRight();
+    final var phase = (PartitionGroupPhase) result.get().getFirst();
+    assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_B);
   }
 
   @Test
