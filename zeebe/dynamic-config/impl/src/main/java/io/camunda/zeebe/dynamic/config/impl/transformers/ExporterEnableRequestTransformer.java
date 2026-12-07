@@ -11,7 +11,6 @@ import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationRequestFailedExce
 import io.camunda.zeebe.dynamic.config.impl.changes.ConfigurationChangeCoordinator.ConfigurationChangeRequest;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
-import io.camunda.zeebe.dynamic.config.state.ExporterState.State;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupConfiguration;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionEnableExporterOperation;
@@ -105,17 +104,14 @@ public final class ExporterEnableRequestTransformer implements ConfigurationChan
   }
 
   /**
-   * A partition can be enabled only if the exporter is configured there and not already enabled or
-   * missing its configuration, since the applier rejects those states permanently and the operation
-   * would be retried forever. The {@code initializeFrom} bootstrap can add an exporter that does
-   * not exist on the partition yet, so there the exporter's presence is not required.
+   * Skips only partitions that do not have the exporter at all: the applier accepts those, but the
+   * broker cannot enable an exporter it has no configuration for, so the operation would be retried
+   * forever. The {@code initializeFrom} bootstrap is the exception, as it adds an exporter that
+   * does not exist on the partition yet. Every other invalid state (already enabled, configuration
+   * not found, a missing or disabled exporter to initialize from) is left to the applier, which
+   * rejects it when the request is validated.
    */
   private boolean canEnable(final DynamicPartitionConfig config) {
-    final var exporterState = config.exporting().exporters().get(exporterId);
-    if (exporterState == null) {
-      return initializeFrom.isPresent();
-    }
-    return exporterState.state() != State.ENABLED
-        && exporterState.state() != State.CONFIG_NOT_FOUND;
+    return initializeFrom.isPresent() || config.exporting().exporters().containsKey(exporterId);
   }
 }
