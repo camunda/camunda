@@ -17,7 +17,10 @@ import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressBroadcaster;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
@@ -92,6 +95,10 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   private BackupManager backupManager;
   private CheckpointRecordsProcessor checkpointRecordsProcessor;
   private BackupStore backupStore;
+  private PartitionMessagingService messagingService;
+  private UploadProgress uploadProgress = UploadProgress.empty();
+  private UploadProgressDistributionService uploadProgressDistributionService;
+  private UploadProgressBroadcaster uploadProgressBroadcaster = UploadProgressBroadcaster.noop();
   private DynamicPartitionConfig partitionConfig;
   private ControllableStreamClock clock;
   private EngineSecurityConfig securityConfig;
@@ -264,7 +271,11 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
 
   @Override
   public PartitionMessagingService getMessagingService() {
-    return null;
+    return messagingService;
+  }
+
+  public void setMessagingService(final PartitionMessagingService messagingService) {
+    this.messagingService = messagingService;
   }
 
   @Override
@@ -378,6 +389,37 @@ public class TestPartitionTransitionContext implements PartitionTransitionContex
   @Override
   public void setBackupStore(final BackupStore backupStore) {
     this.backupStore = backupStore;
+  }
+
+  @Override
+  public UploadProgress getUploadProgress() {
+    return uploadProgress;
+  }
+
+  public void setUploadProgress(final UploadProgress uploadProgress) {
+    this.uploadProgress = uploadProgress;
+  }
+
+  @Override
+  public UploadProgressDistributionService getUploadProgressDistributionService() {
+    return uploadProgressDistributionService;
+  }
+
+  @Override
+  public void setUploadProgressDistributionService(
+      final UploadProgressDistributionService uploadProgressDistributionService) {
+    this.uploadProgressDistributionService = uploadProgressDistributionService;
+  }
+
+  @Override
+  public UploadProgressBroadcaster getUploadProgressBroadcaster() {
+    return uploadProgressBroadcaster;
+  }
+
+  @Override
+  public void setUploadProgressBroadcaster(
+      final UploadProgressBroadcaster uploadProgressBroadcaster) {
+    this.uploadProgressBroadcaster = uploadProgressBroadcaster;
   }
 
   @Override

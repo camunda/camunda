@@ -141,7 +141,10 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
     final var trackBackupMetadata = context.getBrokerCfg().getData().getBackup().isContinuous();
     final CheckpointRecordsProcessor checkpointRecordsProcessor =
         new CheckpointRecordsProcessor(
-            backupManager, context.getPartitionTransitionMeterRegistry(), trackBackupMetadata);
+            backupManager,
+            context.getPartitionTransitionMeterRegistry(),
+            trackBackupMetadata,
+            context.getUploadProgress());
     context.setCheckpointProcessor(checkpointRecordsProcessor);
   }
 
