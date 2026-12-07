@@ -24,6 +24,7 @@ import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.engine.state.immutable.VariableState;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.instance.RuntimeInstructionValue;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
@@ -248,6 +249,30 @@ public final class BpmnStateBehavior {
         variableValue,
         valueOffset,
         valueLength);
+  }
+
+  /**
+   * Sets the variable as in {@link #setLocalVariable(BpmnElementContext, DirectBuffer,
+   * DirectBuffer)}, but records the given source.
+   */
+  public void setLocalVariable(
+      final BpmnElementContext context,
+      final DirectBuffer variableName,
+      final DirectBuffer variableValue,
+      final VariableSourceRecord source) {
+    variableBehavior.setLocalVariable(
+        context.getElementInstanceKey(),
+        context.getProcessDefinitionKey(),
+        context.getProcessInstanceKey(),
+        context.getRootProcessInstanceKey(),
+        context.getStorageOrdinal(),
+        context.getBpmnProcessId(),
+        context.getTenantId(),
+        variableName,
+        variableValue,
+        0,
+        variableValue.capacity(),
+        source);
   }
 
   public void propagateVariable(final BpmnElementContext context, final DirectBuffer variableName) {
