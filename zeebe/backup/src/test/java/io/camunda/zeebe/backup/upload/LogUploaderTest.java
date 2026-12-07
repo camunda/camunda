@@ -1,0 +1,1832 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.backup.upload;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.atomix.raft.storage.serializer.ApplicationEntryEncoder;
+import io.atomix.raft.storage.serializer.EntryType;
+import io.atomix.raft.storage.serializer.MessageHeaderEncoder;
+import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
+import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.StoredObject;
+import io.camunda.zeebe.backup.common.BackupCompressionBudget;
+import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.segment.BackupSegment;
+import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
+import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
+import io.camunda.zeebe.backup.segment.BackupSegmentKey;
+import io.camunda.zeebe.backup.segment.HistoryManifest;
+import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.upload.LogUploader.Options;
+import io.camunda.zeebe.backup.upload.LogUploader.UploadResult;
+import io.camunda.zeebe.journal.JournalReader;
+import io.camunda.zeebe.journal.JournalRecord;
+import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
+import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
+import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableRecord;
+import io.camunda.zeebe.protocol.record.RecordType;
+import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.CRC32C;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+import net.jqwik.api.Tuple;
+import org.agrona.DirectBuffer;
+import org.agrona.ExpandableArrayBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+final class LogUploaderTest {
+
+  private static final String CLUSTER_ID = "cluster-test";
+  private static final String TENANT_ID = "default";
+  private static final int PARTITION_ID = 1;
+
+  /** Shared by every test; idle workers exit after the keep-alive, so it is never closed. */
+  private static final BackupCompressor COMPRESSOR =
+      BackupCompressor.create(
+          BackupCompressionBudget.withConcurrency(4), () -> null, 4, "log-uploader-test-");
+
+  @Test
+  void shouldDeferUploadUntilClusterIdIsAvailable(@TempDir final Path dir) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L);
+    final var clusterId = new AtomicReference<Optional<String>>(Optional.empty());
+    final var history = new DeterministicHistorySupplier(clusterId::get, TENANT_ID);
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var clockMillis = new AtomicLong(5_000L);
+    final var metrics =
+        new LogUploadMetrics(
+            new SimpleMeterRegistry(), () -> Instant.ofEpochMilli(clockMillis.get()));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            ignored -> {},
+            history,
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            metrics,
+            Options.DEFAULT);
+
+    // when - clusterId is initially missing
+    final var deferred = uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then - deferred with zero store writes and lag reported
+    assertThat(deferred).isEqualTo(UploadResult.Deferred.INSTANCE);
+    assertThat(store.list("", null, 100)).isEmpty();
+    assertThat(metrics.lagBytes()).isGreaterThan(0L);
+
+    // when - clusterId becomes available
+    clusterId.set(Optional.of(CLUSTER_ID));
+    final var result = uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then - uploads segment, advances progress, clears lag
+    assertThat(result).isInstanceOf(UploadResult.Uploaded.class);
+    final var uploaded = (UploadResult.Uploaded) result;
+    assertThat(uploaded.objectsWritten()).isEqualTo(1);
+    assertThat(uploaded.position().index()).isEqualTo(1L);
+    assertThat(uploaded.position().position()).hasValue(10L);
+    assertThat(uploaded.position().contiguous()).isTrue();
+    assertThat(metrics.lagBytes()).isZero();
+    assertThat(metrics.lagSeconds()).isZero();
+  }
+
+  @Test
+  void shouldWriteHistoryManifestOnceAndSkipNoOpTicks(@TempDir final Path dir) throws IOException {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var putCount = new AtomicInteger();
+    final var countingStore = wrappingStore(store, putCount, null);
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L);
+    journal.appendApplication(2, 20, 2_000L);
+    final var history = new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID);
+    final var historyInfo = history.current().orElseThrow();
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var metrics = new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system());
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            countingStore,
+            journal::openReader,
+            progress,
+            broadcasts::add,
+            history,
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            metrics,
+            Options.DEFAULT);
+
+    // when - initial upload, idle tick, then one more appended entry
+    final var first = (UploadResult.Uploaded) uploader.uploadUpTo(Long.MAX_VALUE);
+    final int putsAfterFirst = putCount.get();
+    final var idle = uploader.uploadUpTo(Long.MAX_VALUE);
+    final int putsAfterIdle = putCount.get();
+    journal.appendApplication(3, 30, 3_000L);
+    final var second = (UploadResult.Uploaded) uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then
+    assertThat(first.objectsWritten()).isEqualTo(1);
+    assertThat(putsAfterFirst).isEqualTo(2); // 1 manifest + 1 segment
+    assertThat(broadcasts).containsExactly(first.position(), second.position());
+    final byte[] manifestBytes =
+        store.get(logId.historyManifestKey(historyInfo.historyId())).orElseThrow();
+    final var manifest = HistoryManifest.fromJson(manifestBytes);
+    assertThat(manifest.historyId()).isEqualTo(historyInfo.historyId());
+    assertThat(manifest.partitionId()).isEqualTo(PARTITION_ID);
+    assertThat(manifest.createdAt()).isEqualTo(DeterministicHistorySupplier.FIXED_CREATED_AT);
+    assertThat(idle).isEqualTo(new UploadResult.UpToDate(2L));
+    assertThat(putsAfterIdle).isEqualTo(2);
+    assertThat(second.objectsWritten()).isEqualTo(1);
+    assertThat(second.position().index()).isEqualTo(3L);
+    assertThat(second.position().position()).hasValue(30L);
+    assertThat(putCount.get()).isEqualTo(3);
+    final var recovered = readAllEntries(store, logId, historyInfo.historyId());
+    assertThat(recovered).extracting(BackupSegmentEntry::index).containsExactly(1L, 2L, 3L);
+  }
+
+  @Test
+  void shouldCutChunksAtMaxObjectBytesEndingOnApplicationEntry(@TempDir final Path dir)
+      throws IOException {
+    // given - size threshold 1 byte above entry 1 forces chunk 1 to cross on non-app entry 2
+    // and continue through application entry 3 before cutting
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L, 400);
+    journal.appendInitial(2);
+    journal.appendApplication(3, 20, 2_000L, 400);
+    journal.appendApplication(4, 30, 3_000L, 400);
+    final var history = new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID);
+    final var historyInfo = history.current().orElseThrow();
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var metrics = new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system());
+    final int entry1Size = journal.entrySize(1);
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            ignored -> {},
+            history,
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            metrics,
+            Options.DEFAULT.withMaxObjectBytes(entry1Size + 1).withMaxFrameBytes(entry1Size + 1));
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then
+    assertThat(result.objectsWritten()).isEqualTo(2);
+    final long totalStoredBytes =
+        store.list(logId.segmentsPrefix(historyInfo.historyId()), null, 100).stream()
+            .mapToLong(StoredObject::size)
+            .sum();
+    assertThat(result.compressedBytes()).isEqualTo(totalStoredBytes);
+    final var segs =
+        store.list(logId.segmentsPrefix(historyInfo.historyId()), null, 100).stream()
+            .map(o -> BackupSegmentKey.tryParse(o.key()).orElseThrow())
+            .toList();
+    assertThat(segs).extracting(BackupSegmentKey::lastIndex).containsExactly(3L, 4L);
+    final var recovered = readAllEntries(store, logId, historyInfo.historyId());
+    assertThat(recovered).extracting(BackupSegmentEntry::index).containsExactly(1L, 2L, 3L, 4L);
+  }
+
+  @Test
+  void shouldHonorInitialStartIndexWhenProgressAndStoreAreEmpty(@TempDir final Path dir)
+      throws IOException {
+    // given - last confirmed checkpoint at index 3
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var history = new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID);
+    final var historyInfo = history.current().orElseThrow();
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            history,
+            () -> 3L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then
+    assertThat(result.position().index()).isEqualTo(5L);
+    assertThat(result.position().position()).hasValue(50L);
+    final var recovered = readAllEntries(store, logId, historyInfo.historyId());
+    assertThat(recovered).extracting(BackupSegmentEntry::index).containsExactly(3L, 4L, 5L);
+  }
+
+  @Test
+  void shouldRecoverFromObjectStoreOnLeaderFailoverAfterSnapshotTransfer(@TempDir final Path dir)
+      throws IOException {
+    // given - leader 1 uploads 1..5 and recordless 6; journal compacts to 7; leader 2 has stale
+    // local progress at index 2 after snapshot transfer
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    journal.appendInitial(6);
+    final var history = new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID);
+    final var historyInfo = history.current().orElseThrow();
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var metrics = new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system());
+    final var leader1 =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("leader1")), dir, Options.DEFAULT);
+    leader1.uploadUpTo(5L);
+    leader1.uploadUpTo(6L);
+    journal.appendApplication(7, 70, 7_000L);
+    journal.compactBefore(7L);
+
+    final var leader2Progress = FileUploadProgress.open(dir.resolve("leader2"));
+    leader2Progress.advance(UploadedPosition.of(historyInfo.historyId().toString(), 2L, 20L, true));
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var leader2 =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            leader2Progress,
+            broadcasts::add,
+            history,
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch2"),
+            metrics,
+            Options.DEFAULT);
+
+    // when
+    final var result = (UploadResult.Uploaded) leader2.uploadUpTo(Long.MAX_VALUE);
+
+    // then - recovered tail (index 6, position 50 via lookback) and uploaded index 7 contiguously
+    assertThat(result.position().index()).isEqualTo(7L);
+    assertThat(result.position().position()).hasValue(70L);
+    assertThat(result.position().contiguous()).isTrue();
+    assertThat(leader2Progress.current()).contains(result.position());
+    assertThat(broadcasts).hasSize(2);
+    assertThat(broadcasts.get(0).index()).isEqualTo(6L);
+    assertThat(broadcasts.get(0).position()).hasValue(50L);
+    final var recovered = readAllEntries(store, logId, historyInfo.historyId());
+    assertThat(recovered)
+        .extracting(BackupSegmentEntry::index)
+        .containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L);
+  }
+
+  @Test
+  void shouldFailWithUploadGapExceptionWhenGapDetectedInContinuousMode(@TempDir final Path dir) {
+    // given - upload 1..3 then compact away 4..6
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        defaultUploader(store, journal, progress, dir, Options.DEFAULT.withAllowGaps(false));
+    uploader.uploadUpTo(3L);
+    journal.compactBefore(7L);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(10L))
+        .isInstanceOf(UploadGapException.class)
+        .satisfies(
+            e -> {
+              final var gap = (UploadGapException) e;
+              assertThat(gap.expectedNextIndex()).isEqualTo(4L);
+              assertThat(gap.journalFirstIndex()).isEqualTo(7L);
+              assertThat(gap.storeLastIndex()).hasValue(3L);
+            });
+  }
+
+  @Test
+  void shouldMarkNonContiguousWhenGapDetectedAndGapsAllowed(@TempDir final Path dir) {
+    // given - upload 1..3 then compact away 4..6
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    defaultUploader(store, journal, progress, dir, Options.DEFAULT).uploadUpTo(3L);
+    journal.compactBefore(7L);
+    final var uploader =
+        defaultUploader(store, journal, progress, dir, Options.DEFAULT.withAllowGaps(true));
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(10L);
+
+    // then
+    assertThat(result.position().index()).isEqualTo(10L);
+    assertThat(result.position().contiguous()).isFalse();
+  }
+
+  @Test
+  void shouldNeverReadJournalOrCallStoreInsideCompression(@TempDir final Path dir) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var workerPrefix = "checked-" + UUID.randomUUID() + "-";
+    final var compressor = singleWorkerCompressor(workerPrefix);
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 6; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L, 400);
+    }
+    final var permitHeldDuringStoreIo = new AtomicBoolean(false);
+    final var permitHeldDuringJournalRead = new AtomicBoolean(false);
+    final var checkedStore =
+        wrappingStore(
+            store,
+            new AtomicInteger(),
+            () -> {
+              if (isCompressorWorker(workerPrefix)) {
+                permitHeldDuringStoreIo.set(true);
+              }
+            });
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            checkedStore,
+            () -> {
+              final var inner = journal.openReader();
+              return new JournalReader() {
+                @Override
+                public long seek(final long index) {
+                  return inner.seek(index);
+                }
+
+                @Override
+                public long seekToFirst() {
+                  return inner.seekToFirst();
+                }
+
+                @Override
+                public long seekToLast() {
+                  return inner.seekToLast();
+                }
+
+                @Override
+                public long seekToAsqn(final long asqn) {
+                  return inner.seekToAsqn(asqn);
+                }
+
+                @Override
+                public long seekToAsqn(final long asqn, final long indexUpperBound) {
+                  return inner.seekToAsqn(asqn, indexUpperBound);
+                }
+
+                @Override
+                public long getNextIndex() {
+                  return inner.getNextIndex();
+                }
+
+                @Override
+                public long bytesUntilEnd() {
+                  return inner.bytesUntilEnd();
+                }
+
+                @Override
+                public boolean hasNext() {
+                  return inner.hasNext();
+                }
+
+                @Override
+                public JournalRecord next() {
+                  if (isCompressorWorker(workerPrefix)) {
+                    permitHeldDuringJournalRead.set(true);
+                  }
+                  return inner.next();
+                }
+
+                @Override
+                public void close() {
+                  inner.close();
+                }
+              };
+            },
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            compressor,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT
+                .withMaxObjectBytes(1_200)
+                .withMaxFrameBytes(500)
+                .withSpillThresholdBytes(128));
+
+    // when
+    final UploadResult.Uploaded result;
+    try (compressor) {
+      result = (UploadResult.Uploaded) uploader.uploadUpTo(Long.MAX_VALUE);
+      assertThat(compressorWorkerExists(workerPrefix)).isTrue();
+    }
+
+    // then
+    assertThat(result.objectsWritten()).isGreaterThanOrEqualTo(2);
+    assertThat(permitHeldDuringJournalRead.get()).isFalse();
+    assertThat(permitHeldDuringStoreIo.get()).isFalse();
+    assertThat(dir.resolve("scratch")).isEmptyDirectory();
+  }
+
+  @Test
+  void shouldPreserveChunkProgressAcrossMidCatchupStoreOutage(@TempDir final Path dir) {
+    // given - fail on put #3 (1=manifest, 2=chunk1, 3=chunk2)
+    final var store = new InMemoryObjectStore();
+    final var failOnPutNumber = new AtomicInteger(3);
+    final var putCounter = new AtomicInteger();
+    final var flakyStore =
+        wrappingStore(
+            store,
+            putCounter,
+            () -> {
+              if (putCounter.get() == failOnPutNumber.get()) {
+                throw new IllegalStateException("simulated store outage");
+              }
+            });
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 6; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L, 400);
+    }
+    final var metrics =
+        new LogUploadMetrics(new SimpleMeterRegistry(), () -> Instant.ofEpochMilli(10_000L));
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            flakyStore,
+            journal::openReader,
+            progress,
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            metrics,
+            Options.DEFAULT.withMaxObjectBytes(500).withMaxFrameBytes(500));
+
+    // when - first run fails on chunk 2
+    assertThatThrownBy(() -> uploader.uploadUpTo(Long.MAX_VALUE))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("simulated store outage");
+
+    // then - chunk 1 progress persisted and remaining lag reported
+    assertThat(progress.current()).isPresent();
+    assertThat(progress.current().get().index()).isGreaterThan(0L).isLessThan(6L);
+    assertThat(metrics.lagBytes()).isGreaterThan(0L);
+    assertThat(metrics.lagSeconds()).isGreaterThan(0.0);
+
+    // when - store recovers and upload retries
+    failOnPutNumber.set(Integer.MAX_VALUE);
+    final var recovered = (UploadResult.Uploaded) uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then - remaining chunks upload and lag drops to 0
+    assertThat(recovered.position().index()).isEqualTo(6L);
+    assertThat(metrics.lagBytes()).isZero();
+    assertThat(metrics.lagSeconds()).isZero();
+  }
+
+  @Test
+  void shouldReturnUpToDateWhenTargetIsBelowUploadedIndex(@TempDir final Path dir) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var uploader =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("progress")), dir, Options.DEFAULT);
+    uploader.uploadUpTo(3L);
+
+    // when
+    final var result = uploader.uploadUpTo(2L);
+
+    // then
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(3L));
+  }
+
+  @Test
+  void shouldContinueContiguouslyAtExactCompactionBoundary(@TempDir final Path dir) {
+    // given - upload 1..3 then compact strictly before 4 (exact boundary)
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var uploader =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("progress")), dir, Options.DEFAULT);
+    uploader.uploadUpTo(3L);
+    journal.compactBefore(4L);
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(4L);
+
+    // then
+    assertThat(result.position().index()).isEqualTo(4L);
+    assertThat(result.position().contiguous()).isTrue();
+  }
+
+  @Test
+  void shouldResetUploadProgressWhenSwitchingToNewHistory(@TempDir final Path dir) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var currentHistory =
+        new AtomicReference<>(
+            new HistorySupplier.HistoryInfo(
+                CLUSTER_ID, TENANT_ID, java.util.UUID.randomUUID(), Instant.EPOCH));
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            ignored -> {},
+            () -> Optional.of(currentHistory.get()),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+    uploader.uploadUpTo(3L);
+    final var history2 =
+        new HistorySupplier.HistoryInfo(
+            CLUSTER_ID, TENANT_ID, java.util.UUID.randomUUID(), Instant.EPOCH);
+    currentHistory.set(history2);
+
+    // when
+    final var switched = (UploadResult.Uploaded) uploader.uploadUpTo(5L);
+
+    // then
+    assertThat(switched.position().historyId()).isEqualTo(history2.historyId().toString());
+    assertThat(progress.current()).contains(switched.position());
+  }
+
+  @Test
+  void shouldRestoreInterruptFlagAndUnlockWhenInterruptedWaitingForCompressionBudget(
+      @TempDir final Path dir) throws Exception {
+    // given - another compressor holds the only permit of the shared budget
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L);
+    final var budget = BackupCompressionBudget.withConcurrency(1);
+    final var permitHeld = new CountDownLatch(1);
+    final var releasePermit = new CompletableFuture<Void>();
+    try (final var otherCompressor = BackupCompressor.create(budget, () -> null, 1, "other-");
+        final var compressor = BackupCompressor.create(budget, () -> null, 1, "uploader-")) {
+      // release the permit before closing the compressors, which wait for their workers to exit
+      try {
+        final var holder =
+            Thread.ofPlatform()
+                .start(
+                    () -> {
+                      try {
+                        otherCompressor.compress(
+                            () -> {
+                              permitHeld.countDown();
+                              return awaitRelease(releasePermit);
+                            });
+                      } catch (final IOException e) {
+                        throw new UncheckedIOException(e);
+                      }
+                    });
+        assertThat(permitHeld.await(5, TimeUnit.SECONDS)).isTrue();
+        final var uploader =
+            new LogUploader(
+                PARTITION_ID,
+                store,
+                journal::openReader,
+                FileUploadProgress.open(dir.resolve("progress")),
+                ignored -> {},
+                new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+                () -> 0L,
+                compressor,
+                dir.resolve("scratch"),
+                new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+                Options.DEFAULT);
+
+        // when - interrupt an upload blocked on the compression budget
+        final var interruptedFlag = new AtomicBoolean(false);
+        final var thrown = new AtomicReference<Throwable>();
+        final var worker =
+            Thread.ofPlatform()
+                .start(
+                    () -> {
+                      try {
+                        uploader.uploadUpTo(1L);
+                      } catch (final Throwable t) {
+                        thrown.set(t);
+                        interruptedFlag.set(Thread.currentThread().isInterrupted());
+                      }
+                    });
+        awaitCondition(
+            () -> worker.getState() == Thread.State.WAITING, java.time.Duration.ofSeconds(5));
+        worker.interrupt();
+        worker.join(5_000L);
+        releasePermit.complete(null);
+        holder.join(5_000L);
+
+        // then - interrupt flag preserved, InterruptedIOException surfaced, uploadLock released
+        assertThat(interruptedFlag.get()).isTrue();
+        assertThat(thrown.get()).isInstanceOf(UncheckedIOException.class);
+        assertThat(thrown.get().getCause()).isInstanceOf(InterruptedIOException.class);
+        assertThat(store.list("", null, 100))
+            .extracting(StoredObject::key)
+            .noneMatch(key -> key.endsWith(".seg"));
+        final var nextResult = new AtomicReference<UploadResult>();
+        final var otherThread =
+            Thread.ofPlatform().start(() -> nextResult.set(uploader.uploadUpTo(1L)));
+        otherThread.join(5_000L);
+        assertThat(nextResult.get()).isInstanceOf(UploadResult.Uploaded.class);
+      } finally {
+        releasePermit.complete(null);
+      }
+    }
+  }
+
+  /** Waits interruptibly and boundedly, so closing the compressor can always stop the task. */
+  private static Void awaitRelease(final CompletableFuture<Void> release) throws IOException {
+    try {
+      return release.get(10, TimeUnit.SECONDS);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new InterruptedIOException("Interrupted while holding the compression permit");
+    } catch (final ExecutionException | TimeoutException e) {
+      throw new IOException(e);
+    }
+  }
+
+  @Test
+  void shouldDetectGapWhenTargetIsBelowJournalFirstIndex(@TempDir final Path dir) {
+    // given - upload 1..3, compact away 4..6 (journal starts at 7)
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var uploader =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("progress")), dir, Options.DEFAULT);
+    uploader.uploadUpTo(3L);
+    journal.compactBefore(7L);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(6L))
+        .isInstanceOf(UploadGapException.class)
+        .satisfies(
+            e -> {
+              final var gap = (UploadGapException) e;
+              assertThat(gap.expectedNextIndex()).isEqualTo(4L);
+              assertThat(gap.journalFirstIndex()).isEqualTo(7L);
+              assertThat(gap.storeLastIndex()).hasValue(3L);
+            });
+  }
+
+  @Test
+  void shouldDetectGapWhenJournalIsEmptyAfterSnapshotCompaction(@TempDir final Path dir) {
+    // given - upload 1..3, then compact past all entries (journalFirstIndex = 11, empty)
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var uploader =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("progress")), dir, Options.DEFAULT);
+    uploader.uploadUpTo(3L);
+    journal.compactBefore(11L);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(Long.MAX_VALUE))
+        .isInstanceOf(UploadGapException.class)
+        .satisfies(
+            e -> {
+              final var gap = (UploadGapException) e;
+              assertThat(gap.expectedNextIndex()).isEqualTo(4L);
+              assertThat(gap.journalFirstIndex()).isEqualTo(11L);
+            });
+  }
+
+  @Test
+  void shouldFailWhenInitialCheckpointWasCompactedInStrictMode(@TempDir final Path dir) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    journal.compactBefore(7L);
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            FileUploadProgress.open(dir.resolve("strict-progress")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 3L,
+            COMPRESSOR,
+            dir.resolve("strict-scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(10L))
+        .isInstanceOf(UploadGapException.class)
+        .satisfies(
+            e -> {
+              final var gap = (UploadGapException) e;
+              assertThat(gap.expectedNextIndex()).isEqualTo(3L);
+              assertThat(gap.journalFirstIndex()).isEqualTo(7L);
+              assertThat(gap.storeLastIndex()).isEmpty();
+            });
+  }
+
+  @Test
+  void shouldMarkNonContiguousWhenInitialCheckpointWasCompactedAndGapsAllowed(
+      @TempDir final Path dir) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 10; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    journal.compactBefore(7L);
+    final var progress = FileUploadProgress.open(dir.resolve("lenient-progress"));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 3L,
+            COMPRESSOR,
+            dir.resolve("lenient-scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT.withAllowGaps(true));
+
+    // when
+    final var uploaded = (UploadResult.Uploaded) uploader.uploadUpTo(10L);
+
+    // then
+    assertThat(uploaded.position().index()).isEqualTo(10L);
+    assertThat(uploaded.position().contiguous()).isFalse();
+    assertThat(progress.current()).get().extracting(UploadedPosition::contiguous).isEqualTo(false);
+  }
+
+  @Test
+  void shouldIgnoreCorruptOrMismatchedTailSegmentDuringStoreRecovery(@TempDir final Path dir)
+      throws IOException {
+    // given - upload valid 1..3, plant mismatched-footer key at 5 and truncated key at 6
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 6; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var history = new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID);
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var historyId = history.current().orElseThrow().historyId();
+    defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT)
+        .uploadUpTo(3L);
+    final String validSegKey =
+        store.list(logId.segmentsPrefix(historyId), null, 100).getFirst().key();
+    final byte[] validSegBytes = store.get(validSegKey).orElseThrow();
+    store.put(BackupSegmentKey.random(logId, historyId, 5L).key(), validSegBytes);
+    store.put(BackupSegmentKey.random(logId, historyId, 6L).key(), new byte[] {1, 2, 3, 4});
+    final var uploader =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p2")), dir, Options.DEFAULT);
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(6L);
+
+    // then - resumed from 4 (ignoring corrupt/mismatched tails at 5 & 6)
+    assertThat(result.position().index()).isEqualTo(6L);
+    final var segsEndingAt6 =
+        store.list(logId.segmentsPrefix(historyId), null, 100).stream()
+            .filter(o -> BackupSegmentKey.parse(o.key()).lastIndex() == 6L && o.size() > 10)
+            .toList();
+    assertThat(segsEndingAt6).hasSize(1);
+    final var footer =
+        BackupSegmentFooter.decode(store.get(segsEndingAt6.getFirst().key()).orElseThrow());
+    assertThat(footer.indices().first()).isEqualTo(4L);
+    assertThat(footer.indices().last()).isEqualTo(6L);
+  }
+
+  @Test
+  void shouldPreserveNonContiguousFlagAcrossStoreRecoveryAfterClearingLocalProgress(
+      @TempDir final Path dir) {
+    // given - upload 1..3, gap across 4..6, upload 7..10 with contiguous=false, clear local state
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 12; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    final var uploader =
+        defaultUploader(store, journal, progress, dir, Options.DEFAULT.withAllowGaps(true));
+    uploader.uploadUpTo(3L);
+    journal.compactBefore(7L);
+    final var afterGap = (UploadResult.Uploaded) uploader.uploadUpTo(10L);
+    assertThat(afterGap.position().contiguous()).isFalse();
+    progress.clearAt(1L);
+
+    // when
+    final var nextUpload = (UploadResult.Uploaded) uploader.uploadUpTo(12L);
+
+    // then
+    assertThat(nextUpload.position().index()).isEqualTo(12L);
+    assertThat(nextUpload.position().contiguous()).isFalse();
+    assertThat(progress.current()).get().extracting(UploadedPosition::contiguous).isEqualTo(false);
+  }
+
+  @Test
+  void shouldPublishInitialBacklogLagMetricsEvenWhenInitialStoreListFails(@TempDir final Path dir) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var failingStore =
+        new ObjectStore() {
+          @Override
+          public void put(final String key, final byte[] content) {
+            throw new IllegalStateException("store unreachable");
+          }
+
+          @Override
+          public void putFile(final String key, final Path file) {
+            throw new IllegalStateException("store unreachable");
+          }
+
+          @Override
+          public Optional<byte[]> get(final String key) {
+            return store.get(key);
+          }
+
+          @Override
+          public Optional<InputStream> openStream(final String key) {
+            return store.openStream(key);
+          }
+
+          @Override
+          public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+            return store.getRange(key, offset, length);
+          }
+
+          @Override
+          public Optional<InputStream> openRange(
+              final String key, final long offset, final long length) {
+            return store.openRange(key, offset, length);
+          }
+
+          @Override
+          public Optional<StoredObject> head(final String key) {
+            return store.head(key);
+          }
+
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final String startAfter, final int maxKeys) {
+            throw new IllegalStateException("store unreachable on list");
+          }
+
+          @Override
+          public void delete(final String key) {}
+
+          @Override
+          public void deletePrefix(final String prefix) {}
+        };
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var metrics = new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system());
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            failingStore,
+            journal::openReader,
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            metrics,
+            Options.DEFAULT);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(Long.MAX_VALUE))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("store unreachable on list");
+    assertThat(metrics.lagBytes()).isGreaterThan(0L);
+    assertThat(metrics.heldLogBytes()).isGreaterThan(0L);
+  }
+
+  @Test
+  void shouldLookBackBeyondSixteenRecordlessSegmentsToRecoverLastPosition(@TempDir final Path dir) {
+    // given - 1 application segment followed by 20 recordless segments
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 777L, 1_000L);
+    final var uploader1 =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT);
+    uploader1.uploadUpTo(1L);
+    for (long i = 2; i <= 21; i++) {
+      journal.appendInitial(i);
+      uploader1.uploadUpTo(i);
+    }
+    final var recoveredProgress = FileUploadProgress.open(dir.resolve("p2"));
+    final var uploader2 = defaultUploader(store, journal, recoveredProgress, dir, Options.DEFAULT);
+
+    // when
+    final var result = uploader2.uploadUpTo(21L);
+
+    // then
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(21L));
+    assertThat(recoveredProgress.current()).isPresent();
+    assertThat(recoveredProgress.current().get().index()).isEqualTo(21L);
+    assertThat(recoveredProgress.current().get().position()).hasValue(777L);
+  }
+
+  @Test
+  void shouldSplitTrailingNonApplicationEntriesIntoSeparateRecordlessSegment(
+      @TempDir final Path dir) throws IOException {
+    // given - [App(1), Initial(2), Initial(3)]
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 100L, 1_000L, 300);
+    journal.appendInitial(2);
+    journal.appendInitial(3);
+    final var history = new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID);
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var historyId = history.current().orElseThrow().historyId();
+    final var uploader =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("progress")), dir, Options.DEFAULT);
+
+    // when
+    final var result = (UploadResult.Uploaded) uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then - [1] ends on App, [2..3] is a separate recordless segment
+    assertThat(result.objectsWritten()).isEqualTo(2);
+    assertThat(result.position().index()).isEqualTo(3L);
+    assertThat(result.position().position()).hasValue(100L);
+    final var segments = store.list(logId.segmentsPrefix(historyId), null, 100);
+    assertThat(segments).hasSize(2);
+    final var firstFooter =
+        BackupSegmentFooter.decode(store.get(segments.get(0).key()).orElseThrow());
+    final var secondFooter =
+        BackupSegmentFooter.decode(store.get(segments.get(1).key()).orElseThrow());
+    assertThat(firstFooter.indices().first()).isEqualTo(1L);
+    assertThat(firstFooter.indices().last()).isEqualTo(1L);
+    assertThat(firstFooter.positions()).isPresent();
+    assertThat(secondFooter.indices().first()).isEqualTo(2L);
+    assertThat(secondFooter.indices().last()).isEqualTo(3L);
+    assertThat(secondFooter.positions()).isEmpty();
+    final var decoded = readAllEntries(store, logId, historyId);
+    assertThat(decoded).extracting(BackupSegmentEntry::index).containsExactly(1L, 2L, 3L);
+  }
+
+  @Test
+  void shouldReportOldestPendingRecordAgeAndHeldBytesAcrossOutageCatchupAndRecordlessTail(
+      @TempDir final Path dir) {
+    // given - oldest pending record is 3600s behind current clock (1_000ms vs 3_601_000ms)
+    final var store = new InMemoryObjectStore();
+    final var failList = new AtomicBoolean(true);
+    final var flakyStore =
+        new ObjectStore() {
+          @Override
+          public void put(final String key, final byte[] content) {
+            store.put(key, content);
+          }
+
+          @Override
+          public void putFile(final String key, final Path file) {
+            store.putFile(key, file);
+          }
+
+          @Override
+          public Optional<byte[]> get(final String key) {
+            return store.get(key);
+          }
+
+          @Override
+          public Optional<InputStream> openStream(final String key) {
+            return store.openStream(key);
+          }
+
+          @Override
+          public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+            return store.getRange(key, offset, length);
+          }
+
+          @Override
+          public Optional<InputStream> openRange(
+              final String key, final long offset, final long length) {
+            return store.openRange(key, offset, length);
+          }
+
+          @Override
+          public Optional<StoredObject> head(final String key) {
+            return store.head(key);
+          }
+
+          @Override
+          public List<StoredObject> list(
+              final String prefix, final String startAfter, final int limit) {
+            if (failList.get()) {
+              throw new IllegalStateException("initial store outage");
+            }
+            return store.list(prefix, startAfter, limit);
+          }
+
+          @Override
+          public void delete(final String key) {
+            store.delete(key);
+          }
+
+          @Override
+          public void deletePrefix(final String prefix) {
+            store.deletePrefix(prefix);
+          }
+        };
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L);
+    journal.appendApplication(2, 20, 2_000L);
+    final var metrics =
+        new LogUploadMetrics(new SimpleMeterRegistry(), () -> Instant.ofEpochMilli(3_601_000L));
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            flakyStore,
+            journal::openReader,
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            metrics,
+            Options.DEFAULT);
+
+    // when - initial list fails
+    assertThatThrownBy(() -> uploader.uploadUpTo(Long.MAX_VALUE))
+        .isInstanceOf(IllegalStateException.class);
+
+    // then - reports true 3600s backlog age and held bytes
+    assertThat(metrics.lagBytes()).isGreaterThan(0L);
+    assertThat(metrics.heldLogBytes()).isGreaterThan(0L);
+    assertThat(metrics.lagSeconds()).isEqualTo(3_600.0);
+
+    // when - store recovers and catches up on application entries
+    failList.set(false);
+    uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then - both lag and held bytes drop to zero
+    assertThat(metrics.lagBytes()).isZero();
+    assertThat(metrics.lagSeconds()).isZero();
+    assertThat(metrics.heldLogBytes()).isZero();
+
+    // when - trailing recordless entry is uploaded
+    journal.appendInitial(3);
+    uploader.uploadUpTo(Long.MAX_VALUE);
+
+    // then - lag is 0 while heldLogBytes reflects trailing recordless entry behind position 20
+    assertThat(metrics.lagBytes()).isZero();
+    assertThat(metrics.heldLogBytes()).isEqualTo(journal.entrySize(3));
+  }
+
+  @Test
+  void shouldResumeFromNewerConfirmedCheckpointWhenReEnabledOverStaleStoreTail(
+      @TempDir final Path dir) {
+    // given - upload 1..3, disable (clearing local progress), advance & compact to checkpoint 100
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    for (long i = 1; i <= 5; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    final var progress = FileUploadProgress.open(dir.resolve("progress"));
+    defaultUploader(store, journal, progress, dir, Options.DEFAULT).uploadUpTo(3L);
+    progress.clearAt(1L);
+    for (long i = 100; i <= 102; i++) {
+      journal.appendApplication(i, i * 10, i * 1_000L);
+    }
+    journal.compactBefore(100L);
+    final var reEnabled =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            progress,
+            ignored -> {},
+            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+            () -> 100L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT);
+
+    // when - re-enabled over stale tail, then local progress cleared again
+    final var uploaded = (UploadResult.Uploaded) reEnabled.uploadUpTo(102L);
+    progress.clearAt(2L);
+    journal.appendApplication(103, 1030, 103_000L);
+    final var next = (UploadResult.Uploaded) reEnabled.uploadUpTo(103L);
+
+    // then - resumed cleanly at 100 and preserved contiguous=false across subsequent recovery
+    assertThat(uploaded.position().index()).isEqualTo(102L);
+    assertThat(uploaded.position().contiguous()).isFalse();
+    assertThat(next.position().contiguous()).isFalse();
+  }
+
+  @Test
+  void shouldFlushFramePerHeldEntryWhenDrainingTrailingNonAppEntries(@TempDir final Path dir)
+      throws IOException {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 10, 1_000L, 40);
+    for (long i = 2; i <= 10; i++) {
+      journal.appendInitial(i);
+    }
+    journal.appendApplication(11, 110, 11_000L, 40);
+    final var workerPrefix = "checked-" + UUID.randomUUID() + "-";
+    final var compressor = singleWorkerCompressor(workerPrefix);
+    final var permitHeldDuringRead = new AtomicBoolean(false);
+    final var history = new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID);
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var historyId = history.current().orElseThrow().historyId();
+    final var uploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            () -> {
+              final var inner = journal.openReader();
+              return new JournalReader() {
+                @Override
+                public long seek(final long index) {
+                  return inner.seek(index);
+                }
+
+                @Override
+                public long seekToFirst() {
+                  return inner.seekToFirst();
+                }
+
+                @Override
+                public long seekToLast() {
+                  return inner.seekToLast();
+                }
+
+                @Override
+                public long seekToAsqn(final long asqn) {
+                  return inner.seekToAsqn(asqn);
+                }
+
+                @Override
+                public long seekToAsqn(final long asqn, final long indexUpperBound) {
+                  return inner.seekToAsqn(asqn, indexUpperBound);
+                }
+
+                @Override
+                public long getNextIndex() {
+                  return inner.getNextIndex();
+                }
+
+                @Override
+                public long bytesUntilEnd() {
+                  return inner.bytesUntilEnd();
+                }
+
+                @Override
+                public boolean hasNext() {
+                  return inner.hasNext();
+                }
+
+                @Override
+                public JournalRecord next() {
+                  if (isCompressorWorker(workerPrefix)) {
+                    permitHeldDuringRead.set(true);
+                  }
+                  return inner.next();
+                }
+
+                @Override
+                public void close() {
+                  inner.close();
+                }
+              };
+            },
+            FileUploadProgress.open(dir.resolve("progress")),
+            ignored -> {},
+            history,
+            () -> 0L,
+            compressor,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT.withMaxObjectBytes(16 * 1024).withMaxFrameBytes(250));
+
+    // when
+    final UploadResult.Uploaded uploaded;
+    try (compressor) {
+      uploaded = (UploadResult.Uploaded) uploader.uploadUpTo(11L);
+    }
+
+    // then
+    assertThat(uploaded.position().index()).isEqualTo(11L);
+    assertThat(permitHeldDuringRead.get()).isFalse();
+    final var decoded = readAllEntries(store, logId, historyId);
+    assertThat(decoded)
+        .extracting(BackupSegmentEntry::index)
+        .containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L);
+  }
+
+  @Test
+  void shouldRecoverTailAndPositionAcrossMultipleListPages(@TempDir final Path dir) {
+    // given - 1 app segment + 10 recordless segments + corrupt tail spanning 4 pages (pageSize=3)
+    final var store = new InMemoryObjectStore();
+    final var journal = new FakeJournal();
+    journal.appendApplication(1, 555L, 1_000L);
+    final var writerUploader =
+        defaultUploader(
+            store, journal, FileUploadProgress.open(dir.resolve("p1")), dir, Options.DEFAULT);
+    writerUploader.uploadUpTo(1L);
+    for (long i = 2; i <= 11; i++) {
+      journal.appendInitial(i);
+      writerUploader.uploadUpTo(i);
+    }
+    final var history = new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID);
+    final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+    final var historyId = history.current().orElseThrow().historyId();
+    store.put(BackupSegmentKey.random(logId, historyId, 99L).key(), new byte[] {9, 9, 9});
+    final var recoveredProgress = FileUploadProgress.open(dir.resolve("p2"));
+    final var pagedUploader =
+        new LogUploader(
+            PARTITION_ID,
+            store,
+            journal::openReader,
+            recoveredProgress,
+            ignored -> {},
+            history,
+            () -> 0L,
+            COMPRESSOR,
+            dir.resolve("scratch"),
+            new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+            Options.DEFAULT,
+            3);
+
+    // when
+    final var result = pagedUploader.uploadUpTo(11L);
+
+    // then
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(11L));
+    assertThat(recoveredProgress.current()).isPresent();
+    assertThat(recoveredProgress.current().get().index()).isEqualTo(11L);
+    assertThat(recoveredProgress.current().get().position()).hasValue(555L);
+  }
+
+  private static BackupCompressor singleWorkerCompressor(final String workerPrefix) {
+    return BackupCompressor.create(
+        BackupCompressionBudget.withConcurrency(1), () -> null, 1, workerPrefix);
+  }
+
+  private static boolean isCompressorWorker(final String workerPrefix) {
+    return Thread.currentThread().getName().startsWith(workerPrefix);
+  }
+
+  private static boolean compressorWorkerExists(final String workerPrefix) {
+    return Thread.getAllStackTraces().keySet().stream()
+        .anyMatch(thread -> thread.getName().startsWith(workerPrefix));
+  }
+
+  private static void awaitCondition(
+      final java.util.function.BooleanSupplier condition, final java.time.Duration timeout) {
+    final long deadline = System.nanoTime() + timeout.toNanos();
+    while (!condition.getAsBoolean()) {
+      assertThat(System.nanoTime())
+          .as("Timed out waiting for condition after %s", timeout)
+          .isLessThan(deadline);
+      java.util.concurrent.locks.LockSupport.parkNanos(
+          java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1));
+    }
+  }
+
+  private static LogUploader defaultUploader(
+      final ObjectStore store,
+      final FakeJournal journal,
+      final UploadProgress progress,
+      final Path dir,
+      final Options options) {
+    return new LogUploader(
+        PARTITION_ID,
+        store,
+        journal::openReader,
+        progress,
+        ignored -> {},
+        new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
+        () -> 0L,
+        COMPRESSOR,
+        dir.resolve("scratch"),
+        new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system()),
+        options);
+  }
+
+  @Property(tries = 25)
+  void shouldPreserveGapFreeLogAcrossArbitraryAppendsFailoversAndCompactions(
+      @ForAll("steps") final List<Step> steps) throws IOException {
+    // given
+    final Path dir = Files.createTempDirectory("log-uploader-prop");
+    try {
+      final var store = new InMemoryObjectStore();
+      final var journal = new FakeJournal();
+      final var history = new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID);
+      final var historyInfo = history.current().orElseThrow();
+      final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+      final var progress = FileUploadProgress.open(dir.resolve("progress"));
+      final var metrics = new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system());
+      final var uploader =
+          new LogUploader(
+              PARTITION_ID,
+              store,
+              journal::openReader,
+              progress,
+              ignored -> {},
+              history,
+              () -> 0L,
+              COMPRESSOR,
+              dir.resolve("scratch"),
+              metrics,
+              Options.DEFAULT.withMaxObjectBytes(600).withMaxFrameBytes(300));
+      long nextIndex = 1L;
+      long nextPos = 10L;
+      long clearPosition = 0L;
+      final List<Long> expectedAppendedIndices = new ArrayList<>();
+
+      // when
+      for (final Step step : steps) {
+        switch (step) {
+          case Step.Append(final boolean isApp) -> {
+            if (isApp) {
+              journal.appendApplication(nextIndex, nextPos, nextIndex * 100L, 120);
+              nextPos += 10L;
+            } else {
+              journal.appendInitial(nextIndex);
+            }
+            expectedAppendedIndices.add(nextIndex);
+            nextIndex++;
+          }
+          case Step.Upload() -> uploader.uploadUpTo(Long.MAX_VALUE);
+          case Step.CompactToUploaded() -> {
+            final var uploaded = progress.current();
+            if (uploaded.isPresent() && uploaded.get().index() < nextIndex - 1L) {
+              journal.compactBefore(uploaded.get().index() + 1L);
+            }
+          }
+          case Step.DropLocalProgress() -> progress.clearAt(++clearPosition);
+        }
+      }
+      uploader.uploadUpTo(Long.MAX_VALUE);
+
+      // then
+      if (!expectedAppendedIndices.isEmpty()) {
+        final var recovered = readAllEntries(store, logId, historyInfo.historyId());
+        final var uniqueIndices =
+            recovered.stream().map(BackupSegmentEntry::index).distinct().sorted().toList();
+        assertThat(uniqueIndices).isEqualTo(expectedAppendedIndices);
+      }
+    } finally {
+      deleteRecursive(dir);
+    }
+  }
+
+  @Provide
+  Arbitrary<List<Step>> steps() {
+    final Arbitrary<Step> appendApp = Arbitraries.just(new Step.Append(true));
+    final Arbitrary<Step> appendNonApp = Arbitraries.just(new Step.Append(false));
+    final Arbitrary<Step> upload = Arbitraries.just(new Step.Upload());
+    final Arbitrary<Step> compact = Arbitraries.just(new Step.CompactToUploaded());
+    final Arbitrary<Step> dropProgress = Arbitraries.just(new Step.DropLocalProgress());
+    return Arbitraries.frequencyOf(
+            Tuple.of(5, appendApp),
+            Tuple.of(2, appendNonApp),
+            Tuple.of(3, upload),
+            Tuple.of(2, compact),
+            Tuple.of(1, dropProgress))
+        .list()
+        .ofMinSize(1)
+        .ofMaxSize(30);
+  }
+
+  private static List<BackupSegmentEntry> readAllEntries(
+      final ObjectStore store, final LogId logId, final java.util.UUID historyId)
+      throws IOException {
+    final var objects = store.list(logId.segmentsPrefix(historyId), null, 1000);
+    final var all = new ArrayList<BackupSegmentEntry>();
+    for (final StoredObject obj : objects) {
+      final var segment =
+          BackupSegment.open(
+              obj.size(),
+              (offset, length) ->
+                  store.getRange(obj.key(), offset, Math.toIntExact(length)).orElseThrow());
+      try (final var cursor = segment.openEntriesFrom(0L)) {
+        for (var view = cursor.next(); view != null; view = cursor.next()) {
+          all.add(view.copy());
+        }
+      }
+    }
+    return all;
+  }
+
+  private static ObjectStore wrappingStore(
+      final InMemoryObjectStore delegate,
+      final AtomicInteger putCounter,
+      final Runnable beforePut) {
+    return new ObjectStore() {
+      @Override
+      public void put(final String key, final byte[] content) {
+        putCounter.incrementAndGet();
+        if (beforePut != null) {
+          beforePut.run();
+        }
+        delegate.put(key, content);
+      }
+
+      @Override
+      public void putFile(final String key, final Path file) {
+        putCounter.incrementAndGet();
+        if (beforePut != null) {
+          beforePut.run();
+        }
+        delegate.putFile(key, file);
+      }
+
+      @Override
+      public Optional<byte[]> get(final String key) {
+        return delegate.get(key);
+      }
+
+      @Override
+      public Optional<InputStream> openStream(final String key) {
+        return delegate.openStream(key);
+      }
+
+      @Override
+      public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+        return delegate.getRange(key, offset, length);
+      }
+
+      @Override
+      public Optional<InputStream> openRange(
+          final String key, final long offset, final long length) {
+        return delegate.openRange(key, offset, length);
+      }
+
+      @Override
+      public Optional<StoredObject> head(final String key) {
+        return delegate.head(key);
+      }
+
+      @Override
+      public List<StoredObject> list(
+          final String prefix, final String startAfter, final int limit) {
+        return delegate.list(prefix, startAfter, limit);
+      }
+
+      @Override
+      public void delete(final String key) {
+        delegate.delete(key);
+      }
+
+      @Override
+      public void deletePrefix(final String prefix) {
+        delegate.deletePrefix(prefix);
+      }
+    };
+  }
+
+  private static void deleteRecursive(final Path root) throws IOException {
+    if (!Files.exists(root)) {
+      return;
+    }
+    try (final var walk = Files.walk(root)) {
+      for (final Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+        Files.deleteIfExists(p);
+      }
+    }
+  }
+
+  sealed interface Step {
+    record Append(boolean application) implements Step {}
+
+    record Upload() implements Step {}
+
+    record CompactToUploaded() implements Step {}
+
+    record DropLocalProgress() implements Step {}
+  }
+
+  /** Lightweight in-memory journal producing real SBE-encoded Raft/RecordData entries. */
+  private static final class FakeJournal {
+    private final TreeMap<Long, BackupSegmentEntry> entries = new TreeMap<>();
+    private long firstIndex = 1L;
+
+    void appendApplication(final long index, final long position, final long timestamp) {
+      appendApplication(index, position, timestamp, 16);
+    }
+
+    void appendApplication(
+        final long index, final long position, final long timestamp, final int valuePadding) {
+      final byte[] rawRec = singleRawRecord(position, index, timestamp, valuePadding);
+      final byte[] raftEntry = applicationEntry(position, position, rawRec);
+      entries.put(index, BackupSegmentEntry.create(index, position, raftEntry));
+    }
+
+    void appendInitial(final long index) {
+      entries.put(index, BackupSegmentEntry.create(index, -1L, initialEntry()));
+    }
+
+    void compactBefore(final long newFirstIndex) {
+      entries.headMap(newFirstIndex, false).clear();
+      firstIndex = Math.max(firstIndex, newFirstIndex);
+    }
+
+    int entrySize(final long index) {
+      return entries.get(index).serializedRecord().capacity();
+    }
+
+    JournalReader openReader() {
+      return new Reader();
+    }
+
+    private static byte[] singleRawRecord(
+        final long position, final long key, final long timestamp, final int valuePadding) {
+      final var buffer = new ExpandableArrayBuffer();
+      final var metadata =
+          new RecordMetadata()
+              .recordType(RecordType.EVENT)
+              .valueType(ValueType.VARIABLE)
+              .intent(VariableIntent.CREATED);
+      final int message = DataFrameDescriptor.messageOffset(0);
+      LogEntryDescriptor.setVersion(buffer, message);
+      LogEntryDescriptor.skipProcessing(buffer, message, false);
+      LogEntryDescriptor.zeroReserved(buffer, message);
+      LogEntryDescriptor.setPosition(buffer, message, position);
+      LogEntryDescriptor.setSourceEventPosition(buffer, message, -1);
+      LogEntryDescriptor.setKey(buffer, message, key);
+      LogEntryDescriptor.setTimestamp(buffer, message, timestamp);
+      final int metadataLength = metadata.write(buffer, LogEntryDescriptor.metadataOffset(message));
+      LogEntryDescriptor.setMetadataLength(buffer, message, metadataLength);
+      final String val = "\"" + "x".repeat(Math.max(1, valuePadding)) + "\"";
+      final var value =
+          new VariableRecord()
+              .setName(new UnsafeBuffer("v".getBytes(StandardCharsets.UTF_8)))
+              .setValue(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(val)))
+              .setScopeKey(key)
+              .setProcessInstanceKey(key)
+              .setProcessDefinitionKey(key)
+              .setBpmnProcessId(new UnsafeBuffer("proc".getBytes(StandardCharsets.UTF_8)));
+      final int valueLength =
+          value.write(buffer, LogEntryDescriptor.valueOffset(message, metadataLength));
+      final int framedLength =
+          DataFrameDescriptor.framedLength(
+              LogEntryDescriptor.headerLength(metadataLength) + valueLength);
+      DataFrameDescriptor.write(buffer, 0, framedLength);
+      final int end = DataFrameDescriptor.alignedLength(framedLength);
+      final byte[] bytes = new byte[end];
+      buffer.getBytes(0, bytes);
+      return bytes;
+    }
+
+    private static byte[] applicationEntry(
+        final long lowestAsqn, final long highestAsqn, final byte[] applicationData) {
+      final var buffer = new ExpandableArrayBuffer();
+      final var header = new MessageHeaderEncoder();
+      final var raft = new RaftLogEntryEncoder();
+      header
+          .wrap(buffer, 0)
+          .blockLength(RaftLogEntryEncoder.BLOCK_LENGTH)
+          .templateId(RaftLogEntryEncoder.TEMPLATE_ID)
+          .schemaId(RaftLogEntryEncoder.SCHEMA_ID)
+          .version(RaftLogEntryEncoder.SCHEMA_VERSION);
+      raft.wrap(buffer, header.encodedLength()).term(1).type(EntryType.ApplicationEntry);
+      final int offset = header.encodedLength() + raft.encodedLength();
+      final var application = new ApplicationEntryEncoder();
+      header
+          .wrap(buffer, offset)
+          .blockLength(ApplicationEntryEncoder.BLOCK_LENGTH)
+          .templateId(ApplicationEntryEncoder.TEMPLATE_ID)
+          .schemaId(ApplicationEntryEncoder.SCHEMA_ID)
+          .version(ApplicationEntryEncoder.SCHEMA_VERSION);
+      application
+          .wrap(buffer, offset + header.encodedLength())
+          .lowestAsqn(lowestAsqn)
+          .highestAsqn(highestAsqn)
+          .putApplicationData(applicationData, 0, applicationData.length);
+      final int length = offset + header.encodedLength() + application.encodedLength();
+      final byte[] bytes = new byte[length];
+      buffer.getBytes(0, bytes);
+      return bytes;
+    }
+
+    private static byte[] initialEntry() {
+      final var buffer = new ExpandableArrayBuffer();
+      final var header = new MessageHeaderEncoder();
+      final var raft = new RaftLogEntryEncoder();
+      header
+          .wrap(buffer, 0)
+          .blockLength(RaftLogEntryEncoder.BLOCK_LENGTH)
+          .templateId(RaftLogEntryEncoder.TEMPLATE_ID)
+          .schemaId(RaftLogEntryEncoder.SCHEMA_ID)
+          .version(RaftLogEntryEncoder.SCHEMA_VERSION);
+      raft.wrap(buffer, header.encodedLength()).term(1).type(EntryType.InitialEntry);
+      final byte[] bytes = new byte[header.encodedLength() + raft.encodedLength()];
+      buffer.getBytes(0, bytes);
+      return bytes;
+    }
+
+    private final class Reader implements JournalReader {
+      private long nextIndex = entries.isEmpty() ? firstIndex : entries.firstKey();
+
+      @Override
+      public long seek(final long index) {
+        if (entries.isEmpty()) {
+          nextIndex = firstIndex;
+          return nextIndex;
+        }
+        nextIndex = Math.max(entries.firstKey(), Math.min(index, entries.lastKey() + 1L));
+        return nextIndex;
+      }
+
+      @Override
+      public long seekToFirst() {
+        nextIndex = entries.isEmpty() ? firstIndex : entries.firstKey();
+        return nextIndex;
+      }
+
+      @Override
+      public long seekToLast() {
+        nextIndex = entries.isEmpty() ? firstIndex : entries.lastKey();
+        return nextIndex;
+      }
+
+      @Override
+      public long seekToAsqn(final long asqn) {
+        long found = entries.isEmpty() ? firstIndex : entries.firstKey();
+        for (final BackupSegmentEntry entry : entries.values()) {
+          if (entry.asqn() >= 0L && entry.asqn() <= asqn) {
+            found = entry.index();
+          } else if (entry.asqn() > asqn) {
+            break;
+          }
+        }
+        nextIndex = found;
+        return nextIndex;
+      }
+
+      @Override
+      public long seekToAsqn(final long asqn, final long indexUpperBound) {
+        throw new UnsupportedOperationException();
+      }
+
+      @Override
+      public long getNextIndex() {
+        return nextIndex;
+      }
+
+      @Override
+      public long bytesUntilEnd() {
+        long bytes = 0L;
+        for (final Map.Entry<Long, BackupSegmentEntry> e :
+            entries.tailMap(nextIndex, true).entrySet()) {
+          bytes += e.getValue().serializedRecord().capacity();
+        }
+        return bytes;
+      }
+
+      @Override
+      public boolean hasNext() {
+        return entries.containsKey(nextIndex);
+      }
+
+      @Override
+      public JournalRecord next() {
+        final BackupSegmentEntry entry = entries.get(nextIndex);
+        if (entry == null) {
+          throw new NoSuchElementException("No entry at index " + nextIndex);
+        }
+        nextIndex++;
+        return new JournalRecord() {
+          @Override
+          public long index() {
+            return entry.index();
+          }
+
+          @Override
+          public long asqn() {
+            return entry.asqn();
+          }
+
+          @Override
+          public long checksum() {
+            final var serialized = entry.serializedRecord();
+            final var bytes = new byte[serialized.capacity()];
+            serialized.getBytes(0, bytes);
+            final var crc = new CRC32C();
+            crc.update(bytes);
+            return crc.getValue();
+          }
+
+          @Override
+          public DirectBuffer data() {
+            return entry.data();
+          }
+
+          @Override
+          public DirectBuffer serializedRecord() {
+            return entry.serializedRecord();
+          }
+
+          @Override
+          public int size() {
+            return entry.serializedRecord().capacity();
+          }
+        };
+      }
+
+      @Override
+      public void close() {}
+    }
+  }
+}
