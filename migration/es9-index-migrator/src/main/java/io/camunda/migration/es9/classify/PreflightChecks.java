@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 
 /** The conditions under which {@code prepare} exits 20 because a migration could not succeed. */
@@ -26,10 +25,10 @@ public final class PreflightChecks {
   public static final int MAX_INDEX_NAME_BYTES = 255;
 
   /**
-   * Shards kept free of the limit for what is created while the copy runs, such as the dated
-   * indices of the archiver.
+   * Shards that must be free below the limit: 20 for the copy of one index, and 50 for what is
+   * created meanwhile, such as the dated indices of the archiver.
    */
-  public static final int SHARD_MARGIN = 50;
+  public static final int DEFAULT_REQUIRED_FREE_SHARDS = 70;
 
   private PreflightChecks() {}
 
@@ -44,17 +43,14 @@ public final class PreflightChecks {
   /**
    * @param currentShards active, initializing and unassigned shards of open indices
    * @param shardLimit {@code max_shards_per_node} times the non-frozen data nodes
-   * @param recoveryCloneShards the most shards that finishing an interrupted swap adds, 0 if none
-   * @param recoveredSources the sources that finishing an interrupted swap replaces with the copy
-   *     it already has, so that they are not copied again
+   * @param requiredFreeShards shards that must be free below the limit, 0 to skip the check
    * @return one reason per blocker; empty when the migration may go ahead
    */
   public static List<String> blockers(
       final List<Classification> classified,
       final int currentShards,
       final int shardLimit,
-      final int recoveryCloneShards,
-      final Set<String> recoveredSources) {
+      final int requiredFreeShards) {
     final var blockers = new ArrayList<String>();
     for (final var c : classified) {
       final var name = c.index().name();
@@ -69,8 +65,13 @@ public final class PreflightChecks {
       }
       temporaryNameBlocker(c).ifPresent(blockers::add);
     }
-    shardBudgetBlocker(classified, currentShards, shardLimit, recoveryCloneShards, recoveredSources)
-        .ifPresent(blockers::add);
+    final int free = shardLimit - currentShards;
+    if (requiredFreeShards > 0 && free < requiredFreeShards) {
+      blockers.add(
+          ReasonCode.SHARD_BUDGET_EXCEEDED.with(
+              "%d shards are free of the limit %d, %d are required"
+                  .formatted(free, shardLimit, requiredFreeShards)));
+    }
     return blockers;
   }
 
@@ -110,42 +111,6 @@ public final class PreflightChecks {
         ? Optional.of(
             ReasonCode.TEMPORARY_NAME_TOO_LONG.with(
                 name + " would give a temporary copy name over 255 bytes"))
-        : Optional.empty();
-  }
-
-  /**
-   * The copy is sequential, so the peak is the largest single index on top of what is left after
-   * {@code migrate} has deleted its share. Finishing an interrupted swap comes first and clones the
-   * temporary copy while the deletes have not run yet. When nothing to copy or clone there is no
-   * shard budget blocker.
-   */
-  private static Optional<String> shardBudgetBlocker(
-      final List<Classification> classified,
-      final int currentShards,
-      final int shardLimit,
-      final int recoveryCloneShards,
-      final Set<String> recoveredSources) {
-    final int freed =
-        classified.stream()
-            .filter(c -> c.action() == Action.DELETE)
-            .mapToInt(c -> c.index().totalShards())
-            .sum();
-    final int largestCopyShards =
-        classified.stream()
-            .filter(c -> c.action() == Action.COPY)
-            .filter(c -> !recoveredSources.contains(c.index().name()))
-            .mapToInt(c -> c.index().totalShards())
-            .max()
-            .orElse(0);
-    final int peakWhileCopying =
-        largestCopyShards == 0 ? 0 : currentShards - freed + largestCopyShards;
-    final int peakWhileCloning = recoveryCloneShards == 0 ? 0 : currentShards + recoveryCloneShards;
-    final int peak = Math.max(peakWhileCopying, peakWhileCloning);
-    return peak > 0 && peak > shardLimit - SHARD_MARGIN
-        ? Optional.of(
-            ReasonCode.SHARD_BUDGET_EXCEEDED.with(
-                "the copy would need %d shards, above the limit %d minus the margin %d"
-                    .formatted(peak, shardLimit, SHARD_MARGIN)))
         : Optional.empty();
   }
 }

@@ -47,14 +47,17 @@ public final class PrepareExecutor {
   private final ClusterInspector inspector;
   private final StateStore stateStore;
   private final IndexClassifier classifier;
+  private final int requiredFreeShards;
 
   public PrepareExecutor(
       final ClusterInspector inspector,
       final StateStore stateStore,
-      final IndexClassifier classifier) {
+      final IndexClassifier classifier,
+      final int requiredFreeShards) {
     this.inspector = inspector;
     this.stateStore = stateStore;
     this.classifier = classifier;
+    this.requiredFreeShards = requiredFreeShards;
   }
 
   public ModeResult run(final Path terminationLog) throws IOException {
@@ -65,14 +68,14 @@ public final class PrepareExecutor {
 
     final var classified = classifyPre8Indices();
     final var markers = inspector.markers();
-    final var blockers = findBlockers(classified, inspectCopies(markers));
+    final var groups = groupsWithWork(classified, markers);
+    final var blockers = findBlockers(classified, inspectCopies(markers), groups.isEmpty());
     if (!blockers.isEmpty()) {
       blockers.forEach(b -> LOG.error("blocker: {}", b));
       return new ModeResult.NeedsHumanUnclean(
           ReasonCode.BLOCKED_PREFLIGHT.with(String.join("; ", blockers)));
     }
 
-    final var groups = groupsWithWork(classified, markers);
     LOG.info("prepare found work for groups {}", groups);
     TerminationMessage.write(terminationLog, List.copyOf(groups));
     return new ModeResult.Done();
@@ -125,7 +128,8 @@ public final class PrepareExecutor {
   }
 
   private List<String> findBlockers(
-      final List<Classification> classified, final List<TmpCopy> copies) throws IOException {
+      final List<Classification> classified, final List<TmpCopy> copies, final boolean noWork)
+      throws IOException {
     final var blockers = new ArrayList<>(streamBlockers(classified));
     blockers.addAll(PreflightChecks.tmpBlockers(copies));
     blockers.addAll(unusableCopyBlockers(copies));
@@ -133,11 +137,7 @@ public final class PrepareExecutor {
     LOG.info("shards in use {} of a limit of {}", budget.currentShards(), budget.limit());
     blockers.addAll(
         PreflightChecks.blockers(
-            classified,
-            budget.currentShards(),
-            budget.limit(),
-            recoveryCloneShards(copies),
-            recoveredSources(copies)));
+            classified, budget.currentShards(), budget.limit(), noWork ? 0 : requiredFreeShards));
     return blockers;
   }
 
@@ -163,30 +163,6 @@ public final class PrepareExecutor {
     final var source = copy.source();
     return copy.marker().swapStarted()
         && (!source.exists() || source.pre8() || (!source.carriesMarker() && !source.nonEmpty()));
-  }
-
-  /**
-   * The most shards that finishing an interrupted swap adds: the clone of the copy, less the source
-   * that it replaces.
-   */
-  private int recoveryCloneShards(final List<TmpCopy> copies) throws IOException {
-    int most = 0;
-    for (final var copy : copies) {
-      if (needsClone(copy)) {
-        final int replaced =
-            copy.source().exists() ? inspector.totalShards(copy.marker().sourceName()) : 0;
-        most = Math.max(most, inspector.totalShards(copy.tmpName()) - replaced);
-      }
-    }
-    return most;
-  }
-
-  /** The pre-8 sources that finishing an interrupted swap replaces: no new copy of them is made. */
-  private static Set<String> recoveredSources(final List<TmpCopy> copies) {
-    return copies.stream()
-        .filter(c -> needsClone(c) && c.source().pre8())
-        .map(c -> c.marker().sourceName())
-        .collect(Collectors.toSet());
   }
 
   private Set<Group> groupsWithWork(final List<Classification> classified, final MarkerScan markers)

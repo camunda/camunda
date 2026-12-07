@@ -13,6 +13,7 @@ import static org.awaitility.Awaitility.await;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import io.camunda.migration.es9.classify.IndexClassifier;
+import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
@@ -246,28 +247,10 @@ final class Es9PrepareIT {
   }
 
   @Test
-  void shouldBlockWhenShardBudgetIsExceeded() throws Exception {
-    // given: the margin is 50 shards, so a limit of 51 leaves a budget of one shard
-    restore(COPIED_OC);
-    http(
-        "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
-        "{\"persistent\":{\"cluster.max_shards_per_node\":51}}");
-
-    // when
-    final var result = prepare();
-
-    // then
-    assertThat(blockedReason(result)).contains("shards, above the limit");
-  }
-
-  @Test
-  void shouldNotBlockOnTheMarginWhenThereIsNothingToCopy() throws Exception {
-    // given: a limit of 51 leaves a budget of one shard, and the migration adds none
-    http(
-        "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
-        "{\"persistent\":{\"cluster.max_shards_per_node\":51}}");
+  void shouldNotBlockOnFreeShardsWhenThereIsNoWork() throws Exception {
+    // given: a limit one below the required free shards leaves too few, but nothing is to be
+    // migrated
+    limitShardsPerNode(PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1);
 
     // when
     final var result = prepare();
@@ -277,20 +260,16 @@ final class Es9PrepareIT {
   }
 
   @Test
-  void shouldBlockWhenFinishingAnInterruptedSwapNeedsMoreShardsThanTheLimitAllows()
-      throws Exception {
-    // given: the source is gone, so migrate clones the copy again, which doubles its one shard
-    createCopy(true, 0);
-    http(
-        "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/_cluster/settings",
-        "{\"persistent\":{\"cluster.max_shards_per_node\":51}}");
+  void shouldBlockWhenShardBudgetIsExceeded() throws Exception {
+    // given: a limit one below the required free shards leaves too few
+    restore(COPIED_OC);
+    limitShardsPerNode(PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS - 1);
 
     // when
     final var result = prepare();
 
     // then
-    assertThat(blockedReason(result)).contains("shards, above the limit");
+    assertThat(blockedReason(result)).contains("shards are free of the limit");
   }
 
   @Test
@@ -350,52 +329,6 @@ final class Es9PrepareIT {
     assertThat(blockedReason(result))
         .contains(
             ReasonCode.UNRECOVERABLE_SWAP.with(COPY_OF_COPIED_OC) + " is closed or unreadable");
-  }
-
-  @Test
-  void shouldNotCountTheSourceTwiceWhenFinishingAnInterruptedSwapReplacesIt() throws Exception {
-    // given: the unchanged source is deleted and its copy cloned, so the shards never exceed
-    // those in use now, but copying the source again would
-    restore(COPIED_OC);
-    createCopy(true, 0);
-    final var health = client.cluster().health();
-    limitShardsPerNode(
-        health.activeShards() + health.initializingShards() + health.unassignedShards() + 50);
-
-    // when
-    final var result = prepare();
-
-    // then
-    assertThat(result).isInstanceOf(ModeResult.Done.class);
-  }
-
-  @Test
-  void shouldCreditAnEmptySourceThatTheCloneReplaces() throws Exception {
-    // given: an empty source of one shard is recreated and replaced by a copy of one shard
-    createEmptySourceWithOneShard();
-    createCopy(true, 0, 1);
-    limitShardsPerNode(51);
-
-    // when
-    final var result = prepare();
-
-    // then
-    assertThat(result).isInstanceOf(ModeResult.Done.class);
-  }
-
-  @Test
-  void shouldBlockWhenTheCloneOfAnInterruptedSwapIsLargerThanTheEmptySourceItReplaces()
-      throws Exception {
-    // given: an empty source of one shard is recreated and replaced by a copy of two shards
-    createEmptySourceWithOneShard();
-    createCopy(true, 0, 2);
-    limitShardsPerNode(51);
-
-    // when
-    final var result = prepare();
-
-    // then
-    assertThat(blockedReason(result)).contains("shards, above the limit");
   }
 
   @Test
@@ -590,13 +523,6 @@ final class Es9PrepareIT {
         .contains(ReasonCode.UNKNOWN_INDEX.with("data stream " + UNKNOWN_STREAM));
   }
 
-  private static void createEmptySourceWithOneShard() throws Exception {
-    http(
-        "PUT",
-        "http://" + elasticsearch.getHttpHostAddress() + "/" + COPIED_OC,
-        "{\"settings\":{\"number_of_shards\":1,\"number_of_replicas\":0}}");
-  }
-
   private static void limitShardsPerNode(final int limit) throws Exception {
     http(
         "PUT",
@@ -605,20 +531,15 @@ final class Es9PrepareIT {
   }
 
   private static void createCopy(final boolean swapStarted, final long baseline) throws Exception {
-    createCopy(swapStarted, baseline, 1);
-  }
-
-  private static void createCopy(final boolean swapStarted, final long baseline, final int shards)
-      throws Exception {
     http(
         "PUT",
         "http://" + elasticsearch.getHttpHostAddress() + "/" + COPY_OF_COPIED_OC,
         String.format(
             """
-            {"settings":{"number_of_shards":%d,"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
+            {"settings":{"number_of_shards":1,"number_of_replicas":0},"mappings":{"_meta":{"es9_migration":
             {"source_name":"%s","baselines":{"0":%d},"swap_started":%b}}}}\
             """,
-            shards, COPIED_OC, baseline, swapStarted));
+            COPIED_OC, baseline, swapStarted));
   }
 
   private ModeResult prepare() throws IOException {
@@ -631,7 +552,8 @@ final class Es9PrepareIT {
     return new PrepareExecutor(
             new ClusterInspector(client, retry),
             new StateStore(client, retry),
-            new IndexClassifier())
+            new IndexClassifier(),
+            PreflightChecks.DEFAULT_REQUIRED_FREE_SHARDS)
         .run(terminationLog);
   }
 
