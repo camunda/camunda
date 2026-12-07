@@ -167,6 +167,11 @@ public class ZeebeUserTaskDataDto implements UserTaskRecordValue {
   }
 
   @Override
+  public String getDisplayName() {
+    return ""; // not used in Optimize
+  }
+
+  @Override
   public int getStorageOrdinal() {
     return -1; // not used in Optimize
   }
