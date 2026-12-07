@@ -25,7 +25,6 @@ import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavi
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.AtomicKeyGenerator;
 import io.camunda.zeebe.engine.state.appliers.EventAppliers;
-import io.camunda.zeebe.engine.state.distribution.Deferral;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.state.routing.RoutingInfo;
 import io.camunda.zeebe.engine.util.MockTypedRecord;
@@ -435,9 +434,7 @@ final class CommandDistributionDeferredCompletionTest {
 
     // when
     final ThrowingCallable deferNewCommand =
-        () ->
-            receiver.behavior.acknowledgeCommand(
-                newCommand, Deferral.of(newCommand, REFERENCE_KEY));
+        () -> receiver.behavior.acknowledgeCommand(newCommand, Deferral.of(REFERENCE_KEY));
 
     // then
     assertThatThrownBy(deferNewCommand).isInstanceOf(IllegalStateException.class);
@@ -725,7 +722,7 @@ final class CommandDistributionDeferredCompletionTest {
     private void acknowledgeDeferred(
         final long key, final ProcessDefinitionSuspensionIntent intent, final long referenceKey) {
       final var command = suspensionCommand(key, intent);
-      behavior.acknowledgeCommand(command, Deferral.of(command, referenceKey));
+      behavior.acknowledgeCommand(command, Deferral.of(referenceKey));
     }
 
     private void processCommands() {

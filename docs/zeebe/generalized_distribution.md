@@ -78,12 +78,13 @@ single-partition distribution of its own that names the `distributionKey`. Each
 completes.
 
 A receiving processor defers where the work starts, by acknowledging with
-`acknowledgeCommand(command, Deferral.of(command, referenceKey))`: it defers, then acknowledges, so
-the acknowledgement carries `completionDeferred`, also when a retried distribution is acknowledged
-again while the work is open. Once the work is done, it
-calls `completeCommand(valueType, intent, referenceKey)`, which completes every distribution
-deferred for that work. `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED` track the deferral on the
-deferring partition.
+`acknowledgeCommand(command, Deferral.of(referenceKey))`: it defers, then acknowledges, so the
+acknowledgement carries `completionDeferred`, also when a retried distribution is acknowledged
+again while the work is open. `acknowledgeCommand(command)` acknowledges without deferring. Once
+the work is done, it calls `completeCommand(valueType, intent, referenceKey)`, which completes
+every distribution deferred for that work. `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED` track the
+deferral on the deferring partition. `Deferral` is never stored: the engine stores the work as a
+`DistributionReference`, the command's value type and intent plus the reference key.
 
 The distributing partition defers on the builder, with `.deferCompletion(referenceKey)` before
 `distribute(...)`, and completes with the same `completeCommand`. `COMPLETION_DEFERRED` follows

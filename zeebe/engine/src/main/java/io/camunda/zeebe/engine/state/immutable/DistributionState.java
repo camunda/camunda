@@ -7,8 +7,8 @@
  */
 package io.camunda.zeebe.engine.state.immutable;
 
-import io.camunda.zeebe.engine.state.distribution.Deferral;
 import io.camunda.zeebe.engine.state.distribution.DistributionMetadata;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.distribution.PersistedCommandDistribution;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
@@ -153,12 +153,12 @@ public interface DistributionState {
 
   /**
    * Returns the stored id of the deferral of the given distribution, if any, see {@link
-   * Deferral#toId}.
+   * DistributionReference#toId}.
    */
   Optional<String> getDeferralId(long distributionKey);
 
   /** Returns the keys of the distributions whose given work this partition deferred completing. */
-  List<Long> getDeferredDistributionKeys(Deferral deferral);
+  List<Long> getDeferredDistributionKeys(DistributionReference reference);
 
   /**
    * Returns whether there are any queued distributions for the given queue.

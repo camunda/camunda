@@ -481,8 +481,8 @@ public class DbDistributionState implements MutableDistributionState {
   }
 
   @Override
-  public void addDeferral(final long distributionKey, final Deferral deferral) {
-    deferralId.wrapString(deferral.toId());
+  public void addDeferral(final long distributionKey, final DistributionReference reference) {
+    deferralId.wrapString(reference.toId());
     this.distributionKey.wrapLong(distributionKey);
     deferredByDeferralIdColumnFamily.insert(deferralIdDistributionKey, DbNil.INSTANCE);
     deferredByDistributionKeyColumnFamily.insert(this.distributionKey, deferralId);
@@ -537,8 +537,8 @@ public class DbDistributionState implements MutableDistributionState {
   }
 
   @Override
-  public List<Long> getDeferredDistributionKeys(final Deferral deferral) {
-    deferralId.wrapString(deferral.toId());
+  public List<Long> getDeferredDistributionKeys(final DistributionReference reference) {
+    deferralId.wrapString(reference.toId());
     final var distributionKeys = new ArrayList<Long>();
     deferredByDeferralIdColumnFamily.whileEqualPrefix(
         deferralId,
