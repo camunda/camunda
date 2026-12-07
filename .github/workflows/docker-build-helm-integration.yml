@@ -847,25 +847,48 @@ jobs:
           # e.g., "8.10.0-SNAPSHOT-main-run12345678-a1" matches "**-main-run**-a**"
           GEN_NAME="${IMAGE_TAG}"
 
-          curl -X POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            https://api.github.com/repos/camunda/c8-cross-component-e2e-tests/dispatches \
-            -d '{
-                  "event_type": "run-saas-generation-smoke-mono",
-                  "client_payload": {
-                      "correlation_id": "'"$CORRELATION_ID"'",
-                      "source_repo": "${{ github.repository }}",
-                      "source_sha": "${{ github.sha }}",
-                      "gen_name": "'"${GEN_NAME}"'",
-                      "c8Version": "8.11",
-                      "zeebeVersion": "${{ needs.build-and-push.outputs.image-tag }}",
-                      "operateVersion": "SNAPSHOT",
-                      "tasklistVersion": "SNAPSHOT",
-                      "connectorsVersion": "SNAPSHOT",
-                      "optimizeVersion": "SNAPSHOT"
-                  }
-                }'
+          # A silently-dropped dispatch is the worst failure here: the wait below
+          # then polls for a run that never starts until its 65min budget expires
+          # and fails with a misleading timeout. curl exits 0 on an HTTP error
+          # without --fail, so capture the status, require the 204, and retry
+          # transient failures rather than firing once and hoping.
+          code=""
+          for attempt in 1 2 3 4; do
+            code=$(curl -sS -o /tmp/dispatch-resp.json -w '%{http_code}' \
+              --connect-timeout 15 --max-time 60 \
+              -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              https://api.github.com/repos/camunda/c8-cross-component-e2e-tests/dispatches \
+              -d '{
+                    "event_type": "run-saas-generation-smoke-mono",
+                    "client_payload": {
+                        "correlation_id": "'"$CORRELATION_ID"'",
+                        "source_repo": "${{ github.repository }}",
+                        "source_sha": "${{ github.sha }}",
+                        "gen_name": "'"${GEN_NAME}"'",
+                        "c8Version": "8.11",
+                        "zeebeVersion": "${{ needs.build-and-push.outputs.image-tag }}",
+                        "operateVersion": "SNAPSHOT",
+                        "tasklistVersion": "SNAPSHOT",
+                        "connectorsVersion": "SNAPSHOT",
+                        "optimizeVersion": "SNAPSHOT"
+                    }
+                  }') || code=000
+            if [[ "$code" == "204" ]]; then
+              echo "Dispatched downstream SaaS run (HTTP $code) on attempt $attempt"
+              exit 0
+            fi
+            echo "::warning::Dispatch attempt $attempt/4 failed (HTTP $code): $(head -c 300 /tmp/dispatch-resp.json | tr -d '\n')"
+            # A non-429 4xx is a real defect (bad payload, revoked token, renamed
+            # event); retrying cannot fix it, so stop rather than waste attempts.
+            if [[ "$code" =~ ^4 && "$code" != "429" ]]; then
+              break
+            fi
+            [[ $attempt -lt 4 ]] && sleep $((attempt * 10))
+          done
+          echo "::error::Could not dispatch the downstream SaaS workflow (last HTTP $code); failing now instead of waiting for a run that never starts."
+          exit 1
 
       # A GitHub App token lives 1h, but the wait below is budgeted at 65min
       # (see .ci/scripts/ci/wait-for-downstream-saas-e2e.sh). So the wait runs in
