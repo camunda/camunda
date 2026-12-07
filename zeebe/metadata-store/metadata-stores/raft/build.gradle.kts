@@ -9,6 +9,7 @@ dependencies {
   api(project(":zeebe-atomix-cluster"))
   api(project(":zeebe-scheduler"))
   implementation(project(":zeebe-util"))
+  implementation(project(":zeebe-msgpack-value"))
   implementation(libs.org.agrona.agrona)
   implementation(libs.org.jspecify.jspecify)
   implementation(libs.org.slf4j.slf4j.api)
