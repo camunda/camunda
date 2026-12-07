@@ -39,6 +39,7 @@ class CaseStageEntityTransformerTest {
     assertThat(entity)
         .isEqualTo(
             new CaseStageEntity(
+                1234L,
                 "review",
                 "Review",
                 false,
