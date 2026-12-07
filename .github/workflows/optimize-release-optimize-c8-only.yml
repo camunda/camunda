@@ -177,7 +177,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Install common tooling (buildx) # required on self-hosted runners
-        uses: camunda/infra-global-github-actions/common-tooling@742815e8e42387c77e70b69f8747141dbf216607 # common-tooling-1.0.10
+        uses: camunda/infra-global-github-actions/common-tooling@9547751e1748d096c559639f012fd6c20315e8ab # common-tooling-1.0.11
         with:
           buildx-enabled: true
           java-enabled: false
