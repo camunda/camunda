@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 
 /**
  * Converts backup manifest information to and from GCS blob custom metadata. This allows listing
@@ -40,6 +41,9 @@ final class ManifestMetadata {
   static final String ZONE = "zone";
   static final String CHECKPOINT_TIMESTAMP = "checkpoint-timestamp";
   static final String CHECKPOINT_TYPE = "checkpoint-type";
+  static final String HISTORY_ID = "history-id";
+  static final String CLUSTER_ID = "cluster-id";
+  static final String TENANT_ID = "tenant-id";
 
   private ManifestMetadata() {}
 
@@ -81,6 +85,9 @@ final class ManifestMetadata {
       if (descriptor.checkpointType() != null) {
         metadata.put(CHECKPOINT_TYPE, descriptor.checkpointType().name());
       }
+      descriptor.historyId().ifPresent(id -> metadata.put(HISTORY_ID, id.toString()));
+      descriptor.clusterId().ifPresent(id -> metadata.put(CLUSTER_ID, id));
+      descriptor.tenantId().ifPresent(id -> metadata.put(TENANT_ID, id));
     }
 
     return metadata;
@@ -132,6 +139,9 @@ final class ManifestMetadata {
             Optional.ofNullable(metadata.get(CHECKPOINT_TIMESTAMP))
                 .map(Instant::parse)
                 .orElse(null),
-            checkpointType));
+            checkpointType,
+            Optional.ofNullable(metadata.get(HISTORY_ID)).map(UUID::fromString),
+            Optional.ofNullable(metadata.get(CLUSTER_ID)),
+            Optional.ofNullable(metadata.get(TENANT_ID))));
   }
 }

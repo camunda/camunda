@@ -1,0 +1,502 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.backup.upload;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
+import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.segment.SnapshotManifest;
+import io.camunda.zeebe.backup.segment.SnapshotManifest.FileEntry;
+import io.camunda.zeebe.backup.upload.SnapshotArchive.ArchivedSnapshot;
+import io.camunda.zeebe.backup.upload.SnapshotArchive.DownloadedSnapshot;
+import io.camunda.zeebe.backup.upload.SnapshotArchive.UploadResult;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.camunda.zeebe.snapshots.ImmutableChecksumsSFV;
+import io.camunda.zeebe.snapshots.PersistedSnapshot;
+import io.camunda.zeebe.snapshots.SnapshotChunkReader;
+import io.camunda.zeebe.snapshots.SnapshotId;
+import io.camunda.zeebe.snapshots.SnapshotMetadata;
+import io.camunda.zeebe.snapshots.SnapshotReservation;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+final class SnapshotArchiveTest {
+
+  private static final LogId LOG_ID = new LogId("cluster-1", "tenant-a", 2);
+  private static final UUID HISTORY_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
+  private static final Instant FIXED_NOW = Instant.parse("2026-04-01T12:00:00Z");
+
+  @TempDir Path tempDir;
+
+  @Test
+  void shouldUploadSnapshotFilesAndWriteManifestLast() throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    final List<String> writeOrder = new ArrayList<>();
+    final var recordingStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void put(final String key, final byte[] data) {
+            writeOrder.add("put:" + key);
+            super.put(key, data);
+          }
+
+          @Override
+          public void putFile(final String key, final Path file) {
+            writeOrder.add("putFile:" + key);
+            super.putFile(key, file);
+          }
+        };
+    final var archive = new SnapshotArchive(recordingStore, InstantSource.fixed(FIXED_NOW));
+    final var snapshot =
+        createSnapshot(
+            "100-1-50-200-0",
+            100L,
+            1L,
+            50L,
+            40L,
+            45L,
+            Map.of("000001.sst", "sst-data", "CURRENT", "MANIFEST-000001\n"),
+            "checksum-bytes");
+
+    // when
+    final UploadResult result = archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+
+    // then
+    final String prefix = LOG_ID.snapshotPrefix("100-1-50-200-0");
+    final String manifestKey = LOG_ID.snapshotManifestKey("100-1-50-200-0");
+    assertThat(result.alreadyPresent()).isFalse();
+    assertThat(result.uploadedBytes()).isPositive();
+    assertThat(result.objectKeys())
+        .containsExactly(
+            prefix + "000001.sst",
+            prefix + "100-1-50-200-0.checksum",
+            prefix + "CURRENT",
+            manifestKey);
+    assertThat(writeOrder)
+        .containsExactly(
+            "putFile:" + prefix + "000001.sst",
+            "putFile:" + prefix + "100-1-50-200-0.checksum",
+            "putFile:" + prefix + "CURRENT",
+            "put:" + manifestKey);
+
+    final SnapshotManifest manifest = result.manifest();
+    assertThat(manifest.snapshotId()).isEqualTo("100-1-50-200-0");
+    assertThat(manifest.index()).isEqualTo(100L);
+    assertThat(manifest.term()).isEqualTo(1L);
+    assertThat(manifest.processedPosition()).isEqualTo(50L);
+    assertThat(manifest.minExportedPosition()).isEqualTo(40L);
+    assertThat(manifest.maxExportedPosition()).isEqualTo(45L);
+    assertThat(manifest.historyId()).contains(HISTORY_ID);
+    assertThat(manifest.uploadedAt()).isEqualTo(FIXED_NOW);
+    assertThat(manifest.files())
+        .extracting(FileEntry::name)
+        .containsExactly("000001.sst", "100-1-50-200-0.checksum", "CURRENT");
+  }
+
+  @Test
+  void shouldDeduplicateWhenManifestAlreadyExists() throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    final var putCount = new AtomicInteger();
+    final var countingStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void put(final String key, final byte[] data) {
+            putCount.incrementAndGet();
+            super.put(key, data);
+          }
+
+          @Override
+          public void putFile(final String key, final Path file) {
+            putCount.incrementAndGet();
+            super.putFile(key, file);
+          }
+        };
+    final var archive = new SnapshotArchive(countingStore, InstantSource.fixed(FIXED_NOW));
+    final var snapshot =
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("a.sst", "abc"), "chk");
+    final UploadResult first = archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+    final int putsAfterFirst = putCount.get();
+
+    // when
+    final UploadResult second = archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+
+    // then
+    assertThat(second.alreadyPresent()).isTrue();
+    assertThat(second.uploadedBytes()).isZero();
+    assertThat(second.manifest()).isEqualTo(first.manifest());
+    assertThat(second.objectKeys()).isEqualTo(first.objectKeys());
+    assertThat(putCount.get()).isEqualTo(putsAfterFirst);
+  }
+
+  @Test
+  void shouldIgnoreIncompleteSnapshotWithoutManifestInListComplete() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(FIXED_NOW));
+    final var complete =
+        createSnapshot("200-1-80-300-0", 200L, 1L, 80L, 70L, 75L, Map.of("a.sst", "data"), "chk");
+    archive.uploadIfAbsent(LOG_ID, complete, Optional.of(HISTORY_ID));
+
+    // Simulate a crashed upload that wrote data files without manifest.json
+    store.put(LOG_ID.snapshotPrefix("300-1-90-400-0") + "000001.sst", new byte[] {1, 2, 3});
+    // Also place a nested manifest.json that is not a direct child of snapshots/
+    store.put(LOG_ID.snapshotPrefix("300-1-90-400-0") + "nested/manifest.json", new byte[] {1});
+
+    // when
+    final List<ArchivedSnapshot> listed = archive.listComplete(LOG_ID);
+
+    // then
+    assertThat(listed).extracting(a -> a.manifest().snapshotId()).containsExactly("200-1-80-300-0");
+  }
+
+  @Test
+  void shouldListCompleteSnapshotsOrderedNewestFirst() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(FIXED_NOW));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("50-1-20-60-0", 50L, 1L, 20L, 10L, 15L, Map.of("a", "1"), "c"),
+        Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("200-1-80-250-0", 200L, 1L, 80L, 70L, 75L, Map.of("a", "2"), "c"),
+        Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("200-2-85-260-0", 200L, 2L, 85L, 70L, 75L, Map.of("a", "3"), "c"),
+        Optional.of(HISTORY_ID));
+
+    // when
+    final List<ArchivedSnapshot> listed = archive.listComplete(LOG_ID);
+
+    // then
+    assertThat(listed)
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("200-2-85-260-0", "200-1-80-250-0", "50-1-20-60-0");
+  }
+
+  @Test
+  void shouldSkipSnapshotDeletedConcurrentlyBetweenListAndGet() throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(backing, InstantSource.fixed(FIXED_NOW));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("a.sst", "x"), "c"),
+        Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("200-1-80-300-0", 200L, 1L, 80L, 70L, 75L, Map.of("a.sst", "y"), "c"),
+        Optional.of(HISTORY_ID));
+    final String disappearingKey = LOG_ID.snapshotManifestKey("100-1-50-200-0");
+    final ObjectStore racingStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public Optional<byte[]> get(final String key) {
+            if (key.equals(disappearingKey)) {
+              return Optional.empty();
+            }
+            return super.get(key);
+          }
+        };
+    final var racingArchive = new SnapshotArchive(racingStore, InstantSource.fixed(FIXED_NOW));
+
+    // when
+    final List<ArchivedSnapshot> listed = racingArchive.listComplete(LOG_ID);
+
+    // then
+    assertThat(listed).extracting(a -> a.manifest().snapshotId()).containsExactly("200-1-80-300-0");
+  }
+
+  @Test
+  void shouldDownloadSnapshotFilesAndVerifySizes() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(FIXED_NOW));
+    final var snapshot =
+        createSnapshot(
+            "100-1-50-200-0",
+            100L,
+            1L,
+            50L,
+            40L,
+            45L,
+            Map.of("000001.sst", "sst-payload", "CURRENT", "MANIFEST-000001"),
+            "checksum-content");
+    archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+    final Path targetDir = tempDir.resolve("downloaded");
+
+    // when
+    final DownloadedSnapshot downloaded = archive.download(LOG_ID, "100-1-50-200-0", targetDir);
+
+    // then
+    assertThat(downloaded.manifest().snapshotId()).isEqualTo("100-1-50-200-0");
+    assertThat(downloaded.files().keySet())
+        .containsExactlyInAnyOrder("000001.sst", "CURRENT", "100-1-50-200-0.checksum");
+    assertThat(Files.readString(downloaded.files().get("000001.sst"))).isEqualTo("sst-payload");
+    assertThat(Files.readString(downloaded.files().get("CURRENT"))).isEqualTo("MANIFEST-000001");
+    assertThat(Files.readString(downloaded.files().get("100-1-50-200-0.checksum")))
+        .isEqualTo("checksum-content");
+  }
+
+  @Test
+  void shouldFailDownloadWhenManifestMissing() {
+    // given
+    final var archive = new SnapshotArchive(new InMemoryObjectStore());
+
+    // when / then
+    assertThatThrownBy(() -> archive.download(LOG_ID, "missing-snap", tempDir.resolve("out")))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("manifest");
+  }
+
+  @Test
+  void shouldFailDownloadWhenListedDataFileIsMissing() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(FIXED_NOW));
+    final var snapshot =
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("000001.sst", "abc"), "c");
+    archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+    store.delete(LOG_ID.snapshotPrefix("100-1-50-200-0") + "000001.sst");
+
+    // when / then
+    assertThatThrownBy(() -> archive.download(LOG_ID, "100-1-50-200-0", tempDir.resolve("out")))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("000001.sst");
+  }
+
+  @Test
+  void shouldFailDownloadWhenFileSizeMismatchesManifest() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(FIXED_NOW));
+    final var snapshot =
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("000001.sst", "abc"), "c");
+    archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+    store.put(
+        LOG_ID.snapshotPrefix("100-1-50-200-0") + "000001.sst",
+        "truncated".getBytes(StandardCharsets.UTF_8));
+
+    // when / then
+    assertThatThrownBy(() -> archive.download(LOG_ID, "100-1-50-200-0", tempDir.resolve("out")))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasMessageContaining("size mismatch");
+  }
+
+  @Test
+  void shouldRejectPathTraversalFileNameOnDownload() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var maliciousManifest =
+        new SnapshotManifest(
+            "bad-snap",
+            10L,
+            1L,
+            5L,
+            1L,
+            5L,
+            5L,
+            Optional.of(HISTORY_ID),
+            FIXED_NOW,
+            List.of(new FileEntry("../escape.sst", 3L)));
+    store.put(LOG_ID.snapshotManifestKey("bad-snap"), maliciousManifest.toJson());
+    final var archive = new SnapshotArchive(store);
+
+    // when / then
+    assertThatThrownBy(() -> archive.download(LOG_ID, "bad-snap", tempDir.resolve("out")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Invalid snapshot file name");
+  }
+
+  @Test
+  void shouldDeleteManifestFirstThenRemainingObjects() throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    final List<String> deleteOrder = new ArrayList<>();
+    final var recordingStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void delete(final String key) {
+            deleteOrder.add("delete:" + key);
+            super.delete(key);
+          }
+
+          @Override
+          public void deletePrefix(final String prefix) {
+            deleteOrder.add("deletePrefix:" + prefix);
+            super.deletePrefix(prefix);
+          }
+        };
+    final var archive = new SnapshotArchive(recordingStore, InstantSource.fixed(FIXED_NOW));
+    final var snapshot =
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("000001.sst", "abc"), "c");
+    archive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+
+    // when
+    archive.delete(LOG_ID, "100-1-50-200-0");
+
+    // then
+    assertThat(deleteOrder)
+        .containsExactly(
+            "delete:" + LOG_ID.snapshotManifestKey("100-1-50-200-0"),
+            "deletePrefix:" + LOG_ID.snapshotPrefix("100-1-50-200-0"));
+    assertThat(backing.list(LOG_ID.snapshotPrefix("100-1-50-200-0"), null, 100)).isEmpty();
+  }
+
+  @Test
+  void shouldSucceedIdempotentlyWhenDeletingAbsentSnapshot() {
+    // given
+    final var archive = new SnapshotArchive(new InMemoryObjectStore());
+
+    // when / then (does not throw)
+    archive.delete(LOG_ID, "does-not-exist");
+    assertThat(archive.listComplete(LOG_ID)).isEmpty();
+  }
+
+  private PersistedSnapshot createSnapshot(
+      final String id,
+      final long index,
+      final long term,
+      final long processedPosition,
+      final long minExportedPosition,
+      final long maxExportedPosition,
+      final Map<String, String> files,
+      final String checksumContent)
+      throws IOException {
+    final Path dir = Files.createDirectories(tempDir.resolve("snap-" + id));
+    for (final var entry : files.entrySet()) {
+      Files.writeString(dir.resolve(entry.getKey()), entry.getValue(), StandardCharsets.UTF_8);
+    }
+    final Path checksumPath = tempDir.resolve(id + ".checksum");
+    Files.writeString(checksumPath, checksumContent, StandardCharsets.UTF_8);
+    return new StubPersistedSnapshot(
+        id,
+        index,
+        term,
+        dir,
+        checksumPath,
+        new StubMetadata(
+            1, processedPosition, minExportedPosition, maxExportedPosition, processedPosition));
+  }
+
+  private record StubMetadata(
+      int version,
+      long processedPosition,
+      long minExportedPosition,
+      long maxExportedPosition,
+      long lastFollowupEventPosition)
+      implements SnapshotMetadata {
+
+    @Override
+    public boolean isBootstrap() {
+      return false;
+    }
+
+    @Override
+    public long totalSizeBytes() {
+      return 0L;
+    }
+  }
+
+  private record StubPersistedSnapshot(
+      String id, long index, long term, Path path, Path checksumPath, SnapshotMetadata metadata)
+      implements PersistedSnapshot {
+
+    @Override
+    public int version() {
+      return metadata.version();
+    }
+
+    @Override
+    public SnapshotId snapshotId() {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public long getIndex() {
+      return index;
+    }
+
+    @Override
+    public long getTerm() {
+      return term;
+    }
+
+    @Override
+    public SnapshotChunkReader newChunkReader() {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Path getPath() {
+      return path;
+    }
+
+    @Override
+    public Path getChecksumPath() {
+      return checksumPath;
+    }
+
+    @Override
+    public long getCompactionBound() {
+      return index;
+    }
+
+    @Override
+    public String getId() {
+      return id;
+    }
+
+    @Override
+    public ImmutableChecksumsSFV getChecksums() {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public SnapshotMetadata getMetadata() {
+      return metadata;
+    }
+
+    @Override
+    public long getTotalSizeInBytes() {
+      return 0L;
+    }
+
+    @Override
+    public ActorFuture<SnapshotReservation> reserve() {
+      return CompletableActorFuture.completed(() -> CompletableActorFuture.completed(null));
+    }
+
+    @Override
+    public boolean isReserved() {
+      return false;
+    }
+  }
+}

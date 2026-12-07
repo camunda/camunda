@@ -36,6 +36,9 @@ final class FileSetManager {
   }
 
   void save(final BackupIdentifier id, final String fileSetName, final NamedFileSet fileSet) {
+    if (fileSet.namedFiles().isEmpty()) {
+      return;
+    }
     final var fileSetPath = fileSetPath(id, fileSetName);
 
     try {
@@ -70,6 +73,9 @@ final class FileSetManager {
 
   public void delete(final BackupIdentifier id, final String fileSetName) {
     final var fileSetPath = fileSetPath(id, fileSetName);
+    if (!Files.exists(fileSetPath)) {
+      return;
+    }
     try {
       FileUtil.deleteFolder(fileSetPath);
       final var dirLimit = contentsPath.resolve(String.valueOf(id.partitionId()));

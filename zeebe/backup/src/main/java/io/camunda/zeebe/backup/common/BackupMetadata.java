@@ -14,6 +14,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalLong;
 
 /**
@@ -25,9 +26,26 @@ public record BackupMetadata(
     @JsonProperty("partitionId") int partitionId,
     @JsonProperty("lastUpdated") Instant lastUpdated,
     @JsonProperty("checkpoints") List<CheckpointEntry> checkpoints,
-    @JsonProperty("ranges") List<RangeEntry> ranges) {
+    @JsonProperty("ranges") List<RangeEntry> ranges,
+    @JsonProperty("clusterId") @JsonInclude(Include.NON_ABSENT) Optional<String> clusterId,
+    @JsonProperty("tenantId") @JsonInclude(Include.NON_ABSENT) Optional<String> tenantId) {
 
   public static final int VERSION = 1;
+
+  public BackupMetadata {
+    clusterId = clusterId == null ? Optional.empty() : clusterId;
+    tenantId = tenantId == null ? Optional.empty() : tenantId;
+  }
+
+  public BackupMetadata(
+      final int version,
+      final int partitionId,
+      final Instant lastUpdated,
+      final List<CheckpointEntry> checkpoints,
+      final List<RangeEntry> ranges) {
+    this(
+        version, partitionId, lastUpdated, checkpoints, ranges, Optional.empty(), Optional.empty());
+  }
 
   /** A single checkpoint entry with full metadata. */
   public record CheckpointEntry(

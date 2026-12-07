@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -490,6 +491,48 @@ final class ManifestMetadataTest {
       assertThat(descriptor.get().checkpointPosition()).isEqualTo(500L);
       assertThat(descriptor.get().checkpointTimestamp()).isNull();
       assertThat(descriptor.get().checkpointType()).isEqualTo(CheckpointType.MANUAL_BACKUP);
+      assertThat(descriptor.get().historyId()).isEmpty();
+      assertThat(descriptor.get().clusterId()).isEmpty();
+      assertThat(descriptor.get().tenantId()).isEmpty();
+    }
+
+    @Test
+    void shouldRoundTripStreamingLayoutDescriptorFields() {
+      // given
+      final var historyId = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+      final var backup =
+          new BackupImpl(
+              new BackupIdentifierImpl(1, 2, 3),
+              new BackupDescriptorImpl(
+                  Optional.of("snap-1"),
+                  OptionalLong.of(10L),
+                  500L,
+                  3,
+                  "8.11.0",
+                  Instant.parse("2026-04-01T12:00:00Z"),
+                  CheckpointType.SCHEDULED_BACKUP,
+                  Optional.of(historyId),
+                  Optional.of("cluster-alpha"),
+                  Optional.of("tenant-a")),
+              new NamedFileSetImpl(Map.of()),
+              new NamedFileSetImpl(Map.of()));
+      final var manifest = Manifest.createInProgress(backup).complete();
+
+      // when
+      final var metadata = ManifestMetadata.fromManifest(manifest);
+      final var result =
+          ManifestMetadata.toBackupStatus(mockBlob(metadata), new BackupIdentifierImpl(1, 2, 3L));
+
+      // then
+      assertThat(metadata)
+          .containsEntry(ManifestMetadata.HISTORY_ID, historyId.toString())
+          .containsEntry(ManifestMetadata.CLUSTER_ID, "cluster-alpha")
+          .containsEntry(ManifestMetadata.TENANT_ID, "tenant-a");
+      assertThat(result).isPresent();
+      final var descriptor = result.get().descriptor().orElseThrow();
+      assertThat(descriptor.historyId()).contains(historyId);
+      assertThat(descriptor.clusterId()).contains("cluster-alpha");
+      assertThat(descriptor.tenantId()).contains("tenant-a");
     }
   }
 }

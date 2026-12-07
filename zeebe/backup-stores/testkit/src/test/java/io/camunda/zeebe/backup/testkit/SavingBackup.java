@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -50,6 +51,11 @@ public interface SavingBackup {
   @ParameterizedTest
   @MethodSource("provideBackups")
   default void backupFailsIfFilesAreMissing(final Backup backup) throws IOException {
+    // given
+    Assumptions.assumeFalse(
+        backup.segments().files().isEmpty(),
+        "manifest-only backups carry no segment files under contents/");
+
     // when
     final var deletedFile = backup.segments().files().stream().findFirst().orElseThrow();
     Files.delete(deletedFile);
