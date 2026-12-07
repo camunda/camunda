@@ -1,0 +1,40 @@
+{
+  "items": [
+    {
+      "tenantId": "t",
+      "userTaskKey": "0",
+      "processInstanceKey": "1",
+      "rootProcessInstanceKey": "37",
+      "businessId": "biz-77",
+      "displayName": null,
+      "processDefinitionKey": "2",
+      "processName": "ProcessName",
+      "elementInstanceKey": "3",
+      "processDefinitionId": "b",
+      "state": "CREATED",
+      "assignee": "a",
+      "candidateUsers": [],
+      "candidateGroups": [],
+      "formKey": "0",
+      "elementId": "e",
+      "name": "name",
+      "creationDate": "2020-11-11T00:00:00.000Z",
+      "completionDate": "2020-11-11T00:00:00.000Z",
+      "dueDate": "2020-11-11T00:00:00.000Z",
+      "followUpDate": "2020-11-11T00:00:00.000Z",
+      "externalFormReference": "efr",
+      "processDefinitionVersion": 1,
+      "customHeaders": {},
+      "priority": 50,
+      "isSuspended": false,
+      "tags": [],
+      "variables": []
+    }
+  ],
+  "page": {
+    "totalItems": 1,
+    "startCursor": "WzEwMjRd",
+    "endCursor": "WzIwNDhd",
+    "hasMoreTotalItems": false
+  }
+}
