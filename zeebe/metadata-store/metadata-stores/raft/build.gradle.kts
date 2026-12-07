@@ -1,0 +1,16 @@
+plugins { id("buildlogic.server-conventions") }
+
+dependencies {
+  api(project(":zeebe-metadata-store-api"))
+  implementation(project(":zeebe-metadata-store-impl"))
+  api(project(":zeebe-atomix-cluster"))
+  api(project(":zeebe-scheduler"))
+  implementation(project(":zeebe-util"))
+  implementation(libs.org.agrona.agrona)
+  implementation(libs.org.jspecify.jspecify)
+  implementation(libs.org.slf4j.slf4j.api)
+
+  testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
+}
+
+description = "Zeebe Cluster Metadata Store Raft"
