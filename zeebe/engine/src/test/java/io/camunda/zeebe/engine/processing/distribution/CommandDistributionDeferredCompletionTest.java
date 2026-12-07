@@ -494,7 +494,7 @@ final class CommandDistributionDeferredCompletionTest {
         .containsExactly(CommandDistributionIntent.COMPLETION_DEFERRED);
 
     // and completing the ignored work does nothing
-    receiver.behavior.completeCommand(
+    receiver.behavior.completeDeferral(
         ValueType.PROCESS_DEFINITION_SUSPENSION,
         ProcessDefinitionSuspensionIntent.SUSPEND,
         REFERENCE_KEY + 1);
@@ -906,11 +906,11 @@ final class CommandDistributionDeferredCompletionTest {
     }
 
     private void completeOwn() {
-      behavior.completeCommand(ValueType.DEPLOYMENT, DeploymentIntent.CREATE, REFERENCE_KEY);
+      behavior.completeDeferral(ValueType.DEPLOYMENT, DeploymentIntent.CREATE, REFERENCE_KEY);
     }
 
     private void completeSuspension() {
-      behavior.completeCommand(
+      behavior.completeDeferral(
           ValueType.PROCESS_DEFINITION_SUSPENSION,
           ProcessDefinitionSuspensionIntent.SUSPEND,
           REFERENCE_KEY);

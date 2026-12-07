@@ -33,7 +33,7 @@ public final class Deferral {
   /**
    * Returns a deferral of the work with the given reference key. A receiver defers only work that
    * is still running after processing, see {@link
-   * CommandDistributionBehavior#completeCommand(io.camunda.zeebe.protocol.record.ValueType,
+   * CommandDistributionBehavior#completeDeferral(io.camunda.zeebe.protocol.record.ValueType,
    * io.camunda.zeebe.protocol.record.intent.Intent, long)}.
    *
    * @throws IllegalArgumentException if the reference key is negative
