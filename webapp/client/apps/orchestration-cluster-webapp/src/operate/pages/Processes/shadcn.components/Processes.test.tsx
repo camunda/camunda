@@ -136,6 +136,28 @@ describe('<Processes /> (design system)', () => {
 		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('All versions');
 	});
 
+	it('should label a version as deleted when all its definitions are deleted', async ({worker}) => {
+		worker.use(
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [
+							ORDER_V2,
+							createProcessDefinition({processDefinitionId: 'order', name: 'Order', version: 1, state: 'DELETED'}),
+						],
+					}),
+				),
+			}),
+		);
+
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: `${PATH}?process=order&version=1`});
+
+		await expect.element(screen.getByLabelText('Version')).toHaveTextContent('1 (Deleted)');
+		await userEvent.click(screen.getByLabelText('Version'));
+		await expect.element(screen.getByRole('option', {name: '1 (Deleted)', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('option', {name: '2', exact: true})).toBeVisible();
+	});
+
 	it('should show only the Running states as checked by default', async () => {
 		const screen = await renderWithRouter(Harness, {
 			path: PATH,
