@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -28,6 +29,7 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.value.JobRecordValue;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -376,6 +378,102 @@ public class ExporterEnableTest {
                 assertThat(exporter.getExportedRecords())
                     .extracting(Record::getIntent)
                     .containsExactly(JobIntent.CREATED));
+  }
+
+  @Test
+  public void shouldSettlePendingEnableWhenTheDirectorClosesWhileTheTargetIsUnreachable()
+      throws Exception {
+    // given - an exporter whose target is unreachable for good, so its open keeps failing
+    rule.startExporterDirector(exporterDescriptors);
+    final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var exporter = exporters.get(EXPORTER_ID_2);
+    doThrow(new RuntimeException("open failed")).when(exporter).open(any());
+    final var enabled =
+        (CompletableActorFuture<Void>)
+            rule.getDirector()
+                .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor);
+    Awaitility.await().untilAsserted(() -> verify(exporter, times(1)).open(any()));
+    assertThat(enabled.isDone()).isFalse();
+
+    // when - the director closes, e.g. for a role transition, while the open is backing off
+    rule.getDirector().stopAsync().join();
+
+    // then - the enable future is settled (closing cancels the retry timer, so it cannot settle
+    // it), so the operation does not hang forever
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> assertThat(enabled.isDone()).isTrue());
+  }
+
+  @Test
+  public void shouldAwaitThePendingOpenOnRepeatedEnableInsteadOfCompletingEarly() {
+    // given - an exporter whose target is unreachable, so enabling it starts a pending open
+    rule.startExporterDirector(exporterDescriptors);
+    final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var exporter = exporters.get(EXPORTER_ID_2);
+    doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doCallRealMethod()
+        .when(exporter)
+        .open(any());
+
+    // when - the same exporter is enabled again while the first enable has not opened it yet
+    final var first =
+        (CompletableActorFuture<Void>)
+            rule.getDirector()
+                .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor);
+    final var second =
+        (CompletableActorFuture<Void>)
+            rule.getDirector()
+                .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(2, null), descriptor);
+
+    // then - the repeated enable awaits the pending open: it does not open a second container,
+    // and both completes only once the exporter actually opened
+    Awaitility.await("exporter open has been retried")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> verify(exporter, times(3)).open(any()));
+    Awaitility.await("both enables complete once the exporter opened")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              assertThat(first.isDone()).isTrue();
+              assertThat(second.isDone()).isTrue();
+            });
+  }
+
+  @Test
+  public void shouldNotDeliverARecordInExportRetryToAnExporterThatIsStillOpening()
+      throws Exception {
+    // given - an exporter that fails to export a record once, so the record is retried while
+    // another exporter is enabled whose target is unreachable for its first opens
+    rule.startExporterDirector(exporterDescriptors);
+    final var exporter1 = exporters.get(EXPORTER_ID_1);
+    doThrow(new RuntimeException("export failed")).doCallRealMethod().when(exporter1).export(any());
+
+    final var descriptor = createExporter(EXPORTER_ID_2, Collections.singletonMap("x", 1));
+    final var exporter2 = exporters.get(EXPORTER_ID_2);
+    // opens at ~0ms, 150ms, 450ms and 1650ms fail; the open at ~4050ms succeeds. The record
+    // retry runs at ~1s, ~3s and ~7s, so the first two attempts must wait for the open.
+    doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doThrow(new RuntimeException("open failed"))
+        .doCallRealMethod()
+        .when(exporter2)
+        .open(any());
+
+    // when - a record is written and another exporter is enabled while the record is retried
+    rule.writeEvent(JobIntent.CREATED, new JobRecord());
+    rule.getDirector()
+        .enableExporter(EXPORTER_ID_2, new ExporterInitializationInfo(1, null), descriptor);
+
+    // then - the retried record is delivered to the new exporter only after its open succeeded
+    Awaitility.await("record is exported to the enabled exporter after it opened")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() -> assertThat(exporter2.getExportedRecords()).hasSize(1));
+    final var inOrder = inOrder(exporter2);
+    inOrder.verify(exporter2).open(any());
+    inOrder.verify(exporter2).export(any());
   }
 
   private static Context.RecordFilter acceptingOnly(final ValueType valueType) {

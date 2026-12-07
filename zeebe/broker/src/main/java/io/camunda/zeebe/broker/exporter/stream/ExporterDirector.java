@@ -44,6 +44,7 @@ import java.time.Duration;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -91,6 +92,10 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   private boolean inExportingPhase;
   private boolean replayRequestedWhileExporting;
   private ExporterPhase exporterPhase;
+  // Opens of exporters enabled at runtime that have not succeeded yet, keyed by exporter id.
+  // Accessed only on the actor. allExportersOpened is derived from it: record reading must stay
+  // blocked until every open finished, not just the first one.
+  private final Map<String, CompletableActorFuture<Void>> pendingOpens = new HashMap<>();
   private final PartitionMessagingService partitionMessagingService;
   private final String exporterPositionsSendingSubject;
   private final List<String> exporterPositionsReceivingSubjects;
@@ -366,6 +371,21 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       final ExporterDescriptor descriptor,
       final CompletableActorFuture<Void> exporterEnabled) {
 
+    final var pendingOpen = pendingOpens.get(exporterId);
+    if (pendingOpen != null) {
+      // The exporter is already being enabled and its open is still pending, e.g. its target is
+      // unreachable. Await that open instead of reporting completion before the exporter runs.
+      pendingOpen.onComplete(
+          (nothing, error) -> {
+            if (error == null) {
+              exporterEnabled.complete(null);
+            } else {
+              exporterEnabled.completeExceptionally(error);
+            }
+          });
+      return;
+    }
+
     final var exporterAlreadyEnabled =
         containers.stream().map(ExporterContainer::getId).anyMatch(exporterId::equals);
 
@@ -423,6 +443,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
   private void openExporterWithRetry(
       final ExporterContainer container, final CompletableActorFuture<Void> exporterOpened) {
     allExportersOpened = false;
+    pendingOpens.put(container.getId(), exporterOpened);
     new BackOffRetryStrategy(actor, Duration.ofSeconds(10), Duration.ofMillis(150))
         .runWithRetry(
             () -> {
@@ -446,14 +467,17 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
             this::isClosed)
         .onComplete(
             (ignored, error) -> {
-              allExportersOpened = true;
+              pendingOpens.remove(container.getId());
+              // Only unblock record reading when no other open is pending either, e.g. an
+              // overlapping enable or a start-up open.
+              allExportersOpened = pendingOpens.isEmpty();
               if (error == null) {
                 exporterOpened.complete(null);
               } else {
                 exporterOpened.completeExceptionally(error);
               }
               // Records may already be waiting for the new exporter; resume reading.
-              if (!idle && !exporterPhase.equals(ExporterPhase.PAUSED)) {
+              if (allExportersOpened && !idle && !exporterPhase.equals(ExporterPhase.PAUSED)) {
                 actor.submit(this::readNextEvent);
               }
             });
@@ -524,6 +548,11 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     if (backedUpPositionGate != null) {
       backedUpPositionGate.stop();
     }
+    // The retry timers of pending opens are cancelled on close, so settle their futures here.
+    // Completing them matches the semantics of enableExporter on a closed actor: the operation
+    // succeeds and the next role transition re-applies the persisted configuration.
+    pendingOpens.values().forEach(future -> future.complete(null));
+    pendingOpens.clear();
     containers.forEach(ExporterContainer::close);
     exporterDistributionService.close();
   }
@@ -710,7 +739,8 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     actor.runOnCompletion(
         containerOpenFutures,
         (error) -> {
-          allExportersOpened = true;
+          // a runtime enable may still be opening; only unblock reading once nothing is pending
+          allExportersOpened = pendingOpens.isEmpty();
           if (state.hasExporters()) {
             final long snapshotPosition = state.getLowestPosition();
             // start reading and exporting
@@ -872,6 +902,11 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     final ActorFuture<Boolean> retryFuture =
         exportingRetryStrategy.runWithRetry(
             () -> {
+              if (!allExportersOpened) {
+                // An exporter enabled at runtime is still opening. Delivering this record now
+                // would reach it before its open() ran, so keep retrying until it is ready.
+                return false;
+              }
               if (replayRequestedWhileExporting) {
                 // a replay was accepted between two attempts, e.g. by an exporter that reopened
                 // from a scheduled task, so this record must not be exported out of order
