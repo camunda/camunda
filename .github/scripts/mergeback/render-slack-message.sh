@@ -13,8 +13,9 @@
 # Backticks are cosmetic, not a safety mechanism.
 #
 # Limits: Slack rejects >50 blocks or a section >3000 chars — which would drop the alert for exactly
-# the biggest conflicts. So we cap paths per bucket (max_paths) and commits per path (max_commits),
-# clip each section, and apply a global block budget (max_blocks) across all buckets. When anything
+# the biggest conflicts. So we cap entries per bucket (max_items) and paths per commit
+# (max_paths_per_commit), clip each section, and apply a global block budget (max_blocks) across all
+# buckets. When anything
 # is cut, a truncation notice points to the run log, which holds the full untruncated triage.
 set -euo pipefail
 
@@ -30,13 +31,11 @@ doc="$(if [ -n "$triage_json_file" ]; then cat "$triage_json_file"; else cat; fi
 reserved_blocks=5
 
 jq -c --arg footer "$footer" --arg run_url "$run_url" \
-  --argjson max_paths 20 --argjson max_commits 5 --argjson max_blocks 50 \
+  --argjson max_items 20 --argjson max_paths_per_commit 10 --argjson max_blocks 50 \
   --argjson reserved_blocks "$reserved_blocks" '
   def slack_safe: gsub("&";"&amp;") | gsub("<";"&lt;") | gsub(">";"&gt;");
   def clip(n): if (. | length) > n then (.[:n] + "…") else . end;
 
-  # Full (pre-clip) mrkdwn body for one actionable path. Its own function so the SAME text drives
-  # both rendering and the truncation check below.
   def backport_note($target):
     if (.backport_of // "") == "" then ""
     else "  — backport of `" + (.backport_of[:11] | slack_safe) + "`, "
@@ -45,42 +44,60 @@ jq -c --arg footer "$footer" --arg run_url "$run_url" \
           else "original not on `" + $target + "`" end )
     end;
 
-  def path_body($max_commits; $target):
-    . as $p
-    | ( $p.commits[:$max_commits]
-        | map("   - *Ref:* `" + (.sha | slack_safe) + "` *Author:* `" + (.author | slack_safe)
-              + "` *Message:* " + (.subject | slack_safe)
-              + (if (.missing_on // "") != "" then "  _(missing on " + (.missing_on | slack_safe) + ")_" else "" end)
-              + backport_note($target))
-        | join("\n") ) as $commit_lines
-    | ( "- `" + ($p.path | slack_safe) + "`"
-        + (if $p.owner != "" then "  — owner `" + ($p.owner | slack_safe) + "`" else "" end)
-        + "\n" + $commit_lines
-        + (if ($p.commits | length) > $max_commits
-           then "\n   - …(" + (($p.commits | length) - $max_commits | tostring) + " more commit(s))"
-           else "" end) );
+  def path_line:
+    "- `" + (.path | slack_safe) + "`"
+    + (if (.owner // "") != "" then "  — owner `" + (.owner | slack_safe) + "`" else "" end);
+
+  # One entry per commit, listing every conflicting path it touches: one fix usually spans several
+  # files, and the commit is what a human investigates. Paths with no attributed commit (needs_review,
+  # the pathless-conflict entry) stay one entry per path.
+  def entries:
+    ( [ .[] | . as $p | (.commits // [])[] | {commit: ., path: $p.path, owner: $p.owner} ]
+      | group_by(.commit.sha)
+      | map({commit: .[0].commit, paths: map({path, owner})})
+      | sort_by(-(.paths | length)) )
+    + [ .[] | select((.commits // []) | length == 0) | {commit: null, paths: [{path, owner}]} ];
+
+  # Full (pre-clip) mrkdwn body for one entry. Its own function so the SAME text drives both
+  # rendering and the truncation check below.
+  def entry_body($target):
+    if .commit == null then (.paths[0] | path_line)
+    else
+      .commit as $c
+      | "- *Ref:* `" + ($c.sha | slack_safe) + "` *Author:* `" + ($c.author | slack_safe)
+        + "` *Message:* " + ($c.subject | slack_safe)
+        + (if ($c.missing_on // "") != "" then "  _(missing on " + ($c.missing_on | slack_safe) + ")_" else "" end)
+        + ($c | backport_note($target))
+        + "\n" + (.paths[:$max_paths_per_commit] | map("   " + path_line) | join("\n"))
+        + (if (.paths | length) > $max_paths_per_commit
+           then "\n   - …(" + ((.paths | length) - $max_paths_per_commit | tostring) + " more path(s))"
+           else "" end)
+    end;
 
   def actionable_list(emoji; title; arr; $target):
-    if (arr | length) > 0 then
+    (arr | entries) as $entries
+    | if ($entries | length) > 0 then
       [ { type: "section",
           text: { type: "mrkdwn",
-                  text: (emoji + " *" + title + "*  (" + (arr | length | tostring) + ")"
-                         + (if (arr | length) > $max_paths
-                            then "  — showing first " + ($max_paths | tostring) else "" end)) } } ]
-      + ( arr[:$max_paths] | map(
-          path_body($max_commits; $target)
+                  text: (emoji + " *" + title + "*  (" + (arr | length | tostring) + " path(s)"
+                         + ([$entries[] | select(.commit != null)] | length
+                            | if . > 0 then ", " + tostring + " commit(s)" else "" end)
+                         + ")"
+                         + (if ($entries | length) > $max_items
+                            then "  — showing first " + ($max_items | tostring) else "" end)) } } ]
+      + ( $entries[:$max_items] | map(
+          entry_body($target)
           | clip(2900)
           | { type: "section", text: { type: "mrkdwn", text: . } } ) )
     else [] end;
 
-  # Fire the truncation notice whenever anything is cut — too many paths, too many commits, or a body
-  # clipped by clip(2900). Checked on the same path_body text that renders.
+  # Fire the truncation notice whenever anything is cut — too many entries, too many paths under one
+  # commit, or a body clipped by clip(2900). Checked on the same entry_body text that renders.
   (.target_ref // "" | slack_safe) as $target
-  | ( ((.source_missing | length) > $max_paths)
-    or ((.version_build_gap | length) > $max_paths)
-    or (((.needs_review // []) | length) > $max_paths)
-    or ([.source_missing[], .version_build_gap[]] | any(.commits | length > $max_commits))
-    or ([ (.source_missing[], .version_build_gap[]) | path_body($max_commits; $target) | length > 2900 ] | any)
+  | [ .source_missing, .version_build_gap, (.needs_review // []) | entries ] as $all
+  | ( any($all[]; length > $max_items)
+    or any($all[][]; (.paths | length) > $max_paths_per_commit)
+    or any($all[][]; entry_body($target) | length > 2900)
   ) as $content_truncated
 
   # One global block budget: the per-bucket cap cannot see the cross-bucket total, so concatenate all

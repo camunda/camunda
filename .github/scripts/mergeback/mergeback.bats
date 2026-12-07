@@ -426,23 +426,33 @@ release_tip() {
   [[ "$output" == *"left to the release manager to resolve at merge-back"* ]]
 }
 
-@test "render: flags truncation when a path carries more than max_commits" {
-  commits=$(jq -nc '[range(6) | {sha:("c"+(.|tostring)),author:"d",subject:"s"}]')
-  jq -nc --argjson commits "$commits" '{
-    release_ref:"r", target_ref:"t", conflicting_paths:1, action_count:1, verdict:"v",
-    source_missing:[{path:"a.java", owner:"", commits:$commits}],
-    version_build_gap:[], source_drift:[], version_build:[]
+@test "render: groups the paths of one commit into one entry" {
+  # release-8.11.0-alpha2 shape: one fix touched 7 conflicting files and was listed 7 times.
+  echo '{"release_ref":"r","target_ref":"main","conflicting_paths":3,"action_count":3,"verdict":"v","source_missing":[{"path":"a.java","owner":"","commits":[{"sha":"c1","author":"d","subject":"fix: one","missing_on":"target"}]},{"path":"b.java","owner":"","commits":[{"sha":"c1","author":"d","subject":"fix: one","missing_on":"target"}]},{"path":"c.java","owner":"","commits":[{"sha":"c2","author":"d","subject":"fix: two","missing_on":"target"}]}],"version_build_gap":[],"source_drift":[],"version_build":[]}' > t.json
+  run_json "$RENDER" t.json
+  [ "$status" -eq 0 ]
+  [ "$(jq '[.blocks[] | select(.type == "section") | .text.text | select(contains("fix: one"))] | length' <<<"$output")" -eq 1 ]
+  [[ "$output" == *"(3 path(s), 2 commit(s))"* ]]
+}
+
+@test "render: flags truncation when a commit touches more than max_paths_per_commit paths" {
+  paths=$(jq -nc '[range(11) | {path:("p"+(.|tostring)+".java"), owner:"", commits:[{sha:"c",author:"d",subject:"s"}]}]')
+  jq -nc --argjson paths "$paths" '{
+    release_ref:"r", target_ref:"t", conflicting_paths:11, action_count:11, verdict:"v",
+    source_missing:$paths, version_build_gap:[], source_drift:[], version_build:[]
   }' > t.json
   run_json "$RENDER" t.json
   [ "$status" -eq 0 ]
+  [[ "$output" == *"1 more path(s)"* ]]
   [[ "$output" == *"GitHub Actions run"* ]]
 }
 
 @test "render: all three buckets full stays within Slack's 50-block limit and flags truncation" {
-  # Each bucket alone (1 header + max_paths sections) fits, but three together would blow the
+  # Each bucket alone (1 header + max_items sections) fits, but three together would blow the
   # 50-block cap — the exact mixed-bucket case that dropped the only alert. Fill every bucket past
-  # max_paths so the global budget MUST clip, then prove the total never exceeds 50.
-  paths=$(jq -nc '[range(30) | {path:("p"+(.|tostring)+".java"), owner:"", commits:[{sha:"c",author:"d",subject:"s"}]}]')
+  # max_items so the global budget MUST clip, then prove the total never exceeds 50. One commit per
+  # path, so grouping by commit cannot shrink the buckets.
+  paths=$(jq -nc '[range(30) | {path:("p"+(.|tostring)+".java"), owner:"", commits:[{sha:("c"+(.|tostring)),author:"d",subject:"s"}]}]')
   jq -nc --argjson paths "$paths" '{
     release_ref:"r", target_ref:"t", conflicting_paths:90, action_count:90, verdict:"v",
     source_missing:$paths, version_build_gap:$paths, needs_review:$paths,
