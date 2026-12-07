@@ -28,6 +28,8 @@ import io.camunda.zeebe.test.util.asserts.EitherAssert;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 final class ExporterEnableRequestTransformerTest {
 
@@ -43,12 +45,6 @@ final class ExporterEnableRequestTransformerTest {
           new ExportingConfig(
               ExportingState.EXPORTING,
               Map.of(EXPORTER_ID, new ExporterState(1, State.DISABLED, Optional.empty()))));
-
-  private final DynamicPartitionConfig configWithEnabledExporter =
-      new DynamicPartitionConfig(
-          new ExportingConfig(
-              ExportingState.EXPORTING,
-              Map.of(EXPORTER_ID, new ExporterState(1, State.ENABLED, Optional.empty()))));
 
   private final DynamicPartitionConfig configWithoutExporter =
       new DynamicPartitionConfig(new ExportingConfig(ExportingState.EXPORTING, Map.of()));
@@ -114,15 +110,21 @@ final class ExporterEnableRequestTransformerTest {
     assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_A);
   }
 
-  @Test
-  void shouldSkipPartitionsWhereTheExporterIsAlreadyEnabled() {
-    // given — enabling an already enabled exporter is rejected by the applier
+  @ParameterizedTest
+  @EnumSource(
+      value = State.class,
+      names = {"ENABLED", "CONFIG_NOT_FOUND"})
+  void shouldLeaveRejectingAnExporterStateTheApplierCannotEnableToTheApplier(final State state) {
+    // given — the applier rejects these states when the request is validated, which the
+    // actuator answers with 400; filtering them out here would change that to 404
+    final var configWithExporterInState =
+        new DynamicPartitionConfig(
+            new ExportingConfig(
+                ExportingState.EXPORTING,
+                Map.of(EXPORTER_ID, new ExporterState(1, state, Optional.empty()))));
     final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.empty());
     final var clusterConfiguration =
-        withPartitionGroups(
-            Map.of(
-                TENANT_A, groupWithMembers(configWithDisabledExporter),
-                TENANT_B, groupWithMembers(configWithEnabledExporter)));
+        withPartitionGroups(Map.of(TENANT_A, groupWithMembers(configWithExporterInState)));
 
     // when
     final var result = transformer.phases(clusterConfiguration);
@@ -134,20 +136,15 @@ final class ExporterEnableRequestTransformerTest {
   }
 
   @Test
-  void shouldSkipPartitionsWhereTheExporterConfigurationIsNotFound() {
-    // given — enabling an exporter without configuration is rejected by the applier
-    final var configWithConfigNotFoundExporter =
-        new DynamicPartitionConfig(
-            new ExportingConfig(
-                ExportingState.EXPORTING,
-                Map.of(
-                    EXPORTER_ID, new ExporterState(1, State.CONFIG_NOT_FOUND, Optional.empty()))));
+  void shouldSkipATenantThatHasNeverConfiguredTheExporter() {
+    // given — the applier accepts an absent exporter, but the broker has no configuration for
+    // it, so an operation there would be retried forever
     final var transformer = new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.empty());
     final var clusterConfiguration =
         withPartitionGroups(
             Map.of(
-                TENANT_A, groupWithMembers(configWithConfigNotFoundExporter),
-                TENANT_B, groupWithMembers(configWithDisabledExporter)));
+                TENANT_A, groupWithMembers(configWithDisabledExporter),
+                TENANT_B, groupWithMembers(configWithoutExporter)));
 
     // when
     final var result = transformer.phases(clusterConfiguration);
@@ -155,7 +152,7 @@ final class ExporterEnableRequestTransformerTest {
     // then
     EitherAssert.assertThat(result).isRight();
     final var phase = (PartitionGroupPhase) result.get().getFirst();
-    assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_B);
+    assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_A);
   }
 
   @Test

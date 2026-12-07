@@ -22,13 +22,29 @@ import io.camunda.zeebe.dynamic.config.changes.NoopPartitionChangeExecutor;
 import io.camunda.zeebe.dynamic.config.changes.PartitionGroupConfigurationChangeAppliersImpl;
 import io.camunda.zeebe.dynamic.config.changes.PartitionScalingChangeExecutor.NoopPartitionScalingChangeExecutor;
 import io.camunda.zeebe.dynamic.config.changes.RestoreChangeExecutor.NoopRestoreChangeExecutor;
+<<<<<<< HEAD:zeebe/dynamic-config/src/test/java/io/camunda/zeebe/dynamic/config/NewModelConfigurationChangeCoordinatorTest.java
 import io.camunda.zeebe.dynamic.config.metrics.TopologyManagerMetrics;
 import io.camunda.zeebe.dynamic.config.serializer.ProtoBufSerializer;
+=======
+import io.camunda.zeebe.dynamic.config.impl.changes.ConfigurationChangeCoordinator.ConfigurationChangeRequest;
+import io.camunda.zeebe.dynamic.config.impl.changes.ConfigurationChangeCoordinatorImpl;
+import io.camunda.zeebe.dynamic.config.impl.changes.GlobalConfigurationChangeAppliersImpl;
+import io.camunda.zeebe.dynamic.config.impl.changes.NoopClusterMembershipChangeExecutor;
+import io.camunda.zeebe.dynamic.config.impl.changes.NoopPartitionChangeExecutor;
+import io.camunda.zeebe.dynamic.config.impl.changes.PartitionGroupConfigurationChangeAppliersImpl;
+import io.camunda.zeebe.dynamic.config.impl.metrics.TopologyManagerMetrics;
+import io.camunda.zeebe.dynamic.config.impl.serializer.ProtoBufSerializer;
+import io.camunda.zeebe.dynamic.config.impl.transformers.ExporterEnableRequestTransformer;
+import io.camunda.zeebe.dynamic.config.impl.transformers.TestChangePlan;
+>>>>>>> ff7d0bac (fix: keep the exporter enable actuator responses unchanged):zeebe/dynamic-config/impl/src/test/java/io/camunda/zeebe/dynamic/config/impl/NewModelConfigurationChangeCoordinatorTest.java
 import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.BrokerState;
 import io.camunda.zeebe.dynamic.config.state.BrokerState.State;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
+import io.camunda.zeebe.dynamic.config.state.ExporterState;
+import io.camunda.zeebe.dynamic.config.state.ExportingConfig;
+import io.camunda.zeebe.dynamic.config.state.ExportingState;
 import io.camunda.zeebe.dynamic.config.state.GlobalChangeOperation.MemberLeaveOperation;
 import io.camunda.zeebe.dynamic.config.state.GlobalChangeOperation.PreScalingOperation;
 import io.camunda.zeebe.dynamic.config.state.GlobalConfiguration;
@@ -100,6 +116,11 @@ final class NewModelConfigurationChangeCoordinatorTest {
 
   /** Two active members, both replicating partition 1 in the default group. */
   private CurrentClusterConfiguration twoMemberCluster() {
+    return twoMemberCluster(partitionConfig);
+  }
+
+  private CurrentClusterConfiguration twoMemberCluster(
+      final DynamicPartitionConfig partitionConfig) {
     final var group =
         new PartitionGroupConfiguration(
             1,
@@ -332,6 +353,35 @@ final class NewModelConfigurationChangeCoordinatorTest {
     final var defaultGroup =
         configuration().partitionGroup(CurrentClusterConfiguration.DEFAULT_GROUP);
     assertThat(defaultGroup.hasMember(MEMBER_0)).isTrue();
+  }
+
+  @Test
+  void shouldRejectEnablingAnAlreadyEnabledExporterAsAnInvalidRequest() {
+    // given — the actuator answers this with 400 "already enabled"; the enable transformer must
+    // leave that rejection to the applier instead of filtering the partitions out
+    final var exporterId = "exporter-" + System.nanoTime();
+    wire(
+        MEMBER_0,
+        twoMemberCluster(
+            new DynamicPartitionConfig(
+                new ExportingConfig(
+                    ExportingState.EXPORTING,
+                    Map.of(
+                        exporterId,
+                        new ExporterState(1, ExporterState.State.ENABLED, Optional.empty()))))));
+
+    // when
+    final var applyFuture =
+        coordinator.applyOperations(
+            new ExporterEnableRequestTransformer(exporterId, Optional.empty()));
+
+    // then
+    assertThat(applyFuture)
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(InvalidRequest.class)
+        .withMessageContaining("already enabled");
+    assertThat(configuration().phasedChangeState().pending()).isEmpty();
   }
 
   @Test
