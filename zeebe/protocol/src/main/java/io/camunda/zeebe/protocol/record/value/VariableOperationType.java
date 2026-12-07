@@ -152,15 +152,22 @@ public enum VariableOperationType {
    */
   CALL_ACTIVITY_OUTPUT,
 
-  /** The input element variable of a multi-instance activity, written by the engine. */
+  /**
+   * The input element variable of a multi-instance inner instance, written by the engine. The
+   * causing element is the multi-instance body, which has the same element id as the activity.
+   */
   MULTI_INSTANCE_INPUT_ELEMENT,
 
-  /** The loop counter variable of a multi-instance activity, written by the engine. */
+  /**
+   * The loop counter variable of a multi-instance inner instance, written by the engine. The
+   * causing element is the multi-instance body, which has the same element id as the activity.
+   */
   MULTI_INSTANCE_LOOP_COUNTER,
 
   /**
    * The output element variable of a multi-instance inner instance, created with a nil value by the
-   * engine.
+   * engine. The causing element is the multi-instance body, which has the same element id as the
+   * activity.
    */
   MULTI_INSTANCE_OUTPUT_ELEMENT,
 

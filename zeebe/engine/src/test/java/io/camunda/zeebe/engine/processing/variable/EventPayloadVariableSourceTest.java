@@ -270,7 +270,8 @@ public final class EventPayloadVariableSourceTest {
     final var records = variableRecords(processInstanceKey);
     assertThat(records)
         .filteredOn(
-            record -> record.getValue().getSource().getType() != VariableOperationType.UNKNOWN)
+            record ->
+                record.getValue().getSource().getType() == VariableOperationType.JOB_COMPLETION)
         .extracting(
             record -> record.getValue().getName(),
             record -> record.getValue().getValue(),
@@ -285,8 +286,8 @@ public final class EventPayloadVariableSourceTest {
                 "20",
                 tuple(VariableOperationType.JOB_COMPLETION, innerInstanceKeys.get(1), "task")));
     assertThat(records)
-        .filteredOn(
-            record -> record.getValue().getSource().getType() == VariableOperationType.UNKNOWN)
+        .filteredOn(record -> record.getValue().getName().equals("results"))
+        .isNotEmpty()
         .extracting(EventPayloadVariableSourceTest::sourceOf)
         .containsOnly(NO_SOURCE);
   }

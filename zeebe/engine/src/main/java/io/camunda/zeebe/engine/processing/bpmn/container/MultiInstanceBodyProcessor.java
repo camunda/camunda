@@ -26,8 +26,10 @@ import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMul
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.msgpack.spec.MsgPackHelper;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.List;
@@ -63,6 +65,8 @@ public final class MultiInstanceBodyProcessor
   private final DirectBuffer numberOfTerminatedInstancesVariableView = new UnsafeBuffer(0, 0);
 
   private final MsgPackWriter variableWriter = new MsgPackWriter();
+
+  private final VariableSourceRecord loopVariableSource = new VariableSourceRecord();
 
   private final ExpressionProcessor expressionBehavior;
   private final BpmnStateTransitionBehavior stateTransitionBehavior;
@@ -185,7 +189,8 @@ public final class MultiInstanceBodyProcessor
             })
         .flatMap(
             inputElement -> {
-              setLoopVariables(multiInstanceBody, childContext, loopCounter, inputElement);
+              setLoopVariables(
+                  multiInstanceBody, flowScopeContext, childContext, loopCounter, inputElement);
               return Either.rightVoid();
             });
   }
@@ -357,6 +362,7 @@ public final class MultiInstanceBodyProcessor
 
   private void setLoopVariables(
       final ExecutableMultiInstanceBody multiInstanceBody,
+      final BpmnElementContext bodyContext,
       final BpmnElementContext childContext,
       final int loopCounter,
       final DirectBuffer inputElement) {
@@ -366,7 +372,12 @@ public final class MultiInstanceBodyProcessor
         .getInputElement()
         .ifPresent(
             variableName ->
-                stateBehavior.setLocalVariable(childContext, variableName, inputElement));
+                stateBehavior.setLocalVariable(
+                    childContext,
+                    variableName,
+                    inputElement,
+                    loopVariableSource(
+                        VariableOperationType.MULTI_INSTANCE_INPUT_ELEMENT, bodyContext)));
 
     // Output multiInstanceBody expressions that are just a variable or nested property of a
     // variable need to be initialised with a nil-value. This makes sure that the variable exists at
@@ -388,12 +399,31 @@ public final class MultiInstanceBodyProcessor
                     .orElse(true))
         .filter(output -> !BufferUtil.equals(output, LOOP_COUNTER_VARIABLE))
         .ifPresent(
-            variableName -> stateBehavior.setLocalVariable(childContext, variableName, NIL_VALUE));
+            variableName ->
+                stateBehavior.setLocalVariable(
+                    childContext,
+                    variableName,
+                    NIL_VALUE,
+                    loopVariableSource(
+                        VariableOperationType.MULTI_INSTANCE_OUTPUT_ELEMENT, bodyContext)));
 
     stateBehavior.setLocalVariable(
         childContext,
         LOOP_COUNTER_VARIABLE,
-        wrapVariable(loopCounterVariableBuffer, loopCounterVariableView, loopCounter));
+        wrapVariable(loopCounterVariableBuffer, loopCounterVariableView, loopCounter),
+        loopVariableSource(VariableOperationType.MULTI_INSTANCE_LOOP_COUNTER, bodyContext));
+  }
+
+  /**
+   * The causing element of a loop variable is the multi-instance body. The returned record is
+   * reused by the next call, so write the variable before you call again.
+   */
+  private VariableSourceRecord loopVariableSource(
+      final VariableOperationType type, final BpmnElementContext bodyContext) {
+    return loopVariableSource
+        .setType(type)
+        .setElementInstanceKey(bodyContext.getElementInstanceKey())
+        .setElementId(bodyContext.getElementId());
   }
 
   private void createInnerInstance(
