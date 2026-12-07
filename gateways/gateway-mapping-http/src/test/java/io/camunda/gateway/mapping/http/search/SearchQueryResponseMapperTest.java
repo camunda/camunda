@@ -16,6 +16,9 @@ import io.camunda.gateway.protocol.model.BatchOperationItemResponse.StateEnum;
 import io.camunda.gateway.protocol.model.BatchOperationResponse;
 import io.camunda.gateway.protocol.model.BatchOperationStateEnum;
 import io.camunda.gateway.protocol.model.BatchOperationTypeEnum;
+import io.camunda.gateway.protocol.model.CaseStageResult;
+import io.camunda.gateway.protocol.model.CaseStageStateEnum;
+import io.camunda.gateway.protocol.model.CaseStateEnum;
 import io.camunda.gateway.protocol.model.ClusterVariableKindEnum;
 import io.camunda.gateway.protocol.model.ConditionWaitStateDetails;
 import io.camunda.gateway.protocol.model.IncidentErrorTypeEnum;
@@ -44,6 +47,10 @@ import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemState;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.search.entities.BatchOperationType;
+import io.camunda.search.entities.CaseEntity;
+import io.camunda.search.entities.CaseEntity.CaseStageEntity;
+import io.camunda.search.entities.CaseEntity.CaseStageState;
+import io.camunda.search.entities.CaseEntity.CaseState;
 import io.camunda.search.entities.ClusterVariableEntity;
 import io.camunda.search.entities.ClusterVariableEntity.MetadataEntry;
 import io.camunda.search.entities.ClusterVariableKind;
@@ -2280,6 +2287,71 @@ class SearchQueryResponseMapperTest {
       assertThat(result.getLimits().getMaxModelCalls()).isEqualTo(-1);
       assertThat(result.getLimits().getMaxToolCalls()).isEqualTo(-1);
       assertThat(result.getSystemPrompt()).isEmpty();
+    }
+  }
+
+  @Nested
+  class CaseMapping {
+
+    @Test
+    void shouldMapCaseEntityWithStages() {
+      // given
+      final var entity =
+          new CaseEntity(
+              2251799813685251L,
+              2251799813685249L,
+              "loan-case",
+              "<default>",
+              "B-1",
+              "Loan for Alice",
+              CaseState.SUSPENDED,
+              List.of(
+                  new CaseStageEntity(
+                      2251799813685251L,
+                      "stage-a",
+                      "Stage A",
+                      true,
+                      false,
+                      CaseStageState.ACTIVE,
+                      List.of("stage-b")),
+                  new CaseStageEntity(
+                      2251799813685251L,
+                      "stage-b",
+                      "Stage B",
+                      false,
+                      true,
+                      CaseStageState.NOT_STARTED,
+                      List.of())));
+
+      // when
+      final var result = SearchQueryResponseMapper.toCaseResult(entity);
+
+      // then
+      assertThat(result.getCaseKey()).isEqualTo("2251799813685251");
+      assertThat(result.getProcessInstanceKey()).isEqualTo("2251799813685249");
+      assertThat(result.getProcessDefinitionId()).isEqualTo("loan-case");
+      assertThat(result.getTenantId()).isEqualTo("<default>");
+      assertThat(result.getBusinessId()).isEqualTo("B-1");
+      assertThat(result.getTitle()).isEqualTo("Loan for Alice");
+      assertThat(result.getState()).isEqualTo(CaseStateEnum.SUSPENDED);
+      assertThat(result.getStages())
+          .containsExactly(
+              CaseStageResult.Builder.create()
+                  .elementId("stage-a")
+                  .name("Stage A")
+                  .start(true)
+                  .alternative(false)
+                  .state(CaseStageStateEnum.ACTIVE)
+                  .nextStageIds(List.of("stage-b"))
+                  .build(),
+              CaseStageResult.Builder.create()
+                  .elementId("stage-b")
+                  .name("Stage B")
+                  .start(false)
+                  .alternative(true)
+                  .state(CaseStageStateEnum.NOT_STARTED)
+                  .nextStageIds(List.of())
+                  .build());
     }
   }
 }
