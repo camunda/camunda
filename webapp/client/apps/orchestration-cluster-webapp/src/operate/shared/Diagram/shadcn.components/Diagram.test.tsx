@@ -89,11 +89,11 @@ describe('<Diagram />', () => {
 		await expect.element(screen.getByRole('button', {name: 'Zoom out diagram'})).toBeVisible();
 	});
 
-	it('should show BPMN branding after XML import', async () => {
+	it('should hide the bpmn.io logo after XML import', async () => {
 		const screen = await render(<Diagram xml={BPMN_XML} />);
 
 		await expect.element(screen.getByRole('button', {name: 'Reset diagram zoom'})).toBeVisible();
-		await expect.element(screen.getByTitle('Powered by bpmn.io')).toBeVisible();
+		await expect.element(screen.getByTitle('Powered by bpmn.io')).not.toBeVisible();
 	});
 
 	it('should call onElementSelection when a selectable element is clicked', async () => {
