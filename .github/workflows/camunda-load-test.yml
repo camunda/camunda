@@ -343,20 +343,44 @@ jobs:
             "${CONNECTORS_TAG}" \
             "${ENABLE_OPTIMIZE}"
 
-  build:
-    name: Build images
+  calculate-image-tag:
+    name: Calculate image tag
     needs: validate-inputs
     # A re-deploy with reuse-tag builds nothing.
     if: ${{ !cancelled() && needs.validate-inputs.result == 'success' && inputs.reuse-tag == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      image-tag: ${{ inputs.orchestration-tag != '' && inputs.orchestration-tag || steps.image-tag.outputs.image-tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Get image tag
+        id: image-tag
+        if: ${{ inputs.orchestration-tag == '' }}
+        env:
+          NAME: ${{ inputs.name }}
+        run: |
+          image_tag="${NAME}-$(git rev-parse --short HEAD)"
+          echo "image-tag=${image_tag}" >> "$GITHUB_OUTPUT"
+          echo "**Built image tag:** \`${image_tag}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build images
+    needs: calculate-image-tag
     permissions:
       contents: 'read'
       id-token: 'write'
     uses: ./.github/workflows/camunda-load-test-build.yml
     secrets: inherit
     with:
-      name: ${{ inputs.name }}
+      image-tag: ${{ needs.calculate-image-tag.outputs.image-tag }}
       ref: ${{ inputs.ref }}
-      orchestration-tag: ${{ inputs.orchestration-tag }}
+      build-orchestration-cluster: ${{ inputs.orchestration-tag == '' }}
       build-optimize: ${{ inputs.enable-optimize }}
       build-frontend: ${{ inputs.build-frontend }}
 
@@ -364,6 +388,7 @@ jobs:
     name: Resolve image tags
     needs:
       - validate-inputs
+      - calculate-image-tag
       - build
     # Runs when the build succeeded or was skipped, so that the deploy needs no result checks.
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
