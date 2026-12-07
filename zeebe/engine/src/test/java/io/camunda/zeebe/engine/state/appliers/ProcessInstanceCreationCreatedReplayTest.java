@@ -12,8 +12,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.db.ColumnFamily;
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.db.impl.DbBytes;
 import io.camunda.zeebe.db.impl.DbLong;
-import io.camunda.zeebe.engine.state.instance.RuntimeInstructions;
+import io.camunda.zeebe.engine.state.instance.RuntimeInstructionValue;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
@@ -32,7 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 /**
  * The CREATED v2 applier is released, so replaying a v2 event must keep persisting exactly the
  * bytes it always has. Only the v3 applier may store the process ids of the {@code
- * STUB_CALL_ACTIVITIES} instruction, and it does so outside the runtime instructions row.
+ * STUB_CALL_ACTIVITIES} instruction.
  */
 @ExtendWith(ProcessingStateExtension.class)
 final class ProcessInstanceCreationCreatedReplayTest {
@@ -45,7 +46,7 @@ final class ProcessInstanceCreationCreatedReplayTest {
 
   private EventAppliers eventAppliers;
   private final DbLong processInstanceKey = new DbLong();
-  private ColumnFamily<DbLong, RuntimeInstructions> runtimeInstructionsColumnFamily;
+  private ColumnFamily<DbLong, DbBytes> runtimeInstructionsColumnFamily;
 
   @BeforeEach
   void setUp() {
@@ -56,7 +57,7 @@ final class ProcessInstanceCreationCreatedReplayTest {
             ZbColumnFamilies.RUNTIME_INSTRUCTIONS,
             transactionContext,
             processInstanceKey,
-            new RuntimeInstructions());
+            new DbBytes());
     processInstanceKey.wrapLong(PROCESS_INSTANCE_KEY);
   }
 
@@ -73,7 +74,28 @@ final class ProcessInstanceCreationCreatedReplayTest {
   }
 
   @Test
-  void shouldKeepLegacyEncodingAndStoreStubbedCallActivitiesWhenReplayingV3() {
+  void shouldReadLegacyEncodingWhenReplayingV2() {
+    // given
+    final var record = creationRecordWithTerminateInstruction();
+    eventAppliers.applyState(1L, ProcessInstanceCreationIntent.CREATED, record, 2);
+
+    // when
+    final var instructions =
+        processingState
+            .getElementInstanceState()
+            .getRuntimeInstructionsForElementId(PROCESS_INSTANCE_KEY, "taskA");
+
+    // then
+    assertThat(instructions).hasSize(1);
+    assertThat(
+            processingState
+                .getElementInstanceState()
+                .getStubbedCallActivityProcessIds(PROCESS_INSTANCE_KEY))
+        .isEmpty();
+  }
+
+  @Test
+  void shouldStoreProcessIdsOfStubInstructionWhenReplayingV3() {
     // given
     final var record =
         creationRecordWithTerminateInstruction()
@@ -86,36 +108,13 @@ final class ProcessInstanceCreationCreatedReplayTest {
     eventAppliers.applyState(1L, ProcessInstanceCreationIntent.CREATED, record, 3);
 
     // then
-    assertThat(storedRuntimeInstructions()).isEqualTo(legacyEncodedTerminateInstruction());
-    assertThat(
-            processingState
-                .getElementInstanceState()
-                .getStubbedCallActivityProcessIds(PROCESS_INSTANCE_KEY))
+    final var elementInstanceState = processingState.getElementInstanceState();
+    assertThat(elementInstanceState.getStubbedCallActivityProcessIds(PROCESS_INSTANCE_KEY))
         .containsExactly("child-a", "child-b");
-  }
-
-  @Test
-  void shouldNotStoreRuntimeInstructionsRowForStubInstructionOnly() {
-    // given
-    final var record =
-        new ProcessInstanceCreationRecord()
-            .setProcessInstanceKey(PROCESS_INSTANCE_KEY)
-            .setTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER)
-            .addRuntimeInstruction(
-                new ProcessInstanceCreationRuntimeInstruction()
-                    .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-                    .setProcessIds(List.of("child-a")));
-
-    // when
-    eventAppliers.applyState(1L, ProcessInstanceCreationIntent.CREATED, record, 3);
-
-    // then
-    assertThat(runtimeInstructionsColumnFamily.isEmpty()).isTrue();
     assertThat(
-            processingState
-                .getElementInstanceState()
-                .getStubbedCallActivityProcessIds(PROCESS_INSTANCE_KEY))
-        .containsExactly("child-a");
+            elementInstanceState.getRuntimeInstructionsForElementId(PROCESS_INSTANCE_KEY, "taskA"))
+        .extracting(RuntimeInstructionValue::getType)
+        .containsExactly(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
   }
 
   private ProcessInstanceCreationRecord creationRecordWithTerminateInstruction() {
@@ -130,10 +129,7 @@ final class ProcessInstanceCreationCreatedReplayTest {
 
   private UnsafeBuffer storedRuntimeInstructions() {
     final var stored = runtimeInstructionsColumnFamily.get(processInstanceKey);
-    final var bytes = new byte[stored.getLength()];
-    final var buffer = new UnsafeBuffer(bytes);
-    stored.write(buffer, 0);
-    return buffer;
+    return new UnsafeBuffer(stored.getBytes());
   }
 
   private UnsafeBuffer legacyEncodedTerminateInstruction() {

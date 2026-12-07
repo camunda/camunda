@@ -109,20 +109,26 @@ public class CreateProcessInstanceWithStubCallActivitiesInstructionTest {
                 .putLong(processInstanceKey)
                 .array());
 
-    final var stubbedCallActivities =
-        ZbColumnFamilies.STUBBED_CALL_ACTIVITIES_BY_ROOT_PROCESS_INSTANCE_KEY;
     Awaitility.await()
         .untilAsserted(
             () ->
-                assertThat(ENGINE.collectState().get(stubbedCallActivities))
+                assertThat(ENGINE.collectState().get(ZbColumnFamilies.RUNTIME_INSTRUCTIONS))
                     .containsKey(expectedKey));
 
     final var stored =
-        MAPPER.readTree((String) ENGINE.collectState().get(stubbedCallActivities).get(expectedKey));
-    assertThat(stored.get("processIds"))
-        .extracting(JsonNode::asText)
-        .containsExactly("child-a", "child-b");
-    assertThat(ENGINE.collectState().get(ZbColumnFamilies.RUNTIME_INSTRUCTIONS)).isEmpty();
+        MAPPER.readTree(
+            (String)
+                ENGINE.collectState().get(ZbColumnFamilies.RUNTIME_INSTRUCTIONS).get(expectedKey));
+    assertThat(stored.get("instructions"))
+        .singleElement()
+        .satisfies(
+            instruction -> {
+              assertThat(instruction.get("type").asText())
+                  .isEqualTo(RuntimeInstructionType.STUB_CALL_ACTIVITIES.name());
+              assertThat(instruction.get("processIds"))
+                  .extracting(JsonNode::asText)
+                  .containsExactly("child-a", "child-b");
+            });
   }
 
   @Test

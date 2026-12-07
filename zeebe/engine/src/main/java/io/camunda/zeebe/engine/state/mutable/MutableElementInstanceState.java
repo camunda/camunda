@@ -108,6 +108,10 @@ public interface MutableElementInstanceState extends ElementInstanceState {
    * <p>This method is used to store runtime instructions during the creation of a process instance,
    * when the instance does not yet exist in the state.
    *
+   * <p>It stores only the type and the element id of each instruction, as released event appliers
+   * did, so it must keep doing so. Use {@link #addRuntimeInstructionsWithProcessIds} to also store
+   * the process ids of a {@code STUB_CALL_ACTIVITIES} instruction.
+   *
    * @param processInstanceKey the key of the process instance to which the runtime instructions
    *     belong
    * @param runtimeInstructions the list of runtime instructions to add
@@ -117,20 +121,19 @@ public interface MutableElementInstanceState extends ElementInstanceState {
       List<ProcessInstanceCreationRuntimeInstructionValue> runtimeInstructions);
 
   /**
-   * Stores the process ids of the call activities to stub for the root process instance with the
-   * given key, as given by its {@code STUB_CALL_ACTIVITIES} runtime instruction.
+   * Like {@link #addRuntimeInstructions}, and additionally stores the process ids of each
+   * instruction.
    *
-   * <p>They are stored apart from the other runtime instructions, so that {@link
-   * #addRuntimeInstructions} keeps writing the encoding that released event appliers produced.
-   *
-   * @param rootProcessInstanceKey the key of the root process instance
-   * @param processIds the process ids of the call activities to stub
+   * @param processInstanceKey the key of the process instance to which the runtime instructions
+   *     belong
+   * @param runtimeInstructions the list of runtime instructions to add
    */
-  void addStubbedCallActivities(long rootProcessInstanceKey, List<String> processIds);
+  void addRuntimeInstructionsWithProcessIds(
+      long processInstanceKey,
+      List<ProcessInstanceCreationRuntimeInstructionValue> runtimeInstructions);
 
   /**
-   * Removes all runtime instructions associated with the given process instance key, including the
-   * stubbed call activities.
+   * Removes all runtime instructions associated with the given process instance key.
    *
    * <p>This should be called when the process instance is removed from state to prevent stale
    * runtime instructions from being evaluated after the instance no longer exists.
