@@ -22,6 +22,7 @@ More details can also be found in our [reliability testing documentation](../doc
 ### Via GitHub Actions (recommended)
 
 Trigger the [Camunda load test workflow](https://github.com/camunda/camunda/actions/workflows/camunda-load-test.yml) via the UI. Select a branch, name your test, and choose a scenario.
+To run several tests from one build, trigger [`camunda-load-test-build.yml`](https://github.com/camunda/camunda/actions/workflows/camunda-load-test-build.yml) once with an `image-tag` of your choice and pass that tag as `reuse-tag` to each load test.
 
 ### Via Makefile (manual)
 
@@ -36,7 +37,7 @@ See the [setup README](setup/README.md) for full details.
 
 ## Workflow Overview
 
-All automated load tests flow through `camunda-load-test.yml`, which builds images and deploys via the same Makefiles used for manual deployments.
+All automated load tests flow through `camunda-load-test.yml`, which builds the images with the reusable [`camunda-load-test-build.yml`](../.github/workflows/camunda-load-test-build.yml) and deploys via the same Makefiles used for manual deployments.
 
 ```mermaid
 graph TD
@@ -56,6 +57,7 @@ graph TD
     subgraph "Reusable Workflows"
         RELEASE["camunda-release-load-test.yaml<br/><i>workflow_call</i>"]
         CORE["camunda-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
+        BUILD["camunda-load-test-build.yml<br/><i>workflow_call + workflow_dispatch</i>"]
         VERIFY["camunda-verify-and-cleanup-<br/>load-test.yml<br/><i>workflow_call</i>"]
         PROFILE["profile-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
         METRICS["camunda-load-test-metrics.yaml<br/><i>workflow_call + workflow_dispatch</i>"]
@@ -82,6 +84,7 @@ graph TD
     ADHOC --> CORE
     ADHOC --> RELEASE
 
+    CORE -- "build images<br/>(skipped with reuse-tag)" --> BUILD
     CORE -- "newLoadTest.sh + make install" --> MAKEFILE
     MAKEFILE -- "Helm install" --> GKE
     PROFILE -- "async-profiler" --> GKE
