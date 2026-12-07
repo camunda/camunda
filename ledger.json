@@ -792,5 +792,19 @@
     "updated_at": "2026-12-07T12:55:29Z",
     "cooldown_until": "2026-12-21T12:55:29Z",
     "pr": "https://github.com/camunda/camunda/pull/72500"
+  },
+  "f937bd17": {
+    "version": "main",
+    "file": "tests/operate/processInstanceIncidents.spec.ts",
+    "titlePath": [
+      "Process Instance",
+      "Resolve an incident"
+    ],
+    "last_action": "open_pr",
+    "last_reason": "iter1 100% vs baseline 95% (+5pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/47819703469",
+    "updated_at": "2026-12-07T13:35:54Z",
+    "cooldown_until": "2026-12-21T13:35:54Z",
+    "pr": "https://github.com/camunda/camunda/pull/72504"
   }
 }
