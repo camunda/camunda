@@ -699,6 +699,35 @@ final class CommandDistributionDeferredCompletionTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void shouldNotCompleteWhenCompletedBeforeDeferringInTheSameStep() {
+    // given a distribution that partition 2 receives
+    final var key = partition.distributeWithOnAllCompletedHook();
+    final var receiver = new Partition(state, 2, PARTITION_COUNT);
+    final TypedRecord<DeploymentRecord> distributedCommand = mock(TypedRecord.class);
+    when(distributedCommand.getKey()).thenReturn(key);
+    when(distributedCommand.getValueType()).thenReturn(ValueType.DEPLOYMENT);
+    when(distributedCommand.getIntent()).thenReturn(DeploymentIntent.CREATE);
+    when(distributedCommand.isCommandDistributed()).thenReturn(true);
+
+    // when its work finishes in the same step, completing before deferring
+    receiver.completeOwn();
+    receiver.behavior.acknowledgeCommand(distributedCommand, Deferral.of(REFERENCE_KEY));
+    partition.acknowledge(key, 2, true);
+    partition.acknowledge(key, 3, false);
+    partition.processCommands();
+
+    // then the early completion is lost and the distribution hangs: this pins the documented
+    // limitation and should flip if early completions are ever remembered
+    assertThat(receiver.records())
+        .noneMatch(record -> record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION);
+    assertThat(partition.records()).anyMatch(isEvent(key, CommandDistributionIntent.FINISHED));
+    assertThat(partition.records()).noneMatch(isEvent(key, CommandDistributionIntent.COMPLETED));
+    assertThat(state.getDistributionState().hasPendingCompletion(key, 2)).isTrue();
+    assertThat(state.getDistributionState().getReferenceId(key)).isPresent();
+  }
+
+  @Test
   void shouldCompleteEveryDistributionDeferredForTheSameWork() {
     // given
     final var receiver = new Partition(state, 2, PARTITION_COUNT);

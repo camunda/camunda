@@ -488,6 +488,14 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * the work fails or is cancelled. Otherwise the distribution never completes, its onAllCompleted
    * hook never runs, and its state is never cleaned up.
    *
+   * <p><b>Only deferrals that exist when this is called are completed.</b> A call before the work
+   * is deferred does nothing, nothing reports the miss, and the later deferral is never completed,
+   * so the distribution hangs. Typical trap: the work finishes in the same processing step and a
+   * shared "work finished" hook calls this before {@code acknowledgeCommand(command,
+   * Deferral.of(key))} defers. On a receiver, defer only work that is still running after
+   * processing, otherwise acknowledge with {@link Deferral#none()}. On the distributing partition,
+   * which may defer even without work left, call this only after {@code distribute(...)}.
+   *
    * <p>Completes every deferral of this partition with this reference: its own deferral of a
    * distribution it started and its deferrals as a receiver of other partitions' distributions
    * alike. Distributions of the same command must therefore share a reference key only if they wait

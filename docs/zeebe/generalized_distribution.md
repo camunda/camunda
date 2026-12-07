@@ -197,6 +197,14 @@ Contract for features that defer:
 - **Every feature that defers MUST eventually call `completeCommand` for the deferred work**, also
   when the work fails or is cancelled. Otherwise the distribution never completes, its
   `onAllCompleted` hook never runs, and its distribution and deferral state is never cleaned up.
+- **Defer before completing.** `completeCommand` completes only deferrals that exist when it is
+  called; a call before the deferral is registered does nothing, nothing reports the miss, and the
+  later deferral hangs the distribution. Typical trap: the work finishes in the same processing
+  step and a shared "work finished" hook calls `completeCommand` before
+  `acknowledgeCommand(command, Deferral.of(key))` defers. On a receiver, defer only work that is
+  still running after processing, otherwise acknowledge with `Deferral.none()`. On the
+  distributing partition, which may defer even without work left, call `completeCommand` only
+  after `distribute(...)`. Test the case where the work finishes immediately.
 - `acknowledgeCommand(command, deferral)` only defers for a distributed command and throws an
   `IllegalStateException` for a new one; the distributing partition defers on the builder instead.
   Deferring and acknowledging are one call, so a feature cannot acknowledge before it defers.
