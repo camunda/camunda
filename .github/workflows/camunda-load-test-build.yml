@@ -1,6 +1,5 @@
-# description: Reusable workflow that calculates the image tag of a load test and builds the
-#              images it needs: Camunda, Optimize and the load test client (starter and worker).
-#              It deploys nothing.
+# description: Reusable workflow that builds the images of a load test with the given tag: Camunda,
+#              Optimize and the load test client (starter and worker). It deploys nothing.
 # called-by: camunda-load-test.yml
 # type: CI
 # owner: @camunda/reliability-testing
@@ -13,8 +12,8 @@ name: "Camunda load test: build images"
 on:
   workflow_call:
     inputs:
-      name:
-        description: Name of the load test, used as prefix of the calculated image tag
+      image-tag:
+        description: Tag of the images to build
         type: string
         required: true
       ref:
@@ -22,10 +21,10 @@ on:
         type: string
         default: stable/8.8
         required: false
-      orchestration-tag:
-        description: Tag of the Camunda image on Docker Hub. When set, the Camunda and Optimize images are not built, and the load test client images are built with this tag.
-        type: string
-        default: ""
+      build-orchestration-cluster:
+        description: Build the Camunda and Optimize images. When false, only the load test client images are built.
+        type: boolean
+        default: true
         required: false
       build-optimize:
         description: Build the Optimize image together with the Camunda image
@@ -39,8 +38,8 @@ on:
         required: false
     outputs:
       image-tag:
-        description: "Tag of the images: orchestration-tag, else <name>-<short sha of ref>"
-        value: ${{ jobs.calculate-image-tag.outputs.image-tag }}
+        description: Tag of the built images
+        value: ${{ inputs.image-tag }}
 
 env:
   IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
@@ -51,31 +50,9 @@ defaults:
     shell: bash
 
 jobs:
-  calculate-image-tag:
-    name: Calculate Image Tag
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: { }
-    outputs:
-      image-tag: ${{ inputs.orchestration-tag != '' && inputs.orchestration-tag || steps.image-tag.outputs.image-tag }}
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          ref: ${{ inputs.ref }}
-      - name: Get image tag
-        id: image-tag
-        if: ${{ inputs.orchestration-tag == '' }}
-        env:
-          NAME: ${{ inputs.name }}
-        run: |
-          image_tag="${NAME}-$(git rev-parse --short HEAD)"
-          echo "image-tag=${image_tag}" >> "$GITHUB_OUTPUT"
-          echo "**Built image tag:** \`${image_tag}\`" >> "$GITHUB_STEP_SUMMARY"
-
   build-camunda-image:
     name: Build Camunda
-    needs: calculate-image-tag
-    if: ${{ inputs.orchestration-tag == '' }}
+    if: ${{ inputs.build-orchestration-cluster }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -133,7 +110,7 @@ jobs:
           repository: '${{ env.IMAGE_REPOSITORY }}/camunda'
           revision: ${{ inputs.ref }}
           push: true
-          version: ${{ needs.calculate-image-tag.outputs.image-tag }}
+          version: ${{ inputs.image-tag }}
           distball: ${{ steps.build-camunda.outputs.distball }}
           dockerfile: 'camunda.Dockerfile'
       - uses: ./.github/actions/build-platform-docker
@@ -143,7 +120,7 @@ jobs:
           repository: '${{ env.IMAGE_REPOSITORY }}/optimize'
           revision: ${{ inputs.ref }}
           push: true
-          version: ${{ needs.calculate-image-tag.outputs.image-tag }}
+          version: ${{ inputs.image-tag }}
           distball: 'optimize-distro/target/camunda-optimize-*.tar.gz'
           dockerfile: 'optimize.Dockerfile'
       - name: Observe build status
@@ -161,7 +138,6 @@ jobs:
     name: Build Starter and Worker
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: calculate-image-tag
     permissions:
       contents: 'read'
       id-token: 'write'
@@ -186,11 +162,11 @@ jobs:
       - name: Build Starter Image
         run: ./mvnw -pl load-tests/load-tester jib:build -P starter -P\!include-optimize -D image="${IMAGE_REPOSITORY}/starter:${IMAGE_TAG}" -X -Djib.serialize=true -Djib.httpTimeout="${JIB_HTTP_TIMEOUT}"
         env:
-          IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
+          IMAGE_TAG: ${{ inputs.image-tag }}
       - name: Build Worker Image
         run: ./mvnw -pl load-tests/load-tester jib:build -P worker -P\!include-optimize -D image="${IMAGE_REPOSITORY}/worker:${IMAGE_TAG}" -X -Djib.serialize=true -Djib.httpTimeout="${JIB_HTTP_TIMEOUT}"
         env:
-          IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
+          IMAGE_TAG: ${{ inputs.image-tag }}
       - name: Observe build status
         if: always()
         continue-on-error: true
