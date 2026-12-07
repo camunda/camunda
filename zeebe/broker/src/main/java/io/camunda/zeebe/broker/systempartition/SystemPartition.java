@@ -40,8 +40,10 @@ import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -106,6 +108,10 @@ public final class SystemPartition extends Actor implements HealthMonitorable, F
     final var memberTypes = SystemPartitionMembers.memberTypes(brokerCfg);
     final var metadata = SystemPartitionMembers.metadata(memberTypes);
     final var localMember = brokerCfg.getCluster().getMemberId();
+    LOG.info(
+        "Bootstrapping the system partition with members {} ({} voters)",
+        new TreeMap<>(memberTypes),
+        Collections.frequency(memberTypes.values(), Type.ACTIVE));
     if (!metadata.members().contains(localMember)) {
       throw new IllegalArgumentException(
           ("Expected broker %s to be a member of the system partition, but its members are %s;"
