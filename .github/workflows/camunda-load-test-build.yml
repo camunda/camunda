@@ -37,6 +37,15 @@ on:
         type: boolean
         default: false
         required: false
+    secrets:
+      VAULT_ADDR:
+        required: true
+      VAULT_JWT_ROLE:
+        required: true
+      VAULT_JWT_PATH:
+        required: true
+      VAULT_JWT_AUDIENCE:
+        required: true
     outputs:
       image-tag:
         description: Tag of the built images

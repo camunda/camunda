@@ -441,7 +441,11 @@ jobs:
     permissions:
       id-token: write # Vault JWT login in called workflow
     uses: ./.github/workflows/camunda-load-test-build.yml
-    secrets: inherit
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
     with:
       image-tag: ${{ needs.calculate-image-tag.outputs.image-tag }}
       ref: ${{ inputs.ref }}
