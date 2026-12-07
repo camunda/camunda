@@ -317,7 +317,29 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       return CompletableActorFuture.completed(null);
     }
 
-    return actor.call(() -> addExporter(exporterId, initializationInfo, descriptor));
+    final var exporterEnabled = new CompletableActorFuture<Void>();
+    actor
+        .call(
+            () -> {
+              addExporter(exporterId, initializationInfo, descriptor)
+                  .onComplete(
+                      (nothing, error) -> {
+                        if (error == null) {
+                          exporterEnabled.complete(null);
+                        } else {
+                          exporterEnabled.completeExceptionally(error);
+                        }
+                      });
+              return null;
+            })
+        .onComplete(
+            (nothing, error) -> {
+              if (error != null) {
+                exporterEnabled.completeExceptionally(error);
+              }
+            });
+
+    return exporterEnabled;
   }
 
   /**
@@ -351,7 +373,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
             this::isClosed);
   }
 
-  private void addExporter(
+  private ActorFuture<Void> addExporter(
       final String exporterId,
       final ExporterInitializationInfo initializationInfo,
       final ExporterDescriptor descriptor) {
@@ -361,7 +383,7 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
 
     if (exporterEnabled) {
       LOG.debug("Exporter '{}' is already enabled. Skipping the enabling operation.", exporterId);
-      return;
+      return CompletableActorFuture.completed(null);
     }
 
     final ExporterContainer container =
@@ -383,16 +405,59 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     }
     // initializes metadata and position in the runtime state
     container.initMetadata();
-    if (exporterMode == ExporterMode.ACTIVE) {
-      container.openExporter();
-    }
     containers.add(container);
     updateEventFilter();
     LOG.debug("Exporter '{}' is enabled.", exporterId);
 
+    final var exporterOpened = new CompletableActorFuture<Void>();
+    if (exporterMode == ExporterMode.ACTIVE) {
+      // Block exporting until the exporter is open, like during start-up. Opening can fail
+      // transiently, e.g. when the secondary storage is unreachable. Retry the open instead of
+      // failing the actor, so that exporting resumes once the target is reachable again.
+      allExportersOpened = false;
+      new BackOffRetryStrategy(actor, Duration.ofSeconds(10), Duration.ofMillis(150))
+          .runWithRetry(
+              () -> {
+                try {
+                  // If the exporter was disabled or removed concurrently, then don't retry
+                  // opening.
+                  if (containers.contains(container)) {
+                    container.openExporter();
+                  } else {
+                    LOG.debug(
+                        "Exporter '{}' was disabled or removed before it could be opened.",
+                        container.getId());
+                  }
+                  return true;
+                } catch (final Exception e) {
+                  LOG.warn("Failed to open exporter '{}'. Retrying...", container.getId());
+                  LOG.debug("Failed to open exporter '{}' => Stacktrace:", container.getId(), e);
+                  return false;
+                }
+              },
+              this::isClosed)
+          .onComplete(
+              (ignored, error) -> {
+                allExportersOpened = true;
+                if (error != null) {
+                  exporterOpened.completeExceptionally(error);
+                } else {
+                  exporterOpened.complete(null);
+                }
+                // Records may already be waiting for the new exporter; resume reading.
+                if (!idle && !exporterPhase.equals(ExporterPhase.PAUSED)) {
+                  actor.submit(this::readNextEvent);
+                }
+              });
+    } else {
+      exporterOpened.complete(null);
+    }
+
     if (idle) {
       becomeLive();
     }
+
+    return exporterOpened;
   }
 
   public ActorFuture<ExporterPhase> getPhase() {
