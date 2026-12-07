@@ -398,7 +398,7 @@ release_tip() {
 # ── render: Slack Block Kit presentation (extracted from the workflow) ────────────────────────
 
 @test "render: emits valid Block Kit JSON and neutralises Slack mention injection" {
-  echo '{"release_ref":"release-8.9.0","target_ref":"stable/8.9","conflicting_paths":1,"action_count":1,"verdict":"needs a human","source_missing":[{"path":"a/<!here>.java","owner":"@x/<@U1>","commits":[{"sha":"abc","author":"d","subject":"s <!channel>"}]}],"version_build_gap":[],"source_drift":[],"version_build":[]}' > t.json
+  echo '{"release_ref":"release-8.9.0","target_ref":"stable/8.9","conflicting_paths":2,"action_count":2,"verdict":"needs a human","source_missing":[{"path":"a/b.java","owner":"@x/<@U1>","commits":[{"sha":"abc","author":"d","subject":"s <!channel>","missing_on":"target"}]}],"version_build_gap":[],"needs_review":[{"path":"a/<!here>.java","owner":"","commits":[]}],"source_drift":[],"version_build":[]}' > t.json
   run_json "$RENDER" t.json
   [ "$status" -eq 0 ]
   [ "$(jq -r '.blocks | length > 0' <<<"$output")" = true ]
@@ -406,15 +406,23 @@ release_tip() {
   [[ "$output" != *"<!here>"* ]]
   [[ "$output" != *"<!channel>"* ]]
   [[ "$output" != *"<@U1>"* ]]
-  [[ "$output" == *"act now on a missing required change"* ]]
+  [[ "$output" == *"2 paths need a human"* ]]
 }
 
-@test "render: a backport note names the original and where it stands on target" {
-  echo '{"release_ref":"release-8.11.0-alpha2","target_ref":"main","conflicting_paths":2,"action_count":2,"verdict":"v","source_missing":[{"path":"a.java","owner":"","commits":[{"sha":"eace6029b55","author":"m","subject":"fix: x","missing_on":"target","backport_of":"dfc0b4954d3d85cf4ae3755e625117967ee8c9ab","backport_status":"on_target"}]},{"path":"b.java","owner":"","commits":[{"sha":"1111111","author":"m","subject":"fix: y","missing_on":"target","backport_of":"2222222222222222222222222222222222222222","backport_status":"reverted_on_target"}]}],"version_build_gap":[],"source_drift":[],"version_build":[]}' > t.json
+@test "render: orders sections by what to do and keeps a reverted original with the changes to check" {
+  echo '{"release_ref":"r","target_ref":"main","conflicting_paths":4,"action_count":4,"verdict":"v","source_missing":[
+    {"path":"a.java","owner":"","commits":[{"sha":"aaaaaaa","author":"m","subject":"fix: release only","missing_on":"target"}]},
+    {"path":"b.java","owner":"","commits":[{"sha":"bbbbbbb","author":"m","subject":"fix: backport","missing_on":"target","backport_of":"dfc0b4954d3d85cf4ae3755e625117967ee8c9ab","backport_status":"on_target"}]},
+    {"path":"c.java","owner":"","commits":[{"sha":"ccccccc","author":"m","subject":"fix: reverted","missing_on":"target","backport_of":"2222222222222222222222222222222222222222","backport_status":"reverted_on_target"}]},
+    {"path":"d.java","owner":"","commits":[{"sha":"ddddddd","author":"m","subject":"feat: main only","missing_on":"release"}]}],
+    "version_build_gap":[],"source_drift":[],"version_build":[]}' > t.json
   run_json "$RENDER" t.json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'backport of `dfc0b4954d3`, original already on `main`'* ]]
-  [[ "$output" == *':warning: original reverted on `main`'* ]]
+  text="$(jq -r '[.blocks[] | select(.type == "section") | .text.text] | join("\n")' <<<"$output")"
+  [[ "$text" == *':cta: 4 paths need a human: 2 to check, 1 backport, 1 on `main` only'* ]]
+  # Changes that can be lost come first; the reverted original sits there, flagged.
+  [[ "$text" == *'On release, not on `main`'*'fix: reverted'*':warning: reverted on `main`'*'Backports, original already on `main`'*'fix: backport'*'On `main`, not on release'*'feat: main only'* ]]
+  [[ "$text" == *'fix: backport · m · b.java ← `dfc0b4954d3`'* ]]
 }
 
 @test "render: links commit SHAs when REPO_URL is set" {
@@ -425,50 +433,52 @@ release_tip() {
   [[ "$output" == *"<https://github.com/camunda/camunda/commit/dfc0b4954d3d85cf4ae3755e625117967ee8c9ab|dfc0b4954d3>"* ]]
 }
 
-@test "render: discloses unlisted conflicts and leaves unclear ones to the release manager" {
-  # 8.10.0 shape: one actionable path, but the merge-back also hit a mechanical pom conflict.
-  echo '{"release_ref":"release-8.10.0","target_ref":"stable/8.10","conflicting_paths":2,"action_count":1,"verdict":"v","source_missing":[{"path":"ci.yml","owner":"","commits":[]}],"version_build_gap":[],"needs_review":[],"source_drift":[],"version_build":["pom.xml"]}' > t.json
+@test "render: discloses unlisted conflicts and leaves unattributed ones to merge-back" {
+  # 8.10.0 shape: one actionable path with no commit, plus a mechanical pom conflict.
+  echo '{"release_ref":"release-8.10.0","target_ref":"stable/8.10","conflicting_paths":2,"action_count":1,"verdict":"v","source_missing":[{"path":".github/workflows/ci.yml","owner":"@camunda/monorepo-devops-team","commits":[]}],"version_build_gap":[],"needs_review":[],"source_drift":[],"version_build":["pom.xml"]}' > t.json
   run_json "$RENDER" t.json
   [ "$status" -eq 0 ]
-  [[ "$output" == *"1 more conflicting path(s)"* ]]
-  [[ "$output" == *"left to the release manager to resolve at merge-back"* ]]
+  [[ "$output" == *"Not shown: 1 version-bump or text-drift path."* ]]
+  [[ "$output" == *"*Unexplained*: resolve at merge-back"* ]]
+  [[ "$output" == *"• ci.yml (@camunda/monorepo-devops-team)"* ]]
 }
 
-@test "render: groups the paths of one commit into one entry" {
+@test "render: one line per commit with its file count and owners" {
   # release-8.11.0-alpha2 shape: one fix touched 7 conflicting files and was listed 7 times.
-  echo '{"release_ref":"r","target_ref":"main","conflicting_paths":3,"action_count":3,"verdict":"v","source_missing":[{"path":"a.java","owner":"","commits":[{"sha":"c1","author":"d","subject":"fix: one","missing_on":"target"}]},{"path":"b.java","owner":"","commits":[{"sha":"c1","author":"d","subject":"fix: one","missing_on":"target"}]},{"path":"c.java","owner":"","commits":[{"sha":"c2","author":"d","subject":"fix: two","missing_on":"target"}]}],"version_build_gap":[],"source_drift":[],"version_build":[]}' > t.json
+  echo '{"release_ref":"r","target_ref":"main","conflicting_paths":3,"action_count":3,"verdict":"v","source_missing":[{"path":"a.java","owner":"@t/one","commits":[{"sha":"c1","author":"d","subject":"fix: one","missing_on":"target"}]},{"path":"b.java","owner":"@t/two","commits":[{"sha":"c1","author":"d","subject":"fix: one","missing_on":"target"}]},{"path":"c.java","owner":"","commits":[{"sha":"c2","author":"d","subject":"fix: two","missing_on":"target"}]}],"version_build_gap":[],"source_drift":[],"version_build":[]}' > t.json
   run_json "$RENDER" t.json
   [ "$status" -eq 0 ]
-  [ "$(jq '[.blocks[] | select(.type == "section") | .text.text | select(contains("fix: one"))] | length' <<<"$output")" -eq 1 ]
-  [[ "$output" == *"(3 path(s), 2 commit(s))"* ]]
+  [ "$(grep -o 'fix: one' <<<"$output" | wc -l)" -eq 1 ]
+  [[ "$output" == *'fix: one · d · 2 files (@t/one, @t/two)'* ]]
 }
 
-@test "render: flags truncation when a commit touches more than max_paths_per_commit paths" {
-  paths=$(jq -nc '[range(11) | {path:("p"+(.|tostring)+".java"), owner:"", commits:[{sha:"c",author:"d",subject:"s"}]}]')
+@test "render: flags truncation when a section has more than max_items commits" {
+  paths=$(jq -nc '[range(16) | {path:("p"+(.|tostring)+".java"), owner:"", commits:[{sha:("c"+(.|tostring)),author:"d",subject:"s",missing_on:"target"}]}]')
   jq -nc --argjson paths "$paths" '{
-    release_ref:"r", target_ref:"t", conflicting_paths:11, action_count:11, verdict:"v",
+    release_ref:"r", target_ref:"t", conflicting_paths:16, action_count:16, verdict:"v",
     source_missing:$paths, version_build_gap:[], source_drift:[], version_build:[]
   }' > t.json
-  run_json "$RENDER" t.json
+  RUN_URL=https://example.test/run run_json "$RENDER" t.json
   [ "$status" -eq 0 ]
-  [[ "$output" == *"1 more path(s)"* ]]
-  [[ "$output" == *"GitHub Actions run"* ]]
+  [[ "$output" == *"…and 1 more in the run log"* ]]
+  [[ "$output" == *":warning: Partial list"* ]]
 }
 
-@test "render: all three buckets full stays within Slack's 50-block limit and flags truncation" {
-  # Each bucket alone (1 header + max_items sections) fits, but three together would blow the
-  # 50-block cap — the exact mixed-bucket case that dropped the only alert. Fill every bucket past
-  # max_items so the global budget MUST clip, then prove the total never exceeds 50. One commit per
-  # path, so grouping by commit cannot shrink the buckets.
-  paths=$(jq -nc '[range(30) | {path:("p"+(.|tostring)+".java"), owner:"", commits:[{sha:("c"+(.|tostring)),author:"d",subject:"s"}]}]')
-  jq -nc --argjson paths "$paths" '{
-    release_ref:"r", target_ref:"t", conflicting_paths:90, action_count:90, verdict:"v",
-    source_missing:$paths, version_build_gap:$paths, needs_review:$paths,
+@test "render: every section full of long lines stays within Slack's block and section limits" {
+  # Long subjects and owners force several blocks per section; prove the total never exceeds 50
+  # blocks and no section exceeds 3000 chars.
+  long=$(printf 'x%.0s' {1..300})
+  paths=$(jq -nc --arg long "$long" '[range(30) | {path:("p"+(.|tostring)+".java"), owner:("@camunda/"+$long), commits:[{sha:("c"+(.|tostring)),author:$long,subject:$long,missing_on:"target"}]}]')
+  ahead=$(jq -c 'map(.commits[0].missing_on = "release" | .commits[0].sha += "r")' <<<"$paths")
+  review=$(jq -c 'map(.commits = [])' <<<"$paths")
+  jq -nc --argjson paths "$paths" --argjson ahead "$ahead" --argjson review "$review" '{
+    release_ref:"r", target_ref:"t", conflicting_paths:120, action_count:120, verdict:"v",
+    source_missing:($paths + $ahead), version_build_gap:$paths, needs_review:$review,
     source_drift:[], version_build:[]
   }' > t.json
   run_json "$RENDER" t.json
   [ "$status" -eq 0 ]
   [ "$(jq -r '.blocks | length <= 50' <<<"$output")" = true ]
-  [[ "$output" == *"GitHub Actions run"* ]]
+  [ "$(jq -r '[.blocks[] | select(.type == "section") | .text.text | length] | max <= 3000' <<<"$output")" = true ]
+  [[ "$output" == *":warning: Partial list"* ]]
 }
-
