@@ -778,5 +778,19 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/47819650791",
     "updated_at": "2026-12-07T12:52:29Z",
     "cooldown_until": "2026-12-10T12:52:29Z"
+  },
+  "cf844a68": {
+    "version": "8.8",
+    "file": "api/v2/incident/incident-search-api.spec.ts",
+    "titlePath": [
+      "Search Incidents API Tests",
+      "Search Incident Pagination Limit 1"
+    ],
+    "last_action": "open_pr",
+    "last_reason": "iter1 100% vs baseline 90% (+10pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/47819597126",
+    "updated_at": "2026-12-07T12:55:29Z",
+    "cooldown_until": "2026-12-21T12:55:29Z",
+    "pr": "https://github.com/camunda/camunda/pull/72500"
   }
 }
