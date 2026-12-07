@@ -36,8 +36,21 @@ public record CaseEntity(
     stages = stages != null ? new ArrayList<>(stages) : new ArrayList<>();
   }
 
+  public CaseEntity withStages(final List<CaseStageEntity> stages) {
+    return new CaseEntity(
+        caseKey,
+        processInstanceKey,
+        processDefinitionId,
+        tenantId,
+        businessId,
+        title,
+        state,
+        stages);
+  }
+
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record CaseStageEntity(
+      Long caseKey,
       String elementId,
       String name,
       boolean start,
@@ -45,6 +58,7 @@ public record CaseEntity(
       CaseStageState state,
       List<String> nextStageIds) {
     public CaseStageEntity {
+      Objects.requireNonNull(caseKey, "caseKey");
       Objects.requireNonNull(elementId, "elementId");
       Objects.requireNonNull(name, "name");
       Objects.requireNonNull(state, "state");

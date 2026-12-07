@@ -70,7 +70,11 @@ public final class DocumentReaderResourceAccessArchTest {
    * <p>Entries are {@code SimpleClassName#method}, each with a comment explaining why. Remove an
    * entry once the method no longer disables the checks; a stale entry fails the rule.
    */
-  static final Set<String> ALLOWED_TO_DISABLE_CHECKS = Set.of();
+  static final Set<String> ALLOWED_TO_DISABLE_CHECKS =
+      Set.of(
+          // The stages are read only for the case keys of the page, which the case search
+          // already filtered with the received checks; checking them again filters nothing.
+          "CaseDocumentReader#search");
 
   @ArchTest
   static final ArchRule READER_SEARCHES_MUST_HAND_CHECKS_TO_EXECUTOR =

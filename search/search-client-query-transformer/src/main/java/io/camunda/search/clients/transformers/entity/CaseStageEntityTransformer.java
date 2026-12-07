@@ -19,6 +19,7 @@ public class CaseStageEntityTransformer
   public CaseStageEntity apply(
       final io.camunda.webapps.schema.entities.cases.CaseStageEntity source) {
     return new CaseStageEntity(
+        source.getCaseKey(),
         source.getElementId(),
         source.getName(),
         source.isStart(),

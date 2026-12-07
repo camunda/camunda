@@ -10,12 +10,15 @@ package io.camunda.search.clients.reader;
 import io.camunda.search.clients.SearchClientBasedQueryExecutor;
 import io.camunda.search.entities.CaseEntity;
 import io.camunda.search.entities.CaseEntity.CaseStageEntity;
+import io.camunda.search.filter.Operation;
 import io.camunda.search.query.CaseQuery;
 import io.camunda.search.query.CaseStageQuery;
 import io.camunda.search.query.SearchQueryResult;
 import io.camunda.security.core.authz.ResourceAccessChecks;
 import io.camunda.webapps.schema.descriptors.IndexDescriptor;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 public class CaseDocumentReader extends DocumentBasedReader implements CaseReader {
 
@@ -34,33 +37,40 @@ public class CaseDocumentReader extends DocumentBasedReader implements CaseReade
     if (caseEntity == null) {
       return null;
     }
-    return new CaseEntity(
-        caseEntity.caseKey(),
-        caseEntity.processInstanceKey(),
-        caseEntity.processDefinitionId(),
-        caseEntity.tenantId(),
-        caseEntity.businessId(),
-        caseEntity.title(),
-        caseEntity.state(),
-        getStages(key));
+    return caseEntity.withStages(getStages(Operation.eq(key)));
   }
 
   @Override
   public SearchQueryResult<CaseEntity> search(
       final CaseQuery query, final ResourceAccessChecks resourceAccessChecks) {
-    return getSearchExecutor()
-        .search(
-            query, io.camunda.webapps.schema.entities.cases.CaseEntity.class, resourceAccessChecks);
+    final SearchQueryResult<CaseEntity> cases =
+        getSearchExecutor()
+            .search(
+                query,
+                io.camunda.webapps.schema.entities.cases.CaseEntity.class,
+                resourceAccessChecks);
+    if (cases.items().isEmpty()) {
+      return cases;
+    }
+
+    final List<Long> caseKeys = cases.items().stream().map(CaseEntity::caseKey).toList();
+    final Map<Long, List<CaseStageEntity>> stagesByCase =
+        getStages(Operation.in(caseKeys)).stream()
+            .collect(Collectors.groupingBy(CaseStageEntity::caseKey));
+    return cases.withItems(
+        cases.items().stream()
+            .map(c -> c.withStages(stagesByCase.getOrDefault(c.caseKey(), List.of())))
+            .toList());
   }
 
-  // The access to the case is decided by the caller, who checks the fetched case.
-  private List<CaseStageEntity> getStages(final long caseKey) {
+  // The stages are read without checks: the cases they belong to already passed them.
+  private List<CaseStageEntity> getStages(final Operation<Long> caseKeyOperation) {
     final SearchQueryResult<CaseStageEntity> stages =
         getSearchExecutor()
             .search(
                 CaseStageQuery.of(
                     b ->
-                        b.filter(f -> f.caseKeys(caseKey))
+                        b.filter(f -> f.caseKeyOperations(caseKeyOperation))
                             .sort(sort -> sort.elementId().asc())
                             .unlimited()),
                 io.camunda.webapps.schema.entities.cases.CaseStageEntity.class,
