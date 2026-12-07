@@ -26,7 +26,7 @@ public final class CommandDistributionCompletionDeferredApplier
 
   @Override
   public void applyState(final long key, final CommandDistributionRecord value) {
-    distributionState.addDeferral(
+    distributionState.addReference(
         key,
         new DistributionReference(
             value.getValueType(), value.getIntent(), value.getReferenceKey()));

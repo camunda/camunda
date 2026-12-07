@@ -15,6 +15,7 @@ import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
@@ -520,7 +521,7 @@ public final class DistributionStateTest {
   }
 
   @Test
-  public void shouldFindDeferralsOnlyByExactDeferralId() {
+  public void shouldFindDistributionKeysOnlyByExactReferenceId() {
     // given
     final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
     final var suspend123 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "123");
@@ -528,35 +529,92 @@ public final class DistributionStateTest {
     // SUSPEND and BROADCAST share the intent number 0
     final var broadcast12 =
         new DistributionReference(ValueType.SIGNAL, SignalIntent.BROADCAST, "12");
-    distributionState.addDeferral(1L, suspend12);
-    distributionState.addDeferral(2L, suspend123);
-    distributionState.addDeferral(3L, resume12);
-    distributionState.addDeferral(4L, broadcast12);
+    distributionState.addReference(1L, suspend12);
+    distributionState.addReference(2L, suspend123);
+    distributionState.addReference(3L, resume12);
+    distributionState.addReference(4L, broadcast12);
 
     // when
-    final var deferredFor12 = distributionState.getDeferredDistributionKeys(suspend12);
-    final var deferredFor123 = distributionState.getDeferredDistributionKeys(suspend123);
-    final var deferredForBroadcast12 = distributionState.getDeferredDistributionKeys(broadcast12);
+    final var keysFor12 = distributionState.getDistributionKeys(suspend12);
+    final var keysFor123 = distributionState.getDistributionKeys(suspend123);
+    final var keysForBroadcast12 = distributionState.getDistributionKeys(broadcast12);
 
     // then
-    assertThat(deferredFor12).containsExactly(1L);
-    assertThat(deferredFor123).containsExactly(2L);
-    assertThat(deferredForBroadcast12).containsExactly(4L);
-    assertThat(distributionState.getDeferralId(3L)).contains(resume12.toId());
+    assertThat(keysFor12).containsExactly(1L);
+    assertThat(keysFor123).containsExactly(2L);
+    assertThat(keysForBroadcast12).containsExactly(4L);
+    assertThat(distributionState.getReferenceId(3L)).contains(resume12.toId());
   }
 
   @Test
-  public void shouldIgnoreRemovingAMissingDeferral() {
+  public void shouldIgnoreRemovingAMissingReference() {
     // given
     final var reference = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
-    distributionState.addDeferral(1L, reference);
+    distributionState.addReference(1L, reference);
 
     // when
-    distributionState.removeDeferral(2L);
+    distributionState.removeReference(2L);
 
     // then
-    assertThat(distributionState.hasDeferral(2L)).isFalse();
-    assertThat(distributionState.getDeferredDistributionKeys(reference)).containsExactly(1L);
+    assertThat(distributionState.getReferenceId(2L)).isEmpty();
+    assertThat(distributionState.getDistributionKeys(reference)).containsExactly(1L);
+  }
+
+  @Test
+  void shouldReturnEveryDistributionKeyUnderAReferenceInAscendingOrder() {
+    // given distributions started by partitions 1 and 2, added in descending key order
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final long startedByPartitionTwo = Protocol.encodePartitionId(2, 1L);
+    final long startedByPartitionOne = Protocol.encodePartitionId(1, 1L);
+    distributionState.addReference(startedByPartitionTwo, suspend12);
+    distributionState.addReference(startedByPartitionOne, suspend12);
+
+    // when
+    final var keys = distributionState.getDistributionKeys(suspend12);
+
+    // then
+    assertThat(keys).containsExactly(startedByPartitionOne, startedByPartitionTwo);
+  }
+
+  @Test
+  void shouldReturnDistributionKeysUntilTheirReferenceIsRemoved() {
+    // given
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final var resume12 = suspension(ProcessDefinitionSuspensionIntent.RESUME, "12");
+    final long first = Protocol.encodePartitionId(1, 1L);
+    final long second = Protocol.encodePartitionId(1, 2L);
+    distributionState.addReference(first, suspend12);
+    distributionState.addReference(second, suspend12);
+
+    // when
+    distributionState.removeReference(first);
+    final var keysWhileOneRemains = distributionState.getDistributionKeys(suspend12);
+    distributionState.removeReference(second);
+    distributionState.removeReference(Protocol.encodePartitionId(1, 3L));
+
+    // then
+    assertThat(keysWhileOneRemains).containsExactly(second);
+    assertThat(distributionState.getDistributionKeys(suspend12)).isEmpty();
+    assertThat(distributionState.getDistributionKeys(resume12)).isEmpty();
+  }
+
+  @Test
+  void shouldKeepTheReferenceWhenThePendingCompletionIsRemoved() {
+    // given
+    final var suspend12 = suspension(ProcessDefinitionSuspensionIntent.SUSPEND, "12");
+    final long distributionKey = Protocol.encodePartitionId(1, 1L);
+    distributionState.addCommandDistribution(distributionKey, createCommandDistributionRecord());
+    distributionState.addReference(distributionKey, suspend12);
+    distributionState.addPendingCompletion(distributionKey, 1);
+    final var pendingBeforeRemoving = distributionState.hasPendingCompletion(distributionKey, 1);
+
+    // when
+    distributionState.removePendingCompletion(distributionKey, 1);
+
+    // then
+    assertThat(pendingBeforeRemoving).isTrue();
+    assertThat(distributionState.hasPendingCompletion(distributionKey, 1)).isFalse();
+    assertThat(distributionState.getDistributionKeys(suspend12)).containsExactly(distributionKey);
   }
 
   private static DistributionReference suspension(

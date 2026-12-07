@@ -17,8 +17,8 @@ final class DistributionReferenceTest {
 
   /**
    * The id is persisted as a RocksDB key, see {@link DistributionReference#toId()}. If this test
-   * fails, the change breaks deferrals stored by earlier versions: revert it or add a state
-   * migration.
+   * fails, the change breaks deferrals and references stored by earlier versions: revert it or add
+   * a state migration.
    */
   @Test
   void shouldNotChangeThePersistedIdFormatAsThatIsABreakingChange() {

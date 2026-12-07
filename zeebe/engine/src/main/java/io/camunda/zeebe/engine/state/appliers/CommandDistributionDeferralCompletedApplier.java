@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.state.appliers;
 
 import io.camunda.zeebe.engine.state.TypedEventApplier;
 import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 
@@ -24,6 +25,10 @@ public final class CommandDistributionDeferralCompletedApplier
 
   @Override
   public void applyState(final long key, final CommandDistributionRecord value) {
-    distributionState.removeDeferral(key);
+    final var isDistributingPartition = Protocol.decodePartitionId(key) == value.getPartitionId();
+    // the distributing partition keeps the distribution findable by its reference until COMPLETED
+    if (!isDistributingPartition) {
+      distributionState.removeReference(key);
+    }
   }
 }
