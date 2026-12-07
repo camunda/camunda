@@ -14,6 +14,7 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceLifecycle;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableBusinessRuleTask;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEvent;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableJobWorkerElement;
@@ -304,9 +305,10 @@ public class EventTriggerBehavior {
    * causing element. An error catch event gives {@code JOB_ERROR}, a message catch element gives
    * {@code MESSAGE_CORRELATION}, a conditional catch event gives {@code CONDITIONAL_EVALUATION}, a
    * FEEL script task gives {@code SCRIPT_RESULT}, a business rule task with a called decision gives
-   * {@code DECISION_RESULT}, a job worker element with a job type gives {@code JOB_COMPLETION}, any
-   * other element gives {@code UNKNOWN}. The returned record is reused by the next call, so write
-   * the variables before you derive another source.
+   * {@code DECISION_RESULT}, a call activity gives {@code CALL_ACTIVITY_OUTPUT}, a job worker
+   * element with a job type gives {@code JOB_COMPLETION}, any other element gives {@code UNKNOWN}.
+   * The returned record is reused by the next call, so write the variables before you derive
+   * another source.
    */
   public VariableSourceRecord eventPayloadSource(
       final ExecutableFlowElement catchingElement, final long catchingElementInstanceKey) {
@@ -340,6 +342,10 @@ public class EventTriggerBehavior {
     if (element instanceof final ExecutableBusinessRuleTask businessRuleTask
         && businessRuleTask.getDecisionId() != null) {
       return VariableOperationType.DECISION_RESULT;
+    }
+    // A call activity holds the variables of its completed child as its own trigger.
+    if (element instanceof ExecutableCallActivity) {
+      return VariableOperationType.CALL_ACTIVITY_OUTPUT;
     }
     // Task headers alone create job worker properties. Only a job type tells that a job completed
     // the payload.

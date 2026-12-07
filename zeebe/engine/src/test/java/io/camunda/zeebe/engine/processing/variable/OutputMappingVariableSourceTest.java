@@ -319,7 +319,7 @@ public final class OutputMappingVariableSourceTest {
   }
 
   @Test
-  public void shouldSourceMappedVariableOfCallActivityFromCallActivity() {
+  public void shouldSourcePayloadAndMappedVariableOfCallActivity() {
     // given
     final var childProcessId = Strings.newRandomValidBpmnId();
     ENGINE
@@ -358,7 +358,7 @@ public final class OutputMappingVariableSourceTest {
             record -> record.getValue().getScopeKey(),
             OutputMappingVariableSourceTest::sourceOf)
         .containsExactlyInAnyOrder(
-            tuple("z", callKey, tuple(VariableOperationType.UNKNOWN, callKey, "call")),
+            tuple("z", callKey, tuple(VariableOperationType.CALL_ACTIVITY_OUTPUT, callKey, "call")),
             tuple(
                 "total",
                 processInstanceKey,

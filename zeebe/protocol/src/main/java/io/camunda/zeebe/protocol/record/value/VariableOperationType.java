@@ -148,7 +148,9 @@ public enum VariableOperationType {
 
   /**
    * The copy from the child into the parent process instance when a call activity completes, by the
-   * engine.
+   * engine. The causing element is the call activity. It covers the variables that reach the parent
+   * and the local copy on the call activity, made when output mappings exist or when child
+   * variables do not propagate.
    */
   CALL_ACTIVITY_OUTPUT,
 

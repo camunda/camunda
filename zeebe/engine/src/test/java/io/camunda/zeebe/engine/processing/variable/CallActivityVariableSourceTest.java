@@ -43,7 +43,7 @@ public final class CallActivityVariableSourceTest {
   private final String jobType = Strings.newRandomValidBpmnId();
 
   @Test
-  public void shouldSourceLocalCopyOfCallActivityWithoutPropagationFromCallActivity() {
+  public void shouldSourceLocalCopyOfCallActivityWithoutPropagationFromCallActivityOutput() {
     // given
     ENGINE
         .deployment()
@@ -74,11 +74,11 @@ public final class CallActivityVariableSourceTest {
     assertThat(variableRecords(processInstanceKey, "z"))
         .filteredOn(record -> record.getValue().getScopeKey() == callKey)
         .extracting(CallActivityVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, callKey, "call"));
+        .containsExactly(tuple(VariableOperationType.CALL_ACTIVITY_OUTPUT, callKey, "call"));
   }
 
   @Test
-  public void shouldSourcePropagatedVariableOfCallActivityFromCallActivity() {
+  public void shouldSourcePropagatedVariableOfCallActivityFromCallActivityOutput() {
     // given
     ENGINE
         .deployment()
@@ -107,7 +107,7 @@ public final class CallActivityVariableSourceTest {
     assertThat(variableRecords(processInstanceKey, "z"))
         .filteredOn(record -> record.getValue().getScopeKey() == processInstanceKey)
         .extracting(CallActivityVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, callKey, "call"));
+        .containsExactly(tuple(VariableOperationType.CALL_ACTIVITY_OUTPUT, callKey, "call"));
   }
 
   private static long elementInstanceKey(final long processInstanceKey, final String elementId) {
