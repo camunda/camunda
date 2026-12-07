@@ -239,6 +239,62 @@ test.describe('incidents tab', () => {
 	});
 });
 
+test.describe('incidents tab with several incidents', () => {
+	const ERROR_TYPES = ['JOB_NO_RETRIES', 'EXTRACT_VALUE_ERROR', 'IO_MAPPING_ERROR'] as const;
+	const incidents = [
+		'Payment failed',
+		'Invoice rejected',
+		'Address missing',
+		'Stock unavailable',
+		'Credit declined',
+	].map((errorMessage, index) =>
+		createIncident({
+			incidentKey: `22517998136853${index}0`,
+			elementInstanceKey: `22517998136853${index}1`,
+			errorType: ERROR_TYPES[index % ERROR_TYPES.length],
+			errorMessage,
+			creationTime: `2026-01-15T10:0${index}:00.000Z`,
+		}),
+	);
+
+	test.beforeEach(async ({network, operatePreviewProcessInstancePage}) => {
+		const response = HttpResponse.json(
+			createPaginatedResponse({
+				items: incidents,
+				page: {totalItems: incidents.length, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+			}),
+		);
+		network.use(
+			mockGetProcessInstanceEndpoint({
+				successResponse: HttpResponse.json(
+					createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, hasIncident: true}),
+				),
+			}),
+			mockQueryProcessInstanceIncidentsEndpoint({successResponse: response}),
+			mockQueryElementInstanceIncidentsEndpoint({successResponse: response}),
+		);
+
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+		await operatePreviewProcessInstancePage.incidentsTab.click();
+		await expect(operatePreviewProcessInstancePage.incidentsTable.getByRole('row')).toHaveCount(incidents.length + 1);
+	});
+
+	test('should match the incidents tab snapshot with several rows', async ({operatePreviewProcessInstancePage}) => {
+		await expect(operatePreviewProcessInstancePage.tabPanel).toHaveScreenshot();
+	});
+
+	test('should match the incidents tab snapshot with a hovered row', async ({operatePreviewProcessInstancePage}) => {
+		await operatePreviewProcessInstancePage.incidentsTable
+			.getByRole('row')
+			.filter({hasText: 'Invoice rejected'})
+			.getByRole('cell')
+			.last()
+			.hover({position: {x: 4, y: 4}});
+
+		await expect(operatePreviewProcessInstancePage.tabPanel).toHaveScreenshot();
+	});
+});
+
 test('should match the process instance listeners tab snapshot', async ({
 	network,
 	operatePreviewProcessInstancePage,
@@ -374,6 +430,49 @@ test('should match the process instance operations log tab snapshot', async ({
 
 	await expect(operatePreviewProcessInstancePage.operationsLogTable.getByRole('cell', {name: 'Create'})).toBeVisible();
 	await expect(operatePreviewProcessInstancePage.tabPanel).toHaveScreenshot();
+});
+
+test.describe('operations log tab with several operations', () => {
+	test.beforeEach(async ({network, operatePreviewProcessInstancePage}) => {
+		network.use(
+			mockQueryAuditLogsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryAuditLogsResponse({
+						items: [
+							createAuditLog({auditLogKey: '1', operationType: 'CREATE', entityType: 'PROCESS_INSTANCE'}),
+							createAuditLog({auditLogKey: '2', operationType: 'MODIFY', entityType: 'PROCESS_INSTANCE'}),
+							createAuditLog({auditLogKey: '3', operationType: 'RESOLVE', entityType: 'INCIDENT'}),
+							createAuditLog({auditLogKey: '4', operationType: 'UPDATE', entityType: 'VARIABLE'}),
+							createAuditLog({auditLogKey: '5', operationType: 'CANCEL', entityType: 'PROCESS_INSTANCE'}),
+						],
+					}),
+				),
+			}),
+		);
+
+		await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID);
+		await operatePreviewProcessInstancePage.tab('Operations Log').click();
+		await expect(operatePreviewProcessInstancePage.operationsLogTable.getByRole('row')).toHaveCount(6);
+	});
+
+	test('should match the operations log tab snapshot with several rows', async ({
+		operatePreviewProcessInstancePage,
+	}) => {
+		await expect(operatePreviewProcessInstancePage.tabPanel).toHaveScreenshot();
+	});
+
+	test('should match the operations log tab snapshot with a hovered row', async ({
+		operatePreviewProcessInstancePage,
+	}) => {
+		await operatePreviewProcessInstancePage.operationsLogTable
+			.getByRole('row')
+			.filter({hasText: 'Resolve'})
+			.getByRole('cell')
+			.last()
+			.hover({position: {x: 4, y: 4}});
+
+		await expect(operatePreviewProcessInstancePage.tabPanel).toHaveScreenshot();
+	});
 });
 
 test('should match the process instance input mappings tab snapshot', async ({
