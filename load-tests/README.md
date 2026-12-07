@@ -34,7 +34,7 @@ See the [setup README](setup/README.md) for full details.
 
 ## Workflow Overview
 
-All automated load tests flow through `camunda-load-test.yml`, which builds images and deploys via the same Makefiles used for manual deployments.
+All automated load tests flow through `camunda-load-test.yml`, which builds the images with the reusable [`camunda-load-test-build.yml`](../.github/workflows/camunda-load-test-build.yml) and deploys via the same Makefiles used for manual deployments.
 
 ```mermaid
 graph TD
@@ -55,6 +55,7 @@ graph TD
     subgraph "Reusable Workflows"
         RELEASE["camunda-release-load-test.yaml<br/><i>workflow_call</i>"]
         CORE["camunda-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
+        BUILD["camunda-load-test-build.yml<br/><i>workflow_call + workflow_dispatch</i>"]
         ECS["camunda-ecs-weekly-load-test.yaml<br/><i>workflow_call + workflow_dispatch</i>"]
         VERIFY["camunda-verify-and-cleanup-<br/>load-test.yml<br/><i>workflow_call</i>"]
         VARIANT["stress-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
@@ -93,6 +94,7 @@ graph TD
     ADHOC --> CORE
     ADHOC --> RELEASE
 
+    CORE -- "build images<br/>(skipped with reuse-tag)" --> BUILD
     CORE -- "newLoadTest.sh + make install" --> MAKEFILE
     MAKEFILE -- "Helm install" --> GKE
     PROFILE -- "async-profiler" --> GKE
@@ -471,6 +473,8 @@ In practice, most ad-hoc runs only need a test `name`, a Git `ref`, a built-in `
 * Specification of load-test-setup chart overrides via `load-test-setup-helm-values` — for example secondary storage disk size.
 
 ![load-test-gha](docs/assets/load-test-gha.png)
+
+To run several tests from one build, trigger [`camunda-load-test-build.yml`](https://github.com/camunda/camunda/actions/workflows/camunda-load-test-build.yml) once with an `image-tag` of your choice and pass that tag as `reuse-tag` to each load test.
 
 ##### Workflow inputs, Helm values, and common pitfalls
 
