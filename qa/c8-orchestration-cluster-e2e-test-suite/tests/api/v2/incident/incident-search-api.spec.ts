@@ -39,7 +39,7 @@ test.describe.parallel('Search Incidents API Tests', () => {
 
   test.afterAll(async () => {
     for (const key of processInstanceKeys) {
-      await cancelProcessInstance(key);
+      await cancelProcessInstance(key, {ignoreNotFound: true});
     }
   });
 
