@@ -30,7 +30,6 @@ dependencies {
   implementation(project(":zeebe-util"))
   implementation(project(":zeebe-micrometer"))
   api(libs.io.micrometer.micrometer.core)
-  testImplementation(libs.io.github.resilience4j.resilience4j.core)
   api(libs.org.apache.httpcomponents.httpcore)
   testImplementation(libs.org.apache.commons.commons.lang3)
   testImplementation(libs.org.testcontainers.testcontainers.junit.jupiter)

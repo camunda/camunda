@@ -515,6 +515,7 @@ dependencies {
   implementation(libs.org.apache.httpcomponents.client5.httpclient5)
   implementation(libs.org.apache.httpcomponents.core5.httpcore5)
   implementation(libs.com.zaxxer.hikaricp)
+  implementation(libs.io.github.resilience4j.resilience4j.core)
   runtimeOnly("org.springframework.boot:spring-boot-starter-opentelemetry") {
     // Match Maven / analytics-exporter: use the JDK HTTP sender instead of OkHttp.
     exclude(group = "io.opentelemetry", module = "opentelemetry-exporter-sender-okhttp")
