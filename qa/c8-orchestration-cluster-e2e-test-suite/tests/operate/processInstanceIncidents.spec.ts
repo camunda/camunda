@@ -130,20 +130,31 @@ test.describe('Process Instance', () => {
         },
       });
 
-      await expect
-        .poll(async () => await operateProcessInstancePage.getIncidentCount())
-        .toBe(1);
+      await waitForAssertion({
+        assertion: async () => {
+          await expect
+            .poll(
+              async () => await operateProcessInstancePage.getIncidentCount(),
+            )
+            .toBe(1);
 
-      await expect(
-        await operateProcessInstancePage.getIncidentRowByErrorType(
-          firstErrorType,
-        ),
-      ).toHaveCount(0);
-      await expect(
-        await operateProcessInstancePage.getIncidentRowByErrorType(
-          remainingErrorType,
-        ),
-      ).toBeVisible();
+          await expect(
+            await operateProcessInstancePage.getIncidentRowByErrorType(
+              firstErrorType,
+            ),
+          ).toHaveCount(0);
+          await expect(
+            await operateProcessInstancePage.getIncidentRowByErrorType(
+              remainingErrorType,
+            ),
+          ).toBeVisible();
+        },
+        onFailure: async () => {
+          await page.reload();
+          await sleep(5000);
+        },
+        maxRetries: 5,
+      });
     });
 
     await test.step('Add variable isCool', async () => {
