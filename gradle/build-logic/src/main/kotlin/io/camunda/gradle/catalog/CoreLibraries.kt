@@ -109,6 +109,8 @@ internal fun VersionCatalogBuilder.catalogCoreLibraries() {
   library("info-picocli-picocli", "info.picocli", "picocli").versionRef("info-picocli-picocli")
   library("io-camunda-fanout-fanout-protocol", "io.camunda.fanout", "fanout-protocol")
     .versionRef("io-camunda-fanout")
+  library("io-camunda-fanout-fanout-client", "io.camunda.fanout", "fanout-client")
+    .versionRef("io-camunda-fanout")
   library("io-github-classgraph-classgraph", "io.github.classgraph", "classgraph")
     .versionRef("classgraph")
   library(

@@ -1515,6 +1515,12 @@ camunda: # Type: io.camunda.configuration.Camunda
     # The base URL of Hub, for example `https://hub.camunda.io`. Required as soon as one physical tenant
     # is hub-managed. Cluster-wide: it must not be set per physical tenant.
     base-url: null # Type: String, Env: CAMUNDA_HUB_BASEURL
+    fanout: # Type: io.camunda.configuration.hub.HubFanout  
+      # How long the client waits before it polls again after a failed poll.
+      backoff: "5s" # Type: Duration, Env: CAMUNDA_HUB_FANOUT_BACKOFF
+      # How long a poll waits on Hub for the next event before it returns empty.
+      poll-wait: "30s" # Type: Duration, Env: CAMUNDA_HUB_FANOUT_POLLWAIT
+    
     # Whether Hub manages the identity data of the physical tenant. Set at the root, it applies to every
     # physical tenant that does not set its own value. A feature flag for development: nothing about it is
     # stored, so it may change on any restart.

@@ -7,8 +7,10 @@
  */
 package io.camunda.configuration;
 
+import io.camunda.configuration.hub.HubFanout;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.boot.context.properties.NestedConfigurationProperty;
 
 /** Central hub configuration. */
 @NullMarked
@@ -19,6 +21,9 @@ public class Hub {
    * physical tenant is hub-managed. Cluster-wide: it must not be set per physical tenant.
    */
   private @Nullable String baseUrl;
+
+  /** How the fan-out client polls the feed of Hub. Cluster-wide: not set per physical tenant. */
+  @NestedConfigurationProperty private HubFanout fanout = new HubFanout();
 
   /**
    * Whether Hub manages the identity data of the physical tenant. Set at the root, it applies to
@@ -39,6 +44,14 @@ public class Hub {
 
   public void setBaseUrl(final @Nullable String baseUrl) {
     this.baseUrl = baseUrl;
+  }
+
+  public HubFanout getFanout() {
+    return fanout;
+  }
+
+  public void setFanout(final HubFanout fanout) {
+    this.fanout = fanout;
   }
 
   public boolean isManaged() {
@@ -64,6 +77,14 @@ public class Hub {
 
   @Override
   public String toString() {
-    return "Hub{baseUrl=" + baseUrl + ", managed=" + managed + ", target=" + target + '}';
+    return "Hub{baseUrl="
+        + baseUrl
+        + ", fanout="
+        + fanout
+        + ", managed="
+        + managed
+        + ", target="
+        + target
+        + '}';
   }
 }

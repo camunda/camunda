@@ -254,6 +254,17 @@ class HubPhysicalTenantTest {
         .withMessageContaining("hub.base-url");
   }
 
+  @Test
+  void shouldRefuseFanoutSettingsPerTenant() {
+    // given
+    environment.setProperty(TENANT_PREFIX + "hub.fanout.poll-wait", "10s");
+
+    // when - then
+    assertThatExceptionOfType(UnifiedConfigurationException.class)
+        .isThrownBy(this::newResolver)
+        .withMessageContaining("hub.fanout");
+  }
+
   private static Hub hubOf(final PhysicalTenantResolver resolver, final String physicalTenantId) {
     return resolver.forPhysicalTenant(physicalTenantId).getHub();
   }

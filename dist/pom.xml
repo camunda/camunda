@@ -114,6 +114,16 @@
     </dependency>
 
     <dependency>
+      <groupId>io.camunda.fanout</groupId>
+      <artifactId>fanout-client</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda.fanout</groupId>
+      <artifactId>fanout-protocol</artifactId>
+    </dependency>
+
+    <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-workflow-engine-api</artifactId>
     </dependency>

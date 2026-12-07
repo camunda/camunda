@@ -160,9 +160,10 @@ final class PhysicalTenantOverridePolicyValidation {
               // same shared heap as the process caches above: one tenant's TTL would decide how
               // long every tenant's deployed resources stay in memory
               "processing.engine.caches.deployment-cache-ttl",
-              // camunda.hub.* — one Hub per cluster; hub.managed and hub.target stay overridable,
-              // as they describe each physical tenant
+              // camunda.hub.* — one Hub per cluster, read by one fan-out client; hub.managed and
+              // hub.target stay overridable, as they describe each physical tenant
               "hub.base-url",
+              "hub.fanout",
               // camunda.security.* — identity-security settings that must apply uniformly
               "security.authentication.method",
               "security.authentication.unprotected-api",

@@ -365,6 +365,8 @@ dependencies {
   implementation(project(":zeebe-broker"))
   implementation(project(":zeebe-broker-client"))
   implementation(project(":zeebe-workflow-engine"))
+  implementation(libs.io.camunda.fanout.fanout.client)
+  implementation(libs.io.camunda.fanout.fanout.protocol)
   implementation(project(":zeebe-workflow-engine-api"))
   implementation(project(":zeebe-gateway"))
   implementation(project(":zeebe-gateway-grpc"))
