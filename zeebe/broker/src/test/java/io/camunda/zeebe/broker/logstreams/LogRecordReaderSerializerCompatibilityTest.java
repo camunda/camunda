@@ -26,7 +26,9 @@ import io.camunda.zeebe.logstreams.impl.serializer.SequencedBatchSerializer;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
 import io.camunda.zeebe.logstreams.util.TestEntry;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import io.camunda.zeebe.protocol.impl.record.CopiedRecord;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
+import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
@@ -75,7 +77,7 @@ final class LogRecordReaderSerializerCompatibilityTest {
 
     final var firstEvent = new LoggedEventImpl();
     firstEvent.wrap(appData, 0);
-    final var brokerCopied = CopiedRecords.createCopiedRecord(PARTITION_ID, firstEvent);
+    final var expectedFirst = decodeIndependently(firstEvent);
 
     // then
     assertThat(fromJournal)
@@ -93,7 +95,38 @@ final class LogRecordReaderSerializerCompatibilityTest {
 
     assertThat(json(fromJournal)).isEqualTo(json(fromRaft)).isEqualTo(json(fromAppData));
     assertThat(((LogRecord.Known) fromJournal.getFirst()).record().toJson())
-        .isEqualTo(brokerCopied.toJson());
+        .isEqualTo(expectedFirst.toJson());
+  }
+
+  @Test
+  void shouldCopyLoggedEventIdenticallyToIndependentBrokerDecode() {
+    // given
+    final var batch = new SequencedBatch(12345L, 10L, 9L, List.of(variable(1, "a", "1")));
+    final var appData = new UnsafeBuffer(SequencedBatchSerializer.serializeBatch(batch));
+    final var event = new LoggedEventImpl();
+    event.wrap(appData, 0);
+
+    // when
+    final var copied = CopiedRecords.createCopiedRecord(PARTITION_ID, event);
+    final var expected = decodeIndependently(event);
+
+    // then
+    assertThat(copied.toJson()).isEqualTo(expected.toJson());
+  }
+
+  private static CopiedRecord<?> decodeIndependently(final LoggedEventImpl event) {
+    final var metadata = new RecordMetadata();
+    event.readMetadata(metadata);
+    final var value = UnifiedRecordValue.fromValueType(metadata.getValueType());
+    event.readValue(value);
+    return new CopiedRecord<>(
+        value,
+        metadata,
+        event.getKey(),
+        PARTITION_ID,
+        event.getPosition(),
+        event.getSourceEventPosition(),
+        event.getTimestamp());
   }
 
   @Test
