@@ -25,6 +25,7 @@ public class S3TestBackupProvider extends TestBackupProvider {
             named(
                 "stub zone aware",
                 simpleBackupWithId(new BackupIdentifierImpl(1, "zone-a", 2, 3)))),
-        arguments(named("stub without snapshot", backupWithoutSnapshot())));
+        arguments(named("stub without snapshot", backupWithoutSnapshot())),
+        arguments(named("stub manifest only", manifestOnlyBackup())));
   }
 }
