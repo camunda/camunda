@@ -1230,7 +1230,7 @@ jobs:
       - name: Identify previous release version
         id: prev_version
         if: ${{ !inputs.dryRun }}
-        uses: camunda/infra-global-github-actions/previous-version@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # previous-version-1.0.0
+        uses: camunda/infra-global-github-actions/previous-version@9547751e1748d096c559639f012fd6c20315e8ab # previous-version-1.0.1
         with:
           version: "${{ inputs.releaseVersion }}"
           verbose: 'false'
