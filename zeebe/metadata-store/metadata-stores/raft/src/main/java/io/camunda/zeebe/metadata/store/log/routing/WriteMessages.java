@@ -46,6 +46,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class WriteMessages {
 
+  /** The subject of the write requests, in the cluster communication of the system partition. */
+  static final String SUBJECT = "meta-store-write";
+
   static final int FORMAT_VERSION = 1;
 
   private static final DirectBuffer NO_BYTES = new UnsafeBuffer(new byte[0]);
