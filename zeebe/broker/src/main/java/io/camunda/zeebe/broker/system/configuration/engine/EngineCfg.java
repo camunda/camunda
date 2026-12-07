@@ -37,6 +37,7 @@ public final class EngineCfg implements ConfigurationEntry {
   private ProcessInstanceCreationCfg processInstanceCreation = new ProcessInstanceCreationCfg();
   private StartupCfg startup = new StartupCfg();
   private StorageOrdinalsCfg storageOrdinals = new StorageOrdinalsCfg();
+  private HubCfg hub = new HubCfg();
 
   @Override
   public void init(final BrokerCfg globalConfig, final String brokerBase) {
@@ -54,6 +55,7 @@ public final class EngineCfg implements ConfigurationEntry {
     processInstanceCreation.init(globalConfig, brokerBase);
     startup.init(globalConfig, brokerBase);
     storageOrdinals.init(globalConfig, brokerBase);
+    hub.init(globalConfig, brokerBase);
   }
 
   public MessagesCfg getMessages() {
@@ -192,6 +194,14 @@ public final class EngineCfg implements ConfigurationEntry {
     this.processInstanceCreation = processInstanceCreation;
   }
 
+  public HubCfg getHub() {
+    return hub;
+  }
+
+  public void setHub(final HubCfg hub) {
+    this.hub = hub;
+  }
+
   public StartupCfg getStartup() {
     return startup;
   }
@@ -241,6 +251,8 @@ public final class EngineCfg implements ConfigurationEntry {
         + startup
         + ", storageOrdinals="
         + storageOrdinals
+        + ", hub="
+        + hub
         + ", inputMappingMode="
         + inputMappingMode
         + ", inputComparisonMode="
@@ -315,6 +327,8 @@ public final class EngineCfg implements ConfigurationEntry {
         .setIncludeVariablesInJobCompletedEvent(jobs.isIncludeVariablesInJobCompletedEvent())
         .setEnableRpaReexportMigration(startup.isRpaReexportMigrationEnabled())
         .setEnableProcessDefinitionRestore(startup.isProcessDefinitionRestoreEnabled())
+        .setHubManaged(hub.isManaged())
+        .setHubTarget(hub.getTarget())
         .setArchiverlessEnabled(storageOrdinals.isEnableArchiverless())
         .setFixedStorageOrdinals(storageOrdinals.getFixedStorageOrdinals())
         .setInputMappingMode(inputMappingMode)

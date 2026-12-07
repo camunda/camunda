@@ -7,12 +7,14 @@
  */
 package io.camunda.zeebe.broker.system;
 
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.engine.api.EngineFactory;
+import io.camunda.zeebe.engine.api.HubFanout;
 import io.camunda.zeebe.util.FeatureFlags;
 import org.jspecify.annotations.Nullable;
 
@@ -35,6 +37,10 @@ import org.jspecify.annotations.Nullable;
  * <p>{@code cpuShare} is the resolved CPU quota per partition replica: the tenant override, or the
  * root share if configured. There is no implicit default. The loader requires a resolved share when
  * CPU accounting is enabled.
+ *
+ * <p>hubFanoutFactory is the fan-out client that reads the feed of Hub, shared by every physical
+ * tenant; {@link HubFanout#NOT_CONNECTED} if the cluster is not connected to Hub. Only a
+ * hub-managed tenant reads it.
  */
 public record PhysicalTenantContext(
     EngineSecurityConfig securityConfig,
@@ -44,4 +50,28 @@ public record PhysicalTenantContext(
     ExporterRepository exporterRepository,
     SecretStoreRegistry secretStoreRegistry,
     EngineFactory engineFactory,
-    @Nullable Double cpuShare) {}
+    @Nullable Double cpuShare,
+    FanoutFactory hubFanoutFactory) {
+
+  /** A physical tenant of a cluster that is not connected to Hub. */
+  public PhysicalTenantContext(
+      final EngineSecurityConfig securityConfig,
+      final BrokerRequestAuthorizationConverter authorizationConverter,
+      final FeatureFlags featureFlags,
+      final BrokerCfg config,
+      final ExporterRepository exporterRepository,
+      final SecretStoreRegistry secretStoreRegistry,
+      final EngineFactory engineFactory,
+      final @Nullable Double cpuShare) {
+    this(
+        securityConfig,
+        authorizationConverter,
+        featureFlags,
+        config,
+        exporterRepository,
+        secretStoreRegistry,
+        engineFactory,
+        cpuShare,
+        HubFanout.NOT_CONNECTED);
+  }
+}

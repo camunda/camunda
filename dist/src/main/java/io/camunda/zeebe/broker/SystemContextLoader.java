@@ -15,6 +15,7 @@ import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.physicaltenants.CpuAllocationValidation;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.configuration.system.CpuAllocation.CpuAllocationMode;
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
@@ -32,6 +33,7 @@ import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.DefaultEngineFactory;
+import io.camunda.zeebe.engine.api.HubFanout;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.jar.ExternalJarLoadException;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -86,6 +88,7 @@ public final class SystemContextLoader {
   private Map<String, IntFunction<Long>> exportedPositionSuppliers = Map.of();
   private SecretStoreRegistries secretStoreRegistries = new SecretStoreRegistries(Map.of());
   private ResolvedDataDirectory resolvedDataDirectory;
+  private FanoutFactory hubFanoutFactory = HubFanout.NOT_CONNECTED;
 
   public SystemContextLoader withShutdownTimeout(final Duration shutdownTimeout) {
     this.shutdownTimeout = shutdownTimeout;
@@ -217,6 +220,16 @@ public final class SystemContextLoader {
   }
 
   /**
+   * The fan-out client that reads the feed of Hub; {@link HubFanout#NOT_CONNECTED} if the cluster
+   * is not connected to Hub. One factory serves every physical tenant: each hub-managed one reads
+   * the feed of its configured Hub target.
+   */
+  public SystemContextLoader withHubFanoutFactory(final FanoutFactory hubFanoutFactory) {
+    this.hubFanoutFactory = hubFanoutFactory;
+    return this;
+  }
+
+  /**
    * The data directory resolved for this node, e.g. by a dynamic node id provider. Applied to every
    * physical tenant's {@code BrokerCfg} so all tenants share the same node-level data directory
    * root instead of each independently re-deriving it from raw configuration.
@@ -300,6 +313,11 @@ public final class SystemContextLoader {
       brokerConfig.getData().setDirectory(resolvedDataDirectory.directory());
     }
 
+    final var hub = camunda.getHub();
+    final var hubCfg = brokerConfig.getExperimental().getEngine().getHub();
+    hubCfg.setManaged(hub.isManaged());
+    hubCfg.setTarget(hub.targetOf(physicalTenantId));
+
     final var featureFlags = brokerConfig.getExperimental().getFeatures().toFeatureFlags();
 
     final var exporterRepository =
@@ -313,7 +331,8 @@ public final class SystemContextLoader {
         exporterRepository,
         secretStoreRegistries.forPhysicalTenant(physicalTenantId),
         new DefaultEngineFactory(),
-        camunda.getSystem().getCpuAllocation().getShare());
+        camunda.getSystem().getCpuAllocation().getShare(),
+        hubFanoutFactory);
   }
 
   private ExporterRepository predefinedExporterRepository() {

@@ -46,6 +46,7 @@ dependencies {
   implementation(project(":zeebe-micrometer"))
   implementation(project(":zeebe-scheduler"))
   implementation(project(":zeebe-workflow-engine-api"))
+  api(libs.io.camunda.fanout.fanout.client)
   implementation(project(":zeebe-cluster-behavior-api"))
   implementation(project(":zeebe-cluster-behavior-impl"))
   implementation(project(":zeebe-backup"))

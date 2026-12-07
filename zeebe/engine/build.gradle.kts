@@ -22,6 +22,7 @@ dependencies {
     exclude(group = "com.networknt", module = "json-schema-validator")
     exclude(group = "org.jruby.joni", module = "joni")
   }
+  implementation(libs.io.camunda.fanout.fanout.client)
   implementation(project(":camunda-secret-store-api"))
   api(libs.org.agrona.agrona)
   implementation(libs.org.slf4j.slf4j.api)
