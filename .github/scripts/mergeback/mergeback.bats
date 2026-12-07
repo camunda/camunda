@@ -467,6 +467,15 @@ release_tip() {
   [[ "$output" == *'fix: one · d · 2 files (@t/one, @t/two)'* ]]
 }
 
+@test "render: a commit conflicting on source and build files is one line, in its source section" {
+  echo '{"release_ref":"r","target_ref":"main","conflicting_paths":2,"action_count":2,"verdict":"v","source_missing":[{"path":"src/App.java","owner":"@t/app","commits":[{"sha":"c1","author":"d","subject":"fix: mixed","missing_on":"target"}]}],"version_build_gap":[{"path":"pom.xml","owner":"@t/build","commits":[{"sha":"c1","author":"d","subject":"fix: mixed","missing_on":"target"}]}],"source_drift":[],"version_build":[]}' > t.json
+  run_json "$RENDER" t.json
+  [ "$status" -eq 0 ]
+  [ "$(grep -o 'fix: mixed' <<<"$output" | wc -l)" -eq 1 ]
+  [[ "$output" == *'fix: mixed · d · 2 files (@t/app, @t/build)'* ]]
+  [[ "$output" != *"Build changes"* ]]
+}
+
 @test "render: flags truncation when a section has more than max_items commits" {
   paths=$(jq -nc '[range(16) | {path:("p"+(.|tostring)+".java"), owner:"", commits:[{sha:("c"+(.|tostring)),author:"d",subject:"s",missing_on:"target"}]}]')
   jq -nc --argjson paths "$paths" '{

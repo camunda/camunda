@@ -47,13 +47,16 @@ jq -c --arg footer "$footer" --arg run_url "$run_url" --arg repo_url "$repo_url"
     else "<" + $repo_url + "/commit/" + ($sha | slack_safe) + "|" + ($sha[:11] | slack_safe) + ">" end;
   def basename: split("/") | last;
 
-  # [{path, owner, commits}] -> one {commit, paths, owners} per commit, most files first.
+  # [{path, owner, commits, build}] -> one {commit, paths, owners, build_only} per commit, most files
+  # first. A commit is grouped across the source and build buckets, so a change to App.java and its
+  # pom.xml is one line; it counts as a build change only if every path it conflicts on is a build file.
   def by_commit:
-    [ .[] | . as $p | (.commits // [])[] | {commit: ., path: $p.path, owner: ($p.owner // "")} ]
+    [ .[] | . as $p | (.commits // [])[] | {commit: ., path: $p.path, owner: ($p.owner // ""), build: ($p.build // false)} ]
     | group_by(.commit.sha)
     | map({ commit: .[0].commit,
             paths: map(.path),
-            owners: ([.[].owner | split(" ")[] | select(. != "")] | unique) })
+            owners: ([.[].owner | split(" ")[] | select(. != "")] | unique),
+            build_only: all(.[]; .build) })
     | sort_by(-(.paths | length));
 
   def owners_text: if length > 0 then " (" + (map(slack_safe) | join(", ")) + ")" else "" end;
@@ -87,11 +90,12 @@ jq -c --arg footer "$footer" --arg run_url "$run_url" --arg repo_url "$repo_url"
     else $lines end;
 
   (.target_ref // "" | slack_safe) as $target
-  | (.source_missing | by_commit) as $src
+  | ([ (.source_missing[] | .build = false), (.version_build_gap[] | .build = true) ] | by_commit) as $commits
+  | [ $commits[] | select(.build_only | not) ] as $src
   | [ $src[] | select(.commit.missing_on != "release" and .commit.backport_status != "on_target") ] as $gap
   | [ $src[] | select(.commit.missing_on != "release" and .commit.backport_status == "on_target") ] as $backport
   | [ $src[] | select(.commit.missing_on == "release") ] as $ahead
-  | (.version_build_gap | by_commit) as $build
+  | [ $commits[] | select(.build_only) ] as $build
   | [ (.source_missing[], .version_build_gap[], (.needs_review // [])[])
       | select((.commits // []) | length == 0) ] as $unexplained
   | ( $unexplained | group_by(.owner // "")
