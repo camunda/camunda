@@ -194,6 +194,7 @@
                 <typeMapping>DecisionDefinitionKeyFilterProperty=String</typeMapping>
                 <typeMapping>DecisionEvaluationInstanceKeyFilterProperty=String</typeMapping>
                 <typeMapping>DecisionEvaluationKeyFilterProperty=String</typeMapping>
+                <typeMapping>CaseKeyFilterProperty=String</typeMapping>
                 <typeMapping>DecisionRequirementsKeyFilterProperty=String</typeMapping>
                 <typeMapping>DeploymentKeyFilterProperty=String</typeMapping>
                 <typeMapping>ElementIdFilterProperty=String</typeMapping>
@@ -218,6 +219,8 @@
                 <typeMapping>BatchOperationItemStateFilterProperty=io.camunda.gateway.protocol.model.BatchOperationItemStateEnum</typeMapping>
                 <typeMapping>BatchOperationStateFilterProperty=io.camunda.gateway.protocol.model.BatchOperationStateEnum</typeMapping>
                 <typeMapping>BatchOperationTypeFilterProperty=io.camunda.gateway.protocol.model.BatchOperationTypeEnum</typeMapping>
+                <typeMapping>CaseStageStateFilterProperty=io.camunda.gateway.protocol.model.CaseStageStateEnum</typeMapping>
+                <typeMapping>CaseStateFilterProperty=io.camunda.gateway.protocol.model.CaseStateEnum</typeMapping>
                 <typeMapping>CategoryFilterProperty=io.camunda.gateway.protocol.model.AuditLogCategoryEnum</typeMapping>
                 <typeMapping>ClusterVariableScopeFilterProperty=io.camunda.gateway.protocol.model.ClusterVariableScopeEnum</typeMapping>
                 <typeMapping>DecisionInstanceStateFilterProperty=io.camunda.gateway.protocol.model.DecisionInstanceStateEnum</typeMapping>

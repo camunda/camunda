@@ -74,6 +74,7 @@ val openApiGenerateSimple =
         "AuditLogEntityKeyFilterProperty" to "String",
         "AuditLogKeyFilterProperty" to "String",
         "BasicStringFilterProperty" to "String",
+        "CaseKeyFilterProperty" to "String",
         "DecisionDefinitionKeyFilterProperty" to "String",
         "DecisionEvaluationInstanceKeyFilterProperty" to "String",
         "DecisionEvaluationKeyFilterProperty" to "String",
@@ -103,6 +104,8 @@ val openApiGenerateSimple =
           "io.camunda.gateway.protocol.model.BatchOperationStateEnum",
         "BatchOperationTypeFilterProperty" to
           "io.camunda.gateway.protocol.model.BatchOperationTypeEnum",
+        "CaseStageStateFilterProperty" to "io.camunda.gateway.protocol.model.CaseStageStateEnum",
+        "CaseStateFilterProperty" to "io.camunda.gateway.protocol.model.CaseStateEnum",
         "CategoryFilterProperty" to "io.camunda.gateway.protocol.model.AuditLogCategoryEnum",
         "ClusterVariableScopeFilterProperty" to
           "io.camunda.gateway.protocol.model.ClusterVariableScopeEnum",
