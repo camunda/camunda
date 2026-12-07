@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import '#/shared/theme/tailwind.css';
 import {describe, expect, vi} from 'vitest';
 import {render} from 'vitest-browser-react';
 import {userEvent} from 'vitest/browser';
@@ -46,7 +47,7 @@ describe('<DrdViewer />', () => {
 		await expect.element(screen.getByTestId('state-overlay-FAILED')).toBeVisible();
 		await expect.element(screen.getByRole('img', {name: 'invoiceClassification: Evaluated'})).toBeVisible();
 		await expect.element(screen.getByRole('img', {name: 'calc-key-figures: Failed'})).toBeVisible();
-		await expect.element(screen.getByTitle('Powered by bpmn.io')).toBeVisible();
+		await expect.element(screen.getByTitle('Powered by bpmn.io')).not.toBeVisible();
 		await expect
 			.element(screen.getByRole('button', {name: 'invoiceClassification'}))
 			.toHaveAttribute('aria-current', 'true');
