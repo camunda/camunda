@@ -12,6 +12,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
+import io.camunda.zeebe.backup.upload.FileUploadProgress;
+import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.db.AccessMetricsConfiguration;
 import io.camunda.zeebe.db.AccessMetricsConfiguration.Kind;
 import io.camunda.zeebe.db.ConsistencyChecksSettings;
@@ -177,5 +179,33 @@ final class CheckpointStateClearedApplierTest {
     assertThat(checkpointMetadataState.getCheckpoint(1L)).isNull();
     assertThat(checkpointMetadataState.getCheckpoint(3L)).isNull();
     assertThat(checkpointMetadataState.getCheckpoint(5L)).isNull();
+  }
+
+  @Test
+  void shouldClearPersistedUploadProgressOnApplyAndReplayUpToEventPosition(
+      @TempDir final Path progressDir) {
+    final var uploadProgress = FileUploadProgress.open(progressDir);
+    final var applierWithProgress =
+        new CheckpointStateClearedApplier(
+            checkpointState, checkpointMetadataState, backupRangeState, uploadProgress);
+
+    // Leader CLEAR_STATE unconditionally clears persisted and cached upload progress
+    uploadProgress.advance(UploadedPosition.of("hist-old", 10L, 100L, true));
+    applierWithProgress.apply();
+    assertThat(uploadProgress.current()).isEmpty();
+    assertThat(FileUploadProgress.open(progressDir).current()).isEmpty();
+
+    // Replay of STATE_CLEARED clears progress recorded at or before eventPosition
+    uploadProgress.advance(UploadedPosition.of("hist-old", 10L, 100L, true));
+    applierWithProgress.applyOnReplay(100L);
+    assertThat(uploadProgress.current()).isEmpty();
+    assertThat(FileUploadProgress.open(progressDir).current()).isEmpty();
+
+    // Replay of an older historical STATE_CLEARED preserves newer post-clear progress
+    final var postClear = UploadedPosition.of("hist-new", 25L, 250L, true);
+    uploadProgress.advance(postClear);
+    applierWithProgress.applyOnReplay(100L);
+    assertThat(uploadProgress.current()).contains(postClear);
+    assertThat(FileUploadProgress.open(progressDir).current()).contains(postClear);
   }
 }

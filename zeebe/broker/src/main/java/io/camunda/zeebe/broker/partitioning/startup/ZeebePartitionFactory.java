@@ -16,6 +16,8 @@ import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.upload.FileUploadProgress;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -55,6 +57,7 @@ import io.camunda.zeebe.broker.system.partitions.impl.steps.SnapshotApiHandlerTr
 import io.camunda.zeebe.broker.system.partitions.impl.steps.SnapshotDirectorPartitionTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.StreamProcessorTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.TenantBackupStore;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.UploadProgressTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.ZeebeDbPartitionTransitionStep;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiServiceTransitionStep;
@@ -208,8 +211,10 @@ public final class ZeebePartitionFactory {
             new AccessMetricsConfiguration(databaseCfg.getAccessMetrics()),
             () -> MicrometerUtil.wrap(partitionMeterRegistry, PartitionKeyNames.tags(partitionId)),
             rocksDbResources);
+    final UploadProgress uploadProgress = openOrCleanUploadProgress(raftPartition);
     final StateController stateController =
-        createStateController(raftPartition, zeebeFactory, snapshotStore, snapshotStore);
+        createStateController(
+            raftPartition, zeebeFactory, snapshotStore, snapshotStore, uploadProgress);
 
     final var snapshotCopy = new RocksDBSnapshotCopy(zeebeFactory);
     final var context =
@@ -240,6 +245,7 @@ public final class ZeebePartitionFactory {
             securityConfig,
             partitionMeterRegistry,
             openTelemetry);
+    context.setUploadProgress(uploadProgress);
     context.setDynamicPartitionConfig(initialPartitionConfig);
     context.setClusterConfigurationService(clusterConfigurationService);
     context.setBackupCompressor(backupCompressor);
@@ -259,6 +265,7 @@ public final class ZeebePartitionFactory {
         new MigrationTransitionStep(),
         new QueryServicePartitionTransitionStep(),
         new BackupStoreTransitionStep(tenantBackupStore),
+        new UploadProgressTransitionStep(),
         new BackupServiceTransitionStep(),
         new InterPartitionCommandServiceStep(),
         new StreamProcessorTransitionStep(),
@@ -271,21 +278,31 @@ public final class ZeebePartitionFactory {
         new AdminApiRequestHandlerStep());
   }
 
+  private UploadProgress openOrCleanUploadProgress(final RaftPartition raftPartition) {
+    final var partitionDirectory = raftPartition.dataDirectory().toPath();
+    if (brokerCfg.getData().getBackup().getLogUploadInterval() != null) {
+      return FileUploadProgress.open(partitionDirectory);
+    }
+    FileUploadProgress.deleteFiles(partitionDirectory);
+    return UploadProgress.empty();
+  }
+
   private StateController createStateController(
       final RaftPartition raftPartition,
       final ZeebeDbFactory<ZbColumnFamilies> zeebeRocksDbFactory,
       final ConstructableSnapshotStore snapshotStore,
-      final ConcurrencyControl concurrencyControl) {
+      final ConcurrencyControl concurrencyControl,
+      final UploadProgress uploadProgress) {
     final Path runtimeDirectory =
         resolveRuntimeDirectory(brokerCfg, raftPartition.id(), raftPartition.dataDirectory());
 
-    final var continuousBackup = brokerCfg.getData().getBackup().isContinuous();
+    final var backupCfg = brokerCfg.getData().getBackup();
     return new StateControllerImpl(
         zeebeRocksDbFactory,
         snapshotStore,
         runtimeDirectory,
         new AtomixRecordEntrySupplierImpl(raftPartition.getServer()),
-        zeebeDb -> new DbPositionSupplier(zeebeDb, continuousBackup),
+        zeebeDb -> DbPositionSupplier.create(zeebeDb, backupCfg, uploadProgress),
         concurrencyControl);
   }
 

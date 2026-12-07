@@ -12,7 +12,9 @@ import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.SnapshotReplicationListener;
 import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.Loggers;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressBroadcaster;
 import io.camunda.zeebe.broker.exporter.stream.ExporterDirector;
 import io.camunda.zeebe.broker.partitioning.PartitionAdminAccess;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageListener;
@@ -704,6 +706,14 @@ public final class ZeebePartition extends Actor
 
   public PersistedSnapshotStore getSnapshotStore() {
     return context.getRaftPartition().getServer().getPersistedSnapshotStore();
+  }
+
+  public UploadProgress getUploadProgress() {
+    return context.getUploadProgress();
+  }
+
+  public ActorFuture<UploadProgressBroadcaster> getUploadProgressBroadcaster() {
+    return actor.call(context::getUploadProgressBroadcaster);
   }
 
   public ActorFuture<Optional<StreamProcessor>> getStreamProcessor() {

@@ -15,7 +15,10 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressBroadcaster;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.stream.ExporterDirector;
@@ -157,6 +160,17 @@ public interface PartitionTransitionContext extends PartitionContext {
   @Nullable BackupCompressor getBackupCompressor();
 
   void setBackupCompressor(@Nullable BackupCompressor backupCompressor);
+
+  UploadProgress getUploadProgress();
+
+  @Nullable UploadProgressDistributionService getUploadProgressDistributionService();
+
+  void setUploadProgressDistributionService(
+      @Nullable UploadProgressDistributionService uploadProgressDistributionService);
+
+  UploadProgressBroadcaster getUploadProgressBroadcaster();
+
+  void setUploadProgressBroadcaster(UploadProgressBroadcaster uploadProgressBroadcaster);
 
   /**
    * Returns a meter registry which already has some common tags for the partition (so you can omit

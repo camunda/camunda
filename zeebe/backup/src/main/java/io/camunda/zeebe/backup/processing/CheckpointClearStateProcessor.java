@@ -41,12 +41,23 @@ public final class CheckpointClearStateProcessor {
       final DbCheckpointMetadataState checkpointMetadataState,
       final DbBackupRangeState backupRangeState,
       final BackupManager backupManager) {
+    this(
+        checkpointMetadataState,
+        backupRangeState,
+        backupManager,
+        new CheckpointStateClearedApplier(
+            checkpointState, checkpointMetadataState, backupRangeState));
+  }
+
+  public CheckpointClearStateProcessor(
+      final DbCheckpointMetadataState checkpointMetadataState,
+      final DbBackupRangeState backupRangeState,
+      final BackupManager backupManager,
+      final CheckpointStateClearedApplier stateClearedApplier) {
     this.checkpointMetadataState = checkpointMetadataState;
     this.backupRangeState = backupRangeState;
     this.backupManager = backupManager;
-    stateClearedApplier =
-        new CheckpointStateClearedApplier(
-            checkpointState, checkpointMetadataState, backupRangeState);
+    this.stateClearedApplier = stateClearedApplier;
   }
 
   public ProcessingResult process(
