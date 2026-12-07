@@ -17,14 +17,13 @@ import io.camunda.zeebe.engine.state.mutable.MutableUsageMetricState;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
-import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import java.util.List;
 import org.agrona.DirectBuffer;
 
 /**
  * Like {@link ProcessInstanceCreationCreatedV2Applier}, and additionally stores the process ids of
- * the {@code STUB_CALL_ACTIVITIES} runtime instruction. They are stored apart from the other
- * runtime instructions, so that the encoding written by V2 stays as it was.
+ * the {@code STUB_CALL_ACTIVITIES} runtime instruction. V2 keeps storing the instructions without
+ * them, so that replaying a V2 event persists the same bytes as before.
  */
 final class ProcessInstanceCreationCreatedV3Applier
     implements TypedEventApplier<ProcessInstanceCreationIntent, ProcessInstanceCreationRecord> {
@@ -65,24 +64,10 @@ final class ProcessInstanceCreationCreatedV3Applier
               });
     }
 
-    final var runtimeInstructions = value.getRuntimeInstructions();
-    final var legacyInstructions =
-        runtimeInstructions.stream()
-            .filter(
-                instruction -> instruction.getType() != RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-            .toList();
-    if (!legacyInstructions.isEmpty()) {
-      elementInstanceState.addRuntimeInstructions(
-          value.getProcessInstanceKey(), legacyInstructions);
+    if (!value.getRuntimeInstructions().isEmpty()) {
+      elementInstanceState.addRuntimeInstructionsWithProcessIds(
+          value.getProcessInstanceKey(), value.getRuntimeInstructions());
     }
-    runtimeInstructions.stream()
-        .filter(instruction -> instruction.getType() == RuntimeInstructionType.STUB_CALL_ACTIVITIES)
-        .findFirst()
-        .ifPresent(
-            instruction ->
-                elementInstanceState.addStubbedCallActivities(
-                    value.getProcessInstanceKey(), instruction.getProcessIds()));
-
     incrementUsageMetric(value);
   }
 
