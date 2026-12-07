@@ -520,7 +520,6 @@ const InstancesTable: React.FC<Props> = ({
 				}}
 				borderless
 				className={TABLE_CONTAINER_CLASSES}
-				data-testid="process-instances-table"
 			/>
 			<ProcessBulkActionDialog {...bulkActions.dialogProps} />
 			{bulkActions.migrationHelper}

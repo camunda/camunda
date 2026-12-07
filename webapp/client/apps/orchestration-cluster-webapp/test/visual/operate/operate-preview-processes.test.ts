@@ -106,7 +106,7 @@ test('should match the instances table snapshot with active, incident, and compl
 	await expect(
 		operatePreviewProcessesPage.instancesTable.getByRole('link', {name: 'View instance 2251799813700001'}),
 	).toBeVisible();
-	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+	await expect(operatePreviewProcessesPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 
 test('should match the instances table snapshot when no instances match', async ({
@@ -122,7 +122,7 @@ test('should match the instances table snapshot when no instances match', async 
 	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true`);
 
 	await expect(operatePreviewProcessesPage.instancesTable.getByText(/No instances match these filters/)).toBeVisible();
-	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+	await expect(operatePreviewProcessesPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 
 test('should match the instances table snapshot with a selected instance and the bulk actions bar', async ({
@@ -152,8 +152,9 @@ test('should match the instances table snapshot with a selected instance and the
 		.getByRole('checkbox', {name: 'Select instance 2251799813700002'})
 		.click({force: true});
 
-	await expect(operatePreviewProcessesPage.instancesTable.getByText('1 instance selected')).toBeVisible();
-	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+	await expect(page.getByText('1 instance selected')).toBeVisible();
+	await expect(page.getByRole('toolbar', {name: 'Bulk actions'})).toHaveScreenshot('bulk-actions-bar.png');
+	await expect(operatePreviewProcessesPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 
 test('should match the diagram panel header snapshot with a long process name and the delete action', async ({
@@ -217,7 +218,7 @@ test('should match the instances table snapshot when the search fails', async ({
 	await waitForRetriedFailures;
 
 	await expect(operatePreviewProcessesPage.instancesTable.getByText("Couldn't fetch data")).toBeVisible();
-	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+	await expect(operatePreviewProcessesPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 
 test('should match the instances table snapshot when the search is forbidden', async ({
@@ -233,7 +234,7 @@ test('should match the instances table snapshot when the search is forbidden', a
 	await page.goto(`${operatePreviewProcessesPage.processesUrl}?active=true`);
 
 	await expect(operatePreviewProcessesPage.instancesTable.getByText('You need permission')).toBeVisible();
-	await expect(operatePreviewProcessesPage.instancesTable).toHaveScreenshot();
+	await expect(operatePreviewProcessesPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 
 test.describe('batch modification mode', () => {

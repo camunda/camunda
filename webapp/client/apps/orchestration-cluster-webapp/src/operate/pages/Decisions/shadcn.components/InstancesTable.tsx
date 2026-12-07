@@ -215,7 +215,6 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 					fetchNextPage,
 				}}
 				borderless
-				data-testid="decision-instances-table"
 			/>
 			<BulkDeleteDialog {...bulkDelete.dialogProps} />
 		</section>

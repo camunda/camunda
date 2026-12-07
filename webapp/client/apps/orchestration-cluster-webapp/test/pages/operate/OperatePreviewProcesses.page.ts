@@ -33,7 +33,11 @@ class OperatePreviewProcessesPage extends BasePage {
 	}
 
 	get instancesTable() {
-		return this.page.getByTestId('process-instances-table');
+		return this.page.getByRole('table', {name: 'Process instances', exact: true});
+	}
+
+	get instancesTableScrollContainer() {
+		return this.page.locator('[data-slot="table-container"]').filter({has: this.instancesTable});
 	}
 }
 
