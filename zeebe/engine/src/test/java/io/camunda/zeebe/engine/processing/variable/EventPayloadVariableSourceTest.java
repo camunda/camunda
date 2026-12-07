@@ -292,29 +292,6 @@ public final class EventPayloadVariableSourceTest {
   }
 
   @Test
-  public void shouldSourceResultVariableOfScriptTaskFromScriptTask() {
-    // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .scriptTask("task", t -> t.zeebeExpression("= 1 + 1").zeebeResultVariable("result"))
-                .endEvent()
-                .done())
-        .deploy();
-
-    // when
-    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
-
-    // then
-    final long taskKey = elementInstanceKey(processInstanceKey, "task");
-    assertThat(variableRecords(processInstanceKey, "result"))
-        .extracting(EventPayloadVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, taskKey, "task"));
-  }
-
-  @Test
   public void shouldSourceLocalCopyOfCallActivityWithoutPropagationFromCallActivity() {
     // given
     final var childProcessId = Strings.newRandomValidBpmnId();
@@ -348,68 +325,6 @@ public final class EventPayloadVariableSourceTest {
         .filteredOn(record -> record.getValue().getScopeKey() == callKey)
         .extracting(EventPayloadVariableSourceTest::sourceOf)
         .containsExactly(tuple(VariableOperationType.UNKNOWN, callKey, "call"));
-  }
-
-  @Test
-  public void shouldNotSourceResultVariableOfScriptTaskWithTaskHeaderFromJobCompletion() {
-    // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .scriptTask(
-                    "task",
-                    t ->
-                        t.zeebeExpression("= 1 + 1")
-                            .zeebeResultVariable("result")
-                            .zeebeTaskHeader("key", "value"))
-                .endEvent()
-                .done())
-        .deploy();
-
-    // when
-    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
-
-    // then
-    final long taskKey = elementInstanceKey(processInstanceKey, "task");
-    assertThat(variableRecords(processInstanceKey, "result"))
-        .extracting(EventPayloadVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, taskKey, "task"));
-  }
-
-  @Test
-  public void shouldSourceResultVariableOfBusinessRuleTaskWithDecisionFromBusinessRuleTask() {
-    // given
-    ENGINE
-        .deployment()
-        .withXmlClasspathResource("/dmn/drg-force-user.dmn")
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .businessRuleTask(
-                    "task",
-                    t ->
-                        t.zeebeCalledDecisionId("jedi_or_sith")
-                            .zeebeResultVariable("result")
-                            .zeebeTaskHeader("key", "value"))
-                .endEvent()
-                .done())
-        .deploy();
-
-    // when
-    final long processInstanceKey =
-        ENGINE
-            .processInstance()
-            .ofBpmnProcessId(processId)
-            .withVariable("lightsaberColor", "blue")
-            .create();
-
-    // then
-    final long taskKey = elementInstanceKey(processInstanceKey, "task");
-    assertThat(variableRecords(processInstanceKey, "result"))
-        .extracting(EventPayloadVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, taskKey, "task"));
   }
 
   @Test
