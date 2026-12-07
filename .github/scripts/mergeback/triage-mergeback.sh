@@ -130,13 +130,6 @@ reverse_missing_shas="$(git cherry "$release_ref" "$target_ref" 2>/dev/null \
 # Common ancestor for the three-way overlap that localises conflict lines (empty if none/unrelated).
 merge_base_ref="$(git merge-base "$target_ref" "$release_ref" 2>/dev/null || true)"
 
-# Full SHAs reverted on TARGET since the fork (`git revert` writes "This reverts commit <sha>.").
-reverted_on_target=""
-if [ -n "$merge_base_ref" ]; then
-  reverted_on_target="$(git log --format=%B "${merge_base_ref}..${target_ref}" 2>/dev/null \
-    | sed -n 's/^This reverts commit \([0-9a-f]\{40\}\).*/\1/p')"
-fi
-
 # Does commit <sha> touch <path>?
 commit_touches() {
   [ -n "$(git diff-tree --no-commit-id --name-only -r "$1" -- "$2" 2>/dev/null)" ]
@@ -162,7 +155,10 @@ commit_is_release_noise() {
 }
 
 # Print "<S> <status>" for a RELEASE commit cherry-picked from S, nothing otherwise. The last trailer
-# wins: it names the immediate source when a commit was picked more than once.
+# wins: it names the immediate source when a commit was picked more than once. A revert of S is
+# searched from S onward, not from the fork: S may have been reverted before the release branched
+# and then brought back by the backport. A later reapply is not followed, so that case errs on the
+# side of "reverted".
 backport_origin() {
   local src
   src="$(git log -1 --format=%B "$1" 2>/dev/null \
@@ -170,7 +166,7 @@ backport_origin() {
   [ -n "$src" ] || return 0
   if ! git merge-base --is-ancestor "$src" "$target_ref" 2>/dev/null; then
     printf '%s not_on_target' "$src"
-  elif grep -qxF "$src" <<< "$reverted_on_target"; then
+  elif [ -n "$(git log -1 --format=%h -F --grep="This reverts commit ${src}" "${src}..${target_ref}" 2>/dev/null)" ]; then
     printf '%s reverted_on_target' "$src"
   else
     printf '%s on_target' "$src"

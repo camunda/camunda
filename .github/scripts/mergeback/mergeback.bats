@@ -152,6 +152,21 @@ make_remote() {
   [ "$(jq -r '.source_missing[0].commits[0].backport_status' <<<"$output")" = reverted_on_target ]
 }
 
+@test "triage: a revert made before the release branched still marks the original reverted_on_target" {
+  # The original and its revert both predate the fork; the release then brings the change back with
+  # an adjusted backport. The original is a target ancestor, but target does not have its change.
+  commit base $'app.js=A\nB\nC'
+  commit "fix: harden B" $'app.js=A\nB-main\nC'
+  original="$(git rev-parse HEAD)"
+  git revert --no-edit "$original" >/dev/null
+  git branch release
+  git checkout -q release && commit $'fix: harden B\n\n(cherry picked from commit '"$original"')' $'app.js=A\nB-release\nC'
+  echo '{"status":"conflict","paths":["app.js"]}' > c.json
+  run_json "$TRIAGE" main release c.json
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.source_missing[0].commits[0].backport_status' <<<"$output")" = reverted_on_target ]
+}
+
 @test "triage: a target-only re-fix on a conflicting line (missing on release) is flagged, missing_on=release" {
   # INC-6953 shape, and the reason the FORWARD check alone is blind. base has line Y. release re-applies
   # the SAME edit main already made (Y->Y2) as a patch-identical commit, so git cherry sees it as present
