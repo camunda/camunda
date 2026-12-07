@@ -89,10 +89,11 @@ deferral on the deferring partition. `Deferral` is never stored: the engine stor
 The distributing partition defers on the builder, with `.deferCompletion(referenceKey)` before
 `distribute(...)`, and completes with the same `completeCommand`. `COMPLETION_DEFERRED` follows
 `STARTED` right away, so `COMPLETED` can never precede `STARTED`. Its share uses a pending completion
-and `COMPLETE_PARTITION` like any receiver's; it processes its own `COMPLETE_PARTITION` directly,
-without distributing or acknowledging it, so every partition's share closes with
-`PARTITION_COMPLETED`. If there is nothing to distribute, for example in a one-partition cluster,
-`STARTED` is followed by `FINISH` right away, and `COMPLETED` waits for the completion.
+like any receiver's. `completeCommand` completes it right away, without a `COMPLETE_PARTITION`, so
+every partition's share closes with `PARTITION_COMPLETED`; if all other partitions are done, that
+step also writes `COMPLETED` and the `onAllCompleted` command. If there is nothing to distribute, for
+example in a one-partition cluster, `STARTED` is followed by `FINISH` right away, and `COMPLETED`
+waits for the completion.
 
 ### The `CommandDistributionRecord`
 
@@ -110,7 +111,7 @@ The value of the partition id depends on the `CommandDistributionIntent`:
   partition that the command is distributed to.
 - `COMPLETION_DEFERRED`, `DEFERRAL_COMPLETED`, `COMPLETE_PARTITION` and `PARTITION_COMPLETED`: The
   partition id is equal to the partition that deferred and completes its work, a receiver or the
-  distributing partition itself.
+  distributing partition itself; only receivers write `COMPLETE_PARTITION`.
 
 #### Queue id
 
@@ -188,8 +189,9 @@ Contract for features that defer:
   processing this command started. Deferring on a retry after an earlier plain `ACKNOWLEDGE` lets
   the distribution complete before that work: the late `ACKNOWLEDGE` and `COMPLETE_PARTITION` are
   rejected as `NOT_FOUND`.
-- `completeCommand` writes one `COMPLETE_PARTITION` per distribution waiting on the work, all in
-  one processing step. Keep the number of distributions waiting on the same work small, e.g. by
+- `completeCommand` completes every distribution waiting on the work in one processing step: a
+  receiver writes one `COMPLETE_PARTITION` per distribution, the distributing partition completes
+  its own share inline. Keep the number of distributions waiting on the same work small, e.g. by
   rejecting re-requests while the work is open.
 
 ### Example

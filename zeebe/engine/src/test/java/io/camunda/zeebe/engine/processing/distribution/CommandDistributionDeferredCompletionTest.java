@@ -11,11 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -289,33 +286,42 @@ final class CommandDistributionDeferredCompletionTest {
   }
 
   @Test
-  void shouldRejectRepeatedOwnCompletionWithoutAcknowledging() {
+  void shouldWriteNothingWhenCompletingOwnShareAgain() {
     // given
     partition.distributeDeferringOwnCompletion();
     partition.completeOwn();
-    final var ownCompletion =
-        partition.records().stream()
-            .filter(record -> record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION)
-            .findFirst()
-            .orElseThrow();
     partition.processCommands();
     final var recordCount = partition.records().size();
 
     // when
-    partition.completeProcessor.processNewCommand(partition.command(ownCompletion));
+    partition.completeOwn();
 
     // then
-    assertThat(partition.records().subList(recordCount, partition.records().size()))
-        .extracting(Record::getRecordType, Record::getRejectionType)
-        .containsExactly(tuple(RecordType.COMMAND_REJECTION, RejectionType.NOT_FOUND));
-    partition.resultBuilder.flushPostCommitTasks();
-    verify(commandSender, never())
-        .sendCommand(
-            anyInt(),
-            eq(ValueType.COMMAND_DISTRIBUTION),
-            eq(CommandDistributionIntent.ACKNOWLEDGE),
-            anyLong(),
-            any());
+    assertThat(partition.records()).hasSize(recordCount);
+  }
+
+  @Test
+  void shouldCompleteOwnShareOnceWhenCompletedTwiceInTheSameProcessingStep() {
+    // given
+    final var key = partition.distributeDeferringOwnCompletion();
+
+    // when
+    partition.completeOwn();
+    partition.completeOwn();
+
+    // then
+    assertThat(partition.records())
+        .filteredOn(record -> record.getKey() == key)
+        .extracting(Record::getIntent)
+        .filteredOn(
+            intent ->
+                intent == CommandDistributionIntent.DEFERRAL_COMPLETED
+                    || intent == CommandDistributionIntent.PARTITION_COMPLETED)
+        .containsExactly(
+            CommandDistributionIntent.DEFERRAL_COMPLETED,
+            CommandDistributionIntent.PARTITION_COMPLETED);
+    assertThat(partition.records())
+        .noneMatch(record -> record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION);
   }
 
   @ParameterizedTest
@@ -600,8 +606,8 @@ final class CommandDistributionDeferredCompletionTest {
 
   /**
    * A partition, by default the distributing partition 1: its processors write to one result. The
-   * commands it writes, FINISH and COMPLETE_PARTITION, are processed in log order when the test
-   * says so, as they are appended to the end of the log.
+   * commands it writes, FINISH and CONTINUE, are processed in log order when the test says so, as
+   * they are appended to the end of the log.
    */
   private final class Partition {
     private final FakeProcessingResultBuilder<UnifiedRecordValue> resultBuilder =
@@ -731,9 +737,6 @@ final class CommandDistributionDeferredCompletionTest {
         if (record.getRecordType() == RecordType.COMMAND
             && record.getIntent() == CommandDistributionIntent.FINISH) {
           finishProcessor.processRecord(command(record));
-        } else if (record.getRecordType() == RecordType.COMMAND
-            && record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION) {
-          completeProcessor.processNewCommand(command(record));
         } else if (record.getRecordType() == RecordType.COMMAND
             && record.getIntent() == CommandDistributionIntent.CONTINUE) {
           continueProcessor.processRecord(command(record));

@@ -22,8 +22,7 @@ import io.camunda.zeebe.stream.api.state.KeyGenerator;
 /**
  * Processes a partition's completion report (COMPLETE_PARTITION): it completed the work a
  * distributed command started there. The reporting partition distributes the COMPLETE_PARTITION to
- * the distributing partition, which tracks the completion. The distributing partition's own report
- * is tracked right away.
+ * the distributing partition, which tracks the completion.
  */
 @ExcludeAuthorizationCheck
 public final class CommandDistributionCompletePartitionProcessor
@@ -59,21 +58,15 @@ public final class CommandDistributionCompletePartitionProcessor
             .setPartitionId(currentPartitionId)
             .setValueType(completeRecord.getValueType())
             .setIntent(completeRecord.getIntent());
-    final var distributingPartition =
-        Protocol.decodePartitionId(partitionRecord.getDistributionKey());
-    if (distributingPartition == currentPartitionId) {
-      completePartition(command, partitionRecord);
-    } else {
-      commandDistributionBehavior
-          .withKey(keyGenerator.nextKey())
-          .unordered()
-          .forPartition(distributingPartition)
-          .distribute(
-              ValueType.COMMAND_DISTRIBUTION,
-              CommandDistributionIntent.COMPLETE_PARTITION,
-              partitionRecord,
-              command.getAuthInfo());
-    }
+    commandDistributionBehavior
+        .withKey(keyGenerator.nextKey())
+        .unordered()
+        .forPartition(Protocol.decodePartitionId(partitionRecord.getDistributionKey()))
+        .distribute(
+            ValueType.COMMAND_DISTRIBUTION,
+            CommandDistributionIntent.COMPLETE_PARTITION,
+            partitionRecord,
+            command.getAuthInfo());
   }
 
   @Override

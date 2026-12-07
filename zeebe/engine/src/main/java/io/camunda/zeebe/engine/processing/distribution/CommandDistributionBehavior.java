@@ -460,9 +460,10 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * the work fails or is cancelled. Otherwise the distribution never completes, its onAllCompleted
    * hook never runs, and its state is never cleaned up.
    *
-   * <p>Writes one command per waiting distribution in this processing step, so features should keep
-   * the number of distributions waiting on the same work small, e.g. by rejecting re-requests while
-   * the work is open.
+   * <p>Its own share completes right away, in this processing step: if all other partitions are
+   * done, this step writes COMPLETED and the onAllCompleted command too. Each receiver's share is
+   * reported with one command. Features should keep the number of distributions waiting on the same
+   * work small, e.g. by rejecting re-requests while the work is open.
    *
    * @param valueType the value type of the distributed command
    * @param intent the intent of the distributed command
@@ -475,13 +476,17 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       stateWriter.appendFollowUpEvent(
           distributionKey, CommandDistributionIntent.DEFERRAL_COMPLETED, deferralRecord(reference));
       commandDistributionCompletePartition.reset();
-      commandWriter.appendNewCommand(
-          CommandDistributionIntent.COMPLETE_PARTITION,
-          commandDistributionCompletePartition
-              .setDistributionKey(distributionKey)
-              .setPartitionId(currentPartitionId)
-              .setValueType(valueType)
-              .setIntent(intent));
+      commandDistributionCompletePartition
+          .setDistributionKey(distributionKey)
+          .setPartitionId(currentPartitionId)
+          .setValueType(valueType)
+          .setIntent(intent);
+      if (Protocol.decodePartitionId(distributionKey) == currentPartitionId) {
+        onCompleteDistribution(distributionKey, commandDistributionCompletePartition);
+      } else {
+        commandWriter.appendNewCommand(
+            CommandDistributionIntent.COMPLETE_PARTITION, commandDistributionCompletePartition);
+      }
     }
   }
 
@@ -585,7 +590,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
         distributionKey, CommandDistributionIntent.FINISHED, distributionRecord);
     triggerHook(distributionKey, onAllAcknowledged);
 
-    // otherwise the last partition's COMPLETE_PARTITION completes it, see onCompleteDistribution
+    // otherwise the last partition's completion completes it, see onCompleteDistribution
     if (!distributionState.hasPendingCompletion(distributionKey)) {
       completeDistribution(distributionKey, distributionRecord);
     }
@@ -594,9 +599,9 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   }
 
   /**
-   * Handles a partition's completion report (COMPLETE_PARTITION): it completed the work the
-   * distributed command started there. The caller ensures the partition's distribution or
-   * completion is still pending.
+   * Handles a partition's completion report (COMPLETE_PARTITION), or the distributing partition
+   * completing its own share: it completed the work the distributed command started there. The
+   * caller ensures the partition's distribution or completion is still pending.
    */
   public void onCompleteDistribution(
       final long distributionKey, final CommandDistributionRecord partitionRecord) {
@@ -628,7 +633,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
   /**
    * Writes COMPLETED, exactly once: on FINISH if no partition's completion is pending anymore,
-   * otherwise on the last COMPLETE_PARTITION.
+   * otherwise on the last partition's completion.
    */
   private void completeDistribution(
       final long distributionKey, final CommandDistributionRecord completedRecord) {

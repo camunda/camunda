@@ -176,7 +176,7 @@ This keeps doubling until we reach a maximum of a 5 minute interval between retr
     </bpmn:textAnnotation>
     <bpmn:association id="Association_DistributingDefer" sourceRef="Event_0cqiga2" targetRef="TextAnnotation_DistributingDefer" />
     <bpmn:textAnnotation id="TextAnnotation_OwnCompletion">
-      <bpmn:text>Includes this partition if it deferred its own work: its completeCommand(valueType, intent, referenceKey) writes COMPLETE_PARTITION, processed here without distributing or acknowledging it</bpmn:text>
+      <bpmn:text>Includes this partition if it deferred its own work: its completeCommand(valueType, intent, referenceKey) completes its share inline, writing DEFERRAL_COMPLETED and PARTITION_COMPLETED, plus COMPLETED and the hook if finished. Receivers send COMPLETE_PARTITION</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="Association_OwnCompletion" sourceRef="Activity_ForEachDeferring" targetRef="TextAnnotation_OwnCompletion" />
     <bpmn:association id="Association_0qhjuz0" sourceRef="Activity_1rt2724" targetRef="TextAnnotation_1jcsow8" />
