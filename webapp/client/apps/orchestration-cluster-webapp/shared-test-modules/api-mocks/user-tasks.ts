@@ -45,7 +45,7 @@ function createQueryUserTasksResponse(overrides?: {
 	items?: UserTask[];
 	page?: Partial<QueryUserTasksResponseBody['page']>;
 }): QueryUserTasksResponseBody {
-	const items = overrides?.items ?? [];
+	const items = (overrides?.items ?? []).map((item) => ({...item, variables: []}));
 	return {
 		items,
 		page: {

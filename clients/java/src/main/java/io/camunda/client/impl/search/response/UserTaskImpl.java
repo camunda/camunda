@@ -20,6 +20,7 @@ import io.camunda.client.api.search.response.UserTask;
 import io.camunda.client.impl.util.EnumUtil;
 import io.camunda.client.impl.util.ParseUtil;
 import io.camunda.client.protocol.rest.UserTaskResult;
+import io.camunda.client.protocol.rest.UserTaskSearchResult;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,35 @@ public class UserTaskImpl implements UserTask {
   private final Set<String> tags;
 
   public UserTaskImpl(final UserTaskResult item) {
+    userTaskKey = ParseUtil.parseLongOrNull(item.getUserTaskKey());
+    name = item.getName();
+    state = EnumUtil.convert(item.getState(), UserTaskState.class);
+    assignee = item.getAssignee();
+    elementId = item.getElementId();
+    elementInstanceKey = ParseUtil.parseLongOrNull(item.getElementInstanceKey());
+    candidateGroup = item.getCandidateGroups();
+    candidateUser = item.getCandidateUsers();
+    bpmnProcessId = item.getProcessDefinitionId();
+    processName = item.getProcessName();
+    processDefinitionKey = ParseUtil.parseLongOrNull(item.getProcessDefinitionKey());
+    processInstanceKey = ParseUtil.parseLongOrNull(item.getProcessInstanceKey());
+    rootProcessInstanceKey = ParseUtil.parseLongOrNull(item.getRootProcessInstanceKey());
+    businessId = item.getBusinessId();
+    formKey = ParseUtil.parseLongOrNull(item.getFormKey());
+    creationDate = ParseUtil.parseOffsetDateTimeOrNull(item.getCreationDate());
+    completionDate = ParseUtil.parseOffsetDateTimeOrNull(item.getCompletionDate());
+    followUpDate = ParseUtil.parseOffsetDateTimeOrNull(item.getFollowUpDate());
+    dueDate = ParseUtil.parseOffsetDateTimeOrNull(item.getDueDate());
+    tenantId = item.getTenantId();
+    externalFormReference = item.getExternalFormReference();
+    processDefinitionVersion = item.getProcessDefinitionVersion();
+    customHeaders = item.getCustomHeaders();
+    priority = item.getPriority();
+    isSuspended = item.getIsSuspended();
+    tags = item.getTags();
+  }
+
+  public UserTaskImpl(final UserTaskSearchResult item) {
     userTaskKey = ParseUtil.parseLongOrNull(item.getUserTaskKey());
     name = item.getName();
     state = EnumUtil.convert(item.getState(), UserTaskState.class);

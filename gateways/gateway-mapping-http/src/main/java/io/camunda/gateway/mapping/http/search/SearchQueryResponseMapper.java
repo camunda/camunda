@@ -176,6 +176,7 @@ import io.camunda.gateway.protocol.model.UserResult;
 import io.camunda.gateway.protocol.model.UserSearchResult;
 import io.camunda.gateway.protocol.model.UserTaskResult;
 import io.camunda.gateway.protocol.model.UserTaskSearchQueryResult;
+import io.camunda.gateway.protocol.model.UserTaskSearchResult;
 import io.camunda.gateway.protocol.model.UserTaskStateEnum;
 import io.camunda.gateway.protocol.model.UserTaskWaitStateDetails;
 import io.camunda.gateway.protocol.model.VariableHistoryItemActorTypeEnum;
@@ -1288,13 +1289,8 @@ public final class SearchQueryResponseMapper {
         .build();
   }
 
-  private static List<UserTaskResult> toUserTasks(final List<UserTaskEntity> tasks) {
-    return tasks.stream()
-        .map(
-            (final UserTaskEntity t) -> {
-              return toUserTask(t);
-            })
-        .toList();
+  private static List<UserTaskSearchResult> toUserTasks(final List<UserTaskEntity> tasks) {
+    return tasks.stream().map(SearchQueryResponseMapper::toUserTaskSearchResult).toList();
   }
 
   public static List<IncidentResult> toIncidents(final List<IncidentEntity> incidents) {
@@ -1429,6 +1425,42 @@ public final class SearchQueryResponseMapper {
         .followUpDate(formatDateOrNull(t.followUpDate()))
         .processDefinitionVersion(t.processDefinitionVersion())
         .formKey(keyToStringOrNull(t.formKey()))
+        .build();
+  }
+
+  private static UserTaskSearchResult toUserTaskSearchResult(final UserTaskEntity t) {
+    return UserTaskSearchResult.Builder.create()
+        .tenantId(t.tenantId())
+        .userTaskKey(keyToString(t.userTaskKey()))
+        .name(t.name())
+        .processInstanceKey(keyToString(t.processInstanceKey()))
+        .rootProcessInstanceKey(keyToStringOrNull(t.rootProcessInstanceKey()))
+        .businessId(t.businessId())
+        // TODO: return the stored display name once the gateway serves it (camunda/camunda#72340)
+        .displayName(null)
+        .processDefinitionKey(keyToString(t.processDefinitionKey()))
+        .elementInstanceKey(keyToString(t.elementInstanceKey()))
+        .processDefinitionId(t.processDefinitionId())
+        .processName(t.processName())
+        .state(UserTaskStateEnum.fromValue(t.state().name()))
+        .candidateGroups(t.candidateGroups())
+        .candidateUsers(t.candidateUsers())
+        .elementId(t.elementId())
+        .creationDate(formatDate(t.creationDate()))
+        .customHeaders(t.customHeaders())
+        .priority(requireNonNullElse(t.priority(), 50))
+        .isSuspended(t.isSuspended())
+        .tags(t.tags())
+        .assignee(t.assignee())
+        .completionDate(formatDateOrNull(t.completionDate()))
+        .dueDate(formatDateOrNull(t.dueDate()))
+        .externalFormReference(t.externalFormReference())
+        .followUpDate(formatDateOrNull(t.followUpDate()))
+        .processDefinitionVersion(t.processDefinitionVersion())
+        .formKey(keyToStringOrNull(t.formKey()))
+        // TODO: return the variables named in includeVariables once the search serves them
+        // (camunda/camunda#72353); until then the request field is ignored
+        .variables(List.of())
         .build();
   }
 

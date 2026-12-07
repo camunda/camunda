@@ -368,6 +368,27 @@ class UserTaskToolsTest extends OperationalToolsTest {
     }
 
     @Test
+    void shouldNotReturnVariablesInSearchResult() {
+      // given
+      when(userTaskServices.search(any(UserTaskQuery.class), any()))
+          .thenReturn(USER_TASK_SEARCH_QUERY_RESULT);
+
+      // when
+      final CallToolResult result =
+          mcpClient.callTool(
+              CallToolRequest.builder("searchUserTasks").arguments(Map.of()).build());
+
+      // then
+      assertThat(result.isError()).isFalse();
+      @SuppressWarnings("unchecked")
+      final var items =
+          (List<Map<String, Object>>)
+              ((Map<String, Object>) result.structuredContent()).get("items");
+      assertThat(items).hasSize(1);
+      assertThat(items.get(0)).doesNotContainKey("variables");
+    }
+
+    @Test
     void shouldSearchUserTasksWithCreationDateRangeFilter() {
       // given
       when(userTaskServices.search(any(UserTaskQuery.class), any()))
