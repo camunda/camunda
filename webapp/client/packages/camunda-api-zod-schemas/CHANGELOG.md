@@ -7,11 +7,13 @@
 - Add the 8.11 `secret` module: the `listSecrets` endpoint, its request with the optional `filter.status` (a status, or the advanced operators `$eq`, `$neq`, `$exists`, `$in`, `$notIn`, `$like`) and its response ([#68644](https://github.com/camunda/camunda/issues/68644))
 - Add the `suspendProcessDefinitions` and `resumeProcessDefinitions` endpoints with their request and response schemas to the 8.11 process definition schemas, with their types ([#65618](https://github.com/camunda/camunda/issues/65618))
 - Add the `PROBE` audit log entity type to the 8.11 schemas ([#68871](https://github.com/camunda/camunda/issues/68871))
+- Add the nullable `displayName` to the 8.11 user task and user task lookup result schemas, to the user task search filter, and to the user task search sort fields ([#72335](https://github.com/camunda/camunda/issues/72335))
 
 ### ❤️ Contributors
 
 - Helene ([@HeleneW-dot](https://github.com/HeleneW-dot))
 - Kevin Cojean ([@kevincojean](https://github.com/kevincojean))
+- Lautaro Fernandez ([@fernandezlautaro](https://github.com/fernandezlautaro))
 - Mathias Vandaele ([@mathias-vandaele](https://github.com/mathias-vandaele))
 
 ## v0.0.97
