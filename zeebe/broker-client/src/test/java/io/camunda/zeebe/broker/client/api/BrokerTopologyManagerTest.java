@@ -16,6 +16,7 @@ import io.atomix.cluster.ClusterMembershipEvent.Type;
 import io.atomix.cluster.Member;
 import io.atomix.cluster.MemberConfig;
 import io.atomix.cluster.MemberId;
+import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.broker.client.impl.BrokerTopologyManagerImpl;
 import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.BrokerState;
@@ -725,6 +726,58 @@ final class BrokerTopologyManagerTest {
     final BrokerClusterState tenant1Topology = topologyManager.getTopology("tenant1");
     assertThat(tenant1Topology.getFollowersForPartition(partitionTenant1)).contains(brokerId);
     assertThat(tenant1Topology.getLeaderForPartition(partitionTenant1)).isNull();
+  }
+
+  @Test
+  void shouldKnowTheLeaderOfTheSystemPartitionWithoutAConfigurationEntry() {
+    // given -- the system partition group is published like any group, but the cluster
+    // configuration only holds the groups of the data partitions
+    final var leaderId = BrokerMemberId.from(1);
+    final var followerId = BrokerMemberId.from(2);
+    final var leader = createBrokerWithGroup(leaderId, PartitionId.SYSTEM_PARTITION_GROUP);
+    leader.setLeaderForPartition(0, 3L);
+    final var follower = createBrokerWithGroup(followerId, PartitionId.SYSTEM_PARTITION_GROUP);
+    follower.setFollowerForPartition(0);
+    notifyEvent(createMemberAddedEvent(leader));
+    notifyEvent(createMemberAddedEvent(follower));
+
+    // when -- the configuration of the cluster is gossiped
+    topologyManager.onClusterConfigurationUpdated(
+        DefaultTenantConfiguration.init()
+            .addMember(MemberId.from("1"))
+            .addMember(MemberId.from("2"))
+            .configuration());
+    actorSchedulerRule.workUntilDone();
+
+    // then
+    final var systemTopology = topologyManager.getTopology(PartitionId.SYSTEM_PARTITION_GROUP);
+    assertThat(systemTopology.getLeaderForPartition(0)).isEqualTo(leaderId);
+    assertThat(systemTopology.getFollowersForPartition(0)).containsExactly(followerId);
+    assertThat(topologyManager.getTopology().getLeaderForPartition(0))
+        .describedAs("the default group does not see the system partition")
+        .isNull();
+  }
+
+  @Test
+  void shouldMoveTheLeaderOfTheSystemPartitionOnANewTerm() {
+    // given
+    final var oldLeaderId = BrokerMemberId.from(1);
+    final var newLeaderId = BrokerMemberId.from(2);
+    final var oldLeader = createBrokerWithGroup(oldLeaderId, PartitionId.SYSTEM_PARTITION_GROUP);
+    oldLeader.setLeaderForPartition(0, 1L);
+    notifyEvent(createMemberAddedEvent(oldLeader));
+
+    // when
+    final var newLeader = createBrokerWithGroup(newLeaderId, PartitionId.SYSTEM_PARTITION_GROUP);
+    newLeader.setLeaderForPartition(0, 2L);
+    notifyEvent(createMemberAddedEvent(newLeader));
+
+    // then
+    assertThat(
+            topologyManager
+                .getTopology(PartitionId.SYSTEM_PARTITION_GROUP)
+                .getLeaderForPartition(0))
+        .isEqualTo(newLeaderId);
   }
 
   @Test
