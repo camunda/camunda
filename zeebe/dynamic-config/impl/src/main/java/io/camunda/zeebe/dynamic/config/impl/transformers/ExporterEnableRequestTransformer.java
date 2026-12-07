@@ -80,7 +80,7 @@ public final class ExporterEnableRequestTransformer implements ConfigurationChan
     if (groupOperations.isEmpty()) {
       return Either.left(
           new NotFound(
-              "Expected to enable exporter '%s' for physical tenant '%s', but no matching exporters were found: it is not configured, already enabled, or cannot be initialized from the given exporter on any partition"
+              "Expected to enable exporter '%s' for physical tenant '%s', but no matching exporters were found"
                   .formatted(exporterId, physicalTenantId.orElse("all tenants"))));
     }
     return Either.right(List.of(PartitionGroupPhase.sequential(groupOperations)));
@@ -108,20 +108,10 @@ public final class ExporterEnableRequestTransformer implements ConfigurationChan
    * A partition can be enabled only if the exporter is configured there and not already enabled or
    * missing its configuration, since the applier rejects those states permanently and the operation
    * would be retried forever. The {@code initializeFrom} bootstrap can add an exporter that does
-   * not exist on the partition yet, so there the exporter's presence is not required, but the
-   * exporter to initialize from must exist there and not be disabled.
+   * not exist on the partition yet, so there the exporter's presence is not required.
    */
   private boolean canEnable(final DynamicPartitionConfig config) {
-    final var exporters = config.exporting().exporters();
-    if (initializeFrom.isPresent()) {
-      // the applier also rejects initializing from an exporter the partition lacks or disabled
-      final var source = exporters.get(initializeFrom.get());
-      if (source == null || source.state() == State.DISABLED) {
-        return false;
-      }
-    }
-
-    final var exporterState = exporters.get(exporterId);
+    final var exporterState = config.exporting().exporters().get(exporterId);
     if (exporterState == null) {
       return initializeFrom.isPresent();
     }

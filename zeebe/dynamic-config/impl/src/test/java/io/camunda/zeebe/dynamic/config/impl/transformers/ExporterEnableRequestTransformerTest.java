@@ -32,7 +32,6 @@ import org.junit.jupiter.api.Test;
 final class ExporterEnableRequestTransformerTest {
 
   private static final String EXPORTER_ID = "exporterA";
-  private static final String SOURCE_EXPORTER_ID = "exporterB";
   private static final String TENANT_A = "tenant-a";
   private static final String TENANT_B = "tenant-b";
 
@@ -102,10 +101,9 @@ final class ExporterEnableRequestTransformerTest {
   void shouldGenerateOperationsForATenantThatHasNeverConfiguredTheExporterWhenInitializingFrom() {
     // given — the initializeFrom bootstrap can add an exporter that does not exist yet
     final var transformer =
-        new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.of(SOURCE_EXPORTER_ID));
+        new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.of("otherExporter"));
     final var clusterConfiguration =
-        withPartitionGroups(
-            Map.of(TENANT_A, groupWithMembers(configWithOnlySource(State.ENABLED))));
+        withPartitionGroups(Map.of(TENANT_A, groupWithMembers(configWithoutExporter)));
 
     // when
     final var result = transformer.phases(clusterConfiguration);
@@ -114,44 +112,6 @@ final class ExporterEnableRequestTransformerTest {
     EitherAssert.assertThat(result).isRight();
     final var phase = (PartitionGroupPhase) result.get().getFirst();
     assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_A);
-  }
-
-  @Test
-  void shouldSkipPartitionsThatLackTheExporterToInitializeFrom() {
-    // given — the applier rejects initializing from an exporter the partition does not have, so
-    // a tenant without it would get an operation retried forever
-    final var transformer =
-        new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.of(SOURCE_EXPORTER_ID));
-    final var clusterConfiguration =
-        withPartitionGroups(
-            Map.of(
-                TENANT_A, groupWithMembers(configWithOnlySource(State.ENABLED)),
-                TENANT_B, groupWithMembers(configWithoutExporter)));
-
-    // when
-    final var result = transformer.phases(clusterConfiguration);
-
-    // then
-    EitherAssert.assertThat(result).isRight();
-    final var phase = (PartitionGroupPhase) result.get().getFirst();
-    assertThat(phase.groupOperations()).containsOnlyKeys(TENANT_A);
-  }
-
-  @Test
-  void shouldRejectInitializingFromAnExporterThatIsDisabledEverywhere() {
-    // given — the applier rejects initializing from a disabled exporter
-    final var transformer =
-        new ExporterEnableRequestTransformer(EXPORTER_ID, Optional.of(SOURCE_EXPORTER_ID));
-    final var clusterConfiguration =
-        withPartitionGroups(
-            Map.of(TENANT_A, groupWithMembers(configWithOnlySource(State.DISABLED))));
-
-    // when
-    final var result = transformer.phases(clusterConfiguration);
-
-    // then
-    EitherAssert.assertThat(result).isLeft();
-    assertThat(result.getLeft()).isInstanceOf(NotFound.class);
   }
 
   @Test
@@ -244,13 +204,6 @@ final class ExporterEnableRequestTransformerTest {
     assertThat(result.getLeft())
         .isInstanceOf(NotFound.class)
         .hasMessageContaining("unknown-tenant");
-  }
-
-  private static DynamicPartitionConfig configWithOnlySource(final State sourceState) {
-    return new DynamicPartitionConfig(
-        new ExportingConfig(
-            ExportingState.EXPORTING,
-            Map.of(SOURCE_EXPORTER_ID, new ExporterState(1, sourceState, Optional.empty()))));
   }
 
   private PartitionGroupConfiguration groupWithMembers(final DynamicPartitionConfig config) {
