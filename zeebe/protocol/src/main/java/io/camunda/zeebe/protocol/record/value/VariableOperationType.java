@@ -113,7 +113,13 @@ public enum VariableOperationType {
    */
   SIGNAL_BROADCAST,
 
-  /** An evaluate conditional request with variables. */
+  /**
+   * An evaluate conditional request with variables. The causing element is the conditional start
+   * event that started the process instance.
+   *
+   * <p>If the process has start execution listeners, the variables carry the identity of the worker
+   * that completed the last of these jobs.
+   */
   CONDITIONAL_EVALUATION,
 
   /**
