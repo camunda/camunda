@@ -463,11 +463,6 @@ public class SecretStoreConfiguration {
               .formatted(storeId, tenantId, property));
     }
     config.validate(property);
-    LOG.warn(
-        "Azure Key Vault store '{}' for physical tenant '{}' does not read the vault yet: every"
-            + " secret reference it serves resolves as not found",
-        storeId,
-        tenantId);
     return AzureKeyVaultSecretStore.fromConfig(
         tenantId,
         // the store tags its meters with this ID, which must match the registered one

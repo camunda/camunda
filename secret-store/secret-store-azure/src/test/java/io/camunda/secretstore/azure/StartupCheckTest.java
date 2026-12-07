@@ -503,7 +503,7 @@ final class StartupCheckTest {
     }
 
     @Override
-    public List<String> list() {
+    public List<ListedSecret> listSecrets() {
       throw new UnsupportedOperationException();
     }
 

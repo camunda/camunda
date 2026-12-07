@@ -7,13 +7,18 @@
  */
 package io.camunda.secretstore.azure;
 
+import com.azure.security.keyvault.secrets.models.SecretProperties;
+import io.camunda.secretstore.SecretStatus;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One secret as Key Vault lists it: the reference name, without the path prefix, and the properties
- * that decide its {@link SecretStatus}, kept as Key Vault returned them so the status can be
- * derived later with the same clock and rules as resolution, without another call. Never a value.
+ * One secret as Key Vault lists it: the reference name, without the path prefix, and only the
+ * properties that decide its {@link SecretStates state}, as Key Vault returned them, so {@link
+ * AzureKeyVaultSecretStore#listEntries} derives the state with the same clock and rule as
+ * resolution, without another call. Never a value, nor any other property such as tags, so a long
+ * listing holds no more than it needs.
  *
  * <p>In container mode, it is one field of the container secret, with the container secret's
  * properties, as a field has none of its own.
@@ -28,4 +33,23 @@ record ListedSecret(
     String name,
     @Nullable Boolean enabled,
     @Nullable OffsetDateTime expiresOn,
-    @Nullable OffsetDateTime notBefore) {}
+    @Nullable OffsetDateTime notBefore) {
+
+  /**
+   * @param properties the secret's properties; {@code null} only defensively, as the SDK always
+   *     returns them, and then listed as {@link SecretStatus#ACTIVE}
+   */
+  static ListedSecret of(final String name, final @Nullable SecretProperties properties) {
+    return properties == null
+        ? new ListedSecret(name, null, null, null)
+        : new ListedSecret(
+            name, properties.isEnabled(), properties.getExpiresOn(), properties.getNotBefore());
+  }
+
+  /**
+   * @param now what the dates are compared with
+   */
+  SecretStatus status(final Instant now) {
+    return SecretStates.of(enabled, expiresOn, notBefore, now);
+  }
+}

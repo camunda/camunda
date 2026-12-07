@@ -14,6 +14,8 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.azure.core.credential.AccessToken;
 import com.azure.security.keyvault.secrets.SecretClientBuilder;
+import io.camunda.secretstore.SecretListEntry;
+import io.camunda.secretstore.SecretStatus;
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -89,7 +91,7 @@ class AzureKeyVaultContainerListingTest {
 
       // when
       final var first = store.list();
-      final var second = store.list();
+      final var second = store.listEntries();
 
       // then — logged once, as listing bypasses the cache and would repeat on every request
       assertThat(first).isEmpty();
@@ -133,11 +135,9 @@ class AzureKeyVaultContainerListingTest {
     final var resolver = resolver(http);
 
     // when
-    final var names = resolver.list();
     final var listed = resolver.listSecrets();
 
     // then — what each field's status is derived from later, without reading the container again
-    assertThat(names).containsExactly("a", "b");
     assertThat(listed)
         .extracting(
             ListedSecret::name,
@@ -147,6 +147,23 @@ class AzureKeyVaultContainerListingTest {
         .containsExactly(
             tuple("a", true, utc(NOW), utc(NOW.plusSeconds(1))),
             tuple("b", true, utc(NOW), utc(NOW.plusSeconds(1))));
+  }
+
+  @Test
+  void shouldListEveryFieldWithTheStateOfTheContainerSecret() {
+    // given
+    final var http = signedIn().putSecret(CONTAINER, "{\"a\": \"x\", \"b\": \"y\"}", null, NOW);
+    try (final var store = store(config(Duration.ofSeconds(30)), http)) {
+
+      // when
+      final var entries = store.listEntries();
+
+      // then
+      assertThat(entries)
+          .containsExactly(
+              new SecretListEntry("a", SecretStatus.EXPIRED),
+              new SecretListEntry("b", SecretStatus.EXPIRED));
+    }
   }
 
   @Test

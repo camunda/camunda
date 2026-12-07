@@ -81,7 +81,7 @@ final class LatestSecretReader {
       throw new SecretStoreUnavailableException(
           "Azure Key Vault is unavailable: empty response for " + lowerSubject);
     }
-    final var refusal = SecretStatus.refusal(subject, secret.getProperties(), clock.instant());
+    final var refusal = SecretStates.refusal(subject, secret.getProperties(), clock.instant());
     if (refusal != null) {
       return new Failed(NOT_FOUND, refusal, null);
     }
@@ -102,7 +102,7 @@ final class LatestSecretReader {
     if (AzureKeyVaultErrors.isSecretDisabled(e)) {
       return new Failed(
           NOT_FOUND,
-          SecretStatus.disabledRefusal(AzureKeyVaultErrors.capitalized(kind) + " " + secretName),
+          SecretStates.disabledRefusal(AzureKeyVaultErrors.capitalized(kind) + " " + secretName),
           null);
     }
     final var code = AzureKeyVaultErrors.classify(kind, secretName, e);
