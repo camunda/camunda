@@ -653,12 +653,80 @@ final class LogRecordReaderTest {
         .isInstanceOf(MalformedLogEntryException.class)
         .hasCauseInstanceOf(RuntimeException.class);
 
-    // 4. Genuine MsgPack corruption from a newer broker still fails as malformed (not Unknown)
+    // 4. Genuine MsgPack corruption or non-enum schema mismatch from a newer broker still fails
+    // as malformed (not Unknown)
     final var corruptVal = new byte[] {(byte) 0xDE, 0x00};
     assertThatThrownBy(
             () ->
                 LogRecordReader.readAll(
                     PARTITION_ID, RawLogRecord.readFrom(singleRecord(newerBrokerMeta, corruptVal))))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasCauseInstanceOf(RuntimeException.class);
+
+    final var wrongFieldTypeVal = MsgPackConverter.convertToMsgPack(Map.of("bpmnElementType", 123));
+    assertThatThrownBy(
+            () ->
+                LogRecordReader.readAll(
+                    PARTITION_ID,
+                    RawLogRecord.readFrom(singleRecord(newerBrokerMeta, wrongFieldTypeVal))))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasCauseInstanceOf(RuntimeException.class);
+
+    // 5. Unknown enum from a newer broker combined with truncated MsgPack (e.g. 2-entry map missing
+    // its second entry, or truncated final string) fails as malformed rather than Unknown
+    final var truncatedTwoEntryMap = piVal.clone();
+    truncatedTwoEntryMap[0] = (byte) 0x82; // declare 2 map entries, only 1 is present
+    assertThatThrownBy(
+            () ->
+                LogRecordReader.readAll(
+                    PARTITION_ID,
+                    RawLogRecord.readFrom(singleRecord(newerBrokerMeta, truncatedTwoEntryMap))))
+        .isInstanceOf(MalformedLogEntryException.class);
+
+    final var truncatedFinalValue = new byte[piVal.length + 4];
+    System.arraycopy(piVal, 0, truncatedFinalValue, 0, piVal.length);
+    truncatedFinalValue[0] = (byte) 0x82; // 2 entries
+    truncatedFinalValue[piVal.length] = (byte) 0xA1; // fixstr(1) key "x"
+    truncatedFinalValue[piVal.length + 1] = 'x';
+    truncatedFinalValue[piVal.length + 2] = (byte) 0xA5; // fixstr(5) value, only 1 byte present
+    truncatedFinalValue[piVal.length + 3] = 'y';
+    assertThatThrownBy(
+            () ->
+                LogRecordReader.readAll(
+                    PARTITION_ID,
+                    RawLogRecord.readFrom(singleRecord(newerBrokerMeta, truncatedFinalValue))))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasMessageContaining("Expected complete MsgPack record value");
+
+    // 6. Unknown enum from a newer broker with trailing garbage bytes fails as malformed
+    final var trailingBytesVal = new byte[piVal.length + 1];
+    System.arraycopy(piVal, 0, trailingBytesVal, 0, piVal.length);
+    trailingBytesVal[piVal.length] = 0x01;
+    assertThatThrownBy(
+            () ->
+                LogRecordReader.readAll(
+                    PARTITION_ID,
+                    RawLogRecord.readFrom(singleRecord(newerBrokerMeta, trailingBytesVal))))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasMessageContaining("Expected complete MsgPack record value");
+
+    // 7. Unknown enum from a newer broker with corrupt authorization fails as malformed
+    final var newerMetaWithCorruptAuth =
+        encodeV11MetadataWithCustomVarData(
+            new RecordMetadata()
+                .recordType(RecordType.EVENT)
+                .valueType(ValueType.PROCESS_INSTANCE)
+                .intent(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .brokerVersion(newerPatch),
+            new byte[0],
+            new byte[] {(byte) 0xFF, 0x01},
+            new byte[0],
+            new byte[0]);
+    assertThatThrownBy(
+            () ->
+                LogRecordReader.readAll(
+                    PARTITION_ID,
+                    RawLogRecord.readFrom(singleRecord(newerMetaWithCorruptAuth, piVal))))
         .isInstanceOf(MalformedLogEntryException.class)
         .hasCauseInstanceOf(RuntimeException.class);
   }
@@ -1095,13 +1163,25 @@ final class LogRecordReaderTest {
       final byte[] authorization,
       final byte[] agent,
       final byte[] toolName) {
-    final var baseMeta =
-        encodeMetadata(
-            new RecordMetadata()
-                .recordType(RecordType.EVENT)
-                .valueType(ValueType.VARIABLE)
-                .intent(VariableIntent.CREATED)
-                .brokerVersion(new VersionInfo(8, 11, 0)));
+    return encodeV11MetadataWithCustomVarData(
+        new RecordMetadata()
+            .recordType(RecordType.EVENT)
+            .valueType(ValueType.VARIABLE)
+            .intent(VariableIntent.CREATED)
+            .brokerVersion(new VersionInfo(8, 11, 0)),
+        rejectionReason,
+        authorization,
+        agent,
+        toolName);
+  }
+
+  private static byte[] encodeV11MetadataWithCustomVarData(
+      final RecordMetadata baseMetadata,
+      final byte[] rejectionReason,
+      final byte[] authorization,
+      final byte[] agent,
+      final byte[] toolName) {
+    final var baseMeta = encodeMetadata(baseMetadata);
     final int fixedLen = MessageHeaderDecoder.ENCODED_LENGTH + RecordMetadataDecoder.BLOCK_LENGTH;
     final int totalLen =
         fixedLen

@@ -10,6 +10,7 @@ package io.camunda.zeebe.log.records;
 import io.camunda.zeebe.log.format.MalformedLogEntryException;
 import io.camunda.zeebe.log.format.RawLogRecord;
 import io.camunda.zeebe.log.format.RawLogRecordCursor;
+import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.value.UnknownEnumValueException;
 import io.camunda.zeebe.protocol.impl.record.CopiedRecord;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
@@ -178,12 +179,17 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
 
       final var metadata = new RecordMetadata();
       metadata.wrap(new UnsafeBuffer(metadataBytes), 0, metadataBytes.length);
+      // Authorization is decoded lazily by RecordMetadata.wrap(); trigger validation here so
+      // corrupt authorization is rejected even if value decoding falls back to Unknown (and
+      // CopiedRecord reuses the cached AuthInfo on the Known path).
+      metadata.getAuthorization();
       try {
         recordValue.wrap(new UnsafeBuffer(valueBytes));
       } catch (final RuntimeException e) {
         if (hasUnknownEnumCause(e)
             && isNewerBrokerVersion(
                 metadata.getBrokerVersion(), RecordMetadata.CURRENT_BROKER_VERSION)) {
+          validateCompleteMsgPack(valueBytes, record.position());
           return toUnknown(partitionId, record, metadataDecoder);
         }
         throw e;
@@ -219,6 +225,17 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
         metadataDecoder.valueTypeRaw(),
         metadataDecoder.intent(),
         readBrokerVersion(metadataDecoder));
+  }
+
+  private static void validateCompleteMsgPack(final byte[] valueBytes, final long position) {
+    final var msgPackReader = new MsgPackReader();
+    msgPackReader.wrap(new UnsafeBuffer(valueBytes), 0, valueBytes.length);
+    msgPackReader.skipValue();
+    if (msgPackReader.getOffset() != valueBytes.length) {
+      throw new MalformedLogEntryException(
+          "Expected complete MsgPack record value of %d bytes at position %d, but consumed %d bytes"
+              .formatted(valueBytes.length, position, msgPackReader.getOffset()));
+    }
   }
 
   private static boolean hasUnknownEnumCause(final Throwable throwable) {

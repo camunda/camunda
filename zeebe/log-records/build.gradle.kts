@@ -38,6 +38,7 @@ allowedDependencies {
 dependencies {
   api(project(":zeebe-log-format"))
   api(project(":zeebe-protocol"))
+  implementation(project(":zeebe-msgpack-core"))
   implementation(project(":zeebe-msgpack-value"))
   implementation(project(":zeebe-protocol-impl"))
   implementation(libs.org.agrona.agrona)
