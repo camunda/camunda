@@ -195,7 +195,7 @@ final class PartitionConfigurationManager {
             enableExporter(
                 exporterId, metadataVersion, initializeFrom, descriptor, exporterEnabled),
         throwable -> {
-          logger.warn("Failed to enable exporter {}", exporterId, throwable);
+          logger.warn("Failed to enable exporter {}", initializeFrom, throwable);
           exporterEnabled.completeExceptionally(throwable);
         });
 

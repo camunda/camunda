@@ -318,34 +318,22 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     }
 
     final var exporterEnabled = new CompletableActorFuture<Void>();
-    actor
-        .call(
-            () -> {
-              addExporter(exporterId, initializationInfo, descriptor)
-                  .onComplete(
-                      (nothing, error) -> {
-                        if (error == null) {
-                          exporterEnabled.complete(null);
-                        } else {
-                          exporterEnabled.completeExceptionally(error);
-                        }
-                      });
-              return null;
-            })
-        .onComplete(
-            (nothing, error) -> {
-              if (error != null) {
-                exporterEnabled.completeExceptionally(error);
-              }
-            });
+    actor.run(
+        () -> {
+          try {
+            addExporter(exporterId, initializationInfo, descriptor, exporterEnabled);
+          } catch (final Exception e) {
+            exporterEnabled.completeExceptionally(e);
+          }
+        });
 
     return exporterEnabled;
   }
 
   /**
    * Enables an exporter with the given id and descriptor. The exporter will start exporting records
-   * after this operation completes. This operation will be retried until successful or the exporter
-   * director closes.
+   * after this operation completes. Opening the exporter is retried until successful or the
+   * exporter director closes.
    *
    * <p>It is expected that the exporter to initialize from the metadata is of same type as the
    * exporter to enable. The caller of this method must verify that.
@@ -359,31 +347,32 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
       final String exporterId,
       final ExporterInitializationInfo initializationInfo,
       final ExporterDescriptor descriptor) {
-    return new BackOffRetryStrategy(actor, Duration.ofSeconds(10))
-        .runWithRetry(
-            () -> {
-              try {
-                addExporter(exporterId, initializationInfo, descriptor);
-                return true;
-              } catch (final Exception e) {
-                LOG.error("Failed to add exporter '{}'. Retrying...", exporterId, e);
-                return false;
+    final var exporterEnabled = new CompletableActorFuture<Boolean>();
+    enableExporter(exporterId, initializationInfo, descriptor)
+        .onComplete(
+            (nothing, error) -> {
+              if (error == null) {
+                exporterEnabled.complete(true);
+              } else {
+                exporterEnabled.completeExceptionally(error);
               }
-            },
-            this::isClosed);
+            });
+    return exporterEnabled;
   }
 
-  private ActorFuture<Void> addExporter(
+  private void addExporter(
       final String exporterId,
       final ExporterInitializationInfo initializationInfo,
-      final ExporterDescriptor descriptor) {
+      final ExporterDescriptor descriptor,
+      final CompletableActorFuture<Void> exporterEnabled) {
 
-    final var exporterEnabled =
+    final var exporterAlreadyEnabled =
         containers.stream().map(ExporterContainer::getId).anyMatch(exporterId::equals);
 
-    if (exporterEnabled) {
+    if (exporterAlreadyEnabled) {
       LOG.debug("Exporter '{}' is already enabled. Skipping the enabling operation.", exporterId);
-      return CompletableActorFuture.completed(null);
+      exporterEnabled.complete(null);
+      return;
     }
 
     final ExporterContainer container =
@@ -409,55 +398,65 @@ public final class ExporterDirector extends Actor implements HealthMonitorable, 
     updateEventFilter();
     LOG.debug("Exporter '{}' is enabled.", exporterId);
 
-    final var exporterOpened = new CompletableActorFuture<Void>();
-    if (exporterMode == ExporterMode.ACTIVE) {
-      // Block exporting until the exporter is open, like during start-up. Opening can fail
-      // transiently, e.g. when the secondary storage is unreachable. Retry the open instead of
-      // failing the actor, so that exporting resumes once the target is reachable again.
-      allExportersOpened = false;
-      new BackOffRetryStrategy(actor, Duration.ofSeconds(10), Duration.ofMillis(150))
-          .runWithRetry(
-              () -> {
-                try {
-                  // If the exporter was disabled or removed concurrently, then don't retry
-                  // opening.
-                  if (containers.contains(container)) {
-                    container.openExporter();
-                  } else {
-                    LOG.debug(
-                        "Exporter '{}' was disabled or removed before it could be opened.",
-                        container.getId());
-                  }
-                  return true;
-                } catch (final Exception e) {
-                  LOG.warn("Failed to open exporter '{}'. Retrying...", container.getId());
-                  LOG.debug("Failed to open exporter '{}' => Stacktrace:", container.getId(), e);
-                  return false;
-                }
-              },
-              this::isClosed)
-          .onComplete(
-              (ignored, error) -> {
-                allExportersOpened = true;
-                if (error != null) {
-                  exporterOpened.completeExceptionally(error);
-                } else {
-                  exporterOpened.complete(null);
-                }
-                // Records may already be waiting for the new exporter; resume reading.
-                if (!idle && !exporterPhase.equals(ExporterPhase.PAUSED)) {
-                  actor.submit(this::readNextEvent);
-                }
-              });
-    } else {
-      exporterOpened.complete(null);
-    }
-
     if (idle) {
       becomeLive();
     }
 
-    return exporterOpened;
+    if (exporterMode == ExporterMode.ACTIVE) {
+      openExporterWithRetry(container, exporterEnabled);
+    } else {
+      exporterEnabled.complete(null);
+    }
+  }
+
+  /**
+   * Opens the container with the same back-off retry as during start-up: an open can fail
+   * transiently, e.g. when the secondary storage is unreachable. Retrying keeps the failure local
+   * to this operation instead of failing the actor, so that exporting resumes once the target is
+   * reachable again, without a broker restart. Until then, record reading is blocked via {@code
+   * allExportersOpened}, like during start-up.
+   *
+   * <p>{@code exporterOpened} is completed when the exporter opened, or when the director closed
+   * before it could be opened (by then the persisted config ensures a later transition re-enables
+   * it).
+   */
+  private void openExporterWithRetry(
+      final ExporterContainer container, final CompletableActorFuture<Void> exporterOpened) {
+    allExportersOpened = false;
+    new BackOffRetryStrategy(actor, Duration.ofSeconds(10), Duration.ofMillis(150))
+        .runWithRetry(
+            () -> {
+              try {
+                // If the exporter was disabled or removed concurrently, then don't retry
+                // opening.
+                if (containers.contains(container)) {
+                  container.openExporter();
+                } else {
+                  LOG.debug(
+                      "Exporter '{}' was disabled or removed before it could be opened.",
+                      container.getId());
+                }
+                return true;
+              } catch (final Exception e) {
+                LOG.warn("Failed to open exporter '{}'. Retrying...", container.getId());
+                LOG.debug("Failed to open exporter '{}' => Stacktrace:", container.getId(), e);
+                return false;
+              }
+            },
+            this::isClosed)
+        .onComplete(
+            (ignored, error) -> {
+              allExportersOpened = true;
+              if (error == null) {
+                exporterOpened.complete(null);
+              } else {
+                exporterOpened.completeExceptionally(error);
+              }
+              // Records may already be waiting for the new exporter; resume reading.
+              if (!idle && !exporterPhase.equals(ExporterPhase.PAUSED)) {
+                actor.submit(this::readNextEvent);
+              }
+            });
   }
 
   public ActorFuture<ExporterPhase> getPhase() {
