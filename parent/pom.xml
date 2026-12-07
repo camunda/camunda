@@ -839,6 +839,12 @@
 
       <dependency>
         <groupId>io.camunda</groupId>
+        <artifactId>zeebe-metadata-store-raft</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda</groupId>
         <artifactId>zeebe-metadata-store-testkit</artifactId>
         <version>${project.version}</version>
         <classifier>tests</classifier>
