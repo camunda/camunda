@@ -21,6 +21,7 @@ import static org.awaitility.Awaitility.await;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.nimbusds.jose.jwk.RSAKey;
 import io.camunda.authentication.config.JWSKeySelectorFactory;
+import io.camunda.authentication.config.JwksTestFactories;
 import io.camunda.authentication.config.WebSecurityConfig;
 import io.camunda.authentication.config.controllers.OidcFlowTestContext;
 import io.camunda.security.configuration.OidcAuthenticationConfiguration;
@@ -94,17 +95,7 @@ final class BearerTokenJwksContentionTest {
 
   /** A refresh timeout of 200ms and a read timeout of 30s; the other bounds are irrelevant here. */
   static JWSKeySelectorFactory contendedFactory() {
-    return new JWSKeySelectorFactory() {
-      @Override
-      protected long getCacheRefreshTimeoutMillis() {
-        return 200;
-      }
-
-      @Override
-      protected int getHttpReadTimeoutMillis() {
-        return 30_000;
-      }
-    };
+    return JwksTestFactories.withRefreshAndReadTimeout(200, 30_000);
   }
 
   @Test

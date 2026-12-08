@@ -67,18 +67,6 @@ public class JWSKeySelectorFactory {
           JWSAlgorithm.ES512);
 
   /**
-   * HTTP connect/read timeout for JWK Set retrieval, in milliseconds. Nimbus's 500ms default
-   * ({@link JWKSourceBuilder#DEFAULT_HTTP_CONNECT_TIMEOUT}) is tight for a real IdP under ordinary
-   * load.
-   */
-  private static final int HTTP_CONNECT_TIMEOUT_MILLIS = 3_000;
-
-  /**
-   * @see #HTTP_CONNECT_TIMEOUT_MILLIS
-   */
-  private static final int HTTP_READ_TIMEOUT_MILLIS = 3_000;
-
-  /**
    * One daemon thread for all sources: it only hands each fetch to the executor below. Never shut
    * down, hence {@code shutdownOnClose = false}.
    */
@@ -99,13 +87,23 @@ public class JWSKeySelectorFactory {
           Thread.ofVirtual().name(REFRESH_FETCH_THREAD_NAME_PREFIX, 0).factory());
 
   private final Set<JWSAlgorithm> jwsAlgorithms;
+  private final Timings timings;
 
   public JWSKeySelectorFactory() {
     this(DEFAULT_JWS_ALGORITHMS);
   }
 
   public JWSKeySelectorFactory(final Set<JWSAlgorithm> jwsAlgorithms) {
+    this(jwsAlgorithms, Timings.DEFAULT);
+  }
+
+  JWSKeySelectorFactory(final Timings timings) {
+    this(DEFAULT_JWS_ALGORITHMS, timings);
+  }
+
+  private JWSKeySelectorFactory(final Set<JWSAlgorithm> jwsAlgorithms, final Timings timings) {
     this.jwsAlgorithms = Set.copyOf(jwsAlgorithms);
+    this.timings = timings;
   }
 
   /**
@@ -202,18 +200,13 @@ public class JWSKeySelectorFactory {
   protected JWKSource<SecurityContext> createJWKSource(final URL jwkSetUri) {
     final var retriever =
         new DefaultResourceRetriever(
-            getHttpConnectTimeoutMillis(),
-            getHttpReadTimeoutMillis(),
+            timings.connectTimeout(),
+            timings.readTimeout(),
             JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT);
-    // Read once, so the check below sees exactly what Nimbus is built with.
-    final var timeToLive = getCacheTimeToLiveMillis();
-    final var refreshTimeout = getCacheRefreshTimeoutMillis();
-    final var refreshAhead = getRefreshAheadTimeMillis();
-    requireRefreshToBeScheduled(timeToLive, refreshTimeout, refreshAhead);
     return JWKSourceBuilder.<SecurityContext>create(jwkSetUri, retriever)
-        .cache(timeToLive, refreshTimeout)
+        .cache(timings.timeToLive(), timings.refreshTimeout())
         .refreshAheadCache(
-            refreshAhead,
+            timings.refreshAhead(),
             refreshFailureListener(jwkSetUri),
             REFRESH_FETCH_EXECUTOR,
             false,
@@ -227,18 +220,6 @@ public class JWSKeySelectorFactory {
   private static JWKSource<SecurityContext> withFailureLogging(
       final JWKSource<SecurityContext> source, final URL jwkSetUri) {
     return new JwksFailureLoggingSource<>(source, jwkSetUri);
-  }
-
-  /**
-   * Nimbus accepts refresh-ahead time plus refresh timeout equal to the TTL, but then never
-   * schedules the refresh, so equality is rejected too.
-   */
-  private static void requireRefreshToBeScheduled(
-      final long timeToLive, final long refreshTimeout, final long refreshAhead) {
-    if (refreshAhead + refreshTimeout >= timeToLive) {
-      throw new IllegalArgumentException(
-          ERROR_REFRESH_NOT_SCHEDULED.formatted(refreshAhead, refreshTimeout, timeToLive));
-    }
   }
 
   /**
@@ -271,42 +252,6 @@ public class JWSKeySelectorFactory {
     };
   }
 
-  /** The HTTP connect timeout for JWK Set retrieval, in milliseconds. */
-  protected int getHttpConnectTimeoutMillis() {
-    return HTTP_CONNECT_TIMEOUT_MILLIS;
-  }
-
-  /** The HTTP read timeout for JWK Set retrieval, in milliseconds. */
-  protected int getHttpReadTimeoutMillis() {
-    return HTTP_READ_TIMEOUT_MILLIS;
-  }
-
-  /**
-   * The maximum staleness of a cached JWK Set, in milliseconds; Nimbus's default. An override must
-   * keep refresh-ahead time plus refresh timeout below it, or {@link #createJWKSource(URL)} throws.
-   */
-  protected long getCacheTimeToLiveMillis() {
-    return JWKSourceBuilder.DEFAULT_CACHE_TIME_TO_LIVE;
-  }
-
-  /**
-   * How long a caller waits for another thread's in-flight refresh, in milliseconds; Nimbus's
-   * default. The fetch itself is bounded by the HTTP timeouts. Subject to the invariant on {@link
-   * #getCacheTimeToLiveMillis()}.
-   */
-  protected long getCacheRefreshTimeoutMillis() {
-    return JWKSourceBuilder.DEFAULT_CACHE_REFRESH_TIMEOUT;
-  }
-
-  /**
-   * The window before expiry in which a request triggers a refresh, in milliseconds; Nimbus's
-   * default. The scheduled refresh runs this plus the refresh timeout before expiry. Subject to the
-   * invariant on {@link #getCacheTimeToLiveMillis()}.
-   */
-  protected long getRefreshAheadTimeMillis() {
-    return JWKSourceBuilder.DEFAULT_REFRESH_AHEAD_TIME;
-  }
-
   /**
    * Returns the set of supported JWS algorithms.
    *
@@ -314,5 +259,47 @@ public class JWSKeySelectorFactory {
    */
   public Set<JWSAlgorithm> getJWSAlgorithms() {
     return jwsAlgorithms;
+  }
+
+  /**
+   * The timeouts and cache bounds of each JWK Set source, in milliseconds.
+   *
+   * @param connectTimeout the HTTP connect timeout of a fetch
+   * @param readTimeout the HTTP read timeout of a fetch
+   * @param timeToLive the maximum staleness of a cached JWK Set
+   * @param refreshTimeout how long a caller waits for another thread's in-flight refresh
+   * @param refreshAhead the window before expiry in which a request triggers a refresh; the
+   *     scheduled refresh runs this plus the refresh timeout before expiry
+   */
+  record Timings(
+      int connectTimeout,
+      int readTimeout,
+      long timeToLive,
+      long refreshTimeout,
+      long refreshAhead) {
+
+    /**
+     * Nimbus's cache defaults, and 3s HTTP timeouts instead of its 500ms ({@link
+     * JWKSourceBuilder#DEFAULT_HTTP_CONNECT_TIMEOUT}), which is tight for a real IdP under ordinary
+     * load.
+     */
+    static final Timings DEFAULT =
+        new Timings(
+            3_000,
+            3_000,
+            JWKSourceBuilder.DEFAULT_CACHE_TIME_TO_LIVE,
+            JWKSourceBuilder.DEFAULT_CACHE_REFRESH_TIMEOUT,
+            JWKSourceBuilder.DEFAULT_REFRESH_AHEAD_TIME);
+
+    /**
+     * Nimbus accepts refresh-ahead time plus refresh timeout equal to the TTL, but then never
+     * schedules the refresh, so equality is rejected too.
+     */
+    Timings {
+      if (refreshAhead + refreshTimeout >= timeToLive) {
+        throw new IllegalArgumentException(
+            ERROR_REFRESH_NOT_SCHEDULED.formatted(refreshAhead, refreshTimeout, timeToLive));
+      }
+    }
   }
 }
