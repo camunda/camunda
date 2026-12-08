@@ -7,11 +7,16 @@
  */
 package io.camunda.migration.es9.es;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.elasticsearch._types.ShardStatistics;
+import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
+import co.elastic.clients.json.JsonData;
+import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import java.io.IOException;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 final class ClusterInspectorTest {
@@ -35,5 +40,74 @@ final class ClusterInspectorTest {
     assertThatThrownBy(() -> ClusterInspector.requireNoFailedShards(shards, "index"))
         .isInstanceOf(IOException.class)
         .hasMessage("1 of 3 shards of index failed to answer");
+  }
+
+  @Test
+  void shouldReadTheProgressOfAMarker() {
+    // given
+    final var mapper = new JacksonJsonpMapper();
+    final var marker =
+        JsonData.of(
+            Map.of(
+                "source_name",
+                "source",
+                "baselines",
+                Map.of("0", 5, "1", 7),
+                "copy_complete",
+                true,
+                "swap_started",
+                false),
+            mapper);
+
+    // when
+    final var parsed = ClusterInspector.parseMarker(marker);
+
+    // then
+    assertThat(parsed).isNotNull();
+    assertThat(parsed.sourceName()).isEqualTo("source");
+    assertThat(parsed.baselines()).containsExactlyInAnyOrderEntriesOf(Map.of("0", 5L, "1", 7L));
+    assertThat(parsed.copyComplete()).isTrue();
+    assertThat(parsed.swapStarted()).isFalse();
+  }
+
+  @Test
+  void shouldTreatAMarkerWithoutProgressAsNotStarted() {
+    // given
+    final var marker =
+        JsonData.of(
+            Map.of("source_name", "source", "baselines", Map.of("0", 5)), new JacksonJsonpMapper());
+
+    // when
+    final var parsed = ClusterInspector.parseMarker(marker);
+
+    // then
+    assertThat(parsed).isNotNull();
+    assertThat(parsed.copyComplete()).isFalse();
+    assertThat(parsed.swapStarted()).isFalse();
+  }
+
+  @Test
+  void shouldNotAcceptAMarkerWithoutBaselines() {
+    // given
+    final var marker = JsonData.of(Map.of("source_name", "source"), new JacksonJsonpMapper());
+
+    // when / then
+    assertThat(ClusterInspector.parseMarker(marker)).isNull();
+  }
+
+  @Test
+  void shouldReadTheSizeOfTheIndex() {
+    // given
+    final var record = IndicesRecord.of(r -> r.priStoreSize("1234"));
+
+    // when / then
+    assertThat(ClusterInspector.sizeBytes(record)).isEqualTo(1234);
+  }
+
+  @Test
+  void shouldReportAnUnknownSizeAsMinusOne() {
+    // when / then
+    assertThat(ClusterInspector.sizeBytes(null)).isEqualTo(-1);
+    assertThat(ClusterInspector.sizeBytes(IndicesRecord.of(r -> r))).isEqualTo(-1);
   }
 }

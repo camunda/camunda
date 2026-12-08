@@ -117,7 +117,7 @@ public final class ClusterInspector {
   }
 
   /** The size of the primary shards; ES counts it per cat call, so it can lag by seconds. */
-  private static long sizeBytes(final @Nullable IndicesRecord record) {
+  static long sizeBytes(final @Nullable IndicesRecord record) {
     final var size = record == null ? null : record.priStoreSize();
     return size == null ? -1 : Long.parseLong(size);
   }
@@ -254,7 +254,7 @@ public final class ClusterInspector {
    * A marker without the source's name or the baselines is not ours; {@code migrate} deletes it.
    * Anything malformed counts as not ours too, so {@code prepare} reports instead of crashing.
    */
-  private static TmpCopy.@Nullable Marker parseMarker(final JsonData json) {
+  static TmpCopy.@Nullable Marker parseMarker(final JsonData json) {
     final Map<?, ?> map;
     try {
       map = json.to(Map.class);
