@@ -526,19 +526,19 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   }
 
   private UploadOutcome uploadOne(final PersistedSnapshot snapshot) {
-    final Optional<HistoryInfo> historyOpt = historySupplier.current();
-    if (historyOpt.isEmpty()) {
-      LOG.debug(
-          "Deferring snapshot {} upload on partition {}: cluster history not yet available",
-          snapshot.getId(),
-          partitionId);
-      return UploadOutcome.DEFERRED;
-    }
-
-    final HistoryInfo history = historyOpt.get();
-    final LogId logId = new LogId(history.clusterId(), history.tenantId(), partitionId);
     final long startNanos = System.nanoTime();
     try {
+      final Optional<HistoryInfo> historyOpt = historySupplier.current();
+      if (historyOpt.isEmpty()) {
+        LOG.debug(
+            "Deferring snapshot {} upload on partition {}: cluster history not yet available",
+            snapshot.getId(),
+            partitionId);
+        return UploadOutcome.DEFERRED;
+      }
+
+      final HistoryInfo history = historyOpt.get();
+      final LogId logId = new LogId(history.clusterId(), history.tenantId(), partitionId);
       final UploadResult result =
           archive.uploadIfAbsent(logId, snapshot, Optional.of(history.historyId()));
       final Duration elapsed = Duration.ofNanos(Math.max(0L, System.nanoTime() - startNanos));
@@ -587,6 +587,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       finishRelease();
       return;
     }
+    // Explicit executor: callers include backup worker threads, which are not actors.
     releaseFuture.onComplete(
         (ignored, error) -> {
           if (error != null) {
@@ -596,7 +597,8 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
                 error);
           }
           finishRelease();
-        });
+        },
+        Runnable::run);
   }
 
   private void finishRelease() {
@@ -614,19 +616,21 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     return !running && inFlightReservations == 0 && inFlightReleases == 0;
   }
 
+  /**
+   * Runs {@code onClose} exactly once and completes the shared close future only afterwards. Losing
+   * callers return without completing, so no {@link #closeAsync()} caller observes completion while
+   * {@code onClose} is still running.
+   */
   private void completeClose(final CompletableFuture<Void> completion) {
-    invokeOnCloseOnce();
-    completion.complete(null);
-  }
-
-  private void invokeOnCloseOnce() {
-    if (onCloseInvoked.compareAndSet(false, true)) {
-      try {
-        onClose.close();
-      } catch (final Exception e) {
-        LOG.debug("Failed to close snapshot uploader resources on partition {}", partitionId, e);
-      }
+    if (!onCloseInvoked.compareAndSet(false, true)) {
+      return;
     }
+    try {
+      onClose.close();
+    } catch (final Exception e) {
+      LOG.debug("Failed to close snapshot uploader resources on partition {}", partitionId, e);
+    }
+    completion.complete(null);
   }
 
   private static int compareSnapshotIds(final SnapshotId a, final SnapshotId b) {

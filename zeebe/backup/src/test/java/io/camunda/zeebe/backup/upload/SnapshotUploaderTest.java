@@ -206,6 +206,101 @@ final class SnapshotUploaderTest {
   }
 
   @Test
+  void shouldRetryAndUploadNewerPendingSnapshotWhenHistoryLookupThrows() throws Exception {
+    // given - the first history lookup throws while a newer snapshot is enqueued mid-upload
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var uploaderRef = new AtomicReference<SnapshotUploader>();
+    final var lookups = new AtomicInteger();
+    final var older = createSnapshot("100-1-50-200-0", 100L, 1L);
+    final var newer = createSnapshot("200-1-60-200-0", 200L, 1L);
+    final HistorySupplier throwingOnce =
+        () -> {
+          if (lookups.getAndIncrement() == 0) {
+            uploaderRef.get().onNewSnapshot(newer);
+            throw new IllegalStateException("topology not readable");
+          }
+          return HISTORY.current();
+        };
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            throwingOnce,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics,
+            () -> {},
+            (delay, task) -> () -> {},
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(10));
+    uploaderRef.set(uploader);
+
+    // when
+    uploader.onNewSnapshot(older);
+
+    // then - the failure goes through the retry path, so the newer pending snapshot still uploads
+    assertThat(metrics.errorCount()).isEqualTo(1.0);
+    assertThat(archive.listComplete(LOG_ID))
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("200-1-60-200-0");
+    assertThat(older.activeReservations()).isZero();
+    assertThat(newer.activeReservations()).isZero();
+  }
+
+  @Test
+  void shouldScheduleRetryWhenHistoryLookupThrows() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var historyFails = new AtomicBoolean(true);
+    final var scheduledRetries = new ArrayList<Runnable>();
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            () -> {
+              if (historyFails.get()) {
+                throw new IllegalStateException("topology not readable");
+              }
+              return HISTORY.current();
+            },
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics,
+            () -> {},
+            (delay, task) -> {
+              scheduledRetries.add(task);
+              return () -> {};
+            },
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(10));
+    final var snapshot = createSnapshot("100-1-50-200-0", 100L, 1L);
+
+    // when - lookup throws: the candidate stays reserved and a retry is scheduled
+    uploader.onNewSnapshot(snapshot);
+    assertThat(metrics.errorCount()).isEqualTo(1.0);
+    assertThat(snapshot.activeReservations()).isEqualTo(1);
+    assertThat(scheduledRetries).hasSize(1);
+
+    // when - lookup recovers and the retry runs
+    historyFails.set(false);
+    scheduledRetries.getFirst().run();
+
+    // then
+    assertThat(archive.getManifest(LOG_ID, "100-1-50-200-0")).isPresent();
+    assertThat(snapshot.activeReservations()).isZero();
+  }
+
+  @Test
   void shouldCoalescePendingSnapshotsKeepingNewestAndReleasingSuperseded() throws Exception {
     // given
     final var backing = new InMemoryObjectStore();
@@ -634,6 +729,50 @@ final class SnapshotUploaderTest {
     releaseFuture.complete(null);
     closeFuture.get(5, TimeUnit.SECONDS);
     assertThat(onCloseCalled).isTrue();
+  }
+
+  @Test
+  void shouldNotCompleteConcurrentCloseAsyncBeforeOnCloseReturns() throws Exception {
+    // given - onClose blocks until released
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var onCloseStarted = new CountDownLatch(1);
+    final var releaseOnClose = new CountDownLatch(1);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics,
+            () -> {
+              onCloseStarted.countDown();
+              releaseOnClose.await(5, TimeUnit.SECONDS);
+            });
+    final var firstClose = new CompletableFuture<CompletableFuture<Void>>();
+    final var firstCloser = new Thread(() -> firstClose.complete(uploader.closeAsync()));
+
+    try {
+      // when - the first closeAsync() owns cleanup and blocks inside onClose
+      firstCloser.start();
+      assertThat(onCloseStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      final CompletableFuture<Void> secondClose = uploader.closeAsync();
+
+      // then - the second caller does not observe completion while onClose is still running
+      assertThat(secondClose).isNotDone();
+
+      releaseOnClose.countDown();
+      secondClose.get(5, TimeUnit.SECONDS);
+      assertThat(firstClose.get(5, TimeUnit.SECONDS)).isSameAs(secondClose);
+    } finally {
+      releaseOnClose.countDown();
+      firstCloser.join(TimeUnit.SECONDS.toMillis(5));
+    }
   }
 
   @Test

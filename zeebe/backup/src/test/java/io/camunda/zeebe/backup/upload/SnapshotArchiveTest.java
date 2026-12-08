@@ -35,14 +35,18 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -202,6 +206,40 @@ final class SnapshotArchiveTest {
     assertThat(listed)
         .extracting(a -> a.manifest().snapshotId())
         .containsExactly("200-2-85-260-0", "200-1-80-250-0", "50-1-20-60-0");
+  }
+
+  @Test
+  void shouldOrderSnapshotsByNumericPositionsAcrossDigitBoundaries() throws Exception {
+    // given - same index and term; snapshot IDs sort differently as strings than numerically
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(FIXED_NOW));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("1000-1-99-50-0", 1000L, 1L, 99L, 50L, 50L, Map.of("a", "1"), "c"),
+        Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("1000-1-500-99-0", 1000L, 1L, 500L, 99L, 99L, Map.of("a", "2"), "c"),
+        Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("1000-1-500-100-0", 1000L, 1L, 500L, 100L, 100L, Map.of("a", "3"), "c"),
+        Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("1000-1-100-50-0", 1000L, 1L, 100L, 50L, 50L, Map.of("a", "4"), "c"),
+        Optional.of(HISTORY_ID));
+
+    // when
+    final List<ArchivedSnapshot> listed = archive.listComplete(LOG_ID);
+
+    // then - processed position 100 > 99 and exported position 100 > 99
+    assertThat(listed)
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly(
+            "1000-1-500-100-0", "1000-1-500-99-0", "1000-1-100-50-0", "1000-1-99-50-0");
+    assertThat(SnapshotArchive.compareManifests(listed.get(0).manifest(), listed.get(1).manifest()))
+        .isPositive();
   }
 
   @Test
@@ -411,15 +449,16 @@ final class SnapshotArchiveTest {
         createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("000001.sst", "abc"), "c");
 
     // when - two concurrent uploads on distinct archive instances sharing the same ObjectStore
-    final var pool = Executors.newFixedThreadPool(2);
+    final var pool = Executors.newSingleThreadExecutor();
+    final var secondFuture =
+        new FutureTask<>(() -> archiveB.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
+    final var secondCaller = new Thread(secondFuture, "second-snapshot-upload");
     try {
       final var firstFuture =
           pool.submit(() -> archiveA.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
       assertThat(firstPutStarted.await(5, TimeUnit.SECONDS)).isTrue();
-      final var secondFuture =
-          pool.submit(() -> archiveB.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
-      // Give the second caller time to join the in-flight upload
-      Thread.sleep(50);
+      secondCaller.start();
+      awaitBlockedOnActiveOperation(secondCaller);
       releaseFirstPut.countDown();
 
       final UploadResult first = firstFuture.get(5, TimeUnit.SECONDS);
@@ -432,7 +471,10 @@ final class SnapshotArchiveTest {
       assertThat(second.uploadedBytes()).isZero();
       assertThat(second.manifest()).isEqualTo(first.manifest());
     } finally {
+      releaseFirstPut.countDown();
       pool.shutdownNow();
+      secondCaller.interrupt();
+      secondCaller.join(TimeUnit.SECONDS.toMillis(5));
     }
   }
 
@@ -462,14 +504,16 @@ final class SnapshotArchiveTest {
     uploaderArchive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
 
     // when - delete pauses mid-deletePrefix while a concurrent upload starts for the same snapshot
-    final var pool = Executors.newFixedThreadPool(2);
+    final var pool = Executors.newSingleThreadExecutor();
+    final var uploadFuture =
+        new FutureTask<>(
+            () -> uploaderArchive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
+    final var uploadCaller = new Thread(uploadFuture, "overlapping-snapshot-upload");
     try {
       final var deleteFuture = pool.submit(() -> deleterArchive.delete(LOG_ID, "100-1-50-200-0"));
       assertThat(deletePrefixStarted.await(5, TimeUnit.SECONDS)).isTrue();
-      final var uploadFuture =
-          pool.submit(
-              () -> uploaderArchive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
-      Thread.sleep(50);
+      uploadCaller.start();
+      awaitBlockedOnActiveOperation(uploadCaller);
       releaseDeletePrefix.countDown();
 
       deleteFuture.get(5, TimeUnit.SECONDS);
@@ -482,8 +526,38 @@ final class SnapshotArchiveTest {
           uploaderArchive.download(LOG_ID, "100-1-50-200-0", tempDir.resolve("restored-overlap"));
       assertThat(downloaded.files()).containsKeys("000001.sst", "100-1-50-200-0.checksum");
     } finally {
+      releaseDeletePrefix.countDown();
       pool.shutdownNow();
+      uploadCaller.interrupt();
+      uploadCaller.join(TimeUnit.SECONDS.toMillis(5));
     }
+  }
+
+  /**
+   * Waits until {@code caller} is parked on the active operation's future inside {@link
+   * SnapshotArchive}, so releasing the gate afterwards proves the caller joined or waited for that
+   * operation instead of racing ahead of it.
+   */
+  private static void awaitBlockedOnActiveOperation(final Thread caller) {
+    final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (!isBlockedOnActiveOperation(caller)) {
+      if (System.nanoTime() - deadline > 0) {
+        throw new AssertionError(
+            "Expected " + caller.getName() + " to wait on the active snapshot operation");
+      }
+      LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+    }
+  }
+
+  private static boolean isBlockedOnActiveOperation(final Thread caller) {
+    if (caller.getState() != Thread.State.WAITING) {
+      return false;
+    }
+    final var frames = Arrays.asList(caller.getStackTrace());
+    return frames.stream()
+            .anyMatch(frame -> frame.getClassName().equals(CompletableFuture.class.getName()))
+        && frames.stream()
+            .anyMatch(frame -> frame.getClassName().startsWith(SnapshotArchive.class.getName()));
   }
 
   private PersistedSnapshot createSnapshot(

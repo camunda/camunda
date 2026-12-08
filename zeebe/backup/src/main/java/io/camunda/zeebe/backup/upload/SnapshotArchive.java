@@ -60,8 +60,16 @@ public final class SnapshotArchive {
   private static final String MANIFEST_FILE_NAME = "manifest.json";
   private static final int LIST_PAGE_SIZE = 1_000;
 
+  /**
+   * Orders manifests like {@link io.camunda.zeebe.snapshots.SnapshotId#compareTo}: by index, then
+   * numeric processed position, then numeric (minimum) exported position. Term and snapshot ID only
+   * break remaining ties, because snapshot IDs do not sort numerically as strings ({@code
+   * 1000-1-500-99-0} is lexicographically greater than {@code 1000-1-500-100-0}).
+   */
   private static final Comparator<SnapshotManifest> MANIFEST_ORDER =
       Comparator.comparingLong(SnapshotManifest::index)
+          .thenComparingLong(SnapshotManifest::processedPosition)
+          .thenComparingLong(SnapshotManifest::minExportedPosition)
           .thenComparingLong(SnapshotManifest::term)
           .thenComparing(SnapshotManifest::snapshotId);
 
@@ -175,7 +183,8 @@ public final class SnapshotArchive {
 
   /**
    * Lists all complete archived snapshots for {@code logId} (those with a valid {@code
-   * manifest.json}), ordered newest first by {@code (index, term, snapshotId)}.
+   * manifest.json}), ordered newest first by {@code (index, processedPosition, minExportedPosition,
+   * term, snapshotId)}.
    */
   public List<ArchivedSnapshot> listComplete(final LogId logId) {
     Objects.requireNonNull(logId, "logId");
