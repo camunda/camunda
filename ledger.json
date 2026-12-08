@@ -832,5 +832,18 @@
       "last_flake_run_id": "",
       "checked_at": "2026-12-08T06:23:45.953Z"
     }
+  },
+  "29aa8d69": {
+    "version": "main",
+    "file": "tests/api/v2/decision-definition/business-rule-task-version-tag-api.spec.ts",
+    "titlePath": [
+      "Business rule task - FEEL version tag expression",
+      "resolves the decision version tag from a process variable"
+    ],
+    "last_action": "delete_branch",
+    "last_reason": "the agent produced no fix",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48001974785",
+    "updated_at": "2026-12-08T07:25:11Z",
+    "cooldown_until": "2026-12-15T07:25:11Z"
   }
 }
