@@ -7,6 +7,7 @@
  */
 package io.camunda.authentication.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -30,10 +31,15 @@ import java.net.SocketTimeoutException;
 import java.util.Date;
 import java.util.List;
 import java.util.stream.Stream;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.config.Configurator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
@@ -41,6 +47,7 @@ import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 
+@ExtendWith(OutputCaptureExtension.class)
 final class OidcAccessTokenDecoderFactoryTest {
 
   private static final String ISSUER_A = "http://issuer-a.test";
@@ -149,6 +156,26 @@ final class OidcAccessTokenDecoderFactoryTest {
     assertThatThrownBy(() -> decoder.decode(token(ISSUER_A)))
         .isInstanceOf(IdentityProviderUnavailableException.class)
         .hasCauseInstanceOf(JWKSetUnavailableException.class);
+  }
+
+  @Test
+  void shouldNotLogTheAdditionalJwkSetUris(final CapturedOutput output) {
+    // given
+    final var registration = registration("a", ISSUER_A, "http://idp.test/certs");
+    final var loggerName = OidcAccessTokenDecoderFactory.class.getName();
+    Configurator.setLevel(loggerName, Level.DEBUG);
+
+    // when
+    try {
+      factory()
+          .createAccessTokenDecoder(
+              registration, List.of("https://u:s3cret@idp.test/extra?token=s3cret"));
+    } finally {
+      Configurator.setLevel(loggerName, (Level) null);
+    }
+
+    // then
+    assertThat(output).contains("Additional JWK Set URIs: 1").doesNotContain("s3cret");
   }
 
   private static OidcAccessTokenDecoderFactory factory() {
