@@ -72,7 +72,7 @@ public class LoggingAuthenticationFailureHandler implements AuthenticationFailur
       return;
     }
 
-    // The JWK Set source has already reported an unparsable set at WARN, rate-limited per endpoint.
+    // The JWK Set source has already reported an unparsable set at WARN, once a minute per source.
     if (causedByAnUnparsableJwkSet(exception)) {
       if (LOG.isDebugEnabled()) {
         LOG.debug("The JWK Set could not be parsed ({})", FailureDescription.describe(exception));
