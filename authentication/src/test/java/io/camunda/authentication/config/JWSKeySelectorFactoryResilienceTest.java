@@ -380,6 +380,40 @@ final class JWSKeySelectorFactoryResilienceTest {
   }
 
   @Test
+  void shouldWarnAboutAnUnparsablePrimaryWhenAnAdditionalSourceStillSuppliesTheKey(
+      final CapturedOutput output) throws Exception {
+    // given a primary JWKS endpoint that answers with no JWK Set and an additional one that serves
+    // the key
+    final var primary = uniquePath();
+    final var additional = uniquePath();
+    wireMock.stubFor(
+        get(urlEqualTo(primary))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody("not a JWK Set")));
+    stubJwks(additional, key);
+    final var selector =
+        new JWSKeySelectorFactory().createJWSKeySelector(url(primary), List.of(url(additional)));
+
+    // when
+    final var keys = select(selector, key);
+
+    // then the token is still verifiable, and one WARN names the unparsable primary only
+    assertThat(keys).isNotEmpty();
+    final var unparsable =
+        output
+            .getAll()
+            .lines()
+            .filter(line -> line.contains("returned an unparsable JWK Set"))
+            .toList();
+    assertThat(unparsable).singleElement().asString().contains(" WARN ", primary);
+    assertThat(warningsFor(output, primary)).isEmpty();
+    assertThat(output.getAll().lines().filter(line -> line.contains(" WARN ")))
+        .noneMatch(line -> line.contains(additional));
+  }
+
+  @Test
   void shouldWarnWithTheRedactedJwkSetUriWhenABackgroundRefreshFails(final CapturedOutput output)
       throws Exception {
     // given a warm cache that refreshes in the background

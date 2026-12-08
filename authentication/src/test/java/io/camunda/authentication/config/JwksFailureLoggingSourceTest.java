@@ -35,6 +35,7 @@ final class JwksFailureLoggingSourceTest {
   private static final JWKSelector SELECTOR = new JWKSelector(new JWKMatcher.Builder().build());
 
   private static final String WARNING = "could not be retrieved";
+  private static final String UNPARSABLE = "returned an unparsable JWK Set";
 
   @Test
   void shouldWarnOnceWithTheRedactedEndpointAndTheFailureTypesAndRethrowUnchanged(
@@ -84,19 +85,80 @@ final class JwksFailureLoggingSourceTest {
   }
 
   @Test
-  void shouldNotWarnAboutAnEndpointThatAnsweredWithAnUnparsableJwkSet(final CapturedOutput output)
+  void shouldWarnForEachEndpointThatDiffersOnlyInItsQuery(final CapturedOutput output)
       throws Exception {
-    // given
-    final var failure = new JWKSetParseException("not a JWK Set", new IOException());
+    // given two URIs that redact to the same endpoint
+    final var failure = new JWKSetRetrievalException("down", new IOException());
     final var path = UUID.randomUUID().toString();
-    final var source = sourceFailingWith(failure, "http://idp.example.com/" + path);
+    final var first = sourceFailingWith(failure, "http://idp.example.com/" + path + "?realm=a");
+    final var second = sourceFailingWith(failure, "http://idp.example.com/" + path + "?realm=b");
 
     // when
-    final var thrown = catchThrown(source);
+    catchThrown(first);
+    catchThrown(second);
 
     // then
-    assertThat(thrown).isSameAs(failure);
+    assertThat(warningsFor(output, path)).hasSize(2);
+  }
+
+  @Test
+  void shouldWarnOnceAboutAnEndpointThatAnsweredWithAnUnparsableJwkSet(final CapturedOutput output)
+      throws Exception {
+    // given
+    final var failure = new JWKSetParseException("not a JWK Set s3cret", new IOException());
+    final var path = UUID.randomUUID().toString();
+    final var source = sourceFailingWith(failure, "http://user:s3cret@idp.example.com/" + path);
+
+    // when
+    final var first = catchThrown(source);
+    final var second = catchThrown(source);
+
+    // then
+    assertThat(first).isSameAs(failure);
+    assertThat(second).isSameAs(failure);
+    final var warnings = linesFor(output, UNPARSABLE, path);
+    assertThat(warnings).hasSize(1);
+    assertThat(warnings.getFirst())
+        .contains("WARN")
+        .contains("'http://…@idp.example.com/" + path + "'")
+        .contains("JWKSetParseException <- IOException");
+    assertThat(output.getAll()).doesNotContain("s3cret").doesNotContain("\tat ");
     assertThat(warningsFor(output, path)).isEmpty();
+  }
+
+  @Test
+  void shouldWarnAgainWhenTheEndpointChangesFromUnreachableToUnparsable(final CapturedOutput output)
+      throws Exception {
+    // given
+    final var path = UUID.randomUUID().toString();
+    final var url = "http://idp.example.com/" + path;
+    final var unreachable =
+        sourceFailingWith(new JWKSetRetrievalException("down", new IOException()), url);
+    final var unparsable =
+        sourceFailingWith(new JWKSetParseException("not a JWK Set", new IOException()), url);
+
+    // when
+    catchThrown(unreachable);
+    catchThrown(unparsable);
+
+    // then
+    assertThat(warningsFor(output, path)).hasSize(1);
+    assertThat(linesFor(output, UNPARSABLE, path)).hasSize(1);
+  }
+
+  @Test
+  void shouldNameTheRedactedEndpointInToString() throws Exception {
+    // given
+    final var source =
+        sourceFailingWith(
+            new JWKSetRetrievalException("down", new IOException()),
+            "http://user:s3cret@idp.example.com/certs?token=s3cret");
+
+    // when
+    final var description = source.toString();
+
+    // then
+    assertThat(description).contains("idp.example.com/certs").doesNotContain("s3cret");
   }
 
   @Test
@@ -129,10 +191,15 @@ final class JwksFailureLoggingSourceTest {
 
   /** The WARN lines about this test's own endpoint, so output from elsewhere cannot count. */
   private static List<String> warningsFor(final CapturedOutput output, final String path) {
+    return linesFor(output, WARNING, path);
+  }
+
+  private static List<String> linesFor(
+      final CapturedOutput output, final String marker, final String path) {
     return output
         .getAll()
         .lines()
-        .filter(line -> line.contains(WARNING) && line.contains(path))
+        .filter(line -> line.contains(marker) && line.contains(path))
         .toList();
   }
 

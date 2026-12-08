@@ -7,6 +7,8 @@
  */
 package io.camunda.authentication.handler;
 
+import com.nimbusds.jose.jwk.source.JWKSetParseException;
+import io.camunda.authentication.config.FailureDescription;
 import io.camunda.authentication.exception.IdentityProviderUnavailableException;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletException;
@@ -20,6 +22,13 @@ import org.springframework.security.authentication.AuthenticationServiceExceptio
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 
+/**
+ * Wrapping failure handler that logs {@link AuthenticationServiceException} instances and forwards
+ * them as 500 error responses, while delegating all other failures to the wrapped handler. One
+ * exception: an unavailable identity provider ({@link IdentityProviderUnavailableException}) is
+ * answered with 503 and a {@code Retry-After} header. An unparsable JWK Set is answered with 500.
+ * It is logged at DEBUG only, because the JWK Set source already reports it at WARN.
+ */
 public class LoggingAuthenticationFailureHandler implements AuthenticationFailureHandler {
 
   private static final Logger LOG =
@@ -63,11 +72,29 @@ public class LoggingAuthenticationFailureHandler implements AuthenticationFailur
       return;
     }
 
-    LOG.warn("A technical authentication problem occurred", exception);
+    // The JWK Set source has already reported an unparsable set at WARN, rate-limited per endpoint.
+    if (causedByAnUnparsableJwkSet(exception)) {
+      if (LOG.isDebugEnabled()) {
+        LOG.debug("The JWK Set could not be parsed ({})", FailureDescription.describe(exception));
+      }
+    } else {
+      LOG.warn("A technical authentication problem occurred", exception);
+    }
 
     // Setting this attributes will cause Tomcat to initiate
     // rendering an error response, ultimately calling our GlobalErrorController.
     request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, exception);
     response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+  }
+
+  private static boolean causedByAnUnparsableJwkSet(final Throwable exception) {
+    Throwable cause = exception.getCause();
+    for (int depth = 0; cause != null && depth < 4; depth++) {
+      if (cause instanceof JWKSetParseException) {
+        return true;
+      }
+      cause = cause.getCause();
+    }
+    return false;
   }
 }
