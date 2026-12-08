@@ -125,7 +125,7 @@ runs:
         fi
         echo "resolved_owner=${resolved_owner}" >> "$GITHUB_OUTPUT"
    ######################## Report build result #############################
-    - uses: camunda/infra-global-github-actions/submit-build-status@27a95a659819d7317727d64b169fecd9780a11b2 # submit-build-status-1.4.0
+    - uses: camunda/infra-global-github-actions/submit-build-status@9547751e1748d096c559639f012fd6c20315e8ab # submit-build-status-1.4.1
       if: ${{ always() && steps.secrets.outputs.gcloud_sa_key != '' }}
       with:
         job_name_override: "${{ inputs.job_name }}"
