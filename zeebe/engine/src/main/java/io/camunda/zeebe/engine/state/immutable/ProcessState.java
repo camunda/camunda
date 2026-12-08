@@ -28,6 +28,13 @@ public interface ProcessState {
   DeployedProcess getLatestActiveProcessVersionByProcessId(
       DirectBuffer processId, final String tenantId);
 
+  /**
+   * Latest active version (see {@link DeployedProcess#isActive()}) strictly below {@code version}.
+   * Skips draining versions and treats stuck {@code PENDING_DELETION} versions as active.
+   */
+  Optional<DeployedProcess> findLatestActiveProcessVersionBefore(
+      DirectBuffer processId, int version, String tenantId);
+
   DeployedProcess getProcessByProcessIdAndVersion(
       DirectBuffer processId, int version, final String tenantId);
 

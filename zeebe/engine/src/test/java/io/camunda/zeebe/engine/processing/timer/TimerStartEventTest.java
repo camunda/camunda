@@ -12,11 +12,14 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.state.instance.TimerInstance;
 import io.camunda.zeebe.engine.util.EngineRule;
+import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.builder.ProcessBuilder;
+import io.camunda.zeebe.protocol.impl.record.value.timer.TimerRecord;
 import io.camunda.zeebe.protocol.record.Assertions;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
@@ -24,6 +27,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.TimerRecordValue;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -1463,5 +1467,39 @@ public final class TimerStartEventTest {
 
     final long now = engine.getClock().getCurrentTimeInMillis();
     assertThat(secondTimerRecord.getDueDate()).isGreaterThan(now);
+  }
+
+  @Test
+  public void shouldCancelTimerOfDeletedProcessOnDeployment() {
+    // given - a start event timer whose process no longer exists, as older versions could leave
+    // behind after deleting a process
+    final var timer =
+        new TimerRecord()
+            .setElementInstanceKey(TimerInstance.NO_ELEMENT_INSTANCE)
+            .setProcessInstanceKey(TimerInstance.NO_ELEMENT_INSTANCE)
+            .setProcessDefinitionKey(123L)
+            .setTargetElementId(BufferUtil.wrapString("start"))
+            .setDueDate(engine.getClock().getCurrentTimeInMillis() + Duration.ofHours(1).toMillis())
+            .setRepetitions(-1)
+            .setTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+    final long timerKey = 456L;
+    // a written event is only applied to state on replay, so restart the engine around the write
+    engine.stop();
+    engine.writeRecords(RecordToWrite.event().timer(TimerIntent.CREATED, timer).key(timerKey));
+    RecordingExporter.reset();
+    engine.start();
+
+    // when
+    final var deployment =
+        engine
+            .deployment()
+            .withXmlResource(Bpmn.createExecutableProcess("process").startEvent().endEvent().done())
+            .deploy();
+
+    // then
+    assertThat(deployment.getIntent()).isEqualTo(DeploymentIntent.CREATED);
+    assertThat(
+            RecordingExporter.timerRecords(TimerIntent.CANCELED).withRecordKey(timerKey).exists())
+        .isTrue();
   }
 }
