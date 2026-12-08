@@ -18,6 +18,8 @@ import static org.mockito.Mockito.when;
 import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSelector;
+import com.nimbusds.jose.jwk.source.JWKSetParseException;
+import com.nimbusds.jose.jwk.source.JWKSetRetrievalException;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import java.net.SocketTimeoutException;
@@ -28,6 +30,8 @@ import org.apache.logging.log4j.core.config.Configurator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -112,8 +116,49 @@ final class CompositeJWKSourceTest {
         .hasMessage("source B failed");
   }
 
+  @ParameterizedTest(name = "unreachable source first: {0}")
+  @ValueSource(booleans = {true, false})
+  void shouldThrowTheRetrievalFailureWhenASourceIsUnreachableAndNoneHasTheKey(
+      final boolean unreachableFirst) throws KeySourceException {
+    // given
+    final var unreachable = new JWKSetRetrievalException("unreachable", null);
+    final var composite =
+        compositeInOrder(failingWith(unreachable), answeringEmpty(), unreachableFirst);
+
+    // when / then
+    assertThatThrownBy(() -> composite.get(selector, null)).isSameAs(unreachable);
+  }
+
+  @ParameterizedTest(name = "unreachable source first: {0}")
+  @ValueSource(booleans = {true, false})
+  void shouldThrowTheRetrievalFailureOverAParseFailureInEitherOrder(final boolean unreachableFirst)
+      throws KeySourceException {
+    // given
+    final var unreachable = new JWKSetRetrievalException("unreachable", null);
+    final var unparsable = new JWKSetParseException("unparsable", null);
+    final var composite =
+        compositeInOrder(failingWith(unreachable), failingWith(unparsable), unreachableFirst);
+
+    // when / then
+    assertThatThrownBy(() -> composite.get(selector, null)).isSameAs(unreachable);
+  }
+
+  @ParameterizedTest(name = "unreachable source first: {0}")
+  @ValueSource(booleans = {true, false})
+  void shouldThrowTheRetrievalFailureOverAnyOtherKeySourceFailureInEitherOrder(
+      final boolean unreachableFirst) throws KeySourceException {
+    // given
+    final var unreachable = new JWKSetRetrievalException("unreachable", null);
+    final var other = new KeySourceException("not a JWK Set failure");
+    final var composite =
+        compositeInOrder(failingWith(unreachable), failingWith(other), unreachableFirst);
+
+    // when / then
+    assertThatThrownBy(() -> composite.get(selector, null)).isSameAs(unreachable);
+  }
+
   @Test
-  void shouldReturnEmptyListWhenAllSourcesReturnEmpty() throws KeySourceException {
+  void shouldReturnEmptyWhenEverySourceAnsweredWithoutTheKey() throws KeySourceException {
     // given
     @SuppressWarnings("unchecked")
     final JWKSource<SecurityContext> sourceA = mock(JWKSource.class);
@@ -354,6 +399,24 @@ final class CompositeJWKSourceTest {
     } finally {
       Configurator.setLevel(loggerName, (Level) null);
     }
+  }
+
+  private static CompositeJWKSource<SecurityContext> compositeInOrder(
+      final JWKSource<SecurityContext> unreachable,
+      final JWKSource<SecurityContext> other,
+      final boolean unreachableFirst) {
+    return new CompositeJWKSource<>(
+        unreachableFirst ? List.of(unreachable, other) : List.of(other, unreachable));
+  }
+
+  private static JWKSource<SecurityContext> failingWith(final KeySourceException failure) {
+    return (jwkSelector, context) -> {
+      throw failure;
+    };
+  }
+
+  private static JWKSource<SecurityContext> answeringEmpty() {
+    return (jwkSelector, context) -> List.of();
   }
 
   private static List<String> sourceFailureLines(final CapturedOutput output) {
