@@ -491,11 +491,17 @@ components:
           allOf:
             - $ref: 'keys.yaml#/components/schemas/ScopeKeyFilterProperty'
         elementId:
-          description: The model-defined id of the element that caused this change, if any.
+          description: |
+            The model-defined id of the element that caused this change, if any. This can
+            belong to a different process instance than the variable, for example the parent's
+            call activity for `CALL_ACTIVITY_INPUT`.
           allOf:
             - $ref: 'identifiers.yaml#/components/schemas/ElementIdFilterProperty'
         elementInstanceKey:
-          description: The key of the element instance that caused this change, if any.
+          description: |
+            The key of the element instance that caused this change, if any. This can belong to
+            a different process instance than the variable, for example the parent's call
+            activity for `CALL_ACTIVITY_INPUT`.
           allOf:
             - $ref: 'keys.yaml#/components/schemas/ElementInstanceKeyFilterProperty'
         variableHistoryItemKey:
@@ -626,12 +632,18 @@ components:
         elementInstanceKey:
           allOf:
             - $ref: 'keys.yaml#/components/schemas/ElementInstanceKey'
-          description: The key of the element instance that caused this change, if any.
+          description: |
+            The key of the element instance that caused this change, if any. This can belong to
+            a different process instance than the variable, for example the parent's call
+            activity for `CALL_ACTIVITY_INPUT`.
           nullable: true
         elementId:
           allOf:
             - $ref: 'identifiers.yaml#/components/schemas/ElementId'
-          description: The model-defined id of the element that caused this change, if any.
+          description: |
+            The model-defined id of the element that caused this change, if any. This can
+            belong to a different process instance than the variable, for example the parent's
+            call activity for `CALL_ACTIVITY_INPUT`.
           nullable: true
         processInstanceKey:
           allOf:

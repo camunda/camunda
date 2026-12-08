@@ -33,7 +33,8 @@ import org.junit.Test;
 /**
  * Checks the source of the variables that an event payload writes. A job result is a payload. The
  * source names the operation, and the element that caught the payload. The payload of a message is
- * checked in {@link MessageCorrelationVariableSourceTest}.
+ * checked in {@link MessageCorrelationVariableSourceTest}, and the copies of a call activity in
+ * {@link CallActivityVariableSourceTest}.
  */
 public final class EventPayloadVariableSourceTest {
 
@@ -289,76 +290,6 @@ public final class EventPayloadVariableSourceTest {
             record -> record.getValue().getSource().getType() == VariableOperationType.UNKNOWN)
         .extracting(EventPayloadVariableSourceTest::sourceOf)
         .containsOnly(NO_SOURCE);
-  }
-
-  @Test
-  public void shouldSourceLocalCopyOfCallActivityWithoutPropagationFromCallActivity() {
-    // given
-    final var childProcessId = Strings.newRandomValidBpmnId();
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .callActivity(
-                    "call",
-                    c -> c.zeebeProcessId(childProcessId).zeebePropagateAllChildVariables(false))
-                .endEvent()
-                .done())
-        .withXmlResource(
-            Bpmn.createExecutableProcess(childProcessId)
-                .startEvent()
-                .serviceTask("childTask", t -> t.zeebeJobType(jobType))
-                .endEvent()
-                .done())
-        .deploy();
-    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
-    final long callKey = elementInstanceKey(processInstanceKey, "call");
-    final var childJob =
-        RecordingExporter.jobRecords(JobIntent.CREATED).withType(jobType).getFirst();
-
-    // when
-    ENGINE.job().withKey(childJob.getKey()).withVariable("z", 1).complete();
-
-    // then
-    assertThat(variableRecords(processInstanceKey, "z"))
-        .filteredOn(record -> record.getValue().getScopeKey() == callKey)
-        .extracting(EventPayloadVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, callKey, "call"));
-  }
-
-  @Test
-  public void shouldSourcePropagatedVariableOfCallActivityFromCallActivity() {
-    // given
-    final var childProcessId = Strings.newRandomValidBpmnId();
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .callActivity("call", c -> c.zeebeProcessId(childProcessId))
-                .endEvent()
-                .done())
-        .withXmlResource(
-            Bpmn.createExecutableProcess(childProcessId)
-                .startEvent()
-                .serviceTask("childTask", t -> t.zeebeJobType(jobType))
-                .endEvent()
-                .done())
-        .deploy();
-    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
-    final long callKey = elementInstanceKey(processInstanceKey, "call");
-    final var childJob =
-        RecordingExporter.jobRecords(JobIntent.CREATED).withType(jobType).getFirst();
-
-    // when
-    ENGINE.job().withKey(childJob.getKey()).withVariable("z", 1).complete();
-
-    // then
-    assertThat(variableRecords(processInstanceKey, "z"))
-        .filteredOn(record -> record.getValue().getScopeKey() == processInstanceKey)
-        .extracting(EventPayloadVariableSourceTest::sourceOf)
-        .containsExactly(tuple(VariableOperationType.UNKNOWN, callKey, "call"));
   }
 
   /** Completes the job of the element "task" with the variable x, and returns the instance key. */

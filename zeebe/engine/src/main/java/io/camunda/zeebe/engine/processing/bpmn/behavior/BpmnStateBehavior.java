@@ -13,6 +13,7 @@ import io.camunda.zeebe.engine.processing.common.ElementTreePathBuilder;
 import io.camunda.zeebe.engine.processing.common.ElementTreePathBuilder.ElementTreePathProperties;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.common.ValidationException;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableEndEvent;
 import io.camunda.zeebe.engine.processing.variable.VariableBehavior;
 import io.camunda.zeebe.engine.state.deployment.DeployedProcess;
@@ -24,9 +25,11 @@ import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.engine.state.immutable.VariableState;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.instance.RuntimeInstructionValue;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.util.Either;
 import java.util.List;
 import java.util.Optional;
@@ -42,6 +45,8 @@ public final class BpmnStateBehavior {
   private final ProcessState processState;
   private final VariableBehavior variableBehavior;
   private final MultiInstanceState multiInstanceState;
+  private final VariableSourceRecord callActivityInputSource =
+      new VariableSourceRecord().setType(VariableOperationType.CALL_ACTIVITY_INPUT);
 
   public BpmnStateBehavior(
       final ProcessingState processingState, final VariableBehavior variableBehavior) {
@@ -277,8 +282,13 @@ public final class BpmnStateBehavior {
     }
   }
 
+  /**
+   * Copies all variables visible from the call activity instance into the called process instance.
+   * The copies carry {@code CALL_ACTIVITY_INPUT} with the call activity as the causing element.
+   */
   public void copyAllVariablesToProcessInstance(
       final long sourceScopeKey,
+      final ExecutableCallActivity callActivity,
       final long targetProcessInstanceKey,
       final long targetRootProcessInstanceKey,
       final int targetStorageOrdinal,
@@ -289,11 +299,17 @@ public final class BpmnStateBehavior {
         targetRootProcessInstanceKey,
         targetStorageOrdinal,
         targetProcess,
-        variables);
+        variables,
+        callActivityInputSource(callActivity, sourceScopeKey));
   }
 
+  /**
+   * Copies the local variables of the call activity instance into the called process instance. The
+   * copies carry {@code CALL_ACTIVITY_INPUT} with the call activity as the causing element.
+   */
   public void copyLocalVariablesToProcessInstance(
       final long sourceScopeKey,
+      final ExecutableCallActivity callActivity,
       final long targetProcessInstanceKey,
       final long targetRootProcessInstanceKey,
       final int targetStorageOrdinal,
@@ -304,7 +320,8 @@ public final class BpmnStateBehavior {
         targetRootProcessInstanceKey,
         targetStorageOrdinal,
         targetProcess,
-        variables);
+        variables,
+        callActivityInputSource(callActivity, sourceScopeKey));
   }
 
   /**
@@ -324,7 +341,8 @@ public final class BpmnStateBehavior {
       final long targetRootProcessInstanceKey,
       final int targetStorageOrdinal,
       final DeployedProcess targetProcess,
-      final DirectBuffer variables) {
+      final DirectBuffer variables,
+      final VariableSourceRecord source) {
     try {
       variableBehavior.mergeDocument(
           targetProcessInstanceKey,
@@ -334,7 +352,8 @@ public final class BpmnStateBehavior {
           targetStorageOrdinal,
           targetProcess.getBpmnProcessId(),
           targetProcess.getTenantId(),
-          variables);
+          variables,
+          source);
     } catch (final ValidationException e) {
       throw new IllegalArgumentException(
           String.format(
@@ -342,6 +361,16 @@ public final class BpmnStateBehavior {
               targetProcessInstanceKey, e.getMessage()),
           e);
     }
+  }
+
+  /**
+   * The returned record is reused by the next call, so write the variables before you call again.
+   */
+  private VariableSourceRecord callActivityInputSource(
+      final ExecutableCallActivity callActivity, final long callActivityInstanceKey) {
+    return callActivityInputSource
+        .setElementInstanceKey(callActivityInstanceKey)
+        .setElementId(callActivity.getId());
   }
 
   public boolean isInterrupted(final BpmnElementContext flowScopeContext) {

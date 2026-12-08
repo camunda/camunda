@@ -127,6 +127,7 @@ public final class CallActivityProcessor
               if (propagateAllParentVariablesEnabled) {
                 stateBehavior.copyAllVariablesToProcessInstance(
                     callActivityInstanceKey,
+                    element,
                     childProcessInstanceKey,
                     rootProcessInstanceKey,
                     storageOrdinal,
@@ -138,6 +139,7 @@ public final class CallActivityProcessor
                 // process instance.
                 stateBehavior.copyLocalVariablesToProcessInstance(
                     callActivityInstanceKey,
+                    element,
                     childProcessInstanceKey,
                     rootProcessInstanceKey,
                     storageOrdinal,
