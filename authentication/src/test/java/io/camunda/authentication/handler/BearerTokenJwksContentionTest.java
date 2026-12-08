@@ -136,6 +136,8 @@ final class BearerTokenJwksContentionTest {
     assertThat(wireMock.findAll(getRequestedFor(urlEqualTo(ENDPOINT_JWKS)))).hasSize(1);
 
     // and the first request still gets the keys
-    assertThat(first.join()).hasStatus(HttpStatus.OK);
+    assertThat(first)
+        .succeedsWithin(Duration.ofSeconds(10))
+        .satisfies(result -> assertThat(result).hasStatus(HttpStatus.OK));
   }
 }

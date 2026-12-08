@@ -263,7 +263,12 @@ final class JWSKeySelectorFactoryResilienceTest {
                           }
                         }))
             .toList();
-    assertThat(requests).allSatisfy(request -> assertThat(request.join()).isNotEmpty());
+    assertThat(requests)
+        .allSatisfy(
+            request ->
+                assertThat(request)
+                    .succeedsWithin(AWAIT)
+                    .satisfies(keys -> assertThat(keys).isNotEmpty()));
   }
 
   @Test
