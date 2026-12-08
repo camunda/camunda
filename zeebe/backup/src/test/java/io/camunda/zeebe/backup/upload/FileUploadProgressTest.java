@@ -90,8 +90,12 @@ final class FileUploadProgressTest {
 
     // when / then
     assertThat(progress.advance(p1)).isTrue();
-    assertThat(progress.advance(UploadedPosition.of(HISTORY_A, 10, 100, true))).isFalse();
-    assertThat(progress.advance(UploadedPosition.of(HISTORY_A, 5, 50, true))).isFalse();
+    assertThat(progress.advance(UploadedPosition.of(HISTORY_A, 10, 101, false))).isFalse();
+    assertThat(progress.current()).contains(p1);
+    assertThat(FileUploadProgress.open(dir).current()).contains(p1);
+    assertThat(progress.advance(UploadedPosition.of(HISTORY_A, 5, 50, false))).isFalse();
+    assertThat(progress.current()).contains(p1);
+    assertThat(FileUploadProgress.open(dir).current()).contains(p1);
     assertThat(progress.advance(p2)).isTrue();
     assertThat(progress.current()).contains(p2);
     assertThat(FileUploadProgress.open(dir).current()).contains(p2);
@@ -137,15 +141,20 @@ final class FileUploadProgressTest {
     final var p1 = UploadedPosition.of(HISTORY_A, 10, 100, true);
     assertThat(progress.advance(p1)).isTrue();
 
-    // when - regressed position is ignored; equal position at higher index advances
-    final boolean regressed = progress.advance(UploadedPosition.of(HISTORY_A, 11, 99, true));
+    // when - regressed position is ignored without mutating memory or disk; equal position at
+    // higher index advances
+    final boolean regressed = progress.advance(UploadedPosition.of(HISTORY_A, 11, 99, false));
+    assertThat(regressed).isFalse();
+    assertThat(progress.current()).contains(p1);
+    assertThat(FileUploadProgress.open(dir).current()).contains(p1);
+
     final var samePosHigherIndex = UploadedPosition.of(HISTORY_A, 11, 100, false);
     final boolean monotonic = progress.advance(samePosHigherIndex);
 
     // then
-    assertThat(regressed).isFalse();
     assertThat(monotonic).isTrue();
     assertThat(progress.current()).contains(samePosHigherIndex);
+    assertThat(FileUploadProgress.open(dir).current()).contains(samePosHigherIndex);
   }
 
   @Test
