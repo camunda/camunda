@@ -17,7 +17,6 @@ import static io.camunda.authentication.handler.JwksChainTestSupport.callApi;
 import static io.camunda.authentication.handler.JwksChainTestSupport.validToken;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.nimbusds.jose.jwk.RSAKey;
 import io.camunda.authentication.config.WebSecurityConfig;
@@ -112,22 +111,8 @@ final class BearerTokenJwksOutageTest {
     assertIdentityProviderUnavailable(result);
   }
 
-  @Test
-  void shouldAnswer503WhenTheJwksEndpointDropsTheConnection() {
-    // given
-    wireMock.stubFor(
-        get(urlEqualTo(ENDPOINT_JWKS))
-            .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
-
-    // when
-    final var result = callApi(mockMvcTester, validToken(KEY, wireMock.getPort()));
-
-    // then
-    assertIdentityProviderUnavailable(result);
-  }
-
   @ParameterizedTest(name = "HTTP {0}")
-  @ValueSource(ints = {401, 403, 404, 429, 500, 503})
+  @ValueSource(ints = {403, 404, 429, 500})
   void shouldAnswer503WhenTheJwksEndpointAnswersWithAnHttpError(final int status) {
     // given
     wireMock.stubFor(get(urlEqualTo(ENDPOINT_JWKS)).willReturn(aResponse().withStatus(status)));

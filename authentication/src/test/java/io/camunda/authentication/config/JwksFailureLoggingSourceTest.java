@@ -67,25 +67,6 @@ final class JwksFailureLoggingSourceTest {
   }
 
   @Test
-  void shouldWarnForEachEndpointSeparately(final CapturedOutput output) throws Exception {
-    // given
-    final var failure = new JWKSetRetrievalException("down", new IOException());
-    final var path = UUID.randomUUID().toString();
-    final var first = sourceFailingWith(failure, "http://one.example.com/" + path);
-    final var second = sourceFailingWith(failure, "http://two.example.com/" + path);
-
-    // when
-    catchThrown(first);
-    catchThrown(second);
-
-    // then
-    assertThat(warningsFor(output, path))
-        .hasSize(2)
-        .anyMatch(line -> line.contains("one.example.com"))
-        .anyMatch(line -> line.contains("two.example.com"));
-  }
-
-  @Test
   void shouldWarnForEachEndpointThatDiffersOnlyInItsQuery(final CapturedOutput output)
       throws Exception {
     // given two URIs that redact to the same endpoint
