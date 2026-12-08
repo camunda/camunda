@@ -8,6 +8,7 @@
 package io.camunda.migration.es9.migrate;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.HealthStatus;
 import co.elastic.clients.elasticsearch._types.Slices;
 import co.elastic.clients.elasticsearch._types.SlicesCalculation;
@@ -15,6 +16,7 @@ import co.elastic.clients.elasticsearch._types.Time;
 import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
 import co.elastic.clients.elasticsearch.indices.Alias;
 import co.elastic.clients.elasticsearch.indices.IndexState;
+import co.elastic.clients.elasticsearch.tasks.GetTasksResponse;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.JsonpUtils;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
@@ -53,13 +55,12 @@ public final class IndexCopier {
   private static final Logger LOG = LoggerFactory.getLogger(IndexCopier.class);
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final JacksonJsonpMapper MAPPER = new JacksonJsonpMapper();
-  private static final Duration POLL_INTERVAL = Duration.ofSeconds(2);
   // For the current largest index of 218 GB at the default recovery throttle of 40 MB/s is about 90
   // minutes per replica. Set it to 4 times that to account for slower recoveries and multiple
   // replicas.
   private static final Duration GREEN_BUDGET = Duration.ofHours(6);
   // shorter than the HTTP client socket timeout, so one call never outlives the connection
-  private static final String GREEN_POLL = "20s";
+  private static final String WAIT_SLICE = "20s";
 
   /**
    * Settings that ES derives or that belong to the old index, so the temporary copy must not
@@ -207,9 +208,8 @@ public final class IndexCopier {
     LOG.info("reindexing {} into {} as task {}", source, tmp, taskId);
 
     while (true) {
-      final var task =
-          retrier.call("poll task " + taskId, () -> client.tasks().get(g -> g.taskId(taskId)));
-      if (task.completed()) {
+      final var task = awaitTask(taskId);
+      if (task != null && task.completed()) {
         LOG.info("reindex task {} completed", taskId);
         if (task.error() != null || hasFailures(task.response())) {
           throw new IllegalStateException(
@@ -217,7 +217,34 @@ public final class IndexCopier {
         }
         return;
       }
-      sleep();
+      throttledLog.info("the reindex of {} is still running", source);
+    }
+  }
+
+  /**
+   * Waits on Elasticsearch for the task to complete, so that it is seen the moment it is done. The
+   * wait is one slice long, shorter than the HTTP client's socket timeout; Elasticsearch answers a
+   * slice that ran out with a 500 {@code timeout_exception}, which only means not yet.
+   *
+   * @return the task, or null if the slice ran out
+   */
+  private @Nullable GetTasksResponse awaitTask(final String taskId) throws IOException {
+    try {
+      return retrier.call(
+          "wait for task " + taskId,
+          () ->
+              client
+                  .tasks()
+                  .get(
+                      g ->
+                          g.taskId(taskId)
+                              .waitForCompletion(true)
+                              .timeout(Time.of(t -> t.time(WAIT_SLICE)))));
+    } catch (final ElasticsearchException e) {
+      if (e.error() != null && "timeout_exception".equals(e.error().type())) {
+        return null;
+      }
+      throw e;
     }
   }
 
@@ -225,15 +252,6 @@ public final class IndexCopier {
     return response != null
         && response.toJson().asJsonObject().getJsonArray("failures") != null
         && !response.toJson().asJsonObject().getJsonArray("failures").isEmpty();
-  }
-
-  private static void sleep() throws IOException {
-    try {
-      Thread.sleep(POLL_INTERVAL);
-    } catch (final InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new IOException("interrupted while waiting for the reindex", e);
-    }
   }
 
   private boolean verificationFailed(
@@ -290,7 +308,7 @@ public final class IndexCopier {
                           h ->
                               h.index(index)
                                   .waitForStatus(HealthStatus.Green)
-                                  .timeout(Time.of(t -> t.time(GREEN_POLL)))));
+                                  .timeout(Time.of(t -> t.time(WAIT_SLICE)))));
       if (!health.timedOut()) {
         return;
       }
