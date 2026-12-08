@@ -27,11 +27,17 @@ public final class PendingInstances {
     this.sampler = sampler;
   }
 
-  /** Adds the started instance, if the sampler selects it. */
-  public void recordStart(final long processInstanceKey, final long startTimeNanos) {
-    if (sampler.registerStart(processInstanceKey)) {
-      instances.add(new PendingInstance(processInstanceKey, startTimeNanos));
+  /**
+   * Adds the started instance, if the sampler selects it.
+   *
+   * @return whether the instance is tracked
+   */
+  public boolean recordStart(final long processInstanceKey, final long startTimeNanos) {
+    if (!sampler.registerStart(processInstanceKey)) {
+      return false;
     }
+    instances.add(new PendingInstance(processInstanceKey, startTimeNanos));
+    return true;
   }
 
   /**
