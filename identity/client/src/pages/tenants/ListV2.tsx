@@ -11,7 +11,7 @@ import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { tenantQueries } from "src/utility/api/tenants/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
 import EntityList from "src/components/entityListV2";
@@ -39,6 +39,7 @@ const List: FC<ListProps> = ({ isOIDC }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...tenantQueries.search(pageParams),
     select: (data) => ({
@@ -55,8 +56,15 @@ const List: FC<ListProps> = ({ isOIDC }) => {
 
   const showDetails = ({ tenantId }: Tenant) => navigate(`${tenantId}`);
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    tenantSearchResults?.page?.totalItems,
+    isFetching,
+  );
+
   const shouldShowEmptyState =
-    success && !search && !tenantSearchResults?.items.length;
+    success && !search && !tenantSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader

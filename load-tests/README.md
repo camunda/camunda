@@ -10,6 +10,7 @@ For background on goals and test variants, see the [reliability testing document
 |----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `setup/`       | Makefiles, shell scripts, and Helm values for deploying load tests ([README](setup/README.md))                                                                                              |
 | `load-tester/` | Java load test applications (starters and workers) ([README](load-tester/README.md))                                                                                                        |
+| `loadtestctl/` | CLI to verify tests, access deployments, and generate reports ([README](loadtestctl/README.md))                                                                                             |
 | `docs/`        | Additional documentation: [metrics](docs/metrics.md), [scripts](docs/scripts/README.md), [past failures](docs/failures/README.md), [new stable branch checklist](docs/new-stable-branch.md) |
 
 ## Quick Start
@@ -33,7 +34,7 @@ See the [setup README](setup/README.md) for full details.
 
 ## Workflow Overview
 
-All automated load tests flow through `camunda-load-test.yml`, which builds images and deploys via the same Makefiles used for manual deployments.
+All automated load tests flow through `camunda-load-test.yml`, which builds the images with the reusable [`camunda-load-test-build.yml`](../.github/workflows/camunda-load-test-build.yml) and deploys via the same Makefiles used for manual deployments.
 
 ```mermaid
 graph TD
@@ -54,6 +55,7 @@ graph TD
     subgraph "Reusable Workflows"
         RELEASE["camunda-release-load-test.yaml<br/><i>workflow_call</i>"]
         CORE["camunda-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
+        BUILD["camunda-load-test-build.yml<br/><i>workflow_call + workflow_dispatch</i>"]
         ECS["camunda-ecs-weekly-load-test.yaml<br/><i>workflow_call + workflow_dispatch</i>"]
         VERIFY["camunda-verify-and-cleanup-<br/>load-test.yml<br/><i>workflow_call</i>"]
         VARIANT["stress-load-test.yml<br/><i>workflow_call + workflow_dispatch</i>"]
@@ -92,6 +94,7 @@ graph TD
     ADHOC --> CORE
     ADHOC --> RELEASE
 
+    CORE -- "build images<br/>(skipped with reuse-tag)" --> BUILD
     CORE -- "newLoadTest.sh + make install" --> MAKEFILE
     MAKEFILE -- "Helm install" --> GKE
     PROFILE -- "async-profiler" --> GKE
@@ -471,6 +474,8 @@ In practice, most ad-hoc runs only need a test `name`, a Git `ref`, a built-in `
 
 ![load-test-gha](docs/assets/load-test-gha.png)
 
+To run several tests from one build, trigger [`camunda-load-test-build.yml`](https://github.com/camunda/camunda/actions/workflows/camunda-load-test-build.yml) once with an `image-tag` of your choice and pass that tag as `reuse-tag` to each load test.
+
 ##### Workflow inputs, Helm values, and common pitfalls
 
 Use the workflow inputs as follows:
@@ -491,7 +496,7 @@ If you need custom tuning, start with the closest `scenario` and then add target
 > Recent team learnings showed two easy-to-miss schema validation failures:
 >
 > - `orchestration.env[0].value=false` can fail with `got boolean, want string` when passed as a boolean-looking value.
-> - `orchestration.cpuThreadCount` is currently defined as a string in our default values (`"3"` in [`camunda-platform-values.yaml`](camunda-platform-values.yaml)), so `--set orchestration.cpuThreadCount=4` may fail while `--set-string 'orchestration.cpuThreadCount=4'` keeps the expected type.
+> - `orchestration.cpuThreadCount` is defined as a string in the Helm chart (default `"3"`), so `--set orchestration.cpuThreadCount=4` may fail while `--set-string 'orchestration.cpuThreadCount=4'` keeps the expected type.
 
 ##### Supported workload scenarios
 

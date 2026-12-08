@@ -35,6 +35,7 @@ import io.camunda.client.protocol.rest.AuthorizationResult;
 import io.camunda.client.protocol.rest.BatchOperationCreatedResult;
 import io.camunda.client.protocol.rest.BatchOperationResponse;
 import io.camunda.client.protocol.rest.BatchOperationSearchQueryResult;
+import io.camunda.client.protocol.rest.CaseSearchQueryResult;
 import io.camunda.client.protocol.rest.ClockResult;
 import io.camunda.client.protocol.rest.ClusterStatusResponse;
 import io.camunda.client.protocol.rest.ClusterVariableResult;
@@ -69,6 +70,8 @@ import io.camunda.client.protocol.rest.ProblemDetail;
 import io.camunda.client.protocol.rest.ProcessDefinitionInstanceStatisticsQueryResult;
 import io.camunda.client.protocol.rest.ProcessDefinitionInstanceVersionStatisticsQueryResult;
 import io.camunda.client.protocol.rest.ProcessDefinitionResult;
+import io.camunda.client.protocol.rest.ProcessDefinitionResumptionResult;
+import io.camunda.client.protocol.rest.ProcessDefinitionSuspensionResult;
 import io.camunda.client.protocol.rest.ProcessInstanceResult;
 import io.camunda.client.protocol.rest.ProcessInstanceSequenceFlowsQueryResult;
 import io.camunda.client.protocol.rest.ProcessInstanceWaitStateStatisticsQueryResult;
@@ -324,6 +327,14 @@ public class RestGatewayService {
     registerPost(RestGatewayPaths.getGroupsUrl(), response);
   }
 
+  public void onSuspendProcessDefinitionsRequest(final ProcessDefinitionSuspensionResult response) {
+    registerPost(RestGatewayPaths.getSuspendProcessDefinitionsUrl(), response);
+  }
+
+  public void onResumeProcessDefinitionsRequest(final ProcessDefinitionResumptionResult response) {
+    registerPost(RestGatewayPaths.getResumeProcessDefinitionsUrl(), response);
+  }
+
   public void onCancelProcessInstancesRequest(final BatchOperationCreatedResult response) {
     registerPost(RestGatewayPaths.getProcessInstancesCancelUrl(), response);
   }
@@ -465,6 +476,10 @@ public class RestGatewayService {
 
   public void onAgentInstanceSearchRequest(final AgentInstanceSearchQueryResult response) {
     registerPost(RestGatewayPaths.getAgentInstancesSearchUrl(), response);
+  }
+
+  public void onCaseSearchRequest(final CaseSearchQueryResult response) {
+    registerPost(RestGatewayPaths.getCasesSearchUrl(), response);
   }
 
   public void onSearchBatchOperationsRequest(final BatchOperationSearchQueryResult response) {

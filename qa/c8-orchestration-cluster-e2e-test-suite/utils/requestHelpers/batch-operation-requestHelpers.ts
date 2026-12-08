@@ -39,12 +39,8 @@ export async function cancelBatchOperation(
   return result.response as APIResponse;
 }
 
-// A freshly created batch operation can take longer than the default 30s
-// to be visible to the suspend/resume commands on a loaded shared cluster
-// (404 → 204). Use a more generous budget here for batch operation lifecycle
-// actions while the engine catches up. The 180s budget proved tight when
-// multiple cancellation batches (30 instances each) accumulate within a
-// single spec file, so allow up to 240s with a longer tail interval.
+// A new batch can take minutes to become visible to suspend/resume (404 until
+// then) on a loaded cluster, and several batches in one spec stretch it further.
 const batchOperationLifecycleOptions = {
   intervals: [5_000, 10_000, 10_000, 15_000, 20_000, 30_000, 45_000],
   timeout: 240_000,
@@ -125,6 +121,25 @@ export async function createCompletedBatchOperation(
   return key;
 }
 
+/**
+ * Reads a batch's state from the engine, without asserting on it.
+ *
+ * expectBatchState() polls until a state matches and fails the test otherwise;
+ * this is for callers that need to branch on whatever the state currently is.
+ */
+export async function getBatchOperationState(
+  request: APIRequestContext,
+  batchOperationKey: string,
+): Promise<string> {
+  const res = await request.get(
+    buildUrl('/batch-operations/{batchOperationKey}', {batchOperationKey}),
+    {headers: jsonHeaders()},
+  );
+  await assertStatusCode(res, 200);
+  const body = await res.json();
+  return body.state as string;
+}
+
 export async function expectBatchState(
   request: APIRequestContext,
   batchOperationKey: string,
@@ -182,6 +197,51 @@ export async function runBatchAndWaitForCompletion(
 
   await expectBatchState(request, batchKey, 'COMPLETED');
   return batchKey;
+}
+
+export type ProcessInstanceBatchPath =
+  | '/process-instances/cancellation'
+  | '/process-instances/suspension'
+  | '/process-instances/resumption'
+  | '/process-instances/incident-resolution'
+  | '/process-instances/migration'
+  | '/process-instances/modification';
+
+/**
+ * Starts a process instance batch and waits until it has exactly
+ * `expectedItems` items, all `COMPLETED`. Returns the batch key.
+ *
+ * The batch's own state is aggregated per partition, so `COMPLETED` there does
+ * not show that every item succeeded; the item search does.
+ */
+export async function runBatchAndExpectItemsCompleted(
+  request: APIRequestContext,
+  path: ProcessInstanceBatchPath,
+  body: Record<string, unknown>,
+  expectedItems: number,
+): Promise<string> {
+  const res = await request.post(buildUrl(path), {
+    headers: jsonHeaders(),
+    data: body,
+  });
+  await assertStatusCode(res, 200);
+  await validateResponse({path, method: 'POST', status: '200'}, res);
+  const batchOperationKey = String((await res.json()).batchOperationKey);
+  await expect(async () => {
+    const items = await request.post(
+      buildUrl('/batch-operation-items/search'),
+      {
+        headers: jsonHeaders(),
+        data: {filter: {batchOperationKey}},
+      },
+    );
+    await assertStatusCode(items, 200);
+    const states = ((await items.json()).items ?? []).map(
+      (item: {state: string}) => item.state,
+    );
+    expect(states).toEqual(Array(expectedItems).fill('COMPLETED'));
+  }).toPass(batchOperationLifecycleOptions);
+  return batchOperationKey;
 }
 
 export async function runProcessInstanceBatch(

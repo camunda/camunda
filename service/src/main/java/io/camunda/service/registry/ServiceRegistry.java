@@ -14,6 +14,7 @@ import io.camunda.service.AgentInstanceServices;
 import io.camunda.service.AuditLogServices;
 import io.camunda.service.AuthorizationServices;
 import io.camunda.service.BatchOperationServices;
+import io.camunda.service.CaseServices;
 import io.camunda.service.ClockServices;
 import io.camunda.service.ClusterExportingServices;
 import io.camunda.service.ClusterHistoryBackupServices;
@@ -42,6 +43,7 @@ import io.camunda.service.ManagementServices;
 import io.camunda.service.MappingRuleServices;
 import io.camunda.service.MessageServices;
 import io.camunda.service.MessageSubscriptionServices;
+import io.camunda.service.ProbeServices;
 import io.camunda.service.ProcessDefinitionServices;
 import io.camunda.service.ProcessInstanceServices;
 import io.camunda.service.RecoveryServices;
@@ -55,6 +57,7 @@ import io.camunda.service.TopologyServices;
 import io.camunda.service.UsageMetricsServices;
 import io.camunda.service.UserServices;
 import io.camunda.service.UserTaskServices;
+import io.camunda.service.VariableHistoryServices;
 import io.camunda.service.VariableServices;
 
 /**
@@ -83,6 +86,8 @@ public interface ServiceRegistry {
   RuntimeBackupServices backupServices(String physicalTenantId);
 
   BatchOperationServices batchOperationServices(String physicalTenantId);
+
+  CaseServices caseServices(String physicalTenantId);
 
   ClockServices clockServices(String physicalTenantId);
 
@@ -124,6 +129,8 @@ public interface ServiceRegistry {
 
   ProcessDefinitionServices processDefinitionServices(String physicalTenantId);
 
+  ProbeServices probeServices(String physicalTenantId);
+
   ProcessInstanceServices processInstanceServices(String physicalTenantId);
 
   RecoveryServices recoveryServices(String physicalTenantId);
@@ -147,6 +154,8 @@ public interface ServiceRegistry {
   UserTaskServices userTaskServices(String physicalTenantId);
 
   VariableServices variableServices(String physicalTenantId);
+
+  VariableHistoryServices variableHistoryServices(String physicalTenantId);
 
   // -- cluster-wide --
 

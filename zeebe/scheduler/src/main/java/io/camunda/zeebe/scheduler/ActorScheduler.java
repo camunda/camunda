@@ -11,7 +11,7 @@ import io.camunda.zeebe.scheduler.clock.ActorClock;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Objects;
-import java.util.concurrent.Future;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -44,11 +44,10 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
    * must always be non-blocking. On top of that, the scheduler distinguishes
    *
    * <ul>
-   *   <li>CPU-bound actors: actors which perform no or very little blocking I/O. It is possible to
-   *       specify a priority.
+   *   <li>CPU-bound actors: actors which perform no or very little blocking I/O. They run on the
+   *       CPU-bound threads, which are shared by all CPU-bound actors without any prioritization.
    *   <li>I/O-bound actors: actors where the runtime is dominated by performing <strong>blocking
-   *       I/O</strong> (usually filesystem writes). It is possible to specify the I/O device used
-   *       by the actor.
+   *       I/O</strong> (usually filesystem writes). They run on the I/O-bound threads.
    * </ul>
    *
    * Scheduling hints can be created using the {@link SchedulingHints} class.
@@ -83,7 +82,7 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
     }
   }
 
-  public Future<Void> stop() {
+  public CompletableFuture<Void> stop() {
     if (state.compareAndSet(SchedulerState.RUNNING, SchedulerState.TERMINATING)) {
 
       return actorTaskExecutor.closeAsync().thenRun(() -> state.set(SchedulerState.TERMINATED));
@@ -137,7 +136,8 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
     private final boolean enableMetrics = false;
     private Supplier<IdleStrategy> idleStrategySupplier =
         ActorSchedulerBuilder::defaultIdleStrategySupplier;
-    private ActorMetrics actorMetrics = ActorMetrics.disabled();
+    private MeterRegistry meterRegistry;
+    private ActorMetrics actorMetrics;
 
     public static IdleStrategy defaultIdleStrategySupplier() {
       return new BackoffIdleStrategy(
@@ -225,11 +225,14 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
     }
 
     ActorMetrics getActorMetrics() {
+      if (actorMetrics == null) {
+        actorMetrics = ActorMetrics.ofNullable(meterRegistry, schedulerName);
+      }
       return actorMetrics;
     }
 
     public ActorSchedulerBuilder setMeterRegistry(final MeterRegistry meterRegistry) {
-      actorMetrics = ActorMetrics.ofNullable(meterRegistry);
+      this.meterRegistry = meterRegistry;
       return this;
     }
 
@@ -267,6 +270,28 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
   }
 
   public static final class DefaultActorThreadFactory implements ActorThreadFactory {
+    private final String threadNamePrefix;
+    private final ThreadGroup javaThreadGroup;
+
+    public DefaultActorThreadFactory() {
+      this("");
+    }
+
+    /** Creates threads whose names are the given prefix followed by the scheduler's thread name. */
+    public DefaultActorThreadFactory(final String threadNamePrefix) {
+      this(threadNamePrefix, null);
+    }
+
+    /**
+     * Creates threads in the given {@link ThreadGroup}, so that the threads they start inherit it.
+     * A {@code null} group uses the group of the creating thread.
+     */
+    public DefaultActorThreadFactory(
+        final String threadNamePrefix, final ThreadGroup javaThreadGroup) {
+      this.threadNamePrefix = threadNamePrefix;
+      this.javaThreadGroup = javaThreadGroup;
+    }
+
     @Override
     public ActorThread newThread(
         final String name,
@@ -278,7 +303,15 @@ public final class ActorScheduler implements AutoCloseable, ActorSchedulingServi
         final ActorMetrics actorMetrics,
         final IdleStrategy idleStrategy) {
       return new ActorThread(
-          name, id, threadGroup, taskScheduler, clock, timerQueue, actorMetrics, idleStrategy);
+          javaThreadGroup,
+          threadNamePrefix + name,
+          id,
+          threadGroup,
+          taskScheduler,
+          clock,
+          timerQueue,
+          actorMetrics,
+          idleStrategy);
     }
   }
 

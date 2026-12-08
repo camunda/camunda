@@ -5,19 +5,16 @@ dependencies {
   implementation(libs.info.picocli.picocli)
   implementation(project(":zeebe-cluster-config-api")) {
     exclude(group = "io.netty")
-    exclude(group = "io.github.resilience4j")
   }
   implementation(project(":zeebe-cluster-config-impl")) {
     exclude(group = "org.springframework")
     exclude(group = "org.springframework.boot")
     exclude(group = "io.netty")
-    exclude(group = "io.github.resilience4j")
   }
   implementation(project(":zeebe-atomix-cluster")) {
     exclude(group = "org.springframework")
     exclude(group = "org.springframework.boot")
     exclude(group = "io.netty")
-    exclude(group = "io.github.resilience4j")
   }
   api(libs.com.google.protobuf.protobuf.java.util)
   api(libs.com.google.protobuf.protobuf.java)
@@ -33,6 +30,7 @@ dependencies {
   implementation(project(":zeebe-broker"))
   implementation(project(":zeebe-msgpack-value"))
   implementation(project(":zeebe-workflow-engine"))
+  implementation(project(":zeebe-workflow-engine-api"))
   implementation(project(":camunda-exporter"))
   implementation(project(":camunda-schema-manager"))
   implementation(project(":webapps-schema"))

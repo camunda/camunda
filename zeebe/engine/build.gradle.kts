@@ -6,6 +6,7 @@ plugins {
 }
 
 dependencies {
+  api(project(":zeebe-workflow-engine-api"))
   implementation(libs.org.jspecify.jspecify)
   implementation(project(":zeebe-util"))
   implementation(project(":zeebe-micrometer"))
@@ -15,6 +16,12 @@ dependencies {
   implementation(libs.io.camunda.security.library.validation)
   implementation(libs.io.camunda.security.library.api)
   implementation(libs.io.camunda.security.library.core)
+  implementation(libs.io.camunda.fanout.fanout.protocol) {
+    // as in pom.xml: only the generated models, not the JSON reader and writer
+    exclude(group = "tools.jackson.core")
+    exclude(group = "com.networknt", module = "json-schema-validator")
+    exclude(group = "org.jruby.joni", module = "joni")
+  }
   implementation(project(":camunda-secret-store-api"))
   api(libs.org.agrona.agrona)
   implementation(libs.org.slf4j.slf4j.api)
@@ -42,10 +49,12 @@ dependencies {
   api(libs.com.fasterxml.jackson.core.jackson.annotations)
   api(libs.com.fasterxml.jackson.core.jackson.core)
   api(libs.com.fasterxml.jackson.core.jackson.databind)
+  implementation(libs.com.fasterxml.jackson.dataformat.jackson.dataformat.toml)
   implementation(project(":camunda-search-client"))
   implementation(project(":camunda-search-domain"))
   testImplementation(project(":zeebe-scheduler"))
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
+  testImplementation(project(":zeebe-log-format"))
   testImplementation(project(":zeebe-logstreams"))
   testImplementation(projectArtifact(":zeebe-logstreams", ArtifactKind.TESTS))
   testImplementation(projectArtifact(":zeebe-protocol-asserts", ArtifactKind.GENERATED_ASSERTIONS))
@@ -67,6 +76,6 @@ dependencies {
   compileOnly(libs.net.jcip.jcip.annotations)
 }
 
-tasks.withType<Test>().configureEach { jvmArgs("-Xmx4g") }
+testJvmHeap.set("4g")
 
 description = "Zeebe Workflow Engine"

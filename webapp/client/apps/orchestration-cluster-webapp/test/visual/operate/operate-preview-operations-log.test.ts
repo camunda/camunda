@@ -98,5 +98,5 @@ test('should match the empty state snapshot', async ({network, page, operatePrev
 	await operatePreviewOperationsLogPage.goto();
 	await expect(page.getByText('No operation log items yet')).toBeVisible();
 
-	await expect(operatePreviewOperationsLogPage.table).toHaveScreenshot();
+	await expect(operatePreviewOperationsLogPage.contentPanel).toHaveScreenshot();
 });

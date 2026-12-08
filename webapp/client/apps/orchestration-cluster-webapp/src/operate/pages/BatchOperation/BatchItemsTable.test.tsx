@@ -81,9 +81,8 @@ describe('<BatchItemsTable />', () => {
 	it.for([
 		{state: 'ACTIVE', processInstanceKey: '2251799813685601'},
 		{state: 'FAILED', processInstanceKey: '2251799813685602'},
-		{state: 'COMPLETED', processInstanceKey: '2251799813685603'},
 	] as const)(
-		'should highlight only completed items when the item state is $state and no error message is present',
+		'should not highlight the item when the item state is $state and no error message is present',
 		async ({state, processInstanceKey}, {worker}) => {
 			worker.use(
 				mockQueryBatchOperationItemsEndpoint({
@@ -100,13 +99,32 @@ describe('<BatchItemsTable />', () => {
 			});
 
 			await expect.element(row).toBeVisible();
-			if (state === 'COMPLETED') {
-				await expect.poll(() => getComputedStyle(row.element()).boxShadow).not.toBe('none');
-			} else {
-				await expect.poll(() => getComputedStyle(row.element()).boxShadow).toBe('none');
-			}
+			await expect.poll(() => getComputedStyle(row.element()).boxShadow).toBe('none');
 		},
 	);
+
+	it('should highlight the item when the item state is COMPLETED and no error message is present', async ({worker}) => {
+		worker.use(
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryBatchOperationItemsResponse({
+						items: [
+							createBatchOperationItem({
+								state: 'COMPLETED',
+								processInstanceKey: '2251799813685603',
+								errorMessage: null,
+							}),
+						],
+					}),
+				),
+			}),
+		);
+		const screen = await renderBatchItemsTable('MIGRATE_PROCESS_INSTANCE');
+		const row = screen.getByRole('row', {name: /View process instance 2251799813685603/});
+
+		await expect.element(row).toBeVisible();
+		await expect.poll(() => getComputedStyle(row.element()).boxShadow).not.toBe('none');
+	});
 
 	it('should show a skeleton instead of the empty state until the first response arrives', async ({worker}) => {
 		worker.use(
@@ -420,14 +438,16 @@ describe('<BatchItemsTable />', () => {
 		await expect.element(screen.getByRole('link')).not.toBeInTheDocument();
 	});
 
-	it('should render a decision instance key column for a decision instance deletion operation', async ({worker}) => {
+	it('should render the decision instance key as plain text for a decision instance deletion operation', async ({
+		worker,
+	}) => {
 		worker.use(
 			mockQueryBatchOperationItemsEndpoint({
 				successResponse: HttpResponse.json(
 					createQueryBatchOperationItemsResponse({
 						items: [
 							createBatchOperationItem({
-								itemKey: 'item-1',
+								itemKey: '2251799813702856-1',
 								state: 'FAILED',
 								operationType: 'DELETE_DECISION_INSTANCE',
 							}),
@@ -441,7 +461,8 @@ describe('<BatchItemsTable />', () => {
 		const screen = await renderBatchItemsTable('DELETE_DECISION_INSTANCE');
 
 		await expect.element(screen.getByRole('columnheader', {name: 'Decision instance key'})).toBeVisible();
-		await expect.element(screen.getByRole('link', {name: 'View decision instance item-1'})).toBeVisible();
+		await expect.element(screen.getByText('2251799813702856-1')).toBeVisible();
+		await expect.element(screen.getByRole('link')).not.toBeInTheDocument();
 	});
 
 	it('should render an incident key column for a resolve incident operation', async ({worker}) => {

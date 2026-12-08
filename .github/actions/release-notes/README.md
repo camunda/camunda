@@ -6,7 +6,7 @@ package with two entrypoints that import **one** reference parser:
 
 - `lint/` — the **PR-gate** ([#53593](https://github.com/camunda/camunda/issues/53593)):
   validates that a PR links a tracked issue (or opts out) and lints its title;
-  syncs a sticky comment and a `no-issue` label. Live now, **enforcing** (fails the job; not yet a required status check).
+  files a blocking review and syncs a `no-issue` label. Live now, **enforcing** (fails the job).
 - `generate/` — the **release-notes generator**
   ([#57713](https://github.com/camunda/camunda/issues/57713)): builds the changelog
   from the PRs shipped in a release range. Documented in full in
@@ -49,7 +49,7 @@ The gate runs two checks (`gate.evaluateGate`) and reports a combined outcome.
 header ≤ length. Skipped for bot authors (D16); their link/marker is still
 validated. See [Title lint](#title-lint) and [Bot exemptions](#bot-exemptions).
 
-Then it reconciles a single sticky PR comment (`comment`) covering both checks,
+Then it keeps a single blocking PR review (`review`) covering both checks,
 and syncs the display-only `no-issue` label (`labels`) to the PR-issue-link
 check alone.
 
@@ -122,31 +122,49 @@ in `src/title` are the source of truth for `type-enum`/`header-max-length`;
 and its surrounding checks instead. The action CI's drift-guard step compares
 all four against `commitlint.config.cjs` and fails if any of them drift.
 
-### Sticky comment
+### Blocking review
 
-The gate keeps **one** sticky comment per PR, identified by a hidden marker so
-re-runs never stack duplicates (`src/comment`):
+With `blocking-review: 'true'` (and `can-write`), the gate keeps **one**
+`REQUEST_CHANGES` review per PR, filed as `github-actions[bot]` and identified by
+a hidden marker plus the bot login (`src/review`). It carries the failing
+reasons and the fix, and it makes the required-reviews rule block the merge
+without adding a required status check. The bot never approves.
 
-- **fail** → create the comment (or update the existing one) with the reasons
-  and the fix.
-- **fixed** (fail → pass) → flip that same comment to a resolved note.
-- **never failed** → no comment at all, so the gate stays silent on the ~800
-  PRs that already link correctly.
+- **fail** → file the review. If one is already active, edit its body in place
+  when the reasons changed; if GitHub refuses the edit, dismiss it and file a
+  new one.
+- **fixed** (fail → pass) → dismiss the review, then rewrite it as a "✅ passed"
+  note, so the collapsed review never shows a stale failure.
+- **never failed** → no review at all, so the gate stays silent on the ~800 PRs
+  that already link correctly.
 
-When the PR-issue link check fails, the comment also shows the expected
+When the PR-issue link check fails, the body also shows the expected
 `## Related issues` section (tailored: a full example for a missing link, a
 "link the issue, not the PR" hint for a PR ref). The example never shows on a
-title-only failure.
+title-only failure. The body is otherwise terse — the failing reasons and a link
+to [Causes and fixes](https://camunda.github.io/camunda/ci/#release-notes-pr-gate).
 
-The body is otherwise terse — the failing reasons and a link to
-[Causes and fixes](https://camunda.github.io/camunda/ci/#release-notes-pr-gate).
-Everything else (why the rule exists, the full cause list, the rollout history)
-lives in the docs rather than being restated on every failing PR.
+The way to clear the block is to fix the PR — link the issue, tick the opt-out
+checkbox, or fix the title — and the gate dismisses its own review. A human
+dismissal lifts the block only until the next push or PR edit while the check
+still fails: only `CHANGES_REQUESTED` reviews count as active, so that run files
+a new one. This is deliberate, so a dismissal cannot become a permanent bypass.
+If "Restrict who can dismiss reviews" is ever enabled on the rulesets, the bot
+must be on the allowlist, or it can no longer clear its own review. The gate
+runs only for PRs into `main` and `stable/**`: a failing PR retargeted to any
+other branch keeps its review, so dismiss it by hand. Fork PRs have no write
+token, so no review is filed there; their verdict is the job summary and the
+red check.
 
-Comment sync is best-effort: an API failure is logged and never fails the gate.
-It posts with `GITHUB_TOKEN` as `github-actions[bot]` — nothing reacts to this
-comment as an event, so no App identity (and therefore no Vault secret) is
-needed. Skipped on fork PRs; see [Fork pull requests](#fork-pull-requests).
+Review sync is best-effort: throttled and 5xx responses are retried with
+backoff, and an API failure that remains is logged and never fails the gate,
+so a review that could not be filed means nothing blocks the merge (the red
+check still shows). It files as `github-actions[bot]` with `GITHUB_TOKEN` —
+nothing reacts to the review as an event, so no App identity (and therefore no
+Vault secret) is needed. The "passed" note is written only after a successful
+dismissal, so a still-blocking review never reads "passed". Skipped on fork PRs
+(see [Fork pull requests](#fork-pull-requests)) and on PRs authored by
+`github-actions[bot]` itself, which GitHub does not let it review.
 
 ### `no-issue` label
 
@@ -158,7 +176,7 @@ The gate also syncs a single label, `no-issue` (`src/labels`), mirroring the
 - otherwise → no-op.
 
 This is informational, not the enforcement mechanism: it runs regardless of
-`enforce`. Label sync is best-effort like the comment;
+`enforce`. Label sync is best-effort like the review;
 a sync failure never fails the gate. Skipped on fork PRs; see
 [Fork pull requests](#fork-pull-requests).
 
@@ -198,7 +216,7 @@ ParsedRef  ──►  ResolvedRef  ──►  PolicyDecision
 | `src/policy/`   | Pure PASS/FAIL decision from resolved refs + opt-out state                              |
 | `src/title/`    | Pure title lint (commitlint active rules) + bot-author exemption                        |
 | `src/gate/`     | Orchestrates link (+ backport hop) + title into one `GateOutcome`                       |
-| `src/comment/`  | Sticky-comment render + idempotent upsert (pure logic + `fetch` adapter)                |
+| `src/review/`   | Blocking-review render + idempotent sync (pure logic + `fetch` adapter)                 |
 | `src/labels/`   | `no-issue` label sync, mirroring the PR-issue-link check (pure logic + `fetch` adapter) |
 | `src/gha.ts`    | Minimal `@actions/core` replacement                                                     |
 | `src/lint.ts`   | The gate entrypoint                                                                     |
@@ -212,20 +230,24 @@ The gate is one workflow, `release-notes-pr-gate.yml`, on plain **`pull_request`
 
 - **Metadata-only.** The action reads the PR through the API and never checks out
   or executes PR code.
+- **Merge queue.** On `merge_group` the whole job is skipped, which a required
+  check counts as passing: a required check must report there, and the verdict
+  was already given on the PR. Nothing runs in the queue, so no checkout or
+  Vault failure can eject a PR.
 - **No privileged token.** `GITHUB_TOKEN` only, with `pull-requests: write` (the
-  comment and label) and `issues: write` (recreating a deleted `no-issue` label).
-  No Vault, no App token.
+  review and label) and `issues: write` (recreating a deleted `no-issue` label).
+  No App token, and the gate itself reads no Vault secret. (The workflow's
+  observe-build-status step reads Vault for CI health metrics, like every other
+  job in the repo; it is `continue-on-error` and plays no part in the verdict.)
 - **The check is the job's own conclusion.** GitHub renders it on the PR
   natively, so the gate publishes nothing itself — and it works on fork PRs
   without any token.
 - **Accepted trade-off:** on `pull_request` the workflow and this action resolve
   from the PR head, so a PR can edit the code that judges it. That is the same
   trust model as every other lint in `ci.yml` (actionlint, spotless, commitlint),
-  and it is acceptable while this check is not a **required** status check, so it is
-  not a security boundary. `.github/**` is
-  CODEOWNERS-gated, so a tampering diff still needs review.
-  ⚠ **This must be resolved before the check is made required**, at which point a
-  PR could pass itself by editing the action. See epic #53605.
+  and it is accepted with the check **required** too: engineers are trusted, and
+  a tampering diff still needs one approving review. CODEOWNERS is advisory
+  here — the branch rulesets do not require code-owner review.
 
 ### Fork pull requests
 
@@ -239,7 +261,7 @@ matter what `permissions:` asks for. The workflow therefore passes
 | Parse the body/title, resolve refs, backport hop (API reads) | ✅           | ✅         |
 | Job summary + job log                                        | ✅           | ✅         |
 | Red/green check row on the PR (the job's conclusion)         | ✅           | ✅         |
-| Sticky comment                                               | ✅           | ❌ skipped |
+| Blocking review                                              | ✅           | ❌ skipped |
 | `no-issue` label                                             | ✅           | ❌ skipped |
 
 So a fork PR is **fully evaluated** and its verdict is fully visible — only the

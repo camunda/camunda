@@ -97,6 +97,12 @@ public interface UserTaskFilter extends UserTaskFilterBase {
   UserTaskFilter processInstanceKey(final Consumer<BasicLongProperty> fn);
 
   @Override
+  UserTaskFilter rootProcessInstanceKey(final Long rootProcessInstanceKey);
+
+  @Override
+  UserTaskFilter rootProcessInstanceKey(final Consumer<BasicLongProperty> fn);
+
+  @Override
   UserTaskFilter tenantId(final String tenantId);
 
   @Override

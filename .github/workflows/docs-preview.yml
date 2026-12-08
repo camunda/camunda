@@ -29,7 +29,7 @@ defaults:
 env:
   TEST_OWNER: '@camunda/engineering-operations'
   # renovate: datasource=node-version depName=node
-  NODE_VERSION: '26.13.1'
+  NODE_VERSION: '26.14.0'
   DOCS_DIR: monorepo-docs-site
 
 jobs:
@@ -81,6 +81,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
+      id-token: write # Vault JWT login
       contents: write
       pull-requests: write
 
@@ -91,12 +92,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: github.event.action != 'closed'
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: ${{ env.DOCS_DIR }}/package-lock.json
 
       - name: Install dependencies
         if: github.event.action != 'closed'
@@ -127,5 +126,6 @@ jobs:
         with:
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

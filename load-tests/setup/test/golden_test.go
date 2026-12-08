@@ -39,12 +39,22 @@ var update = flag.Bool("update-golden", false,
 // Rendered k6 manifests (templates/k6) are left out of every scenario unless
 // its PathFilter selects them, as in the "k6" scenario.
 //
+// DualRegion renders the platform and load-test-setup charts as one half of a dual region cluster
+// (dual_region=true). The scenario name must end in -ra (region A) or -rb (region B), as the
+// namespace does. A set Workload is passed to both renders, unless PlatformOnly renders only the platform chart
+// with PlatformScenario. Only supported on versions with camunda-platform-values-dual-region.yaml
+// (main, stable-810).
+//
 // PlatformOnly, when true, renders only the platform chart. Use it for
 // scenarios whose assertions are scoped to platform-only templates.
 //
+// PlatformScenario, when set, passes scenario=<x> to the platform template target, so the
+// platform chart renders with that workload's overrides. Combine it with PlatformOnly and a
+// PathFilter, as in "max-platform-config".
+//
 // PathFilter, when set, restricts golden comparison (and, under
-// -update-golden, what gets committed) to rendered manifest paths with one of
-// these prefixes, relative to each chart's own output tree — e.g.
+// -update-golden, what gets committed) to rendered manifest paths that equal one of
+// these entries or start with one as a directory prefix, relative to each chart's own output tree — e.g.
 // "templates/orchestration" keeps templates/orchestration/statefulset.yaml
 // but drops everything else. Use this for scenarios whose purpose is
 // verifying one narrow area (a specific bugfix's blast radius): committing
@@ -60,10 +70,13 @@ type scenario struct {
 	Workload            string // "" = default profile; e.g. "max", "realistic"
 	SetupTarget         string // named make target for template-load-test-setup variants
 	PhysicalTenantCount int
+	DualRegion          bool   // one half of a dual region cluster, named by the -ra/-rb suffix
 	PlatformOnly        bool
 	PathFilter          []string
 	ExtraArgs           []string // extra newLoadTest.sh flags, e.g. "--use-pgbouncer"
+	MakeVars            []string // extra make variable assignments, e.g. "enable_optimize_report_metrics=true"
 	OnlyVersions        []string // when set, the scenario runs on these versions only
+	PlatformScenario    string   // when set, passed as scenario=<x> to the platform template target
 }
 
 // versionedScenario defines a scenario with a specific version
@@ -77,8 +90,9 @@ type versionedScenario struct {
 // the same rdbms.yaml base; only the storage-specific file differs).
 //
 // The workload scenarios (max, realistic) are the profiles we run most often.
-// They only change load-tester flags, so they use elasticsearch as a fixed
-// backend and render the combined load-test-setup chart. "realistic" pulls a
+// They change the load-tester flags (and, for max, the leader balancer), so they use
+// elasticsearch as a fixed backend and render the combined load-test-setup chart.
+// The platform side of max is covered by max-platform-config. "realistic" pulls a
 // values file from the camunda-load-tests-helm repo at render time — the same
 // live-latest policy as the load-tester chart itself, so its golden is
 // regenerated when that file changes.
@@ -106,6 +120,17 @@ var defaultScenarios = []scenario{
 	{Name: "max", Storage: "elasticsearch", Optimize: true, Stable: false, Workload: "max"},
 	// The max rate depends on the storage (650 PI/s for none, 300 otherwise), see common.mk.
 	{Name: "max-none", Storage: "none", Optimize: false, Stable: false, Workload: "max"},
+	// The max workload scenarios above render only the load-test-setup chart. This one renders
+	// the platform chart with scenario=max and keeps only the broker ConfigMap, so the max
+	// overrides that land in the broker configuration (consistency checks off, 1m archiver
+	// wait) are snapshot-tested. 8.8 and 8.7 keep their broker ConfigMap in another file.
+	{Name: "max-platform-config", Storage: "elasticsearch", Optimize: true, Stable: false,
+		PlatformOnly: true, PlatformScenario: "max",
+		PathFilter: []string{
+			"templates/orchestration/configmap.yaml",
+			"templates/orchestration/configmap-unified.yaml",
+			"templates/zeebe/configmap.yaml",
+		}},
 	{Name: "realistic", Storage: "elasticsearch", Optimize: true, Stable: false, Workload: "realistic"},
 	// SetupTarget scenarios render only the load-test-setup chart via a named
 	// Makefile target, verifying opt-in chart features without duplicating the
@@ -128,7 +153,37 @@ var defaultScenarios = []scenario{
 	{Name: "opensearch-physical-tenants", Storage: "opensearch", Optimize: true, PhysicalTenantCount: 1},
 	{Name: "rdbms-physical-tenants", Storage: "postgresql", Optimize: false, PhysicalTenantCount: 1},
 	{Name: "none-physical-tenants", Storage: "none", Optimize: false, PhysicalTenantCount: 1},
+	// Both halves of a dual region cluster, in the default load test setup (Elasticsearch, Optimize,
+	// realistic workload): every exporter id must target the same Elasticsearch in both regions,
+	// which only shows when region-a and region-b are compared. Region-b starts without load
+	// generators and without the leader balancer. Optimize runs in region A only, but the
+	// brokers of both regions export the zeebe-record indices to region A's Elasticsearch, so
+	// region-b renders the exporter without deploying Optimize.
+	{Name: "optimize-dual-region-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	{Name: "optimize-dual-region-rb", Storage: "elasticsearch", Optimize: true, DualRegion: true, Workload: "realistic"},
+	// scenario=max adds its broker overrides to the dual region override file and shortens the
+	// archiver wait of the exporters, the one branch of the merge the scenarios above do not take.
+	// The max workload itself is covered by the max scenarios, so only the broker ConfigMap, where
+	// the merged override lands, is snapshot-tested.
+	{Name: "max-dual-region-config-ra", Storage: "elasticsearch", Optimize: true, DualRegion: true,
+		PlatformOnly: true, PlatformScenario: "max",
+		PathFilter: []string{
+			"templates/orchestration/configmap.yaml",
+			"templates/orchestration/configmap-unified.yaml",
+			"templates/zeebe/configmap.yaml",
+		}},
+	// Without Optimize the legacy zeebe-record exporter is not generated, only the region exporters.
+	{Name: "elasticsearch-dual-region-ra", Storage: "elasticsearch", Optimize: false, DualRegion: true},
+	// Without secondary storage there is nothing to export to, so no exporters are generated.
+	{Name: "none-dual-region-ra", Storage: "none", DualRegion: true},
 }
+
+// dualRegionVersions are the setup versions with camunda-platform-values-dual-region.yaml.
+var dualRegionVersions = []string{"main", "stable-810"}
+
+// dualRegionVars are the make variables that render a namespace as one half of a dual region
+// cluster, which must end in -ra or -rb.
+var dualRegionVars = []string{"dual_region=true"}
 
 // versions lists the setup directories under test, each the name of a directory
 // under load-tests/setup/ that contains a newLoadTest.sh.
@@ -168,8 +223,8 @@ func generateScenarios(versions []string, scenarios []scenario) []versionedScena
 			}
 
 			if v == "stable-87" {
-				if s.Storage != "elasticsearch" {
-					// Only elasticsearch is supported on 8.7
+				if s.Storage != "elasticsearch" && s.Storage != "none" {
+					// Only elasticsearch and none are supported on 8.7
 					continue
 				}
 			}
@@ -177,6 +232,10 @@ func generateScenarios(versions []string, scenarios []scenario) []versionedScena
 			// physical_tenant_count > 0 requires product-side physical-tenant config
 			// support, present on main and stable-810 only.
 			if s.PhysicalTenantCount > 0 && v != "main" && v != "stable-810" {
+				continue
+			}
+
+			if s.DualRegion && !slices.Contains(dualRegionVersions, v) {
 				continue
 			}
 
@@ -208,6 +267,20 @@ func TestGoldenFiles(t *testing.T) {
 			ns := Scaffold(t, s.Version, namespace, s.Storage, strconv.FormatBool(s.Optimize), s.ExtraArgs...)
 			defer ns.Cleanup()
 
+			// Checked before Workload: that branch renders only the load-test-setup chart, while
+			// a dual region workload also changes the platform's application-override.yml.
+			if s.DualRegion {
+				scenario := s.Workload
+				if s.PlatformScenario != "" {
+					scenario = s.PlatformScenario
+				}
+				renderAndAssert(t, s.Version, s.Name, "platform", ns, "template", scenario, s.PathFilter, dualRegionVars...)
+				if !s.PlatformOnly {
+					renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter, dualRegionVars...)
+				}
+				return
+			}
+
 			if s.Workload != "" {
 				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", s.Workload, s.PathFilter)
 				return
@@ -217,7 +290,7 @@ func TestGoldenFiles(t *testing.T) {
 			// via their dedicated Makefile target. They render only that
 			// chart to avoid duplicating the full platform/load-tester matrix.
 			if s.SetupTarget != "" {
-				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, s.SetupTarget, "", s.PathFilter)
+				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, s.SetupTarget, "", s.PathFilter, s.MakeVars...)
 				return
 			}
 
@@ -233,11 +306,35 @@ func TestGoldenFiles(t *testing.T) {
 				extraVars = append(extraVars, fmt.Sprintf("physical_tenant_count=%d", s.PhysicalTenantCount))
 			}
 
-			renderAndAssert(t, s.Version, s.Name, "platform", ns, platformTarget, "", s.PathFilter, extraVars...)
+			renderAndAssert(t, s.Version, s.Name, "platform", ns, platformTarget, s.PlatformScenario, s.PathFilter, extraVars...)
 			if s.PlatformOnly {
 				return
 			}
 			renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, "template-load-test-setup", "", s.PathFilter, extraVars...)
+		})
+	}
+}
+
+// saasScenarios are the Makefile targets of the saas-default setup that render the
+// camunda-load-tests chart. Goldens live under golden/saas-default/<name>/.
+var saasScenarios = []struct{ Name, Target string }{
+	{"default", "template"},
+	{"realistic", "realistic-template"},
+	{"typical", "typical-template"},
+}
+
+func TestSaasGoldenFiles(t *testing.T) {
+	for _, s := range saasScenarios {
+		namespace := "c8-golden-saas-" + s.Name
+		testName := "c8-golden-saas-default-" + s.Name
+
+		t.Run(testName, func(t *testing.T) {
+			t.Parallel()
+
+			ns := ScaffoldSaas(t, namespace)
+			defer ns.Cleanup()
+
+			renderAndAssert(t, "saas-default", s.Name, "camunda-load-tests", ns, s.Target, "", nil)
 		})
 	}
 }
@@ -282,6 +379,75 @@ func TestInstallLoadTestSetupKeepsMakefileFlagsWhenAdditionalConfigurationIsProv
 	}
 }
 
+// TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone simulates stable-branch
+// workflows (stable/8.7, stable/8.8, stable/8.9), which pass
+// `secondary_storage=none enable_optimize=true` on the make command line when the
+// user leaves enable-optimize at its default. Command-line origin overrides the
+// `enable_optimize ?= false` baked by newLoadTest.sh, so common.mk itself must
+// skip the un-scaffolded camunda-platform-values-optimize*.yaml files for none.
+func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			ns := Scaffold(t, version, "c8-golden-none-cli-opt-"+version, "none", "true")
+			defer ns.Cleanup()
+
+			// when / then: helm template succeeds without looking for optimize values files
+			ns.Render(t, "template", "", "secondary_storage=none", "enable_optimize=true")
+		})
+	}
+}
+
+// TestShouldRejectUnsupportedDualRegionConfigurations checks that the Makefile refuses dual region
+// combinations it cannot deploy before anything is provisioned. The workflow validates its own
+// inputs, but a manual `make install dual_region=true ...` only goes through common.mk. The
+// checks are parse-time $(error)s, so `make -n` triggers them without rendering any chart.
+func TestShouldRejectUnsupportedDualRegionConfigurations(t *testing.T) {
+	// The scaffolded namespaces have Optimize disabled, so the other cases pass it explicitly.
+	withOptimize := append(slices.Clone(dualRegionVars), "enable_optimize=true")
+	cases := []struct {
+		name    string
+		version string
+		storage string
+		vars    []string
+		want    string
+	}{
+		{"unsupported-version", "stable-89", "elasticsearch", withOptimize,
+			"dual_region=true is not supported for this Camunda version"},
+		{"namespace-without-suffix", "main", "elasticsearch", withOptimize,
+			"dual_region=true requires a namespace ending in -ra or -rb"},
+		{"opensearch", "main", "opensearch", withOptimize,
+			"dual_region=true requires secondary_storage=elasticsearch or none"},
+		{"physical-tenants", "main", "elasticsearch", append(slices.Clone(withOptimize), "physical_tenant_count=1"),
+			"dual_region=true does not support physical_tenant_count > 0"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			suffix := "-ra"
+			if c.name == "namespace-without-suffix" {
+				suffix = ""
+			}
+			ns := Scaffold(t, c.version, "c8-golden-dual-region-reject-"+c.name+suffix, c.storage, "false")
+			defer ns.Cleanup()
+
+			// when
+			cmd := exec.Command("make", append([]string{"-n", "template"}, c.vars...)...)
+			cmd.Dir = ns.Dir
+			out, err := cmd.CombinedOutput()
+
+			// then
+			require.Error(t, err, "make accepted the configuration:\n%s", string(out))
+			require.Contains(t, string(out), c.want)
+		})
+	}
+}
+
 // renderAndAssert renders a chart via the scaffolded Makefile's make target and
 // compares (or writes) the resulting manifest tree against the golden directory.
 // pathFilter, when non-empty, restricts the comparison to that subset of
@@ -304,6 +470,7 @@ func TestNormalize(t *testing.T) {
 		"    deadline-date: \"2025-12-31\"\n" +
 		"  annotations:\n" +
 		"    checksum/config: abc123def456\n" +
+		"    configchecksum: 71293a5155b0c5399ca56ba09dc8c7cd\n" +
 		"spec:\n" +
 		"  containers:\n" +
 		"  - image: registry.example.com/camunda/zeebe:8.6.0\n"
@@ -312,6 +479,7 @@ func TestNormalize(t *testing.T) {
 
 	require.NotContains(t, got, "helm.sh/chart")
 	require.NotContains(t, got, "checksum/config")
+	require.NotContains(t, got, "configchecksum")
 	require.NotContains(t, got, "app.kubernetes.io/version")
 	require.NotContains(t, got, "2025-12-31")            // date value normalized away
 	require.Contains(t, got, "deadline-date: TEST_DATE") // label kept, value normalized
@@ -350,12 +518,22 @@ func TestShouldCollectOnlyPathFilterMatches(t *testing.T) {
 func TestShouldExcludeK6ManifestsUnlessPathFilterSelectsThem(t *testing.T) {
 	// given
 	root := t.TempDir()
-	writeTestManifest(t, root, "templates/k6/testrun.yaml", "kind: TestRun\n")
+	writeTestManifest(t, root, "templates/k6/statefulset.yaml", "kind: StatefulSet\n")
 	writeTestManifest(t, root, "templates/namespace.yaml", "kind: Namespace\n")
 
 	// when / then
 	require.Equal(t, []string{"templates/namespace.yaml"}, sortedKeys(collectManifests(t, root, nil)))
-	require.Equal(t, []string{"templates/k6/testrun.yaml"}, sortedKeys(collectManifests(t, root, []string{"templates/k6"})))
+	require.Equal(t, []string{"templates/k6/statefulset.yaml"}, sortedKeys(collectManifests(t, root, []string{"templates/k6"})))
+}
+
+func TestShouldExcludeReleaseConfigMap(t *testing.T) {
+	// given
+	root := t.TempDir()
+	writeTestManifest(t, root, "templates/common/configmap-release.yaml", "kind: ConfigMap\n")
+	writeTestManifest(t, root, "templates/common/configmap.yaml", "kind: ConfigMap\n")
+
+	// when / then
+	require.Equal(t, []string{"templates/common/configmap.yaml"}, sortedKeys(collectManifests(t, root, nil)))
 }
 
 func TestShouldReturnNoManifestsWhenPathFilterMatchesNothing(t *testing.T) {

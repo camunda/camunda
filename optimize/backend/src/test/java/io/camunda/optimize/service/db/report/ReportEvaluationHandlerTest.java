@@ -23,21 +23,34 @@ import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.dto.optimize.query.definition.DefinitionResponseDto;
 import io.camunda.optimize.dto.optimize.query.report.AdditionalProcessReportEvaluationFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
+import io.camunda.optimize.dto.optimize.query.report.single.ViewProperty;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.filter.util.ProcessFilterBuilder;
+import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
+import io.camunda.optimize.rest.AgenticPhase2Guard;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.ForbiddenException;
+import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.DefinitionService;
 import io.camunda.optimize.service.identity.CollapsedSubprocessNodesService;
 import io.camunda.optimize.service.report.ReportService;
+import io.camunda.optimize.service.util.configuration.ConfigurationService;
+import io.camunda.optimize.service.util.configuration.ConfigurationServiceBuilder;
 import io.camunda.optimize.service.variable.ProcessVariableService;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -53,10 +66,12 @@ class ReportEvaluationHandlerTest {
   @Mock private DefinitionService definitionService;
   @Mock private CollapsedSubprocessNodesService collapsedSubprocessNodesService;
 
+  private ConfigurationService configurationService;
   private ReportEvaluationHandler underTest;
 
   @BeforeEach
   void setUp() {
+    configurationService = ConfigurationServiceBuilder.createDefaultConfiguration();
     underTest =
         new PlainReportEvaluationHandler(
             reportService,
@@ -64,7 +79,82 @@ class ReportEvaluationHandlerTest {
             combinedReportEvaluator,
             processVariableService,
             definitionService,
-            collapsedSubprocessNodesService);
+            collapsedSubprocessNodesService,
+            new AgenticPhase2Guard(configurationService));
+  }
+
+  @Test
+  void shouldFillInAllFullyImportedDefinitionsForAgentInsightsReport() {
+    // given
+    configurationService.getAgenticPhase2Configuration().setEnabled(true);
+    final String processKey = uniqueKey();
+    final ProcessReportDataDto reportData = agentRunReportData();
+    reportData.setAgentInsightsReport(true);
+    when(definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS, USER_ID))
+        .thenReturn(List.of(definition(processKey, "Process", "tenant-a")));
+
+    // when
+    underTest.evaluateReport(evaluationWithoutSelection(reportData));
+
+    // then the stored report has no definitions, so the user's definitions are filled in
+    assertThat(reportData.getDefinitions())
+        .singleElement()
+        .satisfies(
+            definition -> {
+              assertThat(definition.getKey()).isEqualTo(processKey);
+              assertThat(definition.getTenantIds()).containsExactly("tenant-a");
+            });
+  }
+
+  @Test
+  void shouldHideAgentInsightsReportWhenPhase2IsOff() {
+    // given
+    final ProcessReportDataDto reportData = agentRunReportData();
+    reportData.setAgentInsightsReport(true);
+
+    // when / then
+    assertThatThrownBy(() -> underTest.evaluateReport(evaluationWithoutSelection(reportData)))
+        .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
+  void shouldRejectAgentRunViewOutsideAgentInsightsReport() {
+    // given
+    configurationService.getAgenticPhase2Configuration().setEnabled(true);
+    final ProcessReportDataDto reportData = agentRunReportData();
+
+    // when / then
+    assertThatThrownBy(() -> underTest.evaluateReport(evaluationWithoutSelection(reportData)))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("agentRun");
+  }
+
+  // Additional variable filters for variables the report does not know are dropped when they are
+  // merged into the report, so they must be rejected before that instead of being ignored.
+  @Test
+  void shouldRejectUnsupportedFilterSentWithAgentRunReportEvaluation() {
+    // given
+    configurationService.getAgenticPhase2Configuration().setEnabled(true);
+    final ProcessReportDataDto reportData = agentRunReportData();
+    reportData.setAgentInsightsReport(true);
+    final ReportEvaluationInfo evaluation =
+        ReportEvaluationInfo.builder(new SingleProcessReportDefinitionRequestDto(reportData))
+            .userId(USER_ID)
+            .additionalFilters(
+                new AdditionalProcessReportEvaluationFilterDto(
+                    ProcessFilterBuilder.filter()
+                        .variable()
+                        .booleanType()
+                        .name(uniqueKey())
+                        .booleanTrue()
+                        .add()
+                        .buildList()))
+            .build();
+
+    // when / then
+    assertThatThrownBy(() -> underTest.evaluateReport(evaluation))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("not supported for agentRun views");
   }
 
   @Test
@@ -191,6 +281,102 @@ class ReportEvaluationHandlerTest {
         .extracting(ReportDataDefinitionDto::getKey, ReportDataDefinitionDto::getDisplayName)
         .containsExactly(
             tuple(firstKey, "First in tenant a"), tuple(secondKey, "Second in tenant b"));
+  }
+
+  // Seeded system reports are stored with an empty definition list. The query treats an empty list
+  // as "match nothing" (camunda/camunda#70131), so the dashboards only show data because the
+  // handler replaces that placeholder with the user's authorized definitions before evaluation.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("seededSystemReports")
+  void shouldInjectAuthorizedDefinitionsIntoSeededSystemReportWithEmptyDefinitionList(
+      final String flavor, final ProcessReportDataDto reportData) {
+    // given a seeded report with no stored definitions and processes in two authorized tenants
+    final String firstKey = uniqueKey();
+    final String secondKey = uniqueKey();
+    reportData.setDefinitions(List.of());
+    when(definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS, USER_ID))
+        .thenReturn(
+            List.of(
+                definition(firstKey, "First process", "tenant-a"),
+                definition(secondKey, "Second process", "tenant-b")));
+
+    // when evaluated without any process selected
+    underTest.evaluateReport(evaluationWithoutSelection(reportData));
+
+    // then the report evaluates over every authorized definition, scoped to its own tenants
+    assertThat(reportData.getDefinitions())
+        .extracting(ReportDataDefinitionDto::getKey, ReportDataDefinitionDto::getTenantIds)
+        .containsExactly(
+            tuple(firstKey, List.of("tenant-a")), tuple(secondKey, List.of("tenant-b")));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("seededSystemReports")
+  void shouldLeaveDefinitionsEmptyWhenUserHasNoAuthorizedDefinitions(
+      final String flavor, final ProcessReportDataDto reportData) {
+    // given a user whose tenants hold no imported process definitions
+    reportData.setDefinitions(List.of());
+    when(definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS, USER_ID))
+        .thenReturn(List.of());
+
+    // when
+    underTest.evaluateReport(evaluationWithoutSelection(reportData));
+
+    // then no definitions are injected
+    assertThat(reportData.getDefinitions()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("processScopedSystemReports")
+  void shouldLeaveDefinitionsEmptyWhenSelectedProcessIsUnknown(
+      final String flavor, final ProcessReportDataDto reportData) {
+    // given a selected process key that matches no imported definition (a key that exists only in
+    // tenants the user can't see is rejected with a ForbiddenException instead)
+    final String unknownKey = uniqueKey();
+    reportData.setDefinitions(List.of());
+    when(definitionService.getDefinitionWithAvailableTenants(
+            DefinitionType.PROCESS, unknownKey, USER_ID))
+        .thenReturn(Optional.empty());
+
+    // when
+    underTest.evaluateReport(evaluationSelecting(reportData, unknownKey));
+
+    // then no definitions are injected
+    assertThat(reportData.getDefinitions()).isEmpty();
+  }
+
+  // Only business value and agentic reports honour a process selection (L1); management reports
+  // always evaluate over every authorized definition.
+  private static Stream<Arguments> processScopedSystemReports() {
+    final ProcessReportDataDto agentic = new ProcessReportDataDto();
+    agentic.setAgenticControlReport(true);
+    return Stream.of(
+        Arguments.of("business value report", businessValueReportData()),
+        Arguments.of("agentic control report", agentic));
+  }
+
+  private static Stream<Arguments> seededSystemReports() {
+    final ProcessReportDataDto agentic = new ProcessReportDataDto();
+    agentic.setAgenticControlReport(true);
+    final ProcessReportDataDto management = new ProcessReportDataDto();
+    management.setManagementReport(true);
+    return Stream.of(
+        Arguments.of("business value report", businessValueReportData()),
+        Arguments.of("agentic control report", agentic),
+        Arguments.of("management report", management));
+  }
+
+  private static ProcessReportDataDto agentRunReportData() {
+    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    reportData.setView(new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.TOTAL_TOKENS));
+    return reportData;
+  }
+
+  private static ReportEvaluationInfo evaluationWithoutSelection(
+      final ProcessReportDataDto reportData) {
+    return ReportEvaluationInfo.builder(new SingleProcessReportDefinitionRequestDto(reportData))
+        .userId(USER_ID)
+        .build();
   }
 
   private static ProcessReportDataDto businessValueReportData() {

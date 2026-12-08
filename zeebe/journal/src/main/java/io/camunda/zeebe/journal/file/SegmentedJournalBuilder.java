@@ -24,12 +24,23 @@ import io.camunda.zeebe.journal.JournalMetaStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import org.jspecify.annotations.Nullable;
 
 /** Raft log builder. */
 @SuppressWarnings("UnusedReturnValue")
 public class SegmentedJournalBuilder {
 
+  /** Journal flushes taking longer than this are logged as slow, unless configured otherwise. */
+  public static final Duration DEFAULT_SLOW_FLUSH_THRESHOLD = Duration.ofSeconds(1);
+
+  // file deletion blocks, so it must not use the common pool, which segment preparation also uses;
+  // idle threads end, so the pool needs no shutdown
+  private static final Executor SEGMENT_DELETION_EXECUTOR =
+      Executors.newCachedThreadPool(
+          Thread.ofPlatform().name("zeebe-journal-segment-deletion-", 0).daemon().factory());
   private static final String DEFAULT_NAME = "journal";
   private static final String DEFAULT_DIRECTORY = System.getProperty("user.dir");
   private static final int DEFAULT_MAX_SEGMENT_SIZE = 1024 * 1024 * 32;
@@ -51,6 +62,7 @@ public class SegmentedJournalBuilder {
   private @Nullable JournalMetaStore journalMetaStore;
   private final MeterRegistry meterRegistry;
   private SegmentAllocator segmentAllocator = SegmentAllocator.defaultAllocator();
+  private Duration slowFlushThreshold = DEFAULT_SLOW_FLUSH_THRESHOLD;
 
   SegmentedJournalBuilder(final MeterRegistry meterRegistry) {
     this.meterRegistry = meterRegistry;
@@ -160,6 +172,19 @@ public class SegmentedJournalBuilder {
   }
 
   /**
+   * Journal flushes taking longer than this threshold are logged as slow.
+   *
+   * @param slowFlushThreshold the duration above which a flush is logged
+   * @return this builder for chaining
+   */
+  public SegmentedJournalBuilder withSlowFlushThreshold(final Duration slowFlushThreshold) {
+    checkNotNull(slowFlushThreshold, "slowFlushThreshold cannot be null");
+    checkArgument(slowFlushThreshold.isPositive(), "slowFlushThreshold must be positive");
+    this.slowFlushThreshold = slowFlushThreshold;
+    return this;
+  }
+
+  /**
    * The ID of the partition on which this journal resides. This is used primarily for
    * observability, e.g. in {@link JournalMetrics}.
    *
@@ -182,9 +207,10 @@ public class SegmentedJournalBuilder {
 
   public SegmentedJournal build() {
     final var journalIndex = new SparseJournalIndex(journalIndexDensity);
-    final var journalMetrics = new JournalMetrics(meterRegistry);
+    final var journalMetrics = new JournalMetrics(meterRegistry, slowFlushThreshold, name);
     final var segmentLoader = new SegmentLoader(freeDiskSpace, journalMetrics, segmentAllocator);
     final var metaStore = requireNonNull(journalMetaStore, "must specify a journal meta store");
+    final var journalName = name;
     final var segmentsManager =
         new SegmentsManager(
             journalIndex,
@@ -193,7 +219,9 @@ public class SegmentedJournalBuilder {
             name,
             segmentLoader,
             journalMetrics,
-            metaStore);
+            metaStore,
+            SEGMENT_DELETION_EXECUTOR,
+            () -> SegmentsManager.newBackgroundIoExecutor(journalName));
 
     return new SegmentedJournal(journalIndex, segmentsManager, journalMetrics, metaStore);
   }

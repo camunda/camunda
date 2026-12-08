@@ -68,12 +68,29 @@ public final class SortOptionBuilders {
     return new UserTaskSort.Builder();
   }
 
+  public static VariableHistoryItemSort.Builder variableHistoryItem() {
+    return new VariableHistoryItemSort.Builder();
+  }
+
+  public static VariableHistoryItemSort variableHistoryItem(
+      final Function<VariableHistoryItemSort.Builder, ObjectBuilder<VariableHistoryItemSort>> fn) {
+    return fn.apply(variableHistoryItem()).build();
+  }
+
   public static VariableSort.Builder variable() {
     return new VariableSort.Builder();
   }
 
   public static ClusterVariableSort.Builder clusterVariable() {
     return new ClusterVariableSort.Builder();
+  }
+
+  public static CaseSort.Builder caseSort() {
+    return new CaseSort.Builder();
+  }
+
+  public static CaseStageSort.Builder caseStage() {
+    return new CaseStageSort.Builder();
   }
 
   public static DecisionDefinitionSort.Builder decisionDefinition() {
@@ -151,6 +168,15 @@ public final class SortOptionBuilders {
   public static ClusterVariableSort clusterVariable(
       final Function<ClusterVariableSort.Builder, ObjectBuilder<ClusterVariableSort>> fn) {
     return fn.apply(clusterVariable()).build();
+  }
+
+  public static CaseSort caseSort(final Function<CaseSort.Builder, ObjectBuilder<CaseSort>> fn) {
+    return fn.apply(caseSort()).build();
+  }
+
+  public static CaseStageSort caseStage(
+      final Function<CaseStageSort.Builder, ObjectBuilder<CaseStageSort>> fn) {
+    return fn.apply(caseStage()).build();
   }
 
   public static DecisionDefinitionSort decisionDefinition(

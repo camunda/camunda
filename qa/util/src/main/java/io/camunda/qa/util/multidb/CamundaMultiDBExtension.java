@@ -285,6 +285,12 @@ public class CamundaMultiDBExtension
    */
   private static final int MAX_PHYSICAL_TENANT_ID_LENGTH = 19;
 
+  /**
+   * Caps the test prefix, which prefixes every index name. Schema readiness lists all index names
+   * in a single request line, and the search engines reject lines over 4 KB.
+   */
+  private static final int MAX_TEST_PREFIX_LENGTH = 32;
+
   private final List<AutoCloseable> closeables = new ArrayList<>();
   // Best-effort drop of per-PT schemas/databases provisioned for this run; cleared in afterAll.
   private final List<Runnable> physicalTenantNamespaceCleanups = new ArrayList<>();
@@ -445,6 +451,15 @@ public class CamundaMultiDBExtension
       seen.add(id);
     }
     return ids;
+  }
+
+  static String testPrefix(final String testClassName) {
+    final String name = testClassName.toLowerCase();
+    if (name.length() <= MAX_TEST_PREFIX_LENGTH) {
+      return name;
+    }
+    // keep the prefix unique per test class, as cleanup deletes indices by prefix
+    return name.substring(0, MAX_TEST_PREFIX_LENGTH - 8) + "%08x".formatted(name.hashCode());
   }
 
   /**
@@ -877,7 +892,7 @@ public class CamundaMultiDBExtension
     }
     LOGGER.info("Starting up Camunda instance, with {}", databaseType);
     final var isHistoryRelatedTest = testClass.isAnnotationPresent(HistoryMultiDbTest.class);
-    testPrefix = testClass.getSimpleName().toLowerCase();
+    testPrefix = testPrefix(testClass.getSimpleName());
     RecordingExporter.reset();
     setupTestApplication(testClass);
     switch (databaseType) {
@@ -1024,7 +1039,7 @@ public class CamundaMultiDBExtension
           camunda -> {
             final var ordinalsConfig = camunda.getProcessing().getEngine().getStorageOrdinals();
             ordinalsConfig.setEnableArchiverless(true);
-            ordinalsConfig.setFixedStorageOrdinal(1);
+            ordinalsConfig.setFixedStorageOrdinals(List.of(1));
           });
     }
 

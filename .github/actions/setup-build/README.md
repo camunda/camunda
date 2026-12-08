@@ -11,6 +11,8 @@ individual jobs don't repeat the same bootstrap. In one step it:
 - installs the JDK (`actions/setup-java`);
 - registers the Maven problem matcher and configures the Maven cache
   (via [`setup-maven-cache`](../setup-maven-cache));
+- when `build-tool` is `gradle`, sets up Gradle (`gradle/actions/setup-gradle`) instead of the
+  Maven cache; only pushes to `main` and `stable/*` write the Gradle cache, other runs read it;
 - merges Camunda Nexus + Google Central mirrors with any extra mirrors/servers and
   writes `settings.xml`;
 - optionally sets the build time zone;
@@ -29,29 +31,31 @@ Vault/WIF hang (see that action's README).
 - The repository must be checked out first (e.g. `actions/checkout`), since this
   action and its nested actions are referenced by local path.
 - To use any Vault-backed feature (Nexus mirror, DockerHub/Harbor/Minimus login),
-  pass `vault-address` / `vault-role-id` / `vault-secret-id`.
+  pass `vault-address` / `vault-jwt-role` / `vault-jwt-path` / `vault-jwt-audience` and grant the job `id-token: write`.
 
 ## Usage
 
 ### Inputs
 
-|               Input               |                               Description                                | Required |  Default  |
-|-----------------------------------|--------------------------------------------------------------------------|----------|-----------|
-| camunda-nexus                     | Use Camunda Nexus as a Maven mirror (disabled for fork PRs)              | false    | `"true"`  |
-| dockerhub                         | Log into DockerHub with a CI account (disabled for fork PRs)             | false    | `"false"` |
-| dockerhub-readonly                | Log into DockerHub with a read-only account to avoid rate limits         | false    | `"false"` |
-| harbor                            | Log into Harbor with a Harbor robot account (disabled for fork PRs)      | false    | `"false"` |
-| minimus                           | Log into Minimus with a CI account (disabled for fork PRs)               | false    | `"false"` |
-| java-distribution                 | Java distribution to install                                             | false    | `temurin` |
-| java-version                      | JDK version to install                                                   | false    | `"21"`    |
-| maven-cache-key-modifier          | Modifier for the Maven cache key                                         | false    | `shared`  |
-| maven-cache-download-timeout-mins | Minutes the Maven cache restore may spend on one segment before aborting | false    | `"3"`     |
-| maven-mirrors                     | JSON list of extra Maven mirrors (merged with Nexus, extras win)         | false    | `'[]'`    |
-| maven-servers                     | JSON list of extra Maven servers (merged with Nexus, extras win)         | false    | `'[]'`    |
-| time-zone                         | TZ identifier for the build env, e.g. `Europe/Berlin` (Linux only)       | false    |           |
-| vault-address                     | Vault URL to retrieve secrets from                                       | false    |           |
-| vault-role-id                     | Vault AppRole role id                                                    | false    |           |
-| vault-secret-id                   | Vault AppRole secret id                                                  | false    |           |
+|               Input               |                                 Description                                 | Required |  Default  |
+|-----------------------------------|-----------------------------------------------------------------------------|----------|-----------|
+| camunda-nexus                     | Use Camunda Nexus as a Maven mirror (disabled for fork PRs)                 | false    | `"true"`  |
+| dockerhub                         | Log into DockerHub with a CI account (disabled for fork PRs)                | false    | `"false"` |
+| dockerhub-readonly                | Log into DockerHub with a read-only account to avoid rate limits            | false    | `"false"` |
+| harbor                            | Log into Harbor with a Harbor robot account (disabled for fork PRs)         | false    | `"false"` |
+| minimus                           | Log into Minimus with a CI account (disabled for fork PRs)                  | false    | `"false"` |
+| java-distribution                 | Java distribution to install                                                | false    | `temurin` |
+| java-version                      | JDK version to install                                                      | false    | `"21"`    |
+| build-tool                        | `maven` or `gradle`; `gradle` sets up Gradle and skips the Maven cache      | false    | `maven`   |
+| maven-cache-key-modifier          | Modifier for the Maven cache key                                            | false    | `shared`  |
+| maven-cache-download-timeout-mins | Minutes the Maven cache restore may spend on one segment before aborting    | false    | `"3"`     |
+| maven-mirrors                     | JSON list of extra Maven mirrors (merged with Nexus, extras win)            | false    | `'[]'`    |
+| maven-servers                     | JSON list of extra Maven servers (merged with Nexus, extras win)            | false    | `'[]'`    |
+| time-zone                         | TZ identifier for the build env, e.g. `Europe/Berlin` (Linux only)          | false    |           |
+| vault-address                     | Vault URL to retrieve secrets from                                          | false    |           |
+| vault-jwt-role                    | Vault JWT role (`secrets.VAULT_JWT_ROLE`); the job needs `id-token: write`  | false    |           |
+| vault-jwt-path                    | Vault JWT auth backend path (`secrets.VAULT_JWT_PATH`)                      | false    |           |
+| vault-jwt-audience                | GitHub OIDC audience for the Vault JWT login (`secrets.VAULT_JWT_AUDIENCE`) | false    |           |
 
 ### Outputs
 
@@ -77,6 +81,7 @@ jobs:
   build:
     permissions:
       contents: read
+      id-token: write # Vault JWT login
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-build
@@ -84,8 +89,9 @@ jobs:
           dockerhub-readonly: true
           maven-cache-key-modifier: build-shared
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 ```
 
 To also share the run-scoped distball / m2 tarball via the GCS build-cache, call

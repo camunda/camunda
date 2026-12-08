@@ -9,62 +9,12 @@
 import {describe, expect, it} from 'vitest';
 import {
 	AUTHORIZATION_WILDCARD,
-	getIdPattern,
-	isValidId,
+	isValidProbeResourceId,
 	isValidResourceId,
 	isValidSecretResourceId,
 } from './authorizationValidation';
 
 describe('authorizationValidation', () => {
-	describe('isValidId', () => {
-		it('should accept IDs matching the default pattern', () => {
-			// given
-			const id = 'john.doe@camunda.com';
-
-			// when
-			const result = isValidId(id);
-
-			// then
-			expect(result).toBe(true);
-		});
-
-		it('should reject IDs with characters outside the default pattern', () => {
-			// given
-			const id = 'not valid!';
-
-			// when
-			const result = isValidId(id);
-
-			// then
-			expect(result).toBe(false);
-		});
-
-		it('should use the configured pattern when one is provided', () => {
-			// given
-			const configuredPattern = '^[a-z]+$';
-
-			// when
-			const accepted = isValidId('abc', configuredPattern);
-			const rejected = isValidId('abc1', configuredPattern);
-
-			// then
-			expect(accepted).toBe(true);
-			expect(rejected).toBe(false);
-		});
-
-		it('should fall back to the default pattern when the configured one is empty', () => {
-			// given
-			const configuredPattern = '';
-
-			// when
-			const pattern = getIdPattern(configuredPattern);
-
-			// then
-			expect(pattern.test('demo')).toBe(true);
-			expect(pattern.test('a b')).toBe(false);
-		});
-	});
-
 	describe('isValidResourceId', () => {
 		it('should accept the wildcard even if the configured pattern forbids it', () => {
 			// given
@@ -103,6 +53,32 @@ describe('authorizationValidation', () => {
 			(id) => {
 				// when
 				const result = isValidSecretResourceId(id);
+
+				// then
+				expect(result).toBe(false);
+			},
+		);
+	});
+	describe('isValidProbeResourceId', () => {
+		it.for([
+			'*',
+			'validate-configuration/io.camunda:aws-credential:1',
+			'a'.repeat(256),
+			// Java's Character.isWhitespace does not count the no-break spaces, so the server accepts them.
+			'probe\u00A0id',
+		])('should accept %s', (id) => {
+			// when
+			const result = isValidProbeResourceId(id);
+
+			// then
+			expect(result).toBe(true);
+		});
+
+		it.for(['', 'a'.repeat(257), 'my probe', 'probe\tid', 'probe\u2003id', 'probe\u2028id', 'probe\u001Fid'])(
+			'should reject %j',
+			(id) => {
+				// when
+				const result = isValidProbeResourceId(id);
 
 				// then
 				expect(result).toBe(false);

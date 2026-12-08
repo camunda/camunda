@@ -17,10 +17,13 @@ package io.camunda.client.impl.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.client.api.search.enums.AuditLogEntityTypeEnum;
 import io.camunda.client.api.search.enums.BatchOperationErrorType;
 import io.camunda.client.api.search.enums.BatchOperationItemState;
 import io.camunda.client.api.search.enums.BatchOperationState;
 import io.camunda.client.api.search.enums.BatchOperationType;
+import io.camunda.client.api.search.enums.CaseStageState;
+import io.camunda.client.api.search.enums.CaseState;
 import io.camunda.client.api.search.enums.ElementInstanceState;
 import io.camunda.client.api.search.enums.ElementInstanceType;
 import io.camunda.client.api.search.enums.IncidentErrorType;
@@ -28,6 +31,7 @@ import io.camunda.client.api.search.enums.IncidentState;
 import io.camunda.client.api.search.enums.MessageSubscriptionState;
 import io.camunda.client.api.search.enums.OwnerType;
 import io.camunda.client.api.search.enums.PermissionType;
+import io.camunda.client.api.search.enums.ProcessDefinitionState;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.client.api.search.enums.ResourceType;
 import io.camunda.client.api.search.enums.UserTaskState;
@@ -35,13 +39,45 @@ import io.camunda.client.protocol.rest.BatchOperationError;
 import io.camunda.client.protocol.rest.BatchOperationItemResponse;
 import io.camunda.client.protocol.rest.BatchOperationStateEnum;
 import io.camunda.client.protocol.rest.BatchOperationTypeEnum;
+import io.camunda.client.protocol.rest.CaseStageStateEnum;
+import io.camunda.client.protocol.rest.CaseStateEnum;
 import io.camunda.client.protocol.rest.IncidentErrorTypeEnum;
 import io.camunda.client.protocol.rest.IncidentStateEnum;
 import io.camunda.client.protocol.rest.MessageSubscriptionStateEnum;
+import io.camunda.client.protocol.rest.ProcessDefinitionResult;
 import io.camunda.client.protocol.rest.UserTaskStateEnum;
 import org.junit.jupiter.api.Test;
 
 public class EnumUtilTest {
+
+  @Test
+  public void shouldConvertAuditLogEntityType() {
+    for (final AuditLogEntityTypeEnum value : AuditLogEntityTypeEnum.values()) {
+      final io.camunda.client.protocol.rest.AuditLogEntityTypeEnum protocolValue =
+          EnumUtil.convert(value, io.camunda.client.protocol.rest.AuditLogEntityTypeEnum.class);
+      assertThat(protocolValue).isNotNull();
+      if (value == AuditLogEntityTypeEnum.UNKNOWN_ENUM_VALUE) {
+        assertThat(protocolValue)
+            .isEqualTo(
+                io.camunda.client.protocol.rest.AuditLogEntityTypeEnum.UNKNOWN_DEFAULT_OPEN_API);
+      } else {
+        assertThat(protocolValue.name()).isEqualTo(value.name());
+      }
+    }
+
+    for (final io.camunda.client.protocol.rest.AuditLogEntityTypeEnum protocolValue :
+        io.camunda.client.protocol.rest.AuditLogEntityTypeEnum.values()) {
+      final AuditLogEntityTypeEnum value =
+          EnumUtil.convert(protocolValue, AuditLogEntityTypeEnum.class);
+      assertThat(value).isNotNull();
+      if (protocolValue
+          == io.camunda.client.protocol.rest.AuditLogEntityTypeEnum.UNKNOWN_DEFAULT_OPEN_API) {
+        assertThat(value).isEqualTo(AuditLogEntityTypeEnum.UNKNOWN_ENUM_VALUE);
+      } else {
+        assertThat(value.name()).isEqualTo(protocolValue.name());
+      }
+    }
+  }
 
   @Test
   public void shouldConvertOwnerType() {
@@ -92,6 +128,54 @@ public class EnumUtilTest {
       if (protocolValue
           == io.camunda.client.protocol.rest.PermissionTypeEnum.UNKNOWN_DEFAULT_OPEN_API) {
         assertThat(value).isEqualTo(PermissionType.UNKNOWN_ENUM_VALUE);
+      } else {
+        assertThat(value.name()).isEqualTo(protocolValue.name());
+      }
+    }
+  }
+
+  @Test
+  public void shouldConvertCaseState() {
+
+    for (final CaseState value : CaseState.values()) {
+      final CaseStateEnum protocolValue = EnumUtil.convert(value, CaseStateEnum.class);
+      assertThat(protocolValue).isNotNull();
+      if (value == CaseState.UNKNOWN_ENUM_VALUE) {
+        assertThat(protocolValue).isEqualTo(CaseStateEnum.UNKNOWN_DEFAULT_OPEN_API);
+      } else {
+        assertThat(protocolValue.name()).isEqualTo(value.name());
+      }
+    }
+
+    for (final CaseStateEnum protocolValue : CaseStateEnum.values()) {
+      final CaseState value = EnumUtil.convert(protocolValue, CaseState.class);
+      assertThat(value).isNotNull();
+      if (protocolValue == CaseStateEnum.UNKNOWN_DEFAULT_OPEN_API) {
+        assertThat(value).isEqualTo(CaseState.UNKNOWN_ENUM_VALUE);
+      } else {
+        assertThat(value.name()).isEqualTo(protocolValue.name());
+      }
+    }
+  }
+
+  @Test
+  public void shouldConvertCaseStageState() {
+
+    for (final CaseStageState value : CaseStageState.values()) {
+      final CaseStageStateEnum protocolValue = EnumUtil.convert(value, CaseStageStateEnum.class);
+      assertThat(protocolValue).isNotNull();
+      if (value == CaseStageState.UNKNOWN_ENUM_VALUE) {
+        assertThat(protocolValue).isEqualTo(CaseStageStateEnum.UNKNOWN_DEFAULT_OPEN_API);
+      } else {
+        assertThat(protocolValue.name()).isEqualTo(value.name());
+      }
+    }
+
+    for (final CaseStageStateEnum protocolValue : CaseStageStateEnum.values()) {
+      final CaseStageState value = EnumUtil.convert(protocolValue, CaseStageState.class);
+      assertThat(value).isNotNull();
+      if (protocolValue == CaseStageStateEnum.UNKNOWN_DEFAULT_OPEN_API) {
+        assertThat(value).isEqualTo(CaseStageState.UNKNOWN_ENUM_VALUE);
       } else {
         assertThat(value.name()).isEqualTo(protocolValue.name());
       }
@@ -244,6 +328,40 @@ public class EnumUtilTest {
       if (protocolValue
           == io.camunda.client.protocol.rest.ElementInstanceStateEnum.UNKNOWN_DEFAULT_OPEN_API) {
         assertThat(value).isEqualTo(ElementInstanceState.UNKNOWN_ENUM_VALUE);
+      } else {
+        assertThat(value.name()).isEqualTo(protocolValue.name());
+      }
+    }
+  }
+
+  @Test
+  public void shouldConvertProcessDefinitionResultState() {
+
+    for (final ProcessDefinitionState value : ProcessDefinitionState.values()) {
+      // when
+      final ProcessDefinitionResult.StateEnum protocolValue =
+          EnumUtil.convert(value, ProcessDefinitionResult.StateEnum.class);
+
+      // then
+      assertThat(protocolValue).isNotNull();
+      if (value == ProcessDefinitionState.UNKNOWN_ENUM_VALUE) {
+        assertThat(protocolValue)
+            .isEqualTo(ProcessDefinitionResult.StateEnum.UNKNOWN_DEFAULT_OPEN_API);
+      } else {
+        assertThat(protocolValue.name()).isEqualTo(value.name());
+      }
+    }
+
+    for (final ProcessDefinitionResult.StateEnum protocolValue :
+        ProcessDefinitionResult.StateEnum.values()) {
+      // when
+      final ProcessDefinitionState value =
+          EnumUtil.convert(protocolValue, ProcessDefinitionState.class);
+
+      // then
+      assertThat(value).isNotNull();
+      if (protocolValue == ProcessDefinitionResult.StateEnum.UNKNOWN_DEFAULT_OPEN_API) {
+        assertThat(value).isEqualTo(ProcessDefinitionState.UNKNOWN_ENUM_VALUE);
       } else {
         assertThat(value.name()).isEqualTo(protocolValue.name());
       }

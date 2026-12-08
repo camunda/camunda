@@ -14,6 +14,7 @@ import io.camunda.service.AgentInstanceServices;
 import io.camunda.service.AuditLogServices;
 import io.camunda.service.AuthorizationServices;
 import io.camunda.service.BatchOperationServices;
+import io.camunda.service.CaseServices;
 import io.camunda.service.ClockServices;
 import io.camunda.service.ClusterExportingServices;
 import io.camunda.service.ClusterHistoryBackupServices;
@@ -42,6 +43,7 @@ import io.camunda.service.ManagementServices;
 import io.camunda.service.MappingRuleServices;
 import io.camunda.service.MessageServices;
 import io.camunda.service.MessageSubscriptionServices;
+import io.camunda.service.ProbeServices;
 import io.camunda.service.ProcessDefinitionServices;
 import io.camunda.service.ProcessInstanceServices;
 import io.camunda.service.RecoveryServices;
@@ -55,6 +57,7 @@ import io.camunda.service.TopologyServices;
 import io.camunda.service.UsageMetricsServices;
 import io.camunda.service.UserServices;
 import io.camunda.service.UserTaskServices;
+import io.camunda.service.VariableHistoryServices;
 import io.camunda.service.VariableServices;
 import io.camunda.service.exception.ServiceException;
 import java.util.HashMap;
@@ -76,6 +79,7 @@ public record DefaultServiceRegistry(
     Map<String, AuthorizationServices> authorizationByTenant,
     Map<String, RuntimeBackupServices> backupByTenant,
     Map<String, BatchOperationServices> batchOperationByTenant,
+    Map<String, CaseServices> caseByTenant,
     Map<String, ClockServices> clockByTenant,
     Map<String, ClusterVariableServices> clusterVariableByTenant,
     Map<String, ConditionalServices> conditionalByTenant,
@@ -96,6 +100,7 @@ public record DefaultServiceRegistry(
     Map<String, MessageServices> messageByTenant,
     Map<String, MessageSubscriptionServices> messageSubscriptionByTenant,
     Map<String, ProcessDefinitionServices> processDefinitionByTenant,
+    Map<String, ProbeServices> probeByTenant,
     Map<String, ProcessInstanceServices> processInstanceByTenant,
     Map<String, RecoveryServices> recoveryByTenant,
     Map<String, ResourceServices> resourceByTenant,
@@ -108,6 +113,7 @@ public record DefaultServiceRegistry(
     Map<String, UserServices> userByTenant,
     Map<String, UserTaskServices> userTaskByTenant,
     Map<String, VariableServices> variableByTenant,
+    Map<String, VariableHistoryServices> variableHistoryByTenant,
     @Nullable ClusterHistoryBackupServices clusterHistoryBackupServices,
     ClusterRuntimeBackupServices clusterRuntimeBackupServices,
     ClusterRebalanceServices clusterRebalanceServices,
@@ -166,6 +172,11 @@ public record DefaultServiceRegistry(
   @Override
   public BatchOperationServices batchOperationServices(final String physicalTenantId) {
     return byTenant(batchOperationByTenant, physicalTenantId);
+  }
+
+  @Override
+  public CaseServices caseServices(final String physicalTenantId) {
+    return byTenant(caseByTenant, physicalTenantId);
   }
 
   @Override
@@ -270,6 +281,11 @@ public record DefaultServiceRegistry(
   }
 
   @Override
+  public ProbeServices probeServices(final String physicalTenantId) {
+    return byTenant(probeByTenant, physicalTenantId);
+  }
+
+  @Override
   public ProcessInstanceServices processInstanceServices(final String physicalTenantId) {
     return byTenant(processInstanceByTenant, physicalTenantId);
   }
@@ -327,6 +343,11 @@ public record DefaultServiceRegistry(
   @Override
   public VariableServices variableServices(final String physicalTenantId) {
     return byTenant(variableByTenant, physicalTenantId);
+  }
+
+  @Override
+  public VariableHistoryServices variableHistoryServices(final String physicalTenantId) {
+    return byTenant(variableHistoryByTenant, physicalTenantId);
   }
 
   @Override
@@ -427,6 +448,7 @@ public record DefaultServiceRegistry(
     private final Map<String, AuthorizationServices> authorizationByTenant = new HashMap<>();
     private final Map<String, RuntimeBackupServices> backupByTenant = new HashMap<>();
     private final Map<String, BatchOperationServices> batchOperationByTenant = new HashMap<>();
+    private final Map<String, CaseServices> caseByTenant = new HashMap<>();
     private final Map<String, ClockServices> clockByTenant = new HashMap<>();
     private final Map<String, ClusterVariableServices> clusterVariableByTenant = new HashMap<>();
     private final Map<String, ConditionalServices> conditionalByTenant = new HashMap<>();
@@ -451,6 +473,7 @@ public record DefaultServiceRegistry(
         new HashMap<>();
     private final Map<String, ProcessDefinitionServices> processDefinitionByTenant =
         new HashMap<>();
+    private final Map<String, ProbeServices> probeByTenant = new HashMap<>();
     private final Map<String, ProcessInstanceServices> processInstanceByTenant = new HashMap<>();
     private final Map<String, RecoveryServices> recoveryByTenant = new HashMap<>();
     private final Map<String, ResourceServices> resourceByTenant = new HashMap<>();
@@ -463,6 +486,7 @@ public record DefaultServiceRegistry(
     private final Map<String, UserServices> userByTenant = new HashMap<>();
     private final Map<String, UserTaskServices> userTaskByTenant = new HashMap<>();
     private final Map<String, VariableServices> variableByTenant = new HashMap<>();
+    private final Map<String, VariableHistoryServices> variableHistoryByTenant = new HashMap<>();
     private @Nullable ClusterHistoryBackupServices clusterHistoryBackupServices;
     private ClusterRuntimeBackupServices clusterRuntimeBackupServices;
     private ClusterRebalanceServices clusterRebalanceServices;
@@ -515,6 +539,11 @@ public record DefaultServiceRegistry(
     public Builder batchOperationServices(
         final String tenantId, final BatchOperationServices service) {
       batchOperationByTenant.put(tenantId, service);
+      return this;
+    }
+
+    public Builder caseServices(final String tenantId, final CaseServices service) {
+      caseByTenant.put(tenantId, service);
       return this;
     }
 
@@ -627,6 +656,11 @@ public record DefaultServiceRegistry(
       return this;
     }
 
+    public Builder probeServices(final String tenantId, final ProbeServices service) {
+      probeByTenant.put(tenantId, service);
+      return this;
+    }
+
     public Builder processInstanceServices(
         final String tenantId, final ProcessInstanceServices service) {
       processInstanceByTenant.put(tenantId, service);
@@ -688,6 +722,12 @@ public record DefaultServiceRegistry(
       return this;
     }
 
+    public Builder variableHistoryServices(
+        final String tenantId, final VariableHistoryServices service) {
+      variableHistoryByTenant.put(tenantId, service);
+      return this;
+    }
+
     public Builder clusterHistoryBackupServices(final ClusterHistoryBackupServices service) {
       clusterHistoryBackupServices = service;
       return this;
@@ -743,6 +783,7 @@ public record DefaultServiceRegistry(
           Map.copyOf(authorizationByTenant),
           Map.copyOf(backupByTenant),
           Map.copyOf(batchOperationByTenant),
+          Map.copyOf(caseByTenant),
           Map.copyOf(clockByTenant),
           Map.copyOf(clusterVariableByTenant),
           Map.copyOf(conditionalByTenant),
@@ -763,6 +804,7 @@ public record DefaultServiceRegistry(
           Map.copyOf(messageByTenant),
           Map.copyOf(messageSubscriptionByTenant),
           Map.copyOf(processDefinitionByTenant),
+          Map.copyOf(probeByTenant),
           Map.copyOf(processInstanceByTenant),
           Map.copyOf(recoveryByTenant),
           Map.copyOf(resourceByTenant),
@@ -775,6 +817,7 @@ public record DefaultServiceRegistry(
           Map.copyOf(userByTenant),
           Map.copyOf(userTaskByTenant),
           Map.copyOf(variableByTenant),
+          Map.copyOf(variableHistoryByTenant),
           clusterHistoryBackupServices,
           clusterRuntimeBackupServices,
           clusterRebalanceServices,

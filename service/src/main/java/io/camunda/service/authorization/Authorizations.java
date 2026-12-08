@@ -28,6 +28,7 @@ import io.camunda.search.entities.AgentInstanceHistoryEntity;
 import io.camunda.search.entities.AuditLogEntity;
 import io.camunda.search.entities.AuthorizationEntity;
 import io.camunda.search.entities.BatchOperationEntity;
+import io.camunda.search.entities.CaseEntity;
 import io.camunda.search.entities.ClusterVariableEntity;
 import io.camunda.search.entities.DecisionDefinitionEntity;
 import io.camunda.search.entities.DecisionInstanceEntity;
@@ -48,6 +49,7 @@ import io.camunda.search.entities.TenantEntity;
 import io.camunda.search.entities.UserEntity;
 import io.camunda.search.entities.UserTaskEntity;
 import io.camunda.search.entities.VariableEntity;
+import io.camunda.search.entities.VariableHistoryItemEntity;
 import io.camunda.security.core.auth.RequiredAuthorization;
 
 public abstract class Authorizations {
@@ -80,6 +82,9 @@ public abstract class Authorizations {
 
   public static final RequiredAuthorization<BatchOperationEntity>
       BATCH_OPERATION_READ_AUTHORIZATION = RequiredAuthorization.of(a -> a.batchOperation().read());
+
+  public static final RequiredAuthorization<CaseEntity> CASE_READ_AUTHORIZATION =
+      RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance());
 
   public static final RequiredAuthorization<Object> COMPONENT_ACCESS_AUTHORIZATION =
       RequiredAuthorization.of(a -> a.resourceType(COMPONENT).permissionType(ACCESS));
@@ -176,6 +181,10 @@ public abstract class Authorizations {
 
   public static final RequiredAuthorization<VariableEntity> VARIABLE_READ_AUTHORIZATION =
       RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance());
+
+  public static final RequiredAuthorization<VariableHistoryItemEntity>
+      VARIABLE_HISTORY_READ_AUTHORIZATION =
+          RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance());
 
   public static final RequiredAuthorization<AuditLogEntity> AUDIT_LOG_READ_AUTHORIZATION =
       RequiredAuthorization.of(a -> a.auditLog().read());

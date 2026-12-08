@@ -55,6 +55,11 @@ import io.camunda.gateway.protocol.model.BatchOperationSearchQueryResult;
 import io.camunda.gateway.protocol.model.BatchOperationStateEnum;
 import io.camunda.gateway.protocol.model.BatchOperationTypeEnum;
 import io.camunda.gateway.protocol.model.CamundaUserResult;
+import io.camunda.gateway.protocol.model.CaseResult;
+import io.camunda.gateway.protocol.model.CaseSearchQueryResult;
+import io.camunda.gateway.protocol.model.CaseStageResult;
+import io.camunda.gateway.protocol.model.CaseStageStateEnum;
+import io.camunda.gateway.protocol.model.CaseStateEnum;
 import io.camunda.gateway.protocol.model.ClusterVariableKindEnum;
 import io.camunda.gateway.protocol.model.ClusterVariableResult;
 import io.camunda.gateway.protocol.model.ClusterVariableScopeEnum;
@@ -178,6 +183,12 @@ import io.camunda.gateway.protocol.model.UserTaskResult;
 import io.camunda.gateway.protocol.model.UserTaskSearchQueryResult;
 import io.camunda.gateway.protocol.model.UserTaskStateEnum;
 import io.camunda.gateway.protocol.model.UserTaskWaitStateDetails;
+import io.camunda.gateway.protocol.model.VariableHistoryItemActorTypeEnum;
+import io.camunda.gateway.protocol.model.VariableHistoryItemOperationTypeEnum;
+import io.camunda.gateway.protocol.model.VariableHistoryItemResult;
+import io.camunda.gateway.protocol.model.VariableHistoryItemSearchQueryResult;
+import io.camunda.gateway.protocol.model.VariableHistoryItemSearchResult;
+import io.camunda.gateway.protocol.model.VariableHistoryItemVariableOperationTypeEnum;
 import io.camunda.gateway.protocol.model.VariableResult;
 import io.camunda.gateway.protocol.model.VariableSearchQueryResult;
 import io.camunda.gateway.protocol.model.VariableSearchResult;
@@ -191,6 +202,7 @@ import io.camunda.search.entities.AuthorizationEntity;
 import io.camunda.search.entities.BatchOperationEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationErrorEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemEntity;
+import io.camunda.search.entities.CaseEntity;
 import io.camunda.search.entities.ClusterVariableEntity;
 import io.camunda.search.entities.ClusterVariableKind;
 import io.camunda.search.entities.ClusterVariableScope;
@@ -242,6 +254,7 @@ import io.camunda.search.entities.UsageMetricTUStatisticsEntity.UsageMetricTUSta
 import io.camunda.search.entities.UserEntity;
 import io.camunda.search.entities.UserTaskEntity;
 import io.camunda.search.entities.VariableEntity;
+import io.camunda.search.entities.VariableHistoryItemEntity;
 import io.camunda.search.entities.WaitStateConditionDetails;
 import io.camunda.search.entities.WaitStateEntity;
 import io.camunda.search.entities.WaitStateJobDetails;
@@ -1398,6 +1411,8 @@ public final class SearchQueryResponseMapper {
         .processInstanceKey(keyToString(t.processInstanceKey()))
         .rootProcessInstanceKey(keyToStringOrNull(t.rootProcessInstanceKey()))
         .businessId(t.businessId())
+        // TODO: return the stored display name once the gateway serves it (camunda/camunda#72340)
+        .displayName(null)
         .processDefinitionKey(keyToString(t.processDefinitionKey()))
         .elementInstanceKey(keyToString(t.elementInstanceKey()))
         .processDefinitionId(t.processDefinitionId())
@@ -1843,6 +1858,80 @@ public final class SearchQueryResponseMapper {
     return auditLogs.stream().map(SearchQueryResponseMapper::toAuditLog).toList();
   }
 
+  public static VariableHistoryItemSearchQueryResult toVariableHistoryItemSearchQueryResponse(
+      final SearchQueryResult<VariableHistoryItemEntity> result, final boolean truncateValues) {
+    return VariableHistoryItemSearchQueryResult.Builder.create()
+        .page(toSearchQueryPageResponse(result))
+        .items(
+            result.items().stream()
+                .map(item -> toVariableHistoryItem(item, truncateValues))
+                .toList())
+        .build();
+  }
+
+  private static VariableHistoryItemSearchResult toVariableHistoryItem(
+      final VariableHistoryItemEntity item, final boolean truncateValues) {
+    // A cut entry (for example a growing output collection) can reach the search without a full
+    // value, so unlike the variables search this returns the preview instead of failing.
+    final var fullValue = item.fullValue();
+    final boolean returnFull = !truncateValues && item.isPreview() && fullValue != null;
+    return VariableHistoryItemSearchResult.Builder.create()
+        .variableHistoryItemKey(keyToString(item.variableHistoryItemKey()))
+        .variableKey(keyToString(item.variableKey()))
+        .name(item.name())
+        .scopeKey(keyToString(item.scopeKey()))
+        .elementInstanceKey(keyToStringOrNull(item.elementInstanceKey()))
+        .elementId(item.elementId())
+        .processInstanceKey(keyToString(item.processInstanceKey()))
+        .rootProcessInstanceKey(keyToStringOrNull(item.rootProcessInstanceKey()))
+        .processDefinitionKey(keyToString(item.processDefinitionKey()))
+        .processDefinitionId(item.processDefinitionId())
+        .tenantId(item.tenantId())
+        .timestamp(formatDate(item.timestamp()))
+        .operationType(VariableHistoryItemOperationTypeEnum.fromValue(item.operationType().name()))
+        .variableOperationType(
+            VariableHistoryItemVariableOperationTypeEnum.fromValue(
+                item.variableOperationType().name()))
+        .actorType(VariableHistoryItemActorTypeEnum.fromValue(item.actorType().name()))
+        .actorId(item.actorId())
+        .agentElementId(item.agentElementId())
+        .value(returnFull ? fullValue : item.value())
+        .isTruncated(item.isPreview() && !returnFull)
+        .build();
+  }
+
+  public static VariableHistoryItemResult toVariableHistoryItemResult(
+      final VariableHistoryItemEntity item) {
+    return VariableHistoryItemResult.Builder.create()
+        .variableHistoryItemKey(keyToString(item.variableHistoryItemKey()))
+        .variableKey(keyToString(item.variableKey()))
+        .name(item.name())
+        .scopeKey(keyToString(item.scopeKey()))
+        .elementInstanceKey(keyToStringOrNull(item.elementInstanceKey()))
+        .elementId(item.elementId())
+        .processInstanceKey(keyToString(item.processInstanceKey()))
+        .rootProcessInstanceKey(keyToStringOrNull(item.rootProcessInstanceKey()))
+        .processDefinitionKey(keyToString(item.processDefinitionKey()))
+        .processDefinitionId(item.processDefinitionId())
+        .tenantId(item.tenantId())
+        .timestamp(formatDate(item.timestamp()))
+        .operationType(VariableHistoryItemOperationTypeEnum.fromValue(item.operationType().name()))
+        .variableOperationType(
+            VariableHistoryItemVariableOperationTypeEnum.fromValue(
+                item.variableOperationType().name()))
+        .actorType(VariableHistoryItemActorTypeEnum.fromValue(item.actorType().name()))
+        .actorId(item.actorId())
+        .agentElementId(item.agentElementId())
+        .value(fullValueOf(item))
+        .build();
+  }
+
+  // The get response has no isTruncated, so a preview without a full value must fail instead of
+  // returning a cut value.
+  private static String fullValueOf(final VariableHistoryItemEntity item) {
+    return item.isPreview() ? requireNonNull(item.fullValue(), "fullValue") : item.value();
+  }
+
   public static AuditLogResult toAuditLog(final AuditLogEntity auditLog) {
     return AuditLogResult.Builder.create()
         .auditLogKey(auditLog.auditLogKey())
@@ -2281,6 +2370,42 @@ public final class SearchQueryResponseMapper {
                             .map(SearchQueryResponseMapper::toAgentInstanceResult)
                             .toList())
                 .orElseGet(Collections::emptyList))
+        .build();
+  }
+
+  public static CaseSearchQueryResult toCaseSearchQueryResponse(
+      final SearchQueryResult<CaseEntity> result) {
+    final var page = toSearchQueryPageResponse(result);
+    return CaseSearchQueryResult.Builder.create()
+        .page(page)
+        .items(
+            ofNullable(result.items())
+                .map(items -> items.stream().map(SearchQueryResponseMapper::toCaseResult).toList())
+                .orElseGet(Collections::emptyList))
+        .build();
+  }
+
+  public static CaseResult toCaseResult(final CaseEntity entity) {
+    return CaseResult.Builder.create()
+        .caseKey(keyToString(entity.caseKey()))
+        .processInstanceKey(keyToString(entity.processInstanceKey()))
+        .processDefinitionId(entity.processDefinitionId())
+        .tenantId(entity.tenantId())
+        .businessId(entity.businessId())
+        .title(entity.title())
+        .state(CaseStateEnum.fromValue(entity.state().name()))
+        .stages(entity.stages().stream().map(SearchQueryResponseMapper::toCaseStageResult).toList())
+        .build();
+  }
+
+  private static CaseStageResult toCaseStageResult(final CaseEntity.CaseStageEntity entity) {
+    return CaseStageResult.Builder.create()
+        .elementId(entity.elementId())
+        .name(entity.name())
+        .start(entity.start())
+        .alternative(entity.alternative())
+        .state(CaseStageStateEnum.fromValue(entity.state().name()))
+        .nextStageIds(entity.nextStageIds())
         .build();
   }
 

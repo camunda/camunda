@@ -10,7 +10,7 @@ package io.camunda.application.commons.clustering;
 import io.atomix.cluster.AtomixCluster;
 import io.atomix.cluster.ClusterConfig;
 import io.atomix.utils.Version;
-import io.camunda.application.commons.actor.ActorSchedulerConfiguration.SchedulerConfiguration;
+import io.camunda.application.commons.actor.ActorSchedulerConfiguration.SchedulerIdentity;
 import io.camunda.zeebe.util.VersionUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,17 +27,11 @@ public final class AtomixClusterConfiguration {
   @Autowired
   public AtomixClusterConfiguration(
       final ClusterConfig config,
-      final SchedulerConfiguration schedulerConfiguration,
+      final SchedulerIdentity schedulerIdentity,
       final MeterRegistry meterRegistry) {
 
     this.config = config;
-    actorSchedulerName =
-        schedulerConfiguration != null
-                && schedulerConfiguration.schedulerPrefix() != null
-                && schedulerConfiguration.nodeId() != null
-            ? String.format(
-                "%s-%s", schedulerConfiguration.schedulerPrefix(), schedulerConfiguration.nodeId())
-            : "";
+    actorSchedulerName = schedulerIdentity.name();
     this.meterRegistry = meterRegistry;
   }
 

@@ -10,15 +10,16 @@ import {queryOptions, useQuery} from '@tanstack/react-query';
 import type {
 	GetProcessInstanceWaitStateStatisticsResponseBody,
 	ProcessInstance,
+	QueryBatchOperationItemsResponseBody,
 	QueryProcessInstanceIncidentsResponseBody,
 	QueryElementInstancesRequestBody,
 	QuerySortOrder,
 } from '@camunda/camunda-api-zod-schemas/8.11';
-import {request, requestErrorSchema} from '#/shared/http/request';
+import {request, requestErrorSchema, type RequestError} from '#/shared/http/request';
 import {ForbiddenError} from '#/shared/errors';
 import {mapQueryError} from '#/shared/http/mapQueryError';
 import {endpoints} from '#/shared/http/endpoints';
-import {getOperateClientConfig} from '#/shared/config/getOperateClientConfig';
+import {getClientConfig} from '#/shared/config/getClientConfig';
 import {isInstanceRunning, shouldPollProcessInstance} from '#/operate/shared/utils/processInstance';
 
 const POLLING_INTERVAL_MS = 5000;
@@ -39,10 +40,48 @@ async function instanceRequest<T>(input: Request, signal: AbortSignal): Promise<
 	return response.json();
 }
 
+function instanceLastMigrationQuery(processInstanceKey: string) {
+	return queryOptions({
+		queryKey: ['instanceLastMigration', processInstanceKey] as const,
+		queryFn: async ({signal}): Promise<string | null> => {
+			const result = await instanceRequest<QueryBatchOperationItemsResponseBody>(
+				endpoints.queryBatchOperationItems({
+					filter: {
+						processInstanceKey,
+						operationType: 'MIGRATE_PROCESS_INSTANCE',
+						state: 'COMPLETED',
+					},
+					sort: [{field: 'processedDate', order: 'DESC'}],
+					page: {from: 0, limit: 1},
+				}),
+				signal,
+			);
+			return result.items[0]?.processedDate ?? null;
+		},
+		retry: false,
+	});
+}
+
+function getResponseStatus(error: unknown) {
+	const requestError = requestErrorSchema.safeParse(error);
+	return requestError.success ? requestError.data.response?.status : undefined;
+}
+
+function isNumericKey(key: string) {
+	return /^-?\d+$/.test(key);
+}
+
 function processInstanceQuery(processInstanceKey: string) {
 	return queryOptions({
 		queryKey: ['processInstance', processInstanceKey] as const,
 		queryFn: async (): Promise<ProcessInstance> => {
+			if (!isNumericKey(processInstanceKey)) {
+				throw {
+					variant: 'failed-response',
+					response: new Response(null, {status: 404}),
+					networkError: null,
+				} satisfies RequestError;
+			}
 			const {response, error} = await request(endpoints.getProcessInstance(processInstanceKey));
 			if (error !== null) {
 				throw mapQueryError(error);
@@ -129,22 +168,32 @@ function processInstanceWaitStateStatisticsQuery(processInstanceKey: string) {
 	});
 }
 
+function getProcessInstanceErrorKind(error: unknown): 'forbidden' | 'notFound' | 'generic' {
+	if (error instanceof ForbiddenError) {
+		return 'forbidden';
+	}
+	const status = getResponseStatus(error);
+	return status === 400 || status === 404 ? 'notFound' : 'generic';
+}
+
 function useProcessInstance(processInstanceKey: string) {
-	const query = useQuery(processInstanceQuery(processInstanceKey));
-	const requestError = requestErrorSchema.safeParse(query.error);
-	const isUnauthorized = query.error instanceof ForbiddenError;
-	const isNotFound = requestError.success && requestError.data.response?.status === 404;
+	const query = useQuery({
+		...processInstanceQuery(processInstanceKey),
+		retry: (failureCount, error) =>
+			isNumericKey(processInstanceKey) && getResponseStatus(error) !== 400 && failureCount < 3,
+	});
+	const errorKind = query.isError ? getProcessInstanceErrorKind(query.error) : null;
 
 	return {
 		query,
-		isUnauthorized,
-		isNotFound,
-		isGenericError: query.isError && !isUnauthorized && !isNotFound,
+		isUnauthorized: errorKind === 'forbidden',
+		isNotFound: errorKind === 'notFound',
+		isGenericError: errorKind === 'generic',
 	};
 }
 
 function isProcessInstanceWaitStateStatisticsEnabled(processInstance: ProcessInstance) {
-	return getOperateClientConfig().waitStatesEnabled && isInstanceRunning(processInstance);
+	return getClientConfig().deployment.isWaitStatesEnabled && isInstanceRunning(processInstance);
 }
 
 function useProcessInstanceWaitStateStatistics(processInstance: ProcessInstance) {
@@ -160,7 +209,9 @@ export {
 	POLLING_INTERVAL_MS,
 	PROCESS_INSTANCE_INCIDENTS_COUNT_KEY,
 	SELECTION_INCIDENTS_COUNT_KEY,
+	getProcessInstanceErrorKind,
 	historySort,
+	instanceLastMigrationQuery,
 	instanceRequest,
 	processInstanceQuery,
 	processInstanceIncidentsCountQuery,

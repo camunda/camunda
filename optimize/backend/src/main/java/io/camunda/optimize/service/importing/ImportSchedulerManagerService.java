@@ -39,10 +39,12 @@ import org.slf4j.Logger;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 @Component
+@DependsOn("followSchemaLocationHintsConfig")
 public class ImportSchedulerManagerService implements ConfigurationReloadable {
 
   private static final Logger LOG =
@@ -191,6 +193,7 @@ public class ImportSchedulerManagerService implements ConfigurationReloadable {
         beanFactory.getBean(ZeebeImportIndexHandlerProvider.class, zeebeDataSourceDto));
 
     return zeebeMediatorFactories.stream()
+        .filter(AbstractZeebeImportMediatorFactory::isEnabled)
         .map(factory -> factory.createMediators(zeebeDataSourceDto))
         .flatMap(Collection::stream)
         .sorted(Comparator.comparing(ImportMediator::getRank))

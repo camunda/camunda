@@ -27,8 +27,7 @@ import {getAuthorizationsRequestBody} from '#/admin/modules/authorizations/getAu
 import {queries} from '#/shared/http/queries';
 import {AdminAuthorizationsPage, type AdminAuthorizationsPageProps} from './AdminAuthorizationsPage';
 
-const DEBOUNCED = {timeout: 3000};
-const RETRY_BUDGET = {timeout: 10_000};
+const PROBE_ID = 'validate-configuration/io.camunda:aws-credential:1';
 
 const clientConfig: AdminAuthorizationsPageProps['clientConfig'] = {
 	idPattern: null,
@@ -36,6 +35,7 @@ const clientConfig: AdminAuthorizationsPageProps['clientConfig'] = {
 		PROCESS_DEFINITION: ['READ_PROCESS_DEFINITION', 'READ_PROCESS_INSTANCE'],
 		USER_TASK: ['READ', 'COMPLETE'],
 		SECRET: ['READ'],
+		PROBE: ['CREATE', 'ANSWER'],
 	},
 	defaultRoleIds: ['admin'],
 	isAdditionalIdpConfigured: false,
@@ -61,7 +61,7 @@ async function renderPage({
 	const props: AdminAuthorizationsPageProps = {
 		search: {},
 		resourceType: 'PROCESS_DEFINITION',
-		availableResourceTypes: ['AUTHORIZATION', 'PROCESS_DEFINITION', 'USER_TASK', 'SECRET'],
+		availableResourceTypes: ['AUTHORIZATION', 'PROCESS_DEFINITION', 'USER_TASK', 'SECRET', 'PROBE'],
 		clientConfig,
 		isOidc: true,
 		isCamundaGroupsEnabled: true,
@@ -80,6 +80,7 @@ async function renderPage({
 
 describe('<AdminAuthorizationsPage />', () => {
 	afterEach(async () => {
+		vi.useRealTimers();
 		await cleanup();
 		toast.dismiss();
 	});
@@ -122,6 +123,24 @@ describe('<AdminAuthorizationsPage />', () => {
 		await expect.element(screen.getByRole('button', {name: 'Resource ID'})).not.toBeInTheDocument();
 	});
 
+	it('should sort user task authorizations by resource property name when the reader sorts that column', async () => {
+		const {screen, onSearchChange} = await renderPage({
+			resourceType: 'USER_TASK',
+			authorizations: [
+				createAuthorization({
+					resourceType: 'USER_TASK',
+					resourceId: null,
+					resourcePropertyName: 'candidateGroups',
+					permissionTypes: ['READ'],
+				}),
+			],
+		});
+
+		await userEvent.click(screen.getByRole('button', {name: 'Resource property name'}));
+
+		expect(onSearchChange).toHaveBeenCalledWith({sortField: 'resourcePropertyName', sortOrder: 'ASC', page: undefined});
+	});
+
 	it('should offer to create the first authorization when the resource type has none', async () => {
 		const {screen} = await renderPage({authorizations: [], totalItems: 0});
 
@@ -144,15 +163,27 @@ describe('<AdminAuthorizationsPage />', () => {
 		const {screen, onSearchChange} = await renderPage({search: {page: 3}, totalItems: 200});
 
 		await userEvent.click(screen.getByLabelText('Resource type'));
-		await userEvent.click(screen.getByRole('option', {name: 'USER_TASK'}));
+		await userEvent.click(screen.getByRole('option', {name: 'User task'}));
 
 		expect(onSearchChange).toHaveBeenCalledWith({resourceType: 'USER_TASK', page: undefined});
+	});
+
+	it('should show the resource type by its readable name', async () => {
+		// given
+		const {screen} = await renderPage();
+
+		// when
+		await userEvent.click(screen.getByRole('button', {name: 'Create authorization'}));
+
+		// then
+		await expect.element(screen.getByLabelText('Resource type').first()).toHaveTextContent('Process definition');
+		await expect.element(screen.getByRole('dialog').getByLabelText('Resource type')).toHaveValue('Process definition');
 	});
 
 	it('should keep the toolbar mounted while another resource type loads', async ({worker}) => {
 		worker.use(
 			mockQueryAuthorizationsEndpoint({
-				delay: 500,
+				delay: 'infinite',
 				successResponse: HttpResponse.json(
 					createQueryAuthorizationsResponse({
 						items: [createAuthorization({ownerId: 'jane.doe', resourceType: 'USER_TASK'})],
@@ -162,21 +193,39 @@ describe('<AdminAuthorizationsPage />', () => {
 		);
 		const {screen, props} = await renderPage({authorizations: [createAuthorization({ownerId: 'john.doe'})]});
 		await expect.element(screen.getByRole('cell', {name: 'john.doe'})).toBeVisible();
-		const searchInput = screen.getByRole('searchbox').element();
+		await userEvent.fill(screen.getByRole('searchbox'), 'demo');
 
 		await screen.rerender(<AdminAuthorizationsPage {...props} resourceType="USER_TASK" />);
 
 		await expect.element(screen.getByTestId('authorizations-skeleton')).toBeVisible();
 		await expect.element(screen.getByRole('cell', {name: 'john.doe'})).not.toBeInTheDocument();
 		await expect.element(screen.getByText('No authorizations found.')).not.toBeInTheDocument();
-		expect(screen.getByRole('searchbox').element()).toBe(searchInput);
+		await expect.element(screen.getByRole('searchbox')).toHaveValue('demo');
+		await expect.element(screen.getByRole('searchbox')).toHaveFocus();
+	});
+
+	it('should show the authorizations of another resource type once they load', async ({worker}) => {
+		worker.use(
+			mockQueryAuthorizationsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryAuthorizationsResponse({
+						items: [createAuthorization({ownerId: 'jane.doe', resourceType: 'USER_TASK'})],
+					}),
+				),
+			}),
+		);
+		const {screen, props} = await renderPage({authorizations: [createAuthorization({ownerId: 'john.doe'})]});
+		await expect.element(screen.getByRole('cell', {name: 'john.doe'})).toBeVisible();
+
+		await screen.rerender(<AdminAuthorizationsPage {...props} resourceType="USER_TASK" />);
+
 		await expect.element(screen.getByRole('cell', {name: 'jane.doe'})).toBeVisible();
 	});
 
 	it('should keep the current rows while the next page loads', async ({worker}) => {
 		worker.use(
 			mockQueryAuthorizationsEndpoint({
-				delay: 500,
+				delay: 'infinite',
 				successResponse: HttpResponse.json(
 					createQueryAuthorizationsResponse({items: [createAuthorization({ownerId: 'jane.doe'})]}),
 				),
@@ -189,16 +238,33 @@ describe('<AdminAuthorizationsPage />', () => {
 
 		await expect.element(screen.getByRole('cell', {name: 'john.doe'})).toBeVisible();
 		await expect.element(screen.getByTestId('authorizations-skeleton')).not.toBeInTheDocument();
+	});
+
+	it('should replace the current rows once the next page loads', async ({worker}) => {
+		worker.use(
+			mockQueryAuthorizationsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryAuthorizationsResponse({items: [createAuthorization({ownerId: 'jane.doe'})]}),
+				),
+			}),
+		);
+		const {screen, props} = await renderPage({authorizations: [createAuthorization({ownerId: 'john.doe'})]});
+		await expect.element(screen.getByRole('cell', {name: 'john.doe'})).toBeVisible();
+
+		await screen.rerender(<AdminAuthorizationsPage {...props} search={{page: 2}} />);
+
 		await expect.element(screen.getByRole('cell', {name: 'jane.doe'})).toBeVisible();
 		await expect.element(screen.getByRole('cell', {name: 'john.doe'})).not.toBeInTheDocument();
 	});
 
 	it('should filter by owner ID once the reader stops typing', async () => {
 		const {screen, onSearchChange} = await renderPage();
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 
 		await userEvent.fill(screen.getByRole('searchbox'), 'demo');
 
-		await vi.waitFor(() => expect(onSearchChange).toHaveBeenCalledWith({ownerId: 'demo', page: undefined}), DEBOUNCED);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(onSearchChange).toHaveBeenCalledWith({ownerId: 'demo', page: undefined});
 	});
 
 	it('should reverse the owner ID order when the reader sorts the column', async () => {
@@ -234,6 +300,17 @@ describe('<AdminAuthorizationsPage />', () => {
 		await expect.element(screen.getByRole('button', {name: 'Delete authorization'})).toBeDisabled();
 	});
 
+	it('should hint that an externally entered username is case-sensitive', async () => {
+		// given
+		const {screen} = await renderPage();
+
+		// when
+		await userEvent.click(screen.getByRole('button', {name: 'Create authorization'}));
+
+		// then
+		await expect.element(screen.getByText(/Usernames are case-sensitive/)).toBeVisible();
+	});
+
 	it('should create an authorization', async ({worker}) => {
 		worker.use(
 			mockCreateAuthorizationEndpoint({
@@ -260,7 +337,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Resource ID'), 'order-process');
 		await userEvent.click(screen.getByLabelText('READ_PROCESS_DEFINITION'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Authorization created')).toBeVisible();
 	});
@@ -291,9 +368,88 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Resource ID'), 'db-password');
 		await userEvent.click(screen.getByLabelText('READ'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Authorization created')).toBeVisible();
+	});
+
+	it('should create a probe authorization for a probe ID the ID pattern would reject', async ({worker}) => {
+		// given
+		worker.use(
+			mockCreateAuthorizationEndpoint({
+				schema: z.strictObject({
+					ownerType: z.literal('USER'),
+					ownerId: z.literal('new.user'),
+					resourceType: z.literal('PROBE'),
+					resourceId: z.literal(PROBE_ID),
+					permissionTypes: z.tuple([z.literal('CREATE'), z.literal('ANSWER')]),
+				}),
+				failureResponse: HttpResponse.json({}, {status: 400}),
+				successResponse: HttpResponse.json({authorizationKey: '46'}),
+			}),
+			mockQueryAuthorizationsEndpoint({
+				successResponse: HttpResponse.json({
+					items: [createAuthorization({authorizationKey: '46'})],
+					page: {totalItems: 1},
+				}),
+			}),
+		);
+		const {screen} = await renderPage({resourceType: 'PROBE'});
+
+		// when
+		await userEvent.click(screen.getByRole('button', {name: 'Create authorization'}));
+		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
+		await userEvent.fill(screen.getByLabelText('Resource ID'), PROBE_ID);
+		await userEvent.click(screen.getByLabelText('CREATE'));
+		await userEvent.click(screen.getByLabelText('ANSWER'));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
+
+		// then
+		await expect.element(screen.getByText('Authorization created')).toBeVisible();
+	});
+
+	it('should reject a probe ID with whitespace', async () => {
+		// given
+		const {screen} = await renderPage({resourceType: 'PROBE'});
+
+		// when
+		await userEvent.click(screen.getByRole('button', {name: 'Create authorization'}));
+		await userEvent.fill(screen.getByLabelText('Resource ID'), 'my probe');
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
+
+		// then
+		await expect
+			.element(screen.getByText('Please enter a valid probe ID of at most 256 characters without whitespace, or *'))
+			.toBeVisible();
+	});
+
+	it('should list and delete a probe authorization', async ({worker}) => {
+		// given
+		worker.use(
+			mockDeleteAuthorizationEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
+			mockQueryAuthorizationsEndpoint({successResponse: HttpResponse.json({items: [], page: {totalItems: 0}})}),
+		);
+		const {screen} = await renderPage({
+			resourceType: 'PROBE',
+			authorizations: [
+				createAuthorization({
+					ownerId: 'connectors',
+					ownerType: 'ROLE',
+					resourceType: 'PROBE',
+					resourceId: PROBE_ID,
+					permissionTypes: ['CREATE', 'ANSWER'],
+				}),
+			],
+		});
+		await expect.element(screen.getByRole('cell', {name: PROBE_ID})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'CREATE, ANSWER'})).toBeVisible();
+
+		// when
+		await userEvent.click(screen.getByRole('button', {name: 'Delete authorization'}));
+		await userEvent.click(screen.getByRole('alertdialog').getByRole('button', {name: 'Delete authorization'}));
+
+		// then
+		await expect.element(screen.getByText('Authorization deleted')).toBeVisible();
 	});
 
 	it('should clear the selected owner when the reader switches between owner types', async ({worker}) => {
@@ -344,7 +500,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Create authorization'}));
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.click(screen.getByLabelText('COMPLETE'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Authorization created')).toBeVisible();
 	});
@@ -353,7 +509,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		const {screen} = await renderPage();
 
 		await userEvent.click(screen.getByRole('button', {name: 'Create authorization'}));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Owner is required')).toBeVisible();
 		await expect.element(screen.getByText('Resource ID is required')).toBeVisible();
@@ -375,7 +531,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Resource ID'), 'order-process');
 		await userEvent.click(screen.getByLabelText('READ_PROCESS_DEFINITION'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Failed to create authorization')).toBeVisible();
 		await expect.element(screen.getByRole('dialog')).toBeVisible();
@@ -389,7 +545,7 @@ describe('<AdminAuthorizationsPage />', () => {
 		const {screen} = await renderPage({authorizations: [createAuthorization({ownerId: 'john.doe'})]});
 
 		await userEvent.click(screen.getByRole('button', {name: 'Delete authorization'}));
-		await userEvent.click(screen.getByRole('button', {name: 'Delete', exact: true}));
+		await userEvent.click(screen.getByRole('alertdialog').getByRole('button', {name: 'Delete authorization'}));
 
 		await expect.element(screen.getByText('Authorization deleted')).toBeVisible();
 	});
@@ -405,11 +561,11 @@ describe('<AdminAuthorizationsPage />', () => {
 		await userEvent.fill(screen.getByLabelText('Username'), 'new.user');
 		await userEvent.fill(screen.getByLabelText('Resource ID'), 'order-process');
 		await userEvent.click(screen.getByLabelText('READ_PROCESS_DEFINITION'));
-		await userEvent.click(screen.getByRole('button', {name: 'Create', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Create authorization'}));
 
 		await expect.element(screen.getByText('Authorization created')).toBeVisible();
-		await expect.element(screen.getByText("Couldn't confirm the change took effect"), RETRY_BUDGET).toBeVisible();
-	}, 15_000);
+		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
+	});
 
 	it('should warn when a deleted authorization is still visible on the server', async ({worker}) => {
 		const authorization = createAuthorization({ownerId: 'john.doe'});
@@ -422,9 +578,9 @@ describe('<AdminAuthorizationsPage />', () => {
 		const {screen} = await renderPage({authorizations: [authorization]});
 
 		await userEvent.click(screen.getByRole('button', {name: 'Delete authorization'}));
-		await userEvent.click(screen.getByRole('button', {name: 'Delete', exact: true}));
+		await userEvent.click(screen.getByRole('alertdialog').getByRole('button', {name: 'Delete authorization'}));
 
 		await expect.element(screen.getByText('Authorization deleted')).toBeVisible();
-		await expect.element(screen.getByText("Couldn't confirm the change took effect"), RETRY_BUDGET).toBeVisible();
-	}, 15_000);
+		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
+	});
 });

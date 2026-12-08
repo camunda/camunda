@@ -1,8 +1,10 @@
 # description: Central reusable workflow for deploying load tests. All load test creation
-#              routes through this workflow. Builds Docker images (or reuses existing ones),
-#              then deploys via newLoadTest.sh + `make install` to a GKE cluster.
+#              routes through this workflow. Builds Docker images (or reuses existing ones) with
+#              camunda-load-test-build.yml, then deploys via newLoadTest.sh + `make install` to a
+#              GKE cluster.
 # called-by: camunda-daily-load-tests.yml, camunda-weekly-load-tests.yml,
 #            camunda-pr-load-test.yaml, camunda-release-load-test.yaml
+# calls: camunda-load-test-build.yml
 # also: triggerable manually via workflow_dispatch for ad-hoc load tests
 # monitoring: https://dashboard.benchmark.camunda.cloud/
 # type: CI
@@ -90,6 +92,11 @@ on:
         type: number
         required: false
         default: 0
+      dual-region:
+        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize, if enabled, runs in region A only.'
+        type: boolean
+        required: false
+        default: false
       enable-optimize-report-metrics:
         description: 'Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
         type: boolean
@@ -205,6 +212,21 @@ on:
         type: number
         required: false
         default: 0
+      dual-region:
+        description: 'Deploy a dual region cluster: two namespaces, <name>-ra and <name>-rb, forming one zone-aware cluster. With elasticsearch, every record is exported to the Elasticsearch of both regions. Works with any scenario; needs secondary storage elasticsearch or none; Optimize, if enabled, runs in region A only.'
+        type: boolean
+        required: false
+        default: false
+      physical-tenant-profiles:
+        description: 'Per-tenant traffic profiles for pt1..ptN: space-separated <starter-rate>:<worker-replicas> entries, the i-th applying to pt<i> (e.g. "150:6 50:3 5:1"). Tenants without an entry use the scenario defaults.'
+        type: string
+        required: false
+        default: ""
+      use-pgbouncer:
+        description: 'Route PostgreSQL traffic through a PgBouncer pooler (only with secondary-storage-type postgresql)'
+        type: boolean
+        required: false
+        default: false
       enable-optimize-report-metrics:
         description: 'Enable the load-tester Optimize report-evaluation meter (requires Optimize backend)'
         type: boolean
@@ -259,6 +281,7 @@ env:
   BUILD_FRONTEND: ${{ inputs.build-frontend }}
   CONNECTORS_TAG: ${{ inputs.connectors-tag }}
   ENABLE_CHAOS: ${{ inputs.enable-chaos }}
+  DUAL_REGION: ${{ inputs.dual-region }}
   ENABLE_OPTIMIZE: ${{ inputs.enable-optimize }}
   ENABLE_OPTIMIZE_METRICS: ${{ inputs.enable-optimize-report-metrics }}
   HELM_CHART: camunda-platform-8.10
@@ -271,6 +294,8 @@ env:
   ORCHESTRATION_TAG: ${{ inputs.orchestration-tag }}
   PERFORM_READ_BENCHMARKS: ${{ inputs.perform-read-benchmarks }}
   PHYSICAL_TENANT_COUNT: ${{ inputs.physical-tenant-count }}
+  PHYSICAL_TENANT_PROFILES: ${{ inputs.physical-tenant-profiles }}
+  USE_PGBOUNCER: ${{ inputs.use-pgbouncer }}
   PLATFORM_HELM_VALUES: ${{ inputs.platform-helm-values }}
   REF: ${{ inputs.ref }}
   REUSE_TAG: ${{ inputs.reuse-tag}}
@@ -294,10 +319,18 @@ jobs:
     steps:
       - name: Show summary
         run: |-
+          dashboard="https://dashboard.benchmark.camunda.cloud/d/zeebe-dashboard/zeebe"
+          if [[ "${DUAL_REGION}" == "true" ]]; then
+            # a dual region run has no namespace of the bare name, only its two regions; the
+            # dashboard's namespace variable is multi-value, so one link shows both
+            DASHBOARD_LINK="${dashboard}?var-namespace=${NAMESPACE}-ra&var-namespace=${NAMESPACE}-rb"
+          else
+            DASHBOARD_LINK="${dashboard}?var-namespace=${NAMESPACE}"
+          fi
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Load test: \`${NAMESPACE}\`
 
-          > 📊 **[Open Grafana Dashboard](https://dashboard.benchmark.camunda.cloud/d/zeebe-dashboard/zeebe?var-namespace=${NAMESPACE})**
+          > 📊 **[Open Grafana Dashboard](${DASHBOARD_LINK})**
 
           | Input | Value |
           |-------|-------|
@@ -317,6 +350,9 @@ jobs:
           | Enable Optimize report metrics | \`${ENABLE_OPTIMIZE_METRICS}\` |
           | Enable chaos | \`${ENABLE_CHAOS}\` |
           | Physical tenant count | \`${PHYSICAL_TENANT_COUNT}\` |
+          | Dual region | \`${DUAL_REGION}\` |
+          | Physical tenant profiles | \`${PHYSICAL_TENANT_PROFILES}\` |
+          | PgBouncer | \`${USE_PGBOUNCER}\` |
           | Build frontend | \`${BUILD_FRONTEND}\` |
           | Perform read benchmarks | \`${PERFORM_READ_BENCHMARKS}\` |
           | Optimize tag | \`${OPTIMIZE_TAG:-—}\` |
@@ -324,31 +360,42 @@ jobs:
           | Connectors tag | \`${CONNECTORS_TAG:-—}\` |
           EOF
 
-  calculate-image-tag:
-    name: Calculate Image Tag
+  validate-inputs:
+    name: Validate inputs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
-    outputs:
-      image-tag: ${{ inputs.orchestration-tag != '' && inputs.orchestration-tag || (inputs.reuse-tag != '' && inputs.reuse-tag || steps.image-tag.outputs.image-tag) }}
     steps:
       - name: Validate mutually exclusive inputs
         if: ${{ inputs.orchestration-tag != '' && inputs.reuse-tag != '' }}
         run: |
           echo "::error::Invalid input combination: 'orchestration-tag' and 'reuse-tag' cannot both be provided. Use 'orchestration-tag' for official Docker Hub images or 'reuse-tag' for reusing pre-built images from the internal registry."
           exit 1
+      - name: Validate dual region inputs
+        if: ${{ inputs.dual-region }}
+        run: |
+          if [[ "${SECONDARY_STORAGE_TYPE}" != "elasticsearch" && "${SECONDARY_STORAGE_TYPE}" != "none" ]]; then
+            echo "::error::Invalid input combination: 'dual-region' requires secondary-storage-type 'elasticsearch' or 'none', got '${SECONDARY_STORAGE_TYPE}'."
+            exit 1
+          fi
+          if [[ "${PHYSICAL_TENANT_COUNT}" != "0" ]]; then
+            echo "::error::Invalid input combination: 'dual-region' cannot be combined with physical-tenant-count."
+            exit 1
+          fi
+          # Only versions whose platform chart supports zone-aware partitioning (the version has camunda-platform-values-dual-region.yaml).
+          if [[ "${TARGET_VERSION}" != "main" && "${TARGET_VERSION}" != "stable-810" ]]; then
+            echo "::error::Invalid input combination: 'dual-region' requires target-version 'main' or 'stable-810', got '${TARGET_VERSION}'."
+            exit 1
+          fi
+          # The namespace is also the platform's Helm release name, limited to 53 characters; "-ra" adds 3
+          if (( ${#NAMESPACE} + 3 > 53 )); then
+            echo "::error::Namespace '${NAMESPACE}-ra' is longer than the 53 characters a Helm release name allows; use a shorter name."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-
-      - name: Get image tag
-        id: image-tag
-        if: ${{ inputs.orchestration-tag == '' && inputs.reuse-tag == '' }}
-        run: |
-          image_tag="${NAME}-$(git rev-parse --short HEAD)"
-          echo "image-tag=${image_tag}" >> "$GITHUB_OUTPUT"
-          echo "**Built image tag:** \`${image_tag}\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate Docker image tags exist
         if: ${{ inputs.orchestration-tag != '' || inputs.optimize-tag != '' || inputs.identity-tag != '' || inputs.connectors-tag != '' }}
@@ -362,198 +409,83 @@ jobs:
             "${CONNECTORS_TAG}" \
             "${ENABLE_OPTIMIZE}"
 
-  build-camunda-image:
-    name: Build Camunda
-    needs: calculate-image-tag
-    if: ${{ inputs.reuse-tag == '' && inputs.orchestration-tag == '' }}
+  calculate-image-tag:
+    name: Calculate image tag
+    needs: validate-inputs
+    # A re-deploy with reuse-tag builds nothing.
+    if: ${{ !cancelled() && needs.validate-inputs.result == 'success' && inputs.reuse-tag == '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     permissions: {}
-    env:
-      CALCULATED_IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
+    outputs:
+      image-tag: ${{ inputs.orchestration-tag != '' && inputs.orchestration-tag || steps.image-tag.outputs.image-tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: ./.github/actions/setup-build
-        with:
-          dockerhub-readonly: true
-          harbor: true
-          vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
-          minimus: true
-      - uses: ./.github/actions/build-frontend
-        name: Build Operate Frontend
-        id: build-operate-fe
-        if: ${{ inputs.build-frontend }}
-        with:
-          directory: ./operate/client
-          package-manager: "npm"
-      - uses: ./.github/actions/build-frontend
-        name: Build Unified Webapp Frontend
-        id: build-webapp-fe
-        if: ${{ inputs.build-frontend }}
-        with:
-          directory: ./webapp/client
-          package-manager: "npm"
-      - uses: ./.github/actions/build-frontend
-        name: Build Identity Frontend
-        id: build-identity-fe
-        if: ${{ inputs.build-frontend }}
-        with:
-          directory: ./identity/client
-          package-manager: "npm"
-      - uses: ./.github/actions/build-frontend
-        name: Build Optimize Frontend
-        id: build-optimize-fe
-        if: ${{ inputs.build-frontend && inputs.enable-optimize }}
-        with:
-          directory: ./optimize/client
-          package-manager: "yarn"
-      - uses: ./.github/actions/build-zeebe
-        name: Build Camunda Platform
-        id: build-camunda
-        with:
-          maven-extra-args: -PskipFrontendBuild ${{ inputs.enable-optimize && '-Pinclude-optimize' || '-P\!include-optimize' }}
-      - uses: ./.github/actions/build-platform-docker
-        name: Build Camunda Docker Image
-        with:
-          repository: '${{ env.IMAGE_REPOSITORY }}/camunda'
-          revision: ${{ inputs.ref }}
-          push: true
-          version: ${{ env.CALCULATED_IMAGE_TAG }}
-          distball: ${{ steps.build-camunda.outputs.distball }}
-          dockerfile: 'camunda.Dockerfile'
-      - uses: ./.github/actions/build-platform-docker
-        name: Build Optimize Docker Image
-        if: ${{ inputs.enable-optimize }}
-        with:
-          repository: '${{ env.IMAGE_REPOSITORY }}/optimize'
-          revision: ${{ inputs.ref }}
-          push: true
-          version: ${{ env.CALCULATED_IMAGE_TAG }}
-          distball: 'optimize-distro/target/camunda-optimize-*.tar.gz'
-          dockerfile: 'optimize.Dockerfile'
-      - name: Observe build status
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/observe-build-status
-        with:
-          build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
-  build-load-test-images:
-    name: Build Starter and Worker
-    if: ${{ inputs.reuse-tag == '' || inputs.orchestration-tag != '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: calculate-image-tag
-    permissions: {}
-    env:
-      IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-build
-        with:
-          dockerhub-readonly: true
-          harbor: true
-          vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
-      - run: ./mvnw -B -D skipTests -D skipChecks -P\!include-optimize -pl load-tests/load-tester -am install
-      # registry.camunda.cloud intermittently stops answering the manifest PUT at the end of the
-      # push. jib's own retries all fall inside a ~5 minute window, so they re-hit the same bad
-      # spell and the job fails. Each attempt here is capped well above the ~15s a healthy push
-      # takes, so a hung one is abandoned quickly and the registry is sampled again a minute later.
-      #
-      # This is mitigation, not a fix — it makes a hanging registry survivable, it does not stop it
-      # hanging. Drop both wrappers once these images are published to GAR instead
-      # (camunda/team-infrastructure#992), which removes the dependency on this registry altogether.
-      - name: Build Starter Image
-        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
-        with:
-          max_attempts: 3
-          retry_wait_seconds: 60
-          timeout_minutes: 2
-          shell: bash
-          command: ./mvnw -pl load-tests/load-tester jib:build -P starter -P\!include-optimize -D image="${IMAGE_REPOSITORY}/starter:${IMAGE_TAG}"
-      - name: Build Worker Image
-        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
-        with:
-          max_attempts: 3
-          retry_wait_seconds: 60
-          timeout_minutes: 2
-          shell: bash
-          command: ./mvnw -pl load-tests/load-tester jib:build -P worker -P\!include-optimize -D image="${IMAGE_REPOSITORY}/worker:${IMAGE_TAG}"
-      - name: Observe build status
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/observe-build-status
-        with:
-          build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
-
-  build-metrics-exporter-image:
-    name: Build Metrics Exporter
-    if: ${{ inputs.reuse-tag == '' || inputs.orchestration-tag != '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: calculate-image-tag
-    permissions: {}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.ref }}
-      - uses: ./.github/actions/setup-build
-        with:
-          dockerhub-readonly: true
-          harbor: true
-          vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build and push image
-        working-directory: ./load-tests/metrics-exporter
-        run: make docker "IMAGE=registry.camunda.cloud/team-reliability-testing/metrics-exporter:${IMAGE_TAG}" DOCKER_PUSH=true
+      - name: Get image tag
+        id: image-tag
+        if: ${{ inputs.orchestration-tag == '' }}
         env:
-          IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
+          NAME: ${{ inputs.name }}
+        run: |
+          image_tag="${NAME}-$(git rev-parse --short HEAD)"
+          echo "image-tag=${image_tag}" >> "$GITHUB_OUTPUT"
+          echo "**Built image tag:** \`${image_tag}\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Observe build status
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/observe-build-status
-        with:
-          build_status: ${{ job.status }}
-          secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+  build:
+    name: Build images
+    needs: calculate-image-tag
+    permissions:
+      id-token: write # Vault JWT login in called workflow
+    uses: ./.github/workflows/camunda-load-test-build.yml
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+    with:
+      image-tag: ${{ needs.calculate-image-tag.outputs.image-tag }}
+      ref: ${{ inputs.ref }}
+      build-orchestration-cluster: ${{ inputs.orchestration-tag == '' }}
+      build-optimize: ${{ inputs.enable-optimize }}
+      build-frontend: ${{ inputs.build-frontend }}
+
+  resolve-image-tags:
+    name: Resolve image tags
+    needs:
+      - validate-inputs
+      - calculate-image-tag
+      - build
+    # Runs when the build succeeded or was skipped, so that the deploy needs no result checks.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      image-tag: ${{ steps.resolve.outputs.image-tag }}
+      metrics-exporter-built: ${{ steps.resolve.outputs.metrics-exporter-built }}
+    steps:
+      - name: Resolve image tags
+        id: resolve
+        env:
+          BUILT_IMAGE_TAG: ${{ needs.build.outputs.image-tag }}
+        run: |
+          if [[ -n "${REUSE_TAG}" ]]; then
+            echo "image-tag=${REUSE_TAG}" >> "$GITHUB_OUTPUT"
+            echo "metrics-exporter-built=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "image-tag=${BUILT_IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+            echo "metrics-exporter-built=true" >> "$GITHUB_OUTPUT"
+          fi
 
   deploy-cluster-under-test:
     name: Deploy cluster under test
-    needs:
-      - calculate-image-tag
-      - build-camunda-image
-      - build-load-test-images
-      - build-metrics-exporter-image
-    # To have the possibility to re-deploy the tests without rebuilding the images,
-    # the deploy will be run, when build is skipped or successful.
-    if: |
-      always() &&
-      needs.calculate-image-tag.result == 'success' &&
-      (needs.build-camunda-image.result == 'success' || needs.build-camunda-image.result == 'skipped') &&
-      (needs.build-load-test-images.result == 'success' || needs.build-load-test-images.result == 'skipped') &&
-      (needs.build-metrics-exporter-image.result == 'success' || needs.build-metrics-exporter-image.result == 'skipped')
+    needs: resolve-image-tags
+    # A skipped build job (reuse-tag) would otherwise skip this job through the implicit success().
+    if: ${{ !cancelled() && needs.resolve-image-tags.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -565,7 +497,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Helm
-        uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           minimum_release_age: 15d
           install_args: helm
@@ -588,7 +520,19 @@ jobs:
       - name: Print tool versions
         run: .github/scripts/load-test-print-tool-versions.sh
 
+      # A dual region cluster is two namespaces, each scaffolded and installed like a single one.
+      - name: Resolve load test namespaces
+        id: namespaces
+        run: |
+          if [[ "${DUAL_REGION}" == "true" ]]; then
+            echo "list=${NAMESPACE}-ra ${NAMESPACE}-rb" >> "$GITHUB_OUTPUT"
+          else
+            echo "list=${NAMESPACE}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Scaffold load-test folder
+        env:
+          NAMESPACES: ${{ steps.namespaces.outputs.list }}
         run: |
           cd load-tests/setup
           # The namespace label created-by will not be able resolve the actual user which triggered
@@ -596,51 +540,106 @@ jobs:
           git config user.name "${GITHUB_ACTOR}"
           # Render the load-test folder. newLoadTest.sh no longer creates the namespace — that
           # happens on `make install` via `kubectl apply -f resources/namespace.yaml`.
-          ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${NAMESPACE}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
+          scaffold_flags=()
+          if [[ "${USE_PGBOUNCER}" == "true" ]]; then
+            scaffold_flags+=(--use-pgbouncer)
+          fi
+          for namespace in ${NAMESPACES}; do
+            zone_args=()
+            # The two regions must run in different zones, or one zone failure takes out both.
+            # Hashing the namespace names would leave that to chance.
+            if [[ "${DUAL_REGION}" == "true" ]]; then
+              case "${namespace}" in
+                *-ra) zone_args=(--availability-zone europe-west1-b) ;;
+                *-rb) zone_args=(--availability-zone europe-west1-c) ;;
+              esac
+            fi
+            ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${scaffold_flags[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
+          done
 
       - name: Install latest Camunda Platform
         shell: bash --noprofile --norc -exo pipefail {0}
         env:
           INSTALL_TARGET: ${{ inputs.stable-vms && 'install-stable' || 'install' }}
-          CALCULATED_IMAGE_TAG: ${{ needs.calculate-image-tag.outputs.image-tag }}
+          CALCULATED_IMAGE_TAG: ${{ needs.resolve-image-tags.outputs.image-tag }}
           RESOLVED_IMAGE_REGISTRY: ${{ inputs.orchestration-tag != '' && 'docker.io' || 'registry.camunda.cloud' }}
           CAMUNDA_REPO: ${{ inputs.orchestration-tag != '' && 'camunda/camunda' || 'team-zeebe/camunda' }}
           OPTIMIZE_REPO: ${{ inputs.orchestration-tag != '' && 'camunda/optimize' || 'team-zeebe/optimize' }}
-          METRICS_EXPORTER_BUILT: ${{ needs.build-metrics-exporter-image.result == 'success' }}
+          METRICS_EXPORTER_BUILT: ${{ needs.resolve-image-tags.outputs.metrics-exporter-built }}
         run: |-
-          .github/scripts/load-test-install-camunda-platform.sh \
-            "${NAMESPACE}" \
-            "${INSTALL_TARGET}" \
-            "${CALCULATED_IMAGE_TAG}" \
-            "${IMAGE_REPOSITORY}" \
-            "${RESOLVED_IMAGE_REGISTRY}" \
-            "${CAMUNDA_REPO}" \
-            "${OPTIMIZE_REPO}" \
-            "${PERFORM_READ_BENCHMARKS}" \
-            "${ENABLE_OPTIMIZE}" \
-            "${ENABLE_OPTIMIZE_METRICS}" \
-            "${METRICS_EXPORTER_BUILT}" \
-            "${ENABLE_CHAOS}" \
-            "${PHYSICAL_TENANT_COUNT}" \
-            --optimize-tag "${OPTIMIZE_TAG}" \
-            --orchestration-tag "${ORCHESTRATION_TAG}" \
-            --identity-tag "${IDENTITY_TAG}" \
-            --connectors-tag "${CONNECTORS_TAG}" \
+          # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
+          # before the option existed rejects it as an unknown argument.
+          profile_args=()
+          if [[ -n "${PHYSICAL_TENANT_PROFILES}" ]]; then
+            profile_args=(--physical-tenant-profiles "${PHYSICAL_TENANT_PROFILES}")
+          fi
+
+          install_namespace() {
+            local namespace="$1"
+            shift
+            .github/scripts/load-test-install-camunda-platform.sh \
+              "${namespace}" \
+              "${INSTALL_TARGET}" \
+              "${CALCULATED_IMAGE_TAG}" \
+              "${IMAGE_REPOSITORY}" \
+              "${RESOLVED_IMAGE_REGISTRY}" \
+              "${CAMUNDA_REPO}" \
+              "${OPTIMIZE_REPO}" \
+              "${PERFORM_READ_BENCHMARKS}" \
+              "${ENABLE_OPTIMIZE}" \
+              "${ENABLE_OPTIMIZE_METRICS}" \
+              "${METRICS_EXPORTER_BUILT}" \
+              "${ENABLE_CHAOS}" \
+              "${PHYSICAL_TENANT_COUNT}" \
+              --optimize-tag "${OPTIMIZE_TAG}" \
+              --orchestration-tag "${ORCHESTRATION_TAG}" \
+              --identity-tag "${IDENTITY_TAG}" \
+              --connectors-tag "${CONNECTORS_TAG}" \
+              --platform-helm-values "${PLATFORM_HELM_VALUES}" \
+              --load-test-setup-helm-values "${LOAD_TEST_SETUP_HELM_VALUES}" \
+              --scenario "${SCENARIO}" \
+              "${profile_args[@]}" \
+              "$@"
+          }
+
+          if [[ "${DUAL_REGION}" != "true" ]]; then
+            install_namespace "${NAMESPACE}" --load-test-load "${LOAD_TEST_LOAD}"
+            exit 0
+          fi
+
+          # The helm installs do not wait for the brokers, which only become ready once both regions
+          # run, so the regions can be installed one after the other, in any order: no partition has
+          # a leader until both run. The load generators run in region A only; both regions' brokers
+          # serve the same cluster.
+          # common.mk starts region B without load generators (load tester, k6) and without the
+          # leader balancer. --load-test-load comes last, so it can turn them back on, e.g.
+          # --set k6.tests.default.enabled=true.
+          install_namespace "${NAMESPACE}-rb" \
             --load-test-load "${LOAD_TEST_LOAD}" \
-            --platform-helm-values "${PLATFORM_HELM_VALUES}" \
-            --load-test-setup-helm-values "${LOAD_TEST_SETUP_HELM_VALUES}" \
-            --scenario "${SCENARIO}"
+            --dual-region
+          install_namespace "${NAMESPACE}-ra" \
+            --load-test-load "${LOAD_TEST_LOAD}" \
+            --dual-region
 
       - name: Annotate namespace with workflow run URL
+        env:
+          NAMESPACES: ${{ steps.namespaces.outputs.list }}
         run: |
           # Traceability annotation, applied after `make install` has created the namespace.
-          kubectl annotate namespace "${NAMESPACE}" \
-            "github.com/workflow-run-url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            --overwrite
+          for namespace in ${NAMESPACES}; do
+            kubectl annotate namespace "${namespace}" \
+              "github.com/workflow-run-url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+              --overwrite
+          done
 
       - name: Summarize load test deployment
         if: success()
-        run: .github/scripts/load-test-summary.sh "${NAMESPACE}" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          NAMESPACES: ${{ steps.namespaces.outputs.list }}
+        run: |
+          for namespace in ${NAMESPACES}; do
+            .github/scripts/load-test-summary.sh "${namespace}" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Observe build status
         if: always()
@@ -649,5 +648,6 @@ jobs:
         with:
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

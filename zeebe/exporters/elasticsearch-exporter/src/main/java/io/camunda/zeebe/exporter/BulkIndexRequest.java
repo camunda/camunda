@@ -51,7 +51,7 @@ final class BulkIndexRequest {
           .addMixIn(EvaluatedDecisionValue.class, EvaluatedDecisionMixin.class)
           .addMixIn(JobRecordValue.class, JobMixin.class)
           .addMixIn(JobBatchRecordValue.class, JobBatchMixin.class)
-          .addMixIn(UserTaskRecordValue.class, BusinessIdMixin.class)
+          .addMixIn(UserTaskRecordValue.class, UserTaskMixin.class)
           .addMixIn(DecisionEvaluationRecordValue.class, BusinessIdMixin.class)
           .addMixIn(ClusterVariableRecordValue.class, ClusterVariableMixin.class)
           .addMixIn(StorageOrdinalRelated.class, StorageOrdinalMixin.class)
@@ -64,12 +64,16 @@ final class BulkIndexRequest {
   private static final String RECORD_AGENT_PROPERTY = "agent";
   private static final String RECORD_REQUEST_CHANNEL_TYPE_PROPERTY = "requestChannelType";
   private static final String RECORD_REQUEST_TOOL_NAME_PROPERTY = "requestToolName";
+  private static final String RECORD_INTERNAL_OPERATION_REFERENCE_PROPERTY =
+      "internalOperationReference";
+  private static final String RECORD_INTERNAL_OPERATION_TYPE_PROPERTY = "internalOperationType";
   private static final String RECORD_DECISION_EVALUATION_INSTANCE_KEY_PROPERTY =
       "decisionEvaluationInstanceKey";
   private static final String AUTH_INFO_PROPERTY = "authInfo";
   private static final String PRIORITY_PROPERTY = "priority";
   private static final String ELEMENT_TYPE_PROPERTY = "elementType";
   private static final String BUSINESS_ID_PROPERTY = "businessId";
+  private static final String DISPLAY_NAME_PROPERTY = "displayName";
   private static final String JOB_LEASE_TOKEN_PROPERTY = "jobLeaseToken";
   private static final String SECRET_REFERENCES_PROPERTY = "secretReferences";
   private static final String WITH_LEASE_PROPERTY = "withLease";
@@ -187,7 +191,9 @@ final class BulkIndexRequest {
     RECORD_AUTHORIZATIONS_PROPERTY,
     RECORD_AGENT_PROPERTY,
     RECORD_REQUEST_CHANNEL_TYPE_PROPERTY,
-    RECORD_REQUEST_TOOL_NAME_PROPERTY
+    RECORD_REQUEST_TOOL_NAME_PROPERTY,
+    RECORD_INTERNAL_OPERATION_REFERENCE_PROPERTY,
+    RECORD_INTERNAL_OPERATION_TYPE_PROPERTY
   })
   private static final class RecordSequenceMixin {}
 
@@ -216,6 +222,16 @@ final class BulkIndexRequest {
    */
   @JsonIgnoreProperties({BUSINESS_ID_PROPERTY, STORAGE_ORDINAL_PROPERTY})
   private static final class BusinessIdMixin {}
+
+  /**
+   * Strips the properties that the strict index of the previous version does not declare yet.
+   *
+   * <p>TODO(https://github.com/camunda/camunda/issues/72339): the record templates declare {@code
+   * displayName}, but the Camunda exporter, the RDBMS exporter and the search layer do not read it
+   * yet.
+   */
+  @JsonIgnoreProperties({BUSINESS_ID_PROPERTY, STORAGE_ORDINAL_PROPERTY, DISPLAY_NAME_PROPERTY})
+  private static final class UserTaskMixin {}
 
   @JsonIgnoreProperties({METADATA_PROPERTY, KIND_PROPERTY, SECRET_REFERENCES_PROPERTY})
   private static final class ClusterVariableMixin {}

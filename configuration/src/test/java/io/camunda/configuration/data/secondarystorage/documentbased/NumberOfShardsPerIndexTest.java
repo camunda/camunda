@@ -86,14 +86,23 @@ class NumberOfShardsPerIndexTest {
     void shouldBindKebabCaseYamlKeys() {
       // given — the shape existing deployments already have in their YAML
       final var properties =
-          Map.<String, Object>of("shards.list-view", "3", "shards.post-importer-queue", "1");
+          Map.<String, Object>of(
+              "shards.list-view",
+              "3",
+              "shards.post-importer-queue",
+              "1",
+              "shards.variable-history",
+              "4");
 
       // when
       final var shards = bind(properties);
 
       // then
       assertThat(shards.toIndexNameMap())
-          .containsOnly(Map.entry("list-view", 3), Map.entry("post-importer-queue", 1));
+          .containsOnly(
+              Map.entry("list-view", 3),
+              Map.entry("post-importer-queue", 1),
+              Map.entry("variable-history", 4));
     }
 
     @Test
@@ -103,7 +112,13 @@ class NumberOfShardsPerIndexTest {
       final var environment =
           new SystemEnvironmentPropertySource(
               StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
-              Map.of("SHARDS_LISTVIEW", "3", "SHARDS_POSTIMPORTERQUEUE", "1"));
+              Map.of(
+                  "SHARDS_LISTVIEW",
+                  "3",
+                  "SHARDS_POSTIMPORTERQUEUE",
+                  "1",
+                  "SHARDS_VARIABLEHISTORY",
+                  "4"));
 
       // when
       final var shards =
@@ -113,7 +128,31 @@ class NumberOfShardsPerIndexTest {
 
       // then
       assertThat(shards.toIndexNameMap())
-          .containsOnly(Map.entry("list-view", 3), Map.entry("post-importer-queue", 1));
+          .containsOnly(
+              Map.entry("list-view", 3),
+              Map.entry("post-importer-queue", 1),
+              Map.entry("variable-history", 4));
+    }
+
+    @Test
+    void shouldBindTheCaseIndexKeyToTheCaseIndexName() {
+      // given — case is a Java keyword, so the property is case-index but the index is case
+      final var properties = Map.<String, Object>of("shards.case-index", "4");
+      final var environment =
+          new SystemEnvironmentPropertySource(
+              StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+              Map.of("SHARDS_CASEINDEX", "5"));
+
+      // when
+      final var fromYaml = bind(properties);
+      final var fromEnvironment =
+          new Binder(ConfigurationPropertySources.from(environment))
+              .bind("shards", NumberOfShardsPerIndex.class)
+              .orElseGet(NumberOfShardsPerIndex::new);
+
+      // then
+      assertThat(fromYaml.toIndexNameMap()).containsOnly(Map.entry("case", 4));
+      assertThat(fromEnvironment.toIndexNameMap()).containsOnly(Map.entry("case", 5));
     }
   }
 
@@ -132,6 +171,22 @@ class NumberOfShardsPerIndexTest {
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessage(
               "camunda.data.secondary-storage.elasticsearch.number-of-shards-per-index.list-view"
+                  + " must be a positive value, but was 0");
+    }
+
+    @Test
+    void shouldNameTheCaseIndexSettingInTheValidationError() {
+      // given
+      final var shards = new NumberOfShardsPerIndex();
+      shards.setCaseIndex(0);
+      final var elasticsearch = new Elasticsearch();
+      elasticsearch.setNumberOfShardsPerIndex(shards);
+
+      // when / then
+      assertThatThrownBy(elasticsearch::getNumberOfShardsPerIndex)
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage(
+              "camunda.data.secondary-storage.elasticsearch.number-of-shards-per-index.case-index"
                   + " must be a positive value, but was 0");
     }
 

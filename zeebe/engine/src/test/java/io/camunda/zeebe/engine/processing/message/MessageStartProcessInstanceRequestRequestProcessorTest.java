@@ -31,6 +31,7 @@ import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock.Modificat
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.time.Instant;
+import java.util.List;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.awaitility.Awaitility;
 import org.junit.Rule;
@@ -76,7 +77,7 @@ public final class MessageStartProcessInstanceRequestRequestProcessorTest {
                   config
                       .setBusinessIdUniquenessEnabled(true)
                       .setArchiverlessEnabled(true)
-                      .setFixedStorageOrdinal(FIXED_ORDINAL));
+                      .setFixedStorageOrdinals(List.of(FIXED_ORDINAL)));
 
   @Test
   public void shouldStartProcessInstanceAndReplyStartedWhenSubscriptionExistsAndBusinessIdIsFree() {
@@ -493,6 +494,67 @@ public final class MessageStartProcessInstanceRequestRequestProcessorTest {
             .withIntent(ProcessInstanceIntent.ELEMENT_ACTIVATING)
             .count();
     assertThat(activatedProcesses).as("no PI is activated for a draining definition").isZero();
+
+    assertNoOtherReply(MessageStartProcessInstanceRequestIntent.REJECT_NO_SUBSCRIPTION);
+  }
+
+  @Test
+  public void shouldReplyNoSubscriptionRejectedWhenTargetDefinitionIsSuspended() {
+    // given - a deployed process whose definition is then suspended
+    final var metadata =
+        engine
+            .deployment()
+            .withXmlResource(MESSAGE_START_PROCESS)
+            .deploy()
+            .getValue()
+            .getProcessesMetadata()
+            .getFirst();
+    final long subscriptionKey = waitForStartEventSubscriptionKey();
+    engine
+        .processDefinitionSuspension()
+        .withProcessDefinitionKey(metadata.getProcessDefinitionKey())
+        .suspend();
+
+    // when - a REQUEST arrives for the suspended definition
+    engine.writeRecords(
+        RecordToWrite.command()
+            .key(subscriptionKey)
+            .messageStartProcessInstanceRequest(
+                MessageStartProcessInstanceRequestIntent.REQUEST,
+                requestWith(BUSINESS_ID, subscriptionKey, metadata.getProcessDefinitionKey())));
+
+    // then - it is rejected as "no subscription" and no PI is activated
+    final var reply =
+        firstReplyCommand(MessageStartProcessInstanceRequestIntent.REJECT_NO_SUBSCRIPTION);
+    assertThat(reply.getProcessDefinitionKey()).isEqualTo(metadata.getProcessDefinitionKey());
+    assertThat(reply.getProcessInstanceKey()).isEqualTo(-1L);
+
+    final long startedEvents =
+        RecordingExporter.records()
+            .limit(
+                r ->
+                    r.getRecordType() == RecordType.COMMAND
+                        && r.getIntent()
+                            == MessageStartProcessInstanceRequestIntent.REJECT_NO_SUBSCRIPTION)
+            .filter(
+                r ->
+                    r.getRecordType() == RecordType.EVENT
+                        && r.getIntent() == MessageStartProcessInstanceRequestIntent.STARTED)
+            .count();
+    assertThat(startedEvents).as("no dedup/STARTED entry for a suspended definition").isZero();
+
+    final long activatedProcesses =
+        RecordingExporter.records()
+            .limit(
+                r ->
+                    r.getRecordType() == RecordType.COMMAND
+                        && r.getIntent()
+                            == MessageStartProcessInstanceRequestIntent.REJECT_NO_SUBSCRIPTION)
+            .processInstanceRecords()
+            .withElementType(BpmnElementType.PROCESS)
+            .withIntent(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+            .count();
+    assertThat(activatedProcesses).as("no PI is activated for a suspended definition").isZero();
 
     assertNoOtherReply(MessageStartProcessInstanceRequestIntent.REJECT_NO_SUBSCRIPTION);
   }

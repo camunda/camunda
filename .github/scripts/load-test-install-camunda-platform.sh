@@ -32,10 +32,13 @@
 #   --orchestration-tag TAG       Docker Hub orchestration tag (empty when using a custom build)
 #   --identity-tag TAG            Explicit Identity image tag
 #   --connectors-tag TAG          Explicit Connectors image tag
+#   --physical-tenant-profiles VALUE  Per-tenant "<starter-rate>:<worker-replicas>" entries for pt1..ptN
 #   --load-test-load VALUE        Extra --set args for the load-tester Helm chart
 #   --platform-helm-values VALUE  Extra --set args for the platform Helm chart
 #   --load-test-setup-helm-values VALUE  Extra --set args for the load-test-setup Helm chart
 #   --scenario SCENARIO           Workload scenario to run
+#   --dual-region                 Make the namespace one half of a dual region cluster. It must end in
+#                                 -ra or -rb; see the dual region section of load-tests/setup/README.md
 
 set -euo pipefail
 
@@ -59,9 +62,11 @@ orchestration_tag=""
 identity_tag=""
 connectors_tag=""
 load_test_load=""
+physical_tenant_profiles=""
 platform_helm_values=""
 load_test_setup_helm_values=""
 scenario=""
+dual_region=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -70,9 +75,11 @@ while [[ $# -gt 0 ]]; do
     --identity-tag) identity_tag="$2"; shift 2 ;;
     --connectors-tag) connectors_tag="$2"; shift 2 ;;
     --load-test-load) load_test_load="$2"; shift 2 ;;
+    --physical-tenant-profiles) physical_tenant_profiles="$2"; shift 2 ;;
     --platform-helm-values) platform_helm_values="$2"; shift 2 ;;
     --load-test-setup-helm-values) load_test_setup_helm_values="$2"; shift 2 ;;
     --scenario) scenario="$2"; shift 2 ;;
+    --dual-region) dual_region=true; shift ;;
     *) echo "::error::Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -149,10 +156,20 @@ if [[ "${metrics_exporter_built}" == "true" ]]; then
   additional_load_test_setup_configuration+=" --set metricsExporter.image.tag=${image_tag}"
 fi
 
-make "${install_target}" \
-  scenario="${scenario}" \
-  chaos="${enable_chaos}" \
-  physical_tenant_count="${physical_tenant_count}" \
-  additional_platform_configuration="$additional_platform_config" \
-  additional_load_test_configuration="$load_test_config" \
+make_args=(
+  "${install_target}"
+  scenario="${scenario}"
+  chaos="${enable_chaos}"
+  physical_tenant_count="${physical_tenant_count}"
+  physical_tenant_profiles="${physical_tenant_profiles}"
+  additional_platform_configuration="$additional_platform_config"
+  additional_load_test_configuration="$load_test_config"
   additional_load_test_setup_configuration="$additional_load_test_setup_configuration"
+)
+
+# common.mk validates the namespace suffix and the other dual region requirements.
+if [[ "${dual_region}" == "true" ]]; then
+  make_args+=(dual_region=true)
+fi
+
+make "${make_args[@]}"

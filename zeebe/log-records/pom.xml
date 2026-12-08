@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.camunda</groupId>
+    <artifactId>zeebe-parent</artifactId>
+    <version>8.11.0-SNAPSHOT</version>
+    <relativePath>../../parent/pom.xml</relativePath>
+  </parent>
+  <artifactId>zeebe-log-records</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Zeebe Log Records</name>
+  <description>Decodes the records of a partition's replicated log without broker storage, stream processing or networking dependencies</description>
+
+  <properties>
+    <junit.module.configurationParameters>${junit.parallel.classes.configurationParameters}</junit.module.configurationParameters>
+    <!-- PIT mutates this module's own package only, see docs/testing/mutation-testing.md -->
+    <pit.targetClasses>io.camunda.zeebe.log.records.*</pit.targetClasses>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-log-format</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-msgpack-core</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-msgpack-value</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-protocol</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-protocol-impl</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.agrona</groupId>
+      <artifactId>agrona</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.jspecify</groupId>
+      <artifactId>jspecify</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>net.jqwik</groupId>
+      <artifactId>jqwik-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>net.jqwik</groupId>
+      <artifactId>jqwik</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>allow-only-lightweight-record-dependencies</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <bannedDependencies>
+                  <excludes>
+                    <exclude>*:*:*:*:compile</exclude>
+                    <exclude>*:*:*:*:provided</exclude>
+                    <exclude>*:*:*:*:runtime</exclude>
+                    <exclude>*:*:*:*:system</exclude>
+                  </excludes>
+                  <includes>
+                    <include>io.camunda:zeebe-log-format</include>
+                    <include>io.camunda:zeebe-protocol</include>
+                    <include>io.camunda:zeebe-protocol-impl</include>
+                    <include>io.camunda:zeebe-cluster-behavior-api</include>
+                    <include>io.camunda:zeebe-cluster-behavior-encoding</include>
+                    <include>io.camunda:zeebe-msgpack-core</include>
+                    <include>io.camunda:zeebe-msgpack-value</include>
+                    <include>io.camunda:zeebe-util</include>
+                    <include>io.camunda:zeebe-auth</include>
+                    <include>io.camunda:camunda-cluster</include>
+                    <include>io.camunda:camunda-security-protocol</include>
+                    <include>io.camunda:camunda-security-library-api</include>
+                    <include>org.agrona:agrona</include>
+                    <include>org.jspecify:jspecify</include>
+                    <include>org.slf4j:slf4j-api</include>
+                    <include>net.jcip:jcip-annotations</include>
+                    <include>com.fasterxml.jackson.core:jackson-annotations</include>
+                    <include>com.fasterxml.jackson.core:jackson-core</include>
+                    <include>com.fasterxml.jackson.core:jackson-databind</include>
+                    <include>com.fasterxml.jackson.datatype:jackson-datatype-jsr310</include>
+                    <include>org.msgpack:jackson-dataformat-msgpack</include>
+                    <include>org.msgpack:msgpack-core</include>
+                    <include>io.github.resilience4j:resilience4j-core</include>
+                    <include>io.github.resilience4j:resilience4j-retry</include>
+                  </includes>
+                  <message>zeebe-log-records is for reading records outside the broker and uses a strict non-test dependency allowlist so broker storage, stream processing, networking, or heavy libraries cannot creep back in.</message>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <configuration>
+          <usedDependencies>
+            <!-- the jqwik engine runs the properties -->
+            <dependency>net.jqwik:jqwik</dependency>
+          </usedDependencies>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.revapi</groupId>
+        <artifactId>revapi-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>

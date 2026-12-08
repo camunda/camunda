@@ -247,10 +247,10 @@ You can run the Camunda distribution via IntelliJ for development purposes.
    `install` as we need to depend on 2 locally built artifacts.
 2. Open the project in IntelliJ.
 3. Start an Elasticsearch instance as [described above](#run). Alternatively, you can start it via Docker from
-   the `operate` directory:
+   the `webapp` directory:
 
    ```sh
-   docker compose -f operate/docker-compose.yml up -d elasticsearch
+   docker compose -f webapp/docker-compose.yml up -d elasticsearch
    ```
 4. Use the provided `StandaloneCamunda DEV` run configuration to start the distribution or create
    and start a new Spring Boot run configuration with the following settings:

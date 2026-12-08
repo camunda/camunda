@@ -28,6 +28,7 @@ import io.camunda.client.api.search.response.Authorization;
 import io.camunda.client.api.search.response.BatchOperation;
 import io.camunda.client.api.search.response.BatchOperationItems;
 import io.camunda.client.api.search.response.BatchOperationItems.BatchOperationItem;
+import io.camunda.client.api.search.response.Case;
 import io.camunda.client.api.search.response.Client;
 import io.camunda.client.api.search.response.ClusterVariable;
 import io.camunda.client.api.search.response.CorrelatedMessageSubscription;
@@ -96,6 +97,12 @@ public final class SearchResponseMapper {
     final List<AgentInstance> instances =
         toSearchResponseInstances(response.getItems(), AgentInstanceImpl::new);
     return new SearchResponseImpl<>(instances, page);
+  }
+
+  public static SearchResponse<Case> toCaseSearchResponse(final CaseSearchQueryResult response) {
+    final SearchResponsePage page = toSearchResponsePage(response.getPage());
+    final List<Case> cases = toSearchResponseInstances(response.getItems(), CaseImpl::new);
+    return new SearchResponseImpl<>(cases, page);
   }
 
   public static SearchResponse<AgentInstanceHistory> toAgentInstanceHistorySearchResponse(

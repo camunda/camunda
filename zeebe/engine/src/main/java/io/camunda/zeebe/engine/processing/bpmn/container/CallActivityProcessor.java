@@ -24,6 +24,7 @@ import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
 import io.camunda.zeebe.engine.processing.processinstance.BusinessIdValidator;
+import io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceCreationHelper;
 import io.camunda.zeebe.engine.state.deployment.DeployedProcess;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -99,7 +100,7 @@ public final class CallActivityProcessor
             processId ->
                 getCalledProcess(
                     processId, element.getBindingType(), element.getVersionTag(), context))
-        .flatMap(this::rejectIfDraining)
+        .flatMap(this::rejectIfCannotCreateNewInstances)
         .flatMap(this::checkProcessHasNoneStartEvent)
         .flatMap(p -> eventSubscriptionBehavior.subscribeToEvents(element, context).map(ok -> p))
         .flatMap(
@@ -126,6 +127,7 @@ public final class CallActivityProcessor
               if (propagateAllParentVariablesEnabled) {
                 stateBehavior.copyAllVariablesToProcessInstance(
                     callActivityInstanceKey,
+                    element,
                     childProcessInstanceKey,
                     rootProcessInstanceKey,
                     storageOrdinal,
@@ -137,6 +139,7 @@ public final class CallActivityProcessor
                 // process instance.
                 stateBehavior.copyLocalVariablesToProcessInstance(
                     callActivityInstanceKey,
+                    element,
                     childProcessInstanceKey,
                     rootProcessInstanceKey,
                     storageOrdinal,
@@ -444,7 +447,12 @@ public final class CallActivityProcessor
 
   private Either<Failure, DeployedProcess> getLatestProcessVersion(
       final DirectBuffer processId, final String tenantId) {
-    final var process = stateBehavior.getLatestProcessVersion(processId, tenantId);
+    // Without an active version, fall back to the latest one so a draining version still raises
+    // the "being deleted" incident instead of "not found"
+    final var process =
+        stateBehavior
+            .getLatestActiveProcessVersion(processId, tenantId)
+            .or(() -> stateBehavior.getLatestProcessVersion(processId, tenantId));
     return process
         .<Either<Failure, DeployedProcess>>map(Either::right)
         .orElseGet(
@@ -476,18 +484,17 @@ public final class CallActivityProcessor
                         ErrorType.CALLED_ELEMENT_ERROR)));
   }
 
-  private Either<Failure, DeployedProcess> rejectIfDraining(final DeployedProcess process) {
-    if (process.isDraining()) {
-      return Either.left(
-          new Failure(
-              String.format(
-                  "Expected to call process with BPMN process id '%s' and version %d (key %d), but it is being deleted.",
-                  BufferUtil.bufferAsString(process.getBpmnProcessId()),
-                  process.getVersion(),
-                  process.getKey()),
-              ErrorType.CALLED_ELEMENT_ERROR));
-    }
-    return Either.right(process);
+  /**
+   * Draining and suspended versions keep running their instances but take no new ones. Resolving
+   * the incident retries this check, so the call goes through once the version is resumed.
+   */
+  private Either<Failure, DeployedProcess> rejectIfCannotCreateNewInstances(
+      final DeployedProcess process) {
+    return ProcessInstanceCreationHelper.cannotCreateNewInstancesReason(
+            process, stateBehavior.isSuspended(process.getKey()))
+        .<Either<Failure, DeployedProcess>>map(
+            reason -> Either.left(new Failure(reason, ErrorType.CALLED_ELEMENT_ERROR)))
+        .orElseGet(() -> Either.right(process));
   }
 
   private Either<Failure, DeployedProcess> checkProcessHasNoneStartEvent(

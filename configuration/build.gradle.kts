@@ -1,7 +1,10 @@
 import buildlogic.ArtifactKind
 import buildlogic.artifactKind
 
-plugins { id("buildlogic.server-conventions") }
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.spring-configuration-metadata-conventions")
+}
 
 // Build-time tooling (GenerateDefaults) that is run against the Spring configuration metadata. It is
 // kept out of `main` so it is not packaged in the module jar.
@@ -63,7 +66,6 @@ dependencies {
   annotationProcessor(libs.org.springframework.boot.spring.boot.configuration.processor)
   api(libs.org.springframework.spring.beans)
   api(libs.org.springframework.spring.context)
-  implementation(project(":operate-common"))
   implementation(project(":zeebe-gateway"))
   implementation(project(":zeebe-broker"))
   implementation(project(":zeebe-cluster-config-api"))
@@ -74,11 +76,13 @@ dependencies {
   implementation(project(":camunda-db-rdbms"))
   implementation(project(":zeebe-gateway-rest"))
   implementation(project(":zeebe-atomix-messaging-api"))
-  implementation(project(":zeebe-workflow-engine"))
+  implementation(project(":zeebe-workflow-engine-api"))
   implementation(project(":zeebe-exporter-common"))
   implementation(project(":zeebe-exporter-config-support"))
   implementation(project(":dynamic-node-id-provider"))
   implementation(project(":zeebe-util"))
+  implementation(project(":zeebe-bpmn-model"))
+  implementation(libs.jakarta.annotation.jakarta.annotation.api)
   implementation(project(":camunda-search-domain"))
   implementation(project(":document-store"))
   implementation(project(":document-api"))
@@ -97,6 +101,8 @@ dependencies {
   api(libs.org.apache.commons.commons.text)
   testImplementation(project(":zeebe-atomix-utils"))
   testImplementation(libs.org.mockito.mockito.core)
+  testImplementation(libs.net.jqwik.jqwik)
+  testImplementation(libs.net.jqwik.jqwik.api)
   testImplementation(libs.org.springframework.spring.test)
   testImplementation(libs.org.springframework.boot.spring.boot.test)
   testImplementation(libs.org.apache.logging.log4j.log4j.core.test)

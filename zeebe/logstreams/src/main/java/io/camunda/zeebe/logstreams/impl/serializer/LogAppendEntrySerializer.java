@@ -7,18 +7,19 @@
  */
 package io.camunda.zeebe.logstreams.impl.serializer;
 
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.metadataOffset;
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.setKey;
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.setMetadataLength;
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.setPosition;
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.setSourceEventPosition;
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.setTimestamp;
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.setVersion;
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.skipProcessing;
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.valueOffset;
-import static io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor.zeroReserved;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.metadataOffset;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.setKey;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.setMetadataLength;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.setPosition;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.setSourceEventPosition;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.setTimestamp;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.setVersion;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.skipProcessing;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.valueOffset;
+import static io.camunda.zeebe.log.format.framing.LogEntryDescriptor.zeroReserved;
 
-import io.camunda.zeebe.logstreams.impl.log.LogEntryDescriptor;
+import io.camunda.zeebe.log.format.framing.DataFrameDescriptor;
+import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
 import java.util.Objects;
 import org.agrona.MutableDirectBuffer;

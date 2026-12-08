@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.conditional;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.zeebe.engine.processing.Rejection;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.EventHandle;
 import io.camunda.zeebe.engine.processing.common.EventTriggerBehavior;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
@@ -75,7 +76,8 @@ public class ConditionalEvaluationEvaluateProcessor
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final ExpressionProcessor expressionProcessor,
-      final StorageOrdinalProvider storageOrdinalProvider) {
+      final StorageOrdinalProvider storageOrdinalProvider,
+      final CaseBehavior caseBehavior) {
     stateWriter = writers.state();
     responseWriter = writers.response();
     rejectionWriter = writers.rejection();
@@ -94,14 +96,15 @@ public class ConditionalEvaluationEvaluateProcessor
             processState,
             eventTriggerBehavior,
             stateBehavior,
-            storageOrdinalProvider);
+            storageOrdinalProvider,
+            caseBehavior);
   }
 
   @Override
   public void processRecord(final TypedRecord<ConditionalEvaluationRecord> command) {
     final var record = command.getValue();
 
-    final var authorizedTenants = tenantCheck.resolveAuthorizedTenants(command.getAuthInfo());
+    final var authorizedTenants = tenantCheck.resolveAuthorizedTenants(command);
     final var tenantCheckResult =
         tenantCheck.checkTenantsRequiringPrincipal(
             List.of(record.getTenantId()),
@@ -150,8 +153,8 @@ public class ConditionalEvaluationEvaluateProcessor
               storageOrdinal);
 
       if (activated) {
-        // Only report instances that were actually started; a draining definition is skipped and
-        // must not appear in the EVALUATED event or the response.
+        // Only report instances that were actually started; a suspended or draining definition is
+        // skipped and must not appear in the EVALUATED event or the response.
         record.addStartedProcessInstance(
             match.processDefinitionKey(), processInstanceKey, storageOrdinal);
       }

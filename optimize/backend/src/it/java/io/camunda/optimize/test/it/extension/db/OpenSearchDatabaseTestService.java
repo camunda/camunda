@@ -575,6 +575,16 @@ public class OpenSearchDatabaseTestService extends DatabaseTestService {
   }
 
   @Override
+  public long getDocumentVersion(final String indexName, final String entryId) {
+    return getOptimizeOpenSearchClient()
+        .get(
+            RequestDSL.getRequest(indexName, entryId),
+            Object.class,
+            "Could not retrieve entry from index " + indexName + " with id " + entryId)
+        .version();
+  }
+
+  @Override
   public <T> Optional<T> getDatabaseEntryById(
       final String indexName, final String entryId, final Class<T> type) {
     return Optional.ofNullable(
@@ -830,6 +840,26 @@ public class OpenSearchDatabaseTestService extends DatabaseTestService {
   @Override
   public boolean indexExists(final String indexOrAliasName, final Boolean addMappingFeatures) {
     return indexExists(indexOrAliasName);
+  }
+
+  @Override
+  public int getNumberOfShards(final String indexAliasName) throws IOException {
+    final String index = getOptimizeOpenSearchClient().applyIndexPrefixes(indexAliasName).get(0);
+    final IndexSettings settings =
+        getOptimizeOpenSearchClient()
+            .getOpenSearchClient()
+            .indices()
+            .getSettings(r -> r.index(index))
+            .result()
+            .values()
+            .iterator()
+            .next()
+            .settings();
+    final Object shards =
+        settings.numberOfShards() != null
+            ? settings.numberOfShards()
+            : settings.index().numberOfShards();
+    return Integer.parseInt(String.valueOf(shards));
   }
 
   @Override

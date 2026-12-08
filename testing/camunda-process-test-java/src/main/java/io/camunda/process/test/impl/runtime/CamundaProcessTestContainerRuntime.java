@@ -18,10 +18,12 @@ package io.camunda.process.test.impl.runtime;
 import io.camunda.client.api.response.Topology;
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerContext;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.containers.CamundaContainer;
 import io.camunda.process.test.impl.containers.CamundaContainer.MultiTenancyConfiguration;
 import io.camunda.process.test.impl.containers.ConnectorsContainer;
 import io.camunda.process.test.impl.containers.ContainerFactory;
+import io.camunda.process.test.impl.containers.ManagedScriptsImage;
 import io.camunda.process.test.impl.runtime.logging.CamundaLogEntry;
 import io.camunda.process.test.impl.runtime.logging.ConnectorsLogEntry;
 import io.camunda.process.test.impl.runtime.logging.LogEntry;
@@ -84,12 +86,13 @@ public class CamundaProcessTestContainerRuntime
   private boolean isStarted = false;
 
   public CamundaProcessTestContainerRuntime(
-      final CamundaProcessTestRuntimeBuilder builder, final ContainerFactory containerFactory) {
+      final CamundaProcessTestRuntimeBuilderImpl builder, final ContainerFactory containerFactory) {
     this.containerFactory = containerFactory;
 
     camundaClientBuilderFactory = builder.getConfiguredCamundaClientBuilderFactory();
     isMultiTenancyEnabled = builder.isMultiTenancyEnabled();
-    connectorsEnabled = builder.isConnectorsEnabled();
+    // Managed scripts run in the Connectors runtime.
+    connectorsEnabled = builder.isConnectorsEnabled() || builder.isManagedScriptsEnabled();
 
     network = Network.newNetwork();
 
@@ -112,7 +115,7 @@ public class CamundaProcessTestContainerRuntime
     }
   }
 
-  private void createAdditionalContainers(final CamundaProcessTestRuntimeBuilder builder) {
+  private void createAdditionalContainers(final CamundaProcessTestRuntimeBuilderImpl builder) {
     final ContainerContext containerContext = new ContainerContext(network, containers);
     builder
         .getContainerProviders()
@@ -131,7 +134,7 @@ public class CamundaProcessTestContainerRuntime
    * {@see https://github.com/camunda/camunda/issues/29854}
    */
   private ElasticsearchContainer createElasticsearchContainer(
-      final Network network, final CamundaProcessTestRuntimeBuilder builder) {
+      final Network network, final CamundaProcessTestRuntimeBuilderImpl builder) {
     final ElasticsearchContainer container =
         containerFactory
             .createElasticsearchContainer(
@@ -150,7 +153,7 @@ public class CamundaProcessTestContainerRuntime
   }
 
   private CamundaContainer createCamundaContainer(
-      final Network network, final CamundaProcessTestRuntimeBuilder builder) {
+      final Network network, final CamundaProcessTestRuntimeBuilderImpl builder) {
     final CamundaContainer container =
         containerFactory
             .createCamundaContainer(
@@ -174,12 +177,9 @@ public class CamundaProcessTestContainerRuntime
   }
 
   private ConnectorsContainer createConnectorsContainer(
-      final Network network, final CamundaProcessTestRuntimeBuilder builder) {
+      final Network network, final CamundaProcessTestRuntimeBuilderImpl builder) {
     final ConnectorsContainer container =
-        containerFactory
-            .createConnectorsContainer(
-                builder.getConnectorsDockerImageName(), builder.getConnectorsDockerImageVersion())
-            .withImagePullPolicy(getImagePullPolicy(builder.getConnectorsDockerImageVersion()))
+        newConnectorsContainer(builder)
             .withLogConsumer(
                 createContainerJsonLogger(
                     builder.getConnectorsLoggerName(), ConnectorsLogEntry.class))
@@ -194,10 +194,35 @@ public class CamundaProcessTestContainerRuntime
       container.withMultiTenancy();
     }
 
+    if (builder.isManagedScriptsEnabled()) {
+      // Before the environment of the user, which can change it.
+      container.withEnv(ManagedScriptsImage.envVars());
+    }
+
     container.withEnv(builder.getConnectorsEnvVars());
     builder.getConnectorsExposedPorts().forEach(container::addExposedPort);
 
     return container;
+  }
+
+  private ConnectorsContainer newConnectorsContainer(
+      final CamundaProcessTestRuntimeBuilderImpl builder) {
+    final String imageName = builder.getConnectorsDockerImageName();
+    final String imageVersion = builder.getConnectorsDockerImageVersion();
+    if (!builder.isManagedScriptsEnabled()) {
+      return containerFactory
+          .createConnectorsContainer(imageName, imageVersion)
+          .withImagePullPolicy(getImagePullPolicy(imageVersion));
+    }
+    ManagedScriptsImage.checkConnectorsVersion(imageName, imageVersion);
+    // The image is built locally: the pull policy applies to its base image only.
+    final ManagedScriptsImage image =
+        new ManagedScriptsImage(
+            imageName + ":" + imageVersion,
+            builder.getManagedScriptsPythonVersion(),
+            builder.getManagedScriptsNodeVersion());
+    return containerFactory.createManagedScriptsConnectorsContainer(
+        image, shouldAlwaysPullImage(imageVersion));
   }
 
   @Override
@@ -313,8 +338,8 @@ public class CamundaProcessTestContainerRuntime
     return normalizedVersion.contains("snapshot") || normalizedVersion.contains("latest");
   }
 
-  public static CamundaProcessTestRuntimeBuilder newBuilder() {
-    return new CamundaProcessTestRuntimeBuilder();
+  public static CamundaProcessTestRuntimeBuilderImpl newBuilder() {
+    return new CamundaProcessTestRuntimeBuilderImpl();
   }
 
   public static CamundaProcessTestRuntime newDefaultRuntime() {

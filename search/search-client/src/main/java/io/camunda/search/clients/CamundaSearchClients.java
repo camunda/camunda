@@ -21,6 +21,7 @@ import io.camunda.search.entities.AuditLogEntity;
 import io.camunda.search.entities.AuthorizationEntity;
 import io.camunda.search.entities.BatchOperationEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemEntity;
+import io.camunda.search.entities.CaseEntity;
 import io.camunda.search.entities.ClusterVariableEntity;
 import io.camunda.search.entities.CorrelatedMessageSubscriptionEntity;
 import io.camunda.search.entities.DecisionDefinitionEntity;
@@ -60,6 +61,7 @@ import io.camunda.search.entities.UsageMetricTUStatisticsEntity;
 import io.camunda.search.entities.UserEntity;
 import io.camunda.search.entities.UserTaskEntity;
 import io.camunda.search.entities.VariableEntity;
+import io.camunda.search.entities.VariableHistoryItemEntity;
 import io.camunda.search.entities.WaitStateEntity;
 import io.camunda.search.entities.WaitStateStatisticsEntity;
 import io.camunda.search.exception.CamundaSearchException;
@@ -77,6 +79,7 @@ import io.camunda.search.query.AuditLogQuery;
 import io.camunda.search.query.AuthorizationQuery;
 import io.camunda.search.query.BatchOperationItemQuery;
 import io.camunda.search.query.BatchOperationQuery;
+import io.camunda.search.query.CaseQuery;
 import io.camunda.search.query.ClusterVariableQuery;
 import io.camunda.search.query.CorrelatedMessageSubscriptionQuery;
 import io.camunda.search.query.DecisionDefinitionQuery;
@@ -119,6 +122,7 @@ import io.camunda.search.query.UsageMetricsQuery;
 import io.camunda.search.query.UsageMetricsTUQuery;
 import io.camunda.search.query.UserQuery;
 import io.camunda.search.query.UserTaskQuery;
+import io.camunda.search.query.VariableHistoryItemQuery;
 import io.camunda.search.query.VariableNameQuery;
 import io.camunda.search.query.VariableQuery;
 import io.camunda.search.query.WaitStateStatisticsQuery;
@@ -199,6 +203,11 @@ public class CamundaSearchClients implements SearchClientsProxy {
   public SearchQueryResult<AgentInstanceEntity> searchAgentInstances(
       final AgentInstanceQuery query) {
     return doSearchWithReader(requireScopedReaders().agentInstanceReader(), query);
+  }
+
+  @Override
+  public SearchQueryResult<CaseEntity> searchCases(final CaseQuery query) {
+    return doSearchWithReader(requireScopedReaders().caseReader(), query);
   }
 
   @Override
@@ -597,6 +606,18 @@ public class CamundaSearchClients implements SearchClientsProxy {
   public VariableEntity getVariable(final long key) {
     return doGetWithReader(requireScopedReaders().variableReader(), key)
         .orElseThrow(() -> entityByKeyNotFoundException("Variable", key));
+  }
+
+  @Override
+  public SearchQueryResult<VariableHistoryItemEntity> searchVariableHistoryItems(
+      final VariableHistoryItemQuery query) {
+    return doSearchWithReader(requireScopedReaders().variableHistoryReader(), query);
+  }
+
+  @Override
+  public VariableHistoryItemEntity getVariableHistoryItem(final long key) {
+    return doGetWithReader(requireScopedReaders().variableHistoryReader(), key)
+        .orElseThrow(() -> entityByKeyNotFoundException("Variable history item", key));
   }
 
   @Override

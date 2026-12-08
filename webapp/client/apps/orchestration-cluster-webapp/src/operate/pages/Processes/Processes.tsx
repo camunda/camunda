@@ -454,6 +454,9 @@ const Processes: React.FC<Props> = ({
 												placeholder={t('operate.processes.filters.searchByName')}
 												items={processItems}
 												itemToString={(item) => item?.label ?? ''}
+												shouldFilterItem={({inputValue, item}) =>
+													!inputValue || item.label.toLowerCase().includes(inputValue.toLowerCase())
+												}
 												selectedItem={selectedProcess}
 												disabled={mode !== 'list' || (isMultiTenancyEnabled && tenantId === undefined)}
 												title={notChangeableTitle}
@@ -485,7 +488,11 @@ const Processes: React.FC<Props> = ({
 												itemToString={(item) =>
 													item === 'all' || item === undefined || item === null
 														? t('operate.processes.filters.allVersions')
-														: String(item)
+														: matchingDefinitions
+																	.filter((definition) => definition.version === item)
+																	.every((definition) => definition.state === 'DELETED')
+															? t('operate.operationsLog.filters.deletedVersion', {version: item})
+															: String(item)
 												}
 												selectedItem={process ? selectedVersion : version}
 												disabled={!isDefinitionsReady || versionNumbers.length === 0 || mode !== 'list'}

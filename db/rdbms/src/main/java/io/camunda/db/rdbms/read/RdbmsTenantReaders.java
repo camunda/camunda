@@ -14,6 +14,7 @@ import io.camunda.db.rdbms.read.service.AuditLogDbReader;
 import io.camunda.db.rdbms.read.service.AuthorizationDbReader;
 import io.camunda.db.rdbms.read.service.BatchOperationDbReader;
 import io.camunda.db.rdbms.read.service.BatchOperationItemDbReader;
+import io.camunda.db.rdbms.read.service.CaseDbReader;
 import io.camunda.db.rdbms.read.service.ClusterVariableDbReader;
 import io.camunda.db.rdbms.read.service.CorrelatedMessageSubscriptionDbReader;
 import io.camunda.db.rdbms.read.service.DecisionDefinitionDbReader;
@@ -50,6 +51,7 @@ import io.camunda.db.rdbms.read.service.UsageMetricsDbReader;
 import io.camunda.db.rdbms.read.service.UserDbReader;
 import io.camunda.db.rdbms.read.service.UserTaskDbReader;
 import io.camunda.db.rdbms.read.service.VariableDbReader;
+import io.camunda.db.rdbms.read.service.VariableHistoryDbReader;
 import io.camunda.db.rdbms.read.service.WaitStateDbReader;
 import io.camunda.db.rdbms.read.service.WaitStateStatisticsDbReader;
 import io.camunda.db.rdbms.write.RdbmsMapperBundle;
@@ -68,6 +70,7 @@ public record RdbmsTenantReaders(
     BatchOperationDbReader batchOperationReader,
     BatchOperationItemDbReader batchOperationItemReader,
     ClusterVariableDbReader clusterVariableReader,
+    CaseDbReader caseReader,
     CorrelatedMessageSubscriptionDbReader correlatedMessageSubscriptionReader,
     DecisionDefinitionDbReader decisionDefinitionReader,
     DecisionInstanceDbReader decisionInstanceReader,
@@ -106,6 +109,7 @@ public record RdbmsTenantReaders(
     UserDbReader userReader,
     UserTaskDbReader userTaskReader,
     VariableDbReader variableReader,
+    VariableHistoryDbReader variableHistoryReader,
     WaitStateDbReader waitStateReader,
     WaitStateStatisticsDbReader waitStateStatisticsReader) {
 
@@ -120,6 +124,7 @@ public record RdbmsTenantReaders(
         new BatchOperationDbReader(mappers.batchOperationMapper(), readerConfig),
         new BatchOperationItemDbReader(mappers.batchOperationMapper(), readerConfig),
         new ClusterVariableDbReader(mappers.clusterVariableMapper(), readerConfig),
+        new CaseDbReader(),
         new CorrelatedMessageSubscriptionDbReader(
             mappers.correlatedMessageSubscriptionMapper(), readerConfig),
         new DecisionDefinitionDbReader(mappers.decisionDefinitionMapper(), readerConfig),
@@ -161,6 +166,7 @@ public record RdbmsTenantReaders(
         new UserDbReader(mappers.userMapper(), readerConfig),
         new UserTaskDbReader(mappers.userTaskMapper(), readerConfig),
         new VariableDbReader(mappers.variableMapper(), readerConfig),
+        new VariableHistoryDbReader(),
         new WaitStateDbReader(mappers.waitStateMapper(), readerConfig),
         new WaitStateStatisticsDbReader(mappers.waitStateMapper(), readerConfig));
   }
@@ -205,6 +211,8 @@ public record RdbmsTenantReaders(
         userTaskReader,
         variableReader,
         clusterVariableReader,
+        variableHistoryReader,
+        caseReader,
         auditLogReader,
         incidentProcessInstanceStatisticsByErrorReader,
         incidentProcessInstanceStatisticsByDefinitionReader,

@@ -3,6 +3,10 @@
 This project contains code for the starter and worker, which are used during our benchmarks.
 It is a Spring Boot application using the `camunda-spring-boot-starter`.
 
+The Camunda Load Tester can be configured and deployed using [the
+`camunda-load-tests` Helm
+chart](https://camunda.github.io/camunda-load-tests-helm/).
+
 ## Running locally
 
 The application uses Spring profiles to select the role:
@@ -46,27 +50,11 @@ Both roles serve `/health/readiness` and `/health/liveness` on port 9600 (no `/a
   was deployed. The web server, and with it both health endpoints, starts only after that.
 - **Readiness (worker):** ready once the cluster topology was retrieved. The topology request
   retries every error, so a pod that cannot authenticate stays not ready.
-- **Liveness (starter):** DOWN when no start request succeeded for
-  `load-tester.starter.liveness-max-no-success-age` (default 2 minutes). The clock starts once
-  connected, and the age has to exceed the interval between two requests. Backpressure answers
+- **Liveness (starter):** DOWN when no start request succeeded for the larger of 2 minutes and
+  twice the interval between two requests. The clock starts once connected. Backpressure answers
   (gRPC `RESOURCE_EXHAUSTED`, HTTP 429) count as success, every other failure does not.
 - **Liveness (worker):** none. A worker without jobs cannot be told apart from one without load.
 
-A startup probe on `/health/readiness` restarts a pod that never connects. Reference configuration
-for the Helm chart, which does not apply it yet:
-
-```yaml
-startupProbe:
-  httpGet: { path: /health/readiness, port: http }
-  periodSeconds: 10
-  failureThreshold: 30
-readinessProbe:
-  httpGet: { path: /health/readiness, port: http }
-  periodSeconds: 10
-# starter only
-livenessProbe:
-  httpGet: { path: /health/liveness, port: http }
-  periodSeconds: 10
-  failureThreshold: 3
-```
-
+A startup probe on `/health/readiness` restarts a pod that never connects. See
+the [`camunda-load-tests`](https://camunda.github.io/camunda-load-tests-helm/)
+for the recommended configuration of these probes.

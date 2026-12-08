@@ -8,10 +8,11 @@
 
 import {type Page} from '@playwright/test';
 import {BasePage, View} from '#/pages/BasePage';
+import {mockAdminClientConfig} from './mockAdminClientConfig';
 
 class AddMappingRuleModal extends View {
 	get dialog() {
-		return this.page.getByRole('dialog', {name: 'Add mapping rule'});
+		return this.page.getByRole('dialog', {name: 'Create new mapping rule'});
 	}
 
 	get mappingRuleIdInput() {
@@ -19,7 +20,7 @@ class AddMappingRuleModal extends View {
 	}
 
 	get nameInput() {
-		return this.dialog.getByRole('textbox', {name: 'Name', exact: true});
+		return this.dialog.getByRole('textbox', {name: 'Mapping rule name', exact: true});
 	}
 
 	get claimNameInput() {
@@ -31,7 +32,15 @@ class AddMappingRuleModal extends View {
 	}
 
 	get saveButton() {
-		return this.dialog.getByRole('button', {name: 'Save'});
+		return this.dialog.getByRole('button', {name: 'Create mapping rule'});
+	}
+
+	get cancelButton() {
+		return this.dialog.getByRole('button', {name: 'Cancel'}).filter({hasText: 'Cancel'});
+	}
+
+	get closeButton() {
+		return this.dialog.getByRole('button', {name: 'Cancel'}).filter({hasNotText: 'Cancel'});
 	}
 }
 
@@ -41,7 +50,7 @@ class EditMappingRuleModal extends View {
 	}
 
 	get nameInput() {
-		return this.dialog.getByRole('textbox', {name: 'Name', exact: true});
+		return this.dialog.getByRole('textbox', {name: 'Mapping rule name', exact: true});
 	}
 
 	get claimNameInput() {
@@ -53,7 +62,7 @@ class EditMappingRuleModal extends View {
 	}
 
 	get saveButton() {
-		return this.dialog.getByRole('button', {name: 'Save'});
+		return this.dialog.getByRole('button', {name: 'Update mapping rule'});
 	}
 }
 
@@ -63,7 +72,7 @@ class DeleteMappingRuleModal extends View {
 	}
 
 	get confirmButton() {
-		return this.dialog.getByRole('button', {name: 'Delete'});
+		return this.dialog.getByRole('button', {name: 'Delete mapping rule'});
 	}
 }
 
@@ -79,12 +88,16 @@ class AdminMappingRulesPage extends BasePage {
 		this.deleteModal = new DeleteMappingRuleModal(page);
 	}
 
+	async mockClientConfig(script?: string) {
+		await mockAdminClientConfig(this.page, script);
+	}
+
 	async goto() {
 		return this.page.goto('/admin/mapping-rules');
 	}
 
 	get addButton() {
-		return this.page.getByRole('button', {name: 'Add mapping rule'});
+		return this.page.getByRole('button', {name: 'Create mapping rule'});
 	}
 
 	get searchInput() {

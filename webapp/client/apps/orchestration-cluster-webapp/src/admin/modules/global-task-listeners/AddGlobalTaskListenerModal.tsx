@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {Field, Form} from 'react-final-form';
+import {Field, Form, type FieldMetaState} from 'react-final-form';
 import {useTranslation} from 'react-i18next';
 import {X} from '@camunda/design-system/icons';
 import {
@@ -31,7 +31,8 @@ import type {
 	GlobalTaskListenerEventType,
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {useGlobalTaskListenerMutations} from './useGlobalTaskListenerMutations';
-import {isValidId} from '#/admin/modules/shared/identifierPattern';
+import {isCustomIdPattern, isValidId} from '#/admin/modules/shared/identifierPattern';
+import {isDuplicateGlobalTaskListenerIdError} from './isDuplicateGlobalTaskListenerIdError';
 import {getEventTypeOptions, syncAllEventType, toRequestEventTypes} from './eventTypes';
 
 type FormValues = {
@@ -52,12 +53,20 @@ const INITIAL_VALUES: FormValues = {
 	priority: 50,
 };
 
+function getListenerIdError(meta: FieldMetaState<string>): string | undefined {
+	if (meta.submitError && !meta.dirtySinceLastSubmit) {
+		return meta.submitError;
+	}
+	return meta.touched ? meta.error : undefined;
+}
+
 type Props = {
 	isOpen: boolean;
+	idPattern: string | null | undefined;
 	onClose: () => void;
 };
 
-const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, onClose}) => {
+const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 	const {t} = useTranslation();
 	const {create} = useGlobalTaskListenerMutations();
 	const eventTypeOptions = getEventTypeOptions(t);
@@ -81,7 +90,7 @@ const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, onClose}) => {
 				{isOpen ? (
 					<Form<FormValues>
 						initialValues={INITIAL_VALUES}
-						onSubmit={(values: FormValues) => {
+						onSubmit={async (values: FormValues) => {
 							const body: CreateGlobalTaskListenerRequestBody = {
 								id: values.id,
 								type: values.type,
@@ -90,19 +99,32 @@ const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, onClose}) => {
 								afterNonGlobal: values.afterNonGlobal === 'true',
 								priority: values.priority,
 							};
-							create.mutate(body, {onSuccess: onClose});
+							try {
+								await create.mutateAsync(body);
+								onClose();
+								return undefined;
+							} catch (error) {
+								if (isDuplicateGlobalTaskListenerIdError(error)) {
+									return {id: t('admin.globalTaskListeners.globalTaskListenerIdAlreadyExistsError')};
+								}
+								return undefined;
+							}
 						}}
 						validate={({id, type, eventTypes, retries, priority}) => ({
 							id: !id
 								? t('admin.globalTaskListeners.globalTaskListenerIdRequiredError')
-								: isValidId(id)
+								: isValidId(id, idPattern)
 									? undefined
-									: t('admin.globalTaskListeners.globalTaskListenerIdInvalidError'),
+									: isCustomIdPattern(idPattern)
+										? t('admin.configuredIdPatternInvalidError', {pattern: idPattern})
+										: t('admin.globalTaskListeners.globalTaskListenerIdInvalidError'),
 							type: !type
 								? t('admin.globalTaskListeners.listenerTypeRequiredError')
-								: isValidId(type)
+								: isValidId(type, idPattern)
 									? undefined
-									: t('admin.globalTaskListeners.listenerTypeInvalidError'),
+									: isCustomIdPattern(idPattern)
+										? t('admin.configuredIdPatternInvalidError', {pattern: idPattern})
+										: t('admin.globalTaskListeners.listenerTypeInvalidError'),
 							eventTypes: eventTypes.length > 0 ? undefined : t('admin.globalTaskListeners.eventTypeRequiredError'),
 							retries:
 								Number.isInteger(retries) && retries >= 1 ? undefined : t('admin.globalTaskListeners.retriesMinError'),
@@ -130,27 +152,31 @@ const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, onClose}) => {
 								<DialogBody>
 									<form onSubmit={handleSubmit} className="flex flex-col gap-4">
 										<Field name="id">
-											{({input, meta}) => (
-												<div className="flex flex-col gap-1.5">
-													<Label htmlFor="globalTaskListenerId">
-														{t('admin.globalTaskListeners.globalTaskListenerIdFieldLabel')}
-													</Label>
-													<Input
-														id="globalTaskListenerId"
-														placeholder={t('admin.globalTaskListeners.globalTaskListenerIdFieldPlaceholder')}
-														value={input.value}
-														onChange={input.onChange}
-														autoFocus
-														aria-invalid={Boolean(meta.error && meta.touched)}
-														invalidText={meta.touched ? meta.error : undefined}
-														helperText={
-															meta.touched && meta.error
-																? undefined
-																: t('admin.globalTaskListeners.globalTaskListenerIdFieldHelperText')
-														}
-													/>
-												</div>
-											)}
+											{({input, meta}) => {
+												const errorMessage = getListenerIdError(meta);
+												return (
+													<div className="flex flex-col gap-1.5">
+														<Label htmlFor="globalTaskListenerId">
+															{t('admin.globalTaskListeners.globalTaskListenerIdFieldLabel')}
+														</Label>
+														<Input
+															id="globalTaskListenerId"
+															placeholder={t('admin.globalTaskListeners.globalTaskListenerIdFieldPlaceholder')}
+															value={input.value}
+															onChange={input.onChange}
+															onBlur={input.onBlur}
+															autoFocus
+															aria-invalid={Boolean(errorMessage)}
+															invalidText={errorMessage}
+															helperText={
+																errorMessage
+																	? undefined
+																	: t('admin.globalTaskListeners.globalTaskListenerIdFieldHelperText')
+															}
+														/>
+													</div>
+												);
+											}}
 										</Field>
 										<Field name="type">
 											{({input, meta}) => (
@@ -161,6 +187,7 @@ const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, onClose}) => {
 														placeholder={t('admin.globalTaskListeners.listenerTypeFieldPlaceholder')}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 														helperText={
@@ -206,6 +233,7 @@ const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, onClose}) => {
 														step={1}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 														helperText={
@@ -248,6 +276,7 @@ const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, onClose}) => {
 														step={1}
 														value={input.value}
 														onChange={input.onChange}
+														onBlur={input.onBlur}
 														aria-invalid={Boolean(meta.error && meta.touched)}
 														invalidText={meta.touched ? meta.error : undefined}
 														helperText={
@@ -266,7 +295,7 @@ const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, onClose}) => {
 										{t('admin.globalTaskListeners.cancelButton')}
 									</Button>
 									<Button type="button" loading={create.isPending} onClick={form.submit}>
-										{t('admin.globalTaskListeners.saveButton')}
+										{t('admin.globalTaskListeners.createButton')}
 									</Button>
 								</DialogFooter>
 							</>

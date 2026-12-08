@@ -116,6 +116,8 @@ import {
 	queryProcessDefinitions,
 	getProcessDefinitionInstanceStatistics,
 	getProcessDefinitionInstanceVersionStatistics,
+	suspendProcessDefinitions,
+	resumeProcessDefinitions,
 } from './process-definition';
 import {createDeployment, deleteResource, getResource, getResourceContent} from './resource';
 import {
@@ -137,6 +139,7 @@ import {
 	unassignMappingFromRole,
 	queryMappingRulesByRole,
 } from './role';
+import {listSecrets} from './secret';
 import {broadcastSignal} from './signal';
 import {
 	createTenant,
@@ -286,6 +289,8 @@ const endpoints = {
 	queryProcessDefinitions,
 	getProcessDefinitionInstanceStatistics,
 	getProcessDefinitionInstanceVersionStatistics,
+	suspendProcessDefinitions,
+	resumeProcessDefinitions,
 	getProcessInstance,
 	queryProcessInstances,
 	cancelProcessInstance,
@@ -317,6 +322,7 @@ const endpoints = {
 	assignMappingToRole,
 	unassignMappingFromRole,
 	queryMappingRulesByRole,
+	listSecrets,
 	broadcastSignal,
 	createTenant,
 	getTenant,
@@ -887,6 +893,10 @@ export {
 	getProcessDefinitionInstanceVersionStatisticsRequestBodySchema,
 	getProcessDefinitionInstanceVersionStatisticsResponseBodySchema,
 	processDefinitionInstanceVersionStatisticsSchema,
+	suspendProcessDefinitionsRequestBodySchema,
+	suspendProcessDefinitionsResponseBodySchema,
+	resumeProcessDefinitionsRequestBodySchema,
+	resumeProcessDefinitionsResponseBodySchema,
 	type ProcessDefinition,
 	type ProcessDefinitionState,
 	type ProcessDefinitionStatistic,
@@ -903,6 +913,10 @@ export {
 	type GetProcessDefinitionInstanceVersionStatisticsRequestBody,
 	type GetProcessDefinitionInstanceVersionStatisticsResponseBody,
 	type ProcessDefinitionInstanceVersionStatistics,
+	type SuspendProcessDefinitionsRequestBody,
+	type SuspendProcessDefinitionsResponseBody,
+	type ResumeProcessDefinitionsRequestBody,
+	type ResumeProcessDefinitionsResponseBody,
 } from './process-definition';
 export {
 	problemDetailsSchema,
@@ -972,6 +986,18 @@ export {
 	type QueryMappingRulesByRoleRequestBody,
 	type QueryMappingRulesByRoleResponseBody,
 } from './role';
+export {
+	secretStatusSchema,
+	secretStatusFilterSchema,
+	listSecretsFilterSchema,
+	listSecretsRequestBodySchema,
+	listSecretsResponseBodySchema,
+	type SecretStatus,
+	type SecretStatusFilter,
+	type ListSecretsFilter,
+	type ListSecretsRequestBody,
+	type ListSecretsResponseBody,
+} from './secret';
 export {
 	broadcastSignalRequestBodySchema,
 	broadcastSignalResponseBodySchema,

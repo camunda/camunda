@@ -19,10 +19,9 @@ import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration.Pro
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.archiver.ArchiveBatch.BasicArchiveBatch;
 import io.camunda.exporter.tasks.archiver.ArchiveBatch.ProcessInstanceArchiveBatch;
-import io.camunda.exporter.tasks.archiver.ArchiveByIdTaskSupplier.ArchiveDocIdsBatch;
-import io.camunda.exporter.tasks.archiver.ArchiveByIdTaskSupplier.IdWithRouting;
-import io.camunda.exporter.tasks.util.AsyncRepeatUntil;
+import io.camunda.exporter.tasks.util.AsyncDocumentPipeline.DocumentBatch;
 import io.camunda.exporter.tasks.util.DateOfArchivedDocumentsUtil;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.exporter.tasks.util.OpensearchRepository;
 import io.camunda.search.schema.config.RetentionConfiguration;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
@@ -41,7 +40,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -56,7 +54,6 @@ import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.Time;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch._types.query_dsl.QueryBuilders;
-import org.opensearch.client.opensearch._types.query_dsl.TermsQuery;
 import org.opensearch.client.opensearch.core.BulkRequest;
 import org.opensearch.client.opensearch.core.BulkResponse;
 import org.opensearch.client.opensearch.core.CountRequest;
@@ -90,6 +87,7 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
   private final CamundaExporterMetrics metrics;
   private final OpenSearchGenericClient genericClient;
   private final Cache<String, String> lifeCyclePolicyApplied;
+  private final ArchiveByIdPipeline archiveByIdPipeline;
 
   public OpenSearchArchiverRepository(
       final int partitionId,
@@ -119,6 +117,15 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
     this.metrics = metrics;
     this.genericClient = genericClient;
     lifeCyclePolicyApplied = buildLifeCycleAppliedCache(config.getRetention(), logger);
+
+    archiveByIdPipeline =
+        new ArchiveByIdPipeline(
+            config,
+            this::reindexDocumentsById,
+            this::deleteDocumentsById,
+            this::setIndexLifeCycle,
+            metrics,
+            logger);
   }
 
   private static Cache<String, String> buildLifeCycleAppliedCache(
@@ -299,70 +306,14 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
   public CompletableFuture<Void> moveDocumentsById(
       final String sourceIndexName,
       final String destinationIndexName,
-      final Map<String, List<String>> keysByField,
-      final Map<String, String> inclusionFilters,
-      final Map<String, String> exclusionFilters,
+      final FilterByKeysQuery<String> filter,
       final Executor executor) {
 
-    final ArchiveByIdTaskSupplier<FieldValue> taskSupplier =
-        new ArchiveByIdTaskSupplier<>(
-            config,
-            sourceIndexName,
-            destinationIndexName,
-            (searchAfter, size) ->
-                getArchiveDocIdsBatch(
-                    sourceIndexName,
-                    keysByField,
-                    inclusionFilters,
-                    exclusionFilters,
-                    searchAfter,
-                    size),
-            this::reindexDocumentsById,
-            this::deleteDocumentsById,
-            executor,
-            metrics,
-            logger);
-
-    final var timer = Timer.start();
-    return AsyncRepeatUntil.repeatUntil(
-            taskSupplier::moveNextBatch, count -> taskSupplier.isComplete())
-        .thenComposeAsync(
-            ignored -> {
-              // always trigger set life cycle, which checks whether the policy was previously
-              // applied and, if so, skips it. If nothing moved and the destination index is
-              // not present, we already set .allowNoIndices(true), which prevents it from erroring.
-              // However, if nothing moved because we previously moved them, but the call errored
-              // at the put policy stage, this will reapply the policy and ensure no index is
-              // left without the ILM policy.
-              return setIndexLifeCycle(destinationIndexName);
-            },
-            executor)
-        .thenApply(
-            ignored -> {
-              logger.trace(
-                  "Successfully completed archiving {} to the {} index, moved {} docs in {}s",
-                  sourceIndexName,
-                  destinationIndexName,
-                  taskSupplier.getTotalArchived(),
-                  taskSupplier.getTotalTimeTakenMs() / 1000);
-
-              metrics.measureArchiveIndexDuration(
-                  sourceIndexName, timer, taskSupplier.getTotalArchived());
-              return ignored;
-            })
-        .whenComplete(
-            (val, err) -> {
-              if (err != null) {
-                logger.warn(
-                    "Failed archiving {} to the {} index, moved {} docs so far in {}s, error={}",
-                    sourceIndexName,
-                    destinationIndexName,
-                    taskSupplier.getTotalArchived(),
-                    taskSupplier.getTotalTimeTakenMs() / 1000,
-                    err.getMessage(),
-                    err);
-              }
-            });
+    return archiveByIdPipeline.moveBetweenIndexes(
+        (searchAfter, size) -> getArchiveDocIdsBatch(sourceIndexName, filter, searchAfter, size),
+        sourceIndexName,
+        destinationIndexName,
+        executor);
   }
 
   @Override
@@ -388,14 +339,12 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
   }
 
   @VisibleForTesting
-  CompletableFuture<ArchiveDocIdsBatch<FieldValue>> getArchiveDocIdsBatch(
+  CompletableFuture<DocumentBatch<IdWithRouting, SearchAfter>> getArchiveDocIdsBatch(
       final String sourceIndexName,
-      final Map<String, List<String>> keysByField,
-      final Map<String, String> inclusionFilters,
-      final Map<String, String> exclusionFilters,
-      final List<FieldValue> searchAfter,
+      final FilterByKeysQuery<String> filter,
+      final SearchAfter searchAfter,
       final int size) {
-    final Query query = buildFilterQuery(keysByField, inclusionFilters, exclusionFilters);
+    final Query query = toQuery(filter);
     final Builder requestBuilder =
         new Builder()
             .trackTotalHits(t -> t.enabled(false))
@@ -411,8 +360,8 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
             .source(s -> s.fetch(false))
             .sort(sort -> sort.field(field -> field.field("id").order(SortOrder.Asc)));
 
-    if (searchAfter != null && !searchAfter.isEmpty()) {
-      requestBuilder.searchAfter(searchAfter);
+    if (searchAfter != null) {
+      ((SearchAfterImpl) searchAfter).apply(requestBuilder);
     }
 
     final var timer = Timer.start();
@@ -423,23 +372,24 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
             response -> {
               final List<Hit<Object>> hits = response.hits().hits();
               if (hits.isEmpty()) {
-                return ArchiveDocIdsBatch.empty();
+                return DocumentBatch.empty();
               }
-              return ArchiveDocIdsBatch.from(
+
+              return DocumentBatch.from(
                   hits.stream()
                       .map(h -> new IdWithRouting(h.id(), h.routing(), h.seqNo(), h.primaryTerm()))
                       .toList(),
-                  hits.getLast().sort());
+                  new SearchAfterImpl(hits.getLast().sort()));
             });
   }
 
   @VisibleForTesting
-  CompletableFuture<Long> reindexDocumentsById(
+  CompletableFuture<Integer> reindexDocumentsById(
       final String sourceIndexName,
       final String destinationIndexName,
       final List<IdWithRouting> docs) {
     if (docs.isEmpty()) {
-      return CompletableFuture.completedFuture(0L);
+      return CompletableFuture.completedFuture(0);
     }
 
     final var docIds = docs.stream().map(IdWithRouting::id).toList();
@@ -461,8 +411,8 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
               return getReindexedDocumentsCount(response);
             },
             executor)
-        .whenCompleteAsync(
-            (total, error) -> metrics.measureArchiverReindex(total, timer), executor);
+        .whenCompleteAsync((total, error) -> metrics.measureArchiverReindex(total, timer), executor)
+        .thenApply(Math::toIntExact);
   }
 
   private static void validateReindexResponse(
@@ -485,10 +435,10 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
   }
 
   @VisibleForTesting
-  CompletableFuture<Long> deleteDocumentsById(
+  CompletableFuture<Integer> deleteDocumentsById(
       final String sourceIndexName, final List<IdWithRouting> docs) {
     if (docs.isEmpty()) {
-      return CompletableFuture.completedFuture(0L);
+      return CompletableFuture.completedFuture(0);
     }
 
     final var operations =
@@ -512,7 +462,8 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
     return sendRequestAsync(() -> client.bulk(request))
         .thenApplyAsync(response -> getDeletedDocCount(sourceIndexName, response), executor)
         .whenCompleteAsync(
-            (idsSize, error) -> metrics.measureArchiverDelete(idsSize, timer), executor);
+            (idsSize, error) -> metrics.measureArchiverDelete(idsSize, timer), executor)
+        .thenApply(Math::toIntExact);
   }
 
   private long getDeletedDocCount(final String sourceIndex, final BulkResponse response) {
@@ -923,49 +874,6 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
     return new BasicArchiveBatch(date, ids);
   }
 
-  private TermsQuery buildIdTermsQuery(final String idFieldName, final List<String> idValues) {
-    return QueryBuilders.terms()
-        .field(idFieldName)
-        .terms(terms -> terms.value(idValues.stream().map(FieldValue::of).toList()))
-        .build();
-  }
-
-  private Query buildFilterQuery(
-      final Map<String, List<String>> keysByField, final Map<String, String> inclusionFilters) {
-    return buildFilterQuery(keysByField, inclusionFilters, Map.of());
-  }
-
-  private Query buildFilterQuery(
-      final Map<String, List<String>> keysByField,
-      final Map<String, String> inclusionFilters,
-      final Map<String, String> exclusionFilters) {
-    final var boolBuilder = QueryBuilders.bool();
-
-    // Match any keys
-    if (!keysByField.isEmpty()) {
-      final var keysBoolBuilder = QueryBuilders.bool();
-      for (final var entry : keysByField.entrySet()) {
-        keysBoolBuilder.should(buildIdTermsQuery(entry.getKey(), entry.getValue()).toQuery());
-      }
-      keysBoolBuilder.minimumShouldMatch("1");
-      boolBuilder.filter(keysBoolBuilder.build().toQuery());
-    }
-
-    // Match all additional inclusion filters
-    for (final var filter : inclusionFilters.entrySet()) {
-      boolBuilder.filter(
-          f -> f.term(t -> t.field(filter.getKey()).value(FieldValue.of(filter.getValue()))));
-    }
-
-    // Exclude all docs matching exclusion filters
-    for (final var filter : exclusionFilters.entrySet()) {
-      boolBuilder.mustNot(
-          f -> f.term(t -> t.field(filter.getKey()).value(FieldValue.of(filter.getValue()))));
-    }
-
-    return boolBuilder.build().toQuery();
-  }
-
   private <T> CompletableFuture<T> sendRequestAsync(final RequestSender<T> sender) {
     try {
       return sender.sendRequest();
@@ -1012,6 +920,14 @@ public final class OpenSearchArchiverRepository extends OpensearchRepository
         .sort(sort -> sort.field(field -> field.field(sortField).order(SortOrder.Asc)))
         .size(size)
         .build();
+  }
+
+  record SearchAfterImpl(List<FieldValue> values) implements SearchAfter {
+    void apply(final Builder requestBuilder) {
+      if (values != null && !values.isEmpty()) {
+        requestBuilder.searchAfter(values);
+      }
+    }
   }
 
   private record AddPolicyRequestBody(@JsonProperty("policy_id") String policyId) {}

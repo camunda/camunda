@@ -14,8 +14,8 @@ on:
         default: false
         description: >-
           When true, skip uploading the distball/m2 tarball to the GitHub artifact API.
-          Only ci.yml's docker-checks job consumes that artifact; standalone callers with no
-          such consumer should set this to true to skip the unused upload.
+          ci.yml's docker-checks consumes both artifacts, and the Gradle parity check consumes the
+          distball on fork PRs; standalone callers with no such consumers should set this to true.
 
 env:
   GCS_BUILD_CACHE_BUCKET: camunda-monorepo-ci-artifacts
@@ -28,8 +28,8 @@ env:
 jobs:
   build-distball:
     name: "Build / Distribution Tarball"
-    # GHA artifact API for ci.yml's docker-checks (GitHub-hosted); GCS for self-hosted
-    # gcp-perf consumers, since the artifact API is throughput-capped there.
+    # GHA artifact API for ci.yml's GitHub-hosted consumers; GCS for self-hosted gcp-perf
+    # consumers, since the artifact API is throughput-capped there.
     runs-on: gcp-perf-core-8-default
     timeout-minutes: 30
     permissions:
@@ -49,8 +49,9 @@ jobs:
           maven-cache-key-modifier: build-shared
           dockerhub-readonly: true
           vault-address: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           minimus: true
       - uses: ./.github/actions/build-zeebe
         id: build-zeebe
@@ -79,7 +80,7 @@ jobs:
             --exclude='*.repositories' \
             -cf m2-installed.tar -C "${HOME}/.m2/repository/installed" .
           ls -lh m2-installed.tar
-      # docker-checks (GitHub-hosted, ci.yml only) consumes these via the artifact API.
+      # docker-checks consumes the distball via the artifact API.
       - name: Upload distball (artifact)
         if: ${{ !inputs.skip-artifact-upload }}
         uses: ./.github/actions/upload-artifact-with-retry
@@ -112,8 +113,9 @@ jobs:
         uses: ./.github/actions/gcs-build-cache-auth
         with:
           vault-addr: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - name: Authenticate to GCS build-cache (attempt 2 of 3)
         id: gcs-auth-2
         if: steps.gcs-auth-1.outcome == 'failure'
@@ -122,8 +124,9 @@ jobs:
         uses: ./.github/actions/gcs-build-cache-auth
         with:
           vault-addr: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - name: Authenticate to GCS build-cache (attempt 3 of 3)
         id: gcs-auth-3
         if: steps.gcs-auth-2.outcome == 'failure'
@@ -131,8 +134,9 @@ jobs:
         uses: ./.github/actions/gcs-build-cache-auth
         with:
           vault-addr: ${{ secrets.VAULT_ADDR }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
       - name: Upload distball to GCS
         # gcs-build-cache-auth runs unconditionally, but its internal Vault/WIF/setup-gcloud
         # steps no-op on fork PRs (no Vault access -- see gcs-build-cache-auth/action.yml),
@@ -172,6 +176,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           build_status: ${{ job.status }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

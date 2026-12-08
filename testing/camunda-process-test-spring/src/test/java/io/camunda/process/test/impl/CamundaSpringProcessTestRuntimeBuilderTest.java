@@ -19,12 +19,12 @@ import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.process.test.api.CamundaProcessTestRuntimeMode;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestRuntimeConfiguration;
 import io.camunda.process.test.impl.configuration.RemoteConfiguration;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRemoteRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilder;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilderImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeDefaults;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestSharedRuntime;
 import io.camunda.process.test.impl.runtime.CamundaSpringProcessTestRuntimeBuilder;
@@ -41,7 +41,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   @Test
   void shouldBuildManagedRuntimeByDefault() {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
     final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
         new CamundaProcessTestRuntimeConfiguration();
 
@@ -59,7 +60,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
       names = {"MANAGED", "SHARED"})
   void shouldBuildDefaultRuntime(final CamundaProcessTestRuntimeMode runtimeMode) {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
     final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
         new CamundaProcessTestRuntimeConfiguration();
 
@@ -85,7 +87,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
       names = {"MANAGED", "SHARED"})
   void shouldConfigureCamundaRuntime(final CamundaProcessTestRuntimeMode runtimeMode) {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
     final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
         new CamundaProcessTestRuntimeConfiguration();
 
@@ -120,7 +123,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
       names = {"MANAGED", "SHARED"})
   void shouldConfigureConnectorsRuntime(final CamundaProcessTestRuntimeMode runtimeMode) {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
     final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
         new CamundaProcessTestRuntimeConfiguration();
 
@@ -152,10 +156,38 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   }
 
   @ParameterizedTest
+  @EnumSource(
+      value = CamundaProcessTestRuntimeMode.class,
+      names = {"MANAGED", "SHARED"})
+  void shouldConfigureManagedScripts(final CamundaProcessTestRuntimeMode runtimeMode) {
+    // given
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
+    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
+        new CamundaProcessTestRuntimeConfiguration();
+
+    runtimeConfiguration.setRuntimeMode(runtimeMode);
+    runtimeConfiguration.setManagedScriptsEnabled(true);
+    // The first Connectors version with managed scripts.
+    runtimeConfiguration.setConnectorsDockerImageVersion("8.11.0");
+    runtimeConfiguration.setManagedScriptsPythonVersion("3.12");
+    runtimeConfiguration.setManagedScriptsNodeVersion("22");
+
+    // when
+    CamundaSpringProcessTestRuntimeBuilder.buildRuntime(runtimeBuilder, runtimeConfiguration);
+
+    // then
+    assertThat(runtimeBuilder.isManagedScriptsEnabled()).isTrue();
+    assertThat(runtimeBuilder.getManagedScriptsPythonVersion()).isEqualTo("3.12");
+    assertThat(runtimeBuilder.getManagedScriptsNodeVersion()).isEqualTo("22");
+  }
+
+  @ParameterizedTest
   @EnumSource(CamundaProcessTestRuntimeMode.class)
   void shouldConfigureClusterSecrets(final CamundaProcessTestRuntimeMode runtimeMode) {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
     final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
         new CamundaProcessTestRuntimeConfiguration();
 
@@ -175,7 +207,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   @Test
   void shouldBuildDefaultRemoteRuntime() {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
     final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
         new CamundaProcessTestRuntimeConfiguration();
 
@@ -199,7 +232,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   @Test
   void shouldConfigureRemoteRuntimeAddresses() {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
     final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
         new CamundaProcessTestRuntimeConfiguration();
 
@@ -229,7 +263,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   @Test
   void shouldBuildSharedRuntime() {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
+    final CamundaProcessTestRuntimeBuilderImpl runtimeBuilder =
+        new CamundaProcessTestRuntimeBuilderImpl();
     final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
         new CamundaProcessTestRuntimeConfiguration();
 

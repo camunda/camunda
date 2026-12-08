@@ -10,7 +10,7 @@ import {useCallback} from 'react';
 import {createFileRoute, useNavigate, type ErrorComponentProps} from '@tanstack/react-router';
 import {useSuspenseQuery} from '@tanstack/react-query';
 import {PageLayout} from '@camunda/design-system';
-import {assertAdminSectionAvailable} from '#/admin/adminSections';
+import {assertAdminSectionAvailable, loadAdminSectionConfig} from '#/admin/adminSections';
 import {AdminMappingRulesPage} from '#/admin/pages/AdminMappingRulesPage';
 import {getMappingRulesRequestBody} from '#/admin/modules/mapping-rules/getMappingRulesRequestBody';
 import {mappingRulesSearchSchema, type MappingRulesSearch} from '#/admin/modules/mapping-rules/searchSchema';
@@ -21,12 +21,15 @@ import {GenericErrorPage} from '#/shared/pages/shadcn.components/GenericErrorPag
 
 export const Route = createFileRoute('/_shadcn/_auth/admin/mapping-rules/')({
 	validateSearch: mappingRulesSearchSchema,
-	beforeLoad: () => {
-		assertAdminSectionAvailable('mapping-rules');
+	beforeLoad: async ({context: {queryClient}}) => {
+		assertAdminSectionAvailable('mapping-rules', await loadAdminSectionConfig(queryClient));
 	},
 	loaderDeps: ({search}) => ({search}),
 	loader: async ({context: {queryClient}, deps: {search}}) => {
-		await queryClient.query(queries.queryMappingRules(getMappingRulesRequestBody(search)));
+		await Promise.all([
+			queryClient.query(queries.queryMappingRules(getMappingRulesRequestBody(search))),
+			queryClient.query(queries.adminClientConfig()),
+		]);
 	},
 	errorComponent: function AdminMappingRulesErrorPage({error, reset}: ErrorComponentProps) {
 		if (error instanceof ForbiddenError) {
@@ -46,6 +49,7 @@ export const Route = createFileRoute('/_shadcn/_auth/admin/mapping-rules/')({
 		const search = Route.useSearch();
 		const navigate = useNavigate();
 		const {data} = useSuspenseQuery(queries.queryMappingRules(getMappingRulesRequestBody(search)));
+		const {data: clientConfig} = useSuspenseQuery(queries.adminClientConfig());
 
 		const handleSearchChange = useCallback(
 			(next: Partial<MappingRulesSearch>) => {
@@ -58,6 +62,7 @@ export const Route = createFileRoute('/_shadcn/_auth/admin/mapping-rules/')({
 			<AdminMappingRulesPage
 				mappingRules={data.items}
 				totalItems={data.page.totalItems}
+				idPattern={clientConfig.idPattern}
 				search={search}
 				onSearchChange={handleSearchChange}
 			/>

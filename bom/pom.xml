@@ -41,7 +41,7 @@
     <!-- Camunda License v1.0 header -->
     <license.header.file>${maven.multiModuleProjectDirectory}/parent/COPYING-HEADER.txt</license.header.file>
 
-    <plugin.version.flatten>1.9.0</plugin.version.flatten>
+    <plugin.version.flatten>1.10.1</plugin.version.flatten>
     <!-- Default: do not swap the reactor POM for the flattened one. Overridden to true only under
          the central-sonatype-publish profile, so pom-packaging modules publish a self-contained
          (coordinates + metadata + resolved dependency versions) POM to Maven Central without
@@ -50,7 +50,7 @@
     <flatten.updatePomFile>false</flatten.updatePomFile>
     <plugin.version.javadoc>3.12.0</plugin.version.javadoc>
     <plugin.version.license>5.1.2</plugin.version.license>
-    <plugin.version.spotless>3.11.0</plugin.version.spotless>
+    <plugin.version.spotless>3.12.0</plugin.version.spotless>
 
     <!--
       Define the skipChecks property here ONLY for the plugins defined in this module;
@@ -294,7 +294,6 @@
                 </includes>
                 <excludes>
                   <exclude>zeebe/load-tests/load-tester/**/*</exclude>
-                  <exclude>operate/**/*</exclude>
                 </excludes>
               </licenseSet>
             </licenseSets>
@@ -314,14 +313,12 @@
         <configuration combine.children="append">
           <flattenMode>bom</flattenMode>
           <!--
-            do not change the outputDirectory; it must remain the same one as the relative project
-            directory, as many plugins expect to resolve the project directory from the current POM
-            file's parent, and any plugin which would run post flatten would resolve the project
-            directory to the wrong one. For example, if you configure it to
-            ${project.build.directory}, then any plugin after will think that the project's
-            directory is not /parent/ but /parent/target, which may affect the execution of plugins
-            (e.g. resource file resolution)
+            Since flatten 1.10.0 the default is ${project.build.directory} (i.e. target/). As per
+            https://github.com/mojohaus/flatten-maven-plugin/releases/tag/1.10.0 setting this to
+            keep the old behavour so we do not break the validation that expects the flattened POM
+            to be in the same directory as the original POM.
             -->
+          <outputDirectory>${project.basedir}</outputDirectory>
         </configuration>
         <executions>
           <execution>

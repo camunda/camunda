@@ -9,12 +9,10 @@
 import {render} from 'vitest-browser-react';
 import {userEvent} from 'vitest/browser';
 import {TooltipProvider} from '@camunda/design-system';
-import {describe, expect, vi} from 'vitest';
+import {afterEach, describe, expect, vi} from 'vitest';
 import {it} from '#/vitest-modules/test-extend';
 import type {AuditLog} from '@camunda/camunda-api-zod-schemas/8.11';
 import {AdminOperationsLogPage, type AdminOperationsLogPageProps} from './AdminOperationsLogPage';
-
-const DEBOUNCED = {timeout: 3000};
 
 function createAuditLog(overrides: Partial<AuditLog> = {}): AuditLog {
 	return {
@@ -73,6 +71,10 @@ async function renderPage(overrides: Partial<AdminOperationsLogPageProps> = {}) 
 }
 
 describe('<AdminOperationsLogPage />', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it('should list the audit log columns', async () => {
 		// when
 		const {screen} = await renderPage();
@@ -169,6 +171,76 @@ describe('<AdminOperationsLogPage />', () => {
 
 		// then
 		await expect.element(screen.getByRole('cell', {name: '-'}).first()).toBeVisible();
+	});
+
+	it('should show a probe entry with its probe ID as the reference', async () => {
+		// given
+		const log = createAuditLog({
+			entityType: 'PROBE',
+			operationType: 'COMPLETE',
+			userTaskKey: null,
+			entityDescription: 'validate-configuration/io.camunda:aws-credential:1',
+		});
+
+		// when
+		const {screen} = await renderPage({auditLogs: [log]});
+
+		// then
+		await expect.element(screen.getByRole('cell', {name: 'Complete'})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Probe'})).toBeVisible();
+		await expect
+			.element(screen.getByRole('cell', {name: 'validate-configuration/io.camunda:aws-credential:1'}))
+			.toBeVisible();
+	});
+
+	it('should not show the probe ID of a failed probe entry as an error code', async () => {
+		// given
+		const log = createAuditLog({
+			entityType: 'PROBE',
+			operationType: 'CANCEL',
+			result: 'FAIL',
+			userTaskKey: null,
+			entityDescription: 'validate-configuration/io.camunda:aws-credential:1',
+		});
+
+		// when
+		const {screen} = await renderPage({auditLogs: [log]});
+
+		// then
+		await expect.element(screen.getByLabelText('Fail')).toBeVisible();
+		await expect.element(screen.getByText('Error code')).not.toBeInTheDocument();
+	});
+
+	it('should select the PROBE entity type', async () => {
+		// given
+		const {screen, onSearchChange} = await renderPage();
+
+		// when
+		await userEvent.click(screen.getByLabelText('Entity type'));
+		await userEvent.click(screen.getByRole('option', {name: 'Probe'}));
+
+		// then
+		expect(onSearchChange).toHaveBeenCalledWith({
+			entityType: 'PROBE',
+			relatedEntityType: undefined,
+			relatedEntityKey: undefined,
+			page: undefined,
+		});
+	});
+
+	it.for([
+		{label: 'Complete', operationType: 'COMPLETE'},
+		{label: 'Cancel', operationType: 'CANCEL'},
+	] as const)('should select the $label operation type that ends a probe', async ({label, operationType}) => {
+		// given
+		const {screen, onSearchChange} = await renderPage();
+
+		// when
+		await userEvent.click(screen.getByLabelText('Operation type'));
+		await userEvent.click(screen.getByRole('option', {name: label}));
+
+		// then
+		expect(onSearchChange).toHaveBeenCalledWith({operationType, page: undefined});
 	});
 
 	it('should hide the owner-type and owner-key filters while the entity type is not AUTHORIZATION', async () => {
@@ -285,26 +357,27 @@ describe('<AdminOperationsLogPage />', () => {
 	it('should filter by actor once the reader stops typing', async () => {
 		// given
 		const {screen, onSearchChange} = await renderPage();
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 
 		// when
 		await userEvent.fill(screen.getByLabelText('Actor'), 'demo');
 
 		// then
-		await vi.waitFor(() => expect(onSearchChange).toHaveBeenCalledWith({actor: 'demo', page: undefined}), DEBOUNCED);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(onSearchChange).toHaveBeenCalledWith({actor: 'demo', page: undefined});
 	});
 
 	it('should filter by owner key once the reader stops typing', async () => {
 		// given
 		const {screen, onSearchChange} = await renderPage({search: {entityType: 'AUTHORIZATION'}});
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 
 		// when
 		await userEvent.fill(screen.getByLabelText('Owner ID'), 'demo-user');
 
 		// then
-		await vi.waitFor(
-			() => expect(onSearchChange).toHaveBeenCalledWith({relatedEntityKey: 'demo-user', page: undefined}),
-			DEBOUNCED,
-		);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(onSearchChange).toHaveBeenCalledWith({relatedEntityKey: 'demo-user', page: undefined});
 	});
 
 	it('should reverse the sort order when the reader sorts a column', async () => {

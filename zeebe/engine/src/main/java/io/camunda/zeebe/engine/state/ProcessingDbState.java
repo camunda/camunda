@@ -24,6 +24,7 @@ import io.camunda.zeebe.engine.state.authorization.DbMappingRuleState;
 import io.camunda.zeebe.engine.state.authorization.DbMembershipState;
 import io.camunda.zeebe.engine.state.authorization.DbRoleState;
 import io.camunda.zeebe.engine.state.batchoperation.DbBatchOperationState;
+import io.camunda.zeebe.engine.state.cases.DbCaseState;
 import io.camunda.zeebe.engine.state.clock.DbClockState;
 import io.camunda.zeebe.engine.state.clustervariable.DbClusterVariableState;
 import io.camunda.zeebe.engine.state.compensation.DbCompensationSubscriptionState;
@@ -37,6 +38,7 @@ import io.camunda.zeebe.engine.state.distribution.DbDistributionState;
 import io.camunda.zeebe.engine.state.globallistener.DbGlobalListenersState;
 import io.camunda.zeebe.engine.state.globallistener.MutableGlobalListenersState;
 import io.camunda.zeebe.engine.state.group.DbGroupState;
+import io.camunda.zeebe.engine.state.hub.DbHubEventState;
 import io.camunda.zeebe.engine.state.immutable.PendingMessageSubscriptionState;
 import io.camunda.zeebe.engine.state.immutable.PendingProcessMessageSubscriptionState;
 import io.camunda.zeebe.engine.state.instance.DbElementInstanceState;
@@ -66,6 +68,7 @@ import io.camunda.zeebe.engine.state.mutable.MutableAsyncRequestState;
 import io.camunda.zeebe.engine.state.mutable.MutableAuthorizationState;
 import io.camunda.zeebe.engine.state.mutable.MutableBannedInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutableBatchOperationState;
+import io.camunda.zeebe.engine.state.mutable.MutableCaseState;
 import io.camunda.zeebe.engine.state.mutable.MutableClockState;
 import io.camunda.zeebe.engine.state.mutable.MutableClusterVariableState;
 import io.camunda.zeebe.engine.state.mutable.MutableCompensationSubscriptionState;
@@ -77,6 +80,7 @@ import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutableEventScopeInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutableFormState;
 import io.camunda.zeebe.engine.state.mutable.MutableGroupState;
+import io.camunda.zeebe.engine.state.mutable.MutableHubEventState;
 import io.camunda.zeebe.engine.state.mutable.MutableIncidentState;
 import io.camunda.zeebe.engine.state.mutable.MutableJobMetricsState;
 import io.camunda.zeebe.engine.state.mutable.MutableJobState;
@@ -92,6 +96,7 @@ import io.camunda.zeebe.engine.state.mutable.MutableMigrationState;
 import io.camunda.zeebe.engine.state.mutable.MutableMultiInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutablePolicyState;
 import io.camunda.zeebe.engine.state.mutable.MutablePolicyUpdateState;
+import io.camunda.zeebe.engine.state.mutable.MutableProbeState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessMessageSubscriptionState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
@@ -109,6 +114,7 @@ import io.camunda.zeebe.engine.state.mutable.MutableUserTaskState;
 import io.camunda.zeebe.engine.state.mutable.MutableVariableState;
 import io.camunda.zeebe.engine.state.policy.DbPolicyState;
 import io.camunda.zeebe.engine.state.policy.DbPolicyUpdateState;
+import io.camunda.zeebe.engine.state.probe.DbProbeState;
 import io.camunda.zeebe.engine.state.processing.DbBannedInstanceState;
 import io.camunda.zeebe.engine.state.routing.DbRoutingState;
 import io.camunda.zeebe.engine.state.secretreference.DbSecretReferenceState;
@@ -160,6 +166,7 @@ public class ProcessingDbState implements MutableProcessingState {
   private final MutableUserState userState;
   private final MutableClockState clockState;
   private final MutablePolicyState policyState;
+  private final MutableHubEventState hubEventState;
   private final MutableAuthorizationState authorizationState;
   private final MutableRoutingState routingState;
   private final MutableTenantState tenantState;
@@ -177,6 +184,8 @@ public class ProcessingDbState implements MutableProcessingState {
   private final MutableJobMetricsState jobMetricsState;
   private final MutableSecretReferenceState secretReferenceState;
   private final MutablePolicyUpdateState policyUpdateState;
+  private final MutableProbeState probeState;
+  private final MutableCaseState caseState;
   private final int partitionId;
 
   public ProcessingDbState(
@@ -241,6 +250,7 @@ public class ProcessingDbState implements MutableProcessingState {
     userState = new DbUserState(zeebeDb, transactionContext);
     clockState = new DbClockState(zeebeDb, transactionContext);
     policyState = new DbPolicyState(zeebeDb, transactionContext);
+    hubEventState = new DbHubEventState(partitionId, zeebeDb, transactionContext);
     authorizationState = new DbAuthorizationState(zeebeDb, transactionContext);
     routingState = new DbRoutingState(zeebeDb, transactionContext);
     roleState = new DbRoleState(zeebeDb, transactionContext);
@@ -257,6 +267,8 @@ public class ProcessingDbState implements MutableProcessingState {
     globalListenersState = new DbGlobalListenersState(zeebeDb, transactionContext);
     secretReferenceState = new DbSecretReferenceState(zeebeDb, transactionContext);
     policyUpdateState = new DbPolicyUpdateState(zeebeDb, transactionContext);
+    probeState = new DbProbeState(zeebeDb, transactionContext);
+    caseState = new DbCaseState(zeebeDb, transactionContext);
     if (config.isJobMetricsExportEnabled()) {
       jobMetricsState = new DbJobMetricsState(zeebeDb, transactionContext, clock, config);
     } else {
@@ -443,6 +455,11 @@ public class ProcessingDbState implements MutableProcessingState {
   }
 
   @Override
+  public MutableHubEventState getHubEventState() {
+    return hubEventState;
+  }
+
+  @Override
   public MutableRoleState getRoleState() {
     return roleState;
   }
@@ -510,6 +527,16 @@ public class ProcessingDbState implements MutableProcessingState {
   @Override
   public MutablePolicyUpdateState getPolicyUpdateState() {
     return policyUpdateState;
+  }
+
+  @Override
+  public MutableProbeState getProbeState() {
+    return probeState;
+  }
+
+  @Override
+  public MutableCaseState getCaseState() {
+    return caseState;
   }
 
   @Override

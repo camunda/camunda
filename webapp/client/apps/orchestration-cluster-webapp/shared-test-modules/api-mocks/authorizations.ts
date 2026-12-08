@@ -40,14 +40,16 @@ function createQueryAuthorizationsResponse(overrides?: {
 }
 
 const ADMIN_CLIENT_CONFIG = {
-	idPattern: '^[a-zA-Z0-9_~@.+-]{1,256}$',
+	idPattern: '^[a-zA-Z0-9_~@.+-]+$',
 	resourcePermissions: {
 		PROCESS_DEFINITION: ['READ_PROCESS_DEFINITION', 'READ_PROCESS_INSTANCE', 'CREATE_PROCESS_INSTANCE'],
 		USER_TASK: ['READ', 'UPDATE', 'CLAIM', 'COMPLETE'],
 		SECRET: ['READ'],
+		PROBE: ['CREATE', 'ANSWER'],
 		AUTHORIZATION: ['CREATE', 'READ', 'UPDATE', 'DELETE'],
 	},
 	defaultRoleIds: ['admin'],
+	isAdditionalIdpConfigured: 'false',
 };
 
 function createAdminClientConfigScript(overrides?: Partial<typeof ADMIN_CLIENT_CONFIG>): string {

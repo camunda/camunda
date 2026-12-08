@@ -16,6 +16,7 @@ import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.engine.state.mutable.MutablePolicyUpdateState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
@@ -49,9 +50,16 @@ public final class DbPolicyUpdateState implements MutablePolicyUpdateState {
   }
 
   @Override
-  public Optional<PersistedPolicyUpdate> getUpdate(final String updateId) {
-    this.updateId.wrapString(updateId);
-    return Optional.ofNullable(updateColumnFamily.get(this.updateId, PersistedPolicyUpdate::new));
+  public Optional<PersistedPolicyUpdate> getOpenUpdate() {
+    final var openUpdate = new PersistedPolicyUpdate();
+    final var found = new boolean[1];
+    updateColumnFamily.whileTrue(
+        (key, update) -> {
+          BufferUtil.copy(update, openUpdate);
+          found[0] = true;
+          return false;
+        });
+    return found[0] ? Optional.of(openUpdate) : Optional.empty();
   }
 
   @Override
@@ -64,11 +72,11 @@ public final class DbPolicyUpdateState implements MutablePolicyUpdateState {
   }
 
   @Override
-  public void bufferChunk(final PolicyUpdateRecord chunk) {
+  public void bufferChunk(final long key, final PolicyUpdateRecord chunk) {
     updateId.wrapString(chunk.getUpdateId());
     final var update =
         Optional.ofNullable(updateColumnFamily.get(updateId, PersistedPolicyUpdate::new))
-            .orElseGet(() -> new PersistedPolicyUpdate().setUpdate(chunk));
+            .orElseGet(() -> new PersistedPolicyUpdate().setUpdate(chunk).setUpdateKey(key));
     chunkIndex.wrapInt(chunk.getChunkIndex());
     if (!chunkColumnFamily.exists(updateIdAndChunkIndex)) {
       update.setBufferedChunkCount(update.getBufferedChunkCount() + 1);

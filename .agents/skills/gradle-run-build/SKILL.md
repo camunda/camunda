@@ -1,11 +1,11 @@
 ---
 name: gradle-run-build
-description: Use when compiling, testing, or packaging the monorepo with ./gradlew. Not for editing the Gradle build (use gradle-build-parity).
+description: Use when compiling, testing, or packaging the monorepo with gradle. Not for editing the Gradle build (use gradle-build-parity).
 ---
 
 # Running the Gradle build
 
-The Gradle build is experimental; Maven stays authoritative. Full reference:
+Gradle and Maven are expected to behave the same; Maven is used for releasing. Full reference:
 [`gradle/README.md`](../../../gradle/README.md) — read it when this skill is not enough, and
 update both together. Run everything from the repo root.
 
@@ -67,7 +67,8 @@ IT classes: same filter on the `it` task.
 - `-PuseMavenLocal`: add Maven Local to resolution. Only when needed.
 - `-Ptest.max.forks=N`: test JVM forks. Keep the default `1`: forks of one task share a port
   range and can hit bind failures. Update this once per-worker port isolation is merged.
-- `-Ptest.jvm.maxheap=2g`, `-Pparallel.tests`, `-Pjunit.thread.count=N`.
+- `-Ptest.jvm.maxheap=6g` (default `2g`), `-Pparallel.tests`, `-Pjunit.thread.count=N`.
+- `-Pjacoco`: JaCoCo coverage for `test` only, report in `build/reports/jacoco/test/`. Off by default.
 - `-PincludeSlowTests`, `-PincludePerformanceTests`, `-PincludeStraceTests`,
   `-PincludeRandomTests`.
 - Build and configuration caches are on. Check `UP-TO-DATE` / `FROM-CACHE` with `--info`.

@@ -467,6 +467,9 @@ public class SimpleSearchQueryMapper {
     ofNullable(source.getProcessInstanceKey())
         .map(SimpleSearchQueryMapper::getBasicStringFilter)
         .ifPresent(target::processInstanceKey);
+    ofNullable(source.getRootProcessInstanceKey())
+        .map(SimpleSearchQueryMapper::getBasicStringFilter)
+        .ifPresent(target::rootProcessInstanceKey);
     ofNullable(source.getElementInstanceKey()).ifPresent(target::elementInstanceKey);
     ofNullable(source.getTags()).ifPresent(target::tags);
   }
@@ -499,6 +502,7 @@ public class SimpleSearchQueryMapper {
         .userTaskKey(source.getUserTaskKey())
         .processDefinitionKey(source.getProcessDefinitionKey())
         .processInstanceKey(source.getProcessInstanceKey())
+        .rootProcessInstanceKey(source.getRootProcessInstanceKey())
         .elementInstanceKey(source.getElementInstanceKey())
         .tags(source.getTags());
 

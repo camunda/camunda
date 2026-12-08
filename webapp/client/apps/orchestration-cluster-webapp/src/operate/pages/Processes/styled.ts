@@ -19,6 +19,7 @@ import {
 	WarningFilled as BaseWarningFilled,
 } from '@carbon/react/icons';
 import {PanelHeader as BasePanelHeader} from '#/operate/shared/PanelHeader/PanelHeader';
+import {STICKY_RIGHT_CLASS} from '#/operate/shared/SortableTable/styled';
 
 const IndentedGroup = styled.div`
 	padding-left: var(--cds-spacing-06);
@@ -74,6 +75,10 @@ const InstancesTableContainer = styled.section`
 	height: 100%;
 	display: flex;
 	flex-direction: column;
+
+	td.${STICKY_RIGHT_CLASS} {
+		padding-block: 0;
+	}
 `;
 
 const BatchModificationActions = styled(Stack)`

@@ -59,6 +59,7 @@ camunda.Dockerfile          @camunda/orchestration-cluster
 /gradle/                    @camunda/orchestration-cluster
 # Convention-plugin exceptions (domain team owns, last match wins)
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.sbe-conventions.gradle.kts              @camunda/zeebe-distributed-platform
+/gradle/build-logic/conventions/src/main/kotlin/buildlogic.allowed-dependencies-conventions.gradle.kts @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.mutation-testing-conventions.gradle.kts              @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.netty-tcnative-runtime-conventions.gradle.kts @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.frontend-webjar-conventions.gradle.kts  @camunda/core-features
@@ -188,10 +189,14 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/backup-stores/       @camunda/zeebe-distributed-platform
 /zeebe/broker/              @camunda/zeebe-distributed-platform
 /zeebe/broker-client/       @camunda/zeebe-distributed-platform
+/zeebe/cluster-gossip/      @camunda/zeebe-distributed-platform
 /zeebe/dynamic-config/      @camunda/zeebe-distributed-platform
 /zeebe/dynamic-node-id-provider/ @camunda/zeebe-distributed-platform
 /zeebe/journal/             @camunda/zeebe-distributed-platform
+/zeebe/log-format/          @camunda/zeebe-distributed-platform
+/zeebe/log-records/         @camunda/zeebe-distributed-platform
 /zeebe/logstreams/          @camunda/zeebe-distributed-platform
+/zeebe/metadata-store/      @camunda/zeebe-distributed-platform
 /zeebe/rebalance/           @camunda/zeebe-distributed-platform
 /zeebe/restore/             @camunda/zeebe-distributed-platform
 /zeebe/restore-standalone/  @camunda/zeebe-distributed-platform
@@ -229,11 +234,13 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/bpmn-model/          @camunda/core-features
 /zeebe/dmn/                 @camunda/core-features
 /zeebe/engine/              @camunda/core-features
+/zeebe/engine-api/          @camunda/core-features
 /zeebe/expression-language/ @camunda/core-features
 /zeebe/feel/                @camunda/core-features
 /zeebe/feel-tagged-parameters/ @camunda/core-features
 /zeebe/exporter-api/        @camunda/core-features
 /zeebe/exporter-config-support/ @camunda/core-features
+/zeebe/cluster-behavior/ @camunda/zeebe-distributed-platform
 
 # Engine-expert skill
 /.agents/skills/engine-expert/ @korthout @camunda/core-features
@@ -274,11 +281,6 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/broker/src/main/java/io/camunda/zeebe/broker/engine/ @camunda/core-features
 /zeebe/broker/src/test/java/io/camunda/zeebe/broker/engine/ @camunda/core-features
 
-# Operate
-/operate/                   @camunda/core-features
-/operate/common/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java @camunda/core-features
-/operate/webapp/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java @camunda/core-features
-
 # Optimize
 /optimize/                  @camunda/core-features
 /optimize-distro/           @camunda/core-features
@@ -318,8 +320,6 @@ optimize.Dockerfile         @camunda/core-features
 /.github/actions/run-maven/ @camunda/core-features
 /.github/optimize/scripts/ @camunda/core-features
 /.github/workflows/assign-urgency-to-issue* @camunda/core-features
-/.github/workflows/operate-playwright.yml @camunda/core-features
-/.github/workflows/ci-operate.yml @camunda/core-features
 /.github/workflows/ci-webapp-client.yml @camunda/orchestration-cluster-webapps
 /.github/workflows/ci-webapp-run-ut-reuseable.yml @camunda/core-features
 /.github/workflows/ci-optimize.yml @camunda/core-features
@@ -354,6 +354,7 @@ optimize.Dockerfile         @camunda/core-features
 
 # Agents skills
 /.agents/skills/load-test-ops/ @camunda/reliability-testing
+/.agents/skills/rt-ext-contribution-review/ @camunda/reliability-testing
 /.agents/skills/mutation-testing/ @camunda/zeebe-distributed-platform
 
 ################################
@@ -376,16 +377,6 @@ optimize.Dockerfile         @camunda/core-features
 /zeebe/exporter-test/       @camunda/data-layer
 /zeebe/exporters/           @camunda/data-layer
 
-# Operate data processing
-/operate/archiver/          @camunda/data-layer
-/operate/importer/          @camunda/data-layer
-/operate/importer-8_6/      @camunda/data-layer
-/operate/importer-8_7/      @camunda/data-layer
-/operate/importer-common/   @camunda/data-layer
-/operate/schema/            @camunda/data-layer
-/operate/common/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java @camunda/data-layer
-/operate/webapp/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java @camunda/data-layer
-
 # Acceptance tests
 # Note: trailing /* (wildcard) not trailing / (globstar) — ensures these override the broad
 # /qa/ rule regardless of codeowners-plus sort order. Add new subdirs explicitly as they appear.
@@ -402,8 +393,6 @@ optimize.Dockerfile         @camunda/core-features
 /.github/actions/setup-aws-opensearch-env/* @camunda/data-layer
 /.github/workflows/ci-database-integration-tests-reusable.yml @camunda/data-layer
 /.github/workflows/data-layer-nightly-tests.yml @camunda/data-layer
-/.github/workflows/operate-test-backup-restore.yml @camunda/data-layer
-/.github/workflows/operate-test-importer.yml @camunda/data-layer
 
 ################################
 ## @camunda/distribution
@@ -435,15 +424,17 @@ optimize.Dockerfile         @camunda/core-features
 # Experience FE frontend skills
 /.agents/skills/frontend-feature/          @camunda/orchestration-cluster-webapps
 /.agents/skills/frontend-integration-test/ @camunda/orchestration-cluster-webapps
-/.agents/skills/frontend-operate-migrator/ @camunda/orchestration-cluster-webapps
 /.agents/skills/frontend-unit-test/        @camunda/orchestration-cluster-webapps
 
 # Operate frontend skills
-/.agents/skills/operate-engineering-loop/ @camunda/operate-admin-pod
-/.agents/skills/operate-frontend/         @camunda/operate-admin-pod
+/.agents/skills/operate-frontend/ @camunda/operate-admin-pod
 
 # Tasklist frontend skills
 /.agents/skills/tasklist-frontend/ @camunda/employee-engagement-tasklist
+
+# Physical tenants load testing skills, owned by Distributed Systems until the epic is done
+/load-tests/skills/physical-tenants-load-test/ @camunda/zeebe-distributed-platform
+/load-tests/skills/noisy-neighbour-report/ @camunda/zeebe-distributed-platform
 
 /.github/workflows/zeebe-release-stable-dry-run.yml @camunda/engineering-operations
 /.github/workflows/c8-orchestration-cluster-e2e-nightly-close-stale-fix-prs.yml    @camunda/test-automation-team
@@ -475,17 +466,19 @@ optimize.Dockerfile         @camunda/core-features
 /zeebe/qa/integration-tests/src/test/java/io/camunda/zeebe/it/shared/*/*/*   @camunda/core-features @camunda/zeebe-distributed-platform
 /zeebe/qa/integration-tests/src/test/java/io/camunda/zeebe/it/util/*         @camunda/core-features @camunda/zeebe-distributed-platform
 
-# Operate frontend: overrides the broad /operate/ rule above, which predates the
-# operate-frontend/operate-backend team split.
-/operate/client/            @camunda/operate-admin-pod
+# Optimize frontend: overrides the broad /optimize/ rule above.
+/optimize/client/           @camunda/optimize
 
-# Optimize frontend: overrides the broad /optimize/ rule above, which predates the
-# optimize-frontend/optimize-backend team split.
-/optimize/client/           @camunda/optimize-frontend
+# Optimize owns the Elasticsearch and OpenSearch exporters whose records it
+# imports. Overrides the broad /zeebe/exporters/ rule above (Data Layer), which
+# keeps the camunda-exporter and rdbms-exporter.
+/zeebe/exporters/elasticsearch-exporter/ @camunda/optimize
+/zeebe/exporters/opensearch-exporter/    @camunda/optimize
 
 # Unified webapp frontend: overrides the broad /webapp/ rule above, which covers
 # the Java BFF. Pod areas override the frontend default.
 /webapp/client/                                                       @camunda/orchestration-cluster-webapps
+/webapp/data-generator/                                               @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/routes/          @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/shared/          @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/admin/                    @camunda/operate-admin-pod
@@ -507,3 +500,9 @@ optimize.Dockerfile         @camunda/core-features
 /webapp/client/apps/orchestration-cluster-webapp/test/visual/operate/          @camunda/operate-admin-pod
 /webapp/client/apps/orchestration-cluster-webapp/test/visual/tasklist/         @camunda/employee-engagement-tasklist
 /webapp/client/apps/orchestration-cluster-webapp/test/visual/shared/           @camunda/orchestration-cluster-webapps
+
+# AI PR review trial (camunda/pr-review-agent): each pod owns its caller and config
+/.github/workflows/ai-pr-review-operate-admin.yml   @camunda/operate-admin-pod
+/.github/pr-review-agent/operate-admin.yml          @camunda/operate-admin-pod
+/.github/workflows/ai-pr-review-tasklist.yml        @camunda/employee-engagement-tasklist
+/.github/pr-review-agent/tasklist.yml               @camunda/employee-engagement-tasklist

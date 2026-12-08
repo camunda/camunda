@@ -25,6 +25,7 @@ import static io.camunda.zeebe.model.bpmn.impl.BpmnModelConstants.ZEEBE_VERSION;
 import io.camunda.zeebe.model.bpmn.builder.ProcessBuilder;
 import io.camunda.zeebe.model.bpmn.impl.BpmnImpl;
 import io.camunda.zeebe.model.bpmn.impl.BpmnParser;
+import io.camunda.zeebe.model.bpmn.impl.LegacyBpmnParser;
 import io.camunda.zeebe.model.bpmn.impl.instance.ActivationConditionImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.ActivityImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.AdHocSubProcessImpl;
@@ -239,6 +240,7 @@ import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebePropertiesImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebePropertyImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebePublishMessageImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeScriptImpl;
+import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeStageImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeSubscriptionImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeTaskDefinitionImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeTaskHeadersImpl;
@@ -273,10 +275,20 @@ import org.camunda.bpm.model.xml.impl.util.IoUtil;
  */
 public class Bpmn {
 
+  /**
+   * System property that, when {@code true}, makes parsing follow the {@code xsi:schemaLocation}
+   * hints in a model. Off by default. When on, the parser fetches the hinted schemas, including
+   * remote ones, restricted only by the {@code javax.xml.accessExternalSchema} system property.
+   */
+  public static final String FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY =
+      "camunda.security.bpmn.follow-schema-location-hints";
+
   public static final Bpmn INSTANCE = new BpmnImpl();
 
   /** the parser used by the Bpmn implementation. */
   private final BpmnParser bpmnParser = new BpmnParser();
+
+  private final BpmnParser legacyBpmnParser = new LegacyBpmnParser();
 
   private final ModelBuilder bpmnModelBuilder;
 
@@ -414,7 +426,9 @@ public class Bpmn {
   }
 
   protected BpmnModelInstance doReadModelFromInputStream(final InputStream is) {
-    return bpmnParser.parseModelFromStream(is);
+    final BpmnParser parser =
+        Boolean.getBoolean(FOLLOW_SCHEMA_LOCATION_HINTS_PROPERTY) ? legacyBpmnParser : bpmnParser;
+    return parser.parseModelFromStream(is);
   }
 
   protected void doWriteModelToFile(final File file, final BpmnModelInstance modelInstance) {
@@ -681,6 +695,7 @@ public class Bpmn {
     ZeebeJobPriorityDefinitionImpl.registerType(bpmnModelBuilder);
     ZeebeVersionTagImpl.registerType(bpmnModelBuilder);
     ZeebeCaseImpl.registerType(bpmnModelBuilder);
+    ZeebeStageImpl.registerType(bpmnModelBuilder);
     ZeebeAdHocImpl.registerType(bpmnModelBuilder);
     ZeebeLinkedResourceImpl.registerType(bpmnModelBuilder);
     ZeebeLinkedResourcesImpl.registerType(bpmnModelBuilder);

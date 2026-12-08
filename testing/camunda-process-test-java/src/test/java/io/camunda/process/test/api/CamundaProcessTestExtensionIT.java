@@ -47,6 +47,8 @@ import io.camunda.process.test.api.assertions.IncidentSelectors;
 import io.camunda.process.test.api.assertions.ProcessInstanceSelectors;
 import io.camunda.process.test.api.assertions.UserTaskSelectors;
 import io.camunda.process.test.api.assertions.VariableSelectors;
+import io.camunda.process.test.api.coverage.CoverageCollector;
+import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.coverage.model.CoverageReport;
 import io.camunda.process.test.api.coverage.model.CoverageRunReport;
 import io.camunda.process.test.api.coverage.model.ProcessCoverage;
@@ -55,21 +57,12 @@ import io.camunda.process.test.api.judge.MultimodalChatModelAdapter;
 import io.camunda.process.test.api.judge.ResolvedDocument;
 import io.camunda.process.test.api.mock.JobWorkerMockBuilder.JobWorkerMock;
 import io.camunda.process.test.api.mock.VariablesTable;
-import io.camunda.process.test.api.testCases.ImmutableProcessDefinitionSelector;
-import io.camunda.process.test.api.testCases.ImmutableProcessInstanceSelector;
-import io.camunda.process.test.api.testCases.ImmutableTestCase;
 import io.camunda.process.test.api.testCases.TestCase;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.api.testCases.TestCaseSource;
-import io.camunda.process.test.api.testCases.instructions.ImmutableAssertVariableInstruction;
-import io.camunda.process.test.api.testCases.instructions.ImmutableCreateProcessInstanceInstruction;
-import io.camunda.process.test.api.testCases.instructions.ImmutableMockJobWorkerCompleteJobInstruction;
-import io.camunda.process.test.impl.assertions.CamundaDataSource;
-import io.camunda.process.test.impl.coverage.CoverageCollector;
-import io.camunda.process.test.impl.coverage.CoverageTestDataCollector;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeDefaults;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -636,12 +629,7 @@ public class CamundaProcessTestExtensionIT {
         final Class<?> suite,
         final Instant suiteStartTime) {
       return coverageCollector.collectTestRunCoverage(
-          suite,
-          "run",
-          null,
-          CoverageTestDataCollector.collectData(
-              new CamundaDataSource(
-                  client, suiteStartTime, CamundaProcessTestRuntimeDefaults.QUERY_PAGE_LIMIT)));
+          CoverageTestIdentifier.of(suite, "run", null), client, suiteStartTime);
     }
 
     private BpmnModelInstance simpleGatewayProcess() {
@@ -667,10 +655,9 @@ public class CamundaProcessTestExtensionIT {
         final CoverageCollector coverageCollector, final String testName) {
       final CoverageReport coverageReport =
           coverageCollector.collectTestRunCoverage(
-              CamundaProcessTestExtensionIT.class,
-              testName,
-              null,
-              CoverageTestDataCollector.collectData(new CamundaDataSource(client)));
+              CoverageTestIdentifier.of(CamundaProcessTestExtensionIT.class, testName, null),
+              client,
+              null);
       return coverageReport.getSuites().stream()
           .flatMap(report -> report.getRuns().stream())
           .filter(run -> run.getName().equals(testName))
@@ -690,6 +677,8 @@ public class CamundaProcessTestExtensionIT {
           Bpmn.createExecutableProcess("process")
               .startEvent("start")
               .name("Start")
+              .serviceTask("task", task -> task.zeebeJobType("test"))
+              .name("Task")
               .endEvent("end")
               .name("End")
               .done();
@@ -1527,56 +1516,6 @@ public class CamundaProcessTestExtensionIT {
       assertThat(mockedJobWorker.getInvocations()).isEqualTo(3);
     }
 
-    @Test
-    void shouldMockJobWorkerWithVariablesExpressionViaJsonTestCase() {
-      // given: the JSON test-case 'variablesExpression' path evaluates the FEEL expression through
-      // the real CamundaClient (newEvaluateExpressionCommand against the broker), unlike the unit
-      // tests for this path, which stub the CamundaClient
-      final String jobType = "variables-expression-job";
-      final String processId = "process-" + jobType;
-      deployProcessModel(
-          Bpmn.createExecutableProcess(processId)
-              .startEvent()
-              .serviceTask("service-task-1")
-              .zeebeJobType(jobType)
-              .endEvent()
-              .done());
-
-      final TestCase testCase =
-          ImmutableTestCase.builder()
-              .name("variablesExpression via real FEEL engine")
-              .addInstructions(
-                  ImmutableMockJobWorkerCompleteJobInstruction.builder()
-                      .jobType(jobType)
-                      .variablesExpression("={ total: amount * 2 }")
-                      .build())
-              .addInstructions(
-                  ImmutableCreateProcessInstanceInstruction.builder()
-                      .processDefinitionSelector(
-                          ImmutableProcessDefinitionSelector.builder()
-                              .processDefinitionId(processId)
-                              .build())
-                      .putVariables("amount", 21)
-                      .build())
-              .addInstructions(
-                  ImmutableAssertVariableInstruction.builder()
-                      .processInstanceSelector(
-                          ImmutableProcessInstanceSelector.builder()
-                              .processDefinitionId(processId)
-                              .build())
-                      .variableName("total")
-                      .satisfiesExpression("total = 42")
-                      .build())
-              .build();
-
-      // when
-      testCaseRunner.run(testCase);
-
-      // then: the assertion instruction only passes if the broker actually evaluated the FEEL
-      // expression against the job's variables, rather than a mock echoing it back
-      assertThatProcessInstance(ProcessInstanceSelectors.byProcessId(processId)).isCompleted();
-    }
-
     private BpmnModelInstance processModelWithMultiInstanceServiceTask(final String jobType) {
       return Bpmn.createExecutableProcess("process-" + jobType)
           .startEvent()
@@ -1720,6 +1659,97 @@ public class CamundaProcessTestExtensionIT {
           .zeebeJobType("child-job")
           .endEvent("child-end")
           .done();
+    }
+  }
+
+  @Nested
+  class MockDmnDecisionTests {
+
+    @Test
+    void shouldMockDmnDecisionWithVersionTag() {
+      // given
+      final long processDefinitionKey =
+          deployProcessModel(
+              Bpmn.createExecutableProcess("process-with-version-tag-decision")
+                  .startEvent()
+                  .businessRuleTask(
+                      "call-decision",
+                      task ->
+                          task.zeebeCalledDecisionId("version-tag-decision")
+                              .zeebeBindingType(ZeebeBindingType.versionTag)
+                              .zeebeVersionTag("1.3.0")
+                              .zeebeResultVariable("result"))
+                  .endEvent()
+                  .done());
+
+      processTestContext
+          .mockDmnDecision()
+          .withDecisionId("version-tag-decision")
+          .withVersionTag("1.3.0")
+          .thenReturn("mocked-output");
+
+      // when
+      final ProcessInstanceEvent processInstanceEvent =
+          client
+              .newCreateInstanceCommand()
+              .processDefinitionKey(processDefinitionKey)
+              .send()
+              .join();
+
+      // then
+      assertThatProcessInstance(processInstanceEvent)
+          .isCompleted()
+          .hasVariable("result", "mocked-output");
+    }
+
+    @Test
+    void shouldMockDmnDecisionWithDifferentVersionTags() {
+      // given
+      final long processDefinitionKey =
+          deployProcessModel(
+              Bpmn.createExecutableProcess("process-with-two-version-tag-decisions")
+                  .startEvent()
+                  .businessRuleTask(
+                      "call-decision-1.2.0",
+                      task ->
+                          task.zeebeCalledDecisionId("two-version-tags-decision")
+                              .zeebeBindingType(ZeebeBindingType.versionTag)
+                              .zeebeVersionTag("1.2.0")
+                              .zeebeResultVariable("result120"))
+                  .businessRuleTask(
+                      "call-decision-1.3.0",
+                      task ->
+                          task.zeebeCalledDecisionId("two-version-tags-decision")
+                              .zeebeBindingType(ZeebeBindingType.versionTag)
+                              .zeebeVersionTag("1.3.0")
+                              .zeebeResultVariable("result130"))
+                  .endEvent()
+                  .done());
+
+      processTestContext
+          .mockDmnDecision()
+          .withDecisionId("two-version-tags-decision")
+          .withVersionTag("1.2.0")
+          .thenReturn("output-of-1.2.0");
+      processTestContext
+          .mockDmnDecision()
+          .withDecisionId("two-version-tags-decision")
+          .withVersionTag("1.3.0")
+          .thenReturn("output-of-1.3.0");
+
+      // when
+      final ProcessInstanceEvent processInstanceEvent =
+          client
+              .newCreateInstanceCommand()
+              .processDefinitionKey(processDefinitionKey)
+              .send()
+              .join();
+
+      // then
+      assertThatProcessInstance(processInstanceEvent)
+          .isCompleted()
+          .hasVariable("result120", "output-of-1.2.0")
+          .hasVariable("result130", "output-of-1.3.0");
     }
   }
 

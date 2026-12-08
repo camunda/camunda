@@ -281,9 +281,7 @@ _Caveat: Not all steps with "QA" in the name mean that the QA team is actually i
 
 Zeebe Medic: can help with Zeebe-specific questions and tasks.
 
-Core Features Medic: can help with questions and tasks related to Operate, Tasklist, and other core features.
-
-CPT Medic: can help with Camunda Process Test (CPT, formerly Zeebe Process Test / ZPT) questions and tasks. Call the CPT Medic when any of these or similar issues arise:
+Core Features Medic: can help with questions and tasks related to Operate, Tasklist, and other core features. It also owns Camunda Process Test (CPT, formerly Zeebe Process Test / ZPT) incidents and release issues. Call the Core Features Medic when any of these or similar issues arise:
 
 - CPT/ZPT CI workflows fail after a Zeebe version bump (patch or minor).
 - The CPT/ZPT release or `deploy-artifact` job fails with a compilation error.
@@ -451,7 +449,7 @@ When an alert fires and the MRM cannot safely resolve the missing change:
 2. **Assign the team(s) owning the conflicting files** (the alert includes CODEOWNERS-derived owners where available).
 3. Confirmed **A** gap: forward-port the missing commit (cherry-pick / focused backport), then re-run the merge-back.
 4. Confirmed **B** gap: take the target's side and **do not** re-apply the release-only change — record why in the merge-back PR.
-5. **Semantic / CI-red** breakage: escalate to the owning medic (e.g. CPT Medic) rather than treating it as a textual conflict.
+5. **Semantic / CI-red** breakage: escalate to the owning medic (e.g. Core Features Medic for CPT/ZPT) rather than treating it as a textual conflict.
 
 #### Running it manually
 
@@ -530,7 +528,7 @@ For C8 monorepo minor releases, we enforce two distinct stages to ensure quality
 
 ## End of life (EOL) teardown
 
-A `stable/<minor>` branch on Extended Support (ESUP) reaches end of life (EOL) on the `end_of_life` date recorded in team-eng-ops [`esup/esup-minors.yml`](https://github.com/camunda/team-eng-ops/blob/main/esup/esup-minors.yml) ([how the date is picked](https://github.com/camunda/team-eng-ops/blob/main/esup/README.md#end-of-life)). The ESUP automation pings `@monorepo-release-manager` in `#top-monorepo-release` 14 days before that date and on it. The MRM on shift then works through this list by hand.
+A `stable/<minor>` branch on Extended Support (ESUP) reaches end of life (EOL) on the `end_of_life` date recorded in team-eng-ops [`esup/esup-minors.yml`](https://github.com/camunda/team-eng-ops/blob/main/esup/esup-minors.yml) ([how the date is picked](https://github.com/camunda/team-eng-ops/blob/main/esup/README.md#end-of-life)). The ESUP automation pings `@monorepo-release-manager` in `#top-monorepo-release` 14 days before that date and on it. The MRM on shift then works through this list by hand. With an AI agent, run the [`esup-eol-teardown`](https://github.com/camunda/team-eng-ops/blob/main/.claude/skills/esup-eol-teardown/SKILL.md) skill from an up-to-date team-eng-ops checkout: it follows this list and asks before every change.
 
 The branch, its tags and its workflows are never deleted or renamed, so a branch can come back: [Reviving an EOL branch](https://github.com/camunda/company-handbook/blob/main/departments/products/engineering/processes-technical-processes-and-standards/standard-and-extended-support-periods/esup-playbook-for-engineers/index.md#reviving-an-eol-branch). Renovate stays off and the base-branch CI alert exclusion stays as it is.
 

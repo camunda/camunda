@@ -8,8 +8,12 @@
 package io.camunda.zeebe.engine.state.immutable;
 
 import io.camunda.zeebe.engine.state.distribution.DistributionMetadata;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.distribution.PersistedCommandDistribution;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
+import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
+import java.util.List;
 import java.util.Optional;
 
 public interface DistributionState {
@@ -57,6 +61,9 @@ public interface DistributionState {
    * @return {@code true} if the specific pending distribution exists, otherwise {@code false}.
    */
   boolean hasPendingDistribution(long distributionKey, int partition);
+
+  /** Returns whether the given distribution finished, i.e. FINISHED removed it from the state. */
+  boolean isFinished(long distributionKey);
 
   /**
    * Returns the {@link CommandDistributionRecord} for the given distribution key. This method takes
@@ -126,6 +133,38 @@ public interface DistributionState {
    * queued.
    */
   Optional<String> getQueueIdForDistribution(long distributionKey);
+
+  /**
+   * Returns a copy of the hook of the given distribution for the given trigger, the command to
+   * write once the distribution reaches the trigger, or an empty optional if there is none.
+   */
+  Optional<CommandDistributionHook> getHook(long distributionKey, Trigger trigger);
+
+  /** Returns whether any partition has yet to complete the given distribution. */
+  boolean hasPendingCompletion(long distributionKey);
+
+  /** Returns whether the given partition has yet to complete the given distribution. */
+  boolean hasPendingCompletion(long distributionKey, int partition);
+
+  /**
+   * Whether the partition has not acknowledged the distribution yet or its completion is pending.
+   */
+  boolean hasPendingPartition(long distributionKey, int partition);
+
+  /**
+   * Returns the reference id stored for the given distribution key, if any, see {@link
+   * DistributionReference#toId}. Callers pass a receiver's distribution key: for a distribution
+   * this partition started, the entry exists until {@code COMPLETED}; whether its own share is
+   * still deferred is answered by its pending completion.
+   */
+  Optional<String> getReferenceId(long distributionKey);
+
+  /**
+   * Returns the keys of all distributions with the given reference on this partition, in ascending
+   * order: distributions this partition started, until COMPLETED, and distributions it received and
+   * deferred completing, until it completes them.
+   */
+  List<Long> getDistributionKeys(DistributionReference reference);
 
   /**
    * Returns whether there are any queued distributions for the given queue.

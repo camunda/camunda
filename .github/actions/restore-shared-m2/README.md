@@ -7,10 +7,11 @@ locally and archived to the GCS build-cache as `m2-installed.tar`, so downstream
 `mvn verify` runs see them without re-running the reactor (saves ~2–15 min per job; see
 issue camunda/camunda#52693).
 
-It downloads the run-scoped `m2-installed.tar` and extracts it into
+It uses [`download-shared-build-artifact`](../download-shared-build-artifact) to
+download the run-scoped `m2-installed.tar`, then extracts it into
 `~/.m2/repository/installed`. The distball tarball itself (`camunda-zeebe-*.tar.gz`) is
-**not** restored here — callers that need it download it separately, since not every
-consumer does.
+**not** restored here — callers that need it download it separately with the same
+shared downloader, since not every consumer does.
 
 ## Prerequisites
 
@@ -39,15 +40,17 @@ steps:
   - uses: ./.github/actions/setup-build
     with:
       vault-address: ${{ secrets.VAULT_ADDR }}
-      vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-      vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+      vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+      vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+      vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
   - name: Authenticate to GCS build-cache  # authenticates gcloud for the restore below
     timeout-minutes: 3
     uses: ./.github/actions/gcs-build-cache-auth
     with:
       vault-addr: ${{ secrets.VAULT_ADDR }}
-      vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-      vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
+      vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+      vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+      vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
   - uses: ./.github/actions/restore-shared-m2
 ```
 

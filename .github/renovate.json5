@@ -3,6 +3,8 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
+    // Pin GitHub Actions to commit SHAs (version kept as a trailing comment).
+    "helpers:pinGitHubActionDigests",
     "github>camunda/infra-renovate-config:herodevs.json5",
     "github>camunda/infra-renovate-config:rebase.json5",
     // Version-tracks camunda/infra-global-github-actions sub-action pins (`# <family>-X.Y.Z`).
@@ -18,7 +20,9 @@
     "/^stable\\/8\\.([6-9]|[1-9][0-9])/",
     "main",
   ],
-  dependencyDashboard: true,
+  dependencyDashboard: {
+    enabled: true,
+  },
   prConcurrentLimit: 50,
   branchConcurrentLimit: 100,
   prHourlyLimit: 10,
@@ -136,7 +140,7 @@
       enabled: true,
     },
     {
-      description: "For stable branches, prevent minor/major connectors bundle Docker image updates in process test.",
+      description: "For stable branches, allow replacing the project version placeholder of the connectors bundle Docker image in the process test pom with a published version. The custom manager restricts the candidates to the minor line of the branch, so no other minor or major can be proposed.",
       matchManagers: [
         "custom.regex",
       ],
@@ -149,6 +153,19 @@
       matchUpdateTypes: [
         "minor",
         "major",
+      ],
+      enabled: true,
+    },
+    {
+      description: "On main, keep the project version placeholder of the connectors bundle Docker image in the process test pom. SNAPSHOT versions fall back to the default SNAPSHOT image.",
+      matchManagers: [
+        "custom.regex",
+      ],
+      matchPackageNames: [
+        "camunda/connectors-bundle",
+      ],
+      matchBaseBranches: [
+        "main",
       ],
       enabled: false,
     },
@@ -164,6 +181,16 @@
         "operate/**",
         "identity/**",
         "optimize/**",
+      ],
+      enabled: false,
+    },
+    {
+      description: "Legacy operate/client no longer ships from main and is not covered by CI, but the main release build still installs it; don't update it there.",
+      matchBaseBranches: [
+        "main",
+      ],
+      matchFileNames: [
+        "operate/client/**",
       ],
       enabled: false,
     },
@@ -558,12 +585,11 @@
       enabled: false,
     },
     {
-      description: "Disable Maven lookup for internal monorepo parent POMs (operate-qa, camunda-qa) that are never published to any external registry. depType 'parent' (non-root) is not covered by the parent-root exclusion above.",
+      description: "Disable Maven lookup for internal monorepo parent POMs (camunda-qa) that are never published to any external registry. depType 'parent' (non-root) is not covered by the parent-root exclusion above.",
       matchManagers: [
         "maven",
       ],
       matchPackageNames: [
-        "io.camunda:operate-qa",
         "io.camunda:camunda-qa",
       ],
       enabled: false,
@@ -598,20 +624,6 @@
         "monorepo:react-router",
       ],
       groupName: "react-router monorepo",
-    },
-    {
-      description: "Group patch updates per project (Operate).",
-      matchManagers: [
-        "npm",
-      ],
-      matchFileNames: [
-        "operate/**",
-      ],
-      matchUpdateTypes: [
-        "patch",
-      ],
-      groupName: "operate patch dependencies",
-      groupSlug: "operate-patch",
     },
     {
       description: "Group patch updates per project (Identity).",
@@ -796,6 +808,18 @@
     },
 
     {
+      description: "Pin jqwik below 1.10.0. Since 1.10.0 jqwik prints an intentional prompt-injection payload to stdout once per test fork, hidden by ANSI escapes on TTYs but fully visible to AI coding agents and CI logs (see https://github.com/jqwik-team/jqwik/issues/708 and https://github.com/camunda/camunda/issues/54280). Do not raise this pin unless upstream removes the payload.",
+      matchManagers: [
+        "maven",
+      ],
+      matchPackageNames: [
+        "net.jqwik:jqwik",
+        "net.jqwik:jqwik-api",
+        "net.jqwik:jqwik-time",
+      ],
+      allowedVersions: "<1.10.0",
+    },
+    {
       description: "Prevent supply-chain-attacks by not creating branches or PRs before the minimum release age.",
       matchPackageNames: [
         "*",
@@ -868,6 +892,12 @@
       allowedVersions: "<4",
     },
 
+    {
+      description: "Same-repo reusable workflows (camunda/camunda/.github/workflows/*@main|@stable/*) must follow the branch, so never pin them to a digest.",
+      matchManagers: ["github-actions"],
+      matchDepNames: ["/^camunda\\/camunda(\\/|$)/"],
+      pinDigests: false,
+    },
     {
       // Disable Renovate for load tests on stable branches.
       // Once a stable branch is branched off main, all load test dependencies
@@ -987,16 +1017,23 @@
       ],
     },
     {
-      description: "Track the connectors bundle Docker image override in process test pom.",
+      description: "Track the connectors bundle Docker image in process test pom. The version is the project version placeholder until Renovate replaces it on a stable branch with a published Connectors version, then it follows the patch releases. Candidates are restricted to the minor line of the pom's parent version.",
       customType: "regex",
       managerFilePatterns: [
         "/testing/camunda-process-test-java/pom\\.xml$/",
-        "/testing/camunda-process-test-java/build\\.gradle\\.kts$/",
       ],
+      // Recursive: the first match only provides `branchLine` from the parent version, the second
+      // narrows the text Renovate rewrites to the property. Otherwise it would also replace the
+      // current value inside the parent version (e.g. 8.10.3 in 8.10.30-SNAPSHOT).
+      matchStringsStrategy: "recursive",
       matchStrings: [
-        "<io\\.camunda\\.process\\.test\\.connectorsDockerImageVersion>(?<currentValue>\\d+\\.\\d+\\.\\d+)</io\\.camunda\\.process\\.test\\.connectorsDockerImageVersion>",
-        "\"io\\.camunda\\.process\\.test\\.connectorsDockerImageVersion\" to \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\"",
+        "<parent>[\\s\\S]*?<version>(?<branchLine>\\d+\\.\\d+)\\.\\d+[^<]*</version>[\\s\\S]*?<io\\.camunda\\.process\\.test\\.connectorsDockerImageVersion>[^<]*</io\\.camunda\\.process\\.test\\.connectorsDockerImageVersion>",
+        "<io\\.camunda\\.process\\.test\\.connectorsDockerImageVersion>(?:(?<currentValue>\\d+\\.\\d+\\.\\d+)|\\$\\{project\\.version\\})</io\\.camunda\\.process\\.test\\.connectorsDockerImageVersion>",
       ],
+      // The placeholder has no version to compare with, so it counts as the oldest possible one.
+      currentValueTemplate: "{{#if currentValue}}{{{currentValue}}}{{else}}0.0.0{{/if}}",
+      extractVersionTemplate: "^(?<version>{{{branchLine}}}\\.\\d+)$",
+      autoReplaceStringTemplate: "<io.camunda.process.test.connectorsDockerImageVersion>{{{newValue}}}</io.camunda.process.test.connectorsDockerImageVersion>",
       depNameTemplate: "camunda/connectors-bundle",
       datasourceTemplate: "docker",
     },

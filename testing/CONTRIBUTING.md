@@ -88,7 +88,7 @@ flowchart TD
     click CamundaProcessTestExtension "https://github.com/camunda/camunda/blob/main/testing/camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTestExtension.java" _blank;
     click CamundaProcessTestContext "https://github.com/camunda/camunda/blob/main/testing/camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTestContext.java" _blank;
     click CamundaAssert "https://github.com/camunda/camunda/blob/main/testing/camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaAssert.java" _blank;
-    click CamundaProcessTestRuntime "https://github.com/camunda/camunda/blob/main/testing/camunda-process-test-java/src/main/java/io/camunda/process/test/impl/runtime/CamundaProcessTestRuntime.java" _blank;
+    click CamundaProcessTestRuntime "https://github.com/camunda/camunda/blob/main/testing/camunda-process-test-java/src/main/java/io/camunda/process/test/api/runtime/CamundaProcessTestRuntime.java" _blank;
     click CamundaProcessTestContainerRuntime "https://github.com/camunda/camunda/blob/main/testing/camunda-process-test-java/src/main/java/io/camunda/process/test/impl/runtime/CamundaProcessTestContainerRuntime.java" _blank;
     click CamundaProcessTestRemoteRuntime "https://github.com/camunda/camunda/blob/main/testing/camunda-process-test-java/src/main/java/io/camunda/process/test/impl/runtime/CamundaProcessTestRemoteRuntime.java" _blank;
 ```
@@ -96,17 +96,31 @@ flowchart TD
 **Public API** lives in `io.camunda.process.test.api`; implementation details in
 `io.camunda.process.test.impl`. Keep the split — never expose `impl` types through the public API.
 
-|                                                             Public entry point                                                             |                                                                           Role                                                                            |
-|--------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [`@CamundaProcessTest`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTest.java)                       | Meta-annotation that registers the extension.                                                                                                             |
-| [`CamundaProcessTestExtension`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTestExtension.java)      | JUnit 5 extension: builds the runtime, manages the test lifecycle.                                                                                        |
-| [`CamundaProcessTestContext`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTestContext.java)          | Builds the `CamundaClient` and exposes utilities (clock control, time travel, mocks).                                                                     |
-| [`CamundaAssert`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaAssert.java)                                  | Entry point for all assertions, grouped by entity (process instance, user task, …).                                                                       |
-| [`CamundaProcessTestRuntime`](camunda-process-test-java/src/main/java/io/camunda/process/test/impl/runtime/CamundaProcessTestRuntime.java) | Runtime interface. Implementations: `CamundaProcessTestContainerRuntime` (default, Testcontainers) and `CamundaProcessTestRemoteRuntime` (remote engine). |
+|                                                            Public entry point                                                             |                                                                                                      Role                                                                                                      |
+|-------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| [`@CamundaProcessTest`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTest.java)                      | Meta-annotation that registers the extension.                                                                                                                                                                  |
+| [`CamundaProcessTestExtension`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTestExtension.java)     | JUnit 5 extension: configures the runtime and runs the test lifecycle on `CamundaProcessTestLifecycle`.                                                                                                        |
+| [`CamundaProcessTestContext`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTestContext.java)         | Builds the `CamundaClient` and exposes utilities (clock control, time travel, mocks).                                                                                                                          |
+| [`CamundaAssert`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaAssert.java)                                 | Entry point for all assertions, grouped by entity (process instance, user task, …).                                                                                                                            |
+| [`CamundaProcessTestRuntime`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/runtime/CamundaProcessTestRuntime.java) | Runtime interface, built with `CamundaProcessTestRuntime.newBuilder()`. Implementations: `CamundaProcessTestContainerRuntime` (default, Testcontainers) and `CamundaProcessTestRemoteRuntime` (remote engine). |
+| [`CamundaProcessTestLifecycle`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTestLifecycle.java)     | Framework-agnostic test lifecycle: starts the runtime, sets up the assertions, and runs the steps before and after each test case.                                                                             |
 
 Spring uses the same core but swaps the JUnit extension for
 [`CamundaProcessTestExecutionListener`](camunda-process-test-spring/src/main/java/io/camunda/process/test/api/CamundaProcessTestExecutionListener.java)
 (annotation `@CamundaSpringProcessTest`).
+
+Both integrations run on the public, framework-agnostic
+[`CamundaProcessTestLifecycle`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/CamundaProcessTestLifecycle.java)
+so can any other integration (another test framework, a CLI). The integration fills the lifecycle builder from its own configuration source (the JUnit
+extension from its `with*` methods and the properties file, the Spring listener from the Spring
+properties) and calls the steps from the callbacks of the framework: `start()` and `close()` around
+all tests, and `begin(...)` and `end(...)` of a `TestCaseLifecycle` around each test. The steps after
+a test (stop the conditional behaviors, collect the coverage, print the result, clean up, reset the
+clock, delete the data) can also be called one by one, for example, to skip the data deletion.
+
+The lifecycle reaches the package-private state of `CamundaAssert` through the package-private
+`CamundaAssertStateAccessor`, so integrations don't need reflection. That is why the lifecycle types
+are in `io.camunda.process.test.api`, next to `CamundaAssert`, and not in a package of their own.
 
 ### Design principles
 
@@ -164,6 +178,15 @@ via `frontend-maven-plugin` during `generate-resources`, and the resulting `cove
 `coverage/static/…` are packaged into the JAR and read from the classpath by `CoverageReportUtil`.
 See the module's [README](camunda-process-test-coverage/README.md) and
 [CONTRIBUTING](camunda-process-test-coverage/CONTRIBUTING.md) before touching it.
+
+The public, framework-agnostic entry point is
+[`CoverageCollector`](camunda-process-test-java/src/main/java/io/camunda/process/test/api/coverage/CoverageCollector.java)
+(`io.camunda.process.test.api.coverage`, in `camunda-process-test-java` because it reads the test
+data through the `CamundaDataSource`). The JUnit extension and the Spring listener use it, as can any
+other integration (another test framework, a CLI): collect the coverage per test run, identified by a
+`CoverageTestIdentifier`, then generate the report once at the end. The report logic stays in the
+`impl` package of the coverage module (`CoverageSuiteCollector`), which takes plain suite ids
+instead of test classes.
 
 ---
 
@@ -334,6 +357,32 @@ On the new stable branch, update `DEFAULT_CAMUNDA_DOCKER_IMAGE_VERSION` and
 `DEFAULT_CONNECTORS_DOCKER_IMAGE_VERSION` in
 [`CamundaProcessTestRuntimeDefaults`](camunda-process-test-java/src/main/java/io/camunda/process/test/impl/runtime/CamundaProcessTestRuntimeDefaults.java)
 to match the released minor version (e.g. `8.9-SNAPSHOT` for the `8.9.0` release).
+
+### Connectors version
+
+The Connectors image that CPT uses by default is the Maven property
+`io.camunda.process.test.connectorsDockerImageVersion` in
+[`camunda-process-test-java/pom.xml`](camunda-process-test-java/pom.xml). It follows the project
+version (`${project.version}`), and Connectors publishes `X.Y.Z` only **after** Camunda `X.Y.Z`, as
+it depends on the Camunda release. Nobody needs to edit it at release time:
+
+- **`main` and SNAPSHOT versions**: CPT replaces a SNAPSHOT version with the default SNAPSHOT image
+  (`DEFAULT_CONNECTORS_DOCKER_IMAGE_VERSION`), so CI doesn't depend on a published image. This also
+  holds for the stable branch after a release, and for the release-to-stable merge-back PR.
+- **Minor releases (`X.Y.0`)**: nothing is set. The placeholder resolves to the release version, so
+  CPT `X.Y.0` defaults to Connectors `X.Y.0`, which is published shortly after the release.
+- **Stable branches**: Renovate replaces the placeholder with a published Connectors version of the
+  minor line of the branch (e.g. `8.11.0` on `stable/8.11` once it exists), then follows the patch
+  releases. The rules are in `.github/renovate.json5`. `main` keeps the placeholder.
+- **Patch releases (`X.Y.Z`)**: they ship the version Renovate has set. If Renovate hasn't replaced
+  the placeholder before the release, the `Pin Connectors Version for Process Test` step of
+  `.github/workflows/camunda-platform-release.yml` pins the latest published Connectors `X.Y.*` image
+  from Docker Hub and commits it before the release is prepared. The merge-back validator in
+  `.github/workflows/auto-merge-back-to-stable.yml` allows this property change. If no `X.Y.*`
+  image is published yet (e.g. an urgent `X.Y.1` right after `X.Y.0`), the step doesn't block the
+  release: it prints a warning and pins `X.Y.0`, which Connectors publishes soon. The step
+  `Restore Connectors Version Placeholder for Process Test` then puts the placeholder back on the
+  branch after the release, so CI and the merge-back PR don't depend on the missing image.
 
 ### Add a compatibility-test entry
 

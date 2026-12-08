@@ -22,6 +22,8 @@
 /.github/actions/paths-filter/*                          @camunda/engineering-operations
 /.github/actions/setup-build/*                           @camunda/engineering-operations
 /.github/actions/setup-maven*/*                          @camunda/engineering-operations
+/.github/actions/setup-npm-cache/*                       @camunda/engineering-operations
+/.github/actions/npm-ci-with-retry/*                     @camunda/engineering-operations
 /.github/actions/renew-github-token/*                    @camunda/engineering-operations
 /.github/actions/dependency-vuln-check/*                 @camunda/engineering-operations
 /.github/dependency-review-config.json                   @camunda/engineering-operations
@@ -48,8 +50,6 @@
 ###################
 
 # CI Files
-/.github/workflows/operate-playwright.yml                 @camunda/core-features
-/.github/workflows/ci-operate.yml                         @camunda/core-features
 /.github/workflows/ci-optimize.yml                        @camunda/core-features
 /.github/workflows/optimize-check-c4.yml                  @camunda/core-features
 /.github/workflows/optimize-e2e-smoke.yml                 @camunda/bi-intelligence
@@ -68,10 +68,6 @@
 /.github/workflows/zeebe-version-compatibility.yml                            @camunda/core-features
 /.github/workflows/zeebe-weekly-e2e.yml                                       @camunda/core-features
 
-# Unit Test Suites
-/operate/common/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java    @camunda/core-features
-/operate/webapp/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java    @camunda/core-features
-
 # Workflows
 /.github/workflows/gh-inherit-core-fields.yml            @camunda/core-features
 
@@ -84,14 +80,7 @@
 /.github/workflows/check-saas-version.yml                         @camunda/data-layer
 /.github/workflows/zeebe-rdbms-integration-tests.yml              @camunda/data-layer
 /.github/workflows/zeebe-search-integration-tests.yml             @camunda/data-layer
-/.github/workflows/operate-test-backup-restore.yml                @camunda/data-layer
-/.github/workflows/operate-test-importer.yml                      @camunda/data-layer
 /.github/workflows/data-layer-nightly-tests.yml                   @camunda/data-layer
-/.github/workflows/ci-operate.yml                                 @camunda/core-features @camunda/data-layer
-
-# Unit Test Suites
-/operate/common/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java    @camunda/data-layer
-/operate/webapp/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java    @camunda/data-layer
 
 # Secondary storage schema
 /webapps-schema/src/main/resources/schema/                                                                          @camunda/data-layer
@@ -107,10 +96,12 @@
 /zeebe/backup @camunda/zeebe-distributed-platform
 /zeebe/backup-stores @camunda/zeebe-distributed-platform
 /zeebe/broker-client @camunda/zeebe-distributed-platform
+/zeebe/cluster-behavior @camunda/zeebe-distributed-platform
 /zeebe/docker @camunda/zeebe-distributed-platform
 /zeebe/dynamic-config @camunda/zeebe-distributed-platform
 /zeebe/journal @camunda/zeebe-distributed-platform
 /zeebe/logstreams @camunda/zeebe-distributed-platform
+/zeebe/metadata-store @camunda/zeebe-distributed-platform
 /zeebe/restore @camunda/zeebe-distributed-platform
 /zeebe/restore-standalone @camunda/zeebe-distributed-platform
 /zeebe/scheduler @camunda/zeebe-distributed-platform
@@ -147,6 +138,8 @@
 
 # Default for the unified webapp frontend; pod areas below override it.
 /webapp/client/                                                       @camunda/orchestration-cluster-webapps
+/webapp/data-generator/                                               @camunda/orchestration-cluster-webapps
+/.github/workflows/ci-webapp-client.yml                               @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/routes/          @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/shared/          @camunda/orchestration-cluster-webapps
 
@@ -183,6 +176,10 @@
 /.tool-versions @camunda/reliability-testing
 /load-tests/ @camunda/reliability-testing
 
+# Physical tenants load testing skills, owned by Distributed Systems until the epic is done
+/load-tests/skills/physical-tenants-load-test/ @camunda/zeebe-distributed-platform
+/load-tests/skills/noisy-neighbour-report/ @camunda/zeebe-distributed-platform
+
 #################
 ## Agentic AI  ##
 #################
@@ -194,6 +191,8 @@
 /.agents/skills/create-issue/ @camunda/orchestration-cluster
 /.agents/skills/grill-me/    @camunda/orchestration-cluster
 /.agents/skills/load-test-ops/ @camunda/reliability-testing
+/.agents/skills/physical-tenants-load-test/ @camunda/reliability-testing
+/.agents/skills/rt-ext-contribution-review/ @camunda/reliability-testing
 /.agents/skills/mutation-testing/ @camunda/zeebe-distributed-platform
 
 # CI skills
@@ -213,15 +212,16 @@
 # Engine-expert skill
 /.agents/skills/engine-expert/  @korthout @camunda/core-features
 
+# Grafana dashboards skill
+/.agents/skills/grafana-dashboards/ @camunda/core-features
+
 # Experience FE frontend skills
 /.agents/skills/frontend-feature/          @camunda/orchestration-cluster-webapps
 /.agents/skills/frontend-integration-test/ @camunda/orchestration-cluster-webapps
-/.agents/skills/frontend-operate-migrator/ @camunda/orchestration-cluster-webapps
 /.agents/skills/frontend-unit-test/        @camunda/orchestration-cluster-webapps
 
 # Operate frontend skills
-/.agents/skills/operate-engineering-loop/ @camunda/operate-admin-pod
-/.agents/skills/operate-frontend/         @camunda/operate-admin-pod
+/.agents/skills/operate-frontend/ @camunda/operate-admin-pod
 
 # Tasklist frontend skills
 /.agents/skills/tasklist-frontend/ @camunda/employee-engagement-tasklist
@@ -268,3 +268,9 @@
 /.github/workflows/c8-orchestration-cluster-nightly-main-api-rdbms.yml            @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-nightly-main-e2e.yml                  @camunda/test-automation-team
 /.github/workflows/trigger-coverage-gate.yml                                      @camunda/test-automation-team
+
+# AI PR review trial (camunda/pr-review-agent): each pod owns its caller and config
+/.github/workflows/ai-pr-review-operate-admin.yml   @camunda/operate-admin-pod
+/.github/pr-review-agent/operate-admin.yml          @camunda/operate-admin-pod
+/.github/workflows/ai-pr-review-tasklist.yml        @camunda/employee-engagement-tasklist
+/.github/pr-review-agent/tasklist.yml               @camunda/employee-engagement-tasklist

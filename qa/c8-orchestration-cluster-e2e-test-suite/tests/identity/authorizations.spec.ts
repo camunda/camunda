@@ -22,6 +22,7 @@ import {verifyAccess} from 'utils/accessVerification';
 import {cleanupRoles} from 'utils/rolesCleanup';
 import {cleanupUsers} from 'utils/usersCleanup';
 
+const PROCESS_DEFINITION_RESOURCE_TYPE = 'PROCESS_DEFINITION';
 const createdRoleIds: string[] = [];
 const createdUserIds: string[] = [];
 
@@ -77,7 +78,7 @@ test.describe.serial('component authorizations CRUD', () => {
   test('tries to create an authorization with invalid id', async ({
     identityAuthorizationsPage,
   }) => {
-    await identityAuthorizationsPage.selectResourceTypeTab(
+    await identityAuthorizationsPage.selectResourceType(
       NEW_COMPONENT_AUTHORIZATION.resourceType,
     );
     await identityAuthorizationsPage.createAuthorizationButton.click();
@@ -85,13 +86,8 @@ test.describe.serial('component authorizations CRUD', () => {
       ownerType: NEW_COMPONENT_AUTHORIZATION.ownerType,
     });
 
-    // No owner is selected here: the owner field is now a search that only
-    // lists existing owners, and this role is intentionally never created.
-    // Resource ID validation is field-level and independent of the owner.
-    // selectAuthorizationOwnerType() already waits for the owner combobox's
-    // trigger to be visible, so no extra readiness wait is needed before
-    // moving on -- the search input itself only mounts once that trigger is
-    // opened, which this test never does.
+    // No owner selected: the owner search only lists existing owners, and this
+    // role is never created. Resource ID validation does not depend on the owner.
     await identityAuthorizationsPage.fillResourceId('invalid!!%');
     await expect(
       identityAuthorizationsPage.createAuthorizationModal,
@@ -173,6 +169,35 @@ test.describe.serial('component authorizations CRUD', () => {
     });
   });
 
+  test('filters the authorizations list by owner ID', async ({
+    page,
+    identityHeader,
+    identityAuthorizationsPage,
+  }) => {
+    await identityHeader.navigateToAuthorizations();
+    await identityAuthorizationsPage.selectResourceType(
+      NEW_COMPONENT_AUTHORIZATION.resourceType,
+    );
+    await expect(
+      identityAuthorizationsPage.getAuthorizationCell(NEW_AUTH_ROLE.id),
+    ).toBeVisible();
+
+    await identityAuthorizationsPage.ownerIdSearchInput.fill(
+      `${NEW_AUTH_ROLE.id}-no-match`,
+    );
+    await expect(
+      page.getByText('No results found', {exact: true}),
+    ).toBeVisible();
+    await expect(
+      identityAuthorizationsPage.getAuthorizationCell(NEW_AUTH_ROLE.id),
+    ).toBeHidden();
+
+    await identityAuthorizationsPage.ownerIdSearchInput.fill(NEW_AUTH_ROLE.id);
+    await expect(
+      identityAuthorizationsPage.getAuthorizationCell(NEW_AUTH_ROLE.id),
+    ).toBeVisible();
+  });
+
   test('delete component authorization for role', async ({
     page,
     identityHeader,
@@ -185,7 +210,7 @@ test.describe.serial('component authorizations CRUD', () => {
       await identityHeader.navigateToAuthorizations();
       const componentAuth = NEW_COMPONENT_AUTHORIZATION;
       const resourceType = componentAuth.resourceType;
-      await identityAuthorizationsPage.selectResourceTypeTab(resourceType);
+      await identityAuthorizationsPage.selectResourceType(resourceType);
       await identityAuthorizationsPage.clickDeleteAuthorizationButton(role.id);
 
       await expect(
@@ -196,12 +221,12 @@ test.describe.serial('component authorizations CRUD', () => {
         identityAuthorizationsPage.deleteAuthorizationModal,
       ).toBeHidden();
 
-      await identityAuthorizationsPage.selectResourceTypeTab(resourceType);
+      await identityAuthorizationsPage.selectResourceType(resourceType);
       const item = identityAuthorizationsPage.getAuthorizationCell(role.id);
       await waitForItemInList(page, item, {
         shouldBeVisible: false,
         onAfterReload: () =>
-          identityAuthorizationsPage.selectResourceTypeTab(resourceType),
+          identityAuthorizationsPage.selectResourceType(resourceType),
       });
     });
 
@@ -288,7 +313,7 @@ test.describe('authorization scenarios', () => {
         shouldBeVisible: true,
         timeout: 10000,
         onAfterReload: () =>
-          identityAuthorizationsPage.selectResourceTypeTab('Component'),
+          identityAuthorizationsPage.selectResourceType('Component'),
         clickNext: true,
       });
     });
@@ -319,7 +344,7 @@ test.describe('create authorization modal — resource type field', () => {
   test('prefills resource type from the active tab and disables the dropdown', async ({
     identityAuthorizationsPage,
   }) => {
-    await identityAuthorizationsPage.selectResourceTypeTab('Component');
+    await identityAuthorizationsPage.selectResourceType('Component');
 
     await identityAuthorizationsPage.createAuthorizationButton.click();
     await expect(
@@ -361,7 +386,7 @@ test.describe('secret authorizations', () => {
   test('renders READ and REVEAL as independent checkboxes on the SECRET tab', async ({
     identityAuthorizationsPage,
   }) => {
-    await identityAuthorizationsPage.selectResourceTypeTab('Secret');
+    await identityAuthorizationsPage.selectResourceType('Secret');
     await identityAuthorizationsPage.createAuthorizationButton.click();
     await expect(
       identityAuthorizationsPage.createAuthorizationModal,
@@ -487,6 +512,98 @@ test.describe('secret authorizations', () => {
         identityAuthorizationsPage
           .authorizationRowByOwnerId(testRole.id)
           .getByRole('cell', {name: secretReference}),
+      ).toBeVisible();
+    });
+  });
+});
+
+test.describe('process definition authorizations', () => {
+  const createdProcessDefinitionUserIds: string[] = [];
+
+  test.beforeEach(async ({page, loginPage, identityAuthorizationsPage}) => {
+    await identityAuthorizationsPage.navigateToAuthorizations();
+    await loginPage.login(
+      LOGIN_CREDENTIALS.username,
+      LOGIN_CREDENTIALS.password,
+    );
+    await expect(page).toHaveURL(/admin\/authorizations/);
+  });
+
+  test.afterEach(async ({page}, testInfo) => {
+    await captureScreenshot(page, testInfo);
+    await captureFailureVideo(page, testInfo);
+  });
+
+  test.afterAll(async ({request}) => {
+    await cleanupUsers(request, createdProcessDefinitionUserIds);
+  });
+
+  test('lists SUSPEND_PROCESS_DEFINITION on the PROCESS_DEFINITION tab', async ({
+    identityAuthorizationsPage,
+  }) => {
+    await identityAuthorizationsPage.selectResourceType(
+      PROCESS_DEFINITION_RESOURCE_TYPE,
+    );
+    await identityAuthorizationsPage.createAuthorizationButton.click();
+    await expect(
+      identityAuthorizationsPage.createAuthorizationModal,
+    ).toBeVisible();
+
+    await expect(
+      identityAuthorizationsPage.accessPermissionCheckbox(
+        'suspend_process_definition',
+      ),
+    ).not.toBeChecked();
+  });
+
+  test('grants SUSPEND_PROCESS_DEFINITION to a user for a single process', async ({
+    page,
+    identityUsersPage,
+    identityAuthorizationsPage,
+  }) => {
+    const testData = createTestData({user: true});
+    const testUser = testData.user!;
+    const processDefinitionId = `pd-suspend-${testData.id}`;
+    createdProcessDefinitionUserIds.push(testUser.username);
+
+    await test.step('Create a new test user', async () => {
+      await identityUsersPage.navigateToUsers();
+      await identityUsersPage.createUser(testUser);
+
+      await identityAuthorizationsPage.navigateToAuthorizations();
+      await expect(page).toHaveURL(/admin\/authorizations/);
+    });
+
+    await test.step('Grant SUSPEND_PROCESS_DEFINITION for one process id', async () => {
+      await identityAuthorizationsPage.createAuthorization({
+        ownerType: 'User',
+        ownerId: testUser.username,
+        resourceType: PROCESS_DEFINITION_RESOURCE_TYPE,
+        resourceId: processDefinitionId,
+        accessPermissions: ['suspend_process_definition'],
+      });
+    });
+
+    await test.step('Assert the grant is saved with that permission', async () => {
+      await identityAuthorizationsPage.assertAuthorizationExists(
+        testUser.username,
+        'User',
+        [],
+        PROCESS_DEFINITION_RESOURCE_TYPE,
+      );
+
+      // The permission cell truncates its visible text, so the permission is
+      // asserted through the cell's accessible name, which keeps it whole.
+      const authorizationRow =
+        identityAuthorizationsPage.authorizationRowByOwnerId(testUser.username);
+      await expect(
+        authorizationRow.getByRole('cell', {name: processDefinitionId}),
+      ).toBeVisible();
+      await expect(
+        authorizationRow.getByRole('cell', {
+          name: 'SUSPEND_PROCESS_DEFINITION',
+          exact: true,
+        }),
       ).toBeVisible();
     });
   });

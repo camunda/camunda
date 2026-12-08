@@ -90,7 +90,10 @@ import io.camunda.zeebe.protocol.record.value.BatchOperationInitializationRecord
 import io.camunda.zeebe.protocol.record.value.BatchOperationLifecycleManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationPartitionLifecycleRecordValue;
 import io.camunda.zeebe.protocol.record.value.BufferedCommandRecordValue;
+import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
+import io.camunda.zeebe.protocol.record.value.CaseStageRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClockRecordValue;
+import io.camunda.zeebe.protocol.record.value.ClusterBehaviorRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
 import io.camunda.zeebe.protocol.record.value.CompensationSubscriptionRecordValue;
@@ -318,6 +321,8 @@ public class CompactRecordLogger {
     valueLoggers.put(ValueType.SIGNAL_SUBSCRIPTION, this::summarizeSignalSubscription);
     valueLoggers.put(ValueType.USER_TASK, this::summarizeUserTask);
     valueLoggers.put(USER_TASK_LOOKUP, this::summarizeUserTaskLookup);
+    valueLoggers.put(ValueType.CASE, this::summarizeCase);
+    valueLoggers.put(ValueType.CASE_STAGE, this::summarizeCaseStage);
     valueLoggers.put(ValueType.COMMAND_DISTRIBUTION, this::summarizeCommandDistribution);
     valueLoggers.put(ValueType.MESSAGE_CORRELATION, this::summarizeMessageCorrelation);
     valueLoggers.put(ValueType.CLOCK, this::summarizeClock);
@@ -371,6 +376,7 @@ public class CompactRecordLogger {
     valueLoggers.put(ValueType.AGENT_DEFINITION, this::summarizeAgentDefinition);
     valueLoggers.put(ValueType.AGENT_HISTORY_BATCH, this::summarizeAgentHistoryBatch);
     valueLoggers.put(ValueType.SECRET_REFERENCE, this::summarizeSecretReference);
+    valueLoggers.put(ValueType.CLUSTER_BEHAVIOR, this::summarizeClusterBehavior);
   }
 
   public CompactRecordLogger(final Collection<Record<?>> records) {
@@ -722,8 +728,20 @@ public class CompactRecordLogger {
     if (jobKeys != null && !jobKeys.isEmpty()) {
       result.append(" jobs:").append(jobKeys.size());
     }
+    final var probeKeys = value.getProbeKeys();
+    if (probeKeys != null && !probeKeys.isEmpty()) {
+      result.append(" probes:").append(probeKeys.size());
+    }
 
     return result.toString();
+  }
+
+  String summarizeClusterBehavior(final Record<?> record) {
+    final var value = ((ClusterBehaviorRecordValue) record.getValue()).getClusterBehavior();
+    final var behaviorVersion =
+        value.getBehaviorVersion().isEmpty() ? "unknown" : value.getBehaviorVersion();
+    return "version:%s firstUnsupported:%d"
+        .formatted(behaviorVersion, value.getFirstUnsupportedCapability());
   }
 
   private String summarizeDocumentReference(final DocumentReferenceValue ref) {
@@ -1130,6 +1148,31 @@ public class CompactRecordLogger {
   String summarizeUserTaskLookup(final Record<?> record) {
     final var value = (UserTaskLookupRecordValue) record.getValue();
     return "fetchVariables:" + value.getFetchVariables() + formatTenant(value);
+  }
+
+  String summarizeCase(final Record<?> record) {
+    final var value = (CaseRecordValue) record.getValue();
+    return new StringBuilder("title:")
+        .append(value.getTitle())
+        .append(" state:")
+        .append(value.getState())
+        .append(
+            summarizeProcessInformation(
+                value.getBpmnProcessId(), value.getProcessInstanceKey(), value.getBusinessId()))
+        .append(formatTenant(value))
+        .toString();
+  }
+
+  String summarizeCaseStage(final Record<?> record) {
+    final var value = (CaseStageRecordValue) record.getValue();
+    return "element:"
+        + formatId(value.getElementId())
+        + (value.getName().isEmpty() ? "" : " name:" + value.getName())
+        + " state:"
+        + value.getState()
+        + " of case:"
+        + shortenKey(value.getCaseKey())
+        + formatTenant(value);
   }
 
   private String summarizeTreePath(final ProcessInstanceRecordValue value) {
@@ -1571,9 +1614,18 @@ public class CompactRecordLogger {
     final var intent = (CommandDistributionIntent) record.getIntent();
     final var targetPartitionWord =
         switch (intent) {
-          case STARTED, FINISH, FINISHED, CONTINUATION_REQUESTED, CONTINUE, CONTINUED -> "on";
+          case STARTED,
+              FINISH,
+              FINISHED,
+              COMPLETED,
+              CONTINUATION_REQUESTED,
+              CONTINUE,
+              CONTINUED,
+              COMPLETION_DEFERRED,
+              DEFERRAL_COMPLETED ->
+              "on";
           case DISTRIBUTING, ENQUEUED -> "to";
-          case ACKNOWLEDGE, ACKNOWLEDGED -> "for";
+          case ACKNOWLEDGE, ACKNOWLEDGED, COMPLETE_PARTITION, PARTITION_COMPLETED -> "for";
         };
 
     return stringBuilder

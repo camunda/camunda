@@ -8,15 +8,17 @@
 package io.camunda.zeebe.broker.system.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Path;
 import java.time.Duration;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 
-public class DataCfgTest {
+final class DataCfgTest {
 
   @Test
-  public void shouldUseDefaultFreeSpaceConfig() {
+  void shouldUseDefaultFreeSpaceConfig() {
     // when
     final DataCfg dataCfg = new DataCfg();
     dataCfg.init(new BrokerCfg(), "/base");
@@ -28,7 +30,7 @@ public class DataCfgTest {
   }
 
   @Test
-  public void shouldOverrideWhenOldWatermarksConfigProvided() {
+  void shouldOverrideWhenOldWatermarksConfigProvided() {
     // when
     final DataCfg dataCfg = new DataCfg();
     dataCfg.setDiskUsageMonitoringInterval(Duration.ofMinutes(5));
@@ -38,5 +40,57 @@ public class DataCfgTest {
     // then
     assertThat(dataCfg.getDisk().getMonitoringInterval()).isEqualTo(Duration.ofMinutes(5));
     assertThat(dataCfg.getDisk().isEnableMonitoring()).isFalse();
+  }
+
+  @Test
+  void shouldUseSeparateRuntimeDirectoryAsRuntimeRoot() {
+    // given
+    final DataCfg dataCfg = new DataCfg();
+    dataCfg.setDirectory("/base/data");
+    dataCfg.setRuntimeDirectory("/base/runtime");
+
+    // when
+    final var runtimeRoot = dataCfg.getRuntimeRootDirectory();
+
+    // then
+    assertThat(runtimeRoot).isEqualTo(Path.of("/base/runtime"));
+  }
+
+  @Test
+  void shouldUseDataDirectoryAsRuntimeRootWithoutSeparateRuntimeDirectory() {
+    // given
+    final DataCfg dataCfg = new DataCfg();
+    dataCfg.setDirectory("/base/data");
+
+    // when
+    final var runtimeRoot = dataCfg.getRuntimeRootDirectory();
+
+    // then
+    assertThat(runtimeRoot).isEqualTo(Path.of("/base/data"));
+  }
+
+  @Test
+  void shouldRejectSlowFlushThresholdBelowOneMillisecond() {
+    // given
+    final DataCfg dataCfg = new DataCfg();
+    dataCfg.getDisk().setSlowFlushThreshold(Duration.ofNanos(999_999));
+
+    // when + then
+    assertThatThrownBy(() -> dataCfg.init(new BrokerCfg(), "/base"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(
+            "data.disk.slowFlushThreshold must be at least PT0.001S, but was PT0.000999999S");
+  }
+
+  @Test
+  void shouldRejectHealthProbeIntervalBelowOneSecond() {
+    // given
+    final DataCfg dataCfg = new DataCfg();
+    dataCfg.getDisk().getHealthProbe().setInterval(Duration.ofMillis(999));
+
+    // when + then
+    assertThatThrownBy(() -> dataCfg.init(new BrokerCfg(), "/base"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("data.disk.healthProbe.interval must be at least PT1S, but was PT0.999S");
   }
 }

@@ -1,0 +1,43 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.migration.es9.model;
+
+import java.util.Map;
+import org.jspecify.annotations.NullMarked;
+
+/**
+ * A temporary copy {@code es9-migration-tmp-<source>} that an earlier run left, with what its
+ * marker says and what the source index looks like now.
+ */
+@NullMarked
+public record TmpCopy(String tmpName, Marker marker, Source source) {
+
+  /**
+   * The {@code es9_migration} entry in the copy's mapping {@code _meta}.
+   *
+   * @param baselines {@code max_seq_no} of every primary shard of the source, by shard number, read
+   *     before the copy
+   * @param swapStarted the Job has begun to replace the source with a clone of the copy
+   */
+  public record Marker(String sourceName, Map<String, Long> baselines, boolean swapStarted) {
+    /** The key in {@code _meta}, and the keys of its entries. */
+    public static final String KEY = "es9_migration";
+
+    public static final String SOURCE_NAME = "source_name";
+    public static final String BASELINES = "baselines";
+    public static final String SWAP_STARTED = "swap_started";
+  }
+
+  /** What exists now under the source's name. */
+  public record Source(
+      boolean exists,
+      boolean pre8,
+      boolean nonEmpty,
+      boolean carriesMarker,
+      boolean changedSinceBaselines) {}
+}

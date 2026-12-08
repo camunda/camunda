@@ -11,7 +11,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.MemberId;
@@ -62,7 +64,9 @@ import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.camunda.zeebe.util.Either;
+import io.camunda.zeebe.util.FileUtil;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -138,6 +142,33 @@ final class ClusterConfigurationManagerImplTest {
   }
 
   @Test
+  void shouldPersistUnchangedConfigurationAfterFailedWrite() throws Exception {
+    // given - the new file replaced the old one, but syncing the directory failed
+    final var manager = newManager(MEMBER_0);
+    final var previous = configuration(manager);
+    final var updated =
+        previous.initPlan(List.of(new GlobalPhase(List.of(new MemberJoinOperation(MEMBER_1)))));
+    try (final var fileUtil = mockStatic(FileUtil.class, CALLS_REAL_METHODS)) {
+      fileUtil
+          .when(() -> FileUtil.flushDirectory(tmp))
+          .thenThrow(new IOException("Input/output error"));
+      assertThat(manager.updateMultiConfiguration(ignored -> updated).isCompletedExceptionally())
+          .isTrue();
+    }
+
+    // when - updating to the configuration in memory, which is not the one in the file
+    final var update = manager.updateMultiConfiguration(ignored -> previous);
+
+    // then
+    assertThat(update.isCompletedExceptionally()).isFalse();
+    assertThat(
+            PersistedCurrentClusterConfiguration.ofFile(
+                    tmp.resolve("config-0.meta"), new ProtoBufSerializer())
+                .getConfiguration())
+        .isEqualTo(previous);
+  }
+
+  @Test
   void shouldApplyGlobalOperationForLocalMember() {
     // given — the local member joins via a single-phase (global) plan
     final var manager = newManager(MEMBER_1);
@@ -209,8 +240,8 @@ final class ClusterConfigurationManagerImplTest {
   @Test
   void shouldApplyEveryOperationInASingleGroupPhaseSequentially() {
     // given — member 1 replicates partitions 1 and 2; a phase joins the local member (0) to both,
-    // the ordinary scale-up shape (toPhases folds a run of same-kind ops into one phase, so a
-    // multi-partition scale-up is one phase with several operations, not several phases)
+    // the ordinary scale-up shape: a multi-partition scale-up is one phase with several
+    // operations, not several phases
     final var manager = newManager(MEMBER_0);
     final var group =
         new PartitionGroupConfiguration(
@@ -1339,7 +1370,7 @@ final class ClusterConfigurationManagerImplTest {
 
     // when
     manager
-        .start(new StaticInitializer<>(staticConfiguration::generateCurrentClusterConfiguration))
+        .start(new StaticInitializer(staticConfiguration::generateCurrentClusterConfiguration))
         .join();
 
     // then — the generated multi-group configuration was persisted and is retrievable
@@ -1375,7 +1406,7 @@ final class ClusterConfigurationManagerImplTest {
   void shouldFailToStartIfInitializationThrowsError() {
     // given
     final var manager = newManager(MEMBER_0);
-    final ClusterConfigurationInitializer<CurrentClusterConfiguration> failingInitializer =
+    final ClusterConfigurationInitializer failingInitializer =
         () -> CompletableActorFuture.completedExceptionally(new RuntimeException("Expected"));
 
     // when
@@ -1389,7 +1420,7 @@ final class ClusterConfigurationManagerImplTest {
   void shouldFailToStartIfConfigurationIsNotInitialized() {
     // given
     final var manager = newManager(MEMBER_0);
-    final ClusterConfigurationInitializer<CurrentClusterConfiguration> uninitializedInitializer =
+    final ClusterConfigurationInitializer uninitializedInitializer =
         () -> CompletableActorFuture.completed(CurrentClusterConfiguration.uninitialized());
 
     // when
@@ -1900,10 +1931,7 @@ final class ClusterConfigurationManagerImplTest {
         PhasedChangeState.empty());
   }
 
-  /**
-   * A fresh cluster with no configured cluster id must still come up with one, and it must be
-   * visible through the legacy projection.
-   */
+  /** A fresh cluster with no configured cluster id must still come up with one. */
   @Test
   void shouldStartFromStaticInitializerWithGeneratedClusterId() {
     // given — a fresh manager bootstrapping without a configured cluster id
@@ -1927,14 +1955,13 @@ final class ClusterConfigurationManagerImplTest {
 
     // when
     manager
-        .start(new StaticInitializer<>(staticConfiguration::generateCurrentClusterConfiguration))
+        .start(new StaticInitializer(staticConfiguration::generateCurrentClusterConfiguration))
         .join();
 
     // then — the id is generated once and surfaces in the view the Hub ping waits on
     final var config = configuration(manager);
     assertThat(config.globalConfiguration().clusterId()).isPresent();
-    assertThat(config.toLegacyDefault().clusterId())
-        .isEqualTo(config.globalConfiguration().clusterId());
+    assertThat(config.clusterId()).isEqualTo(config.globalConfiguration().clusterId());
   }
 
   private static final class FailingExecutor

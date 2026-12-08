@@ -10,7 +10,6 @@ import {describe, expect, vi} from 'vitest';
 import {render} from 'vitest-browser-react';
 import {createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider} from '@tanstack/react-router';
 import {it} from '#/vitest-modules/test-extend';
-import {setUpFakeIntersectionObserver} from '#/vitest-modules/fake-intersection-observer';
 import {PaginatedSortableTable} from './PaginatedSortableTable';
 
 type Row = {id: string; name: string};
@@ -45,8 +44,6 @@ async function renderTable(overrides: RenderOverrides = {}) {
 		ariaLabel: 'Process instances',
 		pagination: defaultPagination(),
 		'data-testid': 'table',
-		loadingPreviousPageLabel: 'Loading previous rows',
-		loadingNextPageLabel: 'Loading more rows',
 		...overrides,
 	} as React.ComponentProps<typeof PaginatedSortableTable<Row>>;
 	const rootRoute = createRootRoute();
@@ -77,131 +74,24 @@ describe('<PaginatedSortableTable />', () => {
 	});
 
 	describe('infinite scroll', () => {
-		const {getObserver} = setUpFakeIntersectionObserver();
-
-		it('should fetch the previous page when the top sentinel is reached', async () => {
-			// given
+		it('should fetch the previous page when the top of the table is in view', async () => {
 			const fetchPreviousPage = vi.fn().mockResolvedValue(undefined);
 			const pagination = {...defaultPagination(), hasPreviousPage: true, fetchPreviousPage};
-			const screen = await renderTable({pagination, size: 'md'});
-			const container = screen.getByTestId('table').element() as HTMLElement;
 
-			// when
-			const observer = getObserver();
-			const topSentinel = screen.getByTestId('sortable-table-top-sentinel').element();
-			Object.defineProperty(container, 'scrollTop', {value: 100, configurable: true});
-			observer.intersect(topSentinel);
-			Object.defineProperty(container, 'scrollTop', {value: 20, configurable: true});
-			observer.intersect(topSentinel);
+			await renderTable({pagination, size: 'md'});
 
-			// then
-			await expect.poll(() => fetchPreviousPage.mock.calls.length).toBeGreaterThan(0);
+			await expect.poll(() => fetchPreviousPage).toHaveBeenCalled();
 		});
 
-		it('should not fetch the previous page when there is no previous page', async () => {
-			// given
+		it('should fetch only the next page when there is no previous page', async () => {
 			const fetchPreviousPage = vi.fn().mockResolvedValue(undefined);
-			const pagination = {...defaultPagination(), hasPreviousPage: false, fetchPreviousPage};
-			const screen = await renderTable({pagination});
-			const container = screen.getByTestId('table').element() as HTMLElement;
+			const fetchNextPage = vi.fn().mockResolvedValue(undefined);
+			const pagination = {...defaultPagination(), hasNextPage: true, fetchPreviousPage, fetchNextPage};
 
-			// when
-			const observer = getObserver();
-			const topSentinel = screen.getByTestId('sortable-table-top-sentinel').element();
-			Object.defineProperty(container, 'scrollTop', {value: 100, configurable: true});
-			observer.intersect(topSentinel);
-			Object.defineProperty(container, 'scrollTop', {value: 20, configurable: true});
-			observer.intersect(topSentinel);
+			await renderTable({pagination});
 
-			// then
+			await expect.poll(() => fetchNextPage).toHaveBeenCalled();
 			expect(fetchPreviousPage).not.toHaveBeenCalled();
-		});
-
-		it('should fetch the next page when the bottom sentinel is reached', async () => {
-			// given
-			const fetchNextPage = vi.fn().mockResolvedValue(undefined);
-			const pagination = {...defaultPagination(), hasNextPage: true, fetchNextPage};
-			const screen = await renderTable({pagination});
-			const container = screen.getByTestId('table').element() as HTMLElement;
-
-			// when
-			const observer = getObserver();
-			const bottomSentinel = screen.getByTestId('sortable-table-bottom-sentinel').element();
-			Object.defineProperty(container, 'scrollTop', {value: 20, configurable: true});
-			observer.intersect(bottomSentinel);
-			Object.defineProperty(container, 'scrollTop', {value: 100, configurable: true});
-			observer.intersect(bottomSentinel);
-
-			// then
-			expect(fetchNextPage).toHaveBeenCalled();
-		});
-
-		it('should not fetch the next page while already fetching it', async () => {
-			// given
-			const fetchNextPage = vi.fn().mockResolvedValue(undefined);
-			const pagination = {...defaultPagination(), hasNextPage: true, isFetchingNextPage: true, fetchNextPage};
-			const screen = await renderTable({pagination});
-			const container = screen.getByTestId('table').element() as HTMLElement;
-
-			// when
-			const observer = getObserver();
-			const bottomSentinel = screen.getByTestId('sortable-table-bottom-sentinel').element();
-			Object.defineProperty(container, 'scrollTop', {value: 20, configurable: true});
-			observer.intersect(bottomSentinel);
-			Object.defineProperty(container, 'scrollTop', {value: 100, configurable: true});
-			observer.intersect(bottomSentinel);
-
-			// then
-			expect(fetchNextPage).not.toHaveBeenCalled();
-		});
-
-		it('should not fetch the previous page while the next page is already being fetched', async () => {
-			// given: an infinite-query fetch in one direction would be cancelled and discarded by
-			// starting a fetch in the other direction, since both share one request pipeline
-			const fetchPreviousPage = vi.fn().mockResolvedValue(undefined);
-			const pagination = {
-				...defaultPagination(),
-				hasPreviousPage: true,
-				isFetchingNextPage: true,
-				fetchPreviousPage,
-			};
-			const screen = await renderTable({pagination});
-			const container = screen.getByTestId('table').element() as HTMLElement;
-
-			// when
-			const observer = getObserver();
-			const topSentinel = screen.getByTestId('sortable-table-top-sentinel').element();
-			Object.defineProperty(container, 'scrollTop', {value: 100, configurable: true});
-			observer.intersect(topSentinel);
-			Object.defineProperty(container, 'scrollTop', {value: 20, configurable: true});
-			observer.intersect(topSentinel);
-
-			// then
-			expect(fetchPreviousPage).not.toHaveBeenCalled();
-		});
-
-		it('should not fetch the next page while the previous page is already being fetched', async () => {
-			// given
-			const fetchNextPage = vi.fn().mockResolvedValue(undefined);
-			const pagination = {
-				...defaultPagination(),
-				hasNextPage: true,
-				isFetchingPreviousPage: true,
-				fetchNextPage,
-			};
-			const screen = await renderTable({pagination});
-			const container = screen.getByTestId('table').element() as HTMLElement;
-
-			// when
-			const observer = getObserver();
-			const bottomSentinel = screen.getByTestId('sortable-table-bottom-sentinel').element();
-			Object.defineProperty(container, 'scrollTop', {value: 20, configurable: true});
-			observer.intersect(bottomSentinel);
-			Object.defineProperty(container, 'scrollTop', {value: 100, configurable: true});
-			observer.intersect(bottomSentinel);
-
-			// then
-			expect(fetchNextPage).not.toHaveBeenCalled();
 		});
 	});
 });

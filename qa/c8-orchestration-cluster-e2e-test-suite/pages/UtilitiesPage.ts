@@ -14,21 +14,9 @@ import {waitForAssertion} from 'utils/waitForAssertion';
 
 export async function navigateToApp(
   page: Page,
-  appName: string,
+  appName: 'operate' | 'tasklist' | 'admin',
 ): Promise<void> {
-  if (appName == 'operate') {
-    await page.goto(
-      process.env.CORE_APPLICATION_URL + '/' + appName.toLowerCase() + '/login',
-    );
-  } else if (appName == 'tasklist') {
-    await page.goto(
-      process.env.CORE_APPLICATION_URL + '/' + appName.toLowerCase() + '/login',
-    );
-  } else if (appName == 'admin') {
-    await page.goto(
-      process.env.CORE_APPLICATION_URL + '/' + appName.toLowerCase() + '/login',
-    );
-  }
+  await page.goto(`${process.env.CORE_APPLICATION_URL}/${appName}/login`);
 }
 
 export async function navigateToAppHome(
@@ -82,11 +70,6 @@ export async function gotoProcessesPage(
   await page.goto(url);
 }
 
-export async function validateURL(page: Page, URL: RegExp): Promise<void> {
-  // eslint-disable-next-line @typescript-eslint/no-floating-promises, playwright/missing-playwright-await
-  expect(page).toHaveURL(URL);
-}
-
 export async function completeTaskWithRetry(
   taskPanelPage: TaskPanelPage,
   taskDetailsPage: TaskDetailsPage,
@@ -96,12 +79,6 @@ export async function completeTaskWithRetry(
 ): Promise<void> {
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
-      // Give the task list the same 60s per-attempt budget used elsewhere in
-      // the suite for tasks that were just created/completed (e.g.
-      // task-details.spec.ts's processWithDeployedForm calls) -- the default
-      // 10s is regularly too tight for a task to become searchable under CI
-      // load, especially for sequential multi-task flows like the priority
-      // chain in hto-user-flows.spec.ts.
       await taskPanelPage.openTask(taskName, {timeout: 60000});
       await sleep(500);
       if (!(await taskDetailsPage.assignedToMeText.isVisible())) {

@@ -18,7 +18,6 @@ import {
 	mockGetIncidentProcessInstanceStatisticsByErrorEndpoint,
 	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockLicenseEndpoint,
-	mockOperateClientConfigEndpoint,
 	mockQueryBatchOperationItemsEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
 	mockQueryProcessInstancesEndpoint,
@@ -41,7 +40,6 @@ import {
 } from '#/shared-test-modules/mock-handlers';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 import {createLicense} from '#/shared-test-modules/api-mocks/license';
-import {createOperateClientConfigScript} from '#/shared-test-modules/api-mocks/operate-client-config';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {
 	createProcessDefinition,
@@ -96,22 +94,13 @@ function getProcessInstanceShellHandlers({
 	] as const;
 }
 
-test.beforeEach(async ({network, page}) => {
-	await page.route('**/operate/client-config.js', (route) =>
-		route.fulfill({
-			contentType: 'text/javascript',
-			body: createOperateClientConfigScript(),
-		}),
-	);
+test.beforeEach(async ({network}) => {
 	network.use(
 		mockCurrentUserEndpoint({
 			successResponse: HttpResponse.json(createCurrentUser()),
 		}),
 		mockSystemConfigurationEndpoint({
 			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
-		}),
-		mockOperateClientConfigEndpoint({
-			successResponse: HttpResponse.text(createOperateClientConfigScript()),
 		}),
 		mockLicenseEndpoint({
 			successResponse: HttpResponse.json(createLicense()),
@@ -471,7 +460,12 @@ test.describe('Operate processes page', () => {
 				successResponse: HttpResponse.json(
 					createSystemConfiguration({
 						components: {active: ['operate']},
-						deployment: {isMultiTenancyEnabled: true, isTenantsApiEnabled: true, maxRequestSize: 0},
+						deployment: {
+							isMultiTenancyEnabled: true,
+							isTenantsApiEnabled: true,
+							isWaitStatesEnabled: true,
+							maxRequestSize: 0,
+						},
 					}),
 				),
 			}),
@@ -642,7 +636,12 @@ test.describe('Operate processes page', () => {
 				successResponse: HttpResponse.json(
 					createSystemConfiguration({
 						components: {active: ['operate']},
-						deployment: {isMultiTenancyEnabled: true, isTenantsApiEnabled: true, maxRequestSize: 0},
+						deployment: {
+							isMultiTenancyEnabled: true,
+							isTenantsApiEnabled: true,
+							isWaitStatesEnabled: true,
+							maxRequestSize: 0,
+						},
 					}),
 				),
 			}),
@@ -1151,10 +1150,19 @@ test.describe('Operate processes page', () => {
 		network,
 		page,
 	}) => {
-		await page.route('**/operate/client-config.js', (route) =>
-			route.fulfill({
-				contentType: 'text/javascript',
-				body: createOperateClientConfigScript({waitStatesEnabled: false}),
+		network.use(
+			mockSystemConfigurationEndpoint({
+				successResponse: HttpResponse.json(
+					createSystemConfiguration({
+						components: {active: ['operate']},
+						deployment: {
+							isMultiTenancyEnabled: false,
+							isTenantsApiEnabled: false,
+							isWaitStatesEnabled: false,
+							maxRequestSize: 0,
+						},
+					}),
+				),
 			}),
 		);
 		const statisticsRequests: string[] = [];
@@ -1249,5 +1257,25 @@ test.describe('Operate processes page', () => {
 		await expect(page.getByRole('columnheader', {name: 'Start Date'})).toHaveCount(0);
 		await expect(page.getByRole('columnheader', {name: 'End Date'})).toHaveCount(0);
 		await expect(page.getByRole('columnheader', {name: 'Called Instances'})).toHaveCount(0);
+	});
+
+	test('should apply a lowercase sort order from a legacy URL', async ({network, page, operateProcessesPage}) => {
+		network.use(
+			mockQueryProcessInstancesEndpoint({
+				schema: z.looseObject({
+					sort: z.tuple([z.strictObject({field: z.literal('processDefinitionName'), order: z.literal('ASC')})]),
+				}),
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2001', processDefinitionName: 'Order Process'})],
+					}),
+				),
+				failureResponse: HttpResponse.json(createQueryProcessInstancesResponse()),
+			}),
+		);
+
+		await operateProcessesPage.goto('?active=true&incidents=true&sort=processDefinitionName%2Basc');
+
+		await expect(page.getByRole('link', {name: 'View instance 2001', exact: true})).toBeVisible();
 	});
 });

@@ -24,7 +24,8 @@ import {createLicense} from '#/shared-test-modules/api-mocks/license';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 import {createMappingRule, createQueryMappingRulesResponse} from '#/shared-test-modules/api-mocks/mapping-rules';
 
-test.beforeEach(({network}) => {
+test.beforeEach(async ({network, adminMappingRulesPage}) => {
+	await adminMappingRulesPage.mockClientConfig();
 	network.use(
 		mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser())}),
 		mockSystemConfigurationEndpoint({
@@ -104,6 +105,49 @@ test.describe('Admin mapping rules', () => {
 		await expect(adminMappingRulesPage.addModal.dialog).not.toBeVisible();
 		await expect(adminMappingRulesPage.row('my-rule')).toBeVisible();
 	});
+
+	test('should show every required error on the first Save click after an invalid ID', async ({
+		adminMappingRulesPage,
+		network,
+	}) => {
+		network.use(
+			mockQueryMappingRulesEndpoint({
+				successResponse: HttpResponse.json(createQueryMappingRulesResponse({items: [createMappingRule()]})),
+			}),
+		);
+
+		await adminMappingRulesPage.goto();
+		await adminMappingRulesPage.addButton.click();
+
+		await adminMappingRulesPage.addModal.mappingRuleIdInput.fill('invalid id!');
+		await adminMappingRulesPage.addModal.saveButton.click();
+
+		await expect(adminMappingRulesPage.addModal.dialog.getByText(/Please enter a valid mapping rule ID/)).toBeVisible();
+		await expect(adminMappingRulesPage.addModal.dialog.getByText('Mapping rule name is required')).toBeVisible();
+		await expect(adminMappingRulesPage.addModal.dialog.getByText('Claim name is required')).toBeVisible();
+		await expect(adminMappingRulesPage.addModal.dialog.getByText('Claim value is required')).toBeVisible();
+	});
+
+	for (const control of ['cancelButton', 'closeButton'] as const) {
+		test(`should close the dialog on the first ${control} click after an invalid ID`, async ({
+			adminMappingRulesPage,
+			network,
+		}) => {
+			network.use(
+				mockQueryMappingRulesEndpoint({
+					successResponse: HttpResponse.json(createQueryMappingRulesResponse({items: [createMappingRule()]})),
+				}),
+			);
+
+			await adminMappingRulesPage.goto();
+			await adminMappingRulesPage.addButton.click();
+
+			await adminMappingRulesPage.addModal.mappingRuleIdInput.fill('invalid id!');
+			await adminMappingRulesPage.addModal[control].click();
+
+			await expect(adminMappingRulesPage.addModal.dialog).toBeHidden();
+		});
+	}
 
 	test('should edit a mapping rule with its fields prefilled', async ({adminMappingRulesPage, network}) => {
 		network.use(

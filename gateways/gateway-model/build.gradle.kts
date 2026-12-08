@@ -74,6 +74,7 @@ val openApiGenerateSimple =
         "AuditLogEntityKeyFilterProperty" to "String",
         "AuditLogKeyFilterProperty" to "String",
         "BasicStringFilterProperty" to "String",
+        "CaseKeyFilterProperty" to "String",
         "DecisionDefinitionKeyFilterProperty" to "String",
         "DecisionEvaluationInstanceKeyFilterProperty" to "String",
         "DecisionEvaluationKeyFilterProperty" to "String",
@@ -92,6 +93,7 @@ val openApiGenerateSimple =
         "ScopeKeyFilterProperty" to "String",
         "StringFilterProperty" to "String",
         "VariableKeyFilterProperty" to "String",
+        "VariableHistoryItemKeyFilterProperty" to "String",
         "DateTimeFilterProperty" to "SimpleDateTimeFilterProperty",
         "AuditLogActorTypeFilterProperty" to
           "io.camunda.gateway.protocol.model.AuditLogActorTypeEnum",
@@ -102,6 +104,8 @@ val openApiGenerateSimple =
           "io.camunda.gateway.protocol.model.BatchOperationStateEnum",
         "BatchOperationTypeFilterProperty" to
           "io.camunda.gateway.protocol.model.BatchOperationTypeEnum",
+        "CaseStageStateFilterProperty" to "io.camunda.gateway.protocol.model.CaseStageStateEnum",
+        "CaseStateFilterProperty" to "io.camunda.gateway.protocol.model.CaseStateEnum",
         "CategoryFilterProperty" to "io.camunda.gateway.protocol.model.AuditLogCategoryEnum",
         "ClusterVariableScopeFilterProperty" to
           "io.camunda.gateway.protocol.model.ClusterVariableScopeEnum",
@@ -126,6 +130,12 @@ val openApiGenerateSimple =
         "OperationTypeFilterProperty" to
           "io.camunda.gateway.protocol.model.AuditLogOperationTypeEnum",
         "UserTaskStateFilterProperty" to "io.camunda.gateway.protocol.model.UserTaskStateEnum",
+        "VariableHistoryItemOperationTypeFilterProperty" to
+          "io.camunda.gateway.protocol.model.VariableHistoryItemOperationTypeEnum",
+        "VariableHistoryItemVariableOperationTypeFilterProperty" to
+          "io.camunda.gateway.protocol.model.VariableHistoryItemVariableOperationTypeEnum",
+        "VariableHistoryItemActorTypeFilterProperty" to
+          "io.camunda.gateway.protocol.model.VariableHistoryItemActorTypeEnum",
         "AuditLogSearchQuerySortRequest" to
           "io.camunda.gateway.protocol.model.AuditLogSearchQuerySortRequest",
         "AuthorizationSearchQuerySortRequest" to
@@ -188,6 +198,8 @@ val openApiGenerateSimple =
           "io.camunda.gateway.protocol.model.UserTaskSearchQuerySortRequest",
         "UserTaskVariableSearchQuerySortRequest" to
           "io.camunda.gateway.protocol.model.UserTaskVariableSearchQuerySortRequest",
+        "VariableHistoryItemSearchQuerySortRequest" to
+          "io.camunda.gateway.protocol.model.VariableHistoryItemSearchQuerySortRequest",
         "VariableSearchQuerySortRequest" to
           "io.camunda.gateway.protocol.model.VariableSearchQuerySortRequest",
       )
@@ -248,7 +260,3 @@ dependencies {
 }
 
 description = "Camunda Gateway Model"
-
-extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
-  java { targetExclude("src/tool/**/*.java") }
-}

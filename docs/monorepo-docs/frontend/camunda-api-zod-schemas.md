@@ -10,7 +10,7 @@ Official Camunda 8 REST API reference:
 
 Inside this monorepo, the package is consumed directly via the npm
 workspace by `@camunda/orchestration-cluster-webapp`, and via published
-versions by the legacy `operate/client` and `identity/client` frontends.
+versions by the legacy `identity/client` frontend.
 
 ## Installation
 
@@ -59,8 +59,9 @@ same PR. Ask the pod that owns the changed code to review the PR. The CI job
    GitHub Action.
    - The dry-run option is enabled by default. Uncheck it to publish
      the new version.
-3. Update the `@camunda/camunda-api-zod-schemas` dependency version in the legacy Operate and Admin
-   frontends. Tasklist consumes the workspace package through the orchestration-cluster webapp.
+3. Update the `@camunda/camunda-api-zod-schemas` dependency version in the legacy Admin
+   frontend. Operate and Tasklist consume the workspace package through the orchestration-cluster
+   webapp.
 
 ### When the schema update is part of a new feature
 
@@ -69,6 +70,6 @@ same PR. Ask the pod that owns the changed code to review the PR. The CI job
 2. Merge the PR to `main`.
 3. Immediately publish the new version from `main` using the GitHub
    Action above.
-4. Open follow-up PRs in the legacy Operate and Admin frontends bumping
+4. Open a follow-up PR in the legacy Admin frontend bumping
    `@camunda/camunda-api-zod-schemas` to the new version.
 5. Use the updated schema in the feature PR.

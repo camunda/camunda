@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.util;
 
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
+import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.adhocsubprocess.AdHocSubProcessInstructionRecord;
@@ -29,6 +30,7 @@ import io.camunda.zeebe.protocol.impl.record.value.message.MessageStartEventSubs
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageStartProcessInstanceRequestRecord;
 import io.camunda.zeebe.protocol.impl.record.value.message.ProcessMessageSubscriptionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
+import io.camunda.zeebe.protocol.impl.record.value.probe.ProbeRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.BufferedCommandRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ElementInstanceWalkRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceBatchRecord;
@@ -62,6 +64,7 @@ import io.camunda.zeebe.protocol.record.intent.MessageStartCorrelationKeyLockRel
 import io.camunda.zeebe.protocol.record.intent.MessageStartEventSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.MessageStartProcessInstanceRequestIntent;
 import io.camunda.zeebe.protocol.record.intent.PolicyUpdateIntent;
+import io.camunda.zeebe.protocol.record.intent.ProbeIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionRestoreIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
@@ -131,14 +134,25 @@ public final class RecordToWrite implements LogAppendEntry {
     return new RecordToWrite(new RecordMetadata().recordType(RecordType.COMMAND));
   }
 
+  /** Like a follow-up command written by the engine: copied claims, but no request metadata. */
+  public static RecordToWrite commandWithClaims(final AuthInfo authInfo) {
+    return new RecordToWrite(
+        new RecordMetadata().recordType(RecordType.COMMAND).authorization(authInfo));
+  }
+
   /** Like a command sent by a client through the gateway: user claims and request metadata. */
   public static RecordToWrite commandFromRequest(final String username) {
+    return commandFromRequest(AuthorizationUtil.getAuthInfo(username));
+  }
+
+  /** Like a command sent by a client through the gateway: the given claims and request metadata. */
+  public static RecordToWrite commandFromRequest(final AuthInfo authInfo) {
     return new RecordToWrite(
         new RecordMetadata()
             .recordType(RecordType.COMMAND)
             .requestId(1L)
             .requestStreamId(1)
-            .authorization(AuthorizationUtil.getAuthInfo(username)));
+            .authorization(authInfo));
   }
 
   public static RecordToWrite event() {
@@ -263,6 +277,12 @@ public final class RecordToWrite implements LogAppendEntry {
   public RecordToWrite policyUpdate(
       final PolicyUpdateIntent intent, final PolicyUpdateRecord value) {
     recordMetadata.valueType(ValueType.POLICY_UPDATE).intent(intent);
+    unifiedRecordValue = value;
+    return this;
+  }
+
+  public RecordToWrite probe(final ProbeIntent intent, final ProbeRecord value) {
+    recordMetadata.valueType(ValueType.PROBE).intent(intent);
     unifiedRecordValue = value;
     return this;
   }

@@ -200,6 +200,20 @@ public class UserTaskFilterImpl
   }
 
   @Override
+  public UserTaskFilter rootProcessInstanceKey(final Long rootProcessInstanceKey) {
+    rootProcessInstanceKey(b -> b.eq(rootProcessInstanceKey));
+    return this;
+  }
+
+  @Override
+  public UserTaskFilter rootProcessInstanceKey(final Consumer<BasicLongProperty> fn) {
+    final BasicLongProperty property = new BasicLongPropertyImpl();
+    fn.accept(property);
+    filter.setRootProcessInstanceKey(provideSearchRequestProperty(property));
+    return this;
+  }
+
+  @Override
   public UserTaskFilter tenantId(final String tenantId) {
     return tenantId(b -> b.eq(tenantId));
   }

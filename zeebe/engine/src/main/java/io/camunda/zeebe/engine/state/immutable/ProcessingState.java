@@ -92,6 +92,8 @@ public interface ProcessingState extends StreamProcessorLifecycleAware {
 
   PolicyState getPolicyState();
 
+  HubEventState getHubEventState();
+
   RoleState getRoleState();
 
   GroupState getGroupState();
@@ -119,4 +121,8 @@ public interface ProcessingState extends StreamProcessorLifecycleAware {
   SecretReferenceState getSecretReferenceState();
 
   PolicyUpdateState getPolicyUpdateState();
+
+  ProbeState getProbeState();
+
+  CaseState getCaseState();
 }

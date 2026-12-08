@@ -15,6 +15,7 @@
  */
 package io.atomix.raft.storage.log;
 
+import io.atomix.raft.metrics.RaftLogMetrics;
 import io.atomix.raft.storage.log.RaftLogFlusher.DirectFlusher;
 import io.atomix.raft.storage.log.RaftLogFlusher.Factory;
 import io.camunda.zeebe.journal.Journal;
@@ -24,13 +25,16 @@ import io.camunda.zeebe.journal.file.SegmentedJournal;
 import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
+import java.time.Duration;
 
 public class RaftLogBuilder implements io.atomix.utils.Builder<RaftLog> {
 
   private final SegmentedJournalBuilder journalBuilder;
+  private final MeterRegistry meterRegistry;
   private RaftLogFlusher flusher = Factory.DIRECT;
 
   protected RaftLogBuilder(final MeterRegistry meterRegistry) {
+    this.meterRegistry = meterRegistry;
     journalBuilder = SegmentedJournal.builder(meterRegistry);
   }
 
@@ -131,6 +135,17 @@ public class RaftLogBuilder implements io.atomix.utils.Builder<RaftLog> {
   }
 
   /**
+   * Journal flushes taking longer than this threshold are logged as slow.
+   *
+   * @param slowFlushThreshold the duration above which a flush is logged
+   * @return this builder for chaining
+   */
+  public RaftLogBuilder withSlowFlushThreshold(final Duration slowFlushThreshold) {
+    journalBuilder.withSlowFlushThreshold(slowFlushThreshold);
+    return this;
+  }
+
+  /**
    * The ID of the partition on which this log resides.
    *
    * @param partitionId the log's partition ID
@@ -153,6 +168,6 @@ public class RaftLogBuilder implements io.atomix.utils.Builder<RaftLog> {
   @Override
   public RaftLog build() {
     final Journal journal = journalBuilder.build();
-    return new RaftLog(journal, flusher);
+    return new RaftLog(journal, flusher, new RaftLogMetrics(meterRegistry));
   }
 }

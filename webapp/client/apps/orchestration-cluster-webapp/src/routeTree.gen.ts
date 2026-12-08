@@ -21,6 +21,7 @@ import { Route as ShadcnAuthAdminRouteRouteImport } from './routes/_shadcn/_auth
 import { Route as ShadcnAuthOperatePreviewRouteRouteImport } from './routes/_shadcn/_auth/operate-preview/route'
 import { Route as ShadcnAuthTasklistRouteRouteImport } from './routes/_shadcn/_auth/tasklist/route'
 import { Route as ShadcnAdminLoginRouteImport } from './routes/_shadcn/admin.login'
+import { Route as ShadcnAdminSetupRouteImport } from './routes/_shadcn/admin.setup'
 import { Route as ShadcnTasklistLoginRouteImport } from './routes/_shadcn/tasklist.login'
 import { Route as CarbonAuthOperateIndexRouteImport } from './routes/_carbon/_auth/operate/index'
 import { Route as CarbonAuthOperateSplatRouteImport } from './routes/_carbon/_auth/operate/$'
@@ -84,8 +85,12 @@ import { Route as CarbonAuthOperateProcessesProcessInstanceIdVariablesRouteImpor
 import { Route as CarbonAuthOperateProcessesListIndexRouteImport } from './routes/_carbon/_auth/operate/processes/_list/index'
 import { Route as ShadcnAuthOperatePreviewProcessesProcessInstanceIdIndexRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/$processInstanceId/index'
 import { Route as ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/$processInstanceId/details'
+import { Route as ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/$processInstanceId/history'
 import { Route as ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/$processInstanceId/incidents'
+import { Route as ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/$processInstanceId/input-mappings'
 import { Route as ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/$processInstanceId/listeners'
+import { Route as ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/$processInstanceId/operations-log'
+import { Route as ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/$processInstanceId/output-mappings'
 import { Route as ShadcnAuthOperatePreviewProcessesProcessInstanceIdVariablesRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/$processInstanceId/variables'
 import { Route as ShadcnAuthOperatePreviewProcessesListIndexRouteImport } from './routes/_shadcn/_auth/operate-preview/processes/_list/index'
 import { Route as ShadcnAuthTasklistTasksUserTaskKeyIndexRouteImport } from './routes/_shadcn/_auth/tasklist/_tasks/$userTaskKey/index'
@@ -153,6 +158,11 @@ const ShadcnAuthTasklistRouteRoute = ShadcnAuthTasklistRouteRouteImport.update({
 const ShadcnAdminLoginRoute = ShadcnAdminLoginRouteImport.update({
   id: '/admin/login',
   path: '/admin/login',
+  getParentRoute: () => ShadcnRouteRoute,
+} as any)
+const ShadcnAdminSetupRoute = ShadcnAdminSetupRouteImport.update({
+  id: '/admin/setup',
+  path: '/admin/setup',
   getParentRoute: () => ShadcnRouteRoute,
 } as any)
 const ShadcnTasklistLoginRoute = ShadcnTasklistLoginRouteImport.update({
@@ -526,6 +536,13 @@ const ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRoute =
     getParentRoute: () =>
       ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute,
   } as any)
+const ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRoute =
+  ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRouteImport.update({
+    id: '/history',
+    path: '/history',
+    getParentRoute: () =>
+      ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute,
+  } as any)
 const ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRoute =
   ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRouteImport.update(
     {
@@ -535,11 +552,38 @@ const ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRoute =
         ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute,
     } as any,
   )
+const ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRoute =
+  ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRouteImport.update(
+    {
+      id: '/input-mappings',
+      path: '/input-mappings',
+      getParentRoute: () =>
+        ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute,
+    } as any,
+  )
 const ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRoute =
   ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRouteImport.update(
     {
       id: '/listeners',
       path: '/listeners',
+      getParentRoute: () =>
+        ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute,
+    } as any,
+  )
+const ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRoute =
+  ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRouteImport.update(
+    {
+      id: '/operations-log',
+      path: '/operations-log',
+      getParentRoute: () =>
+        ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute,
+    } as any,
+  )
+const ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRoute =
+  ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRouteImport.update(
+    {
+      id: '/output-mappings',
+      path: '/output-mappings',
       getParentRoute: () =>
         ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute,
     } as any,
@@ -623,6 +667,7 @@ export interface FileRoutesByFullPath {
   '/tasklist': typeof ShadcnAuthTasklistRouteRouteWithChildren
   '/operate/login': typeof CarbonOperateLoginRoute
   '/admin/login': typeof ShadcnAdminLoginRoute
+  '/admin/setup': typeof ShadcnAdminSetupRoute
   '/tasklist/login': typeof ShadcnTasklistLoginRoute
   '/operate/processes': typeof CarbonAuthOperateProcessesRouteRouteWithChildren
   '/tasklist/cases': typeof ShadcnAuthTasklistCasesRouteRouteWithChildren
@@ -681,8 +726,12 @@ export interface FileRoutesByFullPath {
   '/operate/processes/$processInstanceId/output-mappings': typeof CarbonAuthOperateProcessesProcessInstanceIdOutputMappingsRoute
   '/operate/processes/$processInstanceId/variables': typeof CarbonAuthOperateProcessesProcessInstanceIdVariablesRoute
   '/operate-preview/processes/$processInstanceId/details': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRoute
+  '/operate-preview/processes/$processInstanceId/history': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRoute
   '/operate-preview/processes/$processInstanceId/incidents': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRoute
+  '/operate-preview/processes/$processInstanceId/input-mappings': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRoute
   '/operate-preview/processes/$processInstanceId/listeners': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRoute
+  '/operate-preview/processes/$processInstanceId/operations-log': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRoute
+  '/operate-preview/processes/$processInstanceId/output-mappings': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRoute
   '/operate-preview/processes/$processInstanceId/variables': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdVariablesRoute
   '/tasklist/$userTaskKey/process': typeof ShadcnAuthTasklistTasksUserTaskKeyProcessRoute
   '/tasklist/processes/$processDefinitionKey/start': typeof ShadcnAuthTasklistProcessesProcessDefinitionKeyStartRoute
@@ -703,6 +752,7 @@ export interface FileRoutesByTo {
   '/tasklist': typeof ShadcnAuthTasklistTasksIndexRoute
   '/operate/login': typeof CarbonOperateLoginRoute
   '/admin/login': typeof ShadcnAdminLoginRoute
+  '/admin/setup': typeof ShadcnAdminSetupRoute
   '/tasklist/login': typeof ShadcnTasklistLoginRoute
   '/operate/processes': typeof CarbonAuthOperateProcessesListIndexRoute
   '/tasklist/processes': typeof ShadcnAuthTasklistProcessesRouteRouteWithChildren
@@ -752,8 +802,12 @@ export interface FileRoutesByTo {
   '/operate/processes/$processInstanceId/output-mappings': typeof CarbonAuthOperateProcessesProcessInstanceIdOutputMappingsRoute
   '/operate/processes/$processInstanceId/variables': typeof CarbonAuthOperateProcessesProcessInstanceIdVariablesRoute
   '/operate-preview/processes/$processInstanceId/details': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRoute
+  '/operate-preview/processes/$processInstanceId/history': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRoute
   '/operate-preview/processes/$processInstanceId/incidents': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRoute
+  '/operate-preview/processes/$processInstanceId/input-mappings': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRoute
   '/operate-preview/processes/$processInstanceId/listeners': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRoute
+  '/operate-preview/processes/$processInstanceId/operations-log': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRoute
+  '/operate-preview/processes/$processInstanceId/output-mappings': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRoute
   '/operate-preview/processes/$processInstanceId/variables': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdVariablesRoute
   '/tasklist/$userTaskKey/process': typeof ShadcnAuthTasklistTasksUserTaskKeyProcessRoute
   '/tasklist/processes/$processDefinitionKey/start': typeof ShadcnAuthTasklistProcessesProcessDefinitionKeyStartRoute
@@ -779,6 +833,7 @@ export interface FileRoutesById {
   '/_shadcn/_auth/tasklist': typeof ShadcnAuthTasklistRouteRouteWithChildren
   '/_carbon/operate/login': typeof CarbonOperateLoginRoute
   '/_shadcn/admin/login': typeof ShadcnAdminLoginRoute
+  '/_shadcn/admin/setup': typeof ShadcnAdminSetupRoute
   '/_shadcn/tasklist/login': typeof ShadcnTasklistLoginRoute
   '/_shadcn/_auth/': typeof ShadcnAuthIndexRoute
   '/_carbon/_auth/operate/processes': typeof CarbonAuthOperateProcessesRouteRouteWithChildren
@@ -841,8 +896,12 @@ export interface FileRoutesById {
   '/_carbon/_auth/operate/processes/$processInstanceId/output-mappings': typeof CarbonAuthOperateProcessesProcessInstanceIdOutputMappingsRoute
   '/_carbon/_auth/operate/processes/$processInstanceId/variables': typeof CarbonAuthOperateProcessesProcessInstanceIdVariablesRoute
   '/_shadcn/_auth/operate-preview/processes/$processInstanceId/details': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRoute
+  '/_shadcn/_auth/operate-preview/processes/$processInstanceId/history': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRoute
   '/_shadcn/_auth/operate-preview/processes/$processInstanceId/incidents': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRoute
+  '/_shadcn/_auth/operate-preview/processes/$processInstanceId/input-mappings': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRoute
   '/_shadcn/_auth/operate-preview/processes/$processInstanceId/listeners': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRoute
+  '/_shadcn/_auth/operate-preview/processes/$processInstanceId/operations-log': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRoute
+  '/_shadcn/_auth/operate-preview/processes/$processInstanceId/output-mappings': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRoute
   '/_shadcn/_auth/operate-preview/processes/$processInstanceId/variables': typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdVariablesRoute
   '/_shadcn/_auth/tasklist/_tasks/$userTaskKey/process': typeof ShadcnAuthTasklistTasksUserTaskKeyProcessRoute
   '/_shadcn/_auth/tasklist/processes/$processDefinitionKey/start': typeof ShadcnAuthTasklistProcessesProcessDefinitionKeyStartRoute
@@ -868,6 +927,7 @@ export interface FileRouteTypes {
     | '/tasklist'
     | '/operate/login'
     | '/admin/login'
+    | '/admin/setup'
     | '/tasklist/login'
     | '/operate/processes'
     | '/tasklist/cases'
@@ -926,8 +986,12 @@ export interface FileRouteTypes {
     | '/operate/processes/$processInstanceId/output-mappings'
     | '/operate/processes/$processInstanceId/variables'
     | '/operate-preview/processes/$processInstanceId/details'
+    | '/operate-preview/processes/$processInstanceId/history'
     | '/operate-preview/processes/$processInstanceId/incidents'
+    | '/operate-preview/processes/$processInstanceId/input-mappings'
     | '/operate-preview/processes/$processInstanceId/listeners'
+    | '/operate-preview/processes/$processInstanceId/operations-log'
+    | '/operate-preview/processes/$processInstanceId/output-mappings'
     | '/operate-preview/processes/$processInstanceId/variables'
     | '/tasklist/$userTaskKey/process'
     | '/tasklist/processes/$processDefinitionKey/start'
@@ -948,6 +1012,7 @@ export interface FileRouteTypes {
     | '/tasklist'
     | '/operate/login'
     | '/admin/login'
+    | '/admin/setup'
     | '/tasklist/login'
     | '/operate/processes'
     | '/tasklist/processes'
@@ -997,8 +1062,12 @@ export interface FileRouteTypes {
     | '/operate/processes/$processInstanceId/output-mappings'
     | '/operate/processes/$processInstanceId/variables'
     | '/operate-preview/processes/$processInstanceId/details'
+    | '/operate-preview/processes/$processInstanceId/history'
     | '/operate-preview/processes/$processInstanceId/incidents'
+    | '/operate-preview/processes/$processInstanceId/input-mappings'
     | '/operate-preview/processes/$processInstanceId/listeners'
+    | '/operate-preview/processes/$processInstanceId/operations-log'
+    | '/operate-preview/processes/$processInstanceId/output-mappings'
     | '/operate-preview/processes/$processInstanceId/variables'
     | '/tasklist/$userTaskKey/process'
     | '/tasklist/processes/$processDefinitionKey/start'
@@ -1023,6 +1092,7 @@ export interface FileRouteTypes {
     | '/_shadcn/_auth/tasklist'
     | '/_carbon/operate/login'
     | '/_shadcn/admin/login'
+    | '/_shadcn/admin/setup'
     | '/_shadcn/tasklist/login'
     | '/_shadcn/_auth/'
     | '/_carbon/_auth/operate/processes'
@@ -1085,8 +1155,12 @@ export interface FileRouteTypes {
     | '/_carbon/_auth/operate/processes/$processInstanceId/output-mappings'
     | '/_carbon/_auth/operate/processes/$processInstanceId/variables'
     | '/_shadcn/_auth/operate-preview/processes/$processInstanceId/details'
+    | '/_shadcn/_auth/operate-preview/processes/$processInstanceId/history'
     | '/_shadcn/_auth/operate-preview/processes/$processInstanceId/incidents'
+    | '/_shadcn/_auth/operate-preview/processes/$processInstanceId/input-mappings'
     | '/_shadcn/_auth/operate-preview/processes/$processInstanceId/listeners'
+    | '/_shadcn/_auth/operate-preview/processes/$processInstanceId/operations-log'
+    | '/_shadcn/_auth/operate-preview/processes/$processInstanceId/output-mappings'
     | '/_shadcn/_auth/operate-preview/processes/$processInstanceId/variables'
     | '/_shadcn/_auth/tasklist/_tasks/$userTaskKey/process'
     | '/_shadcn/_auth/tasklist/processes/$processDefinitionKey/start'
@@ -1191,6 +1265,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/login'
       fullPath: '/admin/login'
       preLoaderRoute: typeof ShadcnAdminLoginRouteImport
+      parentRoute: typeof ShadcnRouteRoute
+    }
+    '/_shadcn/admin/setup': {
+      id: '/_shadcn/admin/setup'
+      path: '/admin/setup'
+      fullPath: '/admin/setup'
+      preLoaderRoute: typeof ShadcnAdminSetupRouteImport
       parentRoute: typeof ShadcnRouteRoute
     }
     '/_shadcn/tasklist/login': {
@@ -1634,6 +1715,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRouteImport
       parentRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute
     }
+    '/_shadcn/_auth/operate-preview/processes/$processInstanceId/history': {
+      id: '/_shadcn/_auth/operate-preview/processes/$processInstanceId/history'
+      path: '/history'
+      fullPath: '/operate-preview/processes/$processInstanceId/history'
+      preLoaderRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRouteImport
+      parentRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute
+    }
     '/_shadcn/_auth/operate-preview/processes/$processInstanceId/incidents': {
       id: '/_shadcn/_auth/operate-preview/processes/$processInstanceId/incidents'
       path: '/incidents'
@@ -1641,11 +1729,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRouteImport
       parentRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute
     }
+    '/_shadcn/_auth/operate-preview/processes/$processInstanceId/input-mappings': {
+      id: '/_shadcn/_auth/operate-preview/processes/$processInstanceId/input-mappings'
+      path: '/input-mappings'
+      fullPath: '/operate-preview/processes/$processInstanceId/input-mappings'
+      preLoaderRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRouteImport
+      parentRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute
+    }
     '/_shadcn/_auth/operate-preview/processes/$processInstanceId/listeners': {
       id: '/_shadcn/_auth/operate-preview/processes/$processInstanceId/listeners'
       path: '/listeners'
       fullPath: '/operate-preview/processes/$processInstanceId/listeners'
       preLoaderRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRouteImport
+      parentRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute
+    }
+    '/_shadcn/_auth/operate-preview/processes/$processInstanceId/operations-log': {
+      id: '/_shadcn/_auth/operate-preview/processes/$processInstanceId/operations-log'
+      path: '/operations-log'
+      fullPath: '/operate-preview/processes/$processInstanceId/operations-log'
+      preLoaderRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRouteImport
+      parentRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute
+    }
+    '/_shadcn/_auth/operate-preview/processes/$processInstanceId/output-mappings': {
+      id: '/_shadcn/_auth/operate-preview/processes/$processInstanceId/output-mappings'
+      path: '/output-mappings'
+      fullPath: '/operate-preview/processes/$processInstanceId/output-mappings'
+      preLoaderRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRouteImport
       parentRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRoute
     }
     '/_shadcn/_auth/operate-preview/processes/$processInstanceId/variables': {
@@ -1985,8 +2094,12 @@ const ShadcnAuthOperatePreviewDecisionsRouteWithChildren =
 
 interface ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRouteChildren {
   ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRoute
+  ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRoute
   ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRoute
+  ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRoute
   ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRoute
+  ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRoute
+  ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRoute
   ShadcnAuthOperatePreviewProcessesProcessInstanceIdVariablesRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdVariablesRoute
   ShadcnAuthOperatePreviewProcessesProcessInstanceIdIndexRoute: typeof ShadcnAuthOperatePreviewProcessesProcessInstanceIdIndexRoute
 }
@@ -1995,10 +2108,18 @@ const ShadcnAuthOperatePreviewProcessesProcessInstanceIdRouteRouteChildren: Shad
   {
     ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRoute:
       ShadcnAuthOperatePreviewProcessesProcessInstanceIdDetailsRoute,
+    ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRoute:
+      ShadcnAuthOperatePreviewProcessesProcessInstanceIdHistoryRoute,
     ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRoute:
       ShadcnAuthOperatePreviewProcessesProcessInstanceIdIncidentsRoute,
+    ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRoute:
+      ShadcnAuthOperatePreviewProcessesProcessInstanceIdInputMappingsRoute,
     ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRoute:
       ShadcnAuthOperatePreviewProcessesProcessInstanceIdListenersRoute,
+    ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRoute:
+      ShadcnAuthOperatePreviewProcessesProcessInstanceIdOperationsLogRoute,
+    ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRoute:
+      ShadcnAuthOperatePreviewProcessesProcessInstanceIdOutputMappingsRoute,
     ShadcnAuthOperatePreviewProcessesProcessInstanceIdVariablesRoute:
       ShadcnAuthOperatePreviewProcessesProcessInstanceIdVariablesRoute,
     ShadcnAuthOperatePreviewProcessesProcessInstanceIdIndexRoute:
@@ -2206,6 +2327,7 @@ interface ShadcnRouteRouteChildren {
   ShadcnAuthRouteRoute: typeof ShadcnAuthRouteRouteWithChildren
   ShadcnSplatRoute: typeof ShadcnSplatRoute
   ShadcnAdminLoginRoute: typeof ShadcnAdminLoginRoute
+  ShadcnAdminSetupRoute: typeof ShadcnAdminSetupRoute
   ShadcnTasklistLoginRoute: typeof ShadcnTasklistLoginRoute
 }
 
@@ -2213,6 +2335,7 @@ const ShadcnRouteRouteChildren: ShadcnRouteRouteChildren = {
   ShadcnAuthRouteRoute: ShadcnAuthRouteRouteWithChildren,
   ShadcnSplatRoute: ShadcnSplatRoute,
   ShadcnAdminLoginRoute: ShadcnAdminLoginRoute,
+  ShadcnAdminSetupRoute: ShadcnAdminSetupRoute,
   ShadcnTasklistLoginRoute: ShadcnTasklistLoginRoute,
 }
 

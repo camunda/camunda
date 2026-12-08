@@ -31,6 +31,7 @@ import io.camunda.search.query.AuditLogQuery;
 import io.camunda.search.query.AuthorizationQuery;
 import io.camunda.search.query.BatchOperationItemQuery;
 import io.camunda.search.query.BatchOperationQuery;
+import io.camunda.search.query.CaseQuery;
 import io.camunda.search.query.ClusterVariableQuery;
 import io.camunda.search.query.CorrelatedMessageSubscriptionQuery;
 import io.camunda.search.query.DecisionDefinitionQuery;
@@ -58,6 +59,7 @@ import io.camunda.search.query.TypedSearchQueryBuilder;
 import io.camunda.search.query.UsageMetricsQuery;
 import io.camunda.search.query.UserQuery;
 import io.camunda.search.query.UserTaskQuery;
+import io.camunda.search.query.VariableHistoryItemQuery;
 import io.camunda.search.query.VariableNameQuery;
 import io.camunda.search.query.VariableQuery;
 import io.camunda.search.sort.SortOption;
@@ -284,6 +286,22 @@ public final class SearchQueryRequestMapper {
             SearchQuerySortRequestMapper::applyAgentInstanceSortField);
     final var filter = SearchQueryFilterMapper.toAgentInstanceFilter(request.getFilter());
     return buildSearchQuery(filter, sort, page, SearchQueryBuilders::agentInstanceSearchQuery);
+  }
+
+  public static Either<ProblemDetail, CaseQuery> toCaseQuery(
+      final io.camunda.gateway.protocol.model.@Nullable CaseSearchQuery request) {
+    if (request == null) {
+      return Either.right(SearchQueryBuilders.caseSearchQuery().build());
+    }
+
+    final var page = toSearchQueryPage(request.getPage());
+    final var sort =
+        SearchQuerySortRequestMapper.toSearchQuerySort(
+            SearchQuerySortRequestMapper.fromCaseSearchQuerySortRequest(request.getSort()),
+            SortOptionBuilders::caseSort,
+            SearchQuerySortRequestMapper::applyCaseSortField);
+    final var filter = SearchQueryFilterMapper.toCaseFilter(request.getFilter());
+    return buildSearchQuery(filter, sort, page, SearchQueryBuilders::caseSearchQuery);
   }
 
   public static Either<ProblemDetail, AgentInstanceHistoryQuery> toAgentInstanceHistoryQuery(
@@ -826,6 +844,31 @@ public final class SearchQueryRequestMapper {
             SearchQuerySortRequestMapper::applyAuditLogSortField);
     final var filter = SearchQueryFilterMapper.toAuditLogFilter(request.getFilter());
     return buildSearchQuery(filter, sort, page, SearchQueryBuilders::auditLogSearchQuery);
+  }
+
+  public static Either<ProblemDetail, VariableHistoryItemQuery> toVariableHistoryItemQuery(
+      final @Nullable VariableHistoryItemSearchQuery request, final boolean truncateValues) {
+    if (request == null) {
+      return Either.right(
+          SearchQueryBuilders.variableHistoryItemSearchQuery(
+              q -> q.resultConfig(r -> r.includeFullValue(!truncateValues))));
+    }
+
+    final var page = toSearchQueryPage(request.getPage());
+    final var sort =
+        SearchQuerySortRequestMapper.toSearchQuerySort(
+            SearchQuerySortRequestMapper.fromVariableHistoryItemSearchQuerySortRequest(
+                request.getSort()),
+            SortOptionBuilders::variableHistoryItem,
+            SearchQuerySortRequestMapper::applyVariableHistoryItemSortField);
+    final var filter = SearchQueryFilterMapper.toVariableHistoryItemFilter(request.getFilter());
+    return buildSearchQuery(
+        filter,
+        sort,
+        page,
+        () ->
+            SearchQueryBuilders.variableHistoryItemSearchQuery()
+                .resultConfig(r -> r.includeFullValue(!truncateValues)));
   }
 
   public static Either<ProblemDetail, AuditLogQuery> toUserTaskAuditLogQuery(

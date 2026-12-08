@@ -22,8 +22,15 @@ import io.camunda.db.rdbms.RdbmsServiceFactory;
 import io.camunda.db.rdbms.exception.ExporterPositionMismatchException;
 import io.camunda.db.rdbms.sql.ExporterPositionMapper;
 import io.camunda.db.rdbms.write.RdbmsMapperBundle;
+import io.camunda.db.rdbms.write.RdbmsWriterConfig.HistoryDeletionConfig;
 import io.camunda.db.rdbms.write.domain.ExporterPositionModel;
+import io.camunda.db.rdbms.write.service.HistoryCleanupService;
+import io.camunda.db.rdbms.write.service.HistoryDeletionService;
+import io.camunda.exporter.rdbms.RdbmsExportHandler;
+import io.camunda.exporter.rdbms.RdbmsExporter;
 import io.camunda.exporter.rdbms.RdbmsExporterWrapper;
+import io.camunda.exporter.rdbms.handlers.FormExportHandler;
+import io.camunda.exporter.rdbms.replication.ReplicationControllerFactory;
 import io.camunda.search.entities.AuditLogEntity.AuditLogEntityType;
 import io.camunda.search.entities.AuditLogEntity.AuditLogOperationCategory;
 import io.camunda.search.entities.AuditLogEntity.AuditLogOperationResult;
@@ -60,6 +67,7 @@ import io.camunda.zeebe.broker.exporter.context.ExporterConfiguration;
 import io.camunda.zeebe.broker.exporter.context.ExporterContext;
 import io.camunda.zeebe.exporter.api.ExporterException;
 import io.camunda.zeebe.exporter.test.ExporterTestController;
+import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.record.ImmutableRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
@@ -77,15 +85,19 @@ import io.camunda.zeebe.protocol.record.intent.JobMetricsBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.MappingRuleIntent;
 import io.camunda.zeebe.protocol.record.intent.MessageStartEventSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessMessageSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.RoleIntent;
 import io.camunda.zeebe.protocol.record.intent.TenantIntent;
 import io.camunda.zeebe.protocol.record.intent.UserIntent;
+import io.camunda.zeebe.protocol.record.intent.UserTaskIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationChunkRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationCreationRecordValue;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.DecisionEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.GroupRecordValue;
@@ -94,8 +106,11 @@ import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationChunkRecord
 import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationCreationRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableBatchOperationItemValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableEvaluatedDecisionValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableGroupRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableJobMetricsValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableStatusMetricsValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableUserTaskRecordValue;
 import io.camunda.zeebe.protocol.record.value.JobMetricsBatchRecordValue.StatusMetricsValue;
 import io.camunda.zeebe.protocol.record.value.JobMetricsExportState;
 import io.camunda.zeebe.protocol.record.value.JobRecordValue;
@@ -112,10 +127,12 @@ import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.deployment.DecisionRecordValue;
 import io.camunda.zeebe.protocol.record.value.deployment.DecisionRequirementsRecordValue;
 import io.camunda.zeebe.protocol.record.value.deployment.Form;
+import io.camunda.zeebe.protocol.record.value.deployment.ImmutableProcess;
 import io.camunda.zeebe.protocol.record.value.deployment.Process;
 import io.camunda.zeebe.test.util.Strings;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.time.OffsetDateTime;
@@ -123,6 +140,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -827,6 +846,101 @@ class RdbmsExporterIT {
   }
 
   @Test
+  public void shouldKeepStartDateAndIncidentOfProcessInstanceOnMigration() {
+    // given - a running process instance with an open incident
+    final var processInstanceRecord = FIXTURES.getProcessInstanceStartedRecord();
+    final var processInstanceKey =
+        ((ProcessInstanceRecordValue) processInstanceRecord.getValue()).getProcessInstanceKey();
+    exporter.export(processInstanceRecord);
+    final var elementRecord = FIXTURES.getElementActivatingRecord(processInstanceKey);
+    exporter.export(elementRecord);
+    exporter.export(
+        FIXTURES.getIncidentRecord(
+            IncidentIntent.CREATED,
+            nextKey(),
+            processInstanceKey,
+            getProcessInstanceRootProcessInstanceKey(processInstanceRecord),
+            elementRecord.getKey()));
+    final var before =
+        rdbmsService.getProcessInstanceReader().findOne(processInstanceKey).orElseThrow();
+    assertThat(before.hasIncident()).isTrue();
+
+    // when - the instance is migrated to another process definition
+    final long targetProcessDefinitionKey = nextKey();
+    exporter.export(
+        FIXTURES.getElementMigratedRecord(
+            processInstanceRecord, targetProcessDefinitionKey, "target-process", "target-process"));
+
+    // then - the definition changed, but the start date and the open incident are kept
+    final var after =
+        rdbmsService.getProcessInstanceReader().findOne(processInstanceKey).orElseThrow();
+    assertThat(after.processDefinitionKey()).isEqualTo(targetProcessDefinitionKey);
+    assertThat(after.processDefinitionId()).isEqualTo("target-process");
+    assertThat(after.processDefinitionVersion()).isEqualTo(before.processDefinitionVersion() + 1);
+    assertThat(after.hasIncident()).isTrue();
+    assertThat(after.startDate()).isEqualTo(before.startDate());
+  }
+
+  @Test
+  public void shouldKeepStartDateOfElementOnMigration() {
+    // given - an active element
+    final var elementRecord = FIXTURES.getElementActivatingRecord();
+    exporter.export(elementRecord);
+    final var before =
+        rdbmsService.getFlowNodeInstanceReader().findOne(elementRecord.getKey()).orElseThrow();
+
+    // when - the element is migrated to another process definition
+    final long targetProcessDefinitionKey = nextKey();
+    exporter.export(
+        FIXTURES.getElementMigratedRecord(
+            elementRecord, targetProcessDefinitionKey, "target-process", "targetTask"));
+
+    // then - the element points to the target definition, but keeps its start date
+    final var after =
+        rdbmsService.getFlowNodeInstanceReader().findOne(elementRecord.getKey()).orElseThrow();
+    assertThat(after.flowNodeId()).isEqualTo("targetTask");
+    assertThat(after.processDefinitionKey()).isEqualTo(targetProcessDefinitionKey);
+    assertThat(after.processDefinitionId()).isEqualTo("target-process");
+    assertThat(after.state()).isEqualTo(FlowNodeState.ACTIVE);
+    assertThat(after.startDate()).isEqualTo(before.startDate());
+  }
+
+  @Test
+  public void shouldKeepCreationTimeOfIncidentOnMigration() {
+    // given - an open incident on an element of a running process instance
+    final var processInstanceRecord = FIXTURES.getProcessInstanceStartedRecord();
+    final var processInstanceKey =
+        ((ProcessInstanceRecordValue) processInstanceRecord.getValue()).getProcessInstanceKey();
+    exporter.export(processInstanceRecord);
+    final var elementRecord = FIXTURES.getElementActivatingRecord(processInstanceKey);
+    exporter.export(elementRecord);
+    final long incidentKey = nextKey();
+    final var incidentRecord =
+        FIXTURES.getIncidentRecord(
+            IncidentIntent.CREATED,
+            incidentKey,
+            processInstanceKey,
+            getProcessInstanceRootProcessInstanceKey(processInstanceRecord),
+            elementRecord.getKey());
+    exporter.export(incidentRecord);
+    final var before = rdbmsService.getIncidentReader().findOne(incidentKey).orElseThrow();
+
+    // when - the incident is migrated along with its process instance
+    final long targetProcessDefinitionKey = nextKey();
+    exporter.export(
+        FIXTURES.getIncidentMigratedRecord(
+            incidentRecord, targetProcessDefinitionKey, "target-process", "targetTask"));
+
+    // then - the incident points to the target definition, but keeps its creation time
+    final var after = rdbmsService.getIncidentReader().findOne(incidentKey).orElseThrow();
+    assertThat(after.processDefinitionKey()).isEqualTo(targetProcessDefinitionKey);
+    assertThat(after.processDefinitionId()).isEqualTo("target-process");
+    assertThat(after.flowNodeId()).isEqualTo("targetTask");
+    assertThat(after.state()).isEqualTo(IncidentState.ACTIVE);
+    assertThat(after.creationTime()).isEqualTo(before.creationTime());
+  }
+
+  @Test
   public void shouldExportJobBatchMetrics() {
     // given
     final var startTime = OffsetDateTime.now(UTC).truncatedTo(ChronoUnit.MILLIS);
@@ -1505,6 +1619,171 @@ class RdbmsExporterIT {
   }
 
   @Test
+  public void shouldNotQueueFormTwiceWhenLaterHandlerFailsAndRecordIsRetried() {
+    // given - the form handler succeeds, a handler registered after it fails once
+    final var retryController = new ExporterTestController();
+    final var retryConfiguration =
+        new ExporterConfiguration("handler-retry-test", Map.of("queueSize", 0))
+            .instantiate(io.camunda.exporter.rdbms.ExporterConfiguration.class);
+    final var writerConfig =
+        retryConfiguration.createRdbmsWriterConfig(
+            1, DEFAULT_PHYSICAL_TENANT_ID, InstantSource.system());
+    final var rdbmsWriters = rdbmsService.createWriter(writerConfig);
+    final var historyCleanupService =
+        new HistoryCleanupService(
+            writerConfig, rdbmsWriters, rdbmsService.getProcessInstanceReader());
+    final var historyDeletionService =
+        new HistoryDeletionService(
+            rdbmsWriters,
+            rdbmsService.getHistoryDeletionDbReader(),
+            rdbmsService.getProcessInstanceReader(),
+            rdbmsService.getDecisionInstanceReader(),
+            new HistoryDeletionConfig(Duration.ofSeconds(1), Duration.ofMinutes(5), 100, 10_000),
+            InstantSource.system());
+
+    final var failOnce = new AtomicBoolean(true);
+    final RdbmsExportHandler<Form> failingOnceHandler =
+        new RdbmsExportHandler<>() {
+          @Override
+          public boolean canExport(final Record<Form> record) {
+            return true;
+          }
+
+          @Override
+          public void export(final Record<Form> record) {
+            if (failOnce.getAndSet(false)) {
+              throw new IllegalStateException("transient failure of a later handler");
+            }
+          }
+        };
+
+    final var retryExporter =
+        new RdbmsExporter.Builder()
+            .partitionId(1)
+            .physicalTenantId(DEFAULT_PHYSICAL_TENANT_ID)
+            .flushInterval(retryConfiguration.getFlushInterval())
+            .queueSize(0)
+            .rdbmsWriter(rdbmsWriters)
+            .rdbmsSchemaManagerRegistry(rdbmsSchemaManagerRegistry)
+            .historyCleanupService(historyCleanupService)
+            .historyDeletionService(historyDeletionService)
+            .replicationControllerFactory(ReplicationControllerFactory.noop())
+            .withHandler(ValueType.FORM, new FormExportHandler(rdbmsWriters.getFormWriter()))
+            .withHandler(ValueType.FORM, failingOnceHandler)
+            .build();
+    retryExporter.open(retryController);
+
+    try {
+      final var record = FIXTURES.getFormCreatedRecord();
+
+      // when - the first delivery fails in the second handler, the record is redelivered
+      assertThatThrownBy(() -> retryExporter.export(record))
+          .isInstanceOf(IllegalStateException.class);
+      retryExporter.export(record);
+
+      // then - the flush succeeded (no duplicate key) and the form exists
+      final var formKey = ((Form) record.getValue()).getFormKey();
+      assertThat(rdbmsService.getFormReader().findOne(formKey)).isNotEmpty();
+      assertThat(exporterPositionMapper.findOne(1).lastExportedPosition())
+          .isEqualTo(record.getPosition());
+    } finally {
+      retryExporter.close();
+    }
+  }
+
+  @Test
+  public void shouldFillElementNameFromDistributedDeploymentOnOtherPartition() {
+    // given - an exporter on a partition other than the deployment partition; the process
+    // definition is not in the database, as if partition 1 had not flushed it yet
+    final var partitionId = 3;
+    final var otherPartitionController = new ExporterTestController();
+    final var otherPartitionConfiguration =
+        new ExporterConfiguration("other-partition-test", Map.of("queueSize", 0));
+    final var otherPartitionExporter =
+        new RdbmsExporterWrapper(
+            rdbmsServiceFactory,
+            rdbmsSchemaManagerRegistry,
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                otherPartitionConfiguration.instantiate(
+                    io.camunda.exporter.rdbms.ExporterConfiguration.class)));
+    otherPartitionExporter.configure(
+        new ExporterContext(
+            null,
+            otherPartitionConfiguration,
+            new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, partitionId),
+            "",
+            null,
+            Mockito.mock(MeterRegistry.class, Mockito.RETURNS_DEEP_STUBS),
+            InstantSource.system()));
+    otherPartitionExporter.open(otherPartitionController);
+
+    try {
+      final var processDefinitionKey = nextKey();
+      final var bpmnProcessId = "distributed-process-" + processDefinitionKey;
+      final var model =
+          Bpmn.createExecutableProcess(bpmnProcessId)
+              .startEvent("start")
+              .serviceTask("task")
+              .name("Distributed task")
+              .zeebeJobType("work")
+              .endEvent()
+              .done();
+      // explicit positions: this exporter runs on its own partition, so the shared fixture
+      // position counter (checked for partition 1 in tearDown) must not advance
+      final var generatedProcess = RecordFixtures.FACTORY.generateRecord(ValueType.PROCESS);
+      final var processRecord =
+          ImmutableRecord.<RecordValue>builder()
+              .from(generatedProcess)
+              .withIntent(ProcessIntent.CREATED)
+              .withPosition(1L)
+              .withPartitionId(partitionId)
+              .withTimestamp(System.currentTimeMillis())
+              .withValue(
+                  ImmutableProcess.builder()
+                      .from((Process) generatedProcess.getValue())
+                      .withProcessDefinitionKey(processDefinitionKey)
+                      .withBpmnProcessId(bpmnProcessId)
+                      .withVersion(1)
+                      .withResource(Bpmn.convertToString(model).getBytes(StandardCharsets.UTF_8))
+                      .build())
+              .build();
+      final var generatedElement =
+          RecordFixtures.FACTORY.generateRecord(ValueType.PROCESS_INSTANCE);
+      final var elementRecord =
+          ImmutableRecord.<RecordValue>builder()
+              .from(generatedElement)
+              .withIntent(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+              .withPosition(2L)
+              .withPartitionId(partitionId)
+              .withTimestamp(System.currentTimeMillis())
+              .withValue(
+                  ImmutableProcessInstanceRecordValue.builder()
+                      .from((ProcessInstanceRecordValue) generatedElement.getValue())
+                      .withProcessDefinitionKey(processDefinitionKey)
+                      .withBpmnProcessId(bpmnProcessId)
+                      .withElementId("task")
+                      .withBpmnElementType(BpmnElementType.SERVICE_TASK)
+                      .withVersion(1)
+                      .withElementInstancePath(List.of(List.of(1L, 2L)))
+                      .build())
+              .build();
+
+      // when - the distributed deployment and then an element of the process are exported
+      otherPartitionExporter.export(processRecord);
+      otherPartitionExporter.export(elementRecord);
+
+      // then - the element got its name, and only the deployment partition writes the definition
+      assertThat(rdbmsService.getFlowNodeInstanceReader().findOne(elementRecord.getKey()))
+          .hasValueSatisfying(
+              element -> assertThat(element.flowNodeName()).isEqualTo("Distributed task"));
+      assertThat(rdbmsService.getProcessDefinitionReader().findOne(processDefinitionKey)).isEmpty();
+    } finally {
+      otherPartitionExporter.close();
+    }
+  }
+
+  @Test
   public void shouldUpdatePositionForIgnoredRecordsWithIntervalFlush() {
     // given - create a separate exporter with interval-based flush (queueSize > 0, not per-record)
     // Use partitionId=2 to avoid interfering with other tests that use partitionId=1
@@ -1529,32 +1808,130 @@ class RdbmsExporterIT {
             Mockito.mock(MeterRegistry.class, Mockito.RETURNS_DEEP_STUBS),
             InstantSource.system()));
     intervalExporter.open(intervalController);
+    try {
+      // a record with ValueType.TIMER has no registered handler: the exporter updates lastPosition
+      // for it but does not enqueue any data write operations (the record is skipped for data
+      // export)
+      final var skippedRecord =
+          ImmutableRecord.<RecordValue>builder()
+              .from(RecordFixtures.FACTORY.generateRecord(ValueType.TIMER))
+              .withPosition(42L)
+              .withPartitionId(2)
+              .withTimestamp(System.currentTimeMillis())
+              .build();
 
-    // a record with ValueType.TIMER has no registered handler: the exporter updates lastPosition
-    // for it but does not enqueue any data write operations (the record is skipped for data export)
-    final var skippedRecord =
-        ImmutableRecord.<RecordValue>builder()
-            .from(RecordFixtures.FACTORY.generateRecord(ValueType.TIMER))
-            .withPosition(42L)
-            .withPartitionId(2)
-            .withTimestamp(System.currentTimeMillis())
-            .build();
+      // when - export the record (no handler → no data queued, but lastPosition is still updated)
+      intervalExporter.export(skippedRecord);
 
-    // when - export the record (no handler → no data queued, but lastPosition is still updated)
-    intervalExporter.export(skippedRecord);
+      // then - trigger the scheduled interval flush (flushInterval defaults to 500ms)
+      intervalController.runScheduledTasks(Duration.ofSeconds(1));
 
-    // then - trigger the scheduled interval flush (flushInterval defaults to 500ms)
-    intervalController.runScheduledTasks(Duration.ofSeconds(1));
+      // then - broker position is updated even though no data handler processed the record
+      assertThat(intervalController.getPosition()).isEqualTo(42L);
 
-    // then - broker position is updated even though no data handler processed the record
-    assertThat(intervalController.getPosition()).isEqualTo(42L);
+      // then - RDBMS position is updated: the pre-flush listener adds the position update
+      // to the queue before the empty-queue check, so it is persisted even though the queue
+      // contained no data writes
+      final var rdbmsPosition = exporterPositionMapper.findOne(2);
+      assertThat(rdbmsPosition).isNotNull();
+      assertThat(rdbmsPosition.lastExportedPosition()).isEqualTo(42L);
+    } finally {
+      intervalExporter.close();
+    }
+  }
 
-    // then - RDBMS position is updated: the pre-flush listener adds the position update
-    // to the queue before the empty-queue check, so it is persisted even though the queue
-    // contained no data writes
-    final var rdbmsPosition = exporterPositionMapper.findOne(2);
-    assertThat(rdbmsPosition).isNotNull();
-    assertThat(rdbmsPosition.lastExportedPosition()).isEqualTo(42L);
+  @Test
+  public void shouldExportUserTaskUpdatesOfSeveralUserTasksWithinOneFlush() {
+    // given - an exporter that batches records into interval flushes instead of flushing each one
+    final var batchingController = new ExporterTestController();
+    final var batchingConfiguration =
+        new ExporterConfiguration("user-task-batching-test", Map.of("queueSize", 100));
+    final var batchingExporter =
+        new RdbmsExporterWrapper(
+            rdbmsServiceFactory,
+            rdbmsSchemaManagerRegistry,
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                batchingConfiguration.instantiate(
+                    io.camunda.exporter.rdbms.ExporterConfiguration.class)));
+    batchingExporter.configure(
+        new ExporterContext(
+            null,
+            batchingConfiguration,
+            new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, 1),
+            "",
+            null,
+            Mockito.mock(MeterRegistry.class, Mockito.RETURNS_DEEP_STUBS),
+            InstantSource.system()));
+    batchingExporter.open(batchingController);
+    try {
+      final var taskA = FIXTURES.getUserTaskCreatingRecord();
+      final var taskB = FIXTURES.getUserTaskCreatingRecord();
+
+      // when - both user tasks are created and their candidates are replaced, task A twice
+      batchingExporter.export(taskA);
+      batchingExporter.export(taskB);
+      batchingExporter.export(userTaskUpdated(taskA, "a1"));
+      batchingExporter.export(userTaskUpdated(taskB, "b1"));
+      batchingExporter.export(userTaskUpdated(taskA, "a2"));
+      batchingController.runScheduledTasks(Duration.ofSeconds(1));
+
+      // then - each user task has the candidates of its last update
+      assertThat(batchingController.getPosition()).isEqualTo(FIXTURES.currentPosition());
+      final var userTaskA = rdbmsService.getUserTaskReader().findOne(userTaskKey(taskA));
+      assertThat(userTaskA).isNotEmpty();
+      assertThat(userTaskA.get().candidateUsers()).containsExactly("a2-user");
+      assertThat(userTaskA.get().candidateGroups()).containsExactly("a2-group");
+      final var userTaskB = rdbmsService.getUserTaskReader().findOne(userTaskKey(taskB));
+      assertThat(userTaskB).isNotEmpty();
+      assertThat(userTaskB.get().candidateUsers()).containsExactly("b1-user");
+      assertThat(userTaskB.get().candidateGroups()).containsExactly("b1-group");
+    } finally {
+      batchingExporter.close();
+    }
+  }
+
+  @Test
+  public void shouldExportGroupRecreatedWithinOneFlush() {
+    // given - an exporter that batches records into interval flushes instead of flushing each one
+    final var batchingController = new ExporterTestController();
+    final var batchingConfiguration =
+        new ExporterConfiguration("recreate-in-flush-test", Map.of("queueSize", 100));
+    final var batchingExporter =
+        new RdbmsExporterWrapper(
+            rdbmsServiceFactory,
+            rdbmsSchemaManagerRegistry,
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                batchingConfiguration.instantiate(
+                    io.camunda.exporter.rdbms.ExporterConfiguration.class)));
+    batchingExporter.configure(
+        new ExporterContext(
+            null,
+            batchingConfiguration,
+            new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, 1),
+            "",
+            null,
+            Mockito.mock(MeterRegistry.class, Mockito.RETURNS_DEEP_STUBS),
+            InstantSource.system()));
+    batchingExporter.open(batchingController);
+    try {
+      final var groupId = "recreated-group-" + UUID.randomUUID();
+
+      // when - the group is created, deleted and created again before the next flush
+      batchingExporter.export(groupRecord(groupId, "first", GroupIntent.CREATED));
+      batchingExporter.export(groupRecord(groupId, "first", GroupIntent.DELETED));
+      batchingExporter.export(groupRecord(groupId, "second", GroupIntent.CREATED));
+      batchingController.runScheduledTasks(Duration.ofSeconds(1));
+
+      // then - the flush succeeded and the group exists with the values of the second creation
+      assertThat(batchingController.getPosition()).isEqualTo(FIXTURES.currentPosition());
+      final var group = rdbmsService.getGroupReader().findOne(groupId);
+      assertThat(group).isNotEmpty();
+      assertThat(group.get().name()).isEqualTo("second");
+    } finally {
+      batchingExporter.close();
+    }
   }
 
   @ParameterizedTest
@@ -1666,5 +2043,37 @@ class RdbmsExporterIT {
     return rdbmsService
         .getBatchOperationItemReader()
         .search(BatchOperationItemQuery.of(b -> b.filter(f -> f.itemKeys(itemKey))));
+  }
+
+  private static long userTaskKey(final ImmutableRecord<RecordValue> userTaskRecord) {
+    return ((UserTaskRecordValue) userTaskRecord.getValue()).getUserTaskKey();
+  }
+
+  private static ImmutableRecord<RecordValue> userTaskUpdated(
+      final ImmutableRecord<RecordValue> userTaskRecord, final String candidatePrefix) {
+    return ImmutableRecord.builder()
+        .from(userTaskRecord)
+        .withIntent(UserTaskIntent.UPDATED)
+        .withPosition(FIXTURES.nextPosition())
+        .withValue(
+            ImmutableUserTaskRecordValue.builder()
+                .from((UserTaskRecordValue) userTaskRecord.getValue())
+                .withCandidateUsersList(List.of(candidatePrefix + "-user"))
+                .withCandidateGroupsList(List.of(candidatePrefix + "-group"))
+                .build())
+        .build();
+  }
+
+  private static ImmutableRecord<RecordValue> groupRecord(
+      final String groupId, final String name, final GroupIntent intent) {
+    final var record = FIXTURES.getGroupRecord(groupId, intent);
+    return ImmutableRecord.builder()
+        .from(record)
+        .withValue(
+            ImmutableGroupRecordValue.builder()
+                .from((GroupRecordValue) record.getValue())
+                .withName(name)
+                .build())
+        .build();
   }
 }

@@ -222,7 +222,8 @@ When a pull request changes non-Markdown files under `qa/c8-orchestration-cluste
 sized for the PR's target branch, as jobs of the check, so each job's result shows on the PR. On
 `main` it uses the PR's own copy of the test workflow, so changes to it are tested too; on the
 stable branches, which have no suite workflows, it uses `main`'s. A newer push cancels the PR's
-run in progress.
+run in progress. Each suite job, here and in on-demand runs, writes its counts and failing tests
+(spec, project and error) to the run's summary page.
 
 The check is **not** required: a red result does not block the merge, but any failure must be
 reviewed and documented in the PR description. It does not run for pull requests from forks, which
@@ -236,6 +237,10 @@ bot PR, its assignees) with what that showed:
 - **Regression from this PR's test changes**: observed in that run: failed with the PR's test code
   in every attempt (including any retry) and passed first time with the base test code. An
   intermittent test can rarely do this too; re-run the PR check if in doubt.
+- **Intermittent, not caused by this PR's test changes**: the same, but the PR does not change the
+  suite's test code, so both runs used identical test code against the same Camunda instance. A
+  product or workflow change in the PR can still be the cause, notably in the H2/RDBMS jobs, which
+  build Camunda from the PR.
 - **New tests failing**: the spec does not exist on the base branch.
 - **Also fails with the base test code**: failed with it in every job it failed in, so the PR's test
   changes are not the cause. The base re-run uses the same Camunda instance, so a test that needs a

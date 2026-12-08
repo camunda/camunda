@@ -93,6 +93,8 @@ final class BulkIndexRequestTest {
     recordAsMap.remove("agent");
     recordAsMap.remove("requestChannelType");
     recordAsMap.remove("requestToolName");
+    recordAsMap.remove("internalOperationReference");
+    recordAsMap.remove("internalOperationType");
     // storageOrdinal is stripped from record values during serialization;
     // it can appear at any nesting level (e.g. embedded job records), so remove it recursively
     removeStrippedKeys(recordAsMap);
@@ -280,6 +282,15 @@ final class BulkIndexRequestTest {
           .extracting(source -> source.get("requestToolName"))
           .describedAs("Expect that the records are NOT serialized with requestToolName")
           .containsExactly(new Object[] {null});
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .allSatisfy(
+              source ->
+                  assertThat(source)
+                      .describedAs(
+                          "Expect that the records are NOT serialized with the internal operation")
+                      .doesNotContainKeys("internalOperationReference", "internalOperationType"));
     }
 
     @Test
@@ -734,6 +745,58 @@ final class BulkIndexRequestTest {
           .describedAs(
               "Expect that user task records are serialized with businessId on current version")
           .containsExactly("order-123");
+    }
+
+    @Test
+    void shouldIndexUserTaskRecordWithoutDisplayNameOnPreviousVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.USER_TASK,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getPreviousVersion())
+                      .withValue(new UserTaskRecord().setDisplayName("Review order 4711")));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> source.get("value"))
+          .describedAs(
+              "Expect that user task records are NOT serialized with displayName on previous version")
+          .allSatisfy(
+              value -> assertThat((Map<String, Object>) value).doesNotContainKey("displayName"));
+    }
+
+    @Test
+    void shouldIndexUserTaskRecordWithDisplayNameOnCurrentVersion() {
+      // given
+      final var record =
+          recordFactory.generateRecord(
+              ValueType.USER_TASK,
+              r ->
+                  r.withBrokerVersion(VersionUtil.getVersion())
+                      .withValue(new UserTaskRecord().setDisplayName("Review order 4711")));
+
+      final var actions = List.of(new BulkIndexAction("index", "id", "routing"));
+
+      // when
+      request.index(actions.getFirst(), record, new RecordSequence(PARTITION_ID, 10));
+
+      // then
+      assertThat(request.bulkOperations())
+          .hasSize(1)
+          .map(operation -> MAPPER.readValue(operation.source(), MAP_TYPE_REFERENCE))
+          .extracting(source -> source.get("value"))
+          .extracting(source -> ((Map<String, Object>) source).get("displayName"))
+          .describedAs(
+              "Expect that user task records are serialized with displayName on current version")
+          .containsExactly("Review order 4711");
     }
 
     @Test

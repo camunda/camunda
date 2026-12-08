@@ -28,7 +28,8 @@ const USERS = [
 	createUser({username: 'john.smith', name: 'John Smith', email: 'john.smith@example.com'}),
 ];
 
-test.beforeEach(({network}) => {
+test.beforeEach(async ({network, adminUsersPage}) => {
+	await adminUsersPage.mockClientConfig();
 	network.use(
 		mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser())}),
 		mockSystemConfigurationEndpoint({
@@ -96,7 +97,7 @@ test.describe('Admin users', () => {
 
 		await adminUsersPage.dialogField('Username').fill('new.user');
 		await adminUsersPage.dialogField('Password').fill('secret123');
-		await adminUsersPage.dialogField('Confirm password').fill('secret123');
+		await adminUsersPage.dialogField('Repeat password').fill('secret123');
 
 		network.use(
 			mockQueryUsersEndpoint({
@@ -126,7 +127,7 @@ test.describe('Admin users', () => {
 
 		await adminUsersPage.dialogField('Username').fill('jim.doe');
 		await adminUsersPage.dialogField('Password').fill('secret123');
-		await adminUsersPage.dialogField('Confirm password').fill('secret123');
+		await adminUsersPage.dialogField('Repeat password').fill('secret123');
 
 		// Reflects eventual truth once the background reconciliation refetch lands, so the assertion
 		// below holds regardless of whether it runs before or after that refetch resolves.
@@ -160,7 +161,7 @@ test.describe('Admin users', () => {
 
 		await adminUsersPage.dialogField('Username').fill('Zack');
 		await adminUsersPage.dialogField('Password').fill('secret123');
-		await adminUsersPage.dialogField('Confirm password').fill('secret123');
+		await adminUsersPage.dialogField('Repeat password').fill('secret123');
 
 		network.use(
 			mockQueryUsersEndpoint({
@@ -191,7 +192,7 @@ test.describe('Admin users', () => {
 		await adminUsersPage.createUserButton.click();
 		await adminUsersPage.dialogField('Username').fill('jim.doe');
 		await adminUsersPage.dialogField('Password').fill('secret123');
-		await adminUsersPage.dialogField('Confirm password').fill('secret123');
+		await adminUsersPage.dialogField('Repeat password').fill('secret123');
 
 		// Reflects eventual truth once the background reconciliation refetch lands, so the assertion
 		// below holds regardless of whether it runs before or after that refetch resolves.
@@ -225,7 +226,7 @@ test.describe('Admin users', () => {
 
 		await adminUsersPage.dialogField('Username').fill('new.user');
 		await adminUsersPage.dialogField('Password').fill('secret123');
-		await adminUsersPage.dialogField('Confirm password').fill('secret123');
+		await adminUsersPage.dialogField('Repeat password').fill('secret123');
 		await adminUsersPage.dialogButton('Create user').click();
 
 		await expect(adminUsersPage.dialog).toBeHidden();
@@ -239,7 +240,7 @@ test.describe('Admin users', () => {
 
 		await adminUsersPage.dialogField('Username').fill('new.user');
 		await adminUsersPage.dialogField('Password').fill('secret123');
-		await adminUsersPage.dialogField('Confirm password').fill('different');
+		await adminUsersPage.dialogField('Repeat password').fill('different');
 		await adminUsersPage.dialogButton('Create user').click();
 
 		await expect(adminUsersPage.dialog.getByText('Passwords do not match')).toBeVisible();

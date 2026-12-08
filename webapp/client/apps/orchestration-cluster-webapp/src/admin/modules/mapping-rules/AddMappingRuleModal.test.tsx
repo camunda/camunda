@@ -61,42 +61,130 @@ describe('<AddMappingRuleModal />', () => {
 			}),
 		);
 
-		const screen = await render(<AddMappingRuleModal isOpen onClose={mockOnClose} />, {wrapper: getWrapper()});
+		const screen = await render(<AddMappingRuleModal idPattern={null} isOpen onClose={mockOnClose} />, {
+			wrapper: getWrapper(),
+		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my-rule');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
-		await vi.waitFor(() => expect(mockOnClose).toHaveBeenCalledOnce());
+		await expect.poll(() => mockOnClose).toHaveBeenCalledOnce();
 	});
 
 	it('should show validation errors when submitting with empty fields', async () => {
-		const screen = await render(<AddMappingRuleModal isOpen onClose={() => {}} />, {wrapper: getWrapper()});
+		const screen = await render(<AddMappingRuleModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
 
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect
 			.element(screen.getByRole('textbox', {name: 'Mapping rule ID'}))
 			.toHaveAttribute('aria-invalid', 'true');
-		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveAttribute('aria-invalid', 'true');
+		await expect
+			.element(screen.getByRole('textbox', {name: 'Mapping rule name'}))
+			.toHaveAttribute('aria-invalid', 'true');
 		await expect.element(screen.getByRole('textbox', {name: 'Claim name'})).toHaveAttribute('aria-invalid', 'true');
 		await expect.element(screen.getByRole('textbox', {name: 'Claim value'})).toHaveAttribute('aria-invalid', 'true');
 	});
 
 	it('should show a validation error for an invalid mapping rule ID', async () => {
-		const screen = await render(<AddMappingRuleModal isOpen onClose={() => {}} />, {wrapper: getWrapper()});
+		const screen = await render(<AddMappingRuleModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'invalid id!');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect
-			.element(screen.getByText('ID must be 256 characters or fewer, using only letters, numbers, and _ ~ @ . + -'))
+			.element(
+				screen.getByText(
+					'Please enter a valid mapping rule ID: up to 256 characters, using only letters, numbers, and _ ~ @ . + -',
+				),
+			)
 			.toBeVisible();
+	});
+
+	it('should show a validation error for an invalid mapping rule ID on blur', async () => {
+		const screen = await render(<AddMappingRuleModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'invalid id!');
+		await userEvent.tab();
+
+		await expect
+			.element(
+				screen.getByText(
+					'Please enter a valid mapping rule ID: up to 256 characters, using only letters, numbers, and _ ~ @ . + -',
+				),
+			)
+			.toBeVisible();
+	});
+
+	it('should keep the readable message when the server serves the default pattern', async () => {
+		// given
+		const screen = await render(<AddMappingRuleModal idPattern="^[a-zA-Z0-9_~@.+-]+$" isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		// when
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'invalid id!');
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
+
+		// then
+		await expect
+			.element(
+				screen.getByText(
+					'Please enter a valid mapping rule ID: up to 256 characters, using only letters, numbers, and _ ~ @ . + -',
+				),
+			)
+			.toBeVisible();
+	});
+
+	it('should reject an ID that does not match the configured pattern', async () => {
+		// given
+		const screen = await render(<AddMappingRuleModal idPattern="^[a-z]+$" isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		// when
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'rule1');
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
+
+		// then
+		await expect
+			.element(
+				screen.getByText(
+					'Must be at most 256 characters and match the ID pattern configured for this cluster: ^[a-z]+$',
+				),
+			)
+			.toBeVisible();
+	});
+
+	it('should accept an ID that only the configured pattern allows', async () => {
+		// given
+		const screen = await render(<AddMappingRuleModal idPattern="^[a-z ]+$" isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		// when
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my rule');
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
+
+		// then
+		await expect
+			.element(screen.getByRole('textbox', {name: 'Mapping rule name'}))
+			.toHaveAttribute('aria-invalid', 'true');
+		await expect
+			.element(screen.getByRole('textbox', {name: 'Mapping rule ID'}))
+			.not.toHaveAttribute('aria-invalid', 'true');
 	});
 
 	it('should show an inline error when the mapping rule ID already exists', async ({worker}) => {
@@ -116,13 +204,15 @@ describe('<AddMappingRuleModal />', () => {
 			}),
 		);
 
-		const screen = await render(<AddMappingRuleModal isOpen onClose={() => {}} />, {wrapper: getWrapper()});
+		const screen = await render(<AddMappingRuleModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my-rule');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect.element(screen.getByText('A mapping rule with this ID already exists')).toBeVisible();
 	});
@@ -144,13 +234,15 @@ describe('<AddMappingRuleModal />', () => {
 			}),
 		);
 
-		const screen = await render(<AddMappingRuleModal isOpen onClose={() => {}} />, {wrapper: getWrapper()});
+		const screen = await render(<AddMappingRuleModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my-rule');
-		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
 
 		await expect.element(screen.getByText('Failed to create mapping rule')).toBeVisible();
 		await expect
@@ -162,9 +254,33 @@ describe('<AddMappingRuleModal />', () => {
 			.toBeVisible();
 	});
 
+	it('should warn once when a created mapping rule cannot be confirmed on the server', async ({worker}) => {
+		worker.use(
+			mockCreateMappingRuleEndpoint({
+				successResponse: HttpResponse.json(createMappingRule({mappingRuleId: 'my-rule'})),
+			}),
+			mockQueryMappingRulesEndpoint({successResponse: HttpResponse.json({items: [], page: {totalItems: 0}})}),
+		);
+		const screen = await render(<AddMappingRuleModal idPattern={null} isOpen onClose={() => {}} />, {
+			wrapper: getWrapper(),
+		});
+
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule ID'}), 'my-rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Mapping rule name'}), 'My rule');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim name'}), 'email');
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Claim value'}), 'demo@example.com');
+		await userEvent.click(screen.getByRole('button', {name: 'Create mapping rule'}));
+
+		await expect.element(screen.getByText('Mapping rule created')).toBeVisible();
+		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toHaveLength(1);
+		await expect.element(screen.getByText("Couldn't confirm the change took effect")).toBeVisible();
+	});
+
 	it('should call onClose when cancelled', async () => {
 		const mockOnClose = vi.fn();
-		const screen = await render(<AddMappingRuleModal isOpen onClose={mockOnClose} />, {wrapper: getWrapper()});
+		const screen = await render(<AddMappingRuleModal idPattern={null} isOpen onClose={mockOnClose} />, {
+			wrapper: getWrapper(),
+		});
 
 		await userEvent.click(screen.getByRole('button', {name: 'Cancel'}).last());
 

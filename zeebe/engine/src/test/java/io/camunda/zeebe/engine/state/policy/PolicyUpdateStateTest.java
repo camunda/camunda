@@ -32,24 +32,15 @@ final class PolicyUpdateStateTest {
   }
 
   @Test
-  void shouldHaveNoUpdateBeforeItsFirstChunk() {
-    // when
-    final var openUpdate = state.getUpdate("update-1");
-
-    // then
-    assertThat(openUpdate).isEmpty();
-  }
-
-  @Test
   void shouldOpenTheUpdateWithItsFirstChunk() {
     // given
     final var chunk = chunk("update-1", 1, 3).setRoles(List.<RoleRecordValue>of(role("role-1")));
 
     // when
-    state.bufferChunk(chunk);
+    state.bufferChunk(1L, chunk);
 
     // then
-    final var openUpdate = state.getUpdate("update-1").orElseThrow();
+    final var openUpdate = state.getOpenUpdate().orElseThrow();
     assertThat(openUpdate.getBufferedChunkCount()).isOne();
     assertThat(openUpdate.hasAllChunksBuffered()).isFalse();
     final var update = openUpdate.getUpdate();
@@ -63,16 +54,28 @@ final class PolicyUpdateStateTest {
   }
 
   @Test
-  void shouldCompleteTheUpdateWhenEveryChunkIsBuffered() {
+  void shouldKeepTheKeyOfTheFirstChunk() {
     // given
-    state.bufferChunk(chunk("update-1", 2, 3));
-    state.bufferChunk(chunk("update-1", 0, 3));
+    state.bufferChunk(1L, chunk("update-1", 0, 2));
 
     // when
-    state.bufferChunk(chunk("update-1", 1, 3));
+    state.bufferChunk(2L, chunk("update-1", 1, 2));
 
     // then
-    final var openUpdate = state.getUpdate("update-1").orElseThrow();
+    assertThat(state.getOpenUpdate().orElseThrow().getUpdateKey()).isEqualTo(1L);
+  }
+
+  @Test
+  void shouldCompleteTheUpdateWhenEveryChunkIsBuffered() {
+    // given
+    state.bufferChunk(1L, chunk("update-1", 2, 3));
+    state.bufferChunk(1L, chunk("update-1", 0, 3));
+
+    // when
+    state.bufferChunk(1L, chunk("update-1", 1, 3));
+
+    // then
+    final var openUpdate = state.getOpenUpdate().orElseThrow();
     assertThat(openUpdate.getBufferedChunkCount()).isEqualTo(3);
     assertThat(openUpdate.hasAllChunksBuffered()).isTrue();
   }
@@ -80,13 +83,15 @@ final class PolicyUpdateStateTest {
   @Test
   void shouldReplaceAChunkThatIsBufferedAgainWithoutCountingItTwice() {
     // given
-    state.bufferChunk(chunk("update-1", 0, 2).setRoles(List.<RoleRecordValue>of(role("role-a"))));
+    state.bufferChunk(
+        1L, chunk("update-1", 0, 2).setRoles(List.<RoleRecordValue>of(role("role-a"))));
 
     // when
-    state.bufferChunk(chunk("update-1", 0, 2).setRoles(List.<RoleRecordValue>of(role("role-b"))));
+    state.bufferChunk(
+        1L, chunk("update-1", 0, 2).setRoles(List.<RoleRecordValue>of(role("role-b"))));
 
     // then
-    final var openUpdate = state.getUpdate("update-1").orElseThrow();
+    final var openUpdate = state.getOpenUpdate().orElseThrow();
     assertThat(openUpdate.getBufferedChunkCount()).isOne();
     assertThat(openUpdate.hasAllChunksBuffered()).isFalse();
     assertThat(state.getChunk("update-1", 0).orElseThrow().getRoles())
@@ -97,8 +102,10 @@ final class PolicyUpdateStateTest {
   @Test
   void shouldReturnABufferedChunkWithItsPolicyData() {
     // given
-    state.bufferChunk(chunk("update-1", 0, 2).setRoles(List.<RoleRecordValue>of(role("role-0"))));
-    state.bufferChunk(chunk("update-1", 1, 2).setRoles(List.<RoleRecordValue>of(role("role-1"))));
+    state.bufferChunk(
+        1L, chunk("update-1", 0, 2).setRoles(List.<RoleRecordValue>of(role("role-0"))));
+    state.bufferChunk(
+        1L, chunk("update-1", 1, 2).setRoles(List.<RoleRecordValue>of(role("role-1"))));
 
     // when
     final var chunk = state.getChunk("update-1", 1);
@@ -114,7 +121,7 @@ final class PolicyUpdateStateTest {
   @Test
   void shouldNotReturnAChunkThatIsNotBuffered() {
     // given
-    state.bufferChunk(chunk("update-1", 0, 2));
+    state.bufferChunk(1L, chunk("update-1", 0, 2));
 
     // when
     final var chunk = state.getChunk("update-1", 1);
@@ -124,18 +131,38 @@ final class PolicyUpdateStateTest {
   }
 
   @Test
-  void shouldRemoveAllUpdatesAndTheirChunks() {
+  void shouldHaveNoOpenUpdateWhenNothingIsBuffered() {
+    // when
+    final var openUpdate = state.getOpenUpdate();
+
+    // then
+    assertThat(openUpdate).isEmpty();
+  }
+
+  @Test
+  void shouldHaveNoOpenUpdateOnceAllAreRemoved() {
     // given
-    state.bufferChunk(chunk("update-1", 0, 2));
-    state.bufferChunk(chunk("update-1", 1, 2));
-    state.bufferChunk(chunk("update-10", 0, 1));
+    state.bufferChunk(1L, chunk("update-1", 0, 1));
 
     // when
     state.removeAll();
 
     // then
-    assertThat(state.getUpdate("update-1")).isEmpty();
-    assertThat(state.getUpdate("update-10")).isEmpty();
+    assertThat(state.getOpenUpdate()).isEmpty();
+  }
+
+  @Test
+  void shouldRemoveAllUpdatesAndTheirChunks() {
+    // given
+    state.bufferChunk(1L, chunk("update-1", 0, 2));
+    state.bufferChunk(1L, chunk("update-1", 1, 2));
+    state.bufferChunk(1L, chunk("update-10", 0, 1));
+
+    // when
+    state.removeAll();
+
+    // then
+    assertThat(state.getOpenUpdate()).isEmpty();
     assertThat(state.getChunk("update-1", 0)).isEmpty();
     assertThat(state.getChunk("update-1", 1)).isEmpty();
     assertThat(state.getChunk("update-10", 0)).isEmpty();

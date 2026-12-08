@@ -69,27 +69,6 @@ outputs:
         steps.ci-github-actions.outputs.ci-relevant == 'true' ||
         steps.filter-identity.outputs.identity-frontend-change == 'true'
       }}
-  operate-backend-changes:
-    description: Output whether Operate backend build should be run based on GitHub event and files changed
-    value: >-
-      ${{
-        github.event_name == 'push' ||
-        github.event_name == 'schedule' ||
-        steps.ci-github-actions.outputs.ci-relevant == 'true' ||
-        steps.filter-operate.outputs.operate-backend-change == 'true' ||
-        steps.filter-common.outputs.webapps-change == 'true' ||
-        steps.filter-common.outputs.maven-change == 'true' ||
-        steps.filter-common.outputs.dockerfile-change == 'true'
-      }}
-  operate-frontend-changes:
-    description: Output whether Operate frontend build should be run based on GitHub event and files changed
-    value: >-
-      ${{
-        github.event_name == 'push' ||
-        github.event_name == 'schedule' ||
-        steps.ci-github-actions.outputs.ci-relevant == 'true' ||
-        steps.filter-operate.outputs.operate-frontend-change == 'true'
-      }}
   optimize-frontend-changes:
     description: Output whether Optimize frontend tests should be run based on GitHub event and files changed
     value: >-
@@ -249,13 +228,14 @@ outputs:
     value: >-
       ${{ steps.filter-dep-manifests.outputs.dep-manifest-change == 'true' }}
   fossa-changes:
-    description: Output whether FOSSA license analysis should be run based on GitHub event and files changed (dependency manifests or the license CI itself)
+    description: Output whether FOSSA license analysis should be run based on GitHub event and files changed (dependency manifests, FOSSA config, or the license CI itself)
     value: >-
       ${{
         github.event_name == 'push' ||
         github.event_name == 'schedule' ||
         steps.ci-github-actions.outputs.ci-relevant == 'true' ||
-        steps.filter-dep-manifests.outputs.dep-manifest-change == 'true'
+        steps.filter-dep-manifests.outputs.dep-manifest-change == 'true' ||
+        steps.filter-dep-manifests.outputs.fossa-config-change == 'true'
       }}
   c8-e2e-test-suite-changes:
     description: Output whether the C8 Orchestration Cluster E2E test suite lint check should be run based on GitHub event and files changed
@@ -301,11 +281,12 @@ outputs:
         steps.filter-scripts.outputs.load-test-k6-change == 'true'
       }}
   gradle-changes:
-    description: Output whether Gradle/Maven build definitions changed, based on files changed only (not on the GitHub event)
+    description: Output whether Gradle/Maven build definitions or CI-relevant GitHub Actions inputs changed, based on files changed only (not on the GitHub event)
     value: >-
       ${{
         steps.filter-common.outputs.gradle-change == 'true' ||
-        steps.filter-common.outputs.maven-change == 'true'
+        steps.filter-common.outputs.maven-change == 'true' ||
+        steps.ci-github-actions.outputs.ci-relevant == 'true'
       }}
 
 runs:
@@ -396,7 +377,6 @@ runs:
           - 'webapps-schema/**'
 
         frontend-change:
-          - 'operate/client/**'
           - 'identity/client/**'
           - 'optimize/client/**'
 
@@ -486,18 +466,6 @@ runs:
           - 'clients/**'
 
   - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-    id: filter-operate
-    with:
-      base: ${{ github.event.merge_group.base_ref || '' }}
-      ref: ${{ github.event.merge_group.head_ref || github.ref }}
-      filters: |
-        operate-backend-change:
-          - 'operate/!(client/**)/**'
-
-        operate-frontend-change:
-          - operate/client/**
-
-  - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
     id: filter-optimize
     with:
       base: ${{ github.event.merge_group.base_ref || '' }}
@@ -537,6 +505,8 @@ runs:
           - '**/yarn.lock'
           - '**/go.mod'
           - '**/go.sum'
+        fossa-config-change:
+          - '**/.fossa.yml'
 
   - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
     id: filter-docs

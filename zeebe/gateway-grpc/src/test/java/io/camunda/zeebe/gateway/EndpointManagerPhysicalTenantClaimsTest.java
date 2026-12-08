@@ -27,7 +27,7 @@ import io.camunda.zeebe.gateway.interceptors.InterceptorUtil;
 import io.camunda.zeebe.gateway.interceptors.impl.AuthenticationHandler;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.CompleteJobRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.CompleteJobResponse;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.grpc.Context;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +72,18 @@ final class EndpointManagerPhysicalTenantClaimsTest {
   }
 
   @Test
+  void shouldForwardEmptyGroupsWhenTheTenantConfiguresAGroupsClaim() {
+    // given the handler sets an empty list for a token without groups
+    final var endpointManager = endpointManager(oidcConfig(null, true), oidcConfig("groups", true));
+
+    // when
+    completeJob(endpointManager, observer(), List.of(), Map.of("sub", "alice"));
+
+    // then the engine must not fall back to the stored memberships of the principal
+    assertThat(sentClaims()).containsEntry(Authorization.USER_GROUPS_CLAIMS, List.of());
+  }
+
+  @Test
   void shouldForwardTokenClaimsWhenOnlyTheTenantEnablesAuthorizations() {
     // given
     final var endpointManager = endpointManager(oidcConfig(null, false), oidcConfig(null, true));
@@ -110,7 +122,7 @@ final class EndpointManagerPhysicalTenantClaimsTest {
         null,
         null,
         Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, defaultConfig, TENANT, tenantConfig),
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+        VariableNameLimits.DEFAULT);
   }
 
   private static EngineSecurityConfig oidcConfig(

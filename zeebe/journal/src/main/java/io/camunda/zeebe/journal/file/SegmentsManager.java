@@ -12,6 +12,7 @@ import static java.util.Objects.requireNonNull;
 
 import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.JournalException;
+import io.camunda.zeebe.journal.JournalException.OutOfDiskSpace;
 import io.camunda.zeebe.journal.JournalMetaStore;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import java.io.IOException;
@@ -26,10 +27,17 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Queue;
 import java.util.SortedMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+import org.agrona.CloseHelper;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +54,10 @@ final class SegmentsManager implements AutoCloseable {
   private final NavigableMap<Long, Segment> segments = new ConcurrentSkipListMap<>();
   private final ThrottledLogger throttledLog = new ThrottledLogger(LOG, Duration.ofSeconds(5));
   private @Nullable CompletableFuture<UninitializedSegment> nextSegment = null;
+  // the deletion stops at the first failed segment and retries it later, so that the log on disk
+  // never has a gap
+  private final Queue<Segment> segmentsToDelete = new ConcurrentLinkedQueue<>();
+  private CompletableFuture<Void> pendingDeletion = CompletableFuture.completedFuture(null);
 
   private final JournalMetrics journalMetrics;
   private final JournalIndex journalIndex;
@@ -54,6 +66,9 @@ final class SegmentsManager implements AutoCloseable {
   private final SegmentLoader segmentLoader;
   private final String name;
   private final JournalMetaStore metaStore;
+  private final Executor deletionExecutor;
+  private final Supplier<ExecutorService> preparationExecutors;
+  private @Nullable ExecutorService bgIoExecutor;
 
   private volatile @Nullable Segment currentSegment;
 
@@ -64,7 +79,9 @@ final class SegmentsManager implements AutoCloseable {
       final String name,
       final SegmentLoader segmentLoader,
       final JournalMetrics journalMetrics,
-      final JournalMetaStore metaStore) {
+      final JournalMetaStore metaStore,
+      final Executor deletionExecutor,
+      final Supplier<ExecutorService> preparationExecutors) {
     this.name = checkNotNull(name, "name cannot be null");
     this.journalIndex = journalIndex;
     this.maxSegmentSize = maxSegmentSize;
@@ -72,10 +89,24 @@ final class SegmentsManager implements AutoCloseable {
     this.segmentLoader = segmentLoader;
     this.journalMetrics = journalMetrics;
     this.metaStore = metaStore;
+    this.deletionExecutor = deletionExecutor;
+    this.preparationExecutors = preparationExecutors;
   }
 
   @Override
   public void close() {
+    try {
+      deleteQueuedSegmentsNow();
+    } catch (final RuntimeException e) {
+      LOG.warn("{} - Failed to delete compacted segments on close", name, e);
+      // the files stay on disk, and the next start loads them again
+      segmentsToDelete.forEach(
+          segment -> {
+            segment.close();
+            journalMetrics.decPendingSegmentDeletions();
+          });
+      segmentsToDelete.clear();
+    }
     segments
         .values()
         .forEach(
@@ -94,6 +125,14 @@ final class SegmentsManager implements AutoCloseable {
       nextSegment = null;
     }
 
+    CloseHelper.close(
+        e ->
+            LOG.warn(
+                "Failed to close the background I/O executor of journal {}; its thread may leak",
+                name,
+                e),
+        bgIoExecutor);
+    bgIoExecutor = null;
     currentSegment = null;
   }
 
@@ -122,29 +161,37 @@ final class SegmentsManager implements AutoCloseable {
     final var lastWrittenAsqn = lastSegment != null ? lastSegment.lastAsqn() : INITIAL_ASQN;
     final var nextSegmentIndex =
         requireNonNull(currentSegment, "currentSegment is null").lastIndex() + 1;
-    final var descriptor =
-        SegmentDescriptor.builder()
-            .withId(lastSegment != null ? lastSegment.descriptor().id() + 1 : 1)
-            .withIndex(nextSegmentIndex)
-            .withMaxSegmentSize(maxSegmentSize)
-            .build();
-    if (nextSegment != null) {
-      try {
-        currentSegment =
-            nextSegment.join().initializeForUse(nextSegmentIndex, lastWrittenAsqn, journalMetrics);
-      } catch (final CompletionException e) {
-        LOG.error("Failed to acquire next segment, retrying synchronously now.", e);
-        nextSegment = null;
-        currentSegment = createSegment(descriptor, lastWrittenAsqn);
-      }
-    } else {
-      currentSegment = createSegment(descriptor, lastWrittenAsqn);
-    }
+    currentSegment = takeNextSegment(nextSegmentIndex, lastWrittenAsqn);
     prepareNextSegment();
 
-    segments.put(descriptor.index(), currentSegment);
+    segments.put(nextSegmentIndex, currentSegment);
     journalMetrics.incSegmentCount();
     return currentSegment;
+  }
+
+  /**
+   * Takes the pre-created segment and lets it start at the given index. Creates a new segment
+   * instead if none was pre-created, or if pre-creating it failed.
+   */
+  private Segment takeNextSegment(final long index, final long lastWrittenAsqn) {
+    final var preparedSegment = nextSegment;
+    nextSegment = null;
+    if (preparedSegment != null) {
+      try {
+        return preparedSegment.join().initializeForUse(index, lastWrittenAsqn, journalMetrics);
+      } catch (final CompletionException e) {
+        LOG.error("Failed to acquire next segment, retrying synchronously now.", e);
+      }
+    }
+
+    final var lastSegment = getLastSegment();
+    final var descriptor =
+        SegmentDescriptor.builder()
+            .withId(lastSegment != null ? lastSegment.descriptor().id() + 1 : FIRST_SEGMENT_ID)
+            .withIndex(index)
+            .withMaxSegmentSize(maxSegmentSize)
+            .build();
+    return createSegment(descriptor, lastWrittenAsqn);
   }
 
   @Nullable Segment getNextSegment(final long index) {
@@ -175,6 +222,7 @@ final class SegmentsManager implements AutoCloseable {
   boolean deleteUntil(final long index) {
     final Map.Entry<Long, Segment> segmentEntry = segments.floorEntry(index);
     if (segmentEntry == null) {
+      scheduleQueuedDeletion();
       return false;
     }
 
@@ -185,6 +233,8 @@ final class SegmentsManager implements AutoCloseable {
           "No segments can be deleted with index < {} (first log index: {})",
           index,
           getFirstIndex());
+      // a previous deletion can have failed, and no new segment may become compactable soon
+      scheduleQueuedDeletion();
       return false;
     }
 
@@ -195,35 +245,112 @@ final class SegmentsManager implements AutoCloseable {
         requireNonNull(compactSegments.get(compactSegments.lastKey())).index(),
         compactSegments.size());
     for (final Segment segment : compactSegments.values()) {
-      LOG.trace("{} - Deleting segment: {}", name, segment);
-      segment.delete();
+      segment.markAsClosed();
+      // a running deletion can take the segment at once and must not decrement an uncounted segment
+      journalMetrics.incPendingSegmentDeletions();
+      segmentsToDelete.add(segment);
       journalMetrics.decSegmentCount();
     }
-
     // removes them from the segment map
     compactSegments.clear();
 
     journalIndex.deleteUntil(index);
 
+    scheduleQueuedDeletion();
+
     return true;
+  }
+
+  private void scheduleQueuedDeletion() {
+    if (!segmentsToDelete.isEmpty()) {
+      // file deletion is slow, and appends and readers wait for the journal lock
+      pendingDeletion =
+          pendingDeletion
+              .thenRunAsync(this::deleteQueuedSegments, deletionExecutor)
+              // a failed stage must not skip the later stages
+              .exceptionally(this::onDeletionFailed);
+    }
+  }
+
+  private @Nullable Void onDeletionFailed(final Throwable error) {
+    LOG.error(
+        "{} - Failed to delete segment {}. The next compaction tries again.",
+        name,
+        segmentsToDelete.peek(),
+        error);
+    return null;
+  }
+
+  private void deleteQueuedSegments() {
+    Segment segment;
+    while ((segment = segmentsToDelete.peek()) != null) {
+      LOG.trace("{} - Deleting segment: {}", name, segment);
+      journalMetrics.observeSegmentDeletion(segment::delete);
+      segmentsToDelete.remove();
+      journalMetrics.decPendingSegmentDeletions();
+    }
+  }
+
+  private void deleteQueuedSegmentsNow() {
+    pendingDeletion.join();
+    deleteQueuedSegments();
   }
 
   /**
    * Resets and returns the first segment in the journal.
    *
+   * <p>The new first segment exists before any old segment is deleted. If creating it fails, e.g.
+   * because the disk is full, the journal stays as it was. If deleting an old segment fails, the
+   * older segments are kept, as a crash at that point would keep them, and the last of them is the
+   * current segment again.
+   *
+   * <p>The caller must reset the last flushed index first, so that a restart after a crash in the
+   * middle of the reset discards the new segment if it does not continue the old segments left.
+   *
    * @param index the starting index of the journal
    * @return the first segment
    */
   Segment resetSegments(final long index) {
-    // reset the last flushed index before deleting data to avoid data corruption on start up in
-    // case of node crash
-    // setting the last flushed index to a semantic-null value will let us know on start up that
-    // there is "nothing" written, even if we cannot read the descriptor (e.g. if we crash after
-    // creating the segment but before writing its descriptor)
-    metaStore.resetLastFlushedIndex();
+    // compacted segments that wait for deletion must not survive the reset: a restart would find
+    // them before the new first segment
+    deleteQueuedSegmentsNow();
 
-    // delete the segments in reverse order, such that if the operation is interrupted (e.g. crash)
-    // in the middle, there are no gaps in the log (or between the log and snapshot)
+    // the pre-created segment already holds the space the new segment needs; either way, the new
+    // segment's ID is higher than the old ones, so that a restart reads it after them
+    final var firstSegment = takeNextSegment(index, INITIAL_ASQN);
+    try {
+      // once the old segments are gone, the reset must survive a power loss
+      firstSegment.flushDescriptor();
+      deleteAllSegments();
+    } catch (final RuntimeException e) {
+      if (segments.isEmpty()) {
+        // every old segment is gone, only finishing the deletion of the last one failed: the
+        // journal is reset
+        useFirstSegment(firstSegment, index);
+      } else {
+        discardSegment(firstSegment, e);
+        currentSegment = getLastSegment();
+      }
+      throw e;
+    }
+
+    useFirstSegment(firstSegment, index);
+    return firstSegment;
+  }
+
+  private void useFirstSegment(final Segment firstSegment, final long index) {
+    currentSegment = firstSegment;
+    segments.put(index, firstSegment);
+    journalMetrics.incSegmentCount();
+    // the reset took the pre-created segment, so the next roll-over needs a new one
+    prepareNextSegment();
+  }
+
+  /**
+   * Deletes the segments in reverse order, such that if the operation is interrupted (e.g. crash)
+   * in the middle, there are no gaps in the log (or between the log and snapshot).
+   */
+  private void deleteAllSegments() {
     final Iterator<Segment> it = segments.descendingMap().values().iterator();
     while (it.hasNext()) {
       // we explicitly do not want to close the segment, as we may be only soft deleting it here to
@@ -231,21 +358,28 @@ final class SegmentsManager implements AutoCloseable {
       // underlying buffer
       //noinspection resource
       final var segment = it.next();
-      segment.delete();
-      it.remove();
-      journalMetrics.decSegmentCount();
+      try {
+        segment.delete();
+      } finally {
+        // a segment renamed for deletion is gone, even if the deletion failed after the rename
+        if (segment.isMarkedForDeletion()) {
+          it.remove();
+          journalMetrics.decSegmentCount();
+        }
+      }
     }
+  }
 
-    final SegmentDescriptor descriptor =
-        SegmentDescriptor.builder()
-            .withId(1)
-            .withIndex(index)
-            .withMaxSegmentSize(maxSegmentSize)
-            .build();
-    currentSegment = createSegment(descriptor, INITIAL_ASQN);
-    segments.put(index, currentSegment);
-    journalMetrics.incSegmentCount();
-    return currentSegment;
+  /** Deletes the first segment of a reset that failed. */
+  private void discardSegment(final Segment segment, final RuntimeException resetError) {
+    try {
+      segment.delete();
+    } catch (final RuntimeException e) {
+      // left on disk, a restart discards it, as nothing after the segments that are left is
+      // flushed, or reads it as an empty segment right after them
+      resetError.addSuppressed(e);
+      segment.close();
+    }
   }
 
   /**
@@ -285,7 +419,16 @@ final class SegmentsManager implements AutoCloseable {
   void open() {
     final var openDurationTimer = journalMetrics.startJournalOpenDurationTimer();
     // Load existing log segments from disk.
-    for (final Segment segment : loadSegments()) {
+    final var loadedSegments = loadSegments();
+    for (int i = 0; i < loadedSegments.size(); i++) {
+      final var segment = loadedSegments.get(i);
+      final var next = i + 1 < loadedSegments.size() ? loadedSegments.get(i + 1) : null;
+      if (next != null && next.index() == segment.index()) {
+        // an empty segment, followed by the segment that a failed reset to its index left on disk;
+        // a reset only deletes the segments it knows, so a crash after it would bring this one back
+        deleteReplacedSegment(segment);
+        continue;
+      }
       segments.put(segment.descriptor().index(), segment);
       journalMetrics.incSegmentCount();
     }
@@ -313,6 +456,32 @@ final class SegmentsManager implements AutoCloseable {
     // node was stopped. It is safe to delete it now since there are no readers opened for these
     // segments.
     deleteDeferredFiles();
+
+    // created last, so that nothing above can fail while holding an executor that no one would
+    // close; the executor is only needed once open() has returned, to prepare the next segment
+    bgIoExecutor = preparationExecutors.get();
+  }
+
+  private static void deleteReplacedSegment(final Segment segment) {
+    try {
+      segment.delete();
+    } catch (final JournalException e) {
+      if (!segment.isMarkedForDeletion()) {
+        throw e;
+      }
+      // the next successful directory flush, at the latest the one of a reset, persists the rename
+      LOG.warn("Failed to flush the deletion of the replaced segment {}", segment, e);
+    }
+  }
+
+  /**
+   * The executor that pre-creates the next segment of a journal: a single daemon thread, named
+   * after the journal so that it can be found in thread dumps.
+   */
+  static ExecutorService newBackgroundIoExecutor(final String journalName) {
+    return Executors.newSingleThreadExecutor(
+        task ->
+            Thread.ofPlatform().name("journal-bg-io-" + journalName).daemon(true).unstarted(task));
   }
 
   private void prepareNextSegment() {
@@ -322,7 +491,8 @@ final class SegmentsManager implements AutoCloseable {
             .withIndex(INITIAL_INDEX)
             .withMaxSegmentSize(maxSegmentSize)
             .build();
-    nextSegment = CompletableFuture.supplyAsync(() -> createUninitializedSegment(descriptor));
+    nextSegment =
+        CompletableFuture.supplyAsync(() -> createUninitializedSegment(descriptor), bgIoExecutor);
   }
 
   SortedMap<Long, Segment> getTailSegments(final long index) {
@@ -342,6 +512,23 @@ final class SegmentsManager implements AutoCloseable {
   }
 
   private Segment createSegment(final SegmentDescriptor descriptor, final long lastWrittenAsqn) {
+    try {
+      return createSegmentFile(descriptor, lastWrittenAsqn);
+    } catch (final OutOfDiskSpace e) {
+      // callers compact on out of disk space and retry at once, before the deletion frees space
+      try {
+        deleteQueuedSegmentsNow();
+      } catch (final RuntimeException deletionError) {
+        // callers handle out of disk space in a special way, so the type must not change
+        e.addSuppressed(deletionError);
+        throw e;
+      }
+      return createSegmentFile(descriptor, lastWrittenAsqn);
+    }
+  }
+
+  private Segment createSegmentFile(
+      final SegmentDescriptor descriptor, final long lastWrittenAsqn) {
     final var segmentFile = SegmentFile.createSegmentFile(name, directory, descriptor.id());
     return segmentLoader.createSegment(segmentFile, descriptor, lastWrittenAsqn, journalIndex);
   }

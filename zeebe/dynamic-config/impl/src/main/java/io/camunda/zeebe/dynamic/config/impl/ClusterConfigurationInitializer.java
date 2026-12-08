@@ -10,7 +10,6 @@ package io.camunda.zeebe.dynamic.config.impl;
 import io.atomix.cluster.MemberId;
 import io.camunda.zeebe.dynamic.config.ClusterConfigurationUpdateNotifier;
 import io.camunda.zeebe.dynamic.config.ClusterConfigurationUpdateNotifier.ClusterConfigurationUpdateListener;
-import io.camunda.zeebe.dynamic.config.InitializableClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.PersistedCurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.impl.ClusterConfigurationInitializer.InitializerError.PersistedConfigurationIsBroken;
 import io.camunda.zeebe.dynamic.config.serializer.ClusterConfigurationSerializer;
@@ -19,14 +18,19 @@ import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.ScheduledTimer;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.camunda.zeebe.util.VisibleForTesting;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,7 +57,8 @@ import org.slf4j.LoggerFactory;
  *     overwrites the local member's state to keep it in sync with the statically configured
  *     exporters.
  */
-public interface ClusterConfigurationInitializer<T extends InitializableClusterConfiguration> {
+@NullMarked
+public interface ClusterConfigurationInitializer {
   Logger LOG = LoggerFactory.getLogger(ClusterConfigurationInitializer.class);
 
   /**
@@ -61,7 +66,7 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
    *
    * @return a future that completes with a configuration which can be initialized or uninitialized
    */
-  ActorFuture<T> initialize();
+  ActorFuture<CurrentClusterConfiguration> initialize();
 
   /**
    * Chain initializers in oder. If this initializer returns an uninitialized configuration, the
@@ -73,11 +78,11 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
    *     succeed with an initialized configuration.
    * @return a chained ClusterConfigurationInitializer
    */
-  default ClusterConfigurationInitializer<T> orThen(
-      final ClusterConfigurationInitializer<T> after) {
-    final ClusterConfigurationInitializer<T> actual = this;
+  default ClusterConfigurationInitializer orThen(final ClusterConfigurationInitializer after) {
+    final ClusterConfigurationInitializer actual = this;
     return () -> {
-      final ActorFuture<T> chainedInitialize = new CompletableActorFuture<>();
+      final ActorFuture<CurrentClusterConfiguration> chainedInitialize =
+          new CompletableActorFuture<>();
       actual
           .initialize()
           .onComplete(
@@ -101,11 +106,11 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
    * @param modifier a modifier that updates the configuration
    * @return the chained initializer
    */
-  default ClusterConfigurationInitializer<T> andThen(
-      final ClusterConfigurationModifier<T> modifier) {
-    final ClusterConfigurationInitializer<T> actual = this;
+  default ClusterConfigurationInitializer andThen(final ClusterConfigurationModifier modifier) {
+    final ClusterConfigurationInitializer actual = this;
     return () -> {
-      final ActorFuture<T> chainedInitialize = new CompletableActorFuture<T>();
+      final ActorFuture<CurrentClusterConfiguration> chainedInitialize =
+          new CompletableActorFuture<CurrentClusterConfiguration>();
       actual
           .initialize()
           .onComplete(
@@ -140,12 +145,13 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
    * @return a {@link ClusterConfigurationInitializer} that can be used for further chaining with
    *     {@link #orThen(ClusterConfigurationInitializer)}.
    */
-  default ClusterConfigurationInitializer<T> recover(
+  default ClusterConfigurationInitializer recover(
       final Class<? extends InitializerError> exception,
-      final ClusterConfigurationInitializer<T> recovery) {
-    final ClusterConfigurationInitializer<T> actual = this;
+      final ClusterConfigurationInitializer recovery) {
+    final ClusterConfigurationInitializer actual = this;
     return () -> {
-      final ActorFuture<T> chainedInitialize = new CompletableActorFuture<>();
+      final ActorFuture<CurrentClusterConfiguration> chainedInitialize =
+          new CompletableActorFuture<>();
       actual
           .initialize()
           .onComplete(
@@ -164,33 +170,32 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
   }
 
   /** Initialized configuration from the locally persisted configuration */
-  class FileInitializer<T extends InitializableClusterConfiguration>
-      implements ClusterConfigurationInitializer<T> {
+  class FileInitializer implements ClusterConfigurationInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger(FileInitializer.class);
 
     private final Path configurationFile;
     private final ClusterConfigurationSerializer serializer;
-    private final ConfigurationReader<T> reader;
+    private final ConfigurationReader reader;
 
     public FileInitializer(
         final Path configurationFile,
         final ClusterConfigurationSerializer serializer,
-        final ConfigurationReader<T> reader) {
+        final ConfigurationReader reader) {
       this.configurationFile = configurationFile;
       this.serializer = serializer;
       this.reader = reader;
     }
 
-    public static FileInitializer<CurrentClusterConfiguration> fromPersistedConfiguration(
+    public static FileInitializer fromPersistedConfiguration(
         final Path configurationFile, final ClusterConfigurationSerializer serializer) {
-      return new FileInitializer<CurrentClusterConfiguration>(
+      return new FileInitializer(
           configurationFile,
           serializer,
           (f, s) -> PersistedCurrentClusterConfiguration.ofFile(f, s).getConfiguration());
     }
 
     @Override
-    public ActorFuture<T> initialize() {
+    public ActorFuture<CurrentClusterConfiguration> initialize() {
       try {
         final var persistedTopology = reader.read(configurationFile, serializer);
 
@@ -208,8 +213,9 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
     }
 
     @FunctionalInterface
-    public interface ConfigurationReader<T extends InitializableClusterConfiguration> {
-      T read(Path configurationFile, ClusterConfigurationSerializer serializer) throws Exception;
+    public interface ConfigurationReader {
+      CurrentClusterConfiguration read(
+          Path configurationFile, ClusterConfigurationSerializer serializer) throws Exception;
     }
   }
 
@@ -220,8 +226,10 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
    * received.
    */
   class GossipInitializer
-      implements ClusterConfigurationInitializer<CurrentClusterConfiguration>,
-          ClusterConfigurationUpdateListener {
+      implements ClusterConfigurationInitializer, ClusterConfigurationUpdateListener {
+
+    static final Duration DEFAULT_WAIT_LOG_INTERVAL = Duration.ofSeconds(10);
+    static final int ERROR_LOG_THRESHOLD = 10;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GossipInitializer.class);
     private final ClusterConfigurationUpdateNotifier clusterConfigurationUpdateNotifier;
@@ -229,12 +237,31 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
     private final Consumer<CurrentClusterConfiguration> configurationGossiper;
     private final ActorFuture<CurrentClusterConfiguration> initialized;
     private final ConcurrencyControl executor;
+    private final Duration waitLogInterval;
+    private @Nullable ScheduledTimer waitLogTimer;
+    private int waitLogCount;
 
     public GossipInitializer(
         final ClusterConfigurationUpdateNotifier clusterConfigurationUpdateNotifier,
         final Supplier<CurrentClusterConfiguration> persistedConfigurationSupplier,
         final Consumer<CurrentClusterConfiguration> configurationGossiper,
         final ConcurrencyControl executor) {
+      this(
+          clusterConfigurationUpdateNotifier,
+          persistedConfigurationSupplier,
+          configurationGossiper,
+          executor,
+          DEFAULT_WAIT_LOG_INTERVAL);
+    }
+
+    @VisibleForTesting
+    GossipInitializer(
+        final ClusterConfigurationUpdateNotifier clusterConfigurationUpdateNotifier,
+        final Supplier<CurrentClusterConfiguration> persistedConfigurationSupplier,
+        final Consumer<CurrentClusterConfiguration> configurationGossiper,
+        final ConcurrencyControl executor,
+        final Duration waitLogInterval) {
+      this.waitLogInterval = waitLogInterval;
       this.clusterConfigurationUpdateNotifier = clusterConfigurationUpdateNotifier;
       this.persistedConfigurationSupplier = persistedConfigurationSupplier;
       this.configurationGossiper = configurationGossiper;
@@ -255,7 +282,35 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
         // received gossip
         configurationGossiper.accept(persistedConfiguration);
       }
+      // Without this, a coordinator that never comes up leaves this member silently waiting.
+      // runAtFixedRate must be called from the actor, which initialize() does not guarantee when
+      // chained after another initializer.
+      executor.run(
+          () -> {
+            if (!initialized.isDone()) {
+              final var waitStarted = Instant.now();
+              waitLogTimer =
+                  executor.runAtFixedRate(waitLogInterval, () -> logStillWaiting(waitStarted));
+            }
+          });
       return initialized;
+    }
+
+    private void logStillWaiting(final Instant waitStarted) {
+      if (initialized.isDone()) {
+        return;
+      }
+      waitLogCount++;
+      final var waited =
+          Duration.between(waitStarted, Instant.now()).truncatedTo(ChronoUnit.SECONDS);
+      final var message =
+          "Still waiting for the coordinator to provide the initial cluster configuration via"
+              + " gossip after {}. Check that the coordinator is up and healthy.";
+      if (waitLogCount >= ERROR_LOG_THRESHOLD) {
+        LOGGER.error(message, waited);
+      } else {
+        LOGGER.warn(message, waited);
+      }
     }
 
     @Override
@@ -274,6 +329,9 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
               LOGGER.debug("Received cluster configuration {} via gossip.", clusterConfiguration);
               initialized.complete(clusterConfiguration);
               clusterConfigurationUpdateNotifier.removeUpdateListener(this);
+              if (waitLogTimer != null) {
+                waitLogTimer.cancel();
+              }
             }
           });
     }
@@ -286,8 +344,7 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
    * configuration, letting the caller's initializer chain decide how to proceed.
    */
   class SyncInitializer
-      implements ClusterConfigurationInitializer<CurrentClusterConfiguration>,
-          ClusterConfigurationUpdateListener {
+      implements ClusterConfigurationInitializer, ClusterConfigurationUpdateListener {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SyncInitializer.class);
     private final Duration syncDelay;
@@ -298,7 +355,7 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
     private final Set<MemberId> uninitializedMembers = new HashSet<>();
     private final Set<MemberId> requestsInFlight = new HashSet<>();
     private boolean retryScheduled;
-    private ScheduledTimer bootstrapTimeoutTimer;
+    private @Nullable ScheduledTimer bootstrapTimeoutTimer;
     private final ConcurrencyControl executor;
     private final Function<MemberId, ActorFuture<CurrentClusterConfiguration>> syncRequester;
     private final CurrentClusterConfiguration uninitialized;
@@ -327,7 +384,7 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
         completeAsUninitialized("no known members to sync");
       } else {
         LOGGER.debug(
-            "Querying members {} before initializing ClusterConfiguration",
+            "Querying members {} before initializing cluster configuration",
             knownMembersToSync.get());
         clusterConfigurationUpdateNotifier.addUpdateListener(this);
         refreshAndSync();
@@ -460,18 +517,17 @@ public interface ClusterConfigurationInitializer<T extends InitializableClusterC
   }
 
   /** Initialized configuration from the given static partition distribution */
-  class StaticInitializer<T extends InitializableClusterConfiguration>
-      implements ClusterConfigurationInitializer<T> {
+  class StaticInitializer implements ClusterConfigurationInitializer {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(StaticInitializer.class);
-    private final Supplier<T> configurationSupplier;
+    private final Supplier<CurrentClusterConfiguration> configurationSupplier;
 
-    public StaticInitializer(final Supplier<T> configurationSupplier) {
+    public StaticInitializer(final Supplier<CurrentClusterConfiguration> configurationSupplier) {
       this.configurationSupplier = configurationSupplier;
     }
 
     @Override
-    public ActorFuture<T> initialize() {
+    public ActorFuture<CurrentClusterConfiguration> initialize() {
       try {
         final var configuration = configurationSupplier.get();
         LOGGER.debug(

@@ -127,6 +127,7 @@ class BackupPrioritiesTest {
     assertThat(iterator.next().allIndices())
         .containsExactlyInAnyOrder(
             "camunda-agent-instance-8.10.0_",
+            "camunda-case-8.11.0_",
             "camunda-correlated-message-subscription-8.8.0_",
             "operate-batch-operation-1.0.0_",
             "operate-operation-8.4.1_",
@@ -146,6 +147,8 @@ class BackupPrioritiesTest {
         .containsExactlyInAnyOrder(
             "camunda-agent-instance-8.10.0_*",
             "-camunda-agent-instance-8.10.0_",
+            "camunda-case-8.11.0_*",
+            "-camunda-case-8.11.0_",
             "camunda-correlated-message-subscription-8.8.0_*",
             "-camunda-correlated-message-subscription-8.8.0_",
             "operate-batch-operation-1.0.0_*",
@@ -198,6 +201,7 @@ class BackupPrioritiesTest {
             "camunda-job-metrics-batch-8.9.0_",
             "camunda-global-listener-8.9.0_",
             "camunda-deployed-resource-8.10.0_",
+            "camunda-variable-history-8.11.0_",
             "camunda-wait-state-8.10.0_");
 
     // PRIO 4 dated indices
@@ -213,6 +217,8 @@ class BackupPrioritiesTest {
             "-camunda-audit-log-8.9.0_",
             "camunda-job-metrics-batch-8.9.0_*",
             "-camunda-job-metrics-batch-8.9.0_",
+            "camunda-variable-history-8.11.0_*",
+            "-camunda-variable-history-8.11.0_",
             "camunda-wait-state-8.10.0_*",
             "-camunda-wait-state-8.10.0_");
 

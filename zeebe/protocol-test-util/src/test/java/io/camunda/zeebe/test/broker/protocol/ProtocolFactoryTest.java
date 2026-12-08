@@ -9,6 +9,7 @@ package io.camunda.zeebe.test.broker.protocol;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.AsyncRequestRecord;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
@@ -18,6 +19,8 @@ import io.camunda.zeebe.protocol.record.RecordAssert;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.ValueTypeMapping;
+import io.camunda.zeebe.protocol.record.value.ImmutableVariableSourceValue;
+import io.camunda.zeebe.protocol.record.value.VariableSourceValue;
 import java.util.EnumSet;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -110,14 +113,27 @@ final class ProtocolFactoryTest {
   }
 
   @Test
+  void shouldGenerateValuesWhoseGettersMatchTheirFields() {
+    // given a type with several default attributes, for which Immutables generates an internal
+    // init shim that must not be populated
+
+    // when
+    final var source = factory.generateObject(VariableSourceValue.class);
+
+    // then
+    final var rebuiltFromGetters = ImmutableVariableSourceValue.builder().from(source).build();
+    assertThat(rebuiltFromGetters).isEqualTo(source);
+  }
+
+  @Test
   void shouldSetAllPropertiesOfGeneratedRecord() {
     // given
 
     // when
     final var record = factory.generateRecord();
 
-    // then
-    assertThat(record).hasNoNullFieldsOrProperties();
+    // then - Immutables clears its internal InitShim once the record is built
+    assertThat(record).hasNoNullFieldsOrPropertiesExcept("initShim");
   }
 
   @Test
@@ -234,6 +250,18 @@ final class ProtocolFactoryTest {
 
     // then
     assertThat(generatedValues).allSatisfy(value -> assertThat(value).isNotNegative());
+  }
+
+  @Test
+  void shouldGeneratePositionsThatProtocolCanEncodeWithAPartitionId() {
+    // given
+
+    // when
+    final var positions = factory.generateRecords().limit(1000).map(Record::getPosition).toList();
+
+    // then
+    assertThat(positions)
+        .allSatisfy(position -> assertThat(Protocol.encodePartitionId(1, position)).isPositive());
   }
 
   private static Stream<ValueType> provideValueTypes() {

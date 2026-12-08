@@ -18,6 +18,10 @@ env:
 
 jobs:
   trigger:
+    permissions:
+      contents: read
+      actions: write
+      id-token: write
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -32,6 +36,9 @@ jobs:
           - branch: stable/8.10
             camunda_image_version: 8.11-SNAPSHOT
             connectors_image_version: 8.11-SNAPSHOT
+          - branch: main
+            camunda_image_version: 8.11-SNAPSHOT
+            connectors_image_version: 8.11-SNAPSHOT  
     steps:
       - name: Trigger CPT compatibility tests
         env:
@@ -54,5 +61,6 @@ jobs:
           build_status: ${{ job.status }}
           job_name: trigger-cpt-compatibility-tests (branch=${{ matrix.branch }}, runtime=${{ matrix.camunda_image_version }})
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

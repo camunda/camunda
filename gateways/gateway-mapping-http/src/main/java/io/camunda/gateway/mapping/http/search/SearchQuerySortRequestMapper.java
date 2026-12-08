@@ -18,6 +18,7 @@ import io.camunda.search.sort.AgentInstanceSort;
 import io.camunda.search.sort.AuthorizationSort;
 import io.camunda.search.sort.BatchOperationItemSort;
 import io.camunda.search.sort.BatchOperationSort;
+import io.camunda.search.sort.CaseSort;
 import io.camunda.search.sort.ClusterVariableSort;
 import io.camunda.search.sort.DecisionDefinitionSort;
 import io.camunda.search.sort.DecisionInstanceSort;
@@ -253,6 +254,12 @@ public class SearchQuerySortRequestMapper {
 
   static List<SearchQuerySortRequest<AuditLogSearchQuerySortRequest.FieldEnum>>
       fromAuditLogSearchQuerySortRequest(final List<AuditLogSearchQuerySortRequest> requests) {
+    return requests.stream().map(r -> createFrom(r.getField(), r.getOrder())).toList();
+  }
+
+  static List<SearchQuerySortRequest<VariableHistoryItemSearchQuerySortRequest.FieldEnum>>
+      fromVariableHistoryItemSearchQuerySortRequest(
+          final List<VariableHistoryItemSearchQuerySortRequest> requests) {
     return requests.stream().map(r -> createFrom(r.getField(), r.getOrder())).toList();
   }
 
@@ -929,6 +936,21 @@ public class SearchQuerySortRequestMapper {
     return validationErrors;
   }
 
+  static List<String> applyVariableHistoryItemSortField(
+      final VariableHistoryItemSearchQuerySortRequest.FieldEnum field,
+      final io.camunda.search.sort.VariableHistoryItemSort.Builder builder) {
+    final List<String> validationErrors = new ArrayList<>();
+    if (field == null) {
+      validationErrors.add(ERROR_SORT_FIELD_MUST_NOT_BE_NULL);
+    } else {
+      switch (field) {
+        case VARIABLE_HISTORY_ITEM_KEY -> builder.variableHistoryItemKey();
+        default -> validationErrors.add(ERROR_UNKNOWN_SORT_BY.formatted(field));
+      }
+    }
+    return validationErrors;
+  }
+
   static List<String> applyCorrelatedMessageSubscriptionSortField(
       final CorrelatedMessageSubscriptionSearchQuerySortRequest.FieldEnum field,
       final io.camunda.search.sort.CorrelatedMessageSubscriptionSort.Builder builder) {
@@ -1070,6 +1092,31 @@ public class SearchQuerySortRequestMapper {
         case PROCESS_DEFINITION_VERSION -> builder.processDefinitionVersion();
         case PROCESS_DEFINITION_VERSION_TAG -> builder.processDefinitionVersionTag();
         case TENANT_ID -> builder.tenantId();
+        default -> validationErrors.add(ERROR_UNKNOWN_SORT_BY.formatted(field));
+      }
+    }
+    return validationErrors;
+  }
+
+  static List<SearchQuerySortRequest<CaseSearchQuerySortRequest.FieldEnum>>
+      fromCaseSearchQuerySortRequest(final List<CaseSearchQuerySortRequest> requests) {
+    return requests.stream().map(r -> createFrom(r.getField(), r.getOrder())).toList();
+  }
+
+  static List<String> applyCaseSortField(
+      final CaseSearchQuerySortRequest.FieldEnum field, final CaseSort.Builder builder) {
+    final List<String> validationErrors = new ArrayList<>();
+    if (field == null) {
+      validationErrors.add(ERROR_SORT_FIELD_MUST_NOT_BE_NULL);
+    } else {
+      switch (field) {
+        case CASE_KEY -> builder.caseKey();
+        case PROCESS_INSTANCE_KEY -> builder.processInstanceKey();
+        case PROCESS_DEFINITION_ID -> builder.processDefinitionId();
+        case TENANT_ID -> builder.tenantId();
+        case BUSINESS_ID -> builder.businessId();
+        case TITLE -> builder.title();
+        case STATE -> builder.state();
         default -> validationErrors.add(ERROR_UNKNOWN_SORT_BY.formatted(field));
       }
     }

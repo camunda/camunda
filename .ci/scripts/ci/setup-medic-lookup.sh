@@ -7,6 +7,8 @@ lookupTeamMedic["team-core-features"]=$coreFeaturesMedic
 lookupTeamMedic["Core Features"]=$coreFeaturesMedic
 lookupTeamMedic["CoreFeatures"]=$coreFeaturesMedic
 lookupTeamMedic["@camunda/core-features"]=$coreFeaturesMedic
+# Camunda Process Test (CPT/ZPT) incidents are owned by Core Features
+lookupTeamMedic["@camunda/c8-testing"]=$coreFeaturesMedic
 
 # @data-layer-medic
 dataLayerMedic="<!subteam^S08P2CSC06S|data-layer-medic>"
@@ -29,10 +31,6 @@ lookupTeamMedic["Distributed Systems"]=$distributedSystemsMedic
 lookupTeamMedic["DistributedSystems"]=$distributedSystemsMedic
 lookupTeamMedic["@camunda/zeebe-distributed-platform"]=$distributedSystemsMedic
 
-# @cpt-medic
-cptMedic="<!subteam^S0BGRACEPPS|cpt-medic>"
-lookupTeamMedic["@camunda/c8-testing"]=$cptMedic
-
 # @pod-operate-admin-medic
 operateAdminMedic="<!subteam^S0BNSQUL9RV|pod-operate-admin-medic>"
 lookupTeamMedic["@camunda/operate-admin-pod"]=$operateAdminMedic
@@ -43,7 +41,7 @@ lookupTeamMedic["@camunda/employee-engagement-tasklist"]=$tasklistMedic
 
 # @bi-pod-medic
 optimizeFrontendMedic="<!subteam^S0BPBPG5H2S|bi-pod-medic>"
-lookupTeamMedic["@camunda/optimize-frontend"]=$optimizeFrontendMedic
+lookupTeamMedic["@camunda/optimize"]=$optimizeFrontendMedic
 
 # @clients-sdks-ai-first-tooling-medic
 clientsSdksAiFirstToolingMedic="<!subteam^S0BFV0L5R2S|clients-sdks-ai-first-tooling-medic>"

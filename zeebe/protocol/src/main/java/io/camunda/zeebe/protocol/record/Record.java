@@ -90,15 +90,24 @@ public interface Record<T extends RecordValue> extends JsonSerializable {
   String getBrokerVersion();
 
   /**
-   * Provides the authorization data of the user the triggered the creation of this record. The
-   * following entries may be available:
+   * Provides the authorization data of the principal that triggered the creation of this record.
+   * Client commands, batch operation commands, and the commands that the engine distributes for a
+   * client command can contain these entries:
    *
    * <ul>
-   *   <li>Key: <code>authorized_tenants</code>; Value: a List of Strings defining the user's
-   *       authorized tenants.
-   *   <li>Key: <code>authorized_user_key</code>; Value: the Long representation of the
-   *       authenticated user's key
+   *   <li>Key: <code>authorized_anonymous_user</code>; Value: a Boolean, true if the principal is
+   *       not authenticated.
+   *   <li>Key: <code>authorized_username</code>; Value: the String username of the user.
+   *   <li>Key: <code>authorized_client_id</code>; Value: the String id of the client.
+   *   <li>Key: <code>authorized_tenants</code>; Value: a List of Strings with the authorized
+   *       tenants.
+   *   <li>Key: <code>user_groups_claims</code>; Value: a List of Strings with the groups from the
+   *       token.
+   *   <li>Key: <code>user_token_claims</code>; Value: a Map with the claims of the token.
    * </ul>
+   *
+   * <p>Events, rejections, and other commands that the engine writes itself contain only the first
+   * three entries.
    *
    * @return a Map of authorization data for this record or an empty Map if not set.
    */
@@ -171,6 +180,33 @@ public interface Record<T extends RecordValue> extends JsonSerializable {
   @Value.Default
   default long getBatchOperationReference() {
     return RecordMetadataDecoder.batchOperationReferenceNullValue();
+  }
+
+  /**
+   * The key of the internal operation this record was produced by, e.g. the key of a policy update.
+   * Only the broker sets it; clients cannot. Use {@link #getInternalOperationType()} to tell what
+   * kind of operation the key belongs to.
+   *
+   * @return the internal operation key, or {@link
+   *     RecordMetadataDecoder#internalOperationReferenceNullValue()} if the record was not produced
+   *     by an internal operation
+   */
+  @Value.Default
+  default long getInternalOperationReference() {
+    return RecordMetadataDecoder.internalOperationReferenceNullValue();
+  }
+
+  /**
+   * The code of the kind of internal operation {@link #getInternalOperationReference()} belongs to.
+   * Use {@link InternalOperationType#fromCode(int)} to interpret it. The codes are an open set: a
+   * reader may see a code it does not know yet, written by a newer broker.
+   *
+   * @return the internal operation type code, or the code of {@link
+   *     InternalOperationType#UNSPECIFIED}
+   */
+  @Value.Default
+  default int getInternalOperationType() {
+    return InternalOperationType.UNSPECIFIED.code();
   }
 
   /**

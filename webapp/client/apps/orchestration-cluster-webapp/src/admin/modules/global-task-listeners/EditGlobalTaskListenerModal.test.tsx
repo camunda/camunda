@@ -41,9 +41,12 @@ describe('<EditGlobalTaskListenerModal />', () => {
 	});
 
 	it('should render nothing when there is no global task listener to edit', async () => {
-		const screen = await render(<EditGlobalTaskListenerModal globalTaskListener={null} onClose={() => {}} />, {
-			wrapper: getWrapper(),
-		});
+		const screen = await render(
+			<EditGlobalTaskListenerModal idPattern={null} globalTaskListener={null} onClose={() => {}} />,
+			{
+				wrapper: getWrapper(),
+			},
+		);
 
 		await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
 	});
@@ -51,12 +54,12 @@ describe('<EditGlobalTaskListenerModal />', () => {
 	it('should prefill the fields with the global task listener being edited', async () => {
 		const globalTaskListener = createGlobalTaskListener({id: 'my-listener', type: 'my-type'});
 		const screen = await render(
-			<EditGlobalTaskListenerModal globalTaskListener={globalTaskListener} onClose={() => {}} />,
+			<EditGlobalTaskListenerModal idPattern={null} globalTaskListener={globalTaskListener} onClose={() => {}} />,
 			{wrapper: getWrapper()},
 		);
 
-		await expect.element(screen.getByRole('textbox', {name: 'Listener ID'})).toHaveValue('my-listener');
-		await expect.element(screen.getByRole('textbox', {name: 'Listener ID'})).toBeDisabled();
+		await expect.element(screen.getByRole('textbox', {name: 'Task listener ID'})).toHaveValue('my-listener');
+		await expect.element(screen.getByRole('textbox', {name: 'Task listener ID'})).toBeDisabled();
 		await expect.element(screen.getByRole('textbox', {name: 'Listener type'})).toHaveValue('my-type');
 	});
 
@@ -68,7 +71,7 @@ describe('<EditGlobalTaskListenerModal />', () => {
 			mockUpdateGlobalTaskListenerEndpoint({
 				schema: z.object({
 					type: z.literal('updated-type'),
-					eventTypes: z.array(z.literal('creating')),
+					eventTypes: z.tuple([z.literal('creating')]),
 					retries: z.literal(3),
 					afterNonGlobal: z.literal(false),
 					priority: z.literal(50),
@@ -82,26 +85,26 @@ describe('<EditGlobalTaskListenerModal />', () => {
 		);
 
 		const screen = await render(
-			<EditGlobalTaskListenerModal globalTaskListener={globalTaskListener} onClose={mockOnClose} />,
+			<EditGlobalTaskListenerModal idPattern={null} globalTaskListener={globalTaskListener} onClose={mockOnClose} />,
 			{wrapper: getWrapper()},
 		);
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'updated-type');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Update'}));
 
-		await vi.waitFor(() => expect(mockOnClose).toHaveBeenCalledOnce());
+		await expect.poll(() => mockOnClose).toHaveBeenCalledOnce();
 	});
 
 	it('should show validation errors for decimal retries and priority', async () => {
 		const globalTaskListener = createGlobalTaskListener({id: 'my-listener'});
 		const screen = await render(
-			<EditGlobalTaskListenerModal globalTaskListener={globalTaskListener} onClose={() => {}} />,
+			<EditGlobalTaskListenerModal idPattern={null} globalTaskListener={globalTaskListener} onClose={() => {}} />,
 			{wrapper: getWrapper()},
 		);
 
 		await userEvent.fill(screen.getByRole('spinbutton', {name: 'Retries'}), '1.5');
 		await userEvent.fill(screen.getByRole('spinbutton', {name: 'Priority'}), '2.5');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Update'}));
 
 		await expect.element(screen.getByText('Retries must be a whole number of at least 1')).toBeVisible();
 		await expect.element(screen.getByText('Priority must be a whole number, 0 or higher')).toBeVisible();
@@ -128,23 +131,45 @@ describe('<EditGlobalTaskListenerModal />', () => {
 		);
 
 		const screen = await render(
-			<EditGlobalTaskListenerModal globalTaskListener={globalTaskListener} onClose={mockOnClose} />,
+			<EditGlobalTaskListenerModal idPattern={null} globalTaskListener={globalTaskListener} onClose={mockOnClose} />,
 			{wrapper: getWrapper()},
 		);
 
 		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'updated-type');
-		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Update'}));
 
 		await expect.element(screen.getByText('Failed to update global task listener')).toBeVisible();
 		await expect.element(screen.getByText('Invalid request to update global task listeners')).toBeVisible();
 		expect(mockOnClose).not.toHaveBeenCalled();
 	});
 
+	it('should validate the listener type against the configured pattern', async () => {
+		// given
+		const globalTaskListener = createGlobalTaskListener({id: 'my-listener', type: 'my-type'});
+		const screen = await render(
+			<EditGlobalTaskListenerModal idPattern="^[a-z]+$" globalTaskListener={globalTaskListener} onClose={() => {}} />,
+			{wrapper: getWrapper()},
+		);
+
+		// when
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Listener type'}), 'type1');
+		await userEvent.click(screen.getByRole('button', {name: 'Update'}));
+
+		// then
+		await expect
+			.element(
+				screen.getByText(
+					'Must be at most 256 characters and match the ID pattern configured for this cluster: ^[a-z]+$',
+				),
+			)
+			.toBeVisible();
+	});
+
 	it('should call onClose when cancelled', async () => {
 		const mockOnClose = vi.fn();
 		const globalTaskListener = createGlobalTaskListener();
 		const screen = await render(
-			<EditGlobalTaskListenerModal globalTaskListener={globalTaskListener} onClose={mockOnClose} />,
+			<EditGlobalTaskListenerModal idPattern={null} globalTaskListener={globalTaskListener} onClose={mockOnClose} />,
 			{wrapper: getWrapper()},
 		);
 

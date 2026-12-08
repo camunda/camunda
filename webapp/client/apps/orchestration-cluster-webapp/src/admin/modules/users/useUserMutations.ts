@@ -21,7 +21,12 @@ import {mapQueryError} from '#/shared/http/mapQueryError';
 import {endpoints} from '#/shared/http/endpoints';
 import {queries} from '#/shared/http/queries';
 import {isFirstPageWithRoom, patchListCaches, removeFromListCaches} from '#/shared/http/patchListCaches';
-import {waitUntilReady} from '#/shared/http/waitUntilReady';
+import {
+	SUPERSEDED,
+	getSupersedeGeneration,
+	releaseSupersedeGeneration,
+	waitUntilReady,
+} from '#/shared/http/waitUntilReady';
 
 function compareUsersBySort(a: User, b: User, queryKey: QueryKey): number {
 	const body = queryKey[1] as QueryUsersRequestBody | undefined;
@@ -62,9 +67,12 @@ function useUserMutations() {
 
 	const invalidateUsers = () => queryClient.invalidateQueries({queryKey: ['users']});
 
-	const reconcileUsers = (confirmed: boolean) => {
-		if (confirmed) {
-			void invalidateUsers();
+	const reconcileUsers = async (ready: unknown) => {
+		if (ready === SUPERSEDED) {
+			return;
+		}
+		if (ready !== undefined) {
+			await invalidateUsers();
 		} else {
 			toast.warning(t('admin.users.changeNotConfirmed'), {description: t('admin.users.changeNotConfirmedDescription')});
 		}
@@ -89,8 +97,9 @@ function useUserMutations() {
 			toast.success(t('admin.users.userCreated', {username: user.username}));
 
 			void waitUntilReady(queryClient, searchUser(user.username), {
+				supersedeKey: `user:${user.username}`,
 				isReady: ({items}) => items.some((item) => item.username === user.username),
-			}).then((ready) => reconcileUsers(ready !== undefined));
+			}).then(reconcileUsers);
 		},
 		onError: async (error) => {
 			toast.error(t('admin.users.createUserFailed'), {description: await getErrorMessage(error)});
@@ -117,9 +126,10 @@ function useUserMutations() {
 			toast.success(t('admin.users.userUpdated', {username: user.username}));
 
 			void waitUntilReady(queryClient, searchUser(user.username), {
+				supersedeKey: `user:${user.username}`,
 				isReady: ({items}) =>
 					items.some((item) => item.username === user.username && item.name === user.name && item.email === user.email),
-			}).then((ready) => reconcileUsers(ready !== undefined));
+			}).then(reconcileUsers);
 		},
 		onError: async (error) => {
 			toast.error(t('admin.users.updateUserFailed'), {description: await getErrorMessage(error)});
@@ -139,9 +149,20 @@ function useUserMutations() {
 			queryClient.removeQueries({queryKey: queries.getUser(username).queryKey});
 			toast.success(t('admin.users.userDeleted', {username}));
 
-			void waitUntilReady(queryClient, searchUser(username), {
+			const supersedeKey = `user:${username}`;
+			const poll = waitUntilReady(queryClient, searchUser(username), {
+				supersedeKey,
+				holdGeneration: true,
 				isReady: ({items}) => items.every((item) => item.username !== username),
-			}).then((ready) => reconcileUsers(ready !== undefined));
+			});
+			const generation = getSupersedeGeneration(supersedeKey);
+			void poll.then(async (ready) => {
+				await reconcileUsers(ready);
+				if (ready !== undefined && ready !== SUPERSEDED && getSupersedeGeneration(supersedeKey) === generation) {
+					removeFromListCaches(queryClient, {queryKeyPrefix: ['users'], id: username, getId: (u: User) => u.username});
+				}
+				releaseSupersedeGeneration(supersedeKey, generation);
+			});
 		},
 		onError: async (error) => {
 			toast.error(t('admin.users.deleteUserFailed'), {description: await getErrorMessage(error)});

@@ -7,11 +7,11 @@
  */
 
 import {Suspense} from 'react';
-import {afterEach, describe, expect} from 'vitest';
+import {afterEach, describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {useSearch} from '@tanstack/react-router';
-import {queryProcessInstancesRequestBodySchema} from '@camunda/camunda-api-zod-schemas/8.11';
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
@@ -30,7 +30,10 @@ import {
 	createGetProcessDefinitionStatisticsResponse,
 	createProcessDefinitionStatistic,
 } from '#/shared-test-modules/api-mocks/process-definition-statistics';
-import {createQueryProcessInstancesResponse} from '#/shared-test-modules/api-mocks/process-instances';
+import {
+	createProcessInstance,
+	createQueryProcessInstancesResponse,
+} from '#/shared-test-modules/api-mocks/process-instances';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {setVariableConditions} from '../VariablesFilter/variableFilterStore';
@@ -80,10 +83,14 @@ describe('<Processes /> (design system)', () => {
 			mockQueryBatchOperationItemsEndpoint({
 				successResponse: HttpResponse.json({items: [], page: {totalItems: 0}}),
 			}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
 		);
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		sessionStorage.clear();
 	});
 
@@ -91,9 +98,9 @@ describe('<Processes /> (design system)', () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
 		await expect.element(screen.getByRole('heading', {name: 'Processes'})).toBeInTheDocument();
-		await expect.element(screen.getByRole('region', {name: 'Diagram Panel'})).toBeVisible();
-		await expect.element(screen.getByText('There is no Process selected')).toBeVisible();
-		await expect.element(screen.getByRole('region', {name: 'Process Instances Panel'})).toBeVisible();
+		await expect.element(screen.getByRole('region', {name: 'Diagram panel'})).toBeVisible();
+		await expect.element(screen.getByText('Select a process', {exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('region', {name: 'Process instances panel'})).toBeVisible();
 	});
 
 	it('should write the selected process to the URL', async () => {
@@ -111,27 +118,89 @@ describe('<Processes /> (design system)', () => {
 			initialEntry: `${PATH}?active=true&incidents=true&suspended=true`,
 		});
 
-		await expect.element(screen.getByRole('checkbox', {name: 'Running Instances'})).toBeChecked();
-		await expect.element(screen.getByRole('checkbox', {name: 'Finished Instances'})).not.toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Running instances'})).toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Finished instances'})).not.toBeChecked();
 	});
 
-	it('should check both finished states when Finished Instances is checked', async () => {
+	it('should check both finished states when Finished instances is checked', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
-		await userEvent.click(screen.getByRole('checkbox', {name: 'Finished Instances'}));
+		await userEvent.click(screen.getByRole('checkbox', {name: 'Finished instances'}));
 
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({completed: true, canceled: true});
 	});
 
 	it('should add an optional filter from the menu and serialize it to the URL', async () => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
 		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
-		await userEvent.click(screen.getByRole('menuitem', {name: 'Error Message'}));
-		await userEvent.fill(screen.getByLabelText('Error Message'), 'timeout');
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Error message'}));
+		await userEvent.fill(screen.getByLabelText('Error message'), 'timeout');
+		await vi.advanceTimersByTimeAsync(750);
 
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({errorMessage: 'timeout'});
 	});
+
+	it('should keep malformed date bounds on mount and drop them when another filter is submitted', async () => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+		const screen = await renderWithRouter(Harness, {
+			path: PATH,
+			initialEntry: `${PATH}?startDateFrom=not-a-date`,
+		});
+
+		await expect.poll(() => screen.router.state.location.search).toHaveProperty('startDateFrom', 'not-a-date');
+		await vi.advanceTimersByTimeAsync(1000);
+		await expect.poll(() => screen.router.state.location.search).toHaveProperty('startDateFrom', 'not-a-date');
+
+		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Error message'}));
+		await userEvent.fill(screen.getByLabelText('Error message'), 'timeout');
+		await vi.advanceTimersByTimeAsync(750);
+
+		await expect.poll(() => screen.router.state.location.search).toMatchObject({errorMessage: 'timeout'});
+		await expect.poll(() => screen.router.state.location.search).not.toHaveProperty('startDateFrom');
+	});
+
+	it.for([
+		{name: 'Start date range', field: 'startDate', otherField: 'endDate'},
+		{name: 'End date range', field: 'endDate', otherField: 'startDate'},
+	])(
+		'should apply the $name picked from a quick range to the $field filter',
+		async ({name, field, otherField}, {worker}) => {
+			const screen = await renderWithRouter(Harness, {
+				path: PATH,
+				initialEntry: `${PATH}?process=order&version=2&active=true`,
+			});
+			worker.use(
+				mockQueryProcessInstancesEndpoint({
+					schema: z.object({
+						filter: z.object({
+							[field]: z.strictObject({$gt: z.string(), $lt: z.string()}),
+							[otherField]: z.never().optional(),
+						}),
+					}),
+					successResponse: HttpResponse.json(
+						createQueryProcessInstancesResponse({
+							items: [createProcessInstance({processInstanceKey: '2251799813685251'})],
+						}),
+					),
+					failureResponse: new HttpResponse(null, {status: 400}),
+				}),
+			);
+
+			await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
+			await userEvent.click(screen.getByRole('menuitem', {name}));
+			await userEvent.click(screen.getByRole('button', {name: new RegExp(`^${name}`)}));
+			await userEvent.click(screen.getByRole('button', {name: 'Last 24 hours'}));
+			await userEvent.click(screen.getByRole('button', {name: 'Apply'}));
+
+			await expect
+				.element(screen.getByRole('button', {name: new RegExp(`^${name}`)}))
+				.toMatchTextContent(/[A-Z][a-z]{2}\s\d{1,2},\s\d{4}.*[A-Z][a-z]{2}\s\d{1,2},\s\d{4}/);
+			await expect.element(screen.getByRole('link', {name: /View instance 2251799813685251/})).toBeVisible();
+		},
+	);
 
 	it('should reset all filters', async () => {
 		const screen = await renderWithRouter(Harness, {
@@ -198,7 +267,6 @@ describe('<Processes /> (design system)', () => {
 	it('should select and clear a diagram element in the URL, filter instances by it and restore it through history', async ({
 		worker,
 	}) => {
-		const requestBodies: unknown[] = [];
 		worker.use(
 			mockGetProcessDefinitionStatisticsEndpoint({
 				successResponse: HttpResponse.json(
@@ -207,30 +275,36 @@ describe('<Processes /> (design system)', () => {
 					]),
 				),
 			}),
-			mockQueryProcessInstancesEndpoint({
-				schema: queryProcessInstancesRequestBodySchema.refine((body) => {
-					requestBodies.push(body);
-					return true;
-				}),
-				successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
-				failureResponse: new HttpResponse(null, {status: 400}),
-			}),
 		);
 		const screen = await renderWithRouter(Harness, {
 			path: PATH,
 			initialEntry: `${PATH}?process=order&version=2&active=true`,
 		});
 		await expect.element(screen.getByRole('button', {name: 'Reset diagram zoom'})).toBeVisible();
-		const getNode = () => document.querySelector<SVGElement>('[data-element-id="start"]')!;
+		const startNode = screen.getByRole('button', {name: 'Start (start event)'});
 
-		await userEvent.click(getNode());
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				schema: z.object({filter: z.object({elementId: z.strictObject({$eq: z.literal('start')})})}),
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2251799813685249'})],
+					}),
+				),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+		);
+		await userEvent.click(startNode);
 
 		await expect.poll(() => screen.router.state.location.search).toMatchObject({elementId: 'start'});
-		await expect
-			.poll(() => requestBodies.some((body) => JSON.stringify(body).includes('"elementId":{"$eq":"start"}')))
-			.toBe(true);
+		await expect.element(screen.getByRole('link', {name: /View instance 2251799813685249/})).toBeVisible();
 
-		await userEvent.click(getNode());
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+			}),
+		);
+		await userEvent.click(startNode);
 
 		await expect.poll(() => screen.router.state.location.search).not.toHaveProperty('elementId');
 
@@ -244,33 +318,47 @@ describe('<Processes /> (design system)', () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
 		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
-		await userEvent.click(screen.getByRole('menuitem', {name: 'Start Date Range'}));
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Start date range'}));
 
-		await expect.element(screen.getByRole('group', {name: 'Start Date Range'})).toHaveFocus();
+		await expect.element(screen.getByRole('group', {name: 'Start date range'})).toHaveFocus();
 	});
 
 	it('should keep an unrelated invalid draft when an active optional filter is removed', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: `${PATH}?errorMessage=timeout`});
 
 		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
-		await userEvent.click(screen.getByRole('menuitem', {name: 'Process Instance Key(s)'}));
-		await userEvent.fill(screen.getByLabelText('Process Instance Key(s)'), 'abc');
-		await userEvent.click(screen.getByRole('button', {name: 'Remove Error Message Filter'}));
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Process instance key(s)'}));
+		await userEvent.fill(screen.getByLabelText('Process instance key(s)'), 'abc');
+		await userEvent.click(screen.getByRole('button', {name: 'Remove filter: Error message'}));
 
 		await expect.poll(() => screen.router.state.location.search).not.toHaveProperty('errorMessage');
-		await expect.element(screen.getByLabelText('Process Instance Key(s)')).toHaveValue('abc');
+		await expect.element(screen.getByLabelText('Process instance key(s)')).toHaveValue('abc');
 	});
 
 	it('should discard an invalid draft when the filters are reset', async () => {
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: `${PATH}?errorMessage=timeout`});
 
 		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
-		await userEvent.click(screen.getByRole('menuitem', {name: 'Process Instance Key(s)'}));
-		await userEvent.fill(screen.getByLabelText('Process Instance Key(s)'), 'abc');
-		await userEvent.click(screen.getByRole('button', {name: 'Remove Error Message Filter'}));
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Process instance key(s)'}));
+		await userEvent.fill(screen.getByLabelText('Process instance key(s)'), 'abc');
+		await userEvent.click(screen.getByRole('button', {name: 'Remove filter: Error message'}));
 		await userEvent.click(screen.getByRole('button', {name: 'Reset filters'}));
 
-		await expect.element(screen.getByLabelText('Process Instance Key(s)')).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'More filters'})).toBeVisible();
+		await expect.element(screen.getByLabelText('Process instance key(s)')).not.toBeInTheDocument();
+	});
+
+	it('should discard an invalid draft when the filters are cleared from the empty state', async () => {
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+
+		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Process instance key(s)'}));
+		await userEvent.fill(screen.getByLabelText('Process instance key(s)'), 'abc');
+		await userEvent.click(screen.getByRole('button', {name: 'Clear filters'}));
+		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Process instance key(s)'}));
+
+		await expect.element(screen.getByLabelText('Process instance key(s)')).toHaveValue('');
 	});
 
 	it('should move focus to the variables group when it is added from the menu', async () => {
@@ -282,37 +370,81 @@ describe('<Processes /> (design system)', () => {
 		await expect.element(screen.getByRole('group', {name: 'Variables'})).toHaveFocus();
 	});
 
-	it('should show the stored inline equals variable condition after a reload', async () => {
+	it('should summarize a single stored variable condition with an edit entry point after a reload', async () => {
 		setVariableConditions([{name: 'status', operator: 'equals', value: '"open"'}]);
 
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
 
-		await expect.element(screen.getByRole('textbox', {name: 'Name'})).toHaveValue('status');
-		await expect.element(screen.getByRole('textbox', {name: 'Value'})).toHaveValue('"open"');
+		await expect
+			.element(screen.getByRole('list', {name: 'Active variable filters'}).getByText('status equals "open"'))
+			.toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Edit conditions'})).toBeVisible();
+		await expect.element(screen.getByRole('textbox', {name: 'Name'})).not.toBeInTheDocument();
+	});
+
+	it('should show the contains warning next to the stored conditions', async () => {
+		setVariableConditions([{name: 'status', operator: 'contains', value: 'open'}]);
+
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+
+		await expect.element(screen.getByText(/"contains" searches only the first/)).toBeVisible();
+	});
+
+	it('should offer to add a condition when the variables filter has no stored conditions', async () => {
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+
+		await userEvent.click(screen.getByRole('button', {name: 'More filters'}));
+		await userEvent.click(screen.getByRole('menuitem', {name: 'Variables'}));
+
+		await expect.element(screen.getByRole('button', {name: 'Add condition'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Edit conditions'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('list', {name: 'Active variable filters'})).not.toBeInTheDocument();
+	});
+
+	it('should warn about filtering by many variable conditions', async () => {
+		setVariableConditions([
+			{name: 'variable0', operator: 'equals', value: '1'},
+			{name: 'variable1', operator: 'equals', value: '1'},
+			{name: 'variable2', operator: 'equals', value: '1'},
+			{name: 'variable3', operator: 'equals', value: '1'},
+			{name: 'variable4', operator: 'equals', value: '1'},
+			{name: 'variable5', operator: 'equals', value: '1'},
+			{name: 'variable6', operator: 'equals', value: '1'},
+			{name: 'variable7', operator: 'equals', value: '1'},
+		]);
+
+		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+
+		await expect.element(screen.getByText(/Filtering by many conditions can be slow/)).toBeVisible();
 	});
 
 	it('should clear the variable conditions when filters are reset', async () => {
 		setVariableConditions([{name: 'status', operator: 'equals', value: '"open"'}]);
 		const screen = await renderWithRouter(Harness, {path: PATH, initialEntry: PATH});
+		await expect.element(screen.getByRole('list', {name: 'Active variable filters'})).toBeVisible();
 
 		await userEvent.click(screen.getByRole('button', {name: 'Reset filters'}));
 
-		await expect.element(screen.getByRole('textbox', {name: 'Name'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'More filters'})).toBeVisible();
+		await expect.element(screen.getByRole('list', {name: 'Active variable filters'})).not.toBeInTheDocument();
 	});
 
 	it('should send the variable conditions in the instances request until the filters are reset', async ({worker}) => {
-		const requestBodies: string[] = [];
 		worker.use(
 			mockQueryProcessInstancesEndpoint({
-				schema: queryProcessInstancesRequestBodySchema.refine((body) => {
-					requestBodies.push(JSON.stringify(body));
-					return true;
+				schema: z.object({
+					filter: z.object({
+						variables: z.tuple([
+							z.strictObject({name: z.literal('status'), value: z.strictObject({$eq: z.literal('"open"')})}),
+						]),
+					}),
 				}),
-				successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2251799813685249'})],
+					}),
+				),
 				failureResponse: new HttpResponse(null, {status: 400}),
-			}),
-			mockGetProcessDefinitionStatisticsEndpoint({
-				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
 			}),
 		);
 		setVariableConditions([{name: 'status', operator: 'equals', value: '"open"'}]);
@@ -320,13 +452,21 @@ describe('<Processes /> (design system)', () => {
 			path: PATH,
 			initialEntry: `${PATH}?process=order&version=2&active=true`,
 		});
-		await expect.poll(() => requestBodies.some((body) => body.includes('"name":"status"'))).toBe(true);
-		const requestsBeforeReset = requestBodies.length;
+		await expect.element(screen.getByRole('link', {name: /View instance 2251799813685249/})).toBeVisible();
 
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				schema: z.object({filter: z.object({variables: z.never().optional()})}),
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({
+						items: [createProcessInstance({processInstanceKey: '2251799813685250'})],
+					}),
+				),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+		);
 		await userEvent.click(screen.getByRole('button', {name: 'Reset filters'}));
 
-		await expect
-			.poll(() => requestBodies.slice(requestsBeforeReset).some((body) => !body.includes('"variables"')))
-			.toBe(true);
+		await expect.element(screen.getByRole('link', {name: /View instance 2251799813685250/})).toBeVisible();
 	});
 });

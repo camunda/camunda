@@ -11,6 +11,7 @@ import io.camunda.search.exception.CamundaSearchException;
 import io.camunda.search.exception.CamundaSearchException.Reason;
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
+import java.util.Set;
 
 /**
  * Translates vendor-specific database exceptions into {@link CamundaSearchException} instances with
@@ -32,6 +33,15 @@ public final class DatabaseExceptionTranslator {
    * href="https://en.wikipedia.org/wiki/SQLSTATE">SQLSTATE values</a>.
    */
   static final String CONNECTION_ERROR_SQL_STATE_PREFIX = "08";
+
+  /**
+   * PostgreSQL SQL states for a connection the server terminated (admin shutdown, crash shutdown,
+   * cannot connect now). see <a
+   * href="https://www.postgresql.org/docs/current/errcodes-appendix.html">PostgreSQL error
+   * codes</a>.
+   */
+  static final Set<String> SERVER_TERMINATED_CONNECTION_SQL_STATES =
+      Set.of("57P01", "57P02", "57P03");
 
   private DatabaseExceptionTranslator() {}
 
@@ -83,7 +93,9 @@ public final class DatabaseExceptionTranslator {
       }
       if (cause instanceof final SQLException sqlException) {
         final var state = sqlException.getSQLState();
-        if (state != null && state.startsWith(CONNECTION_ERROR_SQL_STATE_PREFIX)) {
+        if (state != null
+            && (state.startsWith(CONNECTION_ERROR_SQL_STATE_PREFIX)
+                || SERVER_TERMINATED_CONNECTION_SQL_STATES.contains(state))) {
           return true;
         }
       }

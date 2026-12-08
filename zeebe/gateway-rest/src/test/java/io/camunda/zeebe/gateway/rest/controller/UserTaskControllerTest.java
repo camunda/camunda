@@ -1409,6 +1409,7 @@ public class UserTaskControllerTest extends RestControllerTest {
               "priority": 50,
               "tags": [],
               "businessId": null,
+              "displayName": null,
               "creationDate": "2026-11-02T10:00:00.000Z",
               "variables": { "recommendation": "recommended" }
             }""";
@@ -1466,6 +1467,46 @@ public class UserTaskControllerTest extends RestControllerTest {
     // then
     Mockito.verify(userTaskServices)
         .lookupUserTask(eq(1L), eq(List.of("recommendation", "applicant")), any());
+  }
+
+  @Test
+  void shouldLookUpAllVariablesWithEmptyRequestBody() {
+    // given
+    when(userTaskServices.lookupUserTask(anyLong(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(createdLookup()));
+
+    // when
+    webClient
+        .post()
+        .uri(USER_TASKS_V2_URL + "/1/lookup")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{}")
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    // then
+    Mockito.verify(userTaskServices).lookupUserTask(eq(1L), eq(List.of()), any());
+  }
+
+  @Test
+  void shouldRejectLookupWithUnknownRequestField() {
+    // when
+    webClient
+        .post()
+        .uri(USER_TASKS_V2_URL + "/1/lookup")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(
+            """
+            { "fetchVariables": ["amount"], "non-existing-field-to-make-it-400": "value" }""")
+        .exchange()
+        .expectStatus()
+        .isBadRequest();
+
+    // then
+    Mockito.verifyNoInteractions(userTaskServices);
   }
 
   @ParameterizedTest

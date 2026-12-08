@@ -1,8 +1,8 @@
 # Orchestration cluster webapp
 
 `@camunda/orchestration-cluster-webapp` is the unified React webapp for Operate, Tasklist, and
-Admin. Tasklist lives here under `src/tasklist/`; the app is replacing the remaining legacy
-frontends shipped from `operate/client` and `identity/client`.
+Admin. Operate and Tasklist live here under `src/operate/` and `src/tasklist/`; the app is
+replacing the remaining legacy frontend shipped from `identity/client`.
 
 ## Tech stack
 
@@ -104,7 +104,7 @@ Co-located styles and tests mirror the component name (e.g. `DashboardPage.modul
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `dev`                     | Vite dev server on `:3000`, opens the browser                                                                                       |
 | `build`                   | Production bundle, then `renameProdIndex.mjs` post-build                                                                            |
-| `build:visual-regression` | Production build with the visual-regression entry point                                                                             |
+| `build:test`              | Production build using the dev `index.html` entry point and `.env.visual-regression`. Used by browser tests.                        |
 | `preview`                 | Serve the production build on `:3003`. Used for visual regression tests.                                                            |
 | `typecheck`               | Run `tsc` against `tsconfig.browser.json`, `tsconfig.vitest.json`, `tsconfig.node.json`                                             |
 | `extract-sbom`            | Vite build with the SBOM Rollup plugin                                                                                              |

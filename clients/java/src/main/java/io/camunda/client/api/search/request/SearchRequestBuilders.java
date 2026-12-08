@@ -22,6 +22,8 @@ import io.camunda.client.api.search.filter.AuditLogFilter;
 import io.camunda.client.api.search.filter.AuthorizationFilter;
 import io.camunda.client.api.search.filter.BatchOperationFilter;
 import io.camunda.client.api.search.filter.BatchOperationItemFilter;
+import io.camunda.client.api.search.filter.CaseFilter;
+import io.camunda.client.api.search.filter.CaseStageFilter;
 import io.camunda.client.api.search.filter.ClusterVariableFilter;
 import io.camunda.client.api.search.filter.CorrelatedMessageSubscriptionFilter;
 import io.camunda.client.api.search.filter.DecisionDefinitionFilter;
@@ -57,6 +59,7 @@ import io.camunda.client.api.search.sort.AuditLogSort;
 import io.camunda.client.api.search.sort.AuthorizationSort;
 import io.camunda.client.api.search.sort.BatchOperationItemSort;
 import io.camunda.client.api.search.sort.BatchOperationSort;
+import io.camunda.client.api.search.sort.CaseSort;
 import io.camunda.client.api.search.sort.ClientSort;
 import io.camunda.client.api.search.sort.ClusterVariableSort;
 import io.camunda.client.api.search.sort.CorrelatedMessageSubscriptionSort;
@@ -93,6 +96,8 @@ import io.camunda.client.impl.search.filter.AgentInstanceHistoryFilterImpl;
 import io.camunda.client.impl.search.filter.AuthorizationFilterImpl;
 import io.camunda.client.impl.search.filter.BatchOperationFilterImpl;
 import io.camunda.client.impl.search.filter.BatchOperationItemFilterImpl;
+import io.camunda.client.impl.search.filter.CaseFilterImpl;
+import io.camunda.client.impl.search.filter.CaseStageFilterImpl;
 import io.camunda.client.impl.search.filter.ClusterVariableFilterImpl;
 import io.camunda.client.impl.search.filter.CorrelatedMessageSubscriptionFilterImpl;
 import io.camunda.client.impl.search.filter.DecisionDefinitionFilterImpl;
@@ -129,6 +134,7 @@ import io.camunda.client.impl.search.sort.AuditLogSortImpl;
 import io.camunda.client.impl.search.sort.AuthorizationSortImpl;
 import io.camunda.client.impl.search.sort.BatchOperationItemSortImpl;
 import io.camunda.client.impl.search.sort.BatchOperationSortImpl;
+import io.camunda.client.impl.search.sort.CaseSortImpl;
 import io.camunda.client.impl.search.sort.ClientSortImpl;
 import io.camunda.client.impl.search.sort.ClusterVariableSortImpl;
 import io.camunda.client.impl.search.sort.CorrelatedMessageSubscriptionSortImpl;
@@ -617,6 +623,24 @@ public final class SearchRequestBuilders {
 
   public static AgentInstanceSort agentInstanceSort(final Consumer<AgentInstanceSort> fn) {
     final AgentInstanceSort sort = new AgentInstanceSortImpl();
+    fn.accept(sort);
+    return sort;
+  }
+
+  public static CaseFilter caseFilter(final Consumer<CaseFilter> fn) {
+    final CaseFilter filter = new CaseFilterImpl();
+    fn.accept(filter);
+    return filter;
+  }
+
+  public static CaseStageFilter caseStageFilter(final Consumer<CaseStageFilter> fn) {
+    final CaseStageFilter filter = new CaseStageFilterImpl();
+    fn.accept(filter);
+    return filter;
+  }
+
+  public static CaseSort caseSort(final Consumer<CaseSort> fn) {
+    final CaseSort sort = new CaseSortImpl();
     fn.accept(sort);
     return sort;
   }

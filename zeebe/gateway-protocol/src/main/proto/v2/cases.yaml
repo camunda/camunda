@@ -1,0 +1,313 @@
+## Endpoint definitions
+
+paths:
+  /cases/search:
+    post:
+      x-eventually-consistent: true
+      tags:
+        - Case
+      operationId: searchCases
+      x-permission-enforcement: filter
+      x-required-permissions:
+        - { resourceType: PROCESS_DEFINITION, permissionType: READ_PROCESS_INSTANCE }
+      security:
+        - bearerAuth: []
+        - basicAuth: []
+      summary: Search cases
+      description: |
+        Search for cases based on given criteria. Each case is returned with its stages.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseSearchQuery'
+      responses:
+        "200":
+          description: The case search result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseSearchQueryResult'
+        "400":
+          $ref: 'common-responses.yaml#/components/responses/InvalidData'
+        "401":
+          $ref: 'common-responses.yaml#/components/responses/Unauthorized'
+        "403":
+          $ref: 'common-responses.yaml#/components/responses/Forbidden'
+        "500":
+          $ref: 'common-responses.yaml#/components/responses/InternalServerError'
+      x-added-in-version: "8.11"
+      x-scope: physical-tenant
+
+## Schema definitions
+
+components:
+  schemas:
+    CaseSearchQuerySortRequest:
+      type: object
+      required:
+        - field
+      properties:
+        field:
+          description: The field to sort by.
+          type: string
+          enum:
+            - caseKey
+            - processInstanceKey
+            - processDefinitionId
+            - tenantId
+            - businessId
+            - title
+            - state
+        order:
+          $ref: 'search-models.yaml#/components/schemas/SortOrderEnum'
+
+    CaseSearchQuery:
+      description: Case search request.
+      type: object
+      additionalProperties: false
+      allOf:
+        - $ref: 'search-models.yaml#/components/schemas/SearchQueryRequest'
+      properties:
+        sort:
+          description: Sort field criteria.
+          type: array
+          items:
+            $ref: '#/components/schemas/CaseSearchQuerySortRequest'
+        filter:
+          description: The case search filters.
+          allOf:
+            - $ref: '#/components/schemas/CaseFilter'
+
+    CaseFilter:
+      description: Case search filter.
+      type: object
+      properties:
+        caseKey:
+          description: The unique key of the case.
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/CaseKeyFilterProperty'
+        processInstanceKey:
+          description: The key of the process instance the case runs in.
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/ProcessInstanceKeyFilterProperty'
+        processDefinitionId:
+          description: The BPMN process id of the process definition the case belongs to.
+          allOf:
+            - $ref: 'identifiers.yaml#/components/schemas/ProcessDefinitionIdFilterProperty'
+        tenantId:
+          description: The tenant ID of the case.
+          allOf:
+            - $ref: 'filters.yaml#/components/schemas/StringFilterProperty'
+        businessId:
+          description: The business id of the case.
+          allOf:
+            - $ref: 'filters.yaml#/components/schemas/StringFilterProperty'
+        title:
+          description: The title of the case.
+          allOf:
+            - $ref: 'filters.yaml#/components/schemas/StringFilterProperty'
+        state:
+          description: The state of the case.
+          allOf:
+            - $ref: '#/components/schemas/CaseStateFilterProperty'
+        stages:
+          description: |
+            Filters cases by their stages. A case matches an entry when at least one of its
+            stages matches all properties of that entry. The case must match all entries.
+          type: array
+          items:
+            $ref: '#/components/schemas/CaseStageFilter'
+
+    CaseStageFilter:
+      description: Case stage search filter.
+      type: object
+      properties:
+        elementId:
+          description: The BPMN element id of the stage.
+          allOf:
+            - $ref: 'identifiers.yaml#/components/schemas/ElementIdFilterProperty'
+        state:
+          description: The state of the stage.
+          allOf:
+            - $ref: '#/components/schemas/CaseStageStateFilterProperty'
+
+    CaseSearchQueryResult:
+      description: Case search response.
+      type: object
+      required:
+        - items
+      allOf:
+        - $ref: 'search-models.yaml#/components/schemas/SearchQueryResponse'
+      properties:
+        items:
+          description: The matching cases.
+          type: array
+          items:
+            $ref: '#/components/schemas/CaseResult'
+
+    CaseResult:
+      type: object
+      required:
+        - caseKey
+        - processInstanceKey
+        - processDefinitionId
+        - tenantId
+        - businessId
+        - title
+        - state
+        - stages
+      properties:
+        caseKey:
+          description: The unique key of the case.
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/CaseKey'
+        processInstanceKey:
+          description: The key of the process instance the case runs in.
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/ProcessInstanceKey'
+        processDefinitionId:
+          description: The BPMN process id of the process definition the case belongs to.
+          allOf:
+            - $ref: 'identifiers.yaml#/components/schemas/ProcessDefinitionId'
+        tenantId:
+          description: The tenant ID of the case.
+          allOf:
+            - $ref: 'identifiers.yaml#/components/schemas/TenantId'
+        businessId:
+          description: The business id of the case, or `null` if none was provided.
+          nullable: true
+          allOf:
+            - $ref: 'identifiers.yaml#/components/schemas/BusinessId'
+        title:
+          description: The title of the case, or `null` if it has none.
+          type: string
+          nullable: true
+        state:
+          description: The state of the case.
+          allOf:
+            - $ref: '#/components/schemas/CaseStateEnum'
+        stages:
+          description: The stages of the case with their state and the stage graph.
+          type: array
+          items:
+            $ref: '#/components/schemas/CaseStageResult'
+
+    CaseStageResult:
+      description: A stage of a case.
+      type: object
+      required:
+        - elementId
+        - name
+        - start
+        - alternative
+        - state
+        - nextStageIds
+      properties:
+        elementId:
+          description: The BPMN element id of the stage.
+          allOf:
+            - $ref: 'identifiers.yaml#/components/schemas/ElementId'
+        name:
+          description: The name of the stage, or an empty string if it has none.
+          type: string
+        start:
+          description: Whether the case can start with this stage.
+          type: boolean
+        alternative:
+          description: Whether the stage is marked as alternative, that is, off the main path of the case.
+          type: boolean
+        state:
+          description: The state of the stage.
+          allOf:
+            - $ref: '#/components/schemas/CaseStageStateEnum'
+        nextStageIds:
+          description: The element ids of the stages the case can enter directly after this stage.
+          type: array
+          items:
+            $ref: 'identifiers.yaml#/components/schemas/ElementId'
+
+    CaseStateEnum:
+      description: The state of a case.
+      type: string
+      enum:
+        - ACTIVE
+        - SUSPENDED
+        - COMPLETED
+        - TERMINATED
+
+    CaseStageStateEnum:
+      description: The state of a case stage.
+      type: string
+      enum:
+        - NOT_STARTED
+        - ACTIVE
+        - COMPLETED
+        - TERMINATED
+
+    ## Filters
+
+    CaseStateFilterProperty:
+      description: CaseStateEnum property with full advanced search capabilities.
+      oneOf:
+        - type: string
+          title: Exact match
+          description: Matches the value exactly.
+          allOf:
+            - $ref: '#/components/schemas/CaseStateEnum'
+        - $ref: '#/components/schemas/AdvancedCaseStateFilter'
+
+    AdvancedCaseStateFilter:
+      title: Advanced filter
+      description: Advanced CaseStateEnum filter.
+      type: object
+      properties:
+        $eq:
+          description: Checks for equality with the provided value.
+          allOf:
+            - $ref: '#/components/schemas/CaseStateEnum'
+        $neq:
+          description: Checks for inequality with the provided value.
+          allOf:
+            - $ref: '#/components/schemas/CaseStateEnum'
+        $exists:
+          description: Checks if the current property exists.
+          type: boolean
+        $in:
+          description: Checks if the property matches any of the provided values.
+          type: array
+          items:
+            $ref: '#/components/schemas/CaseStateEnum'
+
+    CaseStageStateFilterProperty:
+      description: CaseStageStateEnum property with full advanced search capabilities.
+      oneOf:
+        - type: string
+          title: Exact match
+          description: Matches the value exactly.
+          allOf:
+            - $ref: '#/components/schemas/CaseStageStateEnum'
+        - $ref: '#/components/schemas/AdvancedCaseStageStateFilter'
+
+    AdvancedCaseStageStateFilter:
+      title: Advanced filter
+      description: Advanced CaseStageStateEnum filter.
+      type: object
+      properties:
+        $eq:
+          description: Checks for equality with the provided value.
+          allOf:
+            - $ref: '#/components/schemas/CaseStageStateEnum'
+        $neq:
+          description: Checks for inequality with the provided value.
+          allOf:
+            - $ref: '#/components/schemas/CaseStageStateEnum'
+        $exists:
+          description: Checks if the current property exists.
+          type: boolean
+        $in:
+          description: Checks if the property matches any of the provided values.
+          type: array
+          items:
+            $ref: '#/components/schemas/CaseStageStateEnum'

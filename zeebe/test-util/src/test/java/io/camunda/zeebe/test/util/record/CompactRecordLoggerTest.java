@@ -15,6 +15,8 @@ import io.camunda.zeebe.protocol.record.value.AgentDefinitionType;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryContentType;
 import io.camunda.zeebe.protocol.record.value.AgentHistoryRole;
 import io.camunda.zeebe.protocol.record.value.AgentInstanceStatus;
+import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
+import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentDefinitionRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryEmbeddedToolCallValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryMessageContentValue;
@@ -22,9 +24,13 @@ import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryMetricsValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentHistoryRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentInstanceDefinitionValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableAgentInstanceRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableCaseRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableCaseStageRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableClusterBehaviorRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableDocumentReferenceMetadataValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableDocumentReferenceValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableElementInstanceWalkRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableEncodedClusterBehaviorValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableProcessDefinitionSuspensionRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableProcessDefinitionSuspensionResolvedVersionValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceRecordValue;
@@ -97,6 +103,54 @@ class CompactRecordLoggerTest {
     }
 
     @Test
+    void shouldSummarizeClusterBehaviorRecord() {
+      // given
+      final var record =
+          ImmutableRecord.builder()
+              .withValueType(ValueType.CLUSTER_BEHAVIOR)
+              .withValue(
+                  ImmutableClusterBehaviorRecordValue.builder()
+                      .withClusterBehavior(
+                          ImmutableEncodedClusterBehaviorValue.builder()
+                              .withFirstUnsupportedCapability(3)
+                              .withCapabilityBitmask(List.of(23L, 64L))
+                              .withBehaviorVersion("8.11.0")
+                              .build())
+                      .build())
+              .build();
+
+      // when
+      final var summary = compactRecordLogger.summarizeClusterBehavior(record);
+
+      // then
+      assertThat(summary).isEqualTo("version:8.11.0 firstUnsupported:3");
+    }
+
+    @Test
+    void shouldSummarizeClusterBehaviorRecordWithUnknownVersion() {
+      // given
+      final var record =
+          ImmutableRecord.builder()
+              .withValueType(ValueType.CLUSTER_BEHAVIOR)
+              .withValue(
+                  ImmutableClusterBehaviorRecordValue.builder()
+                      .withClusterBehavior(
+                          ImmutableEncodedClusterBehaviorValue.builder()
+                              .withFirstUnsupportedCapability(0)
+                              .withCapabilityBitmask(List.of())
+                              .withBehaviorVersion("")
+                              .build())
+                      .build())
+              .build();
+
+      // when
+      final var summary = compactRecordLogger.summarizeClusterBehavior(record);
+
+      // then
+      assertThat(summary).isEqualTo("version:unknown firstUnsupported:0");
+    }
+
+    @Test
     void shouldSummarizeProcessDefinitionSuspensionByKey() {
       // given
       final var record =
@@ -161,6 +215,83 @@ class CompactRecordLoggerTest {
 
       // then
       assertThat(summary).isEqualTo("fetchVariables:[foo, bar] (tenant: tenant-1)");
+    }
+
+    @Test
+    void shouldSummarizeCaseRecord() {
+      // given
+      final var record =
+          ImmutableRecord.builder()
+              .withValueType(ValueType.CASE)
+              .withValue(
+                  ImmutableCaseRecordValue.builder()
+                      .withCaseKey(123L)
+                      .withState(CaseLifecycleState.ACTIVE)
+                      .withProcessInstanceKey(123L)
+                      .withBpmnProcessId("order-process")
+                      .withBusinessId("order-42")
+                      .withTenantId("tenant-1")
+                      .withTitle("Order #42 for ACME")
+                      .build())
+              .build();
+
+      // when
+      final var summary = compactRecordLogger.summarizeCase(record);
+
+      // then
+      assertThat(summary)
+          .isEqualTo(
+              "title:Order #42 for ACME state:ACTIVE in <process \"order-process\"[K123]\"order-42\"> (tenant: tenant-1)");
+    }
+
+    @Test
+    void shouldSummarizeCaseStageRecord() {
+      // given
+      final var record =
+          ImmutableRecord.builder()
+              .withValueType(ValueType.CASE_STAGE)
+              .withValue(
+                  ImmutableCaseStageRecordValue.builder()
+                      .withCaseKey(123L)
+                      .withElementId("review")
+                      .withName("Review")
+                      .withState(CaseStageState.ACTIVE)
+                      .withProcessInstanceKey(124L)
+                      .withBpmnProcessId("order-process")
+                      .withTenantId("tenant-1")
+                      .build())
+              .build();
+
+      // when
+      final var summary = compactRecordLogger.summarizeCaseStage(record);
+
+      // then
+      assertThat(summary)
+          .isEqualTo("element:\"review\" name:Review state:ACTIVE of case:K123 (tenant: tenant-1)");
+    }
+
+    @Test
+    void shouldSummarizeCaseStageRecordWithoutName() {
+      // given
+      final var record =
+          ImmutableRecord.builder()
+              .withValueType(ValueType.CASE_STAGE)
+              .withValue(
+                  ImmutableCaseStageRecordValue.builder()
+                      .withCaseKey(123L)
+                      .withElementId("approve")
+                      .withName("")
+                      .withState(CaseStageState.NOT_STARTED)
+                      .withProcessInstanceKey(124L)
+                      .withBpmnProcessId("order-process")
+                      .build())
+              .build();
+
+      // when
+      final var summary = compactRecordLogger.summarizeCaseStage(record);
+
+      // then
+      assertThat(summary).isEqualTo("element:\"approve\" state:NOT_STARTED of case:K123");
     }
 
     @Test

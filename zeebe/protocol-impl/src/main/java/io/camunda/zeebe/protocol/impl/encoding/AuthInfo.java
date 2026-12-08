@@ -126,6 +126,11 @@ public final class AuthInfo implements BufferWriter {
     if (length == 0) {
       return EMPTY;
     }
+    if (offset < 0 || length < 0 || (long) offset + length > buffer.capacity()) {
+      throw new IllegalArgumentException(
+          "Expected auth info of %d bytes at offset %d, but buffer capacity is %d"
+              .formatted(length, offset, buffer.capacity()));
+    }
 
     final var bytes = new byte[length];
     buffer.getBytes(offset, bytes);
@@ -146,6 +151,14 @@ public final class AuthInfo implements BufferWriter {
     }
 
     return new AuthInfo(format, anonymous, username, clientId, tenants, groups, tokenClaims, null);
+  }
+
+  /**
+   * Returns an auth info with the same format and only the actor claims: the anonymous flag, the
+   * username and the client id.
+   */
+  public AuthInfo withActorClaimsOnly() {
+    return new AuthInfo(format, anonymous, username, clientId, null, null, null, null);
   }
 
   public AuthDataFormat getFormat() {
@@ -516,6 +529,11 @@ public final class AuthInfo implements BufferWriter {
 
     private static String readString(final MsgPackReader reader) {
       final int length = reader.readStringLength();
+      final int remaining = reader.getBuffer().capacity() - reader.getOffset();
+      if (length < 0 || length > remaining) {
+        throw new IllegalArgumentException(
+            "Expected string of %d bytes, but only %d bytes remain".formatted(length, remaining));
+      }
       final var string = reader.getBuffer().getStringWithoutLengthUtf8(reader.getOffset(), length);
       reader.skipBytes(length);
       return string;
@@ -523,6 +541,12 @@ public final class AuthInfo implements BufferWriter {
 
     private static List<String> readStrings(final MsgPackReader reader) {
       final int size = reader.readArrayHeader();
+      final int remaining = reader.getBuffer().capacity() - reader.getOffset();
+      if (size < 0 || size > remaining) {
+        throw new IllegalArgumentException(
+            "Expected string array of %d elements, but only %d bytes remain"
+                .formatted(size, remaining));
+      }
       final var strings = new ArrayList<String>(size);
       for (int i = 0; i < size; i++) {
         strings.add(readString(reader));

@@ -46,8 +46,8 @@ const VariablesPanelTabs: React.FC<TabsProps> = ({inputsAndOutputs, result}) => 
 				}}
 				className="flex min-h-0 grow flex-col gap-0"
 			>
-				<div className="flex h-12 min-h-12 items-center border-b border-border px-4">
-					<TabsList aria-label={t('operate.decisionInstance.ds.variablesPanel.tabsLabel')}>
+				<div className="flex h-12 min-h-12 items-center border-b border-border bg-[var(--neutral-background-subtle)] px-4">
+					<TabsList variant="line" aria-label={t('operate.decisionInstance.ds.variablesPanel.tabsLabel')}>
 						<TabsTrigger value={INPUTS_AND_OUTPUTS_TAB}>
 							{t('operate.decisionInstance.ds.variablesPanel.inputsAndOutputs')}
 						</TabsTrigger>
@@ -100,18 +100,18 @@ const VariablesPanelPending: React.FC = () => {
 					<InputsAndOutputsLayout>
 						<section
 							aria-label={t('operate.decisionInstance.variablesPanel.inputVariables')}
-							className="grid h-full grid-rows-[auto_1fr] overflow-hidden max-sm:h-auto max-sm:shrink-0"
+							className="grid h-full grid-rows-[auto_1fr] overflow-hidden"
 						>
-							<Heading as="h2" variant="heading-sm" className="m-0 mt-4 ml-4 text-muted-foreground">
+							<Heading as="h2" variant="heading-sm" className="m-0 ml-4 flex h-12 items-center text-muted-foreground">
 								{t('operate.decisionInstance.variablesPanel.inputs')}
 							</Heading>
 							<InputOutputSkeleton columnWidths={inputColumnWidths} data-testid="inputs-skeleton" />
 						</section>
 						<section
 							aria-label={t('operate.decisionInstance.variablesPanel.outputVariables')}
-							className="grid h-full grid-rows-[auto_1fr] overflow-hidden max-sm:h-auto max-sm:shrink-0"
+							className="grid h-full grid-rows-[auto_1fr] overflow-hidden"
 						>
-							<Heading as="h2" variant="heading-sm" className="m-0 mt-4 ml-4 text-muted-foreground">
+							<Heading as="h2" variant="heading-sm" className="m-0 ml-4 flex h-12 items-center text-muted-foreground">
 								{t('operate.decisionInstance.variablesPanel.outputs')}
 							</Heading>
 							<InputOutputSkeleton columnWidths={outputColumnWidths} data-testid="outputs-skeleton" />
@@ -123,7 +123,7 @@ const VariablesPanelPending: React.FC = () => {
 				<div className="relative flex h-full items-center justify-center overflow-hidden">
 					<div data-testid="result-loading-spinner" role="status" aria-live="polite">
 						<LoaderCircle className="size-6 animate-spin" aria-hidden />
-						<span className="sr-only">{t('appStylesLoading')}</span>
+						<span className="sr-only">{t('operate.decisionInstance.ds.variablesPanel.loadingResult')}</span>
 					</div>
 				</div>
 			}

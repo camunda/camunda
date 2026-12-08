@@ -8,14 +8,15 @@
 
 import {type Page} from '@playwright/test';
 import {BasePage, View} from '#/pages/BasePage';
+import {mockAdminClientConfig} from './mockAdminClientConfig';
 
 class AddGlobalTaskListenerModal extends View {
 	get dialog() {
-		return this.page.getByRole('dialog', {name: 'Add global task listener'});
+		return this.page.getByRole('dialog', {name: 'Create user task listener'});
 	}
 
 	get idInput() {
-		return this.dialog.getByRole('textbox', {name: 'Listener ID'});
+		return this.dialog.getByRole('textbox', {name: 'Task listener ID'});
 	}
 
 	get typeInput() {
@@ -27,13 +28,13 @@ class AddGlobalTaskListenerModal extends View {
 	}
 
 	get saveButton() {
-		return this.dialog.getByRole('button', {name: 'Save'});
+		return this.dialog.getByRole('button', {name: 'Create'});
 	}
 }
 
 class EditGlobalTaskListenerModal extends View {
 	get dialog() {
-		return this.page.getByRole('dialog', {name: 'Edit global task listener'});
+		return this.page.getByRole('dialog', {name: 'Update user task listener'});
 	}
 
 	get typeInput() {
@@ -41,13 +42,13 @@ class EditGlobalTaskListenerModal extends View {
 	}
 
 	get saveButton() {
-		return this.dialog.getByRole('button', {name: 'Save'});
+		return this.dialog.getByRole('button', {name: 'Update'});
 	}
 }
 
 class DeleteGlobalTaskListenerModal extends View {
 	get dialog() {
-		return this.page.getByRole('alertdialog', {name: 'Delete global task listener'});
+		return this.page.getByRole('alertdialog', {name: 'Delete user task listener'});
 	}
 
 	get confirmButton() {
@@ -67,12 +68,16 @@ class AdminGlobalTaskListenersPage extends BasePage {
 		this.deleteModal = new DeleteGlobalTaskListenerModal(page);
 	}
 
+	async mockClientConfig(script?: string) {
+		await mockAdminClientConfig(this.page, script);
+	}
+
 	async goto() {
 		return this.page.goto('/admin/global-task-listeners');
 	}
 
 	get addButton() {
-		return this.page.getByRole('button', {name: 'Add global task listener'});
+		return this.page.getByRole('button', {name: 'Create listener'});
 	}
 
 	get searchInput() {

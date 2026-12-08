@@ -16,6 +16,8 @@
 package io.camunda.process.test.impl.runtime;
 
 import io.camunda.process.test.api.CamundaProcessTestRuntimeMode;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestRuntimeConfiguration;
 
 public class CamundaSpringProcessTestRuntimeBuilder {
@@ -59,7 +61,10 @@ public class CamundaSpringProcessTestRuntimeBuilder {
         .withConnectorsDockerImageVersion(runtimeConfiguration.getConnectorsDockerImageVersion())
         .withConnectorsEnv(runtimeConfiguration.getConnectorsEnvVars())
         .withConnectorsSecrets(runtimeConfiguration.getConnectorsSecrets())
-        .withConnectorsLogger(runtimeConfiguration.getConnectorsLoggerName());
+        .withConnectorsLogger(runtimeConfiguration.getConnectorsLoggerName())
+        .withManagedScriptsEnabled(runtimeConfiguration.isManagedScriptsEnabled())
+        .withManagedScriptsPythonVersion(runtimeConfiguration.getManagedScriptsPythonVersion())
+        .withManagedScriptsNodeVersion(runtimeConfiguration.getManagedScriptsNodeVersion());
 
     runtimeConfiguration
         .getConnectorsExposedPorts()

@@ -615,11 +615,15 @@ final class ReconfigurationTest {
       final var m2 = createServer(tmp, StaticClusterMembershipService.of(id2, id1));
       CompletableFuture.allOf(m1.bootstrap(id1, id2), m2.bootstrap(id1, id2)).join();
       awaitLeaderIsIn(servers, m1);
+      // a new leader rejects configuration changes until it has committed an entry in its term,
+      // which it can no longer do once appends to m2 are dropped
+      assertThat(appendEntry(awaitLeader(m1)).commit()).succeedsWithin(Duration.ofSeconds(5));
 
       final var dropAppendsToM2 = new AtomicBoolean(true);
       dropEntryAppendsTo(m1, id2, dropAppendsToM2);
-      m2.leave();
+      final var m2Leaves = m2.leave();
       Awaitility.await("m1 appended the joint configuration")
+          .failFast("m1 rejected the leave request", m2Leaves::isCompletedExceptionally)
           .untilAsserted(
               () ->
                   assertThat(m1.getContext().getCluster().getConfiguration())

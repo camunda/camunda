@@ -6,11 +6,11 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import { FC } from "react";
+import { FC, useMemo } from "react";
 import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { groupQueries } from "src/utility/api/groups/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
 import EntityList from "src/components/entityListV2";
@@ -23,6 +23,11 @@ import AddModal from "src/pages/groups/modalsV2/AddModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
 import type { Group } from "@camunda/camunda-api-zod-schemas/8.10";
 
+const addGroupId = <T extends { items: Group[] }>(data: T) => ({
+  ...data,
+  items: data.items.map((item) => ({ ...item, id: item.groupId })),
+});
+
 const List: FC = () => {
   const { t } = useTranslate("groups");
   const navigate = useNavigate();
@@ -34,21 +39,34 @@ const List: FC = () => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...groupQueries.search(pageParams),
-    select: (data) => ({
-      ...data,
-      items: data.items.map((item) => ({ ...item, id: item.groupId })),
-    }),
+    select: addGroupId,
   });
+
+  const headers = useMemo(
+    () => [
+      { header: t("groupId"), key: "groupId" as const, isSortable: true },
+      { header: t("groupName"), key: "name" as const, isSortable: true },
+    ],
+    [t],
+  );
 
   const [addGroup, addModal] = useModal(AddModal, noop);
   const [updateGroup, editModal] = useEntityModal(EditModal, noop);
   const [deleteGroup, deleteModal] = useEntityModal(DeleteModal, noop);
   const showDetails = ({ groupId }: Group) => navigate(groupId);
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    groupSearchResults?.page?.totalItems,
+    isFetching,
+  );
+
   const shouldShowEmptyState =
-    success && !search && !groupSearchResults?.items.length;
+    success && !search && !groupSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
@@ -77,10 +95,7 @@ const List: FC = () => {
       {pageHeader}
       <EntityList
         data={groupSearchResults == null ? [] : groupSearchResults.items}
-        headers={[
-          { header: t("groupId"), key: "groupId", isSortable: true },
-          { header: t("groupName"), key: "name", isSortable: true },
-        ]}
+        headers={headers}
         onEntityClick={showDetails}
         addEntityLabel={t("createGroup")}
         onAddEntity={addGroup}

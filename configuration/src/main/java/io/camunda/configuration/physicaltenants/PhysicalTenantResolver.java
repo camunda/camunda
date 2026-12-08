@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.function.Function;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
 import org.springframework.core.env.Environment;
 
 /**
@@ -53,10 +54,10 @@ public final class PhysicalTenantResolver implements PhysicalTenantIds {
   static final String PHYSICAL_TENANTS_PREFIX = Camunda.PREFIX + ".physical-tenants";
 
   /**
-   * Cross-tenant rules run at the end of {@link #of(Environment, Camunda)} so a multi-tenant
-   * deployment that would write into a shared or incompatible secondary storage fails fast at boot.
-   * There is intentionally no opt-out toggle — hard isolation between physical tenants is the
-   * point.
+   * Cross-tenant rules run at the end of {@link #of(Environment, Camunda, ReferenceResolution)}, on
+   * the resolved secret references, so a multi-tenant deployment that would write into a shared or
+   * incompatible secondary storage fails fast at boot. There is intentionally no opt-out toggle —
+   * hard isolation between physical tenants is the point.
    *
    * <p>Running them last is load-bearing for {@link GenericExporterIsolationValidation}, which
    * compares each tenant's <em>narrowed</em> exporter map: moving this call above {@link
@@ -72,9 +73,11 @@ public final class PhysicalTenantResolver implements PhysicalTenantIds {
           new DocumentStoreIsolationValidation(),
           new PrimaryStorageBackupIsolationValidation(),
           new SnapshotRepositoryIsolationValidation(),
-          new ArchiverlessSecondaryStorageValidation(),
-          new EnvSecretStoreSaasValidation(),
-          new EnvSecretStoreIsolationValidation());
+          new ArchiverlessSecondaryStorageValidation());
+
+  /** Rules for the secret stores, which run before a store resolves any secret reference. */
+  private static final List<CrossTenantValidation> SECRET_STORE_VALIDATIONS =
+      List.of(new EnvSecretStoreSaasValidation(), new EnvSecretStoreIsolationValidation());
 
   private final Map<String, Camunda> resolved;
 
@@ -87,7 +90,20 @@ public final class PhysicalTenantResolver implements PhysicalTenantIds {
     return resolved.keySet();
   }
 
+  /** Like {@link #of(Environment, Camunda, ReferenceResolution)}, leaving any references as is. */
   public static PhysicalTenantResolver of(final Environment environment, final Camunda camunda) {
+    return of(environment, camunda, (physicalTenants, root) -> {});
+  }
+
+  /**
+   * Resolves the configuration of every physical tenant, and lets the given resolution replace the
+   * secret references in it once they are validated, before the tenants are compared with each
+   * other.
+   */
+  public static PhysicalTenantResolver of(
+      final Environment environment,
+      final Camunda camunda,
+      final ReferenceResolution referenceResolution) {
     final Set<String> physicalTenantIds = discover(environment);
     PhysicalTenantOverridePolicyValidation.validate(environment);
     PhysicalTenantRequiredOverrideValidation.validate(environment);
@@ -107,6 +123,8 @@ public final class PhysicalTenantResolver implements PhysicalTenantIds {
       // registered map config with the merge-aware overlay engine. The named OIDC providers are
       // merged with the rest of the authentication below.
       PhysicalTenantMapOverlays.apply(physicalTenant, physicalTenantId, environment);
+      PhysicalTenantSecretConfigurations.replaceInternalConfig(
+          physicalTenant, physicalTenantId, binder);
       // Exporter entries have the same defect but raw Map<String, Object> args that the typed
       // overlay engine cannot merge — recompute them with the dedicated exporter step (ADR-0008).
       PhysicalTenantExporterConfigurations.apply(
@@ -132,12 +150,38 @@ public final class PhysicalTenantResolver implements PhysicalTenantIds {
               physicalTenantCfg, physicalTenantId, environment);
         });
 
+    final var defaultTenant =
+        resolvedPhysicalTenants.get(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    resolvedPhysicalTenants.forEach(
+        (physicalTenantId, physicalTenantCfg) ->
+            ConfigurationSecretReferenceValidation.validate(
+                physicalTenantId, physicalTenantCfg, physicalTenantCfg));
+    if (defaultTenant != camunda) {
+      // the root configuration is still read for the default tenant, next to its own declaration
+      ConfigurationSecretReferenceValidation.validate(
+          PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, camunda, defaultTenant);
+    }
+    SECRET_STORE_VALIDATIONS.forEach(v -> v.validate(resolvedPhysicalTenants));
+    referenceResolution.resolve(Collections.unmodifiableMap(resolvedPhysicalTenants), camunda);
+
     // must stay below the narrowing above: GenericExporterIsolationValidation compares the tenants'
     // narrowed exporter maps
     CROSS_TENANT_VALIDATIONS.forEach(v -> v.validate(resolvedPhysicalTenants));
     PhysicalTenantDocumentAssignedValidation.validate(
         environment, resolvedPhysicalTenants, physicalTenantIds);
     return new PhysicalTenantResolver(resolvedPhysicalTenants);
+  }
+
+  /**
+   * Whether the given tenant's own value of a property is read: a property that can't be overridden
+   * per tenant is only read from the root configuration.
+   *
+   * @param property relative to {@code camunda.}, such as {@code license.key}
+   */
+  public static boolean isReadFromTenant(final String physicalTenantId, final String property) {
+    return PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID.equals(physicalTenantId)
+        || !PhysicalTenantOverridePolicyValidation.isNonOverridable(
+            ConfigurationPropertyName.adapt(property, '.'));
   }
 
   public Map<String, Camunda> getAll() {
@@ -184,5 +228,16 @@ public final class PhysicalTenantResolver implements PhysicalTenantIds {
     } catch (final InvalidPhysicalTenantIdException e) {
       throw new UnifiedConfigurationException(e);
     }
+  }
+
+  /** Replaces the secret references in the configuration of the physical tenants. */
+  @FunctionalInterface
+  public interface ReferenceResolution {
+
+    /**
+     * @param physicalTenants the configuration of every physical tenant, by id
+     * @param root the root configuration, which is also read for the default tenant
+     */
+    void resolve(Map<String, Camunda> physicalTenants, Camunda root);
   }
 }

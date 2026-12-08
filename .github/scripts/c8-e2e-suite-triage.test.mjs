@@ -21,6 +21,8 @@ import {
   render,
   reportErrors,
   rerunPlan,
+  runSummary,
+  SUMMARY_MAX_FAILURES,
 } from './c8-e2e-suite-triage.mjs';
 
 // A Playwright JSON report: [file, describe, title, status] per test.
@@ -472,4 +474,100 @@ test('the comment shows each failed test with its error', () => {
   const b = classify([{leg: 'API', failures, rerun: done({...failures[0], base: 'failed'})}]);
   const body = render({...baseArgs, buckets: b});
   assert.match(body, /- `tests\/a\.spec\.ts` › g › x _\(API\)_\n  - `Error: Response shape errors · \[ENUM\] value "PROBE" not in \['A'\]`/);
+});
+
+// --- identical test code on both sides: intermittent, not a regression -------
+
+test('passing with identical base test code is intermittent, not a regression', () => {
+  const t = {file: 'tests/a.spec.ts', title: 'x', project: ''};
+  const same = classify([
+    {leg: 'E2E', failures: [t], rerun: {status: 'done', sameTestCode: true, results: [{...t, base: 'passed'}]}},
+  ]);
+  assert.equal(same.intermittent.length, 1);
+  assert.equal(same.regression.length, 0);
+  const body = render({...baseArgs, buckets: same});
+  assert.match(body, /\*\*Intermittent, not caused by this PR's test changes \(1\)\*\*/);
+  assert.match(body, /A product or workflow change in this PR can still be the cause/);
+  assert.match(body, /1 failing test/);
+  assert.doesNotMatch(body, /Regression from this PR/);
+
+  // The PR changes the suite (or it is not known): a regression, as before.
+  for (const rerun of [
+    {status: 'done', sameTestCode: false, results: [{...t, base: 'passed'}]},
+    {status: 'done', results: [{...t, base: 'passed'}]},
+  ]) {
+    const b = classify([{leg: 'E2E', failures: [t], rerun}]);
+    assert.equal(b.regression.length, 1);
+    assert.equal(b.intermittent.length, 0);
+  }
+
+  // Passed with the base code in a job with the same code and in one without:
+  // the second is still evidence against the PR.
+  const mixed = classify([
+    {leg: 'A', failures: [t], rerun: {status: 'done', sameTestCode: true, results: [{...t, base: 'passed'}]}},
+    {leg: 'B', failures: [t], rerun: {status: 'done', sameTestCode: false, results: [{...t, base: 'passed'}]}},
+  ]);
+  assert.equal(mixed.regression.length, 1);
+});
+
+// --- the job summary ---------------------------------------------------------
+
+test('runSummary counts the results and lists failing tests with their spec, project and error', () => {
+  const report = {
+    config: {rootDir: '/w/qa/c8-orchestration-cluster-e2e-test-suite'},
+    suites: [
+      {
+        title: 'tests/a.spec.ts',
+        file: 'tests/a.spec.ts',
+        suites: [
+          {
+            title: 'g',
+            specs: [
+              {title: 'ok', file: 'tests/a.spec.ts', tests: [{projectName: 'api-tests', status: 'expected'}]},
+              {title: 'retried', file: 'tests/a.spec.ts', tests: [{projectName: 'api-tests', status: 'flaky'}]},
+              {title: 'off', file: 'tests/a.spec.ts', tests: [{projectName: 'api-tests', status: 'skipped'}]},
+              {
+                title: 'broken',
+                file: 'tests/a.spec.ts',
+                tests: [
+                  {
+                    projectName: 'api-tests',
+                    status: 'unexpected',
+                    results: [{error: {message: 'Error: expected `200`\nReceived: 500\nCall log:\n- x'}}],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const md = runSummary(report, 'API Tests (Mode profiles)');
+  assert.match(md, /^## API Tests \(Mode profiles\)/);
+  assert.match(md, /\| 4 \| 1 \| 1 \| 1 \| 1 \|/);
+  assert.match(md, /### ❌ 1 failing test\n/);
+  assert.match(md, /- `g › broken` _\(api-tests\)_\n  - file: `tests\/a\.spec\.ts`\n  - `Error: expected '200' · Received: 500`/);
+  assert.match(md, /_1 test passed on retry\._/);
+});
+
+test('runSummary: all passed, no report, and a capped failure list', () => {
+  const spec = (title, status) => ({title, file: 'tests/a.spec.ts', tests: [{status}]});
+  const one = (...specs) => ({suites: [{title: 'tests/a.spec.ts', file: 'tests/a.spec.ts', specs}]});
+  assert.match(runSummary(one(spec('a', 'expected')), 'T'), /All tests passed/);
+  // Passed on retry counts as passed.
+  assert.match(runSummary(one(spec('a', 'flaky')), 'T'), /All tests passed/);
+  // Only skipped tests: nothing passed, so no success message.
+  const skipped = runSummary(one(spec('a', 'skipped')), 'T');
+  assert.doesNotMatch(skipped, /All tests passed/);
+  assert.match(skipped, /No test passed: every test was skipped or none ran\./);
+  // Passing tests but a run error (e.g. global teardown): no success message.
+  const withError = runSummary({...one(spec('a', 'expected')), errors: [{message: 'Error: teardown failed'}]}, 'T');
+  assert.doesNotMatch(withError, /All tests passed/);
+  assert.match(withError, /### Run errors\n\n- `Error: teardown failed`/);
+  assert.match(runSummary(null, 'T'), /No Playwright report/);
+  const many = one(...Array.from({length: SUMMARY_MAX_FAILURES + 3}, (_, i) => spec(`t${i}`, 'unexpected')));
+  const md = runSummary(many, 'T');
+  assert.match(md, new RegExp(`### ❌ ${SUMMARY_MAX_FAILURES + 3} failing tests`));
+  assert.match(md, /_…and 3 more: see the job's reports\._/);
 });

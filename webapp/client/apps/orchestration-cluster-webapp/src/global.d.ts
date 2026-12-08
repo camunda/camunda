@@ -27,6 +27,7 @@ export declare global {
 				addEventListener: (eventType: string, callback: (arg: {ANALYTICS: 'ACCEPT' | 'DENY'}) => void) => void;
 			};
 		};
+		toggleFeature?: (flagName: string) => void;
 	}
 
 	interface ImportMetaEnv {
@@ -34,5 +35,6 @@ export declare global {
 		readonly VITE_OSANO_DEV_ENV_URL: string;
 		readonly VITE_OSANO_INT_ENV_URL: string;
 		readonly VITE_OSANO_PROD_ENV_URL: string;
+		readonly VITE_ENABLE_CASE_MANAGEMENT?: string;
 	}
 }

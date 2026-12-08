@@ -7,11 +7,18 @@
  */
 package io.camunda.zeebe.engine.processing.common;
 
+import static java.util.Objects.requireNonNull;
+
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceLifecycle;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableBusinessRuleTask;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEvent;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableJobWorkerElement;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableScriptTask;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableStartEvent;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
@@ -22,16 +29,21 @@ import io.camunda.zeebe.engine.state.immutable.EventScopeInstanceState;
 import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessEventRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessEventIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public class EventTriggerBehavior {
 
   private final ProcessInstanceRecord eventRecord = new ProcessInstanceRecord();
   private final ProcessEventRecord processEventRecord = new ProcessEventRecord();
+  private final VariableSourceRecord eventPayloadSource = new VariableSourceRecord();
 
   private final KeyGenerator keyGenerator;
   private final CatchEventBehavior catchEventBehavior;
@@ -69,7 +81,7 @@ public class EventTriggerBehavior {
       final DirectBuffer variables) {
 
     final var flowScopeElementInstance =
-        elementInstanceState.getInstance(flowScopeElementInstanceKey);
+        requireNonNull(elementInstanceState.getInstance(flowScopeElementInstanceKey));
 
     if (flowScopeElementInstance.isInterrupted()
         && !flowScopeElementInstance
@@ -128,7 +140,7 @@ public class EventTriggerBehavior {
                     childInstanceContext.getRecordValue()));
 
     final var elementInstance =
-        elementInstanceState.getInstance(flowScopeContext.getElementInstanceKey());
+        requireNonNull(elementInstanceState.getInstance(flowScopeContext.getElementInstanceKey()));
     final var activeChildInstances = elementInstance.getNumberOfActiveElementInstances();
 
     return activeChildInstances == 0;
@@ -273,7 +285,8 @@ public class EventTriggerBehavior {
             elementRecord.getStorageOrdinal(),
             elementRecord.getBpmnProcessIdBuffer(),
             elementRecord.getTenantId(),
-            variables);
+            variables,
+            eventPayloadSource(triggeredEvent, eventInstanceKey));
       } catch (final ValidationException e) {
         throw new IllegalArgumentException(
             String.format(
@@ -285,6 +298,63 @@ public class EventTriggerBehavior {
 
     commandWriter.appendFollowUpCommand(
         eventInstanceKey, ProcessInstanceIntent.COMPLETE_ELEMENT, eventRecord);
+  }
+
+  /**
+   * Returns the source of an event payload that the given element caught, with that element as the
+   * causing element. An error catch event gives {@code JOB_ERROR}, a message catch element gives
+   * {@code MESSAGE_CORRELATION}, a conditional catch event gives {@code CONDITIONAL_EVALUATION}, a
+   * FEEL script task gives {@code SCRIPT_RESULT}, a business rule task with a called decision gives
+   * {@code DECISION_RESULT}, a call activity gives {@code CALL_ACTIVITY_OUTPUT}, a job worker
+   * element with a job type gives {@code JOB_COMPLETION}, any other element gives {@code UNKNOWN}.
+   * The returned record is reused by the next call, so write the variables before you derive
+   * another source.
+   */
+  public VariableSourceRecord eventPayloadSource(
+      final ExecutableFlowElement catchingElement, final long catchingElementInstanceKey) {
+    return eventPayloadSource
+        .setType(eventPayloadType(catchingElement))
+        .setElementInstanceKey(catchingElementInstanceKey)
+        .setElementId(catchingElement.getId());
+  }
+
+  private static VariableOperationType eventPayloadType(final ExecutableFlowElement element) {
+    // Only a job sends variables with an error. An error end event throws without variables.
+    if (element instanceof final ExecutableCatchEvent catchEvent && catchEvent.isError()) {
+      return VariableOperationType.JOB_ERROR;
+    }
+    if (element instanceof final ExecutableCatchEvent catchEvent && catchEvent.isMessage()) {
+      return VariableOperationType.MESSAGE_CORRELATION;
+    }
+    // Only an evaluate conditional request sends variables. A variable change that triggers a
+    // conditional catch event sends none.
+    if (element instanceof final ExecutableCatchEvent catchEvent && catchEvent.isConditional()) {
+      return VariableOperationType.CONDITIONAL_EVALUATION;
+    }
+    // A script task with an expression stores its result as the payload. A script task with a job
+    // type has no expression, so it still gives JOB_COMPLETION below.
+    if (element instanceof final ExecutableScriptTask scriptTask
+        && scriptTask.getExpression() != null) {
+      return VariableOperationType.SCRIPT_RESULT;
+    }
+    // A business rule task with a called decision stores its result as the payload. One with a job
+    // type has no decision id, so it still gives JOB_COMPLETION below.
+    if (element instanceof final ExecutableBusinessRuleTask businessRuleTask
+        && businessRuleTask.getDecisionId() != null) {
+      return VariableOperationType.DECISION_RESULT;
+    }
+    // A call activity holds the variables of its completed child as its own trigger.
+    if (element instanceof ExecutableCallActivity) {
+      return VariableOperationType.CALL_ACTIVITY_OUTPUT;
+    }
+    // Task headers alone create job worker properties. Only a job type tells that a job completed
+    // the payload.
+    if (element instanceof final ExecutableJobWorkerElement jobWorker
+        && jobWorker.getJobWorkerProperties() != null
+        && jobWorker.getJobWorkerProperties().getType() != null) {
+      return VariableOperationType.JOB_COMPLETION;
+    }
+    return VariableOperationType.UNKNOWN;
   }
 
   private void activateEventSubProcess(final ExecutableFlowElement flowScope) {

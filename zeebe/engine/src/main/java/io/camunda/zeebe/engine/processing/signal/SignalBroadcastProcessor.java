@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.signal;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.zeebe.engine.processing.Rejection;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.EventHandle;
 import io.camunda.zeebe.engine.processing.common.EventTriggerBehavior;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEvent;
@@ -62,6 +63,7 @@ public class SignalBroadcastProcessor implements DistributedTypedRecordProcessor
   private final CslTenantCheck tenantCheck;
   private final VariableBehavior variableBehavior;
   private final SuspensionState suspensionState;
+  private final StorageOrdinalProvider storageOrdinalProvider;
 
   public SignalBroadcastProcessor(
       final Writers writers,
@@ -73,7 +75,8 @@ public class SignalBroadcastProcessor implements DistributedTypedRecordProcessor
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final VariableBehavior variableBehavior,
-      final StorageOrdinalProvider storageOrdinalProvider) {
+      final StorageOrdinalProvider storageOrdinalProvider,
+      final CaseBehavior caseBehavior) {
     stateWriter = writers.state();
     responseWriter = writers.response();
     rejectionWriter = writers.rejection();
@@ -86,6 +89,7 @@ public class SignalBroadcastProcessor implements DistributedTypedRecordProcessor
     this.tenantCheck = tenantCheck;
     this.variableBehavior = variableBehavior;
     suspensionState = processingState.getSuspensionState();
+    this.storageOrdinalProvider = storageOrdinalProvider;
     eventHandle =
         new EventHandle(
             keyGenerator,
@@ -94,7 +98,8 @@ public class SignalBroadcastProcessor implements DistributedTypedRecordProcessor
             processState,
             eventTriggerBehavior,
             stateBehavior,
-            storageOrdinalProvider);
+            storageOrdinalProvider,
+            caseBehavior);
   }
 
   @Override
@@ -106,7 +111,7 @@ public class SignalBroadcastProcessor implements DistributedTypedRecordProcessor
 
     // Check tenant authorization if not an internal command
     if (isAuthNeeded) {
-      final var authorizedTenants = tenantCheck.resolveAuthorizedTenants(command.getAuthInfo());
+      final var authorizedTenants = tenantCheck.resolveAuthorizedTenants(command);
       final var tenantCheckResult =
           tenantCheck.checkTenantsRequiringPrincipal(
               List.of(signalRecord.getTenantId()),
@@ -264,7 +269,9 @@ public class SignalBroadcastProcessor implements DistributedTypedRecordProcessor
                 keyGenerator.nextKey(),
                 subscriptionRecord.getCatchEventIdBuffer(),
                 signalRecord.getVariablesBuffer(),
-                signalRecord.getTenantId());
+                signalRecord.getTenantId(),
+                null,
+                storageOrdinalProvider.getStorageOrdinal());
           } else {
             activateElement(subscriptionRecord, signalRecord.getVariablesBuffer());
           }

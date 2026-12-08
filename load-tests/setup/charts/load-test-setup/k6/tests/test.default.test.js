@@ -16,19 +16,44 @@ describe("test.default.js k6 test script", () => {
     assertScenariosExecExportedFunctions(script);
   });
 
-  it("should wait until Camunda is ready in setup", async () => {
+  it("should wait until Camunda is ready, then deploy and evaluate the DMN file in setup", async () => {
     // given
-    respondWith({ status: 200 });
+    respondWith({ status: 200 }, { status: 200 }, { status: 200 });
 
     // when
     await script.setup();
 
     // then
-    assert.equal(http.request.mock.callCount(), 1);
-    assert.equal(
-      http.request.mock.calls[0].arguments[1],
-      "http://camunda:8080/v2/topology",
+    const calls = http.request.mock.calls.map((c) => c.arguments);
+    assert.deepEqual(
+      calls.map(([, url]) => url),
+      [
+        "http://camunda:8080/v2/topology",
+        "http://camunda:8080/v2/deployments",
+        "http://camunda:8080/v2/decision-definitions/evaluation",
+      ],
     );
+    assert.deepEqual(http.file.mock.calls[0].arguments, [
+      "content of small_decision.dmn",
+      "small_decision.dmn",
+    ]);
+  });
+
+  it("should retry the DMN setup until the evaluation succeeds", async () => {
+    // given
+    respondWith(
+      { status: 200 },
+      { status: 200 },
+      { status: 500 },
+      { status: 200 },
+      { status: 200 },
+    );
+
+    // when
+    await script.setup();
+
+    // then
+    assert.equal(http.request.mock.callCount(), 5);
   });
 
   it("should check that topology status code is 200", async () => {
@@ -61,6 +86,25 @@ describe("test.default.js k6 test script", () => {
     assert.equal(url, "http://camunda:8080/v2/deployments");
     assert.deepEqual(body, {
       resources: { content: "content of micro.bpmn", name: "micro.bpmn" },
+    });
+    assert.deepEqual(checkResults(), [true, false]);
+  });
+
+  it("should evaluate the DMN decision and check that status code is 200", () => {
+    // given
+    respondWith({ status: 200 }, { status: 500 });
+
+    // when
+    script.evaluateDMN();
+    script.evaluateDMN();
+
+    // then
+    const [method, url, body] = http.request.mock.calls[0].arguments;
+    assert.equal(method, "POST");
+    assert.equal(url, "http://camunda:8080/v2/decision-definitions/evaluation");
+    assert.deepEqual(JSON.parse(body), {
+      decisionDefinitionId: "small_decision",
+      variables: {},
     });
     assert.deepEqual(checkResults(), [true, false]);
   });

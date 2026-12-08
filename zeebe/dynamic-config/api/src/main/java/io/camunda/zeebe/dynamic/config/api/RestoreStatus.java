@@ -7,17 +7,21 @@
  */
 package io.camunda.zeebe.dynamic.config.api;
 
-import io.camunda.zeebe.dynamic.config.state.ChangePlan;
-import io.camunda.zeebe.dynamic.config.state.ClusterChangePlan.CompletedOperation;
-import io.camunda.zeebe.dynamic.config.state.ClusterChangePlan.Status;
 import io.camunda.zeebe.dynamic.config.state.ClusterConfigurationChangeOperation;
+import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
+import io.camunda.zeebe.dynamic.config.state.DependencyChangePlan;
+import io.camunda.zeebe.dynamic.config.state.DependencyChangePlan.CompletedOperation;
+import io.camunda.zeebe.dynamic.config.state.DependencyChangePlan.Status;
 import io.camunda.zeebe.dynamic.config.state.Mode;
-import io.camunda.zeebe.dynamic.config.state.PartitionGroupConfiguration;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.AwaitModeChangeOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.ModeChangeOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionPreRestoreOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionRestoreOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.UpdateIncarnationNumberOperation;
+import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan;
+import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.Global;
+import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.Groups;
+import io.camunda.zeebe.dynamic.config.state.PhasedChangeState;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,34 +39,64 @@ import org.jspecify.annotations.Nullable;
  * final {@link UpdateIncarnationNumberOperation} - whose completed operations already include a
  * {@link PartitionRestoreOperation} or {@link PartitionPreRestoreOperation}. There is at most one
  * restore in flight at any time.
+ *
+ * <p>{@code changeId} is the id of the cluster change ({@link PhasedChangePlan}) that runs the
+ * restore, the id the restore request returned. It is not the id of the partition group's {@code
+ * plan}, which is derived from the group's version and means nothing outside of it.
  */
-public record RestoreStatus(ChangePlan plan, List<BrokerRestoreStatus> brokers) {
+public record RestoreStatus(
+    long changeId, DependencyChangePlan plan, List<BrokerRestoreStatus> brokers) {
 
   /** Derives {@code brokers} from the plan once, rather than recomputing it on every access. */
-  public RestoreStatus(final ChangePlan plan) {
-    this(plan, mapBrokers(plan));
+  public RestoreStatus(final long changeId, final DependencyChangePlan plan) {
+    this(changeId, plan, mapBrokers(plan));
   }
 
-  public static Optional<RestoreStatus> of(final PartitionGroupConfiguration configuration) {
-    return configuration
+  /**
+   * Returns the restore in progress on the given partition group, if any. Empty if the group does
+   * not exist, or if no pending cluster change covers the group's restore plan.
+   */
+  public static Optional<RestoreStatus> of(
+      final CurrentClusterConfiguration configuration, final String partitionGroupId) {
+    final var group = configuration.partitionGroup(partitionGroupId);
+    if (group == null) {
+      return Optional.empty();
+    }
+    return group
         .pendingChanges()
         .filter(RestoreStatus::isRestoreInProgress)
-        .map(RestoreStatus::new);
+        .flatMap(
+            plan ->
+                owningChangeId(configuration.phasedChangeState(), partitionGroupId)
+                    .map(changeId -> new RestoreStatus(changeId, plan)));
+  }
+
+  /**
+   * Pending cluster changes never overlap in scope, so at most one of them covers the group: the
+   * one whose phase started the group's plan.
+   */
+  private static Optional<Long> owningChangeId(
+      final PhasedChangeState phasedChangeState, final String partitionGroupId) {
+    return phasedChangeState.pending().values().stream()
+        .filter(
+            change ->
+                switch (change.scope()) {
+                  case final Global ignored -> true;
+                  case final Groups groups -> groups.groupIds().contains(partitionGroupId);
+                })
+        .map(PhasedChangePlan::id)
+        .findFirst();
   }
 
   public Status status() {
     return plan.status();
   }
 
-  public long changeId() {
-    return plan.id();
-  }
-
   public @Nullable Instant startedAt() {
     return plan.startedAt();
   }
 
-  private static boolean isRestoreInProgress(final ChangePlan plan) {
+  private static boolean isRestoreInProgress(final DependencyChangePlan plan) {
     final var pending = plan.pendingOperations();
     if (pending.stream().anyMatch(RestoreStatus::isRestoreOperation)) {
       return true;
@@ -89,7 +123,7 @@ public record RestoreStatus(ChangePlan plan, List<BrokerRestoreStatus> brokers) 
     };
   }
 
-  private static List<BrokerRestoreStatus> mapBrokers(final ChangePlan plan) {
+  private static List<BrokerRestoreStatus> mapBrokers(final DependencyChangePlan plan) {
     // Sorted by broker, then by partition, so the report has a stable order.
     final SortedMap<String, SortedMap<Integer, PartitionAccumulator>> brokerPartitionMap =
         new TreeMap<>();
@@ -102,7 +136,14 @@ public record RestoreStatus(ChangePlan plan, List<BrokerRestoreStatus> brokers) 
 
     final var brokers = new ArrayList<BrokerRestoreStatus>();
     brokerPartitionMap.forEach(
-        (brokerId, partitions) -> brokers.add(toBrokerStatus(brokerId, partitions)));
+        (brokerId, partitions) -> {
+          // A partition missing from the backup is only wiped by a pre-restore and never
+          // restored, so it is not reported; a broker holding only such partitions is omitted.
+          partitions.values().removeIf(accumulator -> !accumulator.hasRestore());
+          if (!partitions.isEmpty()) {
+            brokers.add(toBrokerStatus(brokerId, partitions));
+          }
+        });
     return List.copyOf(brokers);
   }
 
@@ -179,6 +220,11 @@ public record RestoreStatus(ChangePlan plan, List<BrokerRestoreStatus> brokers) 
     private @Nullable SortedSet<Long> backupIds;
     private boolean preRestored;
     private @Nullable Instant restoredAt;
+
+    /** Only set by a {@link PartitionRestoreOperation}, completed or pending. */
+    private boolean hasRestore() {
+      return backupIds != null;
+    }
 
     private PartitionRestoreStatus toStatus(final int partitionId) {
       final PartitionRestoreState state;

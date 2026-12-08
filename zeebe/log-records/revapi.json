@@ -1,0 +1,27 @@
+[
+  {
+    "extension": "revapi.filter",
+    "id": "filter",
+    "configuration": {
+      "archives": {
+        "justification": "Ignore everything not included in the module itself",
+        "include": [
+          "io\\.camunda:zeebe-log-records:.*"
+        ]
+      }
+    }
+  },
+  {
+    "extension": "revapi.differences",
+    "id": "differences",
+    "configuration": {
+      "differences": [
+        {
+          "justification": "LogRecordView is a read-only view returned by LogRecordReader and is not meant to be implemented by callers; adding methods is backwards-compatible.",
+          "code": "java.method.addedToInterface",
+          "classQualifiedName": "io.camunda.zeebe.log.records.LogRecordView"
+        }
+      ]
+    }
+  }
+]

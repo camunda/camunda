@@ -6,12 +6,12 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import { FC } from "react";
+import { FC, useMemo } from "react";
 import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { roleQueries } from "src/utility/api/roles/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
 import EntityList from "src/components/entityListV2";
@@ -27,6 +27,11 @@ type ListProps = {
   defaultRoleIds: string[];
 };
 
+const addRoleId = <T extends { items: Role[] }>(data: T) => ({
+  ...data,
+  items: data.items.map((role) => ({ ...role, id: role.roleId })),
+});
+
 const List: FC<ListProps> = ({ defaultRoleIds }) => {
   const { t } = useTranslate("roles");
   const navigate = useNavigate();
@@ -38,13 +43,19 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...roleQueries.search(pageParams),
-    select: (data) => ({
-      ...data,
-      items: data.items.map((role) => ({ ...role, id: role.roleId })),
-    }),
+    select: addRoleId,
   });
+
+  const headers = useMemo(
+    () => [
+      { header: t("roleId"), key: "roleId" as const, isSortable: true },
+      { header: t("roleName"), key: "name" as const, isSortable: true },
+    ],
+    [t],
+  );
 
   const [addRole, addRoleModal] = useModal(AddModal, noop);
   const [editRole, editRoleModal] = useEntityModal(EditModal, noop);
@@ -52,7 +63,14 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
 
   const showDetails = ({ roleId }: Role) => navigate(roleId);
 
-  const shouldShowEmptyState = success && !search && !roles?.items.length;
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    roles?.page?.totalItems,
+    isFetching,
+  );
+
+  const shouldShowEmptyState = success && !search && !roles?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
@@ -82,10 +100,7 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
       {pageHeader}
       <EntityList
         data={roles?.items ?? []}
-        headers={[
-          { header: t("roleId"), key: "roleId", isSortable: true },
-          { header: t("roleName"), key: "name", isSortable: true },
-        ]}
+        headers={headers}
         onEntityClick={showDetails}
         addEntityLabel={t("createRole")}
         onAddEntity={addRole}
