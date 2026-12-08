@@ -85,6 +85,29 @@ final class LocalViewFileTest {
   }
 
   @Test
+  void shouldReadAViewWithAPropertyAddedByANewerBinary() throws IOException {
+    // given the body of a view with one more property at the end: the key "x" with the value 7
+    final var content = writeNonEmptyView();
+    final var body =
+        ByteBuffer.allocate(content.length - LocalViewFile.HEADER_LENGTH + 3)
+            .put((byte) 0x84) // a map of 4 properties instead of 3
+            .put(
+                content,
+                LocalViewFile.HEADER_LENGTH + 1,
+                content.length - LocalViewFile.HEADER_LENGTH - 1)
+            .put(new byte[] {(byte) 0xa1, 'x', 7})
+            .array();
+    replaceFile(withHeader(body));
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 63, 64, 1000));
+    assertThat(logs.messages()).isEmpty();
+  }
+
+  @Test
   void shouldReadAnEmptyViewWhenTheFileCannotBeRead() throws IOException {
     // given a directory where the file should be
     Files.createDirectory(directory.resolve(LocalViewFile.FILE_NAME));
@@ -108,6 +131,19 @@ final class LocalViewFileTest {
     // then
     assertThat(read).isEqualTo(ClusterBehavior.empty());
     assertLoggedError("the file has only 8 bytes, fewer than the 9 bytes of its header");
+  }
+
+  @Test
+  void shouldReadAnEmptyViewWhenTheFileHasOnlyAHeader() throws IOException {
+    // given
+    replaceFile(withHeader(new byte[0]));
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.empty());
+    assertLoggedError("the content of the file is not a valid view");
   }
 
   @Test
