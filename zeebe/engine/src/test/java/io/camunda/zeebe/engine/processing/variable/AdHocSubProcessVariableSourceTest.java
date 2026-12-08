@@ -54,6 +54,9 @@ public final class AdHocSubProcessVariableSourceTest {
    */
   private static final String CLIENT = "test-user";
 
+  /** A job worker that completes the job of an ad-hoc sub-process, with request metadata. */
+  private static final String WORKER = "test-worker";
+
   /** The source of a missing operation: no type, no causing element. */
   private static final Tuple NO_SOURCE = tuple(VariableOperationType.UNKNOWN, -1L, "");
 
@@ -199,6 +202,47 @@ public final class AdHocSubProcessVariableSourceTest {
     assertThat(sourceOf(variable)).isEqualTo(NO_SOURCE);
   }
 
+  @Test
+  public void shouldSourceMergedJobVariablesFromJobCompletion() {
+    // given an ad-hoc sub-process that a job drives, and a variable that exists already
+    deployJobDrivenProcess(
+        adHocSubProcess -> adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)));
+    final long processInstanceKey =
+        ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("existing", 1).create();
+    final long adHocSubProcessInstanceKey = adHocSubProcessInstanceKey(processInstanceKey);
+
+    // when the job completes with a new and an existing variable
+    final var jobKey = activateAdHocJob().getJobKeys().getFirst();
+    ENGINE
+        .job()
+        .withKey(jobKey)
+        .withVariables(Map.of("created", 1, "existing", 2))
+        .withResult(new JobResult())
+        .complete();
+
+    // then both name the job completion and the ad-hoc sub-process
+    assertThat(sourceOf(createdVariable(processInstanceKey, "created")))
+        .isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+    assertThat(sourceOf(updatedVariable(processInstanceKey, "existing")))
+        .isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+  }
+
+  @Test
+  public void shouldWriteMergedJobVariablesUnderWorkerIdentity() {
+    // given
+    deployJobDrivenProcess(
+        adHocSubProcess -> adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)));
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when
+    final var jobKey = activateAdHocJob().getJobKeys().getFirst();
+    ENGINE.job().withKey(jobKey).withVariable("x", 1).withResult(new JobResult()).complete(WORKER);
+
+    // then the actor of the history can name the worker
+    assertThat(createdVariable(processInstanceKey, "x").getAuthorizations())
+        .containsEntry(Authorization.AUTHORIZED_USERNAME, WORKER);
+  }
+
   private void deployProcess(final Consumer<AdHocSubProcessBuilder> modifier) {
     ENGINE
         .deployment()
@@ -259,7 +303,17 @@ public final class AdHocSubProcessVariableSourceTest {
 
   private static Record<VariableRecordValue> createdVariable(
       final long processInstanceKey, final String name) {
-    return RecordingExporter.variableRecords(VariableIntent.CREATED)
+    return variable(VariableIntent.CREATED, processInstanceKey, name);
+  }
+
+  private static Record<VariableRecordValue> updatedVariable(
+      final long processInstanceKey, final String name) {
+    return variable(VariableIntent.UPDATED, processInstanceKey, name);
+  }
+
+  private static Record<VariableRecordValue> variable(
+      final VariableIntent intent, final long processInstanceKey, final String name) {
+    return RecordingExporter.variableRecords(intent)
         .withProcessInstanceKey(processInstanceKey)
         .withName(name)
         .getFirst();
@@ -270,6 +324,11 @@ public final class AdHocSubProcessVariableSourceTest {
         VariableOperationType.AD_HOC_SUB_PROCESS_ACTIVATION,
         adHocSubProcessInstanceKey,
         AD_HOC_SUB_PROCESS_ID);
+  }
+
+  private static Tuple jobCompletionSource(final long adHocSubProcessInstanceKey) {
+    return tuple(
+        VariableOperationType.JOB_COMPLETION, adHocSubProcessInstanceKey, AD_HOC_SUB_PROCESS_ID);
   }
 
   private static Tuple sourceOf(final Record<VariableRecordValue> record) {
