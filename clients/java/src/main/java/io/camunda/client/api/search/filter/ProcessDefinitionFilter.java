@@ -17,11 +17,10 @@ package io.camunda.client.api.search.filter;
 
 import io.camunda.client.api.search.enums.ProcessDefinitionState;
 import io.camunda.client.api.search.filter.builder.StringProperty;
-import io.camunda.client.api.search.request.TypedFilterableRequest.SearchRequestFilter;
 import java.util.List;
 import java.util.function.Consumer;
 
-public interface ProcessDefinitionFilter extends SearchRequestFilter {
+public interface ProcessDefinitionFilter extends ProcessDefinitionFilterBase {
 
   /**
    * Filters process definitions to only include the latest version of each process definition.
@@ -36,6 +35,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param processDefinitionKey the key of the process definition
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter processDefinitionKey(final long processDefinitionKey);
 
   /**
@@ -44,6 +44,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param name the name of the process definition
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter name(final String name);
 
   /**
@@ -52,6 +53,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param fn the name {@link StringProperty} consumer of the process definition
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter name(final Consumer<StringProperty> fn);
 
   /**
@@ -60,6 +62,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param resourceName the resource name of the process definition
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter resourceName(final String resourceName);
 
   /**
@@ -68,6 +71,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param version the version of the process definition
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter version(final int version);
 
   /**
@@ -76,6 +80,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param versionTag the version tag of the process definition
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter versionTag(final String versionTag);
 
   /**
@@ -84,6 +89,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param processDefinitionId the id of the process definition
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter processDefinitionId(final String processDefinitionId);
 
   /**
@@ -93,6 +99,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param fn the processDefinitionId {@link StringProperty} consumer of the process definition
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter processDefinitionId(final Consumer<StringProperty> fn);
 
   /**
@@ -101,6 +108,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param tenantId the tenant id of the process definition.
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter tenantId(final String tenantId);
 
   /**
@@ -109,6 +117,7 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    * @param hasStartForm boolean to indicate how to filter
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter hasStartForm(final boolean hasStartForm);
 
   /**
@@ -120,16 +129,17 @@ public interface ProcessDefinitionFilter extends SearchRequestFilter {
    *     engine but are still retained in secondary storage
    * @return the updated filter
    */
+  @Override
   ProcessDefinitionFilter state(final ProcessDefinitionState state);
 
   /**
    * Filters process definitions by alternative groups combined with OR. A process definition
    * matches if the top-level filters and at least one of the groups match. Each consumer configures
-   * one group; {@link #isLatestVersion(boolean)} has no effect inside a group and must be set on
-   * the top-level filter.
+   * one group; {@link #isLatestVersion(boolean)} and nested {@code orFilters} are not available
+   * inside a group and must be set on the top-level filter.
    *
    * @param filters one consumer per alternative group
    * @return the updated filter
    */
-  ProcessDefinitionFilter orFilters(final List<Consumer<ProcessDefinitionFilter>> filters);
+  ProcessDefinitionFilterBase orFilters(final List<Consumer<ProcessDefinitionFilterBase>> filters);
 }

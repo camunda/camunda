@@ -17,6 +17,7 @@ package io.camunda.client.impl.search.filter;
 
 import io.camunda.client.api.search.enums.ProcessDefinitionState;
 import io.camunda.client.api.search.filter.ProcessDefinitionFilter;
+import io.camunda.client.api.search.filter.ProcessDefinitionFilterBase;
 import io.camunda.client.api.search.filter.builder.StringProperty;
 import io.camunda.client.impl.search.filter.builder.StringPropertyImpl;
 import io.camunda.client.impl.search.request.TypedSearchRequestPropertyProvider;
@@ -114,8 +115,9 @@ public class ProcessDefinitionFilterImpl
   }
 
   @Override
-  public ProcessDefinitionFilter orFilters(final List<Consumer<ProcessDefinitionFilter>> filters) {
-    for (final Consumer<ProcessDefinitionFilter> fn : filters) {
+  public ProcessDefinitionFilterBase orFilters(
+      final List<Consumer<ProcessDefinitionFilterBase>> filters) {
+    for (final Consumer<ProcessDefinitionFilterBase> fn : filters) {
       final ProcessDefinitionFilterImpl orFilter = new ProcessDefinitionFilterImpl();
       fn.accept(orFilter);
       filter.add$OrItem(toFilterFields(orFilter.getSearchRequestProperty()));
