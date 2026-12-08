@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.engine.processing.bpmn.behavior;
 
+import static java.util.Objects.requireNonNull;
+
 import io.camunda.zeebe.el.Expression;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnProcessingException;
@@ -29,7 +31,9 @@ import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class BpmnAdHocSubProcessBehavior {
 
   private static final DirectBuffer NO_VARIABLES = new UnsafeBuffer();
@@ -91,7 +95,9 @@ public final class BpmnAdHocSubProcessBehavior {
     }
 
     final ExecutableFlowNode elementToActivate =
-        adHocSubProcess.getAdHocActivitiesById().get(elementIdToActivate);
+        requireNonNull(
+            adHocSubProcess.getAdHocActivitiesById().get(elementIdToActivate),
+            () -> "Expected ad-hoc activity '%s' to exist".formatted(elementIdToActivate));
 
     activateElement(context, elementToActivate, adHocSubProcessInnerInstanceKey);
   }
