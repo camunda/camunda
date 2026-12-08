@@ -9,9 +9,14 @@ package io.camunda.migration.es9.migrate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch.indices.IndexState;
+import co.elastic.clients.json.JsonpMapper;
 import co.elastic.clients.json.JsonpUtils;
+import co.elastic.clients.transport.ElasticsearchTransport;
+import co.elastic.clients.transport.Endpoint;
+import co.elastic.clients.transport.TransportOptions;
 import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
@@ -23,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -109,28 +113,17 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
 
   @Test
   void shouldGiveUpAndLeaveTheIndexAloneWhenItChangesDuringTheCopy() throws Exception {
-    // given
+    // given: the source takes a write whenever the copy polls its reindex task, which is after the
+    // baselines were read and before the first verification
     restore(DATED);
-    final var writing = new AtomicBoolean(true);
-    final var writer =
-        CompletableFuture.runAsync(() -> {
-          while (writing.get()) {
-            try {
-              client.index(i -> i.index(DATED).document(Map.of("a", 2)));
-            } catch (final IOException e) {
-              throw new IllegalStateException(e);
-            }
-          }
-        });
+    final var writingTransport =
+        new HookedTransport(
+            client._transport(),
+            "es/tasks.get",
+            () -> client.index(i -> i.index(DATED).document(Map.of("a", 2))));
 
     // when
-    final boolean copied;
-    try {
-      copied = copier().copy(DATED);
-    } finally {
-      writing.set(false);
-      writer.join();
-    }
+    final var copied = copier(new ElasticsearchClient(writingTransport)).copy(DATED);
 
     // then
     assertThat(copied).isFalse();
@@ -139,9 +132,16 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
   }
 
   private static IndexCopier copier() {
+    return copier(client);
+  }
+
+  private static IndexCopier copier(final ElasticsearchClient copyClient) {
     final var retrier = new Retrier();
     return new IndexCopier(
-        client, retrier, new ClusterInspector(client, retrier), new IndexDeleter(client, retrier));
+        copyClient,
+        retrier,
+        new ClusterInspector(copyClient, retrier),
+        new IndexDeleter(copyClient, retrier));
   }
 
   private static IndexState state(final String index) throws IOException {
@@ -167,5 +167,51 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
         .stream()
         .filter(n -> !n.startsWith("."))
         .toList();
+  }
+
+  /** Runs an action before every request to one endpoint, then sends the request on. */
+  private record HookedTransport(
+      ElasticsearchTransport delegate, String endpointId, IoAction action)
+      implements ElasticsearchTransport {
+
+    @Override
+    public <RequestT, ResponseT, ErrorT> ResponseT performRequest(
+        final RequestT request,
+        final Endpoint<RequestT, ResponseT, ErrorT> endpoint,
+        final TransportOptions options)
+        throws IOException {
+      if (endpointId.equals(endpoint.id())) {
+        action.run();
+      }
+      return delegate.performRequest(request, endpoint, options);
+    }
+
+    @Override
+    public <RequestT, ResponseT, ErrorT> CompletableFuture<ResponseT> performRequestAsync(
+        final RequestT request,
+        final Endpoint<RequestT, ResponseT, ErrorT> endpoint,
+        final TransportOptions options) {
+      return delegate.performRequestAsync(request, endpoint, options);
+    }
+
+    @Override
+    public JsonpMapper jsonpMapper() {
+      return delegate.jsonpMapper();
+    }
+
+    @Override
+    public TransportOptions options() {
+      return delegate.options();
+    }
+
+    @Override
+    public void close() throws IOException {
+      delegate.close();
+    }
+  }
+
+  @FunctionalInterface
+  private interface IoAction {
+    void run() throws IOException;
   }
 }
