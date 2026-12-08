@@ -7,8 +7,9 @@
  */
 package io.camunda.zeebe.restore;
 
+import static java.util.Objects.requireNonNull;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
-import io.atomix.cluster.MemberId;
 import io.atomix.raft.partition.RaftPartition;
 import io.atomix.raft.storage.RaftStorage;
 import io.camunda.zeebe.backup.api.Backup;
@@ -38,7 +39,6 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
@@ -173,9 +173,7 @@ public class PartitionRestoreService {
    * different backup copies, and only some copies can hold such an entry.
    */
   private void storeRestoredConfiguration() {
-    // A fixed member order makes the stored configuration the same on every replica
-    final var members =
-        partition.members().stream().sorted(Comparator.comparing(MemberId::id)).toList();
+    final var members = partition.members();
     LOG.info(
         "The restore stores the members {} as the Raft configuration of partition {}. Raft then ignores the configuration entries in the restored log.",
         members,
