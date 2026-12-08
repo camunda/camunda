@@ -17,7 +17,7 @@ import io.camunda.authentication.pt.PhysicalTenantCamundaGroups;
 import io.camunda.security.api.model.config.AuthenticationMethod;
 import io.camunda.security.spring.annotation.ConditionalOnAuthenticationMethod;
 import io.camunda.zeebe.gateway.rest.ConditionalOnRestGatewayEnabled;
-import io.camunda.zeebe.gateway.rest.controller.CamundaApiVersionFilter;
+import io.camunda.zeebe.gateway.rest.controller.CamundaApiDialectFilter;
 import io.camunda.zeebe.gateway.rest.controller.EndpointAccessErrorFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantStatusScopeFilter;
@@ -65,7 +65,7 @@ public class ApiFiltersConfiguration {
   // Strictly earlier than PHYSICAL_TENANT_FILTER_ORDER: PhysicalTenantStatusScopeFilter writes a
   // 404 and returns without continuing the chain, so a tied order that places it first would skip
   // this filter. Spring Security's FilterChainProxy is at -100.
-  @VisibleForTesting public static final int CAMUNDA_API_VERSION_FILTER_ORDER = -102;
+  @VisibleForTesting public static final int CAMUNDA_API_DIALECT_FILTER_ORDER = -102;
 
   private static final PathPatternParser PATTERN_PARSER = new PathPatternParser();
 
@@ -76,15 +76,15 @@ public class ApiFiltersConfiguration {
   }
 
   /**
-   * Writes {@code Camunda-Api-Version} on every Orchestration Cluster REST response, including 401s
-   * from Spring Security. See {@link CamundaApiVersionFilter}.
+   * Writes {@code Camunda-API-Dialect} on every Orchestration Cluster REST response, including 401s
+   * from Spring Security. See {@link CamundaApiDialectFilter}.
    */
   @Bean
-  public FilterRegistrationBean<CamundaApiVersionFilter> camundaApiVersionFilter() {
-    final FilterRegistrationBean<CamundaApiVersionFilter> registration =
-        new FilterRegistrationBean<>(new CamundaApiVersionFilter());
+  public FilterRegistrationBean<CamundaApiDialectFilter> camundaApiDialectFilter() {
+    final FilterRegistrationBean<CamundaApiDialectFilter> registration =
+        new FilterRegistrationBean<>(new CamundaApiDialectFilter());
     registration.addUrlPatterns("/*");
-    registration.setOrder(CAMUNDA_API_VERSION_FILTER_ORDER);
+    registration.setOrder(CAMUNDA_API_DIALECT_FILTER_ORDER);
     return registration;
   }
 

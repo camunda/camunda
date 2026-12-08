@@ -1,7 +1,7 @@
 # Common HTTP response definitions
 components:
   headers:
-    CamundaApiVersion:
+    CamundaApiDialect:
       description: >
         The product version of the Orchestration Cluster this gateway belongs
         to (the same string as `gatewayVersion` on `GET /v2/topology`, e.g.
@@ -21,8 +21,8 @@ components:
     Unauthorized:
       description: The request lacks valid authentication credentials.
       headers:
-        Camunda-Api-Version:
-          $ref: '#/components/headers/CamundaApiVersion'
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
         WWW-Authenticate:
           schema:
             type: string
@@ -34,8 +34,8 @@ components:
     Forbidden:
       description: Forbidden. The request is not allowed.
       headers:
-        Camunda-Api-Version:
-          $ref: '#/components/headers/CamundaApiVersion'
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -44,8 +44,8 @@ components:
     InvalidData:
       description: The provided data is not valid.
       headers:
-        Camunda-Api-Version:
-          $ref: '#/components/headers/CamundaApiVersion'
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -54,8 +54,8 @@ components:
     InternalServerError:
       description: An internal error occurred while processing the request.
       headers:
-        Camunda-Api-Version:
-          $ref: '#/components/headers/CamundaApiVersion'
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -69,8 +69,8 @@ components:
         Clients are recommended to eventually retry those requests after a backoff period.
         You can learn more about the backpressure mechanism here: https://docs.camunda.io/docs/components/zeebe/technical-concepts/internal-processing/#handling-backpressure .
       headers:
-        Camunda-Api-Version:
-          $ref: '#/components/headers/CamundaApiVersion'
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -92,8 +92,8 @@ components:
         - retry with backoff after transient failures
         - fail without retries if a problem persists
       headers:
-        Camunda-Api-Version:
-          $ref: '#/components/headers/CamundaApiVersion'
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
@@ -112,8 +112,8 @@ components:
         The server cannot process the request because the media type (Content-Type) of the request payload is not supported
         by the server for the requested resource and method.
       headers:
-        Camunda-Api-Version:
-          $ref: '#/components/headers/CamundaApiVersion'
+        Camunda-API-Dialect:
+          $ref: '#/components/headers/CamundaApiDialect'
       content:
         application/problem+json:
           schema:
