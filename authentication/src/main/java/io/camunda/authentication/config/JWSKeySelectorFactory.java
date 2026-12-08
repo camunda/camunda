@@ -246,7 +246,8 @@ public class JWSKeySelectorFactory {
       refreshFailureListener(final URL jwkSetUri) {
     final var redactedUri = UrlRedaction.redact(jwkSetUri.toString());
     // Its own key, so this WARN does not hide the request-path one when requests start failing.
-    final var warnKey = "background refresh " + redactedUri;
+    // The full URI, never logged, so URIs that differ only in a redacted part get a limit each.
+    final var warnKey = "background refresh " + jwkSetUri;
     return event -> {
       if (event instanceof ScheduledRefreshFailed<SecurityContext> failed
           && WarnRateLimit.shouldWarn(warnKey)) {

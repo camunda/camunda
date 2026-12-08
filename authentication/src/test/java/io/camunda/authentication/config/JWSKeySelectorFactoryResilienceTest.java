@@ -538,6 +538,29 @@ final class JWSKeySelectorFactoryResilienceTest {
   }
 
   @Test
+  void shouldWarnForEachSourceWhoseBackgroundRefreshFailsEvenIfTheyDifferOnlyInTheirQuery(
+      final CapturedOutput output) throws Exception {
+    // given two warm caches for URIs that redact to the same endpoint
+    final var path = uniquePath();
+    final var first = path + "?realm=a";
+    final var second = path + "?realm=b";
+    stubJwks(first, key);
+    stubJwks(second, key);
+    final var factory = shortLivedFactory();
+    warmUp(factory.createJWSKeySelector(url(first)), key);
+    warmUp(factory.createJWSKeySelector(url(second)), key);
+
+    // when both endpoints start failing
+    wireMock.stubFor(get(urlEqualTo(first)).willReturn(aResponse().withStatus(500)));
+    wireMock.stubFor(get(urlEqualTo(second)).willReturn(aResponse().withStatus(500)));
+
+    // then each source reports its failed background refresh
+    await()
+        .atMost(AWAIT)
+        .untilAsserted(() -> assertThat(backgroundWarningsFor(output, path)).hasSize(2));
+  }
+
+  @Test
   void shouldWarnOnceWhenRepeatedBackgroundRefreshesFail(final CapturedOutput output)
       throws Exception {
     // given a warm cache with a long refresh-ahead window, and an endpoint that starts failing
