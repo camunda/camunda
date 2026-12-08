@@ -6,6 +6,8 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {z} from 'zod';
+import {runtimeFeatureSchema} from '#/shared/runtime-feature';
 import {systemConfigurationSchema} from '@camunda/camunda-api-zod-schemas/8.11';
 import {createBrowserStorage} from './createBrowserStorage';
 
@@ -15,6 +17,7 @@ const {
 	clear: clearSessionState,
 } = createBrowserStorage(sessionStorage, {
 	clientConfig: systemConfigurationSchema,
+	enabledFeatureFlags: z.array(runtimeFeatureSchema),
 });
 
 export {storeSessionState, getSessionState, clearSessionState};
