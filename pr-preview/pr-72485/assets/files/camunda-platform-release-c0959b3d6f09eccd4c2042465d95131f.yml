@@ -116,7 +116,7 @@ jobs:
       # the known GitHub issue described in https://github.com/camunda/camunda/issues/28522
       - name: Generate GitHub token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
         with:
           github-app-id-vault-key: MONOREPO_RELEASE_APP_ID
           github-app-id-vault-path: secret/data/products/camunda/ci/camunda
@@ -941,7 +941,7 @@ jobs:
       - name: Identify previous release version
         id: prev_version
         if: ${{ !inputs.dryRun }}
-        uses: camunda/infra-global-github-actions/previous-version@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # previous-version-1.0.0
+        uses: camunda/infra-global-github-actions/previous-version@9547751e1748d096c559639f012fd6c20315e8ab # previous-version-1.0.1
         with:
           version: "${{ inputs.releaseVersion }}"
           verbose: 'false'
