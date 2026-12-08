@@ -143,7 +143,9 @@ public class OidcAccessTokenDecoderFactory {
   public JwtDecoder createAccessTokenDecoder(
       final ClientRegistration clientRegistration, final List<String> additionalJwkSetUris) {
     LOG.debug("Creating JwtDecoder for OIDC Provider {}", clientRegistration.getRegistrationId());
-    LOG.debug("Additional JWK Set URIs: {}", additionalJwkSetUris);
+    LOG.debug(
+        "Additional JWK Set URIs: {}",
+        additionalJwkSetUris == null ? 0 : additionalJwkSetUris.size());
     final var jwtProcessor = createJwtProcessor(clientRegistration, additionalJwkSetUris);
     final var jwtValidator = createJwtValidator(clientRegistration);
     return wrapJwksRetrievalFailures(createNimbusJwtDecoder(jwtProcessor, jwtValidator));
