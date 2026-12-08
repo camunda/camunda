@@ -701,7 +701,7 @@ jobs:
     concurrency:
       group: ${{ needs.should-run.outputs.concurrency-group }}-helm-deploy
       cancel-in-progress: true
-    uses: camunda/camunda-platform-helm/.github/workflows/test-integration-template.yaml@main
+    uses: camunda/camunda-platform-helm/.github/workflows/test-integration-template.yaml@ece677d549953c0550c77b96f0dd1ffe3e73945a # main
     secrets: inherit
     with:
       identifier: ${{ needs.format-identifier.outputs.identifier }}
