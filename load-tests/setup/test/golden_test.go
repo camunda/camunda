@@ -74,6 +74,7 @@ type scenario struct {
 	PlatformOnly        bool
 	PathFilter          []string
 	ExtraArgs           []string // extra newLoadTest.sh flags, e.g. "--use-pgbouncer"
+	MakeVars            []string // extra make variable assignments, e.g. "enable_optimize_report_metrics=true"
 	OnlyVersions        []string // when set, the scenario runs on these versions only
 	PlatformScenario    string   // when set, passed as scenario=<x> to the platform template target
 }
@@ -289,7 +290,7 @@ func TestGoldenFiles(t *testing.T) {
 			// via their dedicated Makefile target. They render only that
 			// chart to avoid duplicating the full platform/load-tester matrix.
 			if s.SetupTarget != "" {
-				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, s.SetupTarget, "", s.PathFilter)
+				renderAndAssert(t, s.Version, s.Name, "load-test-setup", ns, s.SetupTarget, "", s.PathFilter, s.MakeVars...)
 				return
 			}
 
