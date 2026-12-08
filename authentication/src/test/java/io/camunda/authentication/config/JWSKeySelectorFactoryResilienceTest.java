@@ -12,6 +12,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
@@ -52,6 +53,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -336,14 +339,28 @@ final class JWSKeySelectorFactoryResilienceTest {
         .hasMessageContaining("must be less than the cache time-to-live");
   }
 
-  @Test
-  void shouldNotQuoteTheCredentialsOfAMalformedJwkSetUriInTheError() {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "http://u:s3cret@idp.test/a b",
+        "https://user:s3cret/w@idp.test/jwks",
+        "https://user:s3cret#w@idp.test",
+        "https://us@er:s3cret@idp.test/certs"
+      })
+  void shouldNotQuoteAMalformedJwkSetUriInTheError(final String jwkSetUri) {
     // when // then
-    assertThatThrownBy(
-            () -> new JWSKeySelectorFactory().createJWSKeySelector("http://u:s3cret@idp.test/a b"))
+    assertThatThrownBy(() -> new JWSKeySelectorFactory().createJWSKeySelector(jwkSetUri))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageNotContaining("s3cret")
+        .hasMessageNotContaining("idp.test")
         .hasNoCause();
+  }
+
+  @Test
+  void shouldAcceptAJwkSetUriWithoutAnAuthority() {
+    // when // then
+    assertThatCode(() -> new JWSKeySelectorFactory().createJWSKeySelector("file:///tmp/jwks.json"))
+        .doesNotThrowAnyException();
   }
 
   @Test
