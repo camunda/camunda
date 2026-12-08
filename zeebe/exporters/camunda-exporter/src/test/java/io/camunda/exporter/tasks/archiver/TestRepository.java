@@ -74,6 +74,7 @@ final class TestRepository extends NoopArchiverRepository {
             filter.keysByField(),
             filter.inclusionFilters(),
             filter.exclusionFilters(),
+            filter.excludedKeysByField(),
             executor));
     return CompletableFuture.completedFuture(null);
   }
@@ -84,7 +85,25 @@ final class TestRepository extends NoopArchiverRepository {
       Map<String, List<String>> keysByField,
       Map<String, String> inclusionFilters,
       Map<String, String> exclusionFilters,
+      Map<String, List<String>> excludedKeysByField,
       Executor executor) {
+    public DocumentMove(
+        final String sourceIndexName,
+        final String destinationIndexName,
+        final Map<String, List<String>> keysByField,
+        final Map<String, String> inclusionFilters,
+        final Map<String, String> exclusionFilters,
+        final Executor executor) {
+      this(
+          sourceIndexName,
+          destinationIndexName,
+          keysByField,
+          inclusionFilters,
+          exclusionFilters,
+          Map.of(),
+          executor);
+    }
+
     public DocumentMove(
         final String sourceIndexName,
         final String destinationIndexName,
