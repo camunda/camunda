@@ -576,6 +576,7 @@ final class RestoreValidatorResolverTest {
           2,
           metadataOf(
               2, List.of(backupEntry(10, 80, 1), markerEntry(15, 130), backupEntry(25, 260, 81))));
+      stubBackupPartitionCount(10L, 2);
       stubBackupPartitionCount(20L, 2);
       stubBackupPartitionCount(25L, 2);
       final IntFunction<Long> exportedPositionSupplier =
@@ -838,11 +839,12 @@ final class RestoreValidatorResolverTest {
     }
 
     @Test
-    void shouldRejectATimeRangeWhosePartitionsLastBackupsDisagreeWithoutExportedPositions() {
-      // given - partition 2 ends on a backup taken after a scale up to 3 partitions, while
-      // partition 1's last backup, which decides the partitions to restore, holds 2
+    void shouldRestoreATimeRangeToAMarkerBeforeAScaleUpWithoutExportedPositions() {
+      // given - marker 15 was taken with the 2 partitions of backup 10. Partition 2 takes its log
+      // up to the marker from backup 25, taken after a scale up to 3 partitions.
       stubMetadata(1, markerBetweenBackups(1, 20));
       stubMetadata(2, markerBetweenBackups(2, 25));
+      stubMetadata(3, addedByScaleUpBefore(25));
       stubBackupPartitionCount(10L, 2);
       stubBackupPartitionCount(20L, 2);
       stubBackupPartitionCount(25L, 3);
@@ -854,10 +856,12 @@ final class RestoreValidatorResolverTest {
               noSecondaryStorageTimeRangeRequest(CHECKPOINT_TIMESTAMP.plusSeconds(10)));
 
       // then
-      assertThat(assertInvalid(result))
-          .isInstanceOf(IllegalStateException.class)
-          .hasMessage(
-              "Cannot restore: backup 25 was taken with 3 partitions, but 2 partitions are expected");
+      assertValid(
+          result,
+          Map.of(
+              1, new PartitionRestore(new TreeSet<>(List.of(10L, 20L)), OptionalLong.of(150L)),
+              2, new PartitionRestore(new TreeSet<>(List.of(10L, 25L)), OptionalLong.of(150L))),
+          false);
     }
 
     @Test
@@ -1011,20 +1015,161 @@ final class RestoreValidatorResolverTest {
     }
 
     @Test
-    void shouldCheckTheLastBackupOfEveryPartitionAgainstTheExportedPositions() {
+    void shouldCheckTheBackupOfEveryPartitionAgainstTheExportedPositions() {
       // given - partitions whose last backups differ, one of them taken with another partition
       // count than the exported positions
       stubBackupPartitionCount(5L, 2);
       stubBackupPartitionCount(6L, 3);
       final var restorableBackups =
-          new RestorableBackups(5L, Map.of(1, lastBackupAt(5L), 2, lastBackupAt(6L)));
+          new RestorableBackups(6L, Map.of(1, lastBackupAt(5L), 2, lastBackupAt(6L)));
       final var validator = new RestoreValidator(3, backupStore, null);
 
       // when / then
-      assertThatThrownBy(() -> validator.verifyLastBackupsHoldThePartitions(restorableBackups, 2))
+      assertThatThrownBy(() -> validator.verifyBackupsHoldThePartitions(restorableBackups, 2))
           .isInstanceOf(IllegalStateException.class)
           .hasMessage(
               "Cannot restore: backup 6 was taken with 3 partitions, but 2 partitions are expected");
+    }
+
+    @Test
+    void shouldRestoreATimeRangeToAMarkerBeforeAScaleUpWhoseBackupWasTakenAfterIt() {
+      // given - the RDBMS was rolled back to marker 15, taken with 2 partitions. Backup 20, which
+      // holds the log up to the marker, was taken after a scale up to 3 partitions.
+      stubMetadata(1, markerBetweenBackups(1, 20));
+      stubMetadata(2, markerBetweenBackups(2, 20));
+      stubMetadata(3, addedByScaleUpBefore(20));
+      stubBackupPartitionCount(10L, 2);
+      stubBackupPartitionCount(20L, 3);
+      final IntFunction<Long> exportedPositionSupplier =
+          partitionId -> partitionId <= 2 ? 120L : null;
+      final var validator = new RestoreValidator(3, backupStore, exportedPositionSupplier);
+
+      // when
+      final var result = validator.validate(rdbmsTimeRangeRequestTo(markerTimestamp()));
+
+      // then - both partitions end at the marker, before the scale up, so partition 3 is not
+      // restored
+      final var restore =
+          new PartitionRestore(new TreeSet<>(List.of(10L, 20L)), OptionalLong.of(150L));
+      assertValid(result, Map.of(1, restore, 2, restore), false);
+    }
+
+    @Test
+    void shouldRestoreTheLatestMarkerBeforeAScaleUpWhoseBackupsWereTakenAfterIt() {
+      // given - marker 15 is the latest checkpoint common to both partitions, as backup 20 was
+      // never confirmed on partition 2 and backup 25 never on partition 1. Both backups were taken
+      // after a scale up to 3 partitions, while the RDBMS was rolled back to 2.
+      stubMetadata(1, markerBetweenBackups(1, 20));
+      stubMetadata(2, markerBetweenBackups(2, 25));
+      stubMetadata(3, addedByScaleUpBefore(20));
+      stubBackupPartitionCount(10L, 2);
+      stubBackupPartitionCount(20L, 3);
+      stubBackupPartitionCount(25L, 3);
+      final IntFunction<Long> exportedPositionSupplier =
+          partitionId -> partitionId <= 2 ? 120L : null;
+      final var validator = new RestoreValidator(3, backupStore, exportedPositionSupplier);
+
+      // when
+      final var result = validator.validate(rdbmsRequest());
+
+      // then
+      assertValid(
+          result,
+          Map.of(
+              1, new PartitionRestore(new TreeSet<>(List.of(10L, 20L)), OptionalLong.of(150L)),
+              2, new PartitionRestore(new TreeSet<>(List.of(10L, 25L)), OptionalLong.of(150L))),
+          false);
+    }
+
+    @Test
+    void shouldRestoreAMarkerBeforeAScaleUpIntoAGroupWithThePartitionsOfTheMarker() {
+      // given - the group only holds 2 partitions, e.g. after an earlier restore to before the
+      // scale up, while backup 20, which holds the log up to marker 15, was taken with 3
+      stubMetadata(1, markerBetweenBackups(1, 20));
+      stubMetadata(2, markerBetweenBackups(2, 20));
+      stubMetadata(3, addedByScaleUpBefore(20));
+      stubBackupPartitionCount(10L, 2);
+      stubBackupPartitionCount(20L, 3);
+      final IntFunction<Long> exportedPositionSupplier = partitionId -> 120L;
+      final var validator = new RestoreValidator(2, backupStore, exportedPositionSupplier);
+
+      // when
+      final var result = validator.validate(rdbmsTimeRangeRequestTo(markerTimestamp()));
+
+      // then
+      final var restore =
+          new PartitionRestore(new TreeSet<>(List.of(10L, 20L)), OptionalLong.of(150L));
+      assertValid(result, Map.of(1, restore, 2, restore), false);
+    }
+
+    @Test
+    void shouldRejectAMarkerThatAPartitionAddedByAScaleUpHolds() {
+      // given - partition 3, which the scale up added, holds marker 15: the scale up had started
+      // when the marker was taken, so the log up to it cannot be restored with 2 partitions
+      stubMetadata(1, markerBetweenBackups(1, 20));
+      stubMetadata(2, markerBetweenBackups(2, 20));
+      stubMetadata(
+          3,
+          RdbmsBackupResolution.metadataOf(
+              3,
+              List.of(
+                  RdbmsBackupResolution.markerEntry(15, 5),
+                  RdbmsBackupResolution.backupEntry(20, 10, 1))));
+      stubBackupPartitionCount(10L, 2);
+      stubBackupPartitionCount(20L, 3);
+      final IntFunction<Long> exportedPositionSupplier =
+          partitionId -> partitionId <= 2 ? 120L : null;
+      final var validator = new RestoreValidator(3, backupStore, exportedPositionSupplier);
+
+      // when
+      final var result = validator.validate(rdbmsTimeRangeRequestTo(markerTimestamp()));
+
+      // then
+      assertThat(assertInvalid(result))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage(
+              "Cannot restore: checkpoint 15 was taken while the partitions changed to the 3 of backup 20, but 2 partitions are expected");
+    }
+
+    @Test
+    void shouldRestoreAMarkerBeforeAScaleUpWhenTheAddedPartitionHasNoBackupMetadata() {
+      // given - partition 3 never synced any backup metadata
+      stubMetadata(1, markerBetweenBackups(1, 20));
+      stubMetadata(2, markerBetweenBackups(2, 20));
+      when(backupStore.loadBackupMetadata(3))
+          .thenReturn(CompletableFuture.completedFuture(Optional.empty()));
+      stubBackupPartitionCount(10L, 2);
+      stubBackupPartitionCount(20L, 3);
+      final IntFunction<Long> exportedPositionSupplier =
+          partitionId -> partitionId <= 2 ? 120L : null;
+      final var validator = new RestoreValidator(3, backupStore, exportedPositionSupplier);
+
+      // when
+      final var result = validator.validate(rdbmsTimeRangeRequestTo(markerTimestamp()));
+
+      // then
+      final var restore =
+          new PartitionRestore(new TreeSet<>(List.of(10L, 20L)), OptionalLong.of(150L));
+      assertValid(result, Map.of(1, restore, 2, restore), false);
+    }
+
+    /** A partition a scale up added, whose first checkpoint is the given backup. */
+    private static BackupMetadata addedByScaleUpBefore(final long firstBackup) {
+      return RdbmsBackupResolution.metadataOf(
+          3, List.of(RdbmsBackupResolution.backupEntry(firstBackup, 10, 1)));
+    }
+
+    /** The timestamp of marker 15 of {@link #markerBetweenBackups}. */
+    private static Instant markerTimestamp() {
+      return CHECKPOINT_TIMESTAMP.plusSeconds(15);
+    }
+
+    private static RestoreRequest rdbmsTimeRangeRequestTo(final Instant to) {
+      return new RestoreRequest(
+          "default",
+          new TenantRestoreArguments(
+              new RestoreParameters(List.of(), null, to.toString()), "rdbms", true),
+          false);
     }
 
     private static PartitionRestore lastBackupAt(final long checkpointId) {
