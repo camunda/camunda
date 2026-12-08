@@ -135,7 +135,10 @@ public final class ClusterRestore {
     final Map<String, Integer> restoredPartitionCounts = new HashMap<>();
     final var wholeCluster = partitionRestoresPerTenant.keySet().containsAll(targets.keySet());
     final var recreateTopology = shouldRewriteTopologyFile(targetDataPolicy, wholeCluster);
-    final var storeRestoredMembers = shouldStoreRestoredMembers(targetDataPolicy, wholeCluster);
+    // The brokers start the partitions from a recreated topology. A kept topology can hold other
+    // members, for example after a membership change.
+    final var raftMembersSource =
+        recreateTopology ? RaftMembersSource.TARGET_TOPOLOGY : RaftMembersSource.BACKED_UP_LOG;
     // A recreated topology places the partitions of the backups, so their data has to be restored
     // to the brokers it places them on; otherwise the existing placement of the configuration holds
     final var placementPartitionCounts =
@@ -171,7 +174,7 @@ public final class ClusterRestore {
                     physicalTenantId),
                 target.backupStore().get(),
                 meterRegistry,
-                storeRestoredMembers)) {
+                raftMembersSource)) {
           manager.restore(entry.getValue(), validateConfig);
           restoredPartitionCounts.put(physicalTenantId, entry.getValue().size());
         }
@@ -289,19 +292,6 @@ public final class ClusterRestore {
   public static boolean shouldRewriteTopologyFile(
       final TargetDataPolicy targetDataPolicy, final boolean wholeCluster) {
     return targetDataPolicy == TargetDataPolicy.REQUIRE_EMPTY && wholeCluster;
-  }
-
-  /**
-   * Whether Raft uses the members of the data placement. The brokers start the partitions on the
-   * members of the topology file. Thus the two member sets must come from the same layout.
-   *
-   * <p>Only a recreated topology file uses the layout of the data placement. A kept file can hold
-   * other members, for example after a membership change. If Raft uses the static members there, a
-   * partition can lose its quorum. Thus Raft takes the members from the restored log there.
-   */
-  public static boolean shouldStoreRestoredMembers(
-      final TargetDataPolicy targetDataPolicy, final boolean wholeCluster) {
-    return shouldRewriteTopologyFile(targetDataPolicy, wholeCluster);
   }
 
   /**

@@ -55,21 +55,15 @@ public class PartitionRestoreService {
   private final int brokerId;
   private final SnapshotFileInfoProvider fileInfoProvider;
   private final MeterRegistry meterRegistry;
-  private final boolean storeRestoredMembers;
+  private final RaftMembersSource raftMembersSource;
 
-  /**
-   * @param storeRestoredMembers whether the restore stores the members of {@code partition} as the
-   *     Raft configuration. Enable it only when the brokers start the partition on these members.
-   *     Else Raft and the topology disagree on the members. See {@link
-   *     #storeRestoredConfiguration}.
-   */
   public PartitionRestoreService(
       final BackupStore backupStore,
       final RaftPartition partition,
       final int brokerId,
       final SnapshotFileInfoProvider fileInfoProvider,
       final MeterRegistry meterRegistry,
-      final boolean storeRestoredMembers) {
+      final RaftMembersSource raftMembersSource) {
     this.backupStore = backupStore;
     partitionId = partition.id().number();
     rootDirectory = partition.dataDirectory().toPath();
@@ -77,7 +71,7 @@ public class PartitionRestoreService {
     this.brokerId = brokerId;
     this.fileInfoProvider = requireNonNull(fileInfoProvider);
     this.meterRegistry = meterRegistry;
-    this.storeRestoredMembers = storeRestoredMembers;
+    this.raftMembersSource = requireNonNull(raftMembersSource);
   }
 
   /**
@@ -129,7 +123,7 @@ public class PartitionRestoreService {
       restoredJournal.flush();
     }
     // Raft opens the restored log again, so the restore stores the members after it closes the log
-    if (storeRestoredMembers) {
+    if (raftMembersSource == RaftMembersSource.TARGET_TOPOLOGY) {
       storeRestoredConfiguration();
     }
 
