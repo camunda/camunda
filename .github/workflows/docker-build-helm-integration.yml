@@ -643,7 +643,7 @@ jobs:
       - name: Generate GitHub App Token
         id: app-token
         if: failure()
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@9547751e1748d096c559639f012fd6c20315e8ab # generate-github-app-token-from-vault-secrets-1.3.2
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/quality-assurance-ci
@@ -785,7 +785,7 @@ jobs:
 
       - name: Generate GitHub App Token (for dispatch)
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@9547751e1748d096c559639f012fd6c20315e8ab # generate-github-app-token-from-vault-secrets-1.3.2
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/quality-assurance-ci
@@ -888,7 +888,7 @@ jobs:
       - name: Generate GitHub App Token (for the rest of the wait)
         id: github-token-refresh
         if: steps.wait-downstream.outputs.wait_incomplete == 'true'
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@9547751e1748d096c559639f012fd6c20315e8ab # generate-github-app-token-from-vault-secrets-1.3.2
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/quality-assurance-ci

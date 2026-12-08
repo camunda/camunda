@@ -57,7 +57,7 @@ runs:
   steps:
     - name: Generate renewed GitHub App token
       id: generate-token
-      uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@9547751e1748d096c559639f012fd6c20315e8ab # generate-github-app-token-from-vault-secrets-1.3.2
+      uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
       with:
         github-app-id-vault-key: ${{ inputs.github-app-id-vault-key }}
         github-app-id-vault-path: ${{ inputs.github-app-id-vault-path }}
