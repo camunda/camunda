@@ -12,6 +12,7 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.dynamic.config.ClusterConfigurationUpdateNotifier.ClusterConfigurationUpdateListener;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.Mode;
+import java.util.Collection;
 import org.jspecify.annotations.NonNull;
 
 public interface BrokerTopologyManager extends ClusterConfigurationUpdateListener {
@@ -58,6 +59,23 @@ public interface BrokerTopologyManager extends ClusterConfigurationUpdateListene
         || partitionGroup.members().isEmpty()
         || partitionGroup.members().values().stream()
             .anyMatch(member -> member.mode() == Mode.RECOVERING);
+  }
+
+  /**
+   * Returns whether any of the given brokers is in {@link Mode#RECOVERING} in the given physical
+   * tenant. Unlike {@link #isRecovering(String)}, a tenant or broker this node has no configuration
+   * for does not count as recovering: callers use this to explain why a partition has no leader,
+   * and must not blame recovery for it without evidence.
+   */
+  default boolean isAnyRecovering(
+      final String physicalTenantId, final Collection<BrokerMemberId> brokers) {
+    final var partitionGroup = getClusterConfiguration().partitionGroup(physicalTenantId);
+    if (partitionGroup == null) {
+      return false;
+    }
+    return brokers.stream()
+        .map(broker -> partitionGroup.members().get(broker.memberId()))
+        .anyMatch(member -> member != null && member.mode() == Mode.RECOVERING);
   }
 
   /**
