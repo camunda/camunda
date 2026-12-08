@@ -27,6 +27,7 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.BufferedCommandIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.stream.api.FollowUpCommandMetadata;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import java.util.ArrayDeque;
 import java.util.function.Consumer;
@@ -86,7 +87,7 @@ public final class BufferedCommandDrainProcessor
             buffered -> {
               appendBufferedCommand(buffered);
               appendDrainedEvent(buffered);
-              appendNextDrainCommand(buffered.key(), buffered.command());
+              appendNextDrainCommand(command, buffered.key(), buffered.command());
               suspensionMetrics.commandDrained();
             },
             () -> advanceOrWait(command, drainValue));
@@ -163,9 +164,15 @@ public final class BufferedCommandDrainProcessor
     return SuspensionAction.PROCESS;
   }
 
+  /**
+   * Writes the buffered command back isolated, so it is processed as if the instance had never been
+   * suspended: within the resume's batch it would inherit the resume's metadata, and with a batch
+   * operation reference it would no longer count as internal and be rejected while {@code
+   * RESUMING}.
+   */
   private void appendBufferedCommand(final BufferedCommand buffered) {
     final var value = buffered.command();
-    commandWriter.appendFollowUpCommand(
+    commandWriter.appendIsolatedCommand(
         value.getCommandKey(), value.getIntent(), value.getCommandValue());
   }
 
@@ -185,16 +192,28 @@ public final class BufferedCommandDrainProcessor
             .setIntent(value.getIntent()));
   }
 
+  /**
+   * Isolated like the drained command, so it is processed only after the drained command: processed
+   * within the current batch, it would run first, and the resume could reach {@code
+   * RESUME_USER_TASKS} or {@code RESUME_JOBS} before the drained commands took effect.
+   *
+   * <p>Unlike the drained command, it keeps the claims of the current {@code DRAIN}: the remaining
+   * resume steps inherit them, so {@code RESUMED} is still attributed to whoever resumed the
+   * instance.
+   */
   private void appendNextDrainCommand(
-      final long drainedCommandKey, final BufferedCommandRecord drainedCommandValue) {
-    commandWriter.appendFollowUpCommand(
+      final TypedRecord<BufferedCommandRecord> command,
+      final long drainedCommandKey,
+      final BufferedCommandRecord drainedCommandValue) {
+    commandWriter.appendIsolatedCommand(
         drainedCommandValue.getProcessInstanceKey(),
         BufferedCommandIntent.DRAIN,
         new BufferedCommandRecord()
             .setProcessInstanceKey(drainedCommandValue.getProcessInstanceKey())
             .setProcessDefinitionKey(drainedCommandValue.getProcessDefinitionKey())
             .setTenantId(drainedCommandValue.getTenantId())
-            .setCommandKey(drainedCommandKey));
+            .setCommandKey(drainedCommandKey),
+        FollowUpCommandMetadata.of(builder -> builder.authInfo(command.getAuthInfo())));
   }
 
   private void appendResumeJobs(final BufferedCommandRecord drainValue) {

@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.processinstance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.auth.Authorization;
 import io.camunda.zeebe.engine.state.immutable.SuspensionState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.util.EngineRule;
@@ -22,12 +23,14 @@ import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.BufferedCommandIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.BufferedCommandRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -150,6 +153,56 @@ public final class ResumeProcessInstanceDrainTest {
     // then
     assertThat(elementLifecycle(processInstanceKey))
         .containsExactlyInAnyOrderElementsOf(elementLifecycle(controlInstanceKey));
+  }
+
+  @Test
+  public void shouldPassResumerClaimsToResumedButNotToDrainedCommand() {
+    // given - the timer's trigger is buffered, and a task after the timer keeps the instance
+    // active, so RESUMED is written by the resume steps that follow the drain
+    final String processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .intermediateCatchEvent("timer", c -> c.timerWithDuration("PT1S"))
+                .serviceTask("task", t -> t.zeebeJobType(processId))
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey = start(processId);
+    RecordingExporter.timerRecords(TimerIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+    ENGINE.processInstance().withInstanceKey(processInstanceKey).suspend();
+    ENGINE.increaseTime(Duration.ofSeconds(1));
+    RecordingExporter.timerRecords(TimerIntent.SUSPENDED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+    final String resumer = Strings.newRandomValidBpmnId();
+
+    // when
+    ENGINE.processInstance().withInstanceKey(processInstanceKey).resume(resumer);
+
+    // then - the drained trigger and its follow-ups are processed as if the instance was never
+    // suspended, not on behalf of the resumer, while RESUMED is still attributed to the resumer
+    final var triggered =
+        RecordingExporter.timerRecords(TimerIntent.TRIGGERED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    final var timerCompleted =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementType(BpmnElementType.INTERMEDIATE_CATCH_EVENT)
+            .getFirst();
+    final var resumed =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.RESUMED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(List.of(triggered.getAuthorizations(), timerCompleted.getAuthorizations()))
+        .allSatisfy(claims -> assertThat(claims).isEmpty());
+    assertThat(resumed.getAuthorizations())
+        .containsEntry(Authorization.AUTHORIZED_USERNAME, resumer);
   }
 
   @Test
