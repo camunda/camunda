@@ -246,6 +246,8 @@ public final class EventAppliers implements EventApplier {
     register(
         PolicyUpdateIntent.FAILED,
         new PolicyUpdateFailedApplier(state.getPolicyUpdateState(), state.getHubEventState()));
+    register(
+        PolicyUpdateIntent.REJECTED, new PolicyUpdateRejectedApplier(state.getHubEventState()));
   }
 
   private void registerProbeAppliers(final MutableProcessingState state) {

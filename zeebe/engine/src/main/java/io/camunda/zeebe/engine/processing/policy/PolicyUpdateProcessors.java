@@ -49,6 +49,11 @@ public final class PolicyUpdateProcessors {
         .onCommand(
             ValueType.POLICY_UPDATE,
             PolicyUpdateIntent.CANCEL,
-            new PolicyUpdateCancelProcessor(policyUpdateBehavior, keyGenerator, writers));
+            new PolicyUpdateCancelProcessor(policyUpdateBehavior, keyGenerator, writers))
+        .onCommand(
+            ValueType.POLICY_UPDATE,
+            PolicyUpdateIntent.REJECT,
+            new PolicyUpdateRejectProcessor(
+                policyUpdateState, processingState.getHubEventState(), keyGenerator, writers));
   }
 }
