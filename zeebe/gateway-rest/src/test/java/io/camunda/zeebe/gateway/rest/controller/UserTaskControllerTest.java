@@ -1409,6 +1409,7 @@ public class UserTaskControllerTest extends RestControllerTest {
               "priority": 50,
               "tags": [],
               "businessId": null,
+              "displayName": null,
               "creationDate": "2026-11-02T10:00:00.000Z",
               "variables": { "recommendation": "recommended" }
             }""";

@@ -159,24 +159,22 @@ public class SecretStoreConfiguration {
     }
   }
 
-  @Bean
-  public ConfigurationSecretStores configurationSecretStores(
-      final PhysicalTenantResolver resolver) {
-    return ConfigurationSecretStores.of(resolver);
-  }
-
   /**
    * The secrets configuration of every physical tenant, default first: every tenant inherits the
    * root configuration, so an invalid root value is reported under the root property, where the
    * operator wrote it.
    */
   static Map<String, Secrets> secretsDefaultFirst(final PhysicalTenantResolver resolver) {
+    return secretsDefaultFirst(resolver.getAll());
+  }
+
+  static Map<String, Secrets> secretsDefaultFirst(final Map<String, Camunda> physicalTenants) {
     final var secrets = new LinkedHashMap<String, Secrets>();
-    resolver.mapValues(Camunda::getSecrets).entrySet().stream()
+    physicalTenants.entrySet().stream()
         .sorted(
             Comparator.comparing(
                 entry -> !PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID.equals(entry.getKey())))
-        .forEachOrdered(entry -> secrets.put(entry.getKey(), entry.getValue()));
+        .forEachOrdered(entry -> secrets.put(entry.getKey(), entry.getValue().getSecrets()));
     return secrets;
   }
 
@@ -465,11 +463,6 @@ public class SecretStoreConfiguration {
               .formatted(storeId, tenantId, property));
     }
     config.validate(property);
-    LOG.warn(
-        "Azure Key Vault store '{}' for physical tenant '{}' does not read the vault yet: every"
-            + " secret reference it serves resolves as not found",
-        storeId,
-        tenantId);
     return AzureKeyVaultSecretStore.fromConfig(
         tenantId,
         // the store tags its meters with this ID, which must match the registered one

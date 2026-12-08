@@ -44,11 +44,16 @@ public final class BpmnVariableMappingBehavior {
   private final VariableState variablesState;
   private final ElementInstanceState elementInstanceState;
   private final VariableBehavior variableBehavior;
-  private final VariableSourceRecord unknownSource = VariableSourceRecord.none();
+  private final VariableSourceRecord inputMappingSource =
+      new VariableSourceRecord().setType(VariableOperationType.INPUT_MAPPING);
   private final VariableSourceRecord outputMappingSource =
       new VariableSourceRecord().setType(VariableOperationType.OUTPUT_MAPPING);
   private final VariableSourceRecord userTaskCompletionSource =
       VariableSourceRecord.userTaskCompletion();
+  private final VariableSourceRecord userTaskCompletionLocalSource =
+      new VariableSourceRecord().setType(VariableOperationType.USER_TASK_COMPLETION_LOCAL);
+  private final VariableSourceRecord userTaskCompletionOutputMappingSource =
+      new VariableSourceRecord().setType(VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING);
   private final EventScopeInstanceState eventScopeInstanceState;
 
   private final EventTriggerBehavior eventTriggerBehavior;
@@ -83,6 +88,9 @@ public final class BpmnVariableMappingBehavior {
    * result assigned to a whole name shadows it totally. Evaluation stops at the first failing
    * mapping and no variables are applied in that case.
    *
+   * <p>The variables that the mappings write carry the source {@code INPUT_MAPPING} and the
+   * element.
+   *
    * @param context The current bpmn element context
    * @param element The current bpmn element
    * @return either void if successful, otherwise a failure
@@ -111,7 +119,11 @@ public final class BpmnVariableMappingBehavior {
     if (result.isLeft()) {
       return Either.left(result.getLeft());
     }
-    return mapLocalVariables(context, element, result.get(), unknownSource);
+    return mapLocalVariables(
+        context,
+        element,
+        result.get(),
+        mappingSource(inputMappingSource, element, context.getElementInstanceKey()));
   }
 
   /**
@@ -145,26 +157,35 @@ public final class BpmnVariableMappingBehavior {
         element,
         payloadSource,
         payloadSource,
-        outputMappingSource(element, context.getElementInstanceKey()));
+        mappingSource(outputMappingSource, element, context.getElementInstanceKey()));
   }
 
   /**
-   * Applies the output mappings of a native user task. It keeps the sources that were written
-   * before event payloads got their own, until camunda/pdp-3517-variable-trace#107 sets the types
-   * of the user task.
+   * Applies the output mappings of a native user task, with the user task as the causing element.
+   * Without output mappings, the user's values carry {@code USER_TASK_COMPLETION}. With them, the
+   * values on the task carry {@code USER_TASK_COMPLETION_LOCAL} and the mapped results carry {@code
+   * USER_TASK_COMPLETION_OUTPUT_MAPPING}.
    */
   public Either<Failure, Void> applyUserTaskOutputMappings(
       final BpmnElementContext context, final ExecutableFlowNode element) {
+    final long elementInstanceKey = context.getElementInstanceKey();
     return applyOutputMappings(
-        context, element, unknownSource, userTaskCompletionSource, userTaskCompletionSource);
+        context,
+        element,
+        mappingSource(userTaskCompletionLocalSource, element, elementInstanceKey),
+        mappingSource(userTaskCompletionSource, element, elementInstanceKey),
+        mappingSource(userTaskCompletionOutputMappingSource, element, elementInstanceKey));
   }
 
-  /** The returned record is reused by the next call, so write the variables before that. */
-  private VariableSourceRecord outputMappingSource(
-      final ExecutableFlowNode element, final long elementInstanceKey) {
-    return outputMappingSource
-        .setElementInstanceKey(elementInstanceKey)
-        .setElementId(element.getId());
+  /**
+   * Sets the causing element on the given source. The source is reused by the next call, so write
+   * the variables before that.
+   */
+  private static VariableSourceRecord mappingSource(
+      final VariableSourceRecord source,
+      final ExecutableFlowNode element,
+      final long elementInstanceKey) {
+    return source.setElementInstanceKey(elementInstanceKey).setElementId(element.getId());
   }
 
   /**

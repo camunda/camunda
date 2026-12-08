@@ -7,6 +7,7 @@
  */
 package io.camunda.application.commons.secrets;
 
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.Secrets;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.secretstore.SecretStore;
@@ -34,9 +35,14 @@ public final class ConfigurationSecretStores implements AutoCloseable {
 
   /** Builds the store of every physical tenant that configures one. */
   public static ConfigurationSecretStores of(final PhysicalTenantResolver resolver) {
+    return of(resolver.getAll());
+  }
+
+  /** Builds the store of every given physical tenant that configures one. */
+  public static ConfigurationSecretStores of(final Map<String, Camunda> physicalTenants) {
     final var stores =
         new ConfigurationSecretStores(SecretStoreConfiguration::buildConfigurationStore);
-    final var secretsByTenant = SecretStoreConfiguration.secretsDefaultFirst(resolver);
+    final var secretsByTenant = SecretStoreConfiguration.secretsDefaultFirst(physicalTenants);
     SecretStoreConfiguration.requireConfigurationStoresApart(secretsByTenant);
     try {
       secretsByTenant.forEach(stores::put);

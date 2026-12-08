@@ -161,6 +161,36 @@ class VariableHistoryHandlerTest {
   }
 
   @Test
+  void shouldNotHandleTheOutputMappingOfAUserTaskCompletionWithTheDefaultSections() {
+    // given the engine wrote the mapped results, under the command of a user
+    final var value =
+        variable()
+            .withSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING))
+            .build();
+    final var record = record(VariableIntent.CREATED, value, USER, 100L);
+
+    // when - then the actor is the engine, like for the output mapping of a job-based task
+    assertThat(underTest.handlesRecord(record)).isFalse();
+  }
+
+  @Test
+  void shouldHandleTheLocalValuesOfAUserTaskCompletionWithTheDefaultSections() {
+    // given the engine set the user's values on the task, under the command of the user
+    final var value =
+        variable()
+            .withSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.USER_TASK_COMPLETION_LOCAL))
+            .build();
+    final var record = record(VariableIntent.CREATED, value, USER, 100L);
+
+    // when - then the actor is the user
+    assertThat(underTest.handlesRecord(record)).isTrue();
+  }
+
+  @Test
   void shouldHandleAChangeOfTheEngineWhenItsSectionSelectsIt() {
     // given
     final var handler =
@@ -427,6 +457,53 @@ class VariableHistoryHandlerTest {
     handler.updateEntity(record, entity);
 
     // then
+    assertThat(entity.getActorType()).isEqualTo(VariableHistoryActorType.ENGINE);
+    assertThat(entity.getActorId()).isNull();
+  }
+
+  @Test
+  void shouldStoreTheLocalValuesOfAUserTaskCompletionAsUserTaskCompletionOfTheUser() {
+    // given the engine set the user's values on the task, under the command of the user
+    final var handler =
+        new VariableHistoryHandler(INDEX_NAME, VARIABLE_SIZE_THRESHOLD, everything());
+    final var value =
+        variable()
+            .withSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.USER_TASK_COMPLETION_LOCAL))
+            .build();
+    final var record = record(VariableIntent.CREATED, value, USER, 100L);
+
+    // when
+    final var entity = handler.createNewEntity("id");
+    handler.updateEntity(record, entity);
+
+    // then
+    assertThat(entity.getVariableOperationType())
+        .isEqualTo(VariableOperationType.USER_TASK_COMPLETION);
+    assertThat(entity.getActorType()).isEqualTo(VariableHistoryActorType.USER);
+    assertThat(entity.getActorId()).isEqualTo("demo");
+  }
+
+  @Test
+  void shouldStoreTheOutputMappingOfAUserTaskCompletionAsOutputMappingOfTheEngine() {
+    // given the engine mapped the user's values, under the command of the user
+    final var handler =
+        new VariableHistoryHandler(INDEX_NAME, VARIABLE_SIZE_THRESHOLD, everything());
+    final var value =
+        variable()
+            .withSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING))
+            .build();
+    final var record = record(VariableIntent.CREATED, value, USER, 100L);
+
+    // when
+    final var entity = handler.createNewEntity("id");
+    handler.updateEntity(record, entity);
+
+    // then
+    assertThat(entity.getVariableOperationType()).isEqualTo(VariableOperationType.OUTPUT_MAPPING);
     assertThat(entity.getActorType()).isEqualTo(VariableHistoryActorType.ENGINE);
     assertThat(entity.getActorId()).isNull();
   }

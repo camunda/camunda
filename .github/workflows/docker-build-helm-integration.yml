@@ -624,7 +624,7 @@ jobs:
           exit ${{ ((contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure')) && 1) || 0 }}
       # Standardised AlwaysGreen feedback → also post a Verdict/Evidence/Next-steps
       # comment on the PR (resolved from the merge_group head_ref). Best-effort.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: failure()
         with:
           node-version: "26"
@@ -643,7 +643,7 @@ jobs:
       - name: Generate GitHub App Token
         id: app-token
         if: failure()
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@9547751e1748d096c559639f012fd6c20315e8ab # generate-github-app-token-from-vault-secrets-1.3.2
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/quality-assurance-ci
@@ -785,7 +785,7 @@ jobs:
 
       - name: Generate GitHub App Token (for dispatch)
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@9547751e1748d096c559639f012fd6c20315e8ab # generate-github-app-token-from-vault-secrets-1.3.2
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/quality-assurance-ci
@@ -888,7 +888,7 @@ jobs:
       - name: Generate GitHub App Token (for the rest of the wait)
         id: github-token-refresh
         if: steps.wait-downstream.outputs.wait_incomplete == 'true'
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@9547751e1748d096c559639f012fd6c20315e8ab # generate-github-app-token-from-vault-secrets-1.3.2
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/quality-assurance-ci
@@ -1161,7 +1161,7 @@ jobs:
       # Verdict/Evidence/Next-steps to the job summary, the PR (upserted) and Slack.
       # Until this ran, a SaaS failure reached the author only as a check-run on the
       # tested commit -- which on a push run is the merge commit, not part of the PR.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: failure()
         with:
           node-version: "26"

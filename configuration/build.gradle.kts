@@ -101,6 +101,8 @@ dependencies {
   api(libs.org.apache.commons.commons.text)
   testImplementation(project(":zeebe-atomix-utils"))
   testImplementation(libs.org.mockito.mockito.core)
+  testImplementation(libs.net.jqwik.jqwik)
+  testImplementation(libs.net.jqwik.jqwik.api)
   testImplementation(libs.org.springframework.spring.test)
   testImplementation(libs.org.springframework.boot.spring.boot.test)
   testImplementation(libs.org.apache.logging.log4j.log4j.core.test)

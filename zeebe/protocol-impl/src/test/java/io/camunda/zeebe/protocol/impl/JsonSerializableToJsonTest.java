@@ -3251,7 +3251,8 @@ final class JsonSerializableToJsonTest {
                     "listenersConfigKey": -1,
                     "rootProcessInstanceKey": -1,
                     "storageOrdinal": 0,
-                    "businessId": ""
+                    "businessId": "",
+                    "displayName": ""
                   },
                   "lifecycleState": "CREATED"
                 }
@@ -3291,7 +3292,8 @@ final class JsonSerializableToJsonTest {
                     "listenersConfigKey": -1,
                     "rootProcessInstanceKey": -1,
                     "storageOrdinal": 0,
-                    "businessId": ""
+                    "businessId": "",
+                    "displayName": ""
                   },
                   "lifecycleState": "UNSPECIFIED"
                 }
@@ -3357,7 +3359,8 @@ final class JsonSerializableToJsonTest {
                     .setListenersConfigKey(42L)
                     .setRootProcessInstanceKey(4321L)
                     .setStorageOrdinal(7)
-                    .setBusinessId("order-4711"),
+                    .setBusinessId("order-4711")
+                    .setDisplayName("Review order 4711"),
         """
                 {
                   "bpmnProcessId": "test-process",
@@ -3390,7 +3393,8 @@ final class JsonSerializableToJsonTest {
                   "listenersConfigKey": 42,
                   "rootProcessInstanceKey": 4321,
                   "storageOrdinal": 7,
-                  "businessId": "order-4711"
+                  "businessId": "order-4711",
+                  "displayName": "Review order 4711"
                 }
                 """
       },
@@ -3431,7 +3435,8 @@ final class JsonSerializableToJsonTest {
                   "listenersConfigKey": -1,
                   "rootProcessInstanceKey": -1,
                   "storageOrdinal": 0,
-                  "businessId": ""
+                  "businessId": "",
+                  "displayName": ""
                 }
                 """
       },
@@ -3477,7 +3482,8 @@ final class JsonSerializableToJsonTest {
                   "listenersConfigKey": -1,
                   "rootProcessInstanceKey": -1,
                   "storageOrdinal": 0,
-                  "businessId": ""
+                  "businessId": "",
+                  "displayName": ""
                 }
                 """
       },

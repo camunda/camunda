@@ -49,9 +49,10 @@ import org.slf4j.LoggerFactory;
  * caller. A disabled container secret lists no names, as Key Vault refuses to return its value, and
  * so does an empty one, which resolves no name either; the first such listing logs one INFO line
  * for the store. An expired or not yet active container secret is listed, and each field keeps the
- * container secret's state ({@link #listSecrets}). A missing container secret, as in the AWS and
- * GCP stores, content that is not a JSON object, and any other failure to read it fail the whole
- * listing as store-unavailable, naming the container secret, never its content.
+ * container secret's state ({@link #listSecrets}), even a field whose value is not a string, which
+ * still fails to resolve. A missing container secret, as in the AWS and GCP stores, content that is
+ * not a JSON object, and any other failure to read it fail the whole listing as store-unavailable,
+ * naming the container secret, never its content.
  */
 final class ContainerSecretResolver implements AzureSecretResolver {
 
@@ -108,20 +109,16 @@ final class ContainerSecretResolver implements AzureSecretResolver {
     return results;
   }
 
-  @Override
-  public List<String> list() {
-    return listSecrets().stream().map(ListedSecret::name).toList();
-  }
-
   /**
    * Every field of the container secret, each with the container secret's own state properties, as
-   * the fields have none of their own, so the status-aware listing (camunda/camunda#68643) derives
-   * every field's {@link SecretStatus} from its container's.
+   * the fields have none of their own, so every field's {@link SecretStates state} is its
+   * container's.
    *
    * @throws SecretStoreUnavailableException if the container secret is missing, cannot be read
    *     within the call timeout, or its value is not a JSON object
    */
-  List<ListedSecret> listSecrets() {
+  @Override
+  public List<ListedSecret> listSecrets() {
     LOG.debug("Listing the fields of Azure Key Vault container secret '{}'", containerSecretName);
     final KeyVaultSecret secret;
     try {
@@ -157,17 +154,7 @@ final class ContainerSecretResolver implements AzureSecretResolver {
           storeDescription + " cannot list its secrets: " + e.getMessage());
     }
     final var properties = secret.getProperties();
-    return fields.stream()
-        .map(
-            field ->
-                properties == null
-                    ? new ListedSecret(field, null, null, null)
-                    : new ListedSecret(
-                        field,
-                        properties.isEnabled(),
-                        properties.getExpiresOn(),
-                        properties.getNotBefore()))
-        .toList();
+    return fields.stream().map(field -> ListedSecret.of(field, properties)).toList();
   }
 
   // listing bypasses the cache, so logging every time would repeat on each listing request

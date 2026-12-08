@@ -14,6 +14,7 @@ import io.camunda.zeebe.exporter.common.auditlog.AuditLogInfo.AuditLogActor;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -55,6 +56,7 @@ public final class VariableHistory {
     return switch (record.getValue().getSource().getType()) {
       case INPUT_MAPPING,
           OUTPUT_MAPPING,
+          USER_TASK_COMPLETION_OUTPUT_MAPPING,
           SCRIPT_RESULT,
           DECISION_RESULT,
           CALL_ACTIVITY_INPUT,
@@ -72,6 +74,7 @@ public final class VariableHistory {
       case UNKNOWN, MESSAGE_CORRELATION -> Actor.of(AuditLogActor.UNKNOWN, null);
       case API,
           USER_TASK_COMPLETION,
+          USER_TASK_COMPLETION_LOCAL,
           PROCESS_INSTANCE_CREATION,
           PROCESS_INSTANCE_MODIFICATION,
           JOB_COMPLETION,
@@ -83,6 +86,21 @@ public final class VariableHistory {
           CONDITIONAL_EVALUATION,
           AD_HOC_SUB_PROCESS_ACTIVATION ->
           requesterOf(record);
+    };
+  }
+
+  /**
+   * Returns the operation type that the history stores. The two user task completion types of the
+   * engine become the regular types: {@code USER_TASK_COMPLETION_LOCAL} is stored as {@code
+   * USER_TASK_COMPLETION}, and {@code USER_TASK_COMPLETION_OUTPUT_MAPPING} as {@code
+   * OUTPUT_MAPPING}. Every other type is stored as it is.
+   */
+  public static VariableOperationType operationTypeOf(final Record<VariableRecordValue> record) {
+    final var type = record.getValue().getSource().getType();
+    return switch (type) {
+      case USER_TASK_COMPLETION_LOCAL -> VariableOperationType.USER_TASK_COMPLETION;
+      case USER_TASK_COMPLETION_OUTPUT_MAPPING -> VariableOperationType.OUTPUT_MAPPING;
+      default -> type;
     };
   }
 

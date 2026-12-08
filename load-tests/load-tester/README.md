@@ -3,6 +3,10 @@
 This project contains code for the starter and worker, which are used during our benchmarks.
 It is a Spring Boot application using the `camunda-spring-boot-starter`.
 
+The Camunda Load Tester can be configured and deployed using [the
+`camunda-load-tests` Helm
+chart](https://camunda.github.io/camunda-load-tests-helm/).
+
 ## Running locally
 
 The application uses Spring profiles to select the role:
@@ -51,21 +55,6 @@ Both roles serve `/health/readiness` and `/health/liveness` on port 9600 (no `/a
   (gRPC `RESOURCE_EXHAUSTED`, HTTP 429) count as success, every other failure does not.
 - **Liveness (worker):** none. A worker without jobs cannot be told apart from one without load.
 
-A startup probe on `/health/readiness` restarts a pod that never connects. Reference configuration
-for the Helm chart, which does not apply it yet:
-
-```yaml
-startupProbe:
-  httpGet: { path: /health/readiness, port: http }
-  periodSeconds: 10
-  failureThreshold: 30
-readinessProbe:
-  httpGet: { path: /health/readiness, port: http }
-  periodSeconds: 10
-# starter only
-livenessProbe:
-  httpGet: { path: /health/liveness, port: http }
-  periodSeconds: 10
-  failureThreshold: 3
-```
-
+A startup probe on `/health/readiness` restarts a pod that never connects. See
+the [`camunda-load-tests`](https://camunda.github.io/camunda-load-tests-helm/)
+for the recommended configuration of these probes.

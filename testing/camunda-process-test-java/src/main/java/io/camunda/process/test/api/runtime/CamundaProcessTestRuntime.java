@@ -13,25 +13,67 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.camunda.process.test.impl.runtime;
+package io.camunda.process.test.api.runtime;
 
 import io.camunda.client.api.response.Topology;
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import java.net.URI;
 import java.time.Duration;
 
+/**
+ * The Camunda runtime that process tests run against, for example, a managed runtime in Docker
+ * containers or a remote runtime. Create a runtime with {@link #newBuilder()}.
+ *
+ * <p>Call {@link #start()} before the first test and {@link #close()} after the last one.
+ */
 public interface CamundaProcessTestRuntime extends AutoCloseable {
 
+  /**
+   * Creates a builder to configure and build a runtime.
+   *
+   * @return a new builder
+   */
+  static CamundaProcessTestRuntimeBuilder newBuilder() {
+    return CamundaProcessTestContainerRuntime.newBuilder();
+  }
+
+  /** Starts the runtime. */
   void start();
 
+  /**
+   * Returns the address of the Camunda REST API.
+   *
+   * @return the REST API address
+   */
   URI getCamundaRestApiAddress();
 
+  /**
+   * Returns the address of the Camunda gRPC API.
+   *
+   * @return the gRPC API address
+   */
   URI getCamundaGrpcApiAddress();
 
+  /**
+   * Returns the address of the Camunda monitoring API.
+   *
+   * @return the monitoring API address
+   */
   URI getCamundaMonitoringApiAddress();
 
+  /**
+   * Returns the address of the Connectors REST API.
+   *
+   * @return the Connectors REST API address
+   */
   URI getConnectorsRestApiAddress();
 
+  /**
+   * Returns the factory that creates the builder of a client for the runtime.
+   *
+   * @return the client builder factory
+   */
   CamundaClientBuilderFactory getCamundaClientBuilderFactory();
 
   /**
@@ -42,4 +84,8 @@ public interface CamundaProcessTestRuntime extends AutoCloseable {
    * @return the cluster {@link Topology} once ready
    */
   Topology waitUntilClusterReady(final Duration timeout);
+
+  /** Stops the runtime and releases its resources. */
+  @Override
+  void close() throws Exception;
 }

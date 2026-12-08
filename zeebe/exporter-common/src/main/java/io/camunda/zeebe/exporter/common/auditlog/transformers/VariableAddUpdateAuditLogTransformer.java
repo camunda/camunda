@@ -33,9 +33,10 @@ public class VariableAddUpdateAuditLogTransformer
 
   @Override
   public boolean supports(final Record<VariableRecordValue> record) {
-    final VariableRecordValue value = record.getValue();
-    return (VariableOperationType.API.equals(value.getSource().getType())
-            || VariableOperationType.USER_TASK_COMPLETION.equals(value.getSource().getType()))
+    final var type = record.getValue().getSource().getType();
+    return (type == VariableOperationType.API
+            || type == VariableOperationType.USER_TASK_COMPLETION
+            || type == VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING)
         && AuditLogTransformer.super.supports(record);
   }
 }

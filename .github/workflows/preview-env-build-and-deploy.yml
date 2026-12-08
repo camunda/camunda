@@ -213,7 +213,7 @@ jobs:
     # Sanitize the branch name to remove dependabot/,renovate/ and transform the name
     - id: sanitize
       if: inputs.app-name == ''
-      uses: camunda/infra-global-github-actions/sanitize-branch-name@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # sanitize-branch-name-1.0.0
+      uses: camunda/infra-global-github-actions/sanitize-branch-name@9547751e1748d096c559639f012fd6c20315e8ab # sanitize-branch-name-1.0.1
       with:
         branch: ${{ github.head_ref }}
         max_length: '15'
@@ -277,7 +277,7 @@ jobs:
     #########################################################################
     # Create a preview environment
     - name: Deploy Preview Environment for c8sm
-      uses: camunda/infra-global-github-actions/preview-env/create@20cb58c9ce170db539d649284bae2c35440ababd # preview-env-1.1.3
+      uses: camunda/infra-global-github-actions/preview-env/create@9547751e1748d096c559639f012fd6c20315e8ab # preview-env-1.1.4
       with:
         revision: ${{ inputs.ref || github.head_ref || github.ref_name }}
         argocd_token: ${{ steps.secrets.outputs.ARGOCD_TOKEN }}
@@ -318,7 +318,7 @@ jobs:
     steps:
     - name: Check PR for merge conflicts
       if: github.event_name == 'pull_request'
-      uses: camunda/infra-global-github-actions/preview-env/conflicts@20cb58c9ce170db539d649284bae2c35440ababd # preview-env-1.1.3
+      uses: camunda/infra-global-github-actions/preview-env/conflicts@9547751e1748d096c559639f012fd6c20315e8ab # preview-env-1.1.4
       with:
         pull-request-id: ${{ github.event.pull_request.number }}
 
@@ -368,7 +368,7 @@ jobs:
     timeout-minutes: 5
     needs: [deploy-preview]
     steps:
-    - uses: camunda/infra-global-github-actions/preview-env/comment@20cb58c9ce170db539d649284bae2c35440ababd # preview-env-1.1.3
+    - uses: camunda/infra-global-github-actions/preview-env/comment@9547751e1748d096c559639f012fd6c20315e8ab # preview-env-1.1.4
 
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -53,9 +53,11 @@ import org.slf4j.LoggerFactory;
  * <p>Listing pages through every secret's properties, never a value, and returns each name that
  * starts with the path prefix, compared case-insensitively as Key Vault compares names, without
  * that prefix, so a listed name resolves as listed. Disabled, expired and not yet active secrets,
- * and secrets backing a Key Vault certificate, are listed too; Camunda's reference rules,
- * duplicates and order are left to the caller. Listing is bounded by the store's call timeout as a
- * whole, every page included, and any failure to list fails the whole listing as store-unavailable.
+ * and secrets backing a Key Vault certificate, are listed too, each with its state properties
+ * ({@link #listSecrets}); as no value is read, a secret whose value is empty is listed too, and
+ * still resolves as not found. Camunda's reference rules, duplicates and order are left to the
+ * caller. Listing is bounded by the store's call timeout as a whole, every page included, and any
+ * failure to list fails the whole listing as store-unavailable.
  */
 final class OneByOneSecretResolver implements AzureSecretResolver {
 
@@ -130,19 +132,14 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
         null);
   }
 
-  @Override
-  public List<String> list() {
-    return listSecrets().stream().map(ListedSecret::name).toList();
-  }
-
   /**
-   * Every secret under the path prefix with the properties its status derives from, for {@link
-   * #list} and a status-aware listing alike, so both name the same secrets. The status-aware
-   * listing (camunda/camunda#68643) derives each {@link SecretStatus} from these properties.
+   * Every secret under the path prefix with the properties its {@link SecretStates state} derives
+   * from.
    *
    * @throws SecretStoreUnavailableException if any page cannot be read within the call timeout
    */
-  List<ListedSecret> listSecrets() {
+  @Override
+  public List<ListedSecret> listSecrets() {
     LOG.debug("Listing secrets from Azure Key Vault");
     try {
       // SecretServices logs a failed listing with no store name of its own
@@ -158,6 +155,8 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
   // this thread, so stop rather than keep fetching pages nobody waits for
   private List<ListedSecret> readAllPages() {
     final List<ListedSecret> listed = new ArrayList<>();
+    // each item carries its current version's attributes, the version resolution reads, so a
+    // listed state matches what resolving the secret refuses or accepts
     for (final var properties : client.listPropertiesOfSecrets()) {
       if (Thread.currentThread().isInterrupted()) {
         throw new SecretStoreUnavailableException(
@@ -165,12 +164,7 @@ final class OneByOneSecretResolver implements AzureSecretResolver {
       }
       final var name = referenceName(properties.getName());
       if (name != null) {
-        listed.add(
-            new ListedSecret(
-                name,
-                properties.isEnabled(),
-                properties.getExpiresOn(),
-                properties.getNotBefore()));
+        listed.add(ListedSecret.of(name, properties));
       }
     }
     return listed;

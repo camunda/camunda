@@ -51,7 +51,7 @@ jobs:
 
       - name: Generate GitHub App token
         id: app-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@9547751e1748d096c559639f012fd6c20315e8ab # generate-github-app-token-from-vault-secrets-1.3.2
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/github.com/apps/monorepo-os
@@ -65,7 +65,7 @@ jobs:
           vault-url: ${{ secrets.VAULT_ADDR }}
 
       - name: Add to Monorepo OS board
-        uses: camunda/infra-global-github-actions/add-to-monorepo-os@16ac0c7da1e0852aa29bd659ea395a1c4e306bfc # add-to-monorepo-os-1.3.0
+        uses: camunda/infra-global-github-actions/add-to-monorepo-os@05b24636f1b4f0692f77467f15822df920783e59 # add-to-monorepo-os-1.3.1
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}

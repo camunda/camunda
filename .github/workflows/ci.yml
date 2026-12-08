@@ -115,7 +115,7 @@ jobs:
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
         with:
           persist-credentials: false
-      - uses: camunda/infra-global-github-actions/actionlint@1bab7578250d06c3ac57ba8e2ddfc65ac3f7880c # actionlint-1.0.6
+      - uses: camunda/infra-global-github-actions/actionlint@9547751e1748d096c559639f012fd6c20315e8ab # actionlint-1.0.7
         with:
           version: ${{ env.ACTIONLINT_VERSION }}
           ignore: |-
@@ -292,7 +292,7 @@ jobs:
           go-version-file: load-tests/setup/test/go.mod
           cache-dependency-path: load-tests/setup/test/go.sum
       - name: Set up Helm
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           minimum_release_age: 15d
           install_args: helm
@@ -337,7 +337,7 @@ jobs:
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - name: Install dependencies
@@ -382,7 +382,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Helm
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           minimum_release_age: 15d
           install_args: helm
@@ -425,7 +425,7 @@ jobs:
       # Installed before the Maven build so an apt outage fails the job before
       # spending minutes on the build; the composite below then skips its own install.
       - name: Install xmllint
-        uses: camunda/infra-global-github-actions/apt-install@35bad6aafa9872fbbe53725eab8e5365f2691897 # apt-install-1.0.0
+        uses: camunda/infra-global-github-actions/apt-install@9547751e1748d096c559639f012fd6c20315e8ab # apt-install-1.0.1
         with:
           packages: libxml2-utils
       - uses: ./.github/actions/setup-build
@@ -2579,7 +2579,7 @@ jobs:
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - name: Install dependencies
@@ -2792,7 +2792,7 @@ jobs:
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - name: Install dependencies
@@ -2887,7 +2887,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Node.js for Spectral
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - name: Install Spectral CLI
@@ -2964,7 +2964,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
       - name: Install verifier dependencies
@@ -3161,7 +3161,7 @@ jobs:
           persist-credentials: false
       - name: Print metadata
         uses: ./.github/actions/print-metadata
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - name: Install dependencies and generate the schemas from the spec
@@ -3221,7 +3221,7 @@ jobs:
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       # Retry to absorb transient npm-registry slowness when npx resolves renovate
@@ -3269,7 +3269,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install bats and xmllint
-        uses: camunda/infra-global-github-actions/apt-install@35bad6aafa9872fbbe53725eab8e5365f2691897 # apt-install-1.0.0
+        uses: camunda/infra-global-github-actions/apt-install@9547751e1748d096c559639f012fd6c20315e8ab # apt-install-1.0.1
         with:
           packages: bats libxml2-utils
       - name: Run ci-relevance tests
@@ -3287,7 +3287,7 @@ jobs:
       # planned-for-paths.mjs imports the plan parser, which imports `yaml`;
       # this job installs only bats and xmllint, so without these it dies with
       # ERR_MODULE_NOT_FOUND before a single assertion runs.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
       - name: Install coverage-plan dependencies
@@ -3347,17 +3347,17 @@ jobs:
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true'
         timeout-minutes: 1
         continue-on-error: true
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install load-test script test dependencies (attempt 2 of 3)
         id: setup-uv-attempt-2
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' && steps.setup-uv-attempt-1.outcome != 'success'
         timeout-minutes: 1
         continue-on-error: true
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install load-test script test dependencies (attempt 3 of 3)
         if: needs.detect-changes.outputs.load-test-scripts-changes == 'true' && steps.setup-uv-attempt-1.outcome != 'success' && steps.setup-uv-attempt-2.outcome != 'success'
         timeout-minutes: 1
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           download-from-astral-mirror: false
       - name: Run repository script unit tests

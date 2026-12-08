@@ -22,7 +22,7 @@ runs:
   using: composite
   steps:
     - name: Setup Node
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version }}
 
@@ -31,7 +31,7 @@ runs:
       shell: bash
       run: npm install -g yarn
 
-    - uses: camunda/infra-global-github-actions/setup-yarn-cache@20cb58c9ce170db539d649284bae2c35440ababd # setup-yarn-cache-1.0.3
+    - uses: camunda/infra-global-github-actions/setup-yarn-cache@9547751e1748d096c559639f012fd6c20315e8ab # setup-yarn-cache-1.0.4
       if: ${{ inputs.package-manager == 'yarn' }}
       with:
         directory: ${{ inputs.directory }}

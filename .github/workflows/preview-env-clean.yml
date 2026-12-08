@@ -44,7 +44,7 @@ jobs:
 
     - name: Generate a GitHub token
       id: github-token
-      uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
+      uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@9547751e1748d096c559639f012fd6c20315e8ab # generate-github-app-token-from-vault-secrets-1.3.2
       with:
         github-app-id-vault-key: GITHUB_PREVIEW_ENVIRONMENTS_APP_ID
         github-app-id-vault-path: secret/data/products/camunda/ci/camunda
@@ -56,7 +56,7 @@ jobs:
         vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
         vault-url: ${{ secrets.VAULT_ADDR }}
 
-    - uses: camunda/infra-global-github-actions/preview-env/clean@20cb58c9ce170db539d649284bae2c35440ababd # preview-env-1.1.3
+    - uses: camunda/infra-global-github-actions/preview-env/clean@9547751e1748d096c559639f012fd6c20315e8ab # preview-env-1.1.4
       with:
         labels: deploy-preview
         pull-request: ${{ inputs.pull-request }}
@@ -77,7 +77,7 @@ jobs:
           secret/data/products/camunda/ci/camunda ARGOCD_TOKEN;
 
     # Clean up any (remaining) smoke-test preview environments older than 12 hours
-    - uses: camunda/infra-global-github-actions/argocd-delete-applications@47164bc3d1bce866f4f189f19fac7895ae51956d # argocd-delete-applications-1.0.2
+    - uses: camunda/infra-global-github-actions/argocd-delete-applications@9547751e1748d096c559639f012fd6c20315e8ab # argocd-delete-applications-1.0.3
       with:
         argocd-token: ${{ steps.secrets.outputs.ARGOCD_TOKEN }}
         github-token: ${{ github.token }}

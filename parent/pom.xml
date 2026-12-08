@@ -92,7 +92,7 @@
     <version.httpclient5>5.6.5</version.httpclient5>
     <version.httpcore5>5.5</version.httpcore5>
     <version.httpcomponents>4.4.16</version.httpcomponents>
-    <version.identity>8.10.6</version.identity>
+    <version.identity>8.10.7</version.identity>
     <version.instancio>6.2.2</version.instancio>
     <version.jackson>2.23.0</version.jackson>
     <version.jackson3>3.3.0</version.jackson3>
@@ -180,7 +180,7 @@
     <version.kotlin-stdlib>2.4.21</version.kotlin-stdlib>
     <version.immutables>2.12.3</version.immutables>
     <version.jsr305>3.0.2</version.jsr305>
-    <version.classgraph>4.8.200</version.classgraph>
+    <version.classgraph>4.8.201</version.classgraph>
     <version.servlet-api>2.5</version.servlet-api>
     <version.osgi>6.0.0</version.osgi>
     <version.findbugs-annotations>3.0.1u2</version.findbugs-annotations>
@@ -197,7 +197,7 @@
          dependencyManagement for why this is pinned at all. -->
     <version.google-http-client>2.2.0</version.google-http-client>
     <version.azure-sdk>1.3.10</version.azure-sdk>
-    <version.awssdk>2.59.13</version.awssdk>
+    <version.awssdk>2.59.16</version.awssdk>
     <version.toxiproxy>2.1.11</version.toxiproxy>
     <version.validation-api>3.1.1</version.validation-api>
     <version.bind-api>4.0.5</version.bind-api>
@@ -207,7 +207,7 @@
     <version.json-path>3.0.0</version.json-path>
     <version.swagger-annotations>2.2.56</version.swagger-annotations>
     <version.swagger-parser>2.1.49</version.swagger-parser>
-    <version.checker-qual>4.4.0</version.checker-qual>
+    <version.checker-qual>4.5.0</version.checker-qual>
     <version.java-jwt>4.6.2</version.java-jwt>
     <version.reactive-streams>1.0.4</version.reactive-streams>
     <version.roaster>2.31.1.Final</version.roaster>
@@ -260,7 +260,7 @@
     <version.nimbus-sdk>11.39</version.nimbus-sdk>
     <version.keycloak>26.8.2</version.keycloak>
     <!-- renovate: datasource=docker depName=docker.io/camunda/keycloak versioning=regex:^quay-(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$ -->
-    <version.keycloak.container>quay-26.8.1@sha256:b1ca74814a1af85cf48c0a7fd866357d0dfb46ea722fb00d9ad0a747483c1f5b</version.keycloak.container>
+    <version.keycloak.container>quay-26.8.2@sha256:0a647c6710c52d02b580d14762af068c9a5f7935775aa32fd634fe62ac6675f0</version.keycloak.container>
     <version.keycloak-client>26.0.13</version.keycloak-client>
     <version.jna>5.19.1</version.jna>
     <version.jopt-simple>5.0.4</version.jopt-simple>

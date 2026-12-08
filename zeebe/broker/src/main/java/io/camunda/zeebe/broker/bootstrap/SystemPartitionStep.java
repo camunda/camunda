@@ -38,7 +38,10 @@ final class SystemPartitionStep extends AbstractBrokerStartupStep {
 
     final var clusterServices = brokerStartupContext.getClusterServices();
     final var systemPartition =
-        SystemPartition.create(brokerCfg, brokerStartupContext.getMeterRegistry());
+        SystemPartition.create(
+            brokerCfg,
+            brokerStartupContext.getMeterRegistry(),
+            brokerStartupContext.getHealthCheckService());
     concurrencyControl.runOnCompletion(
         systemPartition.start(
             brokerStartupContext.getActorSchedulingService(),
