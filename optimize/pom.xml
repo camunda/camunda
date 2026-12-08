@@ -59,7 +59,7 @@
     <quartz.version>2.3.2</quartz.version>
     <kotlin-stdlib.version>2.1.0</kotlin-stdlib.version>
     <jakarta.rs-api.version>4.0.0</jakarta.rs-api.version>
-    <netty.version>4.1.138.Final</netty.version>
+    <netty.version>4.1.142.Final</netty.version>
     <log4j2.version>2.25.4</log4j2.version>
     <lombok.version>1.18.34</lombok.version>
     <logback.version>1.5.37</logback.version>
@@ -122,6 +122,15 @@
         <groupId>org.apache.logging.log4j</groupId>
         <artifactId>log4j-bom</artifactId>
         <version>${log4j2.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <!-- Must be declared before spring-boot-dependencies so this version wins,
+           per Maven's first-import-wins BOM merge rule. -->
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-bom</artifactId>
+        <version>${netty.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
