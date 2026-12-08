@@ -465,8 +465,8 @@ jobs:
     permissions: {}
     outputs:
       image-tag: ${{ steps.resolve.outputs.image-tag }}
-      metrics-exporter-built: ${{ steps.resolve.outputs.metrics-exporter-built }}
       image-repository: ${{ steps.resolve.outputs.image-repository }}
+      metrics-exporter-image-tag: ${{ steps.resolve.outputs.metrics-exporter-image-tag }}
     steps:
       - name: Resolve image tags
         id: resolve
@@ -477,13 +477,13 @@ jobs:
             {
               echo "image-tag=${REUSE_TAG}"
               echo "image-repository=${IMAGE_REPOSITORY}"
-              echo "metrics-exporter-built=false"
+              echo "metrics-exporter-image-tag="
             } >> "$GITHUB_OUTPUT"
           else
             {
               echo "image-tag=${BUILT_IMAGE_TAG}"
               echo "image-repository=${IMAGE_REPOSITORY}"
-              echo "metrics-exporter-built=true"
+              echo "metrics-exporter-image-tag=${BUILT_IMAGE_TAG}"
             } >> "$GITHUB_OUTPUT"
           fi
 
@@ -523,6 +523,6 @@ jobs:
       optimize-image-tag: ${{ inputs.optimize-tag }}
       identity-image-tag: ${{ inputs.identity-tag }}
       connectors-image-tag: ${{ inputs.connectors-tag }}
-      image-tag: ${{ needs.resolve-image-tags.outputs.image-tag }}
+      global-image-tag: ${{ needs.resolve-image-tags.outputs.image-tag }}
       image-repository: ${{ needs.resolve-image-tags.outputs.image-repository }}
-      metrics-exporter-built: ${{ needs.resolve-image-tags.outputs.metrics-exporter-built == 'true' }}
+      metrics-exporter-image-tag: ${{ needs.resolve-image-tags.outputs.metrics-exporter-image-tag }}
