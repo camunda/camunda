@@ -14,6 +14,8 @@ import com.nimbusds.jose.jwk.source.JWKSetParseException;
 import com.nimbusds.jose.jwk.source.JWKSetUnavailableException;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import java.io.Closeable;
+import java.io.IOException;
 import java.net.URL;
 import java.util.List;
 import org.slf4j.Logger;
@@ -34,7 +36,7 @@ import org.slf4j.LoggerFactory;
  *
  * @param <C> the security context type
  */
-final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSource<C> {
+final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSource<C>, Closeable {
 
   private static final Logger LOG = LoggerFactory.getLogger(JwksFailureLoggingSource.class);
 
@@ -57,6 +59,14 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
     } catch (final JWKSetUnavailableException failure) {
       report(failure);
       throw failure;
+    }
+  }
+
+  /** Stops the delegate's background refresh, if it has one. */
+  @Override
+  public void close() throws IOException {
+    if (delegate instanceof final Closeable closeable) {
+      closeable.close();
     }
   }
 

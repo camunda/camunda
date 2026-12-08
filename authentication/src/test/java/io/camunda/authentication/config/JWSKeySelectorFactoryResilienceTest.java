@@ -42,6 +42,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -50,6 +51,7 @@ import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.core.config.Configurator;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -73,8 +75,17 @@ final class JWSKeySelectorFactoryResilienceTest {
 
   private static final Duration AWAIT = Duration.ofSeconds(10);
 
+  private static final List<JWSKeySelectorFactory> FACTORIES = new CopyOnWriteArrayList<>();
+
   private static RSAKey key;
   private static RSAKey otherKey;
+
+  /** Stops the background refreshes, which would otherwise hit another test's stubs. */
+  @AfterEach
+  void closeFactories() {
+    FACTORIES.forEach(JWSKeySelectorFactory::close);
+    FACTORIES.clear();
+  }
 
   @BeforeAll
   static void generateKeys() throws JOSEException {
@@ -97,6 +108,27 @@ final class JWSKeySelectorFactoryResilienceTest {
     await()
         .atMost(AWAIT)
         .untilAsserted(() -> assertThat(requestCount(path)).isGreaterThan(fetchesWhenWarm));
+  }
+
+  @Test
+  void shouldStopTheBackgroundRefreshOnceTheFactoryIsClosed() {
+    // given a warm cache whose first background refresh is due 3s after the load: 10s time-to-live
+    // minus the 6.6s refresh-ahead time minus the 0.4s refresh timeout. The load completes on the
+    // request path, so no fetch is in flight when warmUp returns.
+    final var path = uniquePath();
+    stubJwks(path, key);
+    final var factory = timingFactory(10_000, 400, 6_600, 400);
+    warmUp(factory.createJWSKeySelector(url(path)), key);
+    final var fetchesWhenWarm = requestCount(path);
+
+    // when the factory is closed, as Spring does when the context shuts down
+    factory.close();
+
+    // then the refresh that was due does not happen, although the wait outlasts it
+    await()
+        .during(Duration.ofSeconds(4))
+        .atMost(Duration.ofSeconds(6))
+        .untilAsserted(() -> assertThat(requestCount(path)).isEqualTo(fetchesWhenWarm));
   }
 
   @Test
@@ -171,7 +203,7 @@ final class JWSKeySelectorFactoryResilienceTest {
     // given a warm cache without kid-2
     final var path = uniquePath();
     stubJwks(path, key);
-    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(url(path));
+    final var selector = track(new JWSKeySelectorFactory()).createJWSKeySelector(url(path));
     select(selector, key);
 
     // when the provider rotates to a key the cache does not know
@@ -188,7 +220,7 @@ final class JWSKeySelectorFactoryResilienceTest {
     // the scheduler starts its thread
     final var path = uniquePath();
     stubJwks(path, key);
-    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(url(path));
+    final var selector = track(new JWSKeySelectorFactory()).createJWSKeySelector(url(path));
 
     // when
     select(selector, key);
@@ -272,7 +304,7 @@ final class JWSKeySelectorFactoryResilienceTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(jwksBody(key))
                     .withFixedDelay(2_000)));
-    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(url(path));
+    final var selector = track(new JWSKeySelectorFactory()).createJWSKeySelector(url(path));
     final var threadCount = 20;
     final var executor = Executors.newFixedThreadPool(threadCount);
     try {
@@ -346,7 +378,7 @@ final class JWSKeySelectorFactoryResilienceTest {
       })
   void shouldNotQuoteAMalformedJwkSetUriInTheError(final String jwkSetUri) {
     // when // then
-    assertThatThrownBy(() -> new JWSKeySelectorFactory().createJWSKeySelector(jwkSetUri))
+    assertThatThrownBy(() -> track(new JWSKeySelectorFactory()).createJWSKeySelector(jwkSetUri))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageNotContaining("s3cret")
         .hasMessageNotContaining("idp.test")
@@ -356,7 +388,8 @@ final class JWSKeySelectorFactoryResilienceTest {
   @Test
   void shouldAcceptAJwkSetUriWithoutAnAuthority() {
     // when // then
-    assertThatCode(() -> new JWSKeySelectorFactory().createJWSKeySelector("file:///tmp/jwks.json"))
+    assertThatCode(
+            () -> track(new JWSKeySelectorFactory()).createJWSKeySelector("file:///tmp/jwks.json"))
         .doesNotThrowAnyException();
   }
 
@@ -367,7 +400,7 @@ final class JWSKeySelectorFactoryResilienceTest {
     final var path = uniquePath();
     wireMock.stubFor(get(urlEqualTo(path + "?t=s3cret")).willReturn(aResponse().withStatus(500)));
     final var uri = "http://u:s3cret@localhost:" + wireMock.getPort() + path + "?t=s3cret";
-    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(uri);
+    final var selector = track(new JWSKeySelectorFactory()).createJWSKeySelector(uri);
 
     // when two requests fail
     catchKeySelection(selector);
@@ -399,7 +432,7 @@ final class JWSKeySelectorFactoryResilienceTest {
         get(urlEqualTo(path))
             .willReturn(aResponse().withStatus(status).withStatusMessage("s3cret")));
     final var uri = "http://u:s3cret@localhost:" + wireMock.getPort() + path;
-    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(uri);
+    final var selector = track(new JWSKeySelectorFactory()).createJWSKeySelector(uri);
 
     // when
     catchKeySelection(selector);
@@ -418,7 +451,8 @@ final class JWSKeySelectorFactoryResilienceTest {
     wireMock.stubFor(get(urlEqualTo(primary)).willReturn(aResponse().withStatus(500)));
     stubJwks(additional, key);
     final var selector =
-        new JWSKeySelectorFactory().createJWSKeySelector(url(primary), List.of(url(additional)));
+        track(new JWSKeySelectorFactory())
+            .createJWSKeySelector(url(primary), List.of(url(additional)));
 
     // when
     final var keys = select(selector, key);
@@ -444,7 +478,8 @@ final class JWSKeySelectorFactoryResilienceTest {
                     .withBody("not a JWK Set")));
     stubJwks(additional, key);
     final var selector =
-        new JWSKeySelectorFactory().createJWSKeySelector(url(primary), List.of(url(additional)));
+        track(new JWSKeySelectorFactory())
+            .createJWSKeySelector(url(primary), List.of(url(additional)));
 
     // when
     final var keys = select(selector, key);
@@ -675,13 +710,14 @@ final class JWSKeySelectorFactoryResilienceTest {
    */
   private static JWSKeySelectorFactory timingFactory(
       final long timeToLive, final long refreshTimeout, final long refreshAhead, final int read) {
-    return new JWSKeySelectorFactory(
-        new JWSKeySelectorFactory.Timings(
-            JWSKeySelectorFactory.Timings.DEFAULT.connectTimeout(),
-            read,
-            timeToLive,
-            refreshTimeout,
-            refreshAhead));
+    return track(
+        new JWSKeySelectorFactory(
+            new JWSKeySelectorFactory.Timings(
+                JWSKeySelectorFactory.Timings.DEFAULT.connectTimeout(),
+                read,
+                timeToLive,
+                refreshTimeout,
+                refreshAhead)));
   }
 
   /**
@@ -733,12 +769,13 @@ final class JWSKeySelectorFactoryResilienceTest {
   /** A factory as a subclass extends it: its own source for each URI, built by an override. */
   private static JWSKeySelectorFactory factoryWithSources(
       final Function<URL, JWKSource<SecurityContext>> sources) {
-    return new JWSKeySelectorFactory() {
-      @Override
-      protected JWKSource<SecurityContext> createJWKSource(final URL jwkSetUri) {
-        return sources.apply(jwkSetUri);
-      }
-    };
+    return track(
+        new JWSKeySelectorFactory() {
+          @Override
+          protected JWKSource<SecurityContext> createJWKSource(final URL jwkSetUri) {
+            return sources.apply(jwkSetUri);
+          }
+        });
   }
 
   private static JWKSource<SecurityContext> failingSource() {
@@ -746,6 +783,11 @@ final class JWSKeySelectorFactoryResilienceTest {
       throw new JWKSetRetrievalException(
           "Couldn't retrieve JWK set", new ConnectException("Connection refused"));
     };
+  }
+
+  private static JWSKeySelectorFactory track(final JWSKeySelectorFactory factory) {
+    FACTORIES.add(factory);
+    return factory;
   }
 
   private static String uniquePath() {
