@@ -39,9 +39,11 @@ import org.slf4j.LoggerFactory;
  *
  * <ul>
  *   <li><strong>Single-flight, latest-wins:</strong> at most one upload runs per partition at a
- *       time. Candidate ordering uses {@link SnapshotId#compareTo(SnapshotId)} with term and ID
- *       tie-breakers, and the newest accepted snapshot identity is retained beyond the pending slot
- *       so delayed reservations for older snapshots are rejected even after a newer upload starts.
+ *       time. Candidate ordering uses {@link SnapshotId#compareTo(SnapshotId)} with a term
+ *       tie-breaker; snapshots with equal progress (for example forced snapshots that differ only
+ *       in their checksum suffix) are ordered by notification. The newest accepted candidate is
+ *       retained beyond the pending slot so delayed reservations for older snapshots are rejected
+ *       even after a newer upload starts.
  *   <li><strong>Retry with backoff:</strong> if an upload fails or cluster history is not yet
  *       available, the newest candidate reservation is retained and retried with exponential
  *       backoff off the worker thread until it succeeds, is superseded by a newer snapshot, or the
@@ -78,8 +80,9 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   private int inFlightReservations;
   private int inFlightReleases;
   private long retryGeneration;
+  private long notificationSequence;
   private @Nullable PendingUpload pending;
-  private @Nullable SnapshotId newestAccepted;
+  private @Nullable Candidate newestAccepted;
   private @Nullable Runnable scheduledRetryCancel;
   private @Nullable Thread workerThread;
   private @Nullable CompletableFuture<Void> closeFuture;
@@ -165,13 +168,14 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       return;
     }
 
-    final SnapshotId candidateId = snapshot.snapshotId();
+    final Candidate candidate;
     final Optional<Instant> previousUpload;
     synchronized (lock) {
       if (closed) {
         return;
       }
-      if (newestAccepted != null && compareSnapshotIds(candidateId, newestAccepted) <= 0) {
+      candidate = new Candidate(snapshot.snapshotId(), ++notificationSequence);
+      if (!candidate.isNewerThan(newestAccepted)) {
         return;
       }
       previousUpload = Optional.ofNullable(lastUploadedAt);
@@ -205,6 +209,8 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       return;
     }
 
+    // Explicit executor: if the snapshot store's actor closes after granting the reservation, an
+    // actor-scheduled callback could be discarded and closeAsync() would wait forever.
     reserveFuture.onComplete(
         (reservation, error) -> {
           if (error != null || reservation == null) {
@@ -216,8 +222,9 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
             finishReservationWithoutEnqueue();
             return;
           }
-          enqueueAfterReservation(snapshot, reservation);
-        });
+          enqueueAfterReservation(candidate, snapshot, reservation);
+        },
+        Runnable::run);
   }
 
   /**
@@ -303,22 +310,22 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   }
 
   private void enqueueAfterReservation(
-      final PersistedSnapshot snapshot, final SnapshotReservation reservation) {
-    final SnapshotId candidateId = snapshot.snapshotId();
+      final Candidate candidate,
+      final PersistedSnapshot snapshot,
+      final SnapshotReservation reservation) {
     final PendingUpload toRelease;
     final Runnable retryToCancel;
     final boolean shouldSubmit;
 
     synchronized (lock) {
       inFlightReservations--;
-      if (closed
-          || (newestAccepted != null && compareSnapshotIds(candidateId, newestAccepted) <= 0)) {
+      if (closed || !candidate.isNewerThan(newestAccepted)) {
         toRelease = new PendingUpload(snapshot, reservation);
         inFlightReleases++;
         retryToCancel = null;
         shouldSubmit = false;
       } else {
-        newestAccepted = candidateId;
+        newestAccepted = candidate;
         toRelease = pending;
         if (toRelease != null) {
           inFlightReleases++;
@@ -475,7 +482,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       cancelHandle = retryScheduler.schedule(delay, () -> onRetryTimer(expectedGen));
     } catch (final RuntimeException e) {
       LOG.debug("Failed to schedule snapshot upload retry on partition {}", partitionId, e);
-      onDrainDiscarded();
+      onRetrySchedulingFailed(expectedGen);
       return;
     }
 
@@ -489,6 +496,27 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     }
     if (cancelImmediately && cancelHandle != null) {
       cancelHandle.run();
+    }
+  }
+
+  /**
+   * Releases the candidate whose retry could not be scheduled, unless a newer snapshot or close
+   * already advanced the generation and took over the pending slot and drain state.
+   */
+  private void onRetrySchedulingFailed(final long expectedGen) {
+    final PendingUpload dropped;
+    synchronized (lock) {
+      if (retryGeneration != expectedGen) {
+        return;
+      }
+      dropped = pending;
+      pending = null;
+      if (dropped != null) {
+        inFlightReleases++;
+      }
+    }
+    if (dropped != null) {
+      executeRelease(dropped);
     }
   }
 
@@ -512,6 +540,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     try {
       final Optional<HistoryInfo> historyOpt = historySupplier.current();
       if (historyOpt.isEmpty()) {
+        metrics.recordDeferred();
         LOG.debug(
             "Deferring snapshot {} upload on partition {}: cluster history not yet available",
             snapshot.getId(),
@@ -615,18 +644,6 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     completion.complete(null);
   }
 
-  private static int compareSnapshotIds(final SnapshotId a, final SnapshotId b) {
-    final int byIdOrder = a.compareTo(b);
-    if (byIdOrder != 0) {
-      return byIdOrder;
-    }
-    final int byTerm = Long.compare(a.getTerm(), b.getTerm());
-    if (byTerm != 0) {
-      return byTerm;
-    }
-    return a.getSnapshotIdAsString().compareTo(b.getSnapshotIdAsString());
-  }
-
   private void updateLatestLocked(final SnapshotManifest manifest) {
     if (latestUploaded == null || SnapshotArchive.compareManifests(manifest, latestUploaded) >= 0) {
       latestUploaded = manifest;
@@ -670,4 +687,28 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   }
 
   private record PendingUpload(PersistedSnapshot snapshot, SnapshotReservation reservation) {}
+
+  /**
+   * A snapshot notification. Snapshots are ordered by progress and term; equal-progress snapshots
+   * differ only in their checksum suffix, which is not chronological, so notification order
+   * decides.
+   */
+  private record Candidate(SnapshotId id, long sequence) {
+
+    boolean isNewerThan(final @Nullable Candidate other) {
+      if (other == null) {
+        return true;
+      }
+      final int byProgress = id.compareTo(other.id());
+      if (byProgress != 0) {
+        return byProgress > 0;
+      }
+      final int byTerm = Long.compare(id.getTerm(), other.id().getTerm());
+      if (byTerm != 0) {
+        return byTerm > 0;
+      }
+      return !id.getSnapshotIdAsString().equals(other.id().getSnapshotIdAsString())
+          && sequence > other.sequence();
+    }
+  }
 }

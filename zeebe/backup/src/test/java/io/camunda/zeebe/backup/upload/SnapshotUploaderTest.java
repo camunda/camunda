@@ -188,6 +188,10 @@ final class SnapshotUploaderTest {
     assertThat(metrics.errorCount()).isZero();
     assertThat(scheduledDelays).containsExactly(Duration.ofSeconds(1));
 
+    // then - the deferral is not an error, but staleness grows while history stays unavailable
+    clock.advance(Duration.ofSeconds(30));
+    assertThat(metrics.uploadedAgeSeconds()).isEqualTo(30.0);
+
     // when - history becomes available and the scheduled retry runs (with no new snapshot)
     historyRef.set(Optional.of(new HistoryInfo("cluster-1", "default", HISTORY_ID, T0)));
     scheduledRetries.getFirst().run();
@@ -647,6 +651,128 @@ final class SnapshotUploaderTest {
     assertThat(archive.listComplete(LOG_ID))
         .extracting(a -> a.manifest().snapshotId())
         .containsExactly("100-1-80-75-0");
+  }
+
+  @Test
+  void shouldUploadLaterEqualProgressSnapshotWhoseIdSortsLower() throws Exception {
+    // given - a forced snapshot keeps index, term, and positions; only the checksum suffix changes
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics);
+    final var earlier = createSnapshot("100-1-100-95-9", 100L, 1L);
+    final var later = createSnapshot("100-1-100-95-1", 100L, 1L);
+
+    // when
+    uploader.onNewSnapshot(earlier);
+    clock.advance(Duration.ofSeconds(1));
+    uploader.onNewSnapshot(later);
+
+    // then - notification order wins over the checksum suffix, in the uploader and the archive
+    assertThat(uploader.latestUploaded().orElseThrow().snapshotId()).isEqualTo("100-1-100-95-1");
+    assertThat(archive.listComplete(LOG_ID))
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("100-1-100-95-1", "100-1-100-95-9");
+    assertThat(earlier.activeReservations()).isZero();
+    assertThat(later.activeReservations()).isZero();
+  }
+
+  @Test
+  void shouldRejectDelayedReservationOfEarlierEqualProgressSnapshot() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var deferredTask = new AtomicReference<Runnable>();
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            deferredTask::set,
+            clock,
+            metrics);
+    final var delayedEarlierFuture = new CompletableActorFuture<SnapshotReservation>();
+    final var earlier =
+        createSnapshotWithReservationFuture("100-1-100-95-9", 100L, 1L, delayedEarlierFuture);
+    final var later = createSnapshot("100-1-100-95-1", 100L, 1L);
+
+    // when - the later snapshot is accepted before the earlier one's reservation completes
+    uploader.onNewSnapshot(earlier);
+    uploader.onNewSnapshot(later);
+    final var earlierReleased = new AtomicBoolean(false);
+    delayedEarlierFuture.complete(
+        () -> {
+          earlierReleased.set(true);
+          return CompletableActorFuture.completed(null);
+        });
+    deferredTask.get().run();
+
+    // then - the earlier notification is rejected even though its ID sorts higher
+    assertThat(earlierReleased).isTrue();
+    assertThat(archive.listComplete(LOG_ID))
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("100-1-100-95-1");
+  }
+
+  @Test
+  void shouldKeepNewerDrainWhenRetrySchedulingFailsAfterNewerSnapshotStarted() throws Exception {
+    // given - the first upload is deferred, and a newer snapshot starts a drain while its retry is
+    // being scheduled, before scheduling fails
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var historyRef = new AtomicReference<Optional<HistoryInfo>>(Optional.empty());
+    final var queuedDrains = new ArrayList<Runnable>();
+    final var uploaderRef = new AtomicReference<SnapshotUploader>();
+    final var older = createSnapshot("100-1-50-200-0", 100L, 1L);
+    final var newer = createSnapshot("200-1-60-200-0", 200L, 1L);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            historyRef::get,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            queuedDrains::add,
+            clock,
+            metrics,
+            () -> {},
+            (delay, task) -> {
+              historyRef.set(Optional.of(new HistoryInfo("cluster-1", "default", HISTORY_ID, T0)));
+              uploaderRef.get().onNewSnapshot(newer);
+              throw new RejectedExecutionException("retry scheduler shut down");
+            },
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(10));
+    uploaderRef.set(uploader);
+    uploader.onNewSnapshot(older);
+
+    // when
+    queuedDrains.removeFirst().run();
+    queuedDrains.removeFirst().run();
+
+    // then - the failed retry did not discard the newer drain's pending snapshot
+    assertThat(archive.listComplete(LOG_ID))
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("200-1-60-200-0");
+    assertThat(older.activeReservations()).isZero();
+    assertThat(newer.activeReservations()).isZero();
+    assertThat(queuedDrains).isEmpty();
   }
 
   @Test
