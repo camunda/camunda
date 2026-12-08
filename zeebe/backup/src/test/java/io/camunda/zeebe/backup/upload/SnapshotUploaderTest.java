@@ -32,6 +32,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -156,31 +157,52 @@ final class SnapshotUploaderTest {
   }
 
   @Test
-  void shouldDeferGracefullyWhenHistoryNotYetAvailable() throws Exception {
+  void shouldDeferAndRetryWhenHistoryBecomesAvailable() throws Exception {
     // given
     final var store = new InMemoryObjectStore();
     final var clock = new MutableClock(T0);
     final var archive = new SnapshotArchive(store, clock);
     final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var historyRef = new AtomicReference<Optional<HistoryInfo>>(Optional.empty());
+    final var scheduledRetries = new ArrayList<Runnable>();
+    final var scheduledDelays = new ArrayList<Duration>();
+    final SnapshotUploader.RetryScheduler manualRetries =
+        (delay, task) -> {
+          scheduledDelays.add(delay);
+          scheduledRetries.add(task);
+          return () -> {};
+        };
     final var uploader =
         new SnapshotUploader(
             PARTITION_ID,
             archive,
-            Optional::empty,
+            historyRef::get,
             BackupFormatGate.alwaysNewLayout(),
             SnapshotUploadPolicy.uploadEverySnapshot(),
             Runnable::run,
             clock,
-            metrics);
+            metrics,
+            () -> {},
+            manualRetries,
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(10));
     final var snapshot = createSnapshot("100-1-50-200-0", 100L, 1L);
 
-    // when
+    // when - history not yet available: candidate stays reserved and a retry is scheduled
     uploader.onNewSnapshot(snapshot);
-
-    // then
     assertThat(archive.listComplete(LOG_ID)).isEmpty();
-    assertThat(snapshot.activeReservations()).isZero();
+    assertThat(snapshot.activeReservations()).isEqualTo(1);
     assertThat(metrics.errorCount()).isZero();
+    assertThat(scheduledDelays).containsExactly(Duration.ofSeconds(1));
+
+    // when - history becomes available and the scheduled retry runs (with no new snapshot)
+    historyRef.set(Optional.of(new HistoryInfo("cluster-1", "default", HISTORY_ID, T0)));
+    scheduledRetries.getFirst().run();
+
+    // then - deferred snapshot uploads and releases its reservation
+    assertThat(archive.getManifest(LOG_ID, "100-1-50-200-0")).isPresent();
+    assertThat(snapshot.activeReservations()).isZero();
+    assertThat(metrics.uploadedObjectCount()).isEqualTo(1.0);
   }
 
   @Test
@@ -352,17 +374,199 @@ final class SnapshotUploaderTest {
   }
 
   @Test
-  void shouldIncreaseAgeGaugeAndErrorCounterWhenUploadsFail() throws Exception {
+  void shouldIncreaseAgeGaugeRetainCandidateAndRetryWithBackoffOnFailure() throws Exception {
     // given
-    final ObjectStore failingStore =
+    final var fail = new AtomicBoolean(true);
+    final ObjectStore flakyStore =
         new ForwardingObjectStore(new InMemoryObjectStore()) {
           @Override
           public void putFile(final String key, final Path file) {
-            throw new UncheckedIOException(new IOException("S3 unavailable"));
+            if (fail.get()) {
+              throw new UncheckedIOException(new IOException("S3 unavailable"));
+            }
+            super.putFile(key, file);
           }
         };
     final var clock = new MutableClock(T0);
-    final var archive = new SnapshotArchive(failingStore, clock);
+    final var archive = new SnapshotArchive(flakyStore, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var scheduledRetries = new ArrayList<Runnable>();
+    final var scheduledDelays = new ArrayList<Duration>();
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics,
+            () -> {},
+            (delay, task) -> {
+              scheduledDelays.add(delay);
+              scheduledRetries.add(task);
+              return () -> {};
+            },
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(4));
+    final var snapshot = createSnapshot("100-1-50-200-0", 100L, 1L);
+
+    // when - first attempt fails, candidate stays reserved for retry
+    uploader.onNewSnapshot(snapshot);
+    clock.advance(Duration.ofSeconds(45));
+    assertThat(metrics.errorCount()).isEqualTo(1.0);
+    assertThat(metrics.uploadedAgeSeconds()).isEqualTo(45.0);
+    assertThat(snapshot.activeReservations()).isEqualTo(1);
+    assertThat(scheduledDelays).containsExactly(Duration.ofSeconds(1));
+
+    // second attempt still fails -> backoff doubles
+    scheduledRetries.get(0).run();
+    assertThat(metrics.errorCount()).isEqualTo(2.0);
+    assertThat(scheduledDelays).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(2));
+    assertThat(snapshot.activeReservations()).isEqualTo(1);
+
+    // store recovers -> retry uploads without needing a new snapshot notification
+    fail.set(false);
+    scheduledRetries.get(1).run();
+    assertThat(archive.getManifest(LOG_ID, "100-1-50-200-0")).isPresent();
+    assertThat(snapshot.activeReservations()).isZero();
+    assertThat(metrics.uploadedObjectCount()).isEqualTo(1.0);
+  }
+
+  @Test
+  void shouldUseManifestTimestampOverNewerFailureFallbackWhenObservingExistingSnapshot()
+      throws Exception {
+    // given - snapshot was archived at T0, then a later failure occurs at T0 + 100s on a fresh
+    // leader before observing the already-archived snapshot
+    final var store = new InMemoryObjectStore();
+    final var archiveAtT0 = new SnapshotArchive(store, InstantSource.fixed(T0));
+    final var snapshot = createSnapshot("100-1-50-200-0", 100L, 1L);
+    final UploadResult archived =
+        archiveAtT0.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+
+    final var clock = new MutableClock(T0.plusSeconds(100));
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+
+    // when - record error at T0 + 100s, advance to T0 + 120s, then observe manifest from T0
+    metrics.recordError();
+    clock.advance(Duration.ofSeconds(20));
+    assertThat(metrics.uploadedAgeSeconds()).isEqualTo(20.0);
+    metrics.recordUploaded(archived.manifest().uploadedAt(), 0L, true, Duration.ofMillis(1));
+
+    // then - age reflects actual manifest uploadedAt (120s ago), not failure fallback (20s ago)
+    assertThat(metrics.uploadedAgeSeconds()).isEqualTo(120.0);
+  }
+
+  @Test
+  void shouldRejectDelayedOlderReservationAfterNewerUploadAlreadyStarted() throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    final var newerStarted = new CountDownLatch(1);
+    final var releaseNewer = new CountDownLatch(1);
+    final ObjectStore gatedStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void putFile(final String key, final Path file) {
+            if (key.contains("200-1-")) {
+              newerStarted.countDown();
+              try {
+                releaseNewer.await(5, TimeUnit.SECONDS);
+              } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+            }
+            super.putFile(key, file);
+          }
+        };
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(gatedStore, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            executor,
+            clock,
+            metrics);
+
+    final var delayedOldFuture = new CompletableActorFuture<SnapshotReservation>();
+    final var oldSnap =
+        createSnapshotWithReservationFuture("100-1-50-100-0", 100L, 1L, delayedOldFuture);
+    final var newSnap = createSnapshot("200-1-60-200-0", 200L, 1L);
+
+    // when - snap 200 is dequeued and actively uploading (pending == null) when snap 100 reserves
+    uploader.onNewSnapshot(oldSnap);
+    uploader.onNewSnapshot(newSnap);
+    assertThat(newerStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+    final var oldReleased = new AtomicBoolean(false);
+    delayedOldFuture.complete(
+        () -> {
+          oldReleased.set(true);
+          return CompletableActorFuture.completed(null);
+        });
+    releaseNewer.countDown();
+    uploader.closeAsync().get(5, TimeUnit.SECONDS);
+
+    // then - snap 100 was rejected and never uploaded
+    assertThat(oldReleased).isTrue();
+    assertThat(archive.listComplete(LOG_ID))
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("200-1-60-200-0");
+  }
+
+  @Test
+  void shouldOrderSameIndexAndTermCandidatesByProcessedAndExportedPositions() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var deferredTask = new AtomicReference<Runnable>();
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            deferredTask::set,
+            clock,
+            metrics);
+
+    final var delayedOlderFuture = new CompletableActorFuture<SnapshotReservation>();
+    final var olderProgress =
+        createSnapshotWithProgress("100-1-50-40-0", 100L, 1L, 50L, 40L, delayedOlderFuture);
+    final var newerProgress = createSnapshotWithProgress("100-1-80-75-0", 100L, 1L, 80L, 75L, null);
+
+    // when - newer same-index/term snapshot enqueues first, then older delayed reservation arrives
+    uploader.onNewSnapshot(olderProgress);
+    uploader.onNewSnapshot(newerProgress);
+    final var olderReleased = new AtomicBoolean(false);
+    delayedOlderFuture.complete(
+        () -> {
+          olderReleased.set(true);
+          return CompletableActorFuture.completed(null);
+        });
+    deferredTask.get().run();
+
+    // then - newer processed/exported snapshot wins and older reservation is released
+    assertThat(olderReleased).isTrue();
+    assertThat(archive.listComplete(LOG_ID))
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("100-1-80-75-0");
+  }
+
+  @Test
+  void shouldNotRegressLatestUploadedForEqualIndexWithOlderTermOrId() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
     final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
     final var uploader =
         new SnapshotUploader(
@@ -374,16 +578,177 @@ final class SnapshotUploaderTest {
             Runnable::run,
             clock,
             metrics);
-    final var snapshot = createSnapshot("100-1-50-200-0", 100L, 1L);
+
+    final var newerTerm =
+        archive.uploadIfAbsent(
+            LOG_ID, createSnapshot("100-2-60-100-0", 100L, 2L), Optional.of(HISTORY_ID));
+    final var olderTerm =
+        archive.uploadIfAbsent(
+            LOG_ID, createSnapshot("100-1-50-100-0", 100L, 1L), Optional.of(HISTORY_ID));
 
     // when
-    uploader.onNewSnapshot(snapshot);
-    clock.advance(Duration.ofSeconds(45));
+    uploader.recordUploadedExternally(newerTerm, Duration.ofMillis(10));
+    uploader.recordUploadedExternally(olderTerm, Duration.ofMillis(10));
 
     // then
-    assertThat(metrics.errorCount()).isEqualTo(1.0);
-    assertThat(metrics.uploadedAgeSeconds()).isEqualTo(45.0);
-    assertThat(snapshot.activeReservations()).isZero();
+    assertThat(uploader.latestUploaded()).contains(newerTerm.manifest());
+  }
+
+  @Test
+  void shouldAwaitDelayedReserveAndReleaseFuturesInCloseAsync() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var onCloseCalled = new AtomicBoolean(false);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            Runnable::run,
+            clock,
+            metrics,
+            () -> onCloseCalled.set(true));
+
+    final var reserveFuture = new CompletableActorFuture<SnapshotReservation>();
+    final var releaseFuture = new CompletableActorFuture<Void>();
+    final var snapshot =
+        createSnapshotWithReservationFuture("100-1-50-100-0", 100L, 1L, reserveFuture);
+
+    // when - close while reserve() is still pending
+    uploader.onNewSnapshot(snapshot);
+    final CompletableFuture<Void> closeFuture = uploader.closeAsync();
+    assertThat(closeFuture).isNotDone();
+    assertThat(onCloseCalled).isFalse();
+
+    // reserve completes after close -> uploader triggers release(), still waits for releaseFuture
+    reserveFuture.complete(() -> releaseFuture);
+    assertThat(closeFuture).isNotDone();
+    assertThat(onCloseCalled).isFalse();
+
+    // release completes -> closeFuture and onClose now complete
+    releaseFuture.complete(null);
+    closeFuture.get(5, TimeUnit.SECONDS);
+    assertThat(onCloseCalled).isTrue();
+  }
+
+  @Test
+  void shouldInterruptVirtualThreadUploadAndAwaitWorkerExitOnClose() throws Exception {
+    // given - a virtual-thread-per-task executor whose upload keeps running after the interrupt
+    // until the test lets it exit
+    final var uploadStarted = new CountDownLatch(1);
+    final var interruptObserved = new CountDownLatch(1);
+    final var allowWorkerExit = new CountDownLatch(1);
+    final var workerExited = new AtomicBoolean(false);
+    final var workerWasVirtual = new AtomicBoolean(false);
+    final ObjectStore blockingStore =
+        new ForwardingObjectStore(new InMemoryObjectStore()) {
+          @Override
+          public void putFile(final String key, final Path file) {
+            workerWasVirtual.set(Thread.currentThread().isVirtual());
+            uploadStarted.countDown();
+            try {
+              new CountDownLatch(1).await();
+            } catch (final InterruptedException e) {
+              interruptObserved.countDown();
+              awaitUninterruptibly(allowWorkerExit);
+              workerExited.set(true);
+              throw new UncheckedIOException(new IOException("interrupted", e));
+            }
+          }
+        };
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(blockingStore, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var virtualThreads =
+        Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("test-upload-", 0).factory());
+    try {
+      final var uploader =
+          new SnapshotUploader(
+              PARTITION_ID,
+              archive,
+              HISTORY,
+              BackupFormatGate.alwaysNewLayout(),
+              SnapshotUploadPolicy.uploadEverySnapshot(),
+              virtualThreads,
+              clock,
+              metrics);
+      final var snapshot = createSnapshot("100-1-50-200-0", 100L, 1L);
+      uploader.onNewSnapshot(snapshot);
+      assertThat(uploadStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // when
+      final CompletableFuture<Void> closeFuture = uploader.closeAsync();
+
+      // then - close interrupts the worker but waits for it to leave the upload
+      assertThat(interruptObserved.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(closeFuture).isNotDone();
+      assertThat(snapshot.activeReservations()).isOne();
+
+      allowWorkerExit.countDown();
+      closeFuture.get(5, TimeUnit.SECONDS);
+      assertThat(workerExited).isTrue();
+      assertThat(workerWasVirtual).isTrue();
+      assertThat(snapshot.activeReservations()).isZero();
+      assertThat(metrics.errorCount()).isZero();
+    } finally {
+      // a failed assertion must not leave the worker parked, or closing the executor would hang
+      allowWorkerExit.countDown();
+      virtualThreads.shutdownNow();
+      assertThat(virtualThreads.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+    }
+  }
+
+  @Test
+  void shouldNotInterruptReusedPoolThreadRunningUnrelatedTaskAfterUploadFinishes()
+      throws Exception {
+    // given - single-thread pool where an upload finishes and another task immediately runs on the
+    // same thread while closeAsync() is called
+    final var store = new InMemoryObjectStore();
+    final var clock = new MutableClock(T0);
+    final var archive = new SnapshotArchive(store, clock);
+    final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var uploader =
+        new SnapshotUploader(
+            PARTITION_ID,
+            archive,
+            HISTORY,
+            BackupFormatGate.alwaysNewLayout(),
+            SnapshotUploadPolicy.uploadEverySnapshot(),
+            executor,
+            clock,
+            metrics);
+    final var snapshot = createSnapshot("100-1-50-100-0", 100L, 1L);
+    uploader.onNewSnapshot(snapshot);
+
+    // Wait for upload to finish and submit an unrelated blocking task on the exact same thread
+    final var unrelatedStarted = new CountDownLatch(1);
+    final var unrelatedInterrupted = new AtomicBoolean(false);
+    final var releaseUnrelated = new CountDownLatch(1);
+    final var unrelatedFuture =
+        executor.submit(
+            () -> {
+              unrelatedStarted.countDown();
+              try {
+                releaseUnrelated.await(5, TimeUnit.SECONDS);
+              } catch (final InterruptedException e) {
+                unrelatedInterrupted.set(true);
+                Thread.currentThread().interrupt();
+              }
+            });
+    assertThat(unrelatedStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+    // when - closeAsync runs while the unrelated task owns the reused thread
+    uploader.closeAsync().get(5, TimeUnit.SECONDS);
+    releaseUnrelated.countDown();
+    unrelatedFuture.get(5, TimeUnit.SECONDS);
+
+    // then
+    assertThat(unrelatedInterrupted).isFalse();
   }
 
   @Test
@@ -541,6 +906,23 @@ final class SnapshotUploaderTest {
     assertThat(metrics.uploadedObjectCount()).isEqualTo(1.0);
   }
 
+  private static void awaitUninterruptibly(final CountDownLatch latch) {
+    boolean interrupted = false;
+    while (true) {
+      try {
+        if (latch.await(5, TimeUnit.SECONDS)) {
+          break;
+        }
+        throw new IllegalStateException("Timed out waiting for test latch");
+      } catch (final InterruptedException e) {
+        interrupted = true;
+      }
+    }
+    if (interrupted) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
   private StubSnapshot createSnapshot(final String id, final long index, final long term)
       throws IOException {
     return createSnapshotWithReservationFuture(id, index, term, null);
@@ -550,6 +932,17 @@ final class SnapshotUploaderTest {
       final String id,
       final long index,
       final long term,
+      final CompletableActorFuture<SnapshotReservation> customFuture)
+      throws IOException {
+    return createSnapshotWithProgress(id, index, term, index, index - 5, customFuture);
+  }
+
+  private StubSnapshot createSnapshotWithProgress(
+      final String id,
+      final long index,
+      final long term,
+      final long processedPosition,
+      final long exportedPosition,
       final CompletableActorFuture<SnapshotReservation> customFuture)
       throws IOException {
     final Path dir = Files.createDirectories(tempDir.resolve("snap-" + id));
@@ -562,7 +955,8 @@ final class SnapshotUploaderTest {
         term,
         dir,
         checksumPath,
-        new StubMetadata(1, index, index - 5, index - 1, index),
+        new StubMetadata(
+            1, processedPosition, exportedPosition, exportedPosition, processedPosition),
         customFuture);
   }
 
@@ -645,7 +1039,32 @@ final class SnapshotUploaderTest {
 
     @Override
     public SnapshotId snapshotId() {
-      throw new UnsupportedOperationException();
+      return new SnapshotId() {
+        @Override
+        public long getIndex() {
+          return index;
+        }
+
+        @Override
+        public long getTerm() {
+          return term;
+        }
+
+        @Override
+        public long getProcessedPosition() {
+          return metadata.processedPosition();
+        }
+
+        @Override
+        public long getExportedPosition() {
+          return metadata.minExportedPosition();
+        }
+
+        @Override
+        public String getSnapshotIdAsString() {
+          return id;
+        }
+      };
     }
 
     @Override

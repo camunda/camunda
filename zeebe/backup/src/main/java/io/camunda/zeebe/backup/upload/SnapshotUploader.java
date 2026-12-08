@@ -11,8 +11,10 @@ import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.backup.upload.SnapshotArchive.UploadResult;
+import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
+import io.camunda.zeebe.snapshots.SnapshotId;
 import io.camunda.zeebe.snapshots.SnapshotReservation;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,28 +24,38 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Leader-side background snapshot uploader listening for newly persisted local snapshots and
- * streaming them into {@link SnapshotArchive} on a bounded backup worker {@link Executor}.
+ * streaming them into {@link SnapshotArchive} on a caller-supplied blocking-I/O {@link Executor}
+ * (for example one virtual thread per task).
  *
  * <p>Guarantees:
  *
  * <ul>
  *   <li><strong>Single-flight, latest-wins:</strong> at most one upload runs per partition at a
- *       time. If a newer snapshot persists while an older upload is still in flight, any previously
- *       queued candidate is superseded and its reservation released immediately.
- *   <li><strong>Reservation safety:</strong> each candidate snapshot is reserved before offloading
- *       and released in a {@code finally} block once the upload completes or is cancelled.
+ *       time. Candidate ordering uses {@link SnapshotId#compareTo(SnapshotId)} with term and ID
+ *       tie-breakers, and the newest accepted snapshot identity is retained beyond the pending slot
+ *       so delayed reservations for older snapshots are rejected even after a newer upload starts.
+ *   <li><strong>Retry with backoff:</strong> if an upload fails or cluster history is not yet
+ *       available, the newest candidate reservation is retained and retried with exponential
+ *       backoff off the worker thread until it succeeds, is superseded by a newer snapshot, or the
+ *       uploader closes.
  *   <li><strong>Clean teardown:</strong> {@link #closeAsync()} stops accepting new snapshots,
- *       releases any queued reservation, interrupts an in-flight upload, and returns a future that
- *       completes only after the worker has exited and released its active reservation.
+ *       cancels scheduled retries, interrupts an active upload under lock, and completes only after
+ *       every in-flight reservation callback, active upload, and async reservation release has
+ *       settled.
  * </ul>
  */
 public final class SnapshotUploader implements PersistedSnapshotListener {
+
+  static final Duration DEFAULT_INITIAL_RETRY_DELAY = Duration.ofSeconds(1);
+  static final Duration DEFAULT_MAX_RETRY_DELAY = OutageBackoff.DEFAULT_MAX_BACKOFF;
 
   private static final Logger LOG = LoggerFactory.getLogger(SnapshotUploader.class);
 
@@ -55,13 +67,22 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   private final Executor executor;
   private final InstantSource clock;
   private final SnapshotUploadMetrics metrics;
+  private final AutoCloseable onClose;
+  private final RetryScheduler retryScheduler;
+  private final OutageBackoff backoff;
+  private final AtomicBoolean onCloseInvoked = new AtomicBoolean(false);
 
   private final Object lock = new Object();
   private boolean closed;
   private boolean running;
+  private int inFlightReservations;
+  private int inFlightReleases;
+  private long retryGeneration;
   private @Nullable PendingUpload pending;
+  private @Nullable SnapshotId newestAccepted;
+  private @Nullable Runnable scheduledRetryCancel;
   private @Nullable Thread workerThread;
-  private @Nullable CompletableFuture<Void> activeRun;
+  private @Nullable CompletableFuture<Void> closeFuture;
   private @Nullable Instant lastUploadedAt;
   private @Nullable SnapshotManifest latestUploaded;
 
@@ -74,6 +95,56 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       final Executor executor,
       final InstantSource clock,
       final SnapshotUploadMetrics metrics) {
+    this(
+        partitionId,
+        archive,
+        historySupplier,
+        formatGate,
+        policy,
+        executor,
+        clock,
+        metrics,
+        () -> {});
+  }
+
+  public SnapshotUploader(
+      final int partitionId,
+      final SnapshotArchive archive,
+      final HistorySupplier historySupplier,
+      final BackupFormatGate formatGate,
+      final SnapshotUploadPolicy policy,
+      final Executor executor,
+      final InstantSource clock,
+      final SnapshotUploadMetrics metrics,
+      final AutoCloseable onClose) {
+    this(
+        partitionId,
+        archive,
+        historySupplier,
+        formatGate,
+        policy,
+        executor,
+        clock,
+        metrics,
+        onClose,
+        defaultRetryScheduler(),
+        DEFAULT_INITIAL_RETRY_DELAY,
+        DEFAULT_MAX_RETRY_DELAY);
+  }
+
+  public SnapshotUploader(
+      final int partitionId,
+      final SnapshotArchive archive,
+      final HistorySupplier historySupplier,
+      final BackupFormatGate formatGate,
+      final SnapshotUploadPolicy policy,
+      final Executor executor,
+      final InstantSource clock,
+      final SnapshotUploadMetrics metrics,
+      final AutoCloseable onClose,
+      final RetryScheduler retryScheduler,
+      final Duration initialRetryDelay,
+      final Duration maxRetryDelay) {
     this.partitionId = partitionId;
     this.archive = Objects.requireNonNull(archive, "archive");
     this.historySupplier = Objects.requireNonNull(historySupplier, "historySupplier");
@@ -82,6 +153,9 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     this.executor = Objects.requireNonNull(executor, "executor");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.metrics = Objects.requireNonNull(metrics, "metrics");
+    this.onClose = Objects.requireNonNull(onClose, "onClose");
+    this.retryScheduler = Objects.requireNonNull(retryScheduler, "retryScheduler");
+    backoff = new OutageBackoff(initialRetryDelay, maxRetryDelay);
   }
 
   @Override
@@ -91,9 +165,13 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       return;
     }
 
+    final SnapshotId candidateId = snapshot.snapshotId();
     final Optional<Instant> previousUpload;
     synchronized (lock) {
       if (closed) {
+        return;
+      }
+      if (newestAccepted != null && compareSnapshotIds(candidateId, newestAccepted) <= 0) {
         return;
       }
       previousUpload = Optional.ofNullable(lastUploadedAt);
@@ -107,20 +185,39 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       return;
     }
 
-    snapshot
-        .reserve()
-        .onComplete(
-            (reservation, error) -> {
-              if (error != null) {
-                LOG.debug(
-                    "Could not reserve snapshot {} on partition {} for background upload",
-                    snapshot.getId(),
-                    partitionId,
-                    error);
-                return;
-              }
-              enqueue(snapshot, reservation);
-            });
+    synchronized (lock) {
+      if (closed) {
+        return;
+      }
+      inFlightReservations++;
+    }
+
+    final ActorFuture<SnapshotReservation> reserveFuture;
+    try {
+      reserveFuture = snapshot.reserve();
+    } catch (final RuntimeException e) {
+      LOG.debug(
+          "Could not reserve snapshot {} on partition {} for background upload",
+          snapshot.getId(),
+          partitionId,
+          e);
+      finishReservationWithoutEnqueue();
+      return;
+    }
+
+    reserveFuture.onComplete(
+        (reservation, error) -> {
+          if (error != null || reservation == null) {
+            LOG.debug(
+                "Could not reserve snapshot {} on partition {} for background upload",
+                snapshot.getId(),
+                partitionId,
+                error);
+            finishReservationWithoutEnqueue();
+            return;
+          }
+          enqueueAfterReservation(snapshot, reservation);
+        });
   }
 
   /**
@@ -153,143 +250,289 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   }
 
   /**
-   * Stops accepting new snapshots, releases any queued candidate, interrupts an active upload, and
-   * completes once the worker thread has exited and released its active reservation.
+   * Stops accepting new snapshots, cancels scheduled retries, releases any queued candidate,
+   * interrupts an active upload, and completes once all in-flight reservation callbacks, worker
+   * uploads, and reservation releases have finished.
    */
   public CompletableFuture<Void> closeAsync() {
     final PendingUpload toRelease;
+    final Runnable retryToCancel;
     final CompletableFuture<Void> completion;
-    final Thread activeThread;
+    final boolean alreadyIdle;
     synchronized (lock) {
       closed = true;
+      retryGeneration++;
+      retryToCancel = scheduledRetryCancel;
+      scheduledRetryCancel = null;
       toRelease = pending;
       pending = null;
-      activeThread = workerThread;
-      completion = activeRun != null ? activeRun : CompletableFuture.completedFuture(null);
+      if (toRelease != null) {
+        inFlightReleases++;
+      }
+      if (workerThread != null) {
+        // Interrupt while holding lock so the worker cannot have moved on to an unrelated task.
+        workerThread.interrupt();
+      }
+      if (closeFuture == null) {
+        closeFuture = new CompletableFuture<>();
+      }
+      completion = closeFuture;
+      alreadyIdle = isIdleLocked();
+    }
+    if (retryToCancel != null) {
+      retryToCancel.run();
     }
     if (toRelease != null) {
-      releaseQuietly(toRelease);
+      executeRelease(toRelease);
     }
-    if (activeThread != null) {
-      activeThread.interrupt();
+    if (alreadyIdle) {
+      completeClose(completion);
     }
     return completion;
   }
 
-  private void enqueue(final PersistedSnapshot snapshot, final SnapshotReservation reservation) {
-    final PendingUpload superseded;
-    final CompletableFuture<Void> runFuture;
+  private void finishReservationWithoutEnqueue() {
+    final CompletableFuture<Void> toComplete;
+    synchronized (lock) {
+      inFlightReservations--;
+      toComplete = closed && isIdleLocked() ? closeFuture : null;
+    }
+    if (toComplete != null) {
+      completeClose(toComplete);
+    }
+  }
+
+  private void enqueueAfterReservation(
+      final PersistedSnapshot snapshot, final SnapshotReservation reservation) {
+    final SnapshotId candidateId = snapshot.snapshotId();
+    final PendingUpload toRelease;
+    final Runnable retryToCancel;
+    final boolean shouldSubmit;
 
     synchronized (lock) {
-      if (closed) {
-        releaseQuietly(snapshot, reservation);
-        return;
-      }
-      if (pending != null && isOlderThan(snapshot, pending.snapshot())) {
-        releaseQuietly(snapshot, reservation);
-        return;
-      }
-      superseded = pending;
-      pending = new PendingUpload(snapshot, reservation);
-      if (!running) {
-        running = true;
-        runFuture = new CompletableFuture<>();
-        activeRun = runFuture;
+      inFlightReservations--;
+      if (closed
+          || (newestAccepted != null && compareSnapshotIds(candidateId, newestAccepted) <= 0)) {
+        toRelease = new PendingUpload(snapshot, reservation);
+        inFlightReleases++;
+        retryToCancel = null;
+        shouldSubmit = false;
       } else {
-        runFuture = null;
+        newestAccepted = candidateId;
+        toRelease = pending;
+        if (toRelease != null) {
+          inFlightReleases++;
+        }
+        pending = new PendingUpload(snapshot, reservation);
+        retryGeneration++;
+        retryToCancel = scheduledRetryCancel;
+        scheduledRetryCancel = null;
+        if (!running) {
+          running = true;
+          shouldSubmit = true;
+        } else {
+          shouldSubmit = false;
+        }
       }
     }
 
-    if (superseded != null) {
-      releaseQuietly(superseded);
+    if (retryToCancel != null) {
+      retryToCancel.run();
     }
-
-    if (runFuture != null) {
-      try {
-        executor.execute(() -> drain(runFuture));
-      } catch (final RejectedExecutionException e) {
-        final PendingUpload dropped;
-        synchronized (lock) {
-          dropped = pending;
-          pending = null;
-          if (activeRun == runFuture) {
-            running = false;
-            activeRun = null;
-          }
-        }
-        if (dropped != null) {
-          releaseQuietly(dropped);
-        }
-        runFuture.complete(null);
-        LOG.debug(
-            "Background snapshot upload for partition {} rejected during shutdown", partitionId, e);
-      }
+    if (toRelease != null) {
+      executeRelease(toRelease);
+    }
+    if (shouldSubmit) {
+      submitDrain();
     }
   }
 
-  private void drain(final CompletableFuture<Void> runFuture) {
+  private void submitDrain() {
     try {
-      while (true) {
-        final PendingUpload next;
-        final PendingUpload droppedOnClose;
-        synchronized (lock) {
-          if (closed) {
-            droppedOnClose = pending;
-            pending = null;
-            next = null;
-          } else if (pending == null) {
-            running = false;
-            workerThread = null;
-            if (activeRun == runFuture) {
-              activeRun = null;
-            }
-            return;
-          } else {
-            next = pending;
-            pending = null;
-            workerThread = Thread.currentThread();
-            droppedOnClose = null;
-          }
-        }
+      executor.execute(this::drain);
+    } catch (final RejectedExecutionException e) {
+      LOG.debug(
+          "Background snapshot upload for partition {} rejected during shutdown", partitionId, e);
+      onDrainDiscarded();
+    }
+  }
 
-        if (next == null) {
-          if (droppedOnClose != null) {
-            releaseQuietly(droppedOnClose);
-          }
-          return;
-        }
-
-        try {
-          uploadOne(next.snapshot());
-        } finally {
-          synchronized (lock) {
-            workerThread = null;
-          }
-          // Clear any interrupt flag set by closeAsync() before returning thread to shared pool
-          Thread.interrupted();
-          releaseQuietly(next);
-        }
+  private void onDrainDiscarded() {
+    final PendingUpload dropped;
+    final Runnable retryToCancel;
+    final CompletableFuture<Void> toComplete;
+    synchronized (lock) {
+      dropped = pending;
+      pending = null;
+      if (dropped != null) {
+        inFlightReleases++;
       }
-    } finally {
+      retryGeneration++;
+      retryToCancel = scheduledRetryCancel;
+      scheduledRetryCancel = null;
+      running = false;
+      workerThread = null;
+      toComplete = closed && isIdleLocked() ? closeFuture : null;
+    }
+    if (retryToCancel != null) {
+      retryToCancel.run();
+    }
+    if (dropped != null) {
+      executeRelease(dropped);
+    }
+    if (toComplete != null) {
+      completeClose(toComplete);
+    }
+  }
+
+  private void drain() {
+    while (true) {
+      final PendingUpload next;
+      final PendingUpload droppedOnClose;
+      final CompletableFuture<Void> toComplete;
       synchronized (lock) {
-        if (activeRun == runFuture) {
+        if (closed) {
+          droppedOnClose = pending;
+          pending = null;
+          if (droppedOnClose != null) {
+            inFlightReleases++;
+          }
           running = false;
           workerThread = null;
-          activeRun = null;
+          toComplete = isIdleLocked() ? closeFuture : null;
+          next = null;
+        } else if (pending == null) {
+          running = false;
+          workerThread = null;
+          droppedOnClose = null;
+          toComplete = null;
+          next = null;
+        } else {
+          next = pending;
+          pending = null;
+          workerThread = Thread.currentThread();
+          droppedOnClose = null;
+          toComplete = null;
         }
       }
-      runFuture.complete(null);
+
+      if (next == null) {
+        if (droppedOnClose != null) {
+          executeRelease(droppedOnClose);
+        }
+        if (toComplete != null) {
+          completeClose(toComplete);
+        }
+        return;
+      }
+
+      final UploadOutcome outcome;
+      try {
+        outcome = uploadOne(next.snapshot());
+      } catch (final Throwable t) {
+        final CompletableFuture<Void> closeOnError;
+        synchronized (lock) {
+          workerThread = null;
+          running = false;
+          inFlightReleases++;
+          closeOnError = closed && isIdleLocked() ? closeFuture : null;
+        }
+        Thread.interrupted();
+        executeRelease(next);
+        if (closeOnError != null) {
+          completeClose(closeOnError);
+        }
+        throw t;
+      } finally {
+        synchronized (lock) {
+          workerThread = null;
+        }
+        // Clear any interrupt flag set by closeAsync() before the executor reuses this thread
+        Thread.interrupted();
+      }
+
+      final PendingUpload toRelease;
+      final Duration retryDelay;
+      final long scheduledGen;
+      synchronized (lock) {
+        if (outcome == UploadOutcome.UPLOADED) {
+          backoff.onSuccess();
+          toRelease = next;
+          inFlightReleases++;
+          retryDelay = null;
+          scheduledGen = 0L;
+        } else if (closed || pending != null) {
+          // Uploader is closing or a newer snapshot already superseded this candidate.
+          toRelease = next;
+          inFlightReleases++;
+          retryDelay = null;
+          scheduledGen = 0L;
+        } else {
+          // Retain the newest candidate and retry with exponential backoff off the worker thread.
+          pending = next;
+          retryDelay = backoff.onFailure().retryDelay();
+          scheduledGen = ++retryGeneration;
+          running = false;
+          toRelease = null;
+        }
+      }
+
+      if (toRelease != null) {
+        executeRelease(toRelease);
+      }
+      if (retryDelay != null) {
+        scheduleRetry(retryDelay, scheduledGen);
+        return;
+      }
     }
   }
 
-  private void uploadOne(final PersistedSnapshot snapshot) {
+  private void scheduleRetry(final Duration delay, final long expectedGen) {
+    final Runnable cancelHandle;
+    try {
+      cancelHandle = retryScheduler.schedule(delay, () -> onRetryTimer(expectedGen));
+    } catch (final RuntimeException e) {
+      LOG.debug("Failed to schedule snapshot upload retry on partition {}", partitionId, e);
+      onDrainDiscarded();
+      return;
+    }
+
+    boolean cancelImmediately = false;
+    synchronized (lock) {
+      if (closed || retryGeneration != expectedGen) {
+        cancelImmediately = true;
+      } else {
+        scheduledRetryCancel = cancelHandle;
+      }
+    }
+    if (cancelImmediately && cancelHandle != null) {
+      cancelHandle.run();
+    }
+  }
+
+  private void onRetryTimer(final long expectedGen) {
+    final boolean shouldSubmit;
+    synchronized (lock) {
+      if (closed || retryGeneration != expectedGen || pending == null || running) {
+        return;
+      }
+      scheduledRetryCancel = null;
+      running = true;
+      shouldSubmit = true;
+    }
+    if (shouldSubmit) {
+      submitDrain();
+    }
+  }
+
+  private UploadOutcome uploadOne(final PersistedSnapshot snapshot) {
     final Optional<HistoryInfo> historyOpt = historySupplier.current();
     if (historyOpt.isEmpty()) {
       LOG.debug(
           "Deferring snapshot {} upload on partition {}: cluster history not yet available",
           snapshot.getId(),
           partitionId);
-      return;
+      return UploadOutcome.DEFERRED;
     }
 
     final HistoryInfo history = historyOpt.get();
@@ -310,6 +553,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
           partitionId,
           result.alreadyPresent(),
           result.uploadedBytes());
+      return UploadOutcome.UPLOADED;
     } catch (final Exception e) {
       if (isClosed()) {
         LOG.debug(
@@ -317,7 +561,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
             snapshot.getId(),
             partitionId,
             e);
-        return;
+        return UploadOutcome.FAILED;
       }
       metrics.recordError();
       LOG.warn(
@@ -325,19 +569,80 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
           snapshot.getId(),
           partitionId,
           e);
+      return UploadOutcome.FAILED;
     }
   }
 
-  private static boolean isOlderThan(
-      final PersistedSnapshot candidate, final PersistedSnapshot incumbent) {
-    if (candidate.getIndex() != incumbent.getIndex()) {
-      return candidate.getIndex() < incumbent.getIndex();
+  private void executeRelease(final PendingUpload pendingUpload) {
+    final ActorFuture<Void> releaseFuture;
+    try {
+      releaseFuture = pendingUpload.reservation().release();
+    } catch (final Exception e) {
+      LOG.debug(
+          "Failed to release reservation for snapshot {}", pendingUpload.snapshot().getId(), e);
+      finishRelease();
+      return;
     }
-    return candidate.getTerm() < incumbent.getTerm();
+    if (releaseFuture == null) {
+      finishRelease();
+      return;
+    }
+    releaseFuture.onComplete(
+        (ignored, error) -> {
+          if (error != null) {
+            LOG.debug(
+                "Failed to release reservation for snapshot {}",
+                pendingUpload.snapshot().getId(),
+                error);
+          }
+          finishRelease();
+        });
+  }
+
+  private void finishRelease() {
+    final CompletableFuture<Void> toComplete;
+    synchronized (lock) {
+      inFlightReleases--;
+      toComplete = closed && isIdleLocked() ? closeFuture : null;
+    }
+    if (toComplete != null) {
+      completeClose(toComplete);
+    }
+  }
+
+  private boolean isIdleLocked() {
+    return !running && inFlightReservations == 0 && inFlightReleases == 0;
+  }
+
+  private void completeClose(final CompletableFuture<Void> completion) {
+    invokeOnCloseOnce();
+    completion.complete(null);
+  }
+
+  private void invokeOnCloseOnce() {
+    if (onCloseInvoked.compareAndSet(false, true)) {
+      try {
+        onClose.close();
+      } catch (final Exception e) {
+        LOG.debug("Failed to close snapshot uploader resources on partition {}", partitionId, e);
+      }
+    }
+  }
+
+  private static int compareSnapshotIds(final SnapshotId a, final SnapshotId b) {
+    final int byIdOrder = a.compareTo(b);
+    if (byIdOrder != 0) {
+      return byIdOrder;
+    }
+    final int byTerm = Long.compare(a.getTerm(), b.getTerm());
+    if (byTerm != 0) {
+      return byTerm;
+    }
+    return a.getSnapshotIdAsString().compareTo(b.getSnapshotIdAsString());
   }
 
   private void updateLatestLocked(final SnapshotManifest manifest) {
-    if (latestUploaded == null || manifest.index() >= latestUploaded.index()) {
+    if (latestUploaded == null || SnapshotArchive.compareManifests(manifest, latestUploaded) >= 0) {
       latestUploaded = manifest;
     }
     if (lastUploadedAt == null || manifest.uploadedAt().isAfter(lastUploadedAt)) {
@@ -351,17 +656,31 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
     }
   }
 
-  private static void releaseQuietly(final PendingUpload pendingUpload) {
-    releaseQuietly(pendingUpload.snapshot(), pendingUpload.reservation());
+  private static RetryScheduler defaultRetryScheduler() {
+    return (delay, task) -> {
+      final var cancelled = new AtomicBoolean(false);
+      final long delayMs = Math.max(1L, delay.toMillis());
+      CompletableFuture.delayedExecutor(delayMs, TimeUnit.MILLISECONDS)
+          .execute(
+              () -> {
+                if (!cancelled.get()) {
+                  task.run();
+                }
+              });
+      return () -> cancelled.set(true);
+    };
   }
 
-  private static void releaseQuietly(
-      final PersistedSnapshot snapshot, final SnapshotReservation reservation) {
-    try {
-      reservation.release();
-    } catch (final Exception e) {
-      LOG.debug("Failed to release reservation for snapshot {}", snapshot.getId(), e);
-    }
+  /** Schedules a one-shot retry after {@code delay} and returns a cancel handle. */
+  @FunctionalInterface
+  public interface RetryScheduler {
+    Runnable schedule(Duration delay, Runnable task);
+  }
+
+  private enum UploadOutcome {
+    UPLOADED,
+    DEFERRED,
+    FAILED
   }
 
   private record PendingUpload(PersistedSnapshot snapshot, SnapshotReservation reservation) {}

@@ -245,10 +245,16 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
   }
 
   ActorFuture<Void> removeReservation(final FileBasedSnapshotReservation reservation) {
-    return actor.call(
-        () -> {
-          removeReservationOnActor(reservation);
-          return null;
-        });
+    try {
+      return actor.call(
+          () -> {
+            removeReservationOnActor(reservation);
+            return null;
+          });
+    } catch (final UnsupportedOperationException e) {
+      // Already running on the snapshot store's actor thread (e.g. inside reserve().onComplete)
+      removeReservationOnActor(reservation);
+      return CompletableActorFuture.completed();
+    }
   }
 }
