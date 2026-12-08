@@ -8,7 +8,7 @@
 
 import {useCallback, useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Button, DataTable, EmptyState, type DataTableColumn} from '@camunda/design-system';
+import {Alert, Button, DataTable, EmptyState, type DataTableColumn} from '@camunda/design-system';
 import {History} from '@camunda/design-system/icons';
 import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import type {BusinessObjects} from 'bpmn-js/lib/NavigatedViewer';
@@ -27,6 +27,7 @@ type Props = {
 	isPlaceholderData: boolean;
 	hasElementFilter: boolean;
 	sortLabel: string;
+	gapReason: string | null;
 	isLoading: boolean;
 	hasNextPage: boolean;
 	isFetchingNextPage: boolean;
@@ -46,6 +47,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 	isPlaceholderData,
 	hasElementFilter,
 	sortLabel,
+	gapReason,
 	isLoading,
 	hasNextPage,
 	isFetchingNextPage,
@@ -137,46 +139,56 @@ const VariableHistoryTable: React.FC<Props> = ({
 		),
 		[items, order, nextPageCursor, isPlaceholderData, hasElementFilter, resolveElementName],
 	);
+	const gapMarker =
+		gapReason === null ? null : (
+			<div className="shrink-0 px-4 py-2">
+				<Alert variant="info" title={t('operate.processInstance.variableHistory.gapHeading')} description={gapReason} />
+			</div>
+		);
 
 	return (
-		<DataTable<VariableHistoryItem>
-			columns={columns}
-			data={items}
-			getRowId={(item) => item.variableHistoryItemKey}
-			expansion={expansion}
-			expandRowLabel={t('operate.processInstance.variableHistory.expandRow')}
-			collapseRowLabel={t('operate.processInstance.variableHistory.collapseRow')}
-			aria-label={t('operate.processInstance.variableHistory.list', {name: variableName})}
-			size="sm"
-			borderless
-			fillHeight
-			loading={isLoading}
-			sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
-			infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}
-			emptyState={
-				filterLabel === null ? (
-					<EmptyState
-						size="sm"
-						headingLevel={4}
-						icon={<History aria-hidden />}
-						heading={t('operate.processInstance.variableHistory.emptyHeading')}
-						description={t('operate.processInstance.variableHistory.emptyDescription')}
-					/>
-				) : (
-					<EmptyState
-						size="sm"
-						headingLevel={4}
-						icon={<History aria-hidden />}
-						heading={t('operate.processInstance.variableHistory.emptyFiltered', {element: filterLabel})}
-						action={
-							<Button variant="secondary" size="sm" onClick={onRemoveFilter}>
-								{t('operate.processInstance.variableHistory.removeFilter')}
-							</Button>
-						}
-					/>
-				)
-			}
-		/>
+		<div className="flex h-full min-h-0 flex-col">
+			{order === 'ASC' && gapMarker}
+			<DataTable<VariableHistoryItem>
+				columns={columns}
+				data={items}
+				getRowId={(item) => item.variableHistoryItemKey}
+				expansion={expansion}
+				expandRowLabel={t('operate.processInstance.variableHistory.expandRow')}
+				collapseRowLabel={t('operate.processInstance.variableHistory.collapseRow')}
+				aria-label={t('operate.processInstance.variableHistory.list', {name: variableName})}
+				size="sm"
+				borderless
+				fillHeight={items.length === 0}
+				loading={isLoading}
+				sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
+				infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}
+				emptyState={
+					filterLabel === null ? (
+						<EmptyState
+							size="sm"
+							headingLevel={4}
+							icon={<History aria-hidden />}
+							heading={t('operate.processInstance.variableHistory.emptyHeading')}
+							description={t('operate.processInstance.variableHistory.emptyDescription')}
+						/>
+					) : (
+						<EmptyState
+							size="sm"
+							headingLevel={4}
+							icon={<History aria-hidden />}
+							heading={t('operate.processInstance.variableHistory.emptyFiltered', {element: filterLabel})}
+							action={
+								<Button variant="secondary" size="sm" onClick={onRemoveFilter}>
+									{t('operate.processInstance.variableHistory.removeFilter')}
+								</Button>
+							}
+						/>
+					)
+				}
+			/>
+			{order === 'DESC' && gapMarker}
+		</div>
 	);
 };
 

@@ -9,6 +9,7 @@
 import {Fragment, useId, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {
+	InlineNotification,
 	Table,
 	TableBody,
 	TableCell,
@@ -29,7 +30,7 @@ import {useVariableHistoryViewState} from './useVariableHistoryViewState';
 import {VariableHistoryEntryDetails} from './VariableHistoryEntryDetails';
 import {getVariableHistoryElementId} from './getVariableHistoryElementId';
 import {VariableHistoryElement} from './VariableHistoryElement';
-import {ScrollContainer, SecondaryLine, TwoLines, ValueCellPreview} from './variableHistory.styled';
+import {GapMarker, ScrollContainer, SecondaryLine, TwoLines, ValueCellPreview} from './variableHistory.styled';
 
 type Props = {
 	variableKey: string;
@@ -41,6 +42,7 @@ type Props = {
 	hasElementFilter: boolean;
 	sortLabel: string;
 	businessObjects?: BusinessObjects;
+	gapReason: string | null;
 	resolveElementName: (elementId: string) => string;
 	onSort: () => void;
 	onVerticalScrollEndReach: () => void;
@@ -56,6 +58,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 	hasElementFilter,
 	sortLabel,
 	businessObjects,
+	gapReason,
 	resolveElementName,
 	onSort,
 	onVerticalScrollEndReach,
@@ -68,9 +71,22 @@ const VariableHistoryTable: React.FC<Props> = ({
 		listKey: order,
 		scrollContainerRef: scrollableContainerRef,
 	});
+	const gapMarker =
+		gapReason === null ? null : (
+			<GapMarker>
+				<InlineNotification
+					kind="info"
+					lowContrast
+					hideCloseButton
+					title={t('operate.processInstance.variableHistory.gapHeading')}
+					subtitle={gapReason}
+				/>
+			</GapMarker>
+		);
 
 	return (
 		<ScrollContainer ref={scrollableContainerRef} onScroll={(event) => saveScrollTop(event.currentTarget.scrollTop)}>
+			{order === 'ASC' && gapMarker}
 			<TableContainer>
 				<Table
 					size="sm"
@@ -160,6 +176,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 					</InfiniteScroller>
 				</Table>
 			</TableContainer>
+			{order === 'DESC' && gapMarker}
 		</ScrollContainer>
 	);
 };

@@ -140,6 +140,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 							isPlaceholderData={history.isPlaceholderData}
 							hasElementFilter={history.hasElementFilter}
 							sortLabel={history.sortLabel}
+							gapReason={history.gapReason}
 							isLoading={history.isLoading}
 							hasNextPage={history.hasNextPage}
 							isFetchingNextPage={history.isFetchingNextPage}
