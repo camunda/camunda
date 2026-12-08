@@ -27,6 +27,7 @@ import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.protocol.impl.record.value.adhocsubprocess.AdHocSubProcessActivateElementInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.adhocsubprocess.AdHocSubProcessInstructionRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.AdHocSubProcessInstructionIntent;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
@@ -51,6 +52,7 @@ public class AdHocSubProcessInstructionActivateProcessor
   private final ProcessState processState;
   private final CslAuthorizationCheck cslCheck;
   private final BpmnAdHocSubProcessBehavior bpmnAdHocSubProcessBehavior;
+  private final VariableSourceRecord noSource = VariableSourceRecord.none();
 
   public AdHocSubProcessInstructionActivateProcessor(
       final Writers writers,
@@ -161,7 +163,8 @@ public class AdHocSubProcessInstructionActivateProcessor
           adHocSubProcessElement,
           bpmnElementContext,
           elementValue.getElementId(),
-          elementValue.getVariablesBuffer());
+          elementValue.getVariablesBuffer(),
+          noSource);
     }
 
     stateWriter.appendFollowUpEvent(

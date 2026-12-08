@@ -24,6 +24,7 @@ import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.msgpack.spec.MsgPackHelper;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.BpmnEventType;
@@ -43,6 +44,7 @@ public final class BpmnAdHocSubProcessBehavior {
   private final BpmnStateBehavior stateBehavior;
   private final VariableBehavior variableBehavior;
   private final ElementInstanceState elementInstanceState;
+  private final VariableSourceRecord noSource = VariableSourceRecord.none();
 
   public BpmnAdHocSubProcessBehavior(
       final KeyGenerator keyGenerator,
@@ -62,14 +64,22 @@ public final class BpmnAdHocSubProcessBehavior {
       final BpmnElementContext adHocSubProcessContext,
       final ExecutableAdHocSubProcess adHocSubProcess,
       final String elementToActivateId) {
-    activateElement(adHocSubProcess, adHocSubProcessContext, elementToActivateId, NO_VARIABLES);
+    activateElement(
+        adHocSubProcess, adHocSubProcessContext, elementToActivateId, NO_VARIABLES, noSource);
   }
 
+  /**
+   * Activates the element in a new inner instance of the ad-hoc sub-process, with the given
+   * variables set in the scope of that inner instance.
+   *
+   * @param variableSource the source of the variables, read before this method returns
+   */
   public void activateElement(
       final ExecutableAdHocSubProcess adHocSubProcess,
       final BpmnElementContext context,
       final String elementIdToActivate,
-      final DirectBuffer variablesBuffer) {
+      final DirectBuffer variablesBuffer,
+      final VariableSourceRecord variableSource) {
 
     final long adHocSubProcessInnerInstanceKey = createInnerInstance(context, adHocSubProcess);
 
@@ -84,7 +94,8 @@ public final class BpmnAdHocSubProcessBehavior {
             context.getStorageOrdinal(),
             context.getBpmnProcessId(),
             context.getTenantId(),
-            variablesBuffer);
+            variablesBuffer,
+            variableSource);
       } catch (final ValidationException e) {
         throw new BpmnProcessingException(
             context,
