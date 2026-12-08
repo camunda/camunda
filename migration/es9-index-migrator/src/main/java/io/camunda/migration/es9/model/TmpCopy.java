@@ -22,14 +22,22 @@ public record TmpCopy(String tmpName, Marker marker, Source source) {
    *
    * @param baselines {@code max_seq_no} of every primary shard of the source, by shard number, read
    *     before the copy
+   * @param copyComplete the copy held every document of the source when it was verified against the
+   *     baselines, and has its replicas; the source may have changed since
    * @param swapStarted the Job has begun to replace the source with a clone of the copy
    */
-  public record Marker(String sourceName, Map<String, Long> baselines, boolean swapStarted) {
+  public record Marker(
+      String sourceName, Map<String, Long> baselines, boolean copyComplete, boolean swapStarted) {
     /** The key in {@code _meta}, and the keys of its entries. */
     public static final String KEY = "es9_migration";
 
     public static final String SOURCE_NAME = "source_name";
     public static final String BASELINES = "baselines";
+    public static final String COPY_COMPLETE = "copy_complete";
+    public static final String DOC_COUNT = "doc_count";
+    public static final String ALIASES = "aliases";
+    public static final String BLOCKS = "blocks";
+    public static final String LIFECYCLE = "lifecycle";
     public static final String SWAP_STARTED = "swap_started";
   }
 

@@ -71,16 +71,18 @@ public abstract class Es7MigratedClusterIT {
           http("PUT", url + "/" + fixture.getKey() + "/_doc/1?refresh=true", fixture.getValue());
         }
       }
-      http(
-          "PUT",
-          url + "/_index_template/streams",
-          "{\"index_patterns\":"
-              + fixtures.streams().stream().map(s -> '"' + s + '"').toList()
-              + ",\"priority\":500,\"data_stream\":{},\"template\":{\"settings\":{\"number_of_replicas\":0}}}");
-      for (final var stream : fixtures.streams()) {
-        http("PUT", url + "/_data_stream/" + stream, null);
-        // epoch millis, which the built-in template of ilm-history-5 requires
-        http("POST", url + "/" + stream + "/_doc?refresh=true", "{\"@timestamp\":1672531200000}");
+      if (!fixtures.streams().isEmpty()) {
+        http(
+            "PUT",
+            url + "/_index_template/streams",
+            "{\"index_patterns\":"
+                + fixtures.streams().stream().map(s -> '"' + s + '"').toList()
+                + ",\"priority\":500,\"data_stream\":{},\"template\":{\"settings\":{\"number_of_replicas\":0}}}");
+        for (final var stream : fixtures.streams()) {
+          http("PUT", url + "/_data_stream/" + stream, null);
+          // epoch millis, which the built-in template of ilm-history-5 requires
+          http("POST", url + "/" + stream + "/_doc?refresh=true", "{\"@timestamp\":1672531200000}");
+        }
       }
       http(
           "PUT",
