@@ -140,7 +140,7 @@ public class ProcessDefinitionSuspensionIncludeProcessInstancesTest {
   }
 
   @Test
-  public void shouldNotIncludeDrainingVersionsInSuspendBatch() {
+  public void shouldIncludeDrainingVersionsInSuspendBatch() {
     // given
     final var processId = Strings.newRandomValidBpmnId();
     final long firstVersionKey = deployWithServiceTask(processId);
@@ -158,11 +158,11 @@ public class ProcessDefinitionSuspensionIncludeProcessInstancesTest {
     // then
     final var filter = filterOf(batchCreated(suspended.getValue().getBatchOperationKey()));
     assertThat(filter.processDefinitionKeyOperations())
-        .containsExactly(Operation.in(List.of(secondVersionKey)));
+        .containsExactly(Operation.in(List.of(firstVersionKey, secondVersionKey)));
   }
 
   @Test
-  public void shouldNotCreateSuspendBatchWhenOnlyDrainingVersionsResolve() {
+  public void shouldCreateSuspendBatchWhenOnlyDrainingVersionsResolve() {
     // given
     final var processId = Strings.newRandomValidBpmnId();
     final long processDefinitionKey = deployWithServiceTask(processId);
@@ -176,25 +176,33 @@ public class ProcessDefinitionSuspensionIncludeProcessInstancesTest {
             .withIncludeProcessInstances(true)
             .suspend();
 
-    // then - everything the request wrote on the deployment partition comes before a later one
-    assertThat(suspended.getValue().getBatchOperationKey()).isEqualTo(-1);
-    final var marker =
+    // then
+    final long batchOperationKey = suspended.getValue().getBatchOperationKey();
+    assertThat(batchOperationKey).isPositive();
+    assertThat(filterOf(batchCreated(batchOperationKey)).processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(processDefinitionKey)));
+  }
+
+  @Test
+  public void shouldIncludeDrainingVersionsInResumeBatch() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    final long firstVersionKey = deployWithServiceTask(processId);
+    final long secondVersionKey = deploy(processId, "v2");
+    drain(processId, firstVersionKey);
+
+    // when
+    final var resumed =
         engine
             .processDefinitionSuspension()
-            .withProcessDefinitionKey(deploy(Strings.newRandomValidBpmnId()))
-            .suspend();
-    final var deploymentPartitionRecords =
-        RecordingExporter.records()
-            .withPartitionId(DEPLOYMENT_PARTITION)
-            .limit(r -> r.getPosition() >= marker.getPosition())
-            .filter(r -> r.getPosition() > suspended.getPosition())
-            .toList();
-    assertThat(deploymentPartitionRecords)
-        .noneMatch(r -> r.getValueType() == ValueType.BATCH_OPERATION_CREATION)
-        .noneMatch(
-            r ->
-                r.getIntent() == CommandDistributionIntent.STARTED
-                    && r.getKey() == suspended.getKey());
+            .withBpmnProcessId(processId)
+            .withIncludeProcessInstances(true)
+            .resume();
+
+    // then
+    final var filter = filterOf(batchCreated(resumed.getValue().getBatchOperationKey()));
+    assertThat(filter.processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(firstVersionKey, secondVersionKey)));
   }
 
   @Test

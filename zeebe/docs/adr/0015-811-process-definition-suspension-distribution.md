@@ -82,11 +82,14 @@ check: `SUSPEND_PROCESS_INSTANCE` on the definition, and `CREATE` or
 `CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE` on `BATCH`. A missing permission rejects the
 whole request.
 
-**D9. The batch selects instances by the resolved definition keys in the target state.**
-Secondary storage knows the definition state only on the definition, so selecting by BPMN process
-ID would include the instances of draining versions. Versions already in the target state are
-included, so repeating a request picks up instances an earlier batch missed and interleaved
-requests converge.
+**D9. The batch selects instances by the resolved definition keys in the target state or draining.**
+Selecting by key changes exactly the versions the request resolved. Versions already in the target
+state are included, so repeating a request picks up instances an earlier batch missed and
+interleaved requests converge. A draining version keeps its state, but its instances are included:
+instance-level suspend and resume allow them too, and an instance suspended before its version
+started draining could otherwise only be resumed one at a time. A suspended instance of a draining
+version doesn't complete, so suspending it holds up the deletion of that version until it is
+resumed.
 
 ## Alternatives considered
 
@@ -127,8 +130,6 @@ requests converge.
   distributed command, or one batch would be created per partition.
 - Instances not yet exported to secondary storage are missed; repeating the request picks them up.
 - The batch key in the response is not found until every partition acknowledged the request.
-- A request that resolves no version in the target state, such as one that resolves only draining
-  versions, creates no batch, and its response carries no batch key.
 - Resume can't tell instances suspended with their definition from instances suspended one at a
   time, so it resumes both.
 

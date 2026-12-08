@@ -44,8 +44,8 @@ import org.jspecify.annotations.NullMarked;
  * <p>With {@code includeProcessInstances}, the caller also needs the permissions to suspend the
  * instances and to create a batch operation, and the response carries the key of the batch
  * operation that suspends the running instances of the resolved versions that are now suspended,
- * including versions that already were. The command is then always distributed, and the batch
- * operation is created once every partition applied it (see {@link
+ * including versions that already were, and of draining versions. The command is then always
+ * distributed, and the batch operation is created once every partition applied it (see {@link
  * ProcessDefinitionSuspensionBehavior#createInstanceSuspensionBatchOperation}).
  */
 @NullMarked

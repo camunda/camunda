@@ -78,11 +78,13 @@ public final class ProcessDefinitionSuspensionBehavior {
   private static final Set<ProcessDefinitionSuspensionOutcome> SUSPENDED_OUTCOMES =
       EnumSet.of(
           ProcessDefinitionSuspensionOutcome.SUSPENDED,
-          ProcessDefinitionSuspensionOutcome.ALREADY_SUSPENDED);
+          ProcessDefinitionSuspensionOutcome.ALREADY_SUSPENDED,
+          ProcessDefinitionSuspensionOutcome.DRAINING);
   private static final Set<ProcessDefinitionSuspensionOutcome> RESUMED_OUTCOMES =
       EnumSet.of(
           ProcessDefinitionSuspensionOutcome.RESUMED,
-          ProcessDefinitionSuspensionOutcome.ALREADY_RESUMED);
+          ProcessDefinitionSuspensionOutcome.ALREADY_RESUMED,
+          ProcessDefinitionSuspensionOutcome.DRAINING);
 
   /** The record's version when none is set: all versions of the BPMN process ID. */
   private static final int ALL_VERSIONS = -1;
@@ -446,8 +448,8 @@ public final class ProcessDefinitionSuspensionBehavior {
 
   /**
    * Returns the command that creates the batch operation of the given type for the instances of the
-   * resolved versions now in its target state. Empty without {@code includeProcessInstances}, or if
-   * no resolved version is in the target state.
+   * resolved versions now in its target state or draining. Empty without {@code
+   * includeProcessInstances}.
    */
   Optional<BatchOperationCreationRecord> createInstanceSuspensionBatchOperation(
       final ProcessDefinitionSuspensionRecord value, final BatchOperationType type) {
@@ -463,10 +465,6 @@ public final class ProcessDefinitionSuspensionBehavior {
                   "Expected a suspend or resume batch operation type, but got " + type);
         };
     final var versionKeys = versionKeysWithOutcome(value, targetOutcomes);
-    if (versionKeys.isEmpty()) {
-      value.setBatchOperationKey(-1);
-      return Optional.empty();
-    }
     final var filter =
         new ProcessInstanceFilter.Builder()
             .processDefinitionKeyOperations(List.of(Operation.in(versionKeys)))
