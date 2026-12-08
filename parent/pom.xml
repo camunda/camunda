@@ -2153,6 +2153,20 @@
         <version>${version.swagger-annotations}</version>
       </dependency>
 
+      <!-- swagger-core comes in through springdoc and swagger-parser; manage it with the
+           annotations and models so they can't drift apart (see enforce-same-swagger-versions) -->
+      <dependency>
+        <groupId>io.swagger.core.v3</groupId>
+        <artifactId>swagger-core-jakarta</artifactId>
+        <version>${version.swagger-annotations}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.swagger.core.v3</groupId>
+        <artifactId>swagger-core</artifactId>
+        <version>${version.swagger-annotations}</version>
+      </dependency>
+
       <dependency>
         <groupId>org.javassist</groupId>
         <artifactId>javassist</artifactId>
@@ -2840,6 +2854,25 @@
               <configuration>
                 <rules>
                   <banDuplicatePomDependencyVersions/>
+                </rules>
+              </configuration>
+            </execution>
+            <execution>
+              <!-- swagger-core reads the swagger-annotations at runtime to generate the OpenAPI
+                   docs. When they drift apart (e.g. a separate swagger-annotations bump while
+                   springdoc still brings an older swagger-core), the generated docs silently
+                   change shape. Keep every io.swagger.core.v3 artifact on one version. -->
+              <id>enforce-same-swagger-versions</id>
+              <goals>
+                <goal>enforce</goal>
+              </goals>
+              <configuration>
+                <rules>
+                  <requireSameVersions>
+                    <dependencies>
+                      <dependency>io.swagger.core.v3</dependency>
+                    </dependencies>
+                  </requireSameVersions>
                 </rules>
               </configuration>
             </execution>
