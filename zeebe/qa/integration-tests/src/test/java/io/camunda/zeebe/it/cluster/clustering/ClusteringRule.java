@@ -268,8 +268,6 @@ public class ClusteringRule extends ExternalResource {
       getBroker(nodeId);
     }
 
-    // create the brokers
-    IntStream.range(0, clusterSize).forEach(this::createBroker);
     // start brokers
     final var brokersStarted = startBrokers();
 
