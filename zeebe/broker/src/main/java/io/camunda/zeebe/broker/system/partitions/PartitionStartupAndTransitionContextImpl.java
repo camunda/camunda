@@ -19,7 +19,6 @@ import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
-import io.camunda.zeebe.broker.backup.upload.UploadProgressBroadcaster;
 import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
@@ -120,7 +119,6 @@ public class PartitionStartupAndTransitionContextImpl
   private BackupStore backupStore;
   private UploadProgress uploadProgress = UploadProgress.empty();
   private UploadProgressDistributionService uploadProgressDistributionService;
-  private UploadProgressBroadcaster uploadProgressBroadcaster = UploadProgressBroadcaster.noop();
   private AdminApiRequestHandler adminApiService;
   private PartitionAdminAccess adminAccess;
   private ControllableStreamClock clock;
@@ -428,18 +426,6 @@ public class PartitionStartupAndTransitionContextImpl
   public void setUploadProgressDistributionService(
       final UploadProgressDistributionService uploadProgressDistributionService) {
     this.uploadProgressDistributionService = uploadProgressDistributionService;
-  }
-
-  @Override
-  public UploadProgressBroadcaster getUploadProgressBroadcaster() {
-    return uploadProgressBroadcaster;
-  }
-
-  @Override
-  public void setUploadProgressBroadcaster(
-      final UploadProgressBroadcaster uploadProgressBroadcaster) {
-    this.uploadProgressBroadcaster =
-        Objects.requireNonNull(uploadProgressBroadcaster, "uploadProgressBroadcaster");
   }
 
   @Override

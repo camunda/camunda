@@ -49,7 +49,7 @@ public final class UploadProgressDistributionService extends Actor
   private final PartitionId partitionId;
   private final String subject;
   private final long term;
-  private final @Nullable LongSupplier currentTermSupplier;
+  private final LongSupplier currentTermSupplier;
   private final Role role;
   private final UploadProgress uploadProgress;
   private final PartitionMessagingService messagingService;
@@ -62,17 +62,7 @@ public final class UploadProgressDistributionService extends Actor
   public UploadProgressDistributionService(
       final PartitionId partitionId,
       final long term,
-      final Role role,
-      final UploadProgress uploadProgress,
-      final PartitionMessagingService messagingService,
-      final Duration distributionInterval) {
-    this(partitionId, term, null, role, uploadProgress, messagingService, distributionInterval);
-  }
-
-  public UploadProgressDistributionService(
-      final PartitionId partitionId,
-      final long term,
-      final @Nullable LongSupplier currentTermSupplier,
+      final LongSupplier currentTermSupplier,
       final Role role,
       final UploadProgress uploadProgress,
       final PartitionMessagingService messagingService,
@@ -92,7 +82,7 @@ public final class UploadProgressDistributionService extends Actor
     this.partitionId = partitionId;
     subject = subjectFor(partitionId);
     this.term = term;
-    this.currentTermSupplier = currentTermSupplier;
+    this.currentTermSupplier = Objects.requireNonNull(currentTermSupplier, "currentTermSupplier");
     this.role = role;
     this.uploadProgress = uploadProgress;
     this.messagingService = messagingService;
@@ -177,12 +167,7 @@ public final class UploadProgressDistributionService extends Actor
       return;
     }
     final var message = decoded.get();
-    if (currentTermSupplier != null) {
-      final long liveTerm = currentTermSupplier.getAsLong();
-      if (liveTerm > highestSeenTerm) {
-        highestSeenTerm = liveTerm;
-      }
-    }
+    highestSeenTerm = Math.max(highestSeenTerm, currentTermSupplier.getAsLong());
     if (message.term() < highestSeenTerm) {
       LOG.debug(
           "Ignoring stale-term upload progress broadcast on partition {} (msgTerm={} < currentTerm={})",
@@ -191,9 +176,7 @@ public final class UploadProgressDistributionService extends Actor
           highestSeenTerm);
       return;
     }
-    if (message.term() > highestSeenTerm) {
-      highestSeenTerm = message.term();
-    }
+    highestSeenTerm = message.term();
     try {
       uploadProgress.advance(message.progress());
     } catch (final UncheckedIOException e) {

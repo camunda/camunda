@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -69,49 +70,14 @@ final class UploadProgressDistributionServiceTest {
   }
 
   @Test
-  void shouldBroadcastAndReceiveProgressAtTermZero(
+  void shouldBroadcastFromLeaderToFollowersAndConvergeLateJoinerAtTermZero(
       @TempDir final Path leaderDir, @TempDir final Path followerDir) {
-    // given
+    // given - term 0 is the first valid Raft term
     final var bus = new InMemoryMessagingBus();
     final var leaderProgress = FileUploadProgress.open(leaderDir);
     final var followerProgress = FileUploadProgress.open(followerDir);
-    final var leader =
-        new UploadProgressDistributionService(
-            PARTITION, 0L, Role.LEADER, leaderProgress, bus, INTERVAL);
-    final var follower =
-        new UploadProgressDistributionService(
-            PARTITION, 0L, Role.FOLLOWER, followerProgress, bus, INTERVAL);
-    scheduler.submitActor(follower);
-    scheduler.submitActor(leader);
-    scheduler.workUntilDone();
-
-    // when
-    final var first = UploadedPosition.of("hist-1", 10, 100, true);
-    leaderProgress.advance(first);
-    leader.broadcast(first);
-    scheduler.workUntilDone();
-
-    // then
-    assertThat(followerProgress.current()).contains(first);
-
-    leader.closeAsync();
-    follower.closeAsync();
-    scheduler.workUntilDone();
-  }
-
-  @Test
-  void shouldBroadcastFromLeaderToFollowersAndConvergeLateJoiner(
-      @TempDir final Path leaderDir, @TempDir final Path followerDir) {
-    // given
-    final var bus = new InMemoryMessagingBus();
-    final var leaderProgress = FileUploadProgress.open(leaderDir);
-    final var followerProgress = FileUploadProgress.open(followerDir);
-    final var leader =
-        new UploadProgressDistributionService(
-            PARTITION, 3L, Role.LEADER, leaderProgress, bus, INTERVAL);
-    final var follower =
-        new UploadProgressDistributionService(
-            PARTITION, 3L, Role.FOLLOWER, followerProgress, bus, INTERVAL);
+    final var leader = newService(0L, Role.LEADER, leaderProgress, bus);
+    final var follower = newService(0L, Role.FOLLOWER, followerProgress, bus);
     scheduler.submitActor(follower);
     scheduler.submitActor(leader);
     scheduler.workUntilDone();
@@ -131,9 +97,7 @@ final class UploadProgressDistributionServiceTest {
     // when - late-joining follower arrives and periodic interval elapses
     final var lateFollowerDir = followerDir.resolve("late");
     final var lateFollowerProgress = FileUploadProgress.open(lateFollowerDir);
-    final var lateFollower =
-        new UploadProgressDistributionService(
-            PARTITION, 3L, Role.FOLLOWER, lateFollowerProgress, bus, INTERVAL);
+    final var lateFollower = newService(0L, Role.FOLLOWER, lateFollowerProgress, bus);
     scheduler.submitActor(lateFollower);
     scheduler.workUntilDone();
     assertThat(lateFollowerProgress.current()).isEmpty();
@@ -159,12 +123,8 @@ final class UploadProgressDistributionServiceTest {
     final var existing = UploadedPosition.of("hist-1", 42, 420, true);
     assertThat(leaderProgress.advance(existing)).isTrue();
     final var followerProgress = FileUploadProgress.open(followerDir);
-    final var follower =
-        new UploadProgressDistributionService(
-            PARTITION, 3L, Role.FOLLOWER, followerProgress, bus, INTERVAL);
-    final var leader =
-        new UploadProgressDistributionService(
-            PARTITION, 3L, Role.LEADER, leaderProgress, bus, INTERVAL);
+    final var follower = newService(3L, Role.FOLLOWER, followerProgress, bus);
+    final var leader = newService(3L, Role.LEADER, leaderProgress, bus);
 
     // when - start actors without advancing the clock or calling broadcast() explicitly
     scheduler.submitActor(follower);
@@ -195,9 +155,7 @@ final class UploadProgressDistributionServiceTest {
     // given
     final var bus = new InMemoryMessagingBus();
     final var followerProgress = FileUploadProgress.open(followerDir);
-    final var follower =
-        new UploadProgressDistributionService(
-            PARTITION, 5L, Role.FOLLOWER, followerProgress, bus, INTERVAL);
+    final var follower = newService(5L, Role.FOLLOWER, followerProgress, bus);
     scheduler.submitActor(follower);
     scheduler.workUntilDone();
     final var subject = UploadProgressDistributionService.subjectFor(PARTITION);
@@ -239,9 +197,7 @@ final class UploadProgressDistributionServiceTest {
   void shouldIgnoreBroadcastCallsOnFollower() {
     // given
     final var bus = new InMemoryMessagingBus();
-    final var follower =
-        new UploadProgressDistributionService(
-            PARTITION, 1L, Role.FOLLOWER, UploadProgress.empty(), bus, INTERVAL);
+    final var follower = newService(1L, Role.FOLLOWER, UploadProgress.empty(), bus);
     scheduler.submitActor(follower);
     scheduler.workUntilDone();
 
@@ -259,9 +215,7 @@ final class UploadProgressDistributionServiceTest {
   void shouldUnsubscribeWhenFollowerCloses() {
     // given
     final var bus = new InMemoryMessagingBus();
-    final var follower =
-        new UploadProgressDistributionService(
-            PARTITION, 1L, Role.FOLLOWER, UploadProgress.empty(), bus, INTERVAL);
+    final var follower = newService(1L, Role.FOLLOWER, UploadProgress.empty(), bus);
     scheduler.submitActor(follower);
     scheduler.workUntilDone();
     final var subject = UploadProgressDistributionService.subjectFor(PARTITION);
@@ -279,7 +233,7 @@ final class UploadProgressDistributionServiceTest {
   void shouldRejectStaleTermAfterLiveTermIncreaseWithoutRoleChange(@TempDir final Path tempDir) {
     // given
     final var bus = new InMemoryMessagingBus();
-    final var liveTerm = new java.util.concurrent.atomic.AtomicLong(5L);
+    final var liveTerm = new AtomicLong(5L);
     final var followerProgress = FileUploadProgress.open(tempDir.resolve("live-term"));
     final var follower =
         new UploadProgressDistributionService(
@@ -308,6 +262,15 @@ final class UploadProgressDistributionServiceTest {
 
     follower.closeAsync();
     scheduler.workUntilDone();
+  }
+
+  private static UploadProgressDistributionService newService(
+      final long term,
+      final Role role,
+      final UploadProgress uploadProgress,
+      final PartitionMessagingService messagingService) {
+    return new UploadProgressDistributionService(
+        PARTITION, term, () -> term, role, uploadProgress, messagingService, INTERVAL);
   }
 
   private static final class InMemoryMessagingBus implements PartitionMessagingService {
