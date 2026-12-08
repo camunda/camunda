@@ -37,6 +37,7 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
   private final Timer uploadDuration;
   private final Gauge uploadedAgeSeconds;
   private final AtomicLong lastUploadedAtMillis = new AtomicLong(UNKNOWN_TIMESTAMP);
+  private final AtomicLong firstErrorAtMillis = new AtomicLong(UNKNOWN_TIMESTAMP);
 
   public SnapshotUploadMetrics(final MeterRegistry registry, final InstantSource clock) {
     this.registry = Objects.requireNonNull(registry, "registry");
@@ -82,16 +83,18 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
 
   public void recordError() {
     errors.increment();
-    lastUploadedAtMillis.compareAndSet(UNKNOWN_TIMESTAMP, clock.millis());
+    firstErrorAtMillis.compareAndSet(UNKNOWN_TIMESTAMP, clock.millis());
   }
 
   /** Seconds elapsed since the last archived snapshot, or {@code 0.0} before any upload attempt. */
   public double uploadedAgeSeconds() {
-    final long lastMillis = lastUploadedAtMillis.get();
-    if (lastMillis == UNKNOWN_TIMESTAMP) {
+    final long uploadedMillis = lastUploadedAtMillis.get();
+    final long referenceMillis =
+        uploadedMillis != UNKNOWN_TIMESTAMP ? uploadedMillis : firstErrorAtMillis.get();
+    if (referenceMillis == UNKNOWN_TIMESTAMP) {
       return 0.0;
     }
-    return Math.max(0L, clock.millis() - lastMillis) / 1000.0;
+    return Math.max(0L, clock.millis() - referenceMillis) / 1000.0;
   }
 
   public double errorCount() {

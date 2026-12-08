@@ -14,6 +14,7 @@ import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.segment.SnapshotManifest.FileEntry;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -22,12 +23,18 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.WeakHashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Deduplicated archive of broker snapshots stored under {@code
@@ -53,16 +60,19 @@ public final class SnapshotArchive {
   private static final String MANIFEST_FILE_NAME = "manifest.json";
   private static final int LIST_PAGE_SIZE = 1_000;
 
+  private static final Comparator<SnapshotManifest> MANIFEST_ORDER =
+      Comparator.comparingLong(SnapshotManifest::index)
+          .thenComparingLong(SnapshotManifest::term)
+          .thenComparing(SnapshotManifest::snapshotId);
+
   private static final Comparator<ArchivedSnapshot> NEWEST_FIRST =
-      Comparator.comparingLong((ArchivedSnapshot s) -> s.manifest().index())
-          .reversed()
-          .thenComparing(
-              Comparator.comparingLong((ArchivedSnapshot s) -> s.manifest().term()).reversed())
-          .thenComparing(
-              Comparator.comparing((ArchivedSnapshot s) -> s.manifest().snapshotId()).reversed());
+      Comparator.comparing(ArchivedSnapshot::manifest, MANIFEST_ORDER).reversed();
+
+  private static final Map<ObjectStore, OperationCoordinator> COORDINATORS = new WeakHashMap<>();
 
   private final ObjectStore objectStore;
   private final InstantSource clock;
+  private final OperationCoordinator coordinator;
 
   public SnapshotArchive(final ObjectStore objectStore) {
     this(objectStore, InstantSource.system());
@@ -71,6 +81,17 @@ public final class SnapshotArchive {
   public SnapshotArchive(final ObjectStore objectStore, final InstantSource clock) {
     this.objectStore = Objects.requireNonNull(objectStore, "objectStore");
     this.clock = Objects.requireNonNull(clock, "clock");
+    coordinator = coordinatorFor(objectStore);
+  }
+
+  static int compareManifests(final SnapshotManifest a, final SnapshotManifest b) {
+    return MANIFEST_ORDER.compare(a, b);
+  }
+
+  private static OperationCoordinator coordinatorFor(final ObjectStore store) {
+    synchronized (COORDINATORS) {
+      return COORDINATORS.computeIfAbsent(store, ignored -> new OperationCoordinator());
+    }
   }
 
   /**
@@ -87,6 +108,16 @@ public final class SnapshotArchive {
 
     final String snapshotId = snapshot.getId();
     final String manifestKey = logId.snapshotManifestKey(snapshotId);
+    return coordinator.upload(
+        manifestKey, () -> uploadIfAbsentCoordinated(logId, snapshot, historyId, manifestKey));
+  }
+
+  private UploadResult uploadIfAbsentCoordinated(
+      final LogId logId,
+      final PersistedSnapshot snapshot,
+      final Optional<UUID> historyId,
+      final String manifestKey) {
+    final String snapshotId = snapshot.getId();
     final Optional<byte[]> existing = objectStore.get(manifestKey);
     if (existing.isPresent()) {
       final SnapshotManifest manifest = parseManifest(manifestKey, existing.get());
@@ -237,8 +268,13 @@ public final class SnapshotArchive {
   public void delete(final LogId logId, final String snapshotId) {
     Objects.requireNonNull(logId, "logId");
     Objects.requireNonNull(snapshotId, "snapshotId");
-    objectStore.delete(logId.snapshotManifestKey(snapshotId));
-    objectStore.deletePrefix(logId.snapshotPrefix(snapshotId));
+    final String manifestKey = logId.snapshotManifestKey(snapshotId);
+    coordinator.delete(
+        manifestKey,
+        () -> {
+          objectStore.delete(manifestKey);
+          objectStore.deletePrefix(logId.snapshotPrefix(snapshotId));
+        });
   }
 
   /**
@@ -327,6 +363,153 @@ public final class SnapshotArchive {
     public DownloadedSnapshot {
       Objects.requireNonNull(manifest, "manifest");
       files = Map.copyOf(Objects.requireNonNull(files, "files"));
+    }
+  }
+
+  /**
+   * Coordinates per-snapshot uploads and deletions across {@link SnapshotArchive} instances sharing
+   * the same {@link ObjectStore}. Concurrent uploads of the same snapshot share one in-flight
+   * transfer; overlapping uploads and deletions are strictly serialized so {@code deletePrefix()}
+   * can never remove files belonging to a concurrent upload.
+   */
+  private static final class OperationCoordinator {
+
+    private final Map<String, InFlightOp> inFlight = new HashMap<>();
+
+    UploadResult upload(final String manifestKey, final Supplier<UploadResult> uploader) {
+      while (true) {
+        final InFlightOp existing;
+        final InFlightOp.Upload own;
+        synchronized (inFlight) {
+          existing = inFlight.get(manifestKey);
+          if (existing == null) {
+            own = new InFlightOp.Upload(new CompletableFuture<>());
+            inFlight.put(manifestKey, own);
+          } else {
+            own = null;
+          }
+        }
+
+        if (own != null) {
+          try {
+            final UploadResult result = uploader.get();
+            own.future().complete(result);
+            return result;
+          } catch (final Throwable t) {
+            own.future().completeExceptionally(t);
+            throw t;
+          } finally {
+            synchronized (inFlight) {
+              inFlight.remove(manifestKey, own);
+            }
+          }
+        }
+
+        switch (Objects.requireNonNull(existing)) {
+          case final InFlightOp.Upload activeUpload -> {
+            try {
+              final UploadResult shared = activeUpload.future().get();
+              return new UploadResult(shared.manifest(), shared.objectKeys(), 0L, true);
+            } catch (final InterruptedException e) {
+              Thread.currentThread().interrupt();
+              throw new UncheckedIOException(
+                  new InterruptedIOException(
+                      "Interrupted while awaiting in-flight upload of " + manifestKey));
+            } catch (final ExecutionException e) {
+              final Throwable cause = e.getCause();
+              // If the leader upload was aborted via interruption (e.g. background uploader
+              // closing)
+              // while this caller is still active, retry by running the upload ourselves.
+              if (isInterruptedFailure(cause) && !Thread.currentThread().isInterrupted()) {
+                continue;
+              }
+              rethrowUnchecked(cause);
+            }
+          }
+          case final InFlightOp.Delete activeDelete ->
+              awaitCompletion(activeDelete.future(), manifestKey);
+        }
+      }
+    }
+
+    void delete(final String manifestKey, final Runnable deleter) {
+      while (true) {
+        final InFlightOp existing;
+        final InFlightOp.Delete own;
+        synchronized (inFlight) {
+          existing = inFlight.get(manifestKey);
+          if (existing == null) {
+            own = new InFlightOp.Delete(new CompletableFuture<>());
+            inFlight.put(manifestKey, own);
+          } else {
+            own = null;
+          }
+        }
+
+        if (own != null) {
+          try {
+            deleter.run();
+            own.future().complete(null);
+            return;
+          } catch (final Throwable t) {
+            own.future().completeExceptionally(t);
+            throw t;
+          } finally {
+            synchronized (inFlight) {
+              inFlight.remove(manifestKey, own);
+            }
+          }
+        }
+
+        final CompletableFuture<?> barrier =
+            switch (Objects.requireNonNull(existing)) {
+              case final InFlightOp.Upload u -> u.future();
+              case final InFlightOp.Delete d -> d.future();
+            };
+        awaitCompletion(barrier, manifestKey);
+      }
+    }
+
+    private static void awaitCompletion(
+        final CompletableFuture<?> future, final String manifestKey) {
+      try {
+        future.get();
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new UncheckedIOException(
+            new InterruptedIOException(
+                "Interrupted while awaiting active snapshot operation for " + manifestKey));
+      } catch (final ExecutionException ignored) {
+        // The prior operation failed and removed itself; loop to acquire the slot cleanly.
+      }
+    }
+
+    private static boolean isInterruptedFailure(final @Nullable Throwable t) {
+      for (Throwable cur = t; cur != null; cur = cur.getCause()) {
+        if (cur instanceof InterruptedException || cur instanceof InterruptedIOException) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    private static void rethrowUnchecked(final @Nullable Throwable cause) {
+      if (cause instanceof final RuntimeException re) {
+        throw re;
+      }
+      if (cause instanceof final Error err) {
+        throw err;
+      }
+      if (cause instanceof final IOException ioe) {
+        throw new UncheckedIOException(ioe);
+      }
+      throw new IllegalStateException("Snapshot upload failed", cause);
+    }
+
+    private sealed interface InFlightOp {
+      record Upload(CompletableFuture<UploadResult> future) implements InFlightOp {}
+
+      record Delete(CompletableFuture<Void> future) implements InFlightOp {}
     }
   }
 }

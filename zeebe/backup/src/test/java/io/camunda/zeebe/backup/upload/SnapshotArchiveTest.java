@@ -39,6 +39,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -378,6 +381,109 @@ final class SnapshotArchiveTest {
     // when / then (does not throw)
     archive.delete(LOG_ID, "does-not-exist");
     assertThat(archive.listComplete(LOG_ID)).isEmpty();
+  }
+
+  @Test
+  void shouldShareInFlightUploadAcrossArchiveInstancesWithoutDuplicateFileCopies()
+      throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    final var firstPutStarted = new CountDownLatch(1);
+    final var releaseFirstPut = new CountDownLatch(1);
+    final var filePuts = new AtomicInteger();
+    final ObjectStore gatedStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void putFile(final String key, final Path file) {
+            filePuts.incrementAndGet();
+            firstPutStarted.countDown();
+            try {
+              releaseFirstPut.await(5, TimeUnit.SECONDS);
+            } catch (final InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            super.putFile(key, file);
+          }
+        };
+    final var archiveA = new SnapshotArchive(gatedStore, InstantSource.fixed(FIXED_NOW));
+    final var archiveB = new SnapshotArchive(gatedStore, InstantSource.fixed(FIXED_NOW));
+    final var snapshot =
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("000001.sst", "abc"), "c");
+
+    // when - two concurrent uploads on distinct archive instances sharing the same ObjectStore
+    final var pool = Executors.newFixedThreadPool(2);
+    try {
+      final var firstFuture =
+          pool.submit(() -> archiveA.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
+      assertThat(firstPutStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      final var secondFuture =
+          pool.submit(() -> archiveB.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
+      // Give the second caller time to join the in-flight upload
+      Thread.sleep(50);
+      releaseFirstPut.countDown();
+
+      final UploadResult first = firstFuture.get(5, TimeUnit.SECONDS);
+      final UploadResult second = secondFuture.get(5, TimeUnit.SECONDS);
+
+      // then - each file was uploaded once (1 sst + 1 checksum), second caller shared the result
+      assertThat(filePuts.get()).isEqualTo(2);
+      assertThat(first.alreadyPresent()).isFalse();
+      assertThat(second.alreadyPresent()).isTrue();
+      assertThat(second.uploadedBytes()).isZero();
+      assertThat(second.manifest()).isEqualTo(first.manifest());
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
+  void shouldSerializeOverlappingUploadAndDeleteAcrossArchiveInstances() throws Exception {
+    // given
+    final var backing = new InMemoryObjectStore();
+    final var deletePrefixStarted = new CountDownLatch(1);
+    final var releaseDeletePrefix = new CountDownLatch(1);
+    final ObjectStore gatedStore =
+        new ForwardingObjectStore(backing) {
+          @Override
+          public void deletePrefix(final String prefix) {
+            deletePrefixStarted.countDown();
+            try {
+              releaseDeletePrefix.await(5, TimeUnit.SECONDS);
+            } catch (final InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            super.deletePrefix(prefix);
+          }
+        };
+    final var uploaderArchive = new SnapshotArchive(gatedStore, InstantSource.fixed(FIXED_NOW));
+    final var deleterArchive = new SnapshotArchive(gatedStore, InstantSource.fixed(FIXED_NOW));
+    final var snapshot =
+        createSnapshot("100-1-50-200-0", 100L, 1L, 50L, 40L, 45L, Map.of("000001.sst", "abc"), "c");
+    uploaderArchive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID));
+
+    // when - delete pauses mid-deletePrefix while a concurrent upload starts for the same snapshot
+    final var pool = Executors.newFixedThreadPool(2);
+    try {
+      final var deleteFuture = pool.submit(() -> deleterArchive.delete(LOG_ID, "100-1-50-200-0"));
+      assertThat(deletePrefixStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      final var uploadFuture =
+          pool.submit(
+              () -> uploaderArchive.uploadIfAbsent(LOG_ID, snapshot, Optional.of(HISTORY_ID)));
+      Thread.sleep(50);
+      releaseDeletePrefix.countDown();
+
+      deleteFuture.get(5, TimeUnit.SECONDS);
+      final UploadResult uploaded = uploadFuture.get(5, TimeUnit.SECONDS);
+
+      // then - upload waited for deletePrefix to finish, so the resulting snapshot is intact and
+      // downloadable
+      assertThat(uploaded.alreadyPresent()).isFalse();
+      final DownloadedSnapshot downloaded =
+          uploaderArchive.download(LOG_ID, "100-1-50-200-0", tempDir.resolve("restored-overlap"));
+      assertThat(downloaded.files()).containsKeys("000001.sst", "100-1-50-200-0.checksum");
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   private PersistedSnapshot createSnapshot(

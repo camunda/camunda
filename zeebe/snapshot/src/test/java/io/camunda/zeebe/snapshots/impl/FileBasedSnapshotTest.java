@@ -88,6 +88,40 @@ public final class FileBasedSnapshotTest {
   }
 
   @Test
+  public void shouldReleaseReservationFromReserveCallbackOnSnapshotActor() throws Exception {
+    // given
+    final var snapshotPath = snapshotDir.resolve("snapshot");
+    final Path checksumPath = snapshotDir.resolve("checksum");
+    final var snapshot = createSnapshot(snapshotPath, checksumPath);
+    final var released = new java.util.concurrent.CompletableFuture<Void>();
+
+    // when - release() invoked directly from reserve().onComplete(), which runs on the actor thread
+    snapshot
+        .reserve()
+        .onComplete(
+            (reservation, err) -> {
+              if (err != null) {
+                released.completeExceptionally(err);
+                return;
+              }
+              reservation
+                  .release()
+                  .onComplete(
+                      (ignored, releaseErr) -> {
+                        if (releaseErr != null) {
+                          released.completeExceptionally(releaseErr);
+                        } else {
+                          released.complete(null);
+                        }
+                      });
+            });
+
+    // then
+    released.get(5, java.util.concurrent.TimeUnit.SECONDS);
+    assertThat(snapshot.isReserved()).isFalse();
+  }
+
+  @Test
   public void shouldReleaseSnapshotOnlyAfterAllReservationsAreReleased() throws IOException {
     // given
     final var snapshotPath = snapshotDir.resolve("snapshot");
