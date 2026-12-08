@@ -174,10 +174,12 @@ public class OidcAccessTokenDecoderFactory {
 
   /**
    * Whether the failure means the JWK Set could not be fetched (timeout, I/O error, or an HTTP
-   * error status), which a client may retry. A wrong {@code jwk-set-uri} (404) or a rejected
-   * request (401, 403) is answered as unavailable too, and a 429 is worth retrying. Nimbus gives no
-   * typed status to tell them apart. An unparsable set is not one, because a retry reads the same
-   * answer.
+   * error status), which a client may retry. As in the Camunda Security Library (ADR-0055), every
+   * HTTP error status counts: a wrong {@code jwk-set-uri} (404) or a rejected request (401, 403) is
+   * answered as unavailable until the configuration is fixed, and the WARN of the JWK Set source
+   * names the endpoint. Answering a permanent 4xx otherwise would take the status from the message
+   * text to decide the response, and a 429 must stay retryable. An unparsable set is not a
+   * retrieval failure, because a retry reads the same answer.
    */
   static boolean isJwksRetrievalFailure(final Throwable failure) {
     return failure instanceof JWKSetUnavailableException
