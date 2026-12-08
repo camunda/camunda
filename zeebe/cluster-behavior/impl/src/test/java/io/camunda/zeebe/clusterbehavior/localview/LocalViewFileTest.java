@@ -8,6 +8,7 @@
 package io.camunda.zeebe.clusterbehavior.localview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
@@ -179,6 +180,52 @@ final class LocalViewFileTest {
     assertThat(logs.messages()).isEmpty();
   }
 
+  @Test
+  void shouldIgnoreATempFileLeftByACrash() throws IOException {
+    // given a crash during a write, after the new view was partly written to the temp file
+    final var file = new LocalViewFile(directory);
+    file.write(ClusterBehavior.ofOrdinals(VERSION, 7));
+    Files.write(tempFile(), new byte[] {1, 2, 3});
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 7));
+    assertThat(logs.messages()).isEmpty();
+  }
+
+  @Test
+  void shouldWriteOverATempFileLeftByACrash() throws IOException {
+    // given a temp file left by a crash, longer than the next view
+    Files.write(tempFile(), new byte[1024]);
+    final var file = new LocalViewFile(directory);
+
+    // when
+    file.write(ClusterBehavior.ofOrdinals(VERSION, 7));
+
+    // then
+    assertThat(file.read()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 7));
+    assertThat(logs.messages()).isEmpty();
+  }
+
+  @Test
+  void shouldKeepThePreviousViewWhenAWriteFails() throws IOException {
+    // given
+    final var file = new LocalViewFile(directory);
+    file.write(ClusterBehavior.ofOrdinals(VERSION, 7));
+    // the temp file cannot be written if a directory is in its place
+    Files.createDirectory(tempFile());
+
+    // when
+    final var thrown = catchThrowable(() -> file.write(ClusterBehavior.ofOrdinals(VERSION, 7, 8)));
+
+    // then
+    assertThat(thrown).isInstanceOf(IOException.class);
+    assertThat(new LocalViewFile(directory).read())
+        .isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 7));
+  }
+
   /**
    * Writes a view that is not empty, so that a test can tell the view in the file apart from the
    * empty view it reads when the file is damaged.
@@ -192,6 +239,10 @@ final class LocalViewFileTest {
 
   private void replaceFile(final byte[] content) throws IOException {
     Files.write(directory.resolve(LocalViewFile.FILE_NAME), content);
+  }
+
+  private Path tempFile() {
+    return directory.resolve(LocalViewFile.FILE_NAME + ".tmp");
   }
 
   private void assertLoggedError(final String reason) {
