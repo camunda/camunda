@@ -9,28 +9,19 @@
 import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {HttpResponse} from 'msw';
-import {useSearch} from '@tanstack/react-router';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
-import {
-	mockCurrentUserEndpoint,
-	mockQueryAuditLogsEndpoint,
-	mockQueryDecisionDefinitionsEndpoint,
-	mockQueryProcessDefinitionsEndpoint,
-} from '#/shared-test-modules/mock-handlers';
-import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
+import {mockQueryProcessDefinitionsEndpoint} from '#/shared-test-modules/mock-handlers';
 import {
 	createProcessDefinition,
 	createQueryProcessDefinitionsResponse,
 } from '#/shared-test-modules/api-mocks/process-definitions';
-import {createQueryAuditLogsResponse} from '#/shared-test-modules/api-mocks/audit-logs';
-import {createQueryDecisionDefinitionsResponse} from '#/shared-test-modules/api-mocks/decision-definitions';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
 import {operationsLogSearchSchema} from './operationsLog.schema';
 
 storeSessionState('enabledFeatureFlags', ['processDefinitionSuspension']);
-const {OperationsLog} = await import('./OperationsLog');
+const {Filters} = await import('./Filters');
 clearSessionState('enabledFeatureFlags');
 
 const VERSION_1 = createProcessDefinition({
@@ -40,12 +31,7 @@ const VERSION_1 = createProcessDefinition({
 	version: 1,
 });
 
-function OperationsLogFromUrl() {
-	const search = useSearch({strict: false});
-	return <OperationsLog {...operationsLogSearchSchema.parse(search)} />;
-}
-
-describe('Operations Log definition suspension', () => {
+describe('<Filters /> definition suspension', () => {
 	beforeEach(() => {
 		storeSessionState('clientConfig', createSystemConfiguration());
 	});
@@ -67,21 +53,19 @@ describe('Operations Log definition suspension', () => {
 					}),
 				),
 			}),
-			mockCurrentUserEndpoint({successResponse: HttpResponse.json(createCurrentUser())}),
-			mockQueryDecisionDefinitionsEndpoint({
-				successResponse: HttpResponse.json(createQueryDecisionDefinitionsResponse()),
-			}),
-			mockQueryAuditLogsEndpoint({successResponse: HttpResponse.json(createQueryAuditLogsResponse())}),
 		);
 
-		const screen = await renderWithRouter(OperationsLogFromUrl, {
-			path: '/operate/operations-log',
-			initialEntry: '/operate/operations-log?process=invoice&version=3',
-		});
+		const screen = await renderWithRouter(
+			() => (
+				<div style={{height: '100vh'}}>
+					<Filters search={operationsLogSearchSchema.parse({process: 'invoice', version: 3})} />
+				</div>
+			),
+			{path: '/operate/operations-log'},
+		);
 		const versionField = screen.getByRole('combobox', {name: 'Version'});
 		await expect.element(versionField).toBeEnabled();
-		versionField.element().focus();
-		await userEvent.keyboard('{Space}');
+		await userEvent.click(versionField);
 
 		await expect.element(screen.getByRole('option', {name: '3', exact: true})).toBeVisible();
 		await expect.element(screen.getByRole('option', {name: '2 (Suspended)'})).toBeVisible();

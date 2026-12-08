@@ -17,6 +17,14 @@ class OperateOperationsLogPage extends BasePage {
 		return this.page.getByTestId('operations-log-table');
 	}
 
+	get versionCombobox() {
+		return this.page.getByRole('combobox', {name: 'Version'});
+	}
+
+	versionOption(name: string) {
+		return this.page.getByRole('option', {name, exact: true});
+	}
+
 	get decisionNamesError() {
 		return this.page.getByText("Couldn't load decision names. Audit logs are still available.");
 	}

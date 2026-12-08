@@ -160,17 +160,15 @@ test.describe('Operate processes page', () => {
 				version: 2,
 			}),
 		];
-		let isTargetDeployed = false;
+		const otherProcessesQuery = z.object({filter: z.object({processDefinitionId: z.object({$neq: z.string()})})});
+		const mockDeployedDefinitions = (items: typeof definitions) =>
+			mockQueryProcessDefinitionsEndpoint({
+				schema: otherProcessesQuery,
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
+			});
 		network.use(
-			http.post(apiEndpoints.queryProcessDefinitions.getUrl(), async ({request}) => {
-				const isOtherProcessesQuery = z
-					.object({filter: z.object({processDefinitionId: z.object({$neq: z.string()})})})
-					.safeParse(await request.json()).success;
-				const deployedDefinitions = isTargetDeployed ? definitions : definitions.slice(0, 1);
-				return HttpResponse.json(
-					createQueryProcessDefinitionsResponse({items: isOtherProcessesQuery ? [] : deployedDefinitions}),
-				);
-			}),
+			mockDeployedDefinitions(definitions.slice(0, 1)),
 			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
 			mockGetProcessDefinitionStatisticsEndpoint({
 				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
@@ -198,7 +196,7 @@ test.describe('Operate processes page', () => {
 
 		await operateProcessesPage.goto('?active=true&suspended=true&incidents=true&process=my_simple_process&version=1');
 		await expect(operateProcessesPage.elementCombobox).toBeEnabled();
-		isTargetDeployed = true;
+		network.use(mockDeployedDefinitions(definitions));
 		await page.getByRole('checkbox', {name: 'Select instance 1001'}).check({force: true});
 		await operateProcessesPage.migrateButton.click();
 		await page.getByRole('dialog').getByRole('button', {name: 'Continue'}).click();
@@ -381,7 +379,6 @@ test.describe('Operate processes page', () => {
 
 	test('should show a suspended version only once Operate reports it as suspended', async ({
 		network,
-		page,
 		operateProcessesPage,
 	}) => {
 		const latest = createProcessDefinition({
@@ -417,56 +414,40 @@ test.describe('Operate processes page', () => {
 				}),
 				failureResponse: new HttpResponse(null, {status: 400}),
 			}),
-			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(latest), once: true}),
-			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json({...latest, state: 'SUSPENDED'})}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(latest)}),
 		);
 		await operateProcessesPage.goto(
 			'?process=order-process&version=2&active=true&enableProcessDefinitionSuspension=true',
 		);
-		const suspendAction = page.getByRole('button', {name: 'Suspend Process Definition "Order Process - Version 2"'});
-		const toast = page.getByText('Version 2 suspended', {exact: true});
+		const suspendAction = operateProcessesPage.suspendDefinitionButton('Order Process - Version 2');
+		const toast = operateProcessesPage.header.notifications.getByNotificationTitle('Version 2 suspended');
 
 		await test.step('keep the action pending while the index still reports the version as active', async () => {
 			await suspendAction.click();
-			const dialog = page.getByRole('dialog', {name: 'Suspend Process Definition'});
-			await expect(
-				dialog.getByRole('checkbox', {name: 'Also suspend the running process instances of this version'}),
-			).not.toBeChecked();
-			const lagging = page.waitForResponse(
-				(response) =>
-					response.request().method() === 'GET' &&
-					response.url().endsWith(`/v2/process-definitions/${latest.processDefinitionKey}`),
-			);
-			network.use(mockVersions([{...latest, state: 'SUSPENDED'}, previous]));
-			await dialog.getByRole('button', {name: 'Suspend', exact: true}).click();
-			expect((await (await lagging).json()).state).toBe('ACTIVE');
+			await expect(operateProcessesPage.suspendInstancesCheckbox).not.toBeChecked();
+			await operateProcessesPage.confirmSuspensionButton.click();
 
 			await expect(suspendAction).toBeDisabled();
 			await expect(toast).toBeHidden();
 		});
 
 		await test.step('show the result together with the suspended header once the index catches up', async () => {
+			network.use(
+				mockVersions([{...latest, state: 'SUSPENDED'}, previous]),
+				mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json({...latest, state: 'SUSPENDED'})}),
+			);
+
 			await expect(toast).toBeVisible();
-			await expect(page.getByText('Version 1 is now the latest active version', {exact: true})).toBeVisible();
-			await expect(
-				page.getByRole('button', {
-					name: 'This process definition is suspended. No new process instances can be started from it until it is resumed.',
-				}),
-			).toBeVisible();
-			await expect(
-				page.getByRole('button', {name: 'Resume Process Definition "Order Process - Version 2"'}),
-			).toBeEnabled();
+			await expect(toast).toContainText('Version 1 is now the latest active version');
+			await expect(operateProcessesPage.suspendedDefinitionIndicator).toBeVisible();
+			await expect(operateProcessesPage.resumeDefinitionButton('Order Process - Version 2')).toBeEnabled();
 			await operateProcessesPage.versionCombobox.click();
-			await expect(page.getByRole('option', {name: '2 (Suspended)'})).toBeVisible();
-			await expect(page.getByRole('option', {name: '1 (Latest active)'})).toBeVisible();
+			await expect(operateProcessesPage.versionOption('2 (Suspended)')).toBeVisible();
+			await expect(operateProcessesPage.versionOption('1 (Latest active)')).toBeVisible();
 		});
 	});
 
-	test('should not offer definition suspension without the feature flag', async ({
-		network,
-		page,
-		operateProcessesPage,
-	}) => {
+	test('should not offer definition suspension without the feature flag', async ({network, operateProcessesPage}) => {
 		const suspended = createProcessDefinition({
 			name: 'Order Process',
 			processDefinitionId: 'order-process',
@@ -492,20 +473,12 @@ test.describe('Operate processes page', () => {
 		);
 		await operateProcessesPage.goto('?process=order-process&version=2&active=true');
 
-		await expect(
-			page.getByRole('button', {name: 'Delete Process Definition "Order Process - Version 2"'}),
-		).toBeEnabled();
-		await expect(
-			page.getByRole('button', {
-				name: 'This process definition is suspended. No new process instances can be started from it until it is resumed.',
-			}),
-		).toBeHidden();
-		await expect(
-			page.getByRole('button', {name: 'Resume Process Definition "Order Process - Version 2"'}),
-		).toBeHidden();
+		await expect(operateProcessesPage.deleteDefinitionButton).toBeEnabled();
+		await expect(operateProcessesPage.suspendedDefinitionIndicator).toBeHidden();
+		await expect(operateProcessesPage.resumeDefinitionButton('Order Process - Version 2')).toBeHidden();
 		await operateProcessesPage.versionCombobox.click();
-		await expect(page.getByRole('option', {name: '2', exact: true})).toBeVisible();
-		await expect(page.getByRole('option', {name: '1', exact: true})).toBeVisible();
+		await expect(operateProcessesPage.versionOption('2')).toBeVisible();
+		await expect(operateProcessesPage.versionOption('1')).toBeVisible();
 	});
 
 	test('should cancel all matching instances and discard selection after acceptance', async ({

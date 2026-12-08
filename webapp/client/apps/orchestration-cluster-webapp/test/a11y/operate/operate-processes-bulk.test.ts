@@ -209,7 +209,6 @@ test('should have no accessibility violations in the process definition deletion
 
 test('should have no accessibility violations in the process definition suspension confirmation', async ({
 	network,
-	page,
 	operateProcessesPage,
 	makeAxeBuilder,
 }) => {
@@ -230,16 +229,8 @@ test('should have no accessibility violations in the process definition suspensi
 		}),
 	);
 	await operateProcessesPage.goto('?process=order-process&version=1&enableProcessDefinitionSuspension=true');
-	await page.getByRole('button', {name: 'Suspend Process Definition "Order Process - Version 1"'}).click();
-	await expect(page.getByRole('dialog')).toBeVisible();
-	await page.getByRole('dialog').evaluate(async (dialog) => {
-		const withAncestors = (element: Element | null): Element[] =>
-			element === null ? [] : [element, ...withAncestors(element.parentElement)];
-		await Promise.all(
-			withAncestors(dialog)
-				.flatMap((element) => element.getAnimations())
-				.map((animation) => animation.finished),
-		);
-	});
+	await operateProcessesPage.suspendDefinitionButton('Order Process - Version 1').click();
+	await expect(operateProcessesPage.suspensionDialog).toBeVisible();
+	await waitForModalAnimations(operateProcessesPage.suspensionDialog);
 	expect((await makeAxeBuilder().include('[role="dialog"]').analyze()).violations).toEqual([]);
 });

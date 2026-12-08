@@ -128,6 +128,50 @@ class OperateProcessesPage extends BasePage {
 		return this.deleteDefinitionDialog.getByRole('button', {name: 'Delete', exact: true});
 	}
 
+	get diagramPanel() {
+		return this.page.getByRole('region', {name: 'Diagram Panel'});
+	}
+
+	get diagramHeader() {
+		return this.diagramPanel.locator('header');
+	}
+
+	suspendDefinitionButton(definitionLabel: string) {
+		return this.page.getByRole('button', {name: `Suspend Process Definition "${definitionLabel}"`});
+	}
+
+	resumeDefinitionButton(definitionLabel: string) {
+		return this.page.getByRole('button', {name: `Resume Process Definition "${definitionLabel}"`});
+	}
+
+	get suspendedDefinitionIndicator() {
+		return this.page.getByRole('button', {
+			name: 'This process definition is suspended. No new process instances can be started from it until it is resumed.',
+		});
+	}
+
+	get suspensionDialog() {
+		return this.page.getByRole('dialog', {name: 'Suspend Process Definition', exact: true});
+	}
+
+	get suspendInstancesCheckbox() {
+		return this.suspensionDialog.getByRole('checkbox', {
+			name: 'Also suspend the running process instances of this version',
+		});
+	}
+
+	get confirmSuspensionButton() {
+		return this.suspensionDialog.getByRole('button', {name: 'Suspend', exact: true});
+	}
+
+	async includeRunningInstancesInSuspension() {
+		await this.suspensionDialog.getByText('Also suspend the running process instances of this version').click();
+	}
+
+	versionOption(name: string) {
+		return this.page.getByRole('option', {name, exact: true});
+	}
+
 	get migrationContinueButton() {
 		return this.page.getByRole('dialog').getByRole('button', {name: 'Continue'});
 	}

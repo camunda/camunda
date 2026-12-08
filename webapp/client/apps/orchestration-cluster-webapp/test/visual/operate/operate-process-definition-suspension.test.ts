@@ -38,7 +38,6 @@ import {BPMN_XML} from '#/shared-test-modules/api-mocks/process-definition-xmls'
 import {movePointerAwayFromNavigation} from './movePointerAwayFromNavigation';
 
 const FLAG = 'enableProcessDefinitionSuspension=true';
-const INCLUDE_INSTANCES = 'Also suspend the running process instances of this version';
 const VERSION_3 = createProcessDefinition({
 	name: 'Order Process',
 	processDefinitionId: 'order-process',
@@ -95,48 +94,40 @@ test.beforeEach(({network}) => {
 
 test('should match the diagram panel header snapshot of a suspended version', async ({operateProcessesPage, page}) => {
 	await operateProcessesPage.goto(`?active=true&process=order-process&version=3&${FLAG}`);
-	const panel = page.getByRole('region', {name: 'Diagram Panel'});
-	await expect(
-		panel.getByRole('button', {name: 'Resume Process Definition "Order Process - Version 3"'}),
-	).toBeVisible();
+	await expect(operateProcessesPage.resumeDefinitionButton('Order Process - Version 3')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
-	await expect(panel.locator('header')).toHaveScreenshot();
+	await expect(operateProcessesPage.diagramHeader).toHaveScreenshot();
 });
 
 test('should match the diagram panel header snapshot of an active version', async ({operateProcessesPage, page}) => {
 	await operateProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
-	const panel = page.getByRole('region', {name: 'Diagram Panel'});
-	await expect(
-		panel.getByRole('button', {name: 'Suspend Process Definition "Order Process - Version 2"'}),
-	).toBeVisible();
+	await expect(operateProcessesPage.suspendDefinitionButton('Order Process - Version 2')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
-	await expect(panel.locator('header')).toHaveScreenshot();
+	await expect(operateProcessesPage.diagramHeader).toHaveScreenshot();
 });
 
-test('should match the suspension modal snapshot', async ({operateProcessesPage, page}) => {
+test('should match the suspension modal snapshots', async ({operateProcessesPage, page}) => {
 	await operateProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
-	await page.getByRole('button', {name: 'Suspend Process Definition "Order Process - Version 2"'}).click();
-	const dialog = page.getByRole('dialog', {name: 'Suspend Process Definition'});
-	await expect(dialog.getByRole('checkbox', {name: INCLUDE_INSTANCES})).not.toBeChecked();
+	await operateProcessesPage.suspendDefinitionButton('Order Process - Version 2').click();
 
-	await movePointerAwayFromNavigation(page);
-	await expect(page).toHaveScreenshot();
-});
+	await test.step('capture the modal with the running instances left out', async () => {
+		await expect(operateProcessesPage.suspendInstancesCheckbox).not.toBeChecked();
 
-test('should match the suspension modal snapshot including the running instances', async ({
-	operateProcessesPage,
-	page,
-}) => {
-	await operateProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
-	await page.getByRole('button', {name: 'Suspend Process Definition "Order Process - Version 2"'}).click();
-	const dialog = page.getByRole('dialog', {name: 'Suspend Process Definition'});
-	await dialog.getByText(INCLUDE_INSTANCES).click();
-	await expect(dialog.getByRole('checkbox', {name: INCLUDE_INSTANCES})).toBeChecked();
+		await movePointerAwayFromNavigation(page);
+		await expect(page).toHaveScreenshot('should-match-the-suspension-modal-snapshot-1.png');
+	});
 
-	await movePointerAwayFromNavigation(page);
-	await expect(page).toHaveScreenshot();
+	await test.step('capture the modal including the running instances', async () => {
+		await operateProcessesPage.includeRunningInstancesInSuspension();
+		await expect(operateProcessesPage.suspendInstancesCheckbox).toBeChecked();
+
+		await movePointerAwayFromNavigation(page);
+		await expect(page).toHaveScreenshot(
+			'should-match-the-suspension-modal-snapshot-including-the-running-instances-1.png',
+		);
+	});
 });
 
 test('should match the processes version filter snapshot with suspended and latest active versions', async ({
@@ -145,8 +136,8 @@ test('should match the processes version filter snapshot with suspended and late
 }) => {
 	await operateProcessesPage.goto(`?active=true&process=order-process&version=2&${FLAG}`);
 	await operateProcessesPage.versionCombobox.click();
-	await expect(page.getByRole('option', {name: '3 (Suspended)'})).toBeVisible();
-	await expect(page.getByRole('option', {name: '2 (Latest active)'})).toBeVisible();
+	await expect(operateProcessesPage.versionOption('3 (Suspended)')).toBeVisible();
+	await expect(operateProcessesPage.versionOption('2 (Latest active)')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
 	await expect(operateProcessesPage.filtersPanel).toHaveScreenshot();
@@ -157,10 +148,9 @@ test('should match the operations log version filter snapshot with a suspended v
 	page,
 }) => {
 	await operateOperationsLogPage.goto(`?process=order-process&version=2&${FLAG}`);
-	const versionFilter = page.getByRole('combobox', {name: 'Version'});
-	await expect(versionFilter).toBeEnabled();
-	await versionFilter.click();
-	await expect(page.getByRole('option', {name: '3 (Suspended)'})).toBeVisible();
+	await expect(operateOperationsLogPage.versionCombobox).toBeEnabled();
+	await operateOperationsLogPage.versionCombobox.click();
+	await expect(operateOperationsLogPage.versionOption('3 (Suspended)')).toBeVisible();
 
 	await movePointerAwayFromNavigation(page);
 	await expect(page).toHaveScreenshot();
