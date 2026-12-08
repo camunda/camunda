@@ -415,6 +415,20 @@ class PartitionRestoreServiceTest {
   }
 
   @Test
+  void shouldFailToRestoreWhenTheConfigurationCannotBeStored() throws Exception {
+    // given
+    appendRecord(1, "data");
+    appendRecord(2, "checkpoint");
+    takeSnapshot(1, 1);
+    takeBackup(1, 2);
+    Files.createDirectory(dataDirectoryToRestore.resolve(raftPartition.name() + ".meta"));
+
+    // when - then
+    assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+        .hasRootCauseInstanceOf(IOException.class);
+  }
+
+  @Test
   void shouldNotStoreConfigurationWhenStoringRestoredMembersIsDisabled() throws Exception {
     // given
     appendRecord(1, "data");
