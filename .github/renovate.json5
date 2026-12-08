@@ -823,6 +823,12 @@
       ],
       allowedVersions: "<4",
     },
+    {
+      description: "Same-repo reusable workflows (camunda/camunda/.github/workflows/*@main|@stable/*) must follow the branch, so never pin them to a digest.",
+      matchManagers: ["github-actions"],
+      matchDepNames: ["/^camunda\\/camunda(\\/|$)/"],
+      pinDigests: false,
+    },
   ],
   dockerfile: {
     managerFilePatterns: [
