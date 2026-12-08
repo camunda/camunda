@@ -31,9 +31,6 @@ public class PrimaryStorageBackup implements Cloneable {
   private static final Set<String> LEGACY_CONTINUOUS_BACKUPS_PROPERTIES =
       Set.of("zeebe.broker.experimental.continuousBackups");
 
-  private static final Set<String> LEGACY_LOG_UPLOAD_INTERVAL_PROPERTIES =
-      Set.of("zeebe.broker.data.backup.logUploadInterval");
-
   /**
    * Set the backup store type. Supported values are [NONE, S3, GCS, AZURE, FILESYSTEM]. Default
    * value is NONE.
@@ -182,17 +179,7 @@ public class PrimaryStorageBackup implements Cloneable {
   }
 
   public @Nullable Duration getLogUploadInterval() {
-    // a per-tenant override is bound into this instance, but the legacy fallback only consults the
-    // root key of the global environment, so a bound value must win over the legacy property
-    if (logUploadInterval != null) {
-      return logUploadInterval;
-    }
-    return UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
-        PREFIX + ".log-upload-interval",
-        logUploadInterval,
-        Duration.class,
-        BackwardsCompatibilityMode.SUPPORTED,
-        LEGACY_LOG_UPLOAD_INTERVAL_PROPERTIES);
+    return logUploadInterval;
   }
 
   public void setLogUploadInterval(final @Nullable Duration logUploadInterval) {

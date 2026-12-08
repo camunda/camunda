@@ -632,22 +632,6 @@ public class PrimaryStorageBackupPropertiesTest {
           .hasMessageContaining("camunda.data.primary-storage.backup.continuous");
     }
 
-    @Test
-    void shouldFailToStartWhenLegacyLogUploadIntervalSetWithoutContinuous() {
-      final var app =
-          brokerApp(
-              Map.of(
-                  "zeebe.broker.data.backup.logUploadInterval",
-                  "PT1M",
-                  "camunda.data.secondary-storage.type",
-                  "rdbms"));
-
-      assertThatThrownBy(app::run)
-          .hasRootCauseInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
-          .hasMessageContaining("camunda.data.primary-storage.backup.continuous");
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {"0s", "-10s"})
     void shouldFailToStartWithNonPositiveLogUploadInterval(final String interval) {
@@ -703,26 +687,6 @@ public class PrimaryStorageBackupPropertiesTest {
   }
 
   @Nested
-  @TestPropertySource(
-      properties = {
-        "camunda.data.secondary-storage.type=elasticsearch",
-        "camunda.data.primary-storage.backup.continuous=true",
-        "zeebe.broker.data.backup.logUploadInterval=PT45S"
-      })
-  class LegacyLogUploadIntervalConfiguration {
-    final BackupCfg backupCfg;
-
-    LegacyLogUploadIntervalConfiguration(@Autowired final BrokerBasedProperties brokerCfg) {
-      backupCfg = brokerCfg.getData().getBackup();
-    }
-
-    @Test
-    void shouldBindLegacyLogUploadIntervalAlias() {
-      assertThat(backupCfg.getLogUploadInterval()).isEqualTo(Duration.ofSeconds(45));
-    }
-  }
-
-  @Nested
   class PerTenantDocumentStoreValidation {
 
     private Camunda resolveTenantA(final Map<String, Object> properties) {
@@ -731,22 +695,6 @@ public class PrimaryStorageBackupPropertiesTest {
       UnifiedConfigurationHelper.setCustomEnvironment(environment);
       try {
         return resolveTenantA(environment);
-      } finally {
-        UnifiedConfigurationHelper.setCustomEnvironment(null);
-      }
-    }
-
-    /**
-     * Converts tenant A while the environment is still installed, so that legacy fallbacks resolve
-     * against the root keys of the global environment as they do at broker startup.
-     */
-    private BrokerBasedProperties convertTenantAWithLegacyFallback(
-        final Map<String, Object> properties) {
-      final var environment = new MockEnvironment();
-      environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
-      UnifiedConfigurationHelper.setCustomEnvironment(environment);
-      try {
-        return BrokerBasedPropertiesOverride.convert(resolveTenantA(environment));
       } finally {
         UnifiedConfigurationHelper.setCustomEnvironment(null);
       }
@@ -907,71 +855,6 @@ public class PrimaryStorageBackupPropertiesTest {
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("Backup schedule is mandatory")
           .hasMessageContaining("camunda.data.primary-storage.backup.schedule");
-    }
-
-    @Test
-    void shouldPreferPerTenantLogUploadIntervalOverRootLegacyProperty() {
-      final var converted =
-          convertTenantAWithLegacyFallback(
-              Map.of(
-                  "camunda.data.secondary-storage.type",
-                  "elasticsearch",
-                  "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
-                  "tenanta",
-                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
-                  "tenanta-admin",
-                  "zeebe.broker.data.backup.logUploadInterval",
-                  "PT1M",
-                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.continuous",
-                  "true",
-                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.log-upload-interval",
-                  "PT30S"));
-
-      assertThat(converted.getData().getBackup().getLogUploadInterval())
-          .isEqualTo(Duration.ofSeconds(30));
-    }
-
-    @Test
-    void shouldFallBackToRootLegacyLogUploadIntervalWithoutPerTenantOverride() {
-      final var converted =
-          convertTenantAWithLegacyFallback(
-              Map.of(
-                  "camunda.data.secondary-storage.type",
-                  "elasticsearch",
-                  "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
-                  "tenanta",
-                  "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
-                  "tenanta-admin",
-                  "zeebe.broker.data.backup.logUploadInterval",
-                  "PT1M",
-                  "camunda.physical-tenants.tenanta.data.primary-storage.backup.continuous",
-                  "true"));
-
-      assertThat(converted.getData().getBackup().getLogUploadInterval())
-          .isEqualTo(Duration.ofMinutes(1));
-    }
-
-    @Test
-    void shouldRejectNonPositivePerTenantLogUploadIntervalDespiteRootLegacyProperty() {
-      assertThatThrownBy(
-              () ->
-                  convertTenantAWithLegacyFallback(
-                      Map.of(
-                          "camunda.data.secondary-storage.type",
-                          "elasticsearch",
-                          "camunda.physical-tenants.tenanta.data.secondary-storage.elasticsearch.index-prefix",
-                          "tenanta",
-                          "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
-                          "tenanta-admin",
-                          "zeebe.broker.data.backup.logUploadInterval",
-                          "PT1M",
-                          "camunda.physical-tenants.tenanta.data.primary-storage.backup.continuous",
-                          "true",
-                          "camunda.physical-tenants.tenanta.data.primary-storage.backup.log-upload-interval",
-                          "PT0S")))
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
-          .hasMessageContaining("must be positive");
     }
   }
 
