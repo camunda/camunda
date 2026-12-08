@@ -22,7 +22,12 @@ import {mapQueryError} from '#/shared/http/mapQueryError';
 import {endpoints} from '#/shared/http/endpoints';
 import {queries} from '#/shared/http/queries';
 import {isFirstPageWithRoom, patchListCaches, removeFromListCaches} from '#/shared/http/patchListCaches';
-import {waitUntilReady} from '#/shared/http/waitUntilReady';
+import {
+	SUPERSEDED,
+	getSupersedeGeneration,
+	releaseSupersedeGeneration,
+	waitUntilReady,
+} from '#/shared/http/waitUntilReady';
 
 function compareRolesBySort(a: Role, b: Role, queryKey: QueryKey): number {
 	const body = queryKey[1] as QueryRolesRequestBody | undefined;
@@ -52,9 +57,12 @@ function useRoleMutations() {
 
 	const invalidateRoles = () => queryClient.invalidateQueries({queryKey: ['queryRoles']});
 
-	const reconcileRoles = (confirmed: boolean) => {
-		if (confirmed) {
-			void invalidateRoles();
+	const reconcileRoles = async (ready: unknown) => {
+		if (ready === SUPERSEDED) {
+			return;
+		}
+		if (ready !== undefined) {
+			await invalidateRoles();
 		} else {
 			toast.warning(t('admin.roles.changeNotConfirmed'), {
 				description: t('admin.roles.changeNotConfirmedDescription'),
@@ -81,8 +89,9 @@ function useRoleMutations() {
 			toast.success(t('admin.roles.roleCreated', {name: role.name}));
 
 			void waitUntilReady(queryClient, searchRole(role.roleId), {
+				supersedeKey: `role:${role.roleId}`,
 				isReady: ({items}) => items.some((item) => item.roleId === role.roleId),
-			}).then((ready) => reconcileRoles(ready !== undefined));
+			}).then(reconcileRoles);
 		},
 		onError: async (error) => {
 			if (isDuplicateRoleIdError(error)) {
@@ -112,11 +121,12 @@ function useRoleMutations() {
 			toast.success(t('admin.roles.roleUpdated', {name: role.name}));
 
 			void waitUntilReady(queryClient, searchRole(role.roleId), {
+				supersedeKey: `role:${role.roleId}`,
 				isReady: ({items}) =>
 					items.some(
 						(item) => item.roleId === role.roleId && item.name === role.name && item.description === role.description,
 					),
-			}).then((ready) => reconcileRoles(ready !== undefined));
+			}).then(reconcileRoles);
 		},
 		onError: async (error) => {
 			toast.error(t('admin.roles.updateRoleFailed'), {description: await getErrorMessage(error)});
@@ -139,9 +149,24 @@ function useRoleMutations() {
 			});
 			toast.success(t('admin.roles.roleDeleted', {roleId}));
 
-			void waitUntilReady(queryClient, searchRole(roleId), {
+			const supersedeKey = `role:${roleId}`;
+			const poll = waitUntilReady(queryClient, searchRole(roleId), {
+				supersedeKey,
+				holdGeneration: true,
 				isReady: ({items}) => items.every((item) => item.roleId !== roleId),
-			}).then((ready) => reconcileRoles(ready !== undefined));
+			});
+			const generation = getSupersedeGeneration(supersedeKey);
+			void poll.then(async (ready) => {
+				await reconcileRoles(ready);
+				if (ready !== undefined && ready !== SUPERSEDED && getSupersedeGeneration(supersedeKey) === generation) {
+					removeFromListCaches(queryClient, {
+						queryKeyPrefix: ['queryRoles'],
+						id: roleId,
+						getId: (role: Role) => role.roleId,
+					});
+				}
+				releaseSupersedeGeneration(supersedeKey, generation);
+			});
 		},
 		onError: async (error) => {
 			toast.error(t('admin.roles.deleteRoleFailed'), {description: await getErrorMessage(error)});
