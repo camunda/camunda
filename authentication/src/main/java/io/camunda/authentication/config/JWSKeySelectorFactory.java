@@ -18,11 +18,13 @@ import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jose.util.DefaultResourceRetriever;
 import com.nimbusds.jose.util.events.EventListener;
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -38,7 +40,7 @@ import org.springframework.util.StringUtils;
  *
  * <p>This class provides a default set of secure algorithms (RSA and EC families).
  */
-public class JWSKeySelectorFactory {
+public class JWSKeySelectorFactory implements AutoCloseable {
 
   /** Name of the shared scheduler thread, so a thread dump identifies it. */
   static final String REFRESH_SCHEDULER_THREAD_NAME = "camunda-jwks-refresh-scheduler";
@@ -88,6 +90,10 @@ public class JWSKeySelectorFactory {
 
   private final Set<JWSAlgorithm> jwsAlgorithms;
   private final Timings timings;
+
+  /** Every source built, so {@link #close()} can stop their scheduled refreshes. */
+  private final List<JwksFailureLoggingSource<SecurityContext>> sources =
+      new CopyOnWriteArrayList<>();
 
   public JWSKeySelectorFactory() {
     this(DEFAULT_JWS_ALGORITHMS);
@@ -217,9 +223,35 @@ public class JWSKeySelectorFactory {
   }
 
   /** Reports the source's failures at WARN, also when a subclass overrides createJWKSource. */
-  private static JWKSource<SecurityContext> withFailureLogging(
+  private JWKSource<SecurityContext> withFailureLogging(
       final JWKSource<SecurityContext> source, final URL jwkSetUri) {
-    return new JwksFailureLoggingSource<>(source, jwkSetUri);
+    final var logging = new JwksFailureLoggingSource<>(source, jwkSetUri);
+    sources.add(logging);
+    return logging;
+  }
+
+  /**
+   * Stops the background refresh of every source this factory built. The refresh scheduler is
+   * shared and outlives the factory, and it holds each source it has scheduled, so a source that is
+   * never closed keeps polling its endpoint after its Spring context is gone. The shared executors
+   * keep running.
+   *
+   * <p>Nimbus has no closed state: a fetch that is already in flight when this runs schedules one
+   * more refresh when it completes, and that source then keeps polling. The window is the length of
+   * one fetch (at most the read timeout) at context shutdown, which a closed flag here could not
+   * shut, because the background fetch does not pass through this factory's wrapper.
+   */
+  @Override
+  public void close() {
+    for (final var source : sources) {
+      try {
+        source.close();
+      } catch (final IOException | RuntimeException e) {
+        LOG.debug(
+            "Closing the JWK source [{}] failed ({})", source, FailureDescription.describe(e));
+      }
+    }
+    sources.clear();
   }
 
   /**
