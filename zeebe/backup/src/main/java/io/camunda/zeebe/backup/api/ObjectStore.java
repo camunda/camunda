@@ -23,19 +23,20 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Synchronous, raw-byte object storage scoped to the configured base path of the {@link
- * BackupStore} it is obtained from.
+ * Synchronous, raw-byte object storage scoped to its configured root prefix. When obtained from
+ * {@link BackupStore#objectStore()}, all keys are isolated under the dedicated {@value
+ * BackupStore#STREAMING_DIRECTORY_NAME}{@code /} subtree of the backup store's base path, so calls
+ * cannot collide with {@code contents/}, {@code manifests/}, or {@code metadata/}.
  *
  * <p>All operations perform blocking I/O and are safe to call concurrently from virtual threads or
  * dedicated blocking worker threads; stores bound their own internal concurrency where required. Do
  * not invoke {@code ObjectStore} methods directly on Zeebe actor threads or event-loop threads —
  * offload calls to a blocking or virtual-thread executor instead.
  *
- * <p>Object keys are relative to the store's base path, use {@code /} as separator, are non-empty,
- * must not start or end with {@code /}, and must not contain empty segments ({@code //}), {@code .}
- * or {@code ..} segments, backslashes, or NUL bytes. Key layout is the caller's responsibility;
- * keys must not collide with the {@code contents/}, {@code manifests/}, or {@code metadata/}
- * prefixes owned by {@link BackupStore}.
+ * <p>Object keys are relative to the store's root prefix, use {@code /} as separator, are
+ * non-empty, must not start or end with {@code /}, and must not contain empty segments ({@code
+ * //}), {@code .} or {@code ..} segments, backslashes, or NUL bytes. Key layout within that root is
+ * the caller's responsibility.
  *
  * <p>Semantics shared by all implementations:
  *
@@ -109,7 +110,10 @@ public interface ObjectStore {
 
   /**
    * Opens a streaming read of the whole object without buffering it in memory, or returns {@link
-   * Optional#empty()} if the object does not exist. Callers own closing the returned stream.
+   * Optional#empty()} if the object does not exist. Callers own closing the returned stream
+   * promptly and must not invoke other operations on the same store (or any store sharing its
+   * concurrency semaphore) while holding an open stream, as open streams hold concurrency permits
+   * until closed.
    */
   Optional<InputStream> openStream(String key);
 
@@ -126,7 +130,9 @@ public interface ObjectStore {
    * Opens a streaming read of up to {@code length} bytes starting at {@code offset}, clipped at the
    * end of the object. Returns an empty stream if the object exists and {@code offset} is at or
    * past its end, or {@link Optional#empty()} if the object does not exist. Callers own closing the
-   * returned stream.
+   * returned stream promptly and must not invoke other operations on the same store (or any store
+   * sharing its concurrency semaphore) while holding an open stream, as open streams hold
+   * concurrency permits until closed.
    */
   Optional<InputStream> openRange(String key, long offset, long length);
 
@@ -144,7 +150,13 @@ public interface ObjectStore {
   /** Deletes the object; no-op if it does not exist. */
   void delete(String key);
 
-  /** Deletes all objects whose key starts with {@code prefix}; no-op if none exist. */
+  /**
+   * Deletes all objects whose key starts with {@code prefix}; no-op if none exist.
+   *
+   * <p>{@code prefix} must be non-empty and end with {@code /} (validated by {@link
+   * #validateDeletePrefix(String)}) so a single call cannot wipe the entire store root or
+   * accidentally delete sibling prefixes (e.g. {@code "backup-1"} matching {@code "backup-10/"}).
+   */
   void deletePrefix(String prefix);
 
   /**
@@ -210,6 +222,19 @@ public interface ObjectStore {
       throw new IllegalArgumentException("Invalid object prefix '%s'".formatted(prefix));
     }
     validateSegments(prefix, "object prefix", true);
+  }
+
+  /**
+   * Validates a prefix passed to {@link #deletePrefix(String)}: must be a valid prefix that is
+   * non-empty and ends with {@code /}, preventing accidental root wipes or sibling-prefix matches.
+   */
+  static void validateDeletePrefix(final String prefix) {
+    if (prefix == null || prefix.isEmpty() || !prefix.endsWith("/")) {
+      throw new IllegalArgumentException(
+          "Invalid delete prefix '%s', expected a non-empty prefix ending with '/'"
+              .formatted(prefix));
+    }
+    validatePrefix(prefix);
   }
 
   /** Validates an optional exclusive {@code startAfter} cursor. */

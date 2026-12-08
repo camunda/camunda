@@ -26,6 +26,7 @@ import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -39,6 +40,15 @@ import org.junit.jupiter.api.io.TempDir;
 public interface ObjectStoreContractTest {
 
   ObjectStore store();
+
+  /**
+   * Returns whether this store and its runtime environment can persist non-ASCII object keys.
+   * Defaults to {@code true}; filesystem tests may override this to return {@code false} on hosts
+   * using a 7-bit ASCII filename encoding (such as {@code C}/{@code POSIX} locale).
+   */
+  default boolean supportsNonAsciiKeys() {
+    return true;
+  }
 
   private static String uniquePrefix() {
     return "contract-" + UUID.randomUUID() + "/";
@@ -355,6 +365,11 @@ public interface ObjectStoreContractTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> store().deletePrefix("a/../b/"))
         .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> store().deletePrefix("")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> store().deletePrefix("no-trailing-slash"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> store().deletePrefix("a/b"))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -395,6 +410,8 @@ public interface ObjectStoreContractTest {
 
   @Test
   default void shouldListInUtf8ByteOrder() {
+    Assumptions.assumeTrue(
+        supportsNonAsciiKeys(), "Store environment does not support non-ASCII keys");
     // given: U+E000 sorts before U+10000 in UTF-8, but after its UTF-16 surrogate pair
     final var prefix = uniquePrefix();
     final var bmp = prefix + "\uE000";

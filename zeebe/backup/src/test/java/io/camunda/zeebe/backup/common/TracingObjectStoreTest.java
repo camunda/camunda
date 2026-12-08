@@ -29,11 +29,14 @@ import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
 
 final class TracingObjectStoreTest {
 
@@ -263,6 +266,25 @@ final class TracingObjectStoreTest {
     final var span = onlySpan();
     assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
     assertThat(Span.current().getSpanContext().isValid()).isFalse();
+  }
+
+  @Test
+  void shouldRecordPutStagedFileWithDistinctOperationName(@TempDir final Path tempDir)
+      throws IOException {
+    // given
+    final var store = traced(backing);
+    final var source = tempDir.resolve("staged.bin");
+    Files.write(source, new byte[] {1, 2, 3, 4});
+
+    // when
+    store.putStagedFile(key, source);
+
+    // then
+    final var span = onlySpan();
+    assertThat(span.getName()).isEqualTo("objectstore.put_staged_file");
+    assertThat(span.getAttributes().get(OPERATION)).isEqualTo("put_staged_file");
+    assertThat(span.getAttributes().get(KEY)).isEqualTo(key);
+    assertThat(span.getAttributes().get(BYTES)).isEqualTo(4L);
   }
 
   private ObjectStore traced(final ObjectStore delegate) {

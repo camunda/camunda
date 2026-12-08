@@ -102,6 +102,22 @@ final class MeteredObjectStoreTest {
   }
 
   @Test
+  void shouldRecordPutStagedFileDistinctlyFromPutFile(@TempDir final Path tempDir)
+      throws IOException {
+    // given
+    final var source = tempDir.resolve("staged.bin");
+    Files.write(source, new byte[] {1, 2, 3, 4, 5, 6});
+
+    // when
+    store.putStagedFile(key, source);
+
+    // then
+    assertThat(requests(Operation.PUT_STAGED_FILE, Outcome.OK)).isOne();
+    assertThat(bytes(Operation.PUT_STAGED_FILE, Direction.UPLOAD)).isEqualTo(6);
+    assertThat(requests(Operation.PUT_FILE, Outcome.OK)).isZero();
+  }
+
+  @Test
   void shouldPreserveFailureAndNotCountBytesWhenPutFileSourceIsMissing(
       @TempDir final Path tempDir) {
     // when

@@ -151,11 +151,7 @@ public final class InMemoryObjectStore implements ObjectStore {
 
   @Override
   public void deletePrefix(final String prefix) {
-    ObjectStore.validatePrefix(prefix);
-    if (prefix.isEmpty()) {
-      entries.clear();
-      return;
-    }
+    ObjectStore.validateDeletePrefix(prefix);
     final var toDelete = new ArrayList<String>();
     for (final var key : entries.tailMap(prefix, true).keySet()) {
       if (!key.startsWith(prefix)) {

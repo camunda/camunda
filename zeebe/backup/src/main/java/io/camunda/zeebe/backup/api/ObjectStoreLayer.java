@@ -16,6 +16,24 @@ import java.util.Objects;
  * <p>Layers compose like functions: {@code inner.andThen(outer).wrap(store)} is equivalent to
  * {@code outer.wrap(inner.wrap(store))}, so calls pass through {@code outer} first. Extend {@link
  * ForwardingObjectStore} to implement a layer that only overrides the operations it decorates.
+ *
+ * <p><strong>Recommended layer order:</strong> place {@link
+ * io.camunda.zeebe.backup.metrics.MeteredObjectStore} (and {@link
+ * io.camunda.zeebe.backup.common.TracingObjectStore}) <em>inside</em> {@link
+ * io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore}:
+ *
+ * <pre>{@code
+ * meteredLayer
+ *     .andThen(TracingObjectStore.layer(openTelemetry))
+ *     .andThen(ConcurrencyLimitingObjectStore.layer(permits))
+ *     .wrap(rawStore);
+ * }</pre>
+ *
+ * <p>This way metrics measure raw store latency and actual in-flight backend transfers after the
+ * concurrency guard rather than time spent queued waiting for a permit. When obtaining a store from
+ * {@link BackupStore}, pass the metrics/tracing layer to {@link
+ * BackupStore#objectStore(ObjectStoreLayer)} so it is placed inside any store-owned concurrency
+ * limiter.
  */
 @FunctionalInterface
 public interface ObjectStoreLayer {

@@ -92,7 +92,7 @@ public final class TracingObjectStore extends ForwardingObjectStore {
 
   @Override
   public void putStagedFile(final String key, final Path file) {
-    final var span = startSpan("put_file", KEY, key);
+    final var span = startSpan("put_staged_file", KEY, key);
     inSpan(
         span,
         () -> {

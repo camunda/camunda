@@ -129,6 +129,7 @@ public enum ObjectStoreMetricsDoc implements ExtendedMeterDocumentation {
   public enum Operation {
     PUT("put"),
     PUT_FILE("put_file"),
+    PUT_STAGED_FILE("put_staged_file"),
     GET("get"),
     GET_TO_FILE("get_to_file"),
     OPEN_STREAM("open_stream"),

@@ -32,9 +32,18 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Every operation holds one permit while it runs. {@link #openStream(String)} and {@link
  * #openRange(String, long, long)} hold their permit until the returned stream is closed, because
- * the stream keeps its connection open; callers must close streams promptly. {@link
- * #awaitReplication(java.util.Collection)} does not take a permit, since it may wait for store-side
- * replication for a long time without transferring data.
+ * the stream keeps its connection open; callers must close streams promptly.
+ *
+ * <p><strong>Non-reentrant with open streams:</strong> callers must not invoke other operations on
+ * the same store (or on any other component sharing the same semaphore) while holding an open
+ * stream returned by {@code openStream} or {@code openRange}. Otherwise, when concurrent callers
+ * fill all permits with open streams and then block waiting for a second permit (for example,
+ * reading a stream while writing back to the store), every caller can deadlock waiting for a permit
+ * held by another caller. Always close or buffer/stage the stream before making a follow-up store
+ * call.
+ *
+ * <p>{@link #awaitReplication(java.util.Collection)} does not take a permit, since it may wait for
+ * store-side replication for a long time without transferring data.
  *
  * <p>If the calling thread is interrupted while waiting for a permit, the interrupt flag is
  * restored and an {@link UncheckedIOException} wrapping an {@link InterruptedIOException} is

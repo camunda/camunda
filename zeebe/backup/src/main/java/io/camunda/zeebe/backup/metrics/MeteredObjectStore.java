@@ -141,8 +141,8 @@ public final class MeteredObjectStore extends ForwardingObjectStore implements A
 
   @Override
   public void putStagedFile(final String key, final Path file) {
-    record(Operation.PUT_FILE, () -> super.putStagedFile(key, file));
-    countFileBytes(Operation.PUT_FILE, file);
+    record(Operation.PUT_STAGED_FILE, () -> super.putStagedFile(key, file));
+    countFileBytes(Operation.PUT_STAGED_FILE, file);
   }
 
   @Override
@@ -365,7 +365,7 @@ public final class MeteredObjectStore extends ForwardingObjectStore implements A
   private Counter registerBytesCounter(final Operation operation) {
     final var direction =
         switch (operation) {
-          case PUT, PUT_FILE -> Direction.UPLOAD;
+          case PUT, PUT_FILE, PUT_STAGED_FILE -> Direction.UPLOAD;
           default -> Direction.DOWNLOAD;
         };
     return Counter.builder(BYTES_TRANSFERRED.getName())
