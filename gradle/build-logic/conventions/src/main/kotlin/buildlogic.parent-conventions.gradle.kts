@@ -70,6 +70,11 @@ val forcedModules =
       "com.google.errorprone:error_prone_annotations" to
         "com-google-errorprone-error-prone-core",
       "org.slf4j:slf4j-api" to "slf4j",
+      // grpc-xds runtime dependencies; see version.cel in the parent POM.
+      "dev.cel:common" to "cel",
+      "dev.cel:protobuf" to "cel",
+      "dev.cel:runtime" to "cel",
+      "org.threeten:threeten-extra" to "threeten-extra",
     )
     .map { (module, versionKey) -> "$module:${versionCatalog.requiredVersion(versionKey)}" }
     .toTypedArray()

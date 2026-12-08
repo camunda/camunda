@@ -27,6 +27,7 @@ internal fun VersionCatalogBuilder.catalogVersions(
   version("awssdk", pomVersion("version.awssdk"))
   version("bouncycastle", pomVersion("version.bouncycastle"))
   version("caffeine", pomVersion("version.caffeine"))
+  version("cel", pomVersion("version.cel"))
   version("camunda", pomVersion("version.camunda"))
   version("classgraph", pomVersion("version.classgraph"))
   version(
@@ -232,6 +233,7 @@ internal fun VersionCatalogBuilder.catalogVersions(
   version("swagger-parser", pomVersion("version.swagger-parser"))
   version("testcontainers", pomVersion("version.testcontainers"))
   version("tc-keycloak", pomVersion("version.tc-keycloak"))
+  version("threeten-extra", pomVersion("version.threeten-extra"))
   version("thymeleaf", pomVersion("version.thymeleaf"))
   version("tomcat", pomVersion("version.tomcat"))
   version("toxiproxy", pomVersion("version.toxiproxy"))

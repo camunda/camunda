@@ -208,7 +208,8 @@ final class StreamJobsTest {
     awaitStreamRegistered(uniqueId);
     zeebe.stop().start().awaitCompleteTopology();
 
-    // then
+    // then - since grpc-java 1.86, the client may see the force-closed stream as CANCELLED instead
+    // of UNAVAILABLE when the gateway shuts down; job workers recreate the stream on either code
     assertThat((Future<?>) stream)
         .failsWithin(Duration.ofSeconds(10))
         .withThrowableThat()
@@ -216,7 +217,7 @@ final class StreamJobsTest {
         .asInstanceOf(InstanceOfAssertFactories.throwable(StatusRuntimeException.class))
         .extracting(StatusRuntimeException::getStatus)
         .extracting(Status::getCode)
-        .isEqualTo(Code.UNAVAILABLE);
+        .isIn(Code.UNAVAILABLE, Code.CANCELLED);
   }
 
   private void awaitStreamRegistered(final String jobType) {
