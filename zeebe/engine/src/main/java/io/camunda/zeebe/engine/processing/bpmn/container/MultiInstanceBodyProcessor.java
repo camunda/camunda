@@ -117,10 +117,7 @@ public final class MultiInstanceBodyProcessor
 
     eventSubscriptionBehavior.unsubscribeFromEvents(context);
 
-    element
-        .getLoopCharacteristics()
-        .getOutputCollection()
-        .ifPresent(variableName -> stateBehavior.propagateVariable(context, variableName));
+    multiInstanceOutputCollectionBehavior.propagateOutputCollection(element, context);
 
     compensationSubscriptionBehaviour.createCompensationSubscription(element, context);
 

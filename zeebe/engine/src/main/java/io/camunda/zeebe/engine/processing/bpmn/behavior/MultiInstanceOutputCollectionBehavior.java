@@ -59,6 +59,15 @@ public final class MultiInstanceOutputCollectionBehavior {
     stateBehavior.setLocalVariable(context, variableName, outputCollectionBuffer, 0, length);
   }
 
+  /** Propagates the output collection of the multi-instance body, when the body has one. */
+  public void propagateOutputCollection(
+      final ExecutableMultiInstanceBody element, final BpmnElementContext context) {
+    element
+        .getLoopCharacteristics()
+        .getOutputCollection()
+        .ifPresent(variableName -> stateBehavior.propagateVariable(context, variableName));
+  }
+
   public Either<Failure, Void> updateOutputCollection(
       final ExecutableMultiInstanceBody element,
       final BpmnElementContext childContext,
