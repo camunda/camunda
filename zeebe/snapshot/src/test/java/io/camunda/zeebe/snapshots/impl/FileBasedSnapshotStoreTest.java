@@ -507,6 +507,37 @@ public class FileBasedSnapshotStoreTest {
   }
 
   @Test
+  public void shouldDeleteSupersededSnapshotWhenItsLastReservationIsReleased() {
+    // given - a snapshot superseded while reserved survives the newer snapshot's cleanup
+    final var reservedSnapshot = takeTransientSnapshot(1, snapshotStore).persist().join();
+    final var reservation = reservedSnapshot.reserve().join();
+    final var newSnapshot = takeTransientSnapshot(2, snapshotStore).persist().join();
+    assertThat(reservedSnapshot.getPath()).exists();
+
+    // when - no further snapshot is taken, as on an idle partition
+    reservation.release().join();
+
+    // then
+    assertThat(snapshotStore.getAvailableSnapshots().join()).containsExactly(newSnapshot);
+    assertThat(reservedSnapshot.getPath()).doesNotExist();
+    assertThat(snapshotStore.getCompactionBound().join()).isEqualTo(newSnapshot.getIndex());
+  }
+
+  @Test
+  public void shouldKeepLatestSnapshotWhenItsLastReservationIsReleased() {
+    // given
+    final var latestSnapshot = takeTransientSnapshot(1, snapshotStore).persist().join();
+    final var reservation = latestSnapshot.reserve().join();
+
+    // when
+    reservation.release().join();
+
+    // then
+    assertThat(snapshotStore.getAvailableSnapshots().join()).containsExactly(latestSnapshot);
+    assertThat(latestSnapshot.getPath()).exists();
+  }
+
+  @Test
   public void shouldRestartWithAReceivedSnapshot() throws IOException {
     // given
     final Map<String, Long> fileChecksums = new HashMap<>();

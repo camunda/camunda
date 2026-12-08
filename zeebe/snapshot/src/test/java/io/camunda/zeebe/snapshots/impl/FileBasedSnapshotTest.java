@@ -199,6 +199,7 @@ public final class FileBasedSnapshotTest {
         metadata,
         metadataBytes.length,
         s -> {},
+        s -> {},
         actor.getActorControl());
   }
 
