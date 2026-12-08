@@ -792,6 +792,17 @@ const OWNER_REPO = String.raw `([A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*)`;
 const SHORTHAND = new RegExp(KW + `(?:${OWNER_REPO})?#(\\d+)`, 'gi');
 // Full GitHub URLs: ".../owner/repo/issues/12" or ".../pull/12".
 const URL = new RegExp(KW + String.raw `https?:\/\/github\.com\/${OWNER_REPO}\/(?:issues|pull)\/(\d+)`, 'gi');
+/** "Backport of #N" is a marker however it is phrased ("Manual backport of",
+ *  "This is a manual backport of"), except in prose ABOUT a backport: right
+ *  after "the" ("the backport of #N", "the 8.8 backport of #N") or a negation
+ *  ("not a backport of #N", "isn't a ..."), on the same line, with at most
+ *  one token between — one not ending a clause, so "Fixes the flake. Backport
+ *  of #N" is still a marker. */
+const PROSE_BEFORE_BACKPORT = /(?:\bthe|\bnot\s+a|\bisn['’]t\s+a)(?:\s+\S*[^\s.,;:!?])?\s*$/i;
+function isProse(text, index) {
+    const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+    return PROSE_BEFORE_BACKPORT.test(text.slice(lineStart, index));
+}
 function kindOf(keyword) {
     if (keyword && BACKPORT.test(keyword))
         return 'backport';
@@ -821,9 +832,15 @@ function parseRefs(text) {
         if (seen.has(match.index))
             return;
         seen.add(match.index);
-        const keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+        let keyword = match[1] ? match[1].toLowerCase().replace(/\s+/g, ' ') : null;
+        let raw = match[0].trim();
+        if (keyword !== null && BACKPORT.test(keyword) && isProse(text, match.index)) {
+            // Demoted to the bare ref it would be without the keyword.
+            keyword = null;
+            raw = raw.slice(match[1].length).replace(/^[\s:]+/, '');
+        }
         refs.push({
-            raw: match[0].trim(),
+            raw,
             number: Number(num),
             repo: repo ?? null,
             keyword,
