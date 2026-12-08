@@ -9,6 +9,7 @@
 import {test, expect} from '#/pw-modules/test-extend';
 import {HttpResponse} from 'msw';
 import {z} from 'zod';
+import type {ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {
 	mockCurrentUserEndpoint,
 	mockGetBatchOperationEndpoint,
@@ -75,6 +76,14 @@ const BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>`;
 
+function mockOrderVersions(items: ProcessDefinition[]) {
+	return mockQueryProcessDefinitionsEndpoint({
+		schema: z.object({filter: z.object({processDefinitionId: z.object({$eq: z.literal('order')})})}),
+		successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
+		failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+	});
+}
+
 function mockSuspendedAndDeletedVersions() {
 	const suspended = createProcessDefinition({
 		processDefinitionId: 'order',
@@ -83,19 +92,11 @@ function mockSuspendedAndDeletedVersions() {
 		version: 3,
 		state: 'SUSPENDED',
 	});
-	return mockQueryProcessDefinitionsEndpoint({
-		schema: z.object({filter: z.object({processDefinitionId: z.object({$eq: z.literal('order')})})}),
-		successResponse: HttpResponse.json(
-			createQueryProcessDefinitionsResponse({
-				items: [
-					suspended,
-					{...suspended, processDefinitionKey: '2251799813685222', version: 2, state: 'ACTIVE'},
-					{...suspended, processDefinitionKey: '2251799813685111', version: 1, state: 'DELETED'},
-				],
-			}),
-		),
-		failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
-	});
+	return mockOrderVersions([
+		suspended,
+		{...suspended, processDefinitionKey: '2251799813685222', version: 2, state: 'ACTIVE'},
+		{...suspended, processDefinitionKey: '2251799813685111', version: 1, state: 'DELETED'},
+	]);
 }
 
 test.use({handlers: [defaultOperatePreviewProcessesHandlers, {scope: 'test'}]});
@@ -151,14 +152,8 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 			state: 'SUSPENDED',
 		});
 		const active = {...suspended, state: 'ACTIVE' as const};
-		const mockVersions = (items: (typeof suspended)[]) =>
-			mockQueryProcessDefinitionsEndpoint({
-				schema: z.object({filter: z.object({processDefinitionId: z.object({$eq: z.literal('order')})})}),
-				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
-				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
-			});
 		network.use(
-			mockVersions([suspended]),
+			mockOrderVersions([suspended]),
 			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
 			mockGetProcessDefinitionStatisticsEndpoint({
 				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
@@ -184,7 +179,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 
 		await expect(operatePreviewProcessesPage.suspendedBadge).toBeVisible();
 		await operatePreviewProcessesPage.resumeDefinitionButton('Order process - Version 1').click();
-		network.use(mockVersions([active]));
+		network.use(mockOrderVersions([active]));
 		await operatePreviewProcessesPage.confirmResumptionButton.click();
 
 		await expect(operatePreviewProcessesPage.notification('Version 1 resumed')).toBeVisible();
@@ -203,12 +198,9 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 			processDefinitionKey: '2251799813685279',
 			version: 1,
 		});
+		const suspended = {...active, state: 'SUSPENDED' as const};
 		network.use(
-			mockQueryProcessDefinitionsEndpoint({
-				schema: z.object({filter: z.object({processDefinitionId: z.object({$eq: z.literal('order')})})}),
-				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [active]})),
-				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
-			}),
+			mockOrderVersions([active]),
 			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
 			mockGetProcessDefinitionStatisticsEndpoint({
 				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
@@ -226,7 +218,7 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 				}),
 				failureResponse: new HttpResponse(null, {status: 400}),
 			}),
-			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json({...active, state: 'SUSPENDED'})}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(suspended)}),
 			mockGetBatchOperationEndpoint({
 				successResponse: HttpResponse.json(createBatchOperation({batchOperationKey: '2251799813685999'})),
 			}),
@@ -237,8 +229,10 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 
 		await operatePreviewProcessesPage.suspendDefinitionButton('Order process - Version 1').click();
 		await operatePreviewProcessesPage.includeRunningInstancesInSuspension();
+		network.use(mockOrderVersions([suspended]));
 		await operatePreviewProcessesPage.confirmSuspensionButton.click();
 		await expect(operatePreviewProcessesPage.notification('Version 1 suspended')).toBeVisible();
+		await expect(operatePreviewProcessesPage.suspendedBadge).toBeVisible();
 		await operatePreviewProcessesPage.operationDetailsButton.click();
 
 		await expect(page).toHaveURL(/\/operate-preview\/batch-operations\/2251799813685999$/);
