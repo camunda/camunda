@@ -30,7 +30,7 @@ jobs:
     permissions:
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Detect changes against the base branch
       - name: Detect changes
         uses: ./.github/actions/paths-filter
