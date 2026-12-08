@@ -150,7 +150,8 @@ public class OidcAccessTokenDecoderFactory {
 
   /**
    * Reports a failure to fetch the JWK Set ({@link JWKSetUnavailableException}), which a client may
-   * retry, as {@link IdentityProviderUnavailableException}. A {@link JWKSetParseException} and
+   * retry, as {@link IdentityProviderUnavailableException}. That includes an HTTP error status from
+   * the JWK Set endpoint, which Nimbus reports as an I/O error. A {@link JWKSetParseException} and
    * every other failure are rethrown unchanged.
    */
   static JwtDecoder wrapJwksRetrievalFailures(final JwtDecoder delegate) {
@@ -168,7 +169,13 @@ public class OidcAccessTokenDecoderFactory {
     };
   }
 
-  /** Whether the failure means the JWK Set could not be fetched, which a client may retry. */
+  /**
+   * Whether the failure means the JWK Set could not be fetched (timeout, I/O error, or an HTTP
+   * error status), which a client may retry. A wrong {@code jwk-set-uri} (404) or a rejected
+   * request (401, 403) is answered as unavailable too, and a 429 is worth retrying. Nimbus gives no
+   * typed status to tell them apart. An unparsable set is not one, because a retry reads the same
+   * answer.
+   */
   static boolean isJwksRetrievalFailure(final Throwable failure) {
     return failure instanceof JWKSetUnavailableException
         && !(failure instanceof JWKSetParseException);

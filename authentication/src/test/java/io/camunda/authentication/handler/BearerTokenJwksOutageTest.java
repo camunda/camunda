@@ -29,6 +29,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -43,9 +45,10 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
- * A bearer token that arrives while the JWKS endpoint cannot be reached is answered 503 with {@code
- * Retry-After}, through the real API security chain. The JWKS endpoint never answers with a usable
- * key set in this class, so no test can warm the cache for another.
+ * A bearer token that arrives while the JWKS endpoint cannot be reached or answers with an HTTP
+ * error is answered 503 with {@code Retry-After}, through the real API security chain. The JWKS
+ * endpoint never answers with a usable key set in this class, so no test can warm the cache for
+ * another.
  */
 @SuppressWarnings({"SpringBootApplicationProperties", "WrongPropertyKeyValueDelimiter"})
 @AutoConfigureMockMvc
@@ -115,6 +118,19 @@ final class BearerTokenJwksOutageTest {
     wireMock.stubFor(
         get(urlEqualTo(ENDPOINT_JWKS))
             .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+    // when
+    final var result = callApi(mockMvcTester, validToken(KEY, wireMock.getPort()));
+
+    // then
+    assertIdentityProviderUnavailable(result);
+  }
+
+  @ParameterizedTest(name = "HTTP {0}")
+  @ValueSource(ints = {401, 403, 404, 429, 500, 503})
+  void shouldAnswer503WhenTheJwksEndpointAnswersWithAnHttpError(final int status) {
+    // given
+    wireMock.stubFor(get(urlEqualTo(ENDPOINT_JWKS)).willReturn(aResponse().withStatus(status)));
 
     // when
     final var result = callApi(mockMvcTester, validToken(KEY, wireMock.getPort()));
