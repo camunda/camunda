@@ -36,9 +36,9 @@ import org.junit.Test;
  */
 public final class CallActivityStubJobKindTest {
 
-  private static final AtomicLong STUB_KEY_SEQUENCE = new AtomicLong(1L << 40);
-
   @ClassRule public static final EngineRule ENGINE = EngineRule.singlePartition();
+
+  private static final AtomicLong STUB_KEY_SEQUENCE = new AtomicLong(1L << 40);
 
   @Rule public final RecordingExporterTestWatcher watcher = new RecordingExporterTestWatcher();
 
