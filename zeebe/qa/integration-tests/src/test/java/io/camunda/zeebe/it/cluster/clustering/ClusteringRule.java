@@ -882,10 +882,8 @@ public class ClusteringRule extends ExternalResource {
   }
 
   Collection<Path> getSegments(final Broker broker) {
-    try {
-      return Files.list(getSegmentsDirectory(broker))
-          .filter(path -> path.toString().endsWith(".log"))
-          .collect(Collectors.toList());
+    try (final var files = Files.list(getSegmentsDirectory(broker))) {
+      return files.filter(path -> path.toString().endsWith(".log")).collect(Collectors.toList());
     } catch (final IOException e) {
       throw new UncheckedIOException(e);
     }
