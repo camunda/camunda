@@ -379,7 +379,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.pom_info.outputs.x_version_node }}
-      - uses: camunda/infra-global-github-actions/setup-yarn-cache@20cb58c9ce170db539d649284bae2c35440ababd # setup-yarn-cache-1.0.3
+      - uses: camunda/infra-global-github-actions/setup-yarn-cache@9547751e1748d096c559639f012fd6c20315e8ab # setup-yarn-cache-1.0.4
         with:
           directory: optimize/client
       - name: Install dependencies
