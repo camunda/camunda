@@ -67,6 +67,37 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
   }
 
   @TestTemplate
+  void shouldNotBeBlockedByProcessInstanceWithoutStorageOrdinal(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final ProcessInstanceForListViewEntity withoutOrdinal =
+              processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+          final ProcessInstanceForListViewEntity withOrdinal =
+              processInstanceForListViewEntity("2020-01-01T00:00:00+00:00", STORAGE_ORDINAL2);
+
+          store(listViewTemplate, STORAGE_ORDINAL1, client, withoutOrdinal);
+          store(listViewTemplate, STORAGE_ORDINAL2, client, withOrdinal);
+
+          client.refresh(testPrefix);
+
+          // when
+          final var deleted = job.execute();
+
+          // then
+          assertThat(deleted).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+
+          verifyDeleted(listViewTemplate, STORAGE_ORDINAL2, client, withOrdinal);
+          verifyExists(listViewTemplate, STORAGE_ORDINAL1, client, withoutOrdinal);
+        });
+  }
+
+  @TestTemplate
   void shouldDeleteFromOneOrdinalAtATime(
       final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
     withTask(

@@ -304,13 +304,12 @@ abstract class DeletionRepositoryIT {
   }
 
   @Test
-  void shouldTreatProcessInstancesWithoutStorageOrdinalAsMainIndex() throws IOException {
+  void shouldExcludeProcessInstancesWithoutStorageOrdinal() throws IOException {
     // given
     final var now = OffsetDateTime.now();
-    final var withoutOrdinal = processInstance(1L, PARTITION_ID, now.minusHours(2));
+    final var withoutOrdinal = processInstance(1L, PARTITION_ID, now.minusHours(5));
     searchClientAdapter.index(withoutOrdinal.getId(), ordinalIndex(1), withoutOrdinal);
-    // older, but has a storage ordinal so sorts after those without one
-    indexProcessInstance(1, 2L, PARTITION_ID, now.minusHours(5));
+    indexProcessInstance(1, 2L, PARTITION_ID, now.minusHours(2));
     searchClientAdapter.refresh(listViewTemplate.getFullQualifiedName());
 
     // when
@@ -321,8 +320,8 @@ abstract class DeletionRepositoryIT {
         .succeedsWithin(REQUEST_TIMEOUT)
         .satisfies(
             batch -> {
-              assertThat(batch.storageOrdinal()).isEqualTo(StorageOrdinalRelated.MAIN_INDEX);
-              assertThat(batch.processInstanceKeys()).containsExactly(1L);
+              assertThat(batch.storageOrdinal()).isEqualTo(1);
+              assertThat(batch.processInstanceKeys()).containsExactly(2L);
             });
   }
 
