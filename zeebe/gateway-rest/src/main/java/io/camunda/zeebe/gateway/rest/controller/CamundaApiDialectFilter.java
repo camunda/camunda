@@ -20,7 +20,7 @@ import java.io.IOException;
 import org.springframework.web.util.UrlPathHelper;
 
 /**
- * Writes the {@code Camunda-Api-Version} response header on every Orchestration Cluster REST
+ * Writes the {@code Camunda-API-Dialect} response header on every Orchestration Cluster REST
  * ({@code /v2/**}) response, including error and unauthenticated responses.
  *
  * <p>The value is {@link VersionUtil#getVersion()}, the same string already returned as {@code
@@ -45,9 +45,9 @@ import org.springframework.web.util.UrlPathHelper;
  * <p>Tenant-prefixed REST paths ({@code /physical-tenants/{id}/v2/...}) are treated as {@code /v2}
  * after the tenant prefix. Non-REST paths (actuator, swagger, management) are left unchanged.
  */
-public final class CamundaApiVersionFilter extends HttpFilter {
+public final class CamundaApiDialectFilter extends HttpFilter {
 
-  public static final String CAMUNDA_API_VERSION_HEADER = "Camunda-Api-Version";
+  public static final String CAMUNDA_API_DIALECT_HEADER = "Camunda-API-Dialect";
 
   private static final String V2_PREFIX = "/v2";
   private static final String V2_PREFIX_WITH_SLASH = "/v2/";
@@ -61,8 +61,8 @@ public final class CamundaApiVersionFilter extends HttpFilter {
       return;
     }
     final String version = VersionUtil.getVersion();
-    response.setHeader(CAMUNDA_API_VERSION_HEADER, version);
-    chain.doFilter(request, new VersionPreservingResponse(response, version));
+    response.setHeader(CAMUNDA_API_DIALECT_HEADER, version);
+    chain.doFilter(request, new DialectPreservingResponse(response, version));
   }
 
   private static boolean isOrchestrationClusterRestPath(final HttpServletRequest request) {
@@ -115,14 +115,14 @@ public final class CamundaApiVersionFilter extends HttpFilter {
   }
 
   /**
-   * Restores {@code Camunda-Api-Version} after {@link HttpServletResponse#reset()}, which the
+   * Restores {@code Camunda-API-Dialect} after {@link HttpServletResponse#reset()}, which the
    * authentication-failure handler uses to rebuild a 401/403.
    */
-  private static final class VersionPreservingResponse extends HttpServletResponseWrapper {
+  private static final class DialectPreservingResponse extends HttpServletResponseWrapper {
 
     private final String version;
 
-    private VersionPreservingResponse(final HttpServletResponse response, final String version) {
+    private DialectPreservingResponse(final HttpServletResponse response, final String version) {
       super(response);
       this.version = version;
     }
@@ -130,7 +130,7 @@ public final class CamundaApiVersionFilter extends HttpFilter {
     @Override
     public void reset() {
       super.reset();
-      super.setHeader(CAMUNDA_API_VERSION_HEADER, version);
+      super.setHeader(CAMUNDA_API_DIALECT_HEADER, version);
     }
   }
 }
