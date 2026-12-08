@@ -28,6 +28,7 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.engine.api.HubFanout;
 import io.camunda.zeebe.gateway.GatewayFactory;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.CloseableSilently;
@@ -119,7 +120,8 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       final SecretStoreRegistries secretStoreRegistries,
       final ResolvedDataDirectory resolvedDataDirectory,
       final ObjectProvider<SchemaInitializer> schemaInitializer,
-      final FanoutFactory hubFanoutFactory,
+      // none without camunda.hub.base-url: the cluster is not connected to Hub
+      final ObjectProvider<FanoutFactory> hubFanoutFactory,
       // Spring Boot provides a bean also when the SDK is disabled; none exists only without its
       // autoconfiguration
       final ObjectProvider<OpenTelemetry> openTelemetry) {
@@ -145,7 +147,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     this.secretStoreRegistries = secretStoreRegistries;
     this.resolvedDataDirectory = resolvedDataDirectory;
     this.schemaInitializer = schemaInitializer;
-    this.hubFanoutFactory = hubFanoutFactory;
+    this.hubFanoutFactory = hubFanoutFactory.getIfAvailable(() -> HubFanout.NOT_CONNECTED);
   }
 
   @Bean(destroyMethod = "close")

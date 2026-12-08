@@ -21,6 +21,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 final class HubFanoutConfigurationTest {
 
+  private static final String BASE_URL = "https://hub.example.com";
+
   private final ApplicationContextRunner contextRunner =
       new ApplicationContextRunner()
           .withBean(UnifiedConfiguration.class)
@@ -33,19 +35,24 @@ final class HubFanoutConfigurationTest {
         .withBean(Camunda.class, () -> camundaWithBaseUrl(null))
         .run(
             context -> {
-              assertThat(context).getBean(FanoutFactory.class).isSameAs(HubFanout.NOT_CONNECTED);
+              assertThat(context).doesNotHaveBean(FanoutFactory.class);
               assertThat(context).doesNotHaveBean(RequestAuthenticator.class);
             });
   }
 
   @Test
+  void shouldConnectNoHubWithABlankBaseUrl() {
+    // when - then
+    withBaseUrl(" ").run(context -> assertThat(context).doesNotHaveBean(FanoutFactory.class));
+  }
+
+  @Test
   void shouldConnectToHubWithTheStubAuthenticator() {
     // when - then
-    contextRunner
-        .withBean(Camunda.class, () -> camundaWithBaseUrl("https://hub.example.com"))
+    withBaseUrl(BASE_URL)
         .run(
             context -> {
-              assertThat(context).getBean(FanoutFactory.class).isNotSameAs(HubFanout.NOT_CONNECTED);
+              assertThat(context).hasSingleBean(FanoutFactory.class);
               assertThat(
                       HubFanoutConfiguration.requestAuthenticator(
                           context.getBeanProvider(RequestAuthenticator.class)))
@@ -59,12 +66,11 @@ final class HubFanoutConfigurationTest {
     final var authenticator = new FixedHeader();
 
     // when - then
-    contextRunner
-        .withBean(Camunda.class, () -> camundaWithBaseUrl("https://hub.example.com"))
+    withBaseUrl(BASE_URL)
         .withBean(RequestAuthenticator.class, () -> authenticator)
         .run(
             context -> {
-              assertThat(context).getBean(FanoutFactory.class).isNotSameAs(HubFanout.NOT_CONNECTED);
+              assertThat(context).hasSingleBean(FanoutFactory.class);
               assertThat(
                       HubFanoutConfiguration.requestAuthenticator(
                           context.getBeanProvider(RequestAuthenticator.class)))
@@ -79,6 +85,13 @@ final class HubFanoutConfigurationTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("tenant-a")
         .hasMessageContaining("camunda.hub.base-url");
+  }
+
+  /** The condition reads the property and the bean reads the unified configuration: set both. */
+  private ApplicationContextRunner withBaseUrl(final String baseUrl) {
+    return contextRunner
+        .withPropertyValues("camunda.hub.base-url=" + baseUrl)
+        .withBean(Camunda.class, () -> camundaWithBaseUrl(baseUrl));
   }
 
   private static Camunda camundaWithBaseUrl(final String baseUrl) {
