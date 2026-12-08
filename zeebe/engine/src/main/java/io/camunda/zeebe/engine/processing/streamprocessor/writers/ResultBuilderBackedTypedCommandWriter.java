@@ -45,13 +45,16 @@ final class ResultBuilderBackedTypedCommandWriter extends AbstractResultBuilderB
 
   @Override
   public void appendIsolatedCommand(final long key, final Intent intent, final RecordValue value) {
-    final var metadata =
-        new RecordMetadata()
-            .recordType(RecordType.COMMAND)
-            .intent(intent)
-            .rejectionType(RejectionType.NULL_VAL)
-            .rejectionReason("");
-    resultBuilder().appendIsolatedCommand(key, value, metadata);
+    appendIsolatedCommand(key, intent, value, FollowUpCommandMetadata.empty());
+  }
+
+  @Override
+  public void appendIsolatedCommand(
+      final long key,
+      final Intent intent,
+      final RecordValue value,
+      final FollowUpCommandMetadata metadata) {
+    resultBuilder().appendIsolatedCommand(key, value, commandMetadata(intent, metadata));
   }
 
   @Override
@@ -68,17 +71,19 @@ final class ResultBuilderBackedTypedCommandWriter extends AbstractResultBuilderB
       final Intent intent,
       final RecordValue value,
       final FollowUpCommandMetadata commandMetadata) {
-    final var metadata =
-        new RecordMetadata()
-            .recordType(RecordType.COMMAND)
-            .intent(intent)
-            .rejectionType(RejectionType.NULL_VAL)
-            .rejectionReason("")
-            .operationReference(commandMetadata.operationReference())
-            .batchOperationReference(commandMetadata.batchOperationReference())
-            .authorization(commandMetadata.authInfo())
-            .internalOperation(commandMetadata.internalOperationReference());
+    resultBuilder().appendRecord(key, value, commandMetadata(intent, commandMetadata));
+  }
 
-    resultBuilder().appendRecord(key, value, metadata);
+  private static RecordMetadata commandMetadata(
+      final Intent intent, final FollowUpCommandMetadata commandMetadata) {
+    return new RecordMetadata()
+        .recordType(RecordType.COMMAND)
+        .intent(intent)
+        .rejectionType(RejectionType.NULL_VAL)
+        .rejectionReason("")
+        .operationReference(commandMetadata.operationReference())
+        .batchOperationReference(commandMetadata.batchOperationReference())
+        .authorization(commandMetadata.authInfo())
+        .internalOperation(commandMetadata.internalOperationReference());
   }
 }
