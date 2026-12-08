@@ -35,6 +35,8 @@ import org.junit.jupiter.params.provider.CsvFileSource;
 final class LocalViewFileCompatibilityTest {
 
   private static final String GOLDEN_FILE = "/golden/8.11.csv";
+  // the name is part of the format too: renaming the file would lose the view on update
+  private static final String FILE_NAME = ".cluster-behavior.meta";
 
   @TempDir private Path directory;
 
@@ -45,7 +47,7 @@ final class LocalViewFileCompatibilityTest {
       throws IOException {
     // given
     final var expected = expected(version, ordinals);
-    Files.write(directory.resolve(LocalViewFile.FILE_NAME), HexFormat.of().parseHex(bytes));
+    Files.write(directory.resolve(FILE_NAME), HexFormat.of().parseHex(bytes));
 
     // when
     final var read = new LocalViewFile(directory).read();
@@ -67,7 +69,7 @@ final class LocalViewFileCompatibilityTest {
     new LocalViewFile(directory).write(view);
 
     // then
-    final var written = Files.readAllBytes(directory.resolve(LocalViewFile.FILE_NAME));
+    final var written = Files.readAllBytes(directory.resolve(FILE_NAME));
     assertThat(HexFormat.of().formatHex(written)).isEqualTo(bytes);
   }
 
