@@ -13,6 +13,13 @@ import {variableSearchResultSchema} from './gen/zod/variableSearchResultSchema';
 import type {VariableSearchQuery} from './gen/types/VariableSearchQuery';
 import type {VariableSearchQueryResult} from './gen/types/VariableSearchQueryResult';
 import type {VariableSearchResult} from './gen/types/VariableSearchResult';
+import {variableHistoryItemSearchQueryResultSchema} from './gen/zod/variableHistoryItemSearchQueryResultSchema';
+import {variableHistoryItemSearchQuerySchema} from './gen/zod/variableHistoryItemSearchQuerySchema';
+import {variableHistoryItemSearchResultSchema} from './gen/zod/variableHistoryItemSearchResultSchema';
+import type {VariableHistoryItemSearchQuery} from './gen/types/VariableHistoryItemSearchQuery';
+import type {VariableHistoryItemSearchQueryResult} from './gen/types/VariableHistoryItemSearchQueryResult';
+import type {VariableHistoryItemSearchResult} from './gen/types/VariableHistoryItemSearchResult';
+import type {VariableHistoryItemVariableOperationTypeEnumKey} from './gen/types/VariableHistoryItemVariableOperationTypeEnum';
 
 // The search result is used because it includes `isTruncated`. `GET /variables/{key}` returns `VariableResult`, which has no `isTruncated`.
 const variableSchema = variableSearchResultSchema;
@@ -23,6 +30,17 @@ type QueryVariablesRequestBody = VariableSearchQuery;
 
 const queryVariablesResponseBodySchema = variableSearchQueryResultSchema;
 type QueryVariablesResponseBody = VariableSearchQueryResult;
+
+const variableHistoryItemSchema = variableHistoryItemSearchResultSchema;
+type VariableHistoryItem = VariableHistoryItemSearchResult;
+
+const queryVariableHistoryRequestBodySchema = variableHistoryItemSearchQuerySchema;
+type QueryVariableHistoryRequestBody = VariableHistoryItemSearchQuery;
+
+const queryVariableHistoryResponseBodySchema = variableHistoryItemSearchQueryResultSchema;
+type QueryVariableHistoryResponseBody = VariableHistoryItemSearchQueryResult;
+
+type VariableHistoryVariableOperationType = VariableHistoryItemVariableOperationTypeEnumKey;
 
 const getVariable = {
 	method: 'GET',
@@ -35,6 +53,30 @@ const queryVariables = {
 		`/${API_VERSION}/variables/search${truncateValues !== undefined ? `?truncateValues=${truncateValues}` : ''}` as const,
 } as const satisfies Endpoint<{truncateValues?: boolean}>;
 
-export {getVariable, queryVariables, variableSchema, queryVariablesRequestBodySchema, queryVariablesResponseBodySchema};
+const queryVariableHistory = {
+	method: 'POST',
+	getUrl: ({truncateValues} = {}) =>
+		`/${API_VERSION}/variables/history/search${truncateValues !== undefined ? `?truncateValues=${truncateValues}` : ''}` as const,
+} as const satisfies Endpoint<{truncateValues?: boolean}>;
 
-export type {Variable, QueryVariablesRequestBody, QueryVariablesResponseBody};
+export {
+	getVariable,
+	queryVariables,
+	queryVariableHistory,
+	variableSchema,
+	queryVariablesRequestBodySchema,
+	queryVariablesResponseBodySchema,
+	variableHistoryItemSchema,
+	queryVariableHistoryRequestBodySchema,
+	queryVariableHistoryResponseBodySchema,
+};
+
+export type {
+	Variable,
+	QueryVariablesRequestBody,
+	QueryVariablesResponseBody,
+	VariableHistoryItem,
+	QueryVariableHistoryRequestBody,
+	QueryVariableHistoryResponseBody,
+	VariableHistoryVariableOperationType,
+};

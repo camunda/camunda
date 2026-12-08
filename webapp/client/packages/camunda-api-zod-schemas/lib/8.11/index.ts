@@ -106,7 +106,7 @@ import {
 	queryVariablesByUserTask,
 	updateUserTask,
 } from './user-task';
-import {getVariable, queryVariables} from './variable';
+import {getVariable, queryVariables, queryVariableHistory} from './variable';
 import {queryJobs, activateJobs, failJob, throwJobError, completeJob, updateJob} from './job';
 import {
 	getProcessDefinition,
@@ -276,6 +276,7 @@ const endpoints = {
 	createProcessInstance,
 	getVariable,
 	queryVariables,
+	queryVariableHistory,
 	queryJobs,
 	activateJobs,
 	failJob,
@@ -871,9 +872,16 @@ export {
 	variableSchema,
 	queryVariablesRequestBodySchema,
 	queryVariablesResponseBodySchema,
+	variableHistoryItemSchema,
+	queryVariableHistoryRequestBodySchema,
+	queryVariableHistoryResponseBodySchema,
 	type Variable,
 	type QueryVariablesResponseBody,
 	type QueryVariablesRequestBody,
+	type VariableHistoryItem,
+	type QueryVariableHistoryRequestBody,
+	type QueryVariableHistoryResponseBody,
+	type VariableHistoryVariableOperationType,
 } from './variable';
 export {
 	processDefinitionStatisticSchema,
