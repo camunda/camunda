@@ -210,28 +210,50 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 
 		historyTest(
-			'should let the user inspect each full historical value and retry an unavailable one',
+			'should compare previous and new values, recover a failed truncated read, and open the full diff',
 			async ({network, openHistory, page}) => {
 				const mockFullValue = mockGetVariableHistoryItemEndpoint(updated.variableHistoryItemKey);
-				network.use(mockFullValue({successResponse: new HttpResponse(null, {status: 500})}));
+				network.use(mockFullValue({successResponse: new HttpResponse(null, {status: 500}), delay: 500}));
 				await openHistory();
 				const table = page.getByRole('table', {name: 'Changes of order'});
-				const first = table.getByRole('row').filter({hasText: 'Instance created'});
-				await first.getByRole('button', {name: 'Show full value'}).click();
-				await expect(table.getByRole('code')).toHaveText('"new"');
-				await first.getByRole('button', {name: 'Hide full value'}).click();
+				const createdRow = table.getByRole('row').filter({hasText: 'Instance created'});
+				await createdRow.getByRole('button', {name: 'Expand change'}).click();
+				const previous = table.getByRole('group', {name: 'Previous value'});
+				const next = table.getByRole('group', {name: 'New value'});
+				await expect(previous.getByText('Initial value')).toBeVisible();
+				await expect(next).toBeVisible();
+				await expect(table.getByRole('button', {name: 'Copy to clipboard'})).toHaveCount(1);
+				await createdRow.getByRole('button', {name: 'Collapse change'}).click();
+
 				await table
 					.getByRole('row')
 					.filter({hasText: 'Variables set'})
-					.getByRole('button', {name: 'Show full value'})
+					.getByRole('button', {name: 'Expand change'})
 					.click();
-				await expect(table.getByText("Couldn't load the full historical value")).toBeVisible({timeout: 20_000});
+				await expect(table.getByText('Loading change')).toBeVisible();
+				await expect(table.getByText("Couldn't load this change")).toBeVisible({timeout: 20_000});
 
 				network.use(mockFullValue({successResponse: HttpResponse.json({...updated, value: '"paid in full"'})}));
 				await table.getByRole('button', {name: 'Try again'}).click();
-				await expect(table.getByRole('code')).toHaveText('"paid in full"');
-				await table.getByRole('button', {name: 'Hide full value'}).click();
-				await expect(table.getByText('"paid in full"')).not.toBeVisible();
+				await expect(previous).toBeVisible();
+				await expect(next).toBeVisible();
+				await expect(table.getByText("Couldn't load this change")).not.toBeVisible();
+				await expect(table.getByRole('button', {name: 'Copy to clipboard'})).toHaveCount(2);
+				await previous.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await next.getByRole('button', {name: 'Copy to clipboard'}).click();
+				await table.getByRole('button', {name: 'Open full diff'}).click();
+				await expect(page.getByRole('dialog', {name: /Change of order by demo/})).toBeVisible();
+				await page.keyboard.press('Escape');
+				await expect(page.getByRole('button', {name: 'Open full diff'})).toBeFocused();
+				await table
+					.getByRole('row')
+					.filter({hasText: 'Variables set'})
+					.getByRole('button', {name: 'Collapse change'})
+					.click();
+				const sortButton = table.getByRole('button', {name: /Sort by time,/});
+				await sortButton.click();
+				await expect(sortButton).toBeFocused();
+				await expect(table.getByRole('button', {name: /Sort by time,/})).toBeVisible();
 			},
 		);
 
@@ -269,3 +291,52 @@ for (const [view, documentsRole, selectedAttribute] of [
 		);
 	});
 }
+
+const carbonRemountTest = test.extend<{openHistory: () => Promise<void>}>({
+	openHistory: async ({operateProcessInstancePage}, use) => {
+		await use(async () => {
+			await operateProcessInstancePage.goto(
+				PROCESS_INSTANCE_ID,
+				`/variables?enableVariableHistory=true&variableHistory=${variable.variableKey}`,
+			);
+		});
+	},
+});
+
+carbonRemountTest.describe('Carbon variable history remount', () => {
+	carbonRemountTest.use({handlers: [processInstancePanelErrorBaseHandlers, {scope: 'test'}]});
+	carbonRemountTest.beforeEach(({network}) => {
+		const nonTruncatedUpdated = {...updated, isTruncated: false};
+		network.use(
+			mockGetProcessInstanceEndpoint({
+				successResponse: HttpResponse.json(createProcessInstance({state: 'COMPLETED'})),
+			}),
+			mockQueryVariablesEndpoint({successResponse: HttpResponse.json(createPaginatedResponse({items: [variable]}))}),
+			mockGetVariableEndpoint({successResponse: HttpResponse.json(variable)}),
+			historyPage([nonTruncatedUpdated, created]),
+		);
+	});
+
+	carbonRemountTest(
+		'should keep expanded state across tab remount and reopen collapsed after leaving history',
+		async ({openHistory, page}) => {
+			await openHistory();
+			const table = page.getByRole('table', {name: 'Changes of order'});
+			const updatedRow = table.getByRole('row').filter({hasText: 'Variables set'});
+			await updatedRow.getByRole('button', {name: 'Expand change'}).click();
+			await expect(updatedRow.getByRole('button', {name: 'Collapse change'})).toBeVisible();
+
+			await page.getByRole('link', {name: 'Listeners'}).click();
+			await page.getByRole('link', {name: 'Variables'}).click();
+
+			const remountedRow = page
+				.getByRole('table', {name: 'Changes of order'})
+				.getByRole('row')
+				.filter({hasText: 'Variables set'});
+			await expect(remountedRow.getByRole('button', {name: 'Collapse change'})).toBeVisible();
+			await page.getByRole('button', {name: 'Back to variables'}).click();
+			await page.getByRole('button', {name: 'View history of order'}).click();
+			await expect(remountedRow.getByRole('button', {name: 'Expand change'})).toBeVisible();
+		},
+	);
+});

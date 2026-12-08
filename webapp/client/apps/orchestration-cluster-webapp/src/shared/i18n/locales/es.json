@@ -2395,7 +2395,27 @@
 					"fullValueError": "No pudimos cargar el valor histórico completo",
 					"fullValueForbidden": "No tiene permiso para ver el valor histórico completo",
 					"forbidden": "No tiene permiso para ver el historial de esta variable",
-					"forbiddenInfo": "Contacte con su administrador para solicitar acceso."
+					"forbiddenInfo": "Contacte con su administrador para solicitar acceso.",
+					"expandRow": "Expandir cambio",
+					"collapseRow": "Contraer cambio",
+					"previousValue": "Valor anterior",
+					"newValue": "Valor nuevo",
+					"initialValue": "Valor inicial",
+					"notRecorded": "No registrado",
+					"openFullDiff": "Abrir comparación completa",
+					"fullDiffTitle": "Cambio de {{name}} por {{actor}} el {{time}}",
+					"close": "Cerrar",
+					"loadingChange": "Cargando cambio",
+					"entryError": "No pudimos cargar este cambio",
+					"entryForbidden": "No tiene permiso para ver este cambio",
+					"operationTypes": {
+						"CREATE": "Creada",
+						"UPDATE": "Actualizada"
+					},
+					"meta": {
+						"changeType": "Tipo de cambio",
+						"elementInstanceKey": "Clave de instancia de elemento"
+					}
 				}
 			},
 			"operations": {

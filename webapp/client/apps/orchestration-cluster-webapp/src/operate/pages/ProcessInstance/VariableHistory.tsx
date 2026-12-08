@@ -109,9 +109,12 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				</MessageContainer>
 			) : (
 				<VariableHistoryTable
+					variableKey={variableKey}
 					variableName={history.name}
 					items={history.items}
 					order={history.order}
+					nextPageCursor={history.nextPageCursor}
+					isPlaceholderData={history.isPlaceholderData}
 					sortLabel={history.sortLabel}
 					resolveElementName={history.resolveElementName}
 					onSort={history.toggleSort}

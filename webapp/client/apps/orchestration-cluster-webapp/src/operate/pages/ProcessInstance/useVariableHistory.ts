@@ -18,8 +18,10 @@ import {useProcessInstancePage} from './useProcessInstancePage';
 import {variableQuery} from './variables.queries';
 import {POLLING_INTERVAL_MS} from './processInstance.queries';
 import {variableHistoryQuery, variableScopeElementInstanceQuery} from './variableHistory.queries';
+import {useVariableHistoryContext} from './useVariableHistoryContext';
 
 function useVariableHistory(variableKey: string) {
+	const {setExpandedRows, scrollPositionRef} = useVariableHistoryContext();
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const {processInstanceId, processInstance, search} = useProcessInstancePage();
@@ -124,6 +126,8 @@ function useVariableHistory(variableKey: string) {
 				: null,
 		retry: () => void (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch()),
 		hasNextPage: !isPreviousOrder && history.hasNextPage,
+		nextPageCursor: !isPreviousOrder && history.hasNextPage ? (lastPage?.page.endCursor ?? null) : null,
+		isPlaceholderData: history.isPlaceholderData || isPreviousOrder,
 		isFetchingNextPage: history.isFetchingNextPage,
 		fetchNextPage: () => {
 			if (!isPreviousOrder && history.hasNextPage && !history.isFetching && history.error === null) {
@@ -131,6 +135,8 @@ function useVariableHistory(variableKey: string) {
 			}
 		},
 		back: () => {
+			setExpandedRows(null);
+			scrollPositionRef.current = null;
 			void navigate({
 				to: '.',
 				search: (current) => ({

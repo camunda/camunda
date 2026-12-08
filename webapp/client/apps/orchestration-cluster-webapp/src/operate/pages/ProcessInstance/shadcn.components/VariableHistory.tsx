@@ -88,11 +88,13 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 				/>
 			) : (
 				<>
-					<div className="min-h-0 flex-1">
+					<div className="@container min-h-0 flex-1">
 						<VariableHistoryTable
 							variableName={history.name}
 							items={history.items}
 							order={history.order}
+							nextPageCursor={history.nextPageCursor}
+							isPlaceholderData={history.isPlaceholderData}
 							sortLabel={history.sortLabel}
 							isLoading={history.isLoading}
 							hasNextPage={history.hasNextPage}

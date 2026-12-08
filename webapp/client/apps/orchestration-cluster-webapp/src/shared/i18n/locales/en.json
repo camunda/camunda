@@ -2407,7 +2407,27 @@
 					"fullValueError": "Couldn't load the full historical value",
 					"fullValueForbidden": "You don't have permission to view the full historical value",
 					"forbidden": "You don't have permission to view the history of this variable",
-					"forbiddenInfo": "Contact your admin to request access."
+					"forbiddenInfo": "Contact your admin to request access.",
+					"expandRow": "Expand change",
+					"collapseRow": "Collapse change",
+					"previousValue": "Previous value",
+					"newValue": "New value",
+					"initialValue": "Initial value",
+					"notRecorded": "Not recorded",
+					"openFullDiff": "Open full diff",
+					"fullDiffTitle": "Change of {{name}} by {{actor}} at {{time}}",
+					"close": "Close",
+					"loadingChange": "Loading change",
+					"entryError": "Couldn't load this change",
+					"entryForbidden": "You don't have permission to view this change",
+					"operationTypes": {
+						"CREATE": "Created",
+						"UPDATE": "Updated"
+					},
+					"meta": {
+						"changeType": "Change type",
+						"elementInstanceKey": "Element instance key"
+					}
 				}
 			},
 			"operations": {

@@ -2395,7 +2395,27 @@
 					"fullValueError": "Wir konnten den vollständigen historischen Wert nicht laden",
 					"fullValueForbidden": "Sie haben keine Berechtigung, den vollständigen historischen Wert anzuzeigen",
 					"forbidden": "Sie haben keine Berechtigung, den Verlauf dieser Variable anzuzeigen",
-					"forbiddenInfo": "Wenden Sie sich an Ihren Admin, um Zugriff anzufordern."
+					"forbiddenInfo": "Wenden Sie sich an Ihren Admin, um Zugriff anzufordern.",
+					"expandRow": "Änderung aufklappen",
+					"collapseRow": "Änderung zuklappen",
+					"previousValue": "Vorheriger Wert",
+					"newValue": "Neuer Wert",
+					"initialValue": "Anfangswert",
+					"notRecorded": "Nicht aufgezeichnet",
+					"openFullDiff": "Vollständigen Vergleich öffnen",
+					"fullDiffTitle": "Änderung von {{name}} durch {{actor}} am {{time}}",
+					"close": "Schließen",
+					"loadingChange": "Änderung wird geladen",
+					"entryError": "Wir konnten diese Änderung nicht laden",
+					"entryForbidden": "Sie haben keine Berechtigung, diese Änderung anzuzeigen",
+					"operationTypes": {
+						"CREATE": "Erstellt",
+						"UPDATE": "Aktualisiert"
+					},
+					"meta": {
+						"changeType": "Änderungsart",
+						"elementInstanceKey": "Elementinstanzschlüssel"
+					}
 				}
 			},
 			"operations": {

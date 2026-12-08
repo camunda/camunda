@@ -60,17 +60,50 @@ function variableHistoryQuery({
 	});
 }
 
-function variableHistoryItemQuery({variableHistoryItemKey, isTruncated}: VariableHistoryItem) {
-	return queryOptions({
+function variableHistoryItemQuery(variableHistoryItemKey: string | null) {
+	return queryOptions<GetVariableHistoryItemResponseBody>({
 		queryKey: ['variableHistoryItem', variableHistoryItemKey] as const,
-		queryFn: isTruncated
-			? ({signal}) =>
-					instanceRequest<GetVariableHistoryItemResponseBody>(
-						endpoints.getVariableHistoryItem(variableHistoryItemKey),
-						signal,
-					)
-			: skipToken,
+		queryFn:
+			variableHistoryItemKey !== null
+				? ({signal}) =>
+						instanceRequest<GetVariableHistoryItemResponseBody>(
+							endpoints.getVariableHistoryItem(variableHistoryItemKey),
+							signal,
+						)
+				: skipToken,
 		staleTime: Infinity,
+		retry: (failureCount, error) => !(error instanceof ForbiddenError) && failureCount < 3,
+	});
+}
+
+function previousVariableHistoryItemQuery({
+	variableHistoryItemKey,
+	variableKey,
+	after,
+}: {
+	variableHistoryItemKey: string;
+	variableKey: string;
+	after: string | null;
+}) {
+	return queryOptions<VariableHistoryItem | null>({
+		queryKey: ['variableHistoryPrevious', variableKey, variableHistoryItemKey, after] as const,
+		queryFn:
+			after === null
+				? skipToken
+				: async ({signal}) => {
+						const {items} = await instanceRequest<QueryVariableHistoryResponseBody>(
+							endpoints.queryVariableHistory({
+								truncateValues: false,
+								filter: {variableKey},
+								sort: [{field: 'variableHistoryItemKey', order: 'DESC'}],
+								page: {after, limit: 1},
+							}),
+							signal,
+						);
+						return items[0] ?? null;
+					},
+		staleTime: Infinity,
+		retry: (failureCount, error) => !(error instanceof ForbiddenError) && failureCount < 3,
 	});
 }
 
@@ -85,4 +118,9 @@ function variableScopeElementInstanceQuery(elementInstanceKey: string | null) {
 	});
 }
 
-export {variableHistoryQuery, variableHistoryItemQuery, variableScopeElementInstanceQuery};
+export {
+	variableHistoryQuery,
+	variableHistoryItemQuery,
+	previousVariableHistoryItemQuery,
+	variableScopeElementInstanceQuery,
+};

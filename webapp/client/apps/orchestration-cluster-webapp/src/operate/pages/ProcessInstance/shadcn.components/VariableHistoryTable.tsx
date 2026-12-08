@@ -6,21 +6,22 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useMemo} from 'react';
+import {useCallback, useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
 import {DataTable, EmptyState, type DataTableColumn} from '@camunda/design-system';
 import {History} from '@camunda/design-system/icons';
 import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
-import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
-import {VariableHistoryValue} from '../VariableHistoryValue';
 import {getVariableHistoryActor} from '../getVariableHistoryActor';
 import {getVariableOperationLabel} from '../getVariableOperationLabel';
+import {VariableHistoryEntryDetails} from './VariableHistoryEntryDetails';
 
 type Props = {
 	variableName: string;
 	items: VariableHistoryItem[];
 	order: QuerySortOrder;
+	nextPageCursor: string | null;
+	isPlaceholderData: boolean;
 	sortLabel: string;
 	isLoading: boolean;
 	hasNextPage: boolean;
@@ -34,6 +35,8 @@ const VariableHistoryTable: React.FC<Props> = ({
 	variableName,
 	items,
 	order,
+	nextPageCursor,
+	isPlaceholderData,
 	sortLabel,
 	isLoading,
 	hasNextPage,
@@ -103,12 +106,28 @@ const VariableHistoryTable: React.FC<Props> = ({
 		],
 		[t, sortLabel, resolveElementName],
 	);
+	const expansion = useCallback(
+		(item: VariableHistoryItem) => (
+			<VariableHistoryEntryDetails
+				item={item}
+				items={items}
+				order={order}
+				nextPageCursor={nextPageCursor}
+				isPlaceholderData={isPlaceholderData}
+				resolveElementName={resolveElementName}
+			/>
+		),
+		[items, order, nextPageCursor, isPlaceholderData, resolveElementName],
+	);
 
 	return (
 		<DataTable<VariableHistoryItem>
 			columns={columns}
 			data={items}
 			getRowId={(item) => item.variableHistoryItemKey}
+			expansion={expansion}
+			expandRowLabel={t('operate.processInstance.variableHistory.expandRow')}
+			collapseRowLabel={t('operate.processInstance.variableHistory.collapseRow')}
 			aria-label={t('operate.processInstance.variableHistory.list', {name: variableName})}
 			size="sm"
 			borderless
@@ -116,9 +135,6 @@ const VariableHistoryTable: React.FC<Props> = ({
 			loading={isLoading}
 			sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
 			infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}
-			expansion={(item) => <VariableHistoryValue item={item} errorAlert={DataLoadErrorAlert} />}
-			expandRowLabel={t('operate.processInstance.variableHistory.showFullValue')}
-			collapseRowLabel={t('operate.processInstance.variableHistory.hideFullValue')}
 			emptyState={
 				<EmptyState
 					size="sm"

@@ -67,6 +67,7 @@ const ScrollContainer = styled.div`
 	flex: 1 0 0;
 	min-height: 0;
 	overflow: auto;
+	container-type: inline-size;
 	background-color: var(--cds-layer);
 
 	th {
@@ -78,11 +79,11 @@ const ScrollContainer = styled.div`
 		overflow-wrap: anywhere;
 	}
 
-	td:nth-child(5) {
+	tr[data-parent-row] td:nth-child(5) {
 		min-width: 10rem;
 	}
 
-	td:last-child {
+	tr[data-parent-row] td:last-child {
 		white-space: nowrap;
 	}
 `;
@@ -130,6 +131,74 @@ const InlineError = styled.div`
 	}
 `;
 
+const Details = styled.div`
+	position: sticky;
+	inset-inline-start: var(--cds-spacing-05);
+	max-width: calc(100cqw - var(--cds-spacing-05) - 4rem);
+	display: flex;
+	flex-direction: column;
+	gap: var(--cds-spacing-05);
+	white-space: normal;
+`;
+
+const DiffContainer = styled.div`
+	display: flex;
+	flex-direction: column;
+	gap: var(--cds-spacing-02);
+`;
+
+const DiffColumns = styled.div`
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--cds-spacing-05);
+`;
+
+const DiffColumnHeader = styled.div`
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--cds-spacing-03);
+	min-height: 2rem;
+	color: var(--cds-text-secondary);
+	${styles.label01};
+`;
+
+const Placeholder = styled.span`
+	font-style: italic;
+`;
+
+const FullDiffContent = styled.div`
+	display: flex;
+	flex-direction: column;
+	gap: var(--cds-spacing-02);
+
+	&:focus {
+		outline: none;
+	}
+`;
+
+const Meta = styled.dl`
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+	gap: var(--cds-spacing-04);
+	${styles.bodyCompact01};
+
+	dt {
+		color: var(--cds-text-secondary);
+		${styles.label01};
+	}
+
+	dd {
+		overflow-wrap: anywhere;
+	}
+`;
+
+const DetailsActions = styled.div`
+	display: flex;
+	gap: var(--cds-spacing-03);
+	align-items: center;
+`;
+
 const MessageContainer = styled.div`
 	display: flex;
 	flex-direction: column;
@@ -156,4 +225,12 @@ export {
 	SecondaryLine,
 	InlineError,
 	MessageContainer,
+	Details,
+	DiffContainer,
+	DiffColumns,
+	DiffColumnHeader,
+	Placeholder,
+	FullDiffContent,
+	Meta,
+	DetailsActions,
 };

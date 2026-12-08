@@ -1,0 +1,87 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+
+import {useQuery} from '@tanstack/react-query';
+import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
+import {ForbiddenError} from '#/shared/errors';
+import type {VariableHistoryPreviousValue} from './VariableHistoryPreviousValue';
+import {previousVariableHistoryItemQuery, variableHistoryItemQuery} from './variableHistory.queries';
+
+type Params = {
+	item: VariableHistoryItem;
+	items: VariableHistoryItem[];
+	order: QuerySortOrder;
+	nextPageCursor: string | null;
+	isPlaceholderData: boolean;
+};
+
+function useVariableHistoryEntry({item, items, order, nextPageCursor, isPlaceholderData}: Params) {
+	const index = items.findIndex(({variableHistoryItemKey}) => variableHistoryItemKey === item.variableHistoryItemKey);
+	const neighbourIndex = order === 'DESC' ? index + 1 : index - 1;
+	const neighbour = index === -1 || neighbourIndex < 0 ? undefined : items[neighbourIndex];
+	const needsSearch =
+		!isPlaceholderData && order === 'DESC' && index !== -1 && neighbour === undefined && nextPageCursor !== null;
+	const previousSearch = useQuery(
+		previousVariableHistoryItemQuery({
+			variableHistoryItemKey: item.variableHistoryItemKey,
+			variableKey: item.variableKey,
+			after: needsSearch ? nextPageCursor : null,
+		}),
+	);
+	const previousItem: VariableHistoryItem | null | undefined = isPlaceholderData
+		? undefined
+		: neighbour !== undefined
+			? neighbour
+			: needsSearch
+				? previousSearch.data
+				: null;
+	const isCurrentTruncated = !isPlaceholderData && item.isTruncated;
+	const isPreviousTruncated = previousItem?.isTruncated ?? false;
+	const current = useQuery(variableHistoryItemQuery(isCurrentTruncated ? item.variableHistoryItemKey : null));
+	const previous = useQuery(
+		variableHistoryItemQuery(isPreviousTruncated ? (previousItem?.variableHistoryItemKey ?? null) : null),
+	);
+	const activeQueries = [
+		...(needsSearch ? [previousSearch] : []),
+		...(isCurrentTruncated ? [current] : []),
+		...(isPreviousTruncated ? [previous] : []),
+	];
+	const errors = activeQueries.map(({error}) => error).filter((error) => error !== null);
+	const newValue = item.isTruncated ? current.data?.value : item.value;
+	const previousValue: VariableHistoryPreviousValue | undefined =
+		previousItem === undefined
+			? undefined
+			: previousItem === null
+				? item.operationType === 'CREATE'
+					? {kind: 'initial'}
+					: {kind: 'notRecorded'}
+				: isPreviousTruncated
+					? previous.data === undefined || previous.data === null
+						? undefined
+						: {kind: 'value', value: previous.data.value}
+					: {kind: 'value', value: previousItem.value};
+	const retry = () => {
+		activeQueries.filter(({isError}) => isError).forEach(({refetch}) => void refetch());
+	};
+
+	if (errors.some((error) => error instanceof ForbiddenError)) {
+		return {status: 'forbidden' as const};
+	}
+
+	if (errors.length > 0) {
+		return {status: 'error' as const, retry};
+	}
+
+	if (newValue === undefined || previousValue === undefined) {
+		return {status: 'loading' as const};
+	}
+
+	return {status: 'ready' as const, newValue, previousValue};
+}
+
+export {useVariableHistoryEntry};

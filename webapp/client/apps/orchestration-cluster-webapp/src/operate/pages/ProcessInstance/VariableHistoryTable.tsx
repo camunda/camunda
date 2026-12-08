@@ -6,15 +6,15 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useId, useRef, useState} from 'react';
+import {Fragment, useId, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {
 	Table,
 	TableBody,
 	TableCell,
 	TableContainer,
-	TableExpandedRow,
 	TableExpandRow,
+	TableExpandedRow,
 	TableHead,
 	TableHeader,
 	TableRow,
@@ -24,78 +24,30 @@ import {InfiniteScroller} from '#/operate/shared/InfiniteScroller/InfiniteScroll
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {getVariableHistoryActor} from './getVariableHistoryActor';
 import {getVariableOperationLabel} from './getVariableOperationLabel';
-import {VariableHistoryValue} from './VariableHistoryValue';
-import {VariableHistoryError} from './VariableHistoryError';
+import {useVariableHistoryViewState} from './useVariableHistoryViewState';
+import {VariableHistoryEntryDetails} from './VariableHistoryEntryDetails';
 import {ScrollContainer, SecondaryLine, TwoLines, ValueCellPreview} from './variableHistory.styled';
 
 type Props = {
+	variableKey: string;
 	variableName: string;
 	items: VariableHistoryItem[];
 	order: QuerySortOrder;
+	nextPageCursor: string | null;
+	isPlaceholderData: boolean;
 	sortLabel: string;
 	resolveElementName: (elementId: string) => string;
 	onSort: () => void;
 	onVerticalScrollEndReach: () => void;
 };
 
-function HistoryRow({
-	item,
-	resolveElementName,
-	expandHeader,
-}: {
-	item: VariableHistoryItem;
-	resolveElementName: Props['resolveElementName'];
-	expandHeader: string;
-}) {
-	const {t} = useTranslation();
-	const [isExpanded, setIsExpanded] = useState(false);
-	const detailId = useId();
-	const actor = getVariableHistoryActor(item, {t, getElementName: resolveElementName});
-	const [date, time] = formatTimestamp(item.timestamp).split(' ');
-	return (
-		<>
-			<TableExpandRow
-				expandHeader={expandHeader}
-				isExpanded={isExpanded}
-				aria-controls={isExpanded ? detailId : undefined}
-				aria-label={t(
-					isExpanded
-						? 'operate.processInstance.variableHistory.hideFullValue'
-						: 'operate.processInstance.variableHistory.showFullValue',
-				)}
-				onExpand={() => setIsExpanded((expanded) => !expanded)}
-			>
-				<TableCell>{item.elementId ?? '—'}</TableCell>
-				<TableCell>
-					<TwoLines>
-						<span>{actor.name}</span>
-						{actor.typeLabel !== actor.name && <SecondaryLine>{actor.typeLabel}</SecondaryLine>}
-					</TwoLines>
-				</TableCell>
-				<TableCell>{getVariableOperationLabel(t, item.variableOperationType)}</TableCell>
-				<TableCell>
-					<ValueCellPreview>{item.value}</ValueCellPreview>
-				</TableCell>
-				<TableCell>
-					<TwoLines>
-						<span>{date}</span>
-						<SecondaryLine>{time}</SecondaryLine>
-					</TwoLines>
-				</TableCell>
-			</TableExpandRow>
-			{isExpanded && (
-				<TableExpandedRow id={detailId} colSpan={6}>
-					<VariableHistoryValue item={item} errorAlert={VariableHistoryError} />
-				</TableExpandedRow>
-			)}
-		</>
-	);
-}
-
 const VariableHistoryTable: React.FC<Props> = ({
+	variableKey,
 	variableName,
 	items,
 	order,
+	nextPageCursor,
+	isPlaceholderData,
 	sortLabel,
 	resolveElementName,
 	onSort,
@@ -104,9 +56,14 @@ const VariableHistoryTable: React.FC<Props> = ({
 	const {t} = useTranslation();
 	const scrollableContainerRef = useRef<HTMLDivElement | null>(null);
 	const expandHeaderId = useId();
+	const {expandedRowKeys, setRowExpanded, saveScrollTop} = useVariableHistoryViewState({
+		variableKey,
+		listKey: order,
+		scrollContainerRef: scrollableContainerRef,
+	});
 
 	return (
-		<ScrollContainer ref={scrollableContainerRef}>
+		<ScrollContainer ref={scrollableContainerRef} onScroll={(event) => saveScrollTop(event.currentTarget.scrollTop)}>
 			<TableContainer>
 				<Table
 					size="sm"
@@ -116,9 +73,7 @@ const VariableHistoryTable: React.FC<Props> = ({
 					<TableHead>
 						<TableRow>
 							<TableHeader id={expandHeaderId}>
-								<span className="cds--visually-hidden">
-									{t('operate.processInstance.variableHistory.showFullValue')}
-								</span>
+								<span className="cds--visually-hidden">{t('operate.processInstance.variableHistory.expandRow')}</span>
 							</TableHeader>
 							<TableHeader>{t('operate.processInstance.variableHistory.columns.element')}</TableHeader>
 							<TableHeader>{t('operate.processInstance.variableHistory.columns.actor')}</TableHeader>
@@ -134,14 +89,59 @@ const VariableHistoryTable: React.FC<Props> = ({
 						scrollableContainerRef={scrollableContainerRef}
 					>
 						<TableBody>
-							{items.map((item) => (
-								<HistoryRow
-									key={item.variableHistoryItemKey}
-									item={item}
-									resolveElementName={resolveElementName}
-									expandHeader={expandHeaderId}
-								/>
-							))}
+							{items.map((item) => {
+								const actor = getVariableHistoryActor(item, {t, getElementName: resolveElementName});
+								const [date, time] = formatTimestamp(item.timestamp).split(' ');
+								const isExpanded = expandedRowKeys.includes(item.variableHistoryItemKey);
+								const detailId = `variable-history-entry-${item.variableHistoryItemKey}`;
+								const expandLabel = t(
+									isExpanded
+										? 'operate.processInstance.variableHistory.collapseRow'
+										: 'operate.processInstance.variableHistory.expandRow',
+								);
+								return (
+									<Fragment key={item.variableHistoryItemKey}>
+										<TableExpandRow
+											expandHeader={expandHeaderId}
+											isExpanded={isExpanded}
+											onExpand={() => setRowExpanded(item.variableHistoryItemKey, !isExpanded)}
+											aria-controls={isExpanded ? detailId : undefined}
+											aria-label={expandLabel}
+											expandIconDescription={expandLabel}
+										>
+											<TableCell>{item.elementId ?? '—'}</TableCell>
+											<TableCell>
+												<TwoLines>
+													<span>{actor.name}</span>
+													{actor.typeLabel !== actor.name && <SecondaryLine>{actor.typeLabel}</SecondaryLine>}
+												</TwoLines>
+											</TableCell>
+											<TableCell>{getVariableOperationLabel(t, item.variableOperationType)}</TableCell>
+											<TableCell>
+												<ValueCellPreview>{item.value}</ValueCellPreview>
+											</TableCell>
+											<TableCell>
+												<TwoLines>
+													<span>{date}</span>
+													<SecondaryLine>{time}</SecondaryLine>
+												</TwoLines>
+											</TableCell>
+										</TableExpandRow>
+										{isExpanded && (
+											<TableExpandedRow id={detailId} colSpan={6}>
+												<VariableHistoryEntryDetails
+													item={item}
+													items={items}
+													order={order}
+													nextPageCursor={nextPageCursor}
+													isPlaceholderData={isPlaceholderData}
+													resolveElementName={resolveElementName}
+												/>
+											</TableExpandedRow>
+										)}
+									</Fragment>
+								);
+							})}
 						</TableBody>
 					</InfiniteScroller>
 				</Table>

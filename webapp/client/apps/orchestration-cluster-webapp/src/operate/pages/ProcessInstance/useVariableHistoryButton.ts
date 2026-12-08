@@ -7,13 +7,19 @@
  */
 
 import {useNavigate} from '@tanstack/react-router';
+import {useVariableHistoryContext} from './useVariableHistoryContext';
 
 function useVariableHistoryButton(variableKey: string) {
+	const {setExpandedRows, scrollPositionRef} = useVariableHistoryContext();
 	const navigate = useNavigate();
 
 	return {
 		'data-history-key': variableKey,
-		onClick: () => void navigate({to: '.', search: (current) => ({...current, variableHistory: variableKey})}),
+		onClick: () => {
+			setExpandedRows(null);
+			scrollPositionRef.current = null;
+			void navigate({to: '.', search: (current) => ({...current, variableHistory: variableKey})});
+		},
 	};
 }
 
