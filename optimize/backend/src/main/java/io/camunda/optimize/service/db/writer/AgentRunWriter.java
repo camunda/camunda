@@ -53,6 +53,7 @@ public class AgentRunWriter {
           Fields.modelCalls,
           Fields.toolCalls,
           Fields.limitHit,
+          Fields.toolFlowNodeIds,
           Fields.lastRecordPosition);
 
   /** Fields whose change counts as agent activity for {@code lastActivityDate}. */
