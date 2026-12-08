@@ -643,23 +643,22 @@ public class JunitExtensionTest {
     }
 
     @Test
-    void shouldNotReportDisplayNameWhenJunitUsesItsDefault(final TestInfo testInfo)
-        throws Exception {
+    void shouldReportDisplayNameWhenJunitUsesItsDefault(final TestInfo testInfo) throws Exception {
       // given
       // when
       final CoverageNames testRun = runTestCaseAndCaptureCoverageNames(testInfo);
 
       // then
       assertThat(testInfo.getDisplayName())
-          .isEqualTo("shouldNotReportDisplayNameWhenJunitUsesItsDefault(TestInfo)");
-      assertThat(testRun.displayName()).isNull();
-      assertThat(testRun.runName()).endsWith("#shouldNotReportDisplayNameWhenJunitUsesItsDefault");
+          .isEqualTo("shouldReportDisplayNameWhenJunitUsesItsDefault(TestInfo)");
+      assertThat(testRun.displayName()).isEqualTo(testInfo.getDisplayName());
+      assertThat(testRun.runName()).endsWith("#shouldReportDisplayNameWhenJunitUsesItsDefault");
     }
 
     /**
      * Runs the extension lifecycle for the currently executing test method, with the display name
-     * that JUnit resolved for it, and returns the identifier that the extension handed to the
-     * coverage collector.
+     * that JUnit resolved for it, and returns the names that the extension handed to the coverage
+     * collector.
      */
     private CoverageNames runTestCaseAndCaptureCoverageNames(final TestInfo testInfo)
         throws Exception {
