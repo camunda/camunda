@@ -15,19 +15,11 @@ import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.backup.upload.SnapshotArchive.UploadResult;
-import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
-import io.camunda.zeebe.snapshots.ImmutableChecksumsSFV;
-import io.camunda.zeebe.snapshots.PersistedSnapshot;
-import io.camunda.zeebe.snapshots.SnapshotChunkReader;
-import io.camunda.zeebe.snapshots.SnapshotId;
-import io.camunda.zeebe.snapshots.SnapshotMetadata;
 import io.camunda.zeebe.snapshots.SnapshotReservation;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -1062,60 +1055,34 @@ final class SnapshotUploaderTest {
     }
   }
 
-  private StubSnapshot createSnapshot(final String id, final long index, final long term)
+  private TestPersistedSnapshot createSnapshot(final String id, final long index, final long term)
       throws IOException {
-    return createSnapshotWithReservationFuture(id, index, term, null);
+    return TestPersistedSnapshot.builder(tempDir, id, index, term).build();
   }
 
-  private StubSnapshot createSnapshotWithReservationFuture(
+  private TestPersistedSnapshot createSnapshotWithReservationFuture(
       final String id,
       final long index,
       final long term,
-      final CompletableActorFuture<SnapshotReservation> customFuture)
+      final CompletableActorFuture<SnapshotReservation> reservationFuture)
       throws IOException {
-    return createSnapshotWithProgress(id, index, term, index, index - 5, customFuture);
+    return TestPersistedSnapshot.builder(tempDir, id, index, term)
+        .reservationFuture(reservationFuture)
+        .build();
   }
 
-  private StubSnapshot createSnapshotWithProgress(
+  private TestPersistedSnapshot createSnapshotWithProgress(
       final String id,
       final long index,
       final long term,
       final long processedPosition,
       final long exportedPosition,
-      final CompletableActorFuture<SnapshotReservation> customFuture)
+      final @Nullable CompletableActorFuture<SnapshotReservation> reservationFuture)
       throws IOException {
-    final Path dir = Files.createDirectories(tempDir.resolve("snap-" + id));
-    Files.writeString(dir.resolve("000001.sst"), "payload-" + id, StandardCharsets.UTF_8);
-    final Path checksumPath = tempDir.resolve(id + ".checksum");
-    Files.writeString(checksumPath, "chk-" + id, StandardCharsets.UTF_8);
-    return new StubSnapshot(
-        id,
-        index,
-        term,
-        dir,
-        checksumPath,
-        new StubMetadata(
-            1, processedPosition, exportedPosition, exportedPosition, processedPosition),
-        customFuture);
-  }
-
-  private record StubMetadata(
-      int version,
-      long processedPosition,
-      long minExportedPosition,
-      long maxExportedPosition,
-      long lastFollowupEventPosition)
-      implements SnapshotMetadata {
-
-    @Override
-    public boolean isBootstrap() {
-      return false;
-    }
-
-    @Override
-    public long totalSizeBytes() {
-      return 0L;
-    }
+    return TestPersistedSnapshot.builder(tempDir, id, index, term)
+        .positions(processedPosition, exportedPosition, exportedPosition)
+        .reservationFuture(reservationFuture)
+        .build();
   }
 
   private static final class MutableClock implements InstantSource {
@@ -1132,147 +1099,6 @@ final class SnapshotUploaderTest {
     @Override
     public Instant instant() {
       return now;
-    }
-  }
-
-  private static final class StubSnapshot implements PersistedSnapshot {
-    private final String id;
-    private final long index;
-    private final long term;
-    private final Path path;
-    private final Path checksumPath;
-    private final SnapshotMetadata metadata;
-    private final CompletableActorFuture<SnapshotReservation> customFuture;
-    private final AtomicInteger reserveCount = new AtomicInteger();
-    private final AtomicInteger activeReservations = new AtomicInteger();
-
-    private StubSnapshot(
-        final String id,
-        final long index,
-        final long term,
-        final Path path,
-        final Path checksumPath,
-        final SnapshotMetadata metadata,
-        final CompletableActorFuture<SnapshotReservation> customFuture) {
-      this.id = id;
-      this.index = index;
-      this.term = term;
-      this.path = path;
-      this.checksumPath = checksumPath;
-      this.metadata = metadata;
-      this.customFuture = customFuture;
-    }
-
-    int reserveCount() {
-      return reserveCount.get();
-    }
-
-    int activeReservations() {
-      return activeReservations.get();
-    }
-
-    @Override
-    public int version() {
-      return metadata.version();
-    }
-
-    @Override
-    public SnapshotId snapshotId() {
-      return new SnapshotId() {
-        @Override
-        public long getIndex() {
-          return index;
-        }
-
-        @Override
-        public long getTerm() {
-          return term;
-        }
-
-        @Override
-        public long getProcessedPosition() {
-          return metadata.processedPosition();
-        }
-
-        @Override
-        public long getExportedPosition() {
-          return metadata.minExportedPosition();
-        }
-
-        @Override
-        public String getSnapshotIdAsString() {
-          return id;
-        }
-      };
-    }
-
-    @Override
-    public long getIndex() {
-      return index;
-    }
-
-    @Override
-    public long getTerm() {
-      return term;
-    }
-
-    @Override
-    public SnapshotChunkReader newChunkReader() {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public Path getPath() {
-      return path;
-    }
-
-    @Override
-    public Path getChecksumPath() {
-      return checksumPath;
-    }
-
-    @Override
-    public long getCompactionBound() {
-      return index;
-    }
-
-    @Override
-    public String getId() {
-      return id;
-    }
-
-    @Override
-    public ImmutableChecksumsSFV getChecksums() {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public SnapshotMetadata getMetadata() {
-      return metadata;
-    }
-
-    @Override
-    public long getTotalSizeInBytes() {
-      return 0L;
-    }
-
-    @Override
-    public ActorFuture<SnapshotReservation> reserve() {
-      reserveCount.incrementAndGet();
-      if (customFuture != null) {
-        return customFuture;
-      }
-      activeReservations.incrementAndGet();
-      return CompletableActorFuture.completed(
-          () -> {
-            activeReservations.decrementAndGet();
-            return CompletableActorFuture.completed(null);
-          });
-    }
-
-    @Override
-    public boolean isReserved() {
-      return activeReservations.get() > 0;
     }
   }
 }
