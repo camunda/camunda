@@ -22,9 +22,9 @@ import org.slf4j.LoggerFactory;
 /**
  * Reports a failure to fetch or parse the JWK Set from a request, naming the endpoint that failed.
  * Nimbus names no endpoint in its exceptions, and a stack trace per request would flood the log
- * while the provider is down, so the failure is logged here as one rate-limited WARN line. A parse
- * failure is reported too, because with additional JWK Set URIs another source can supply the key,
- * and nothing else would show that this endpoint is broken.
+ * while the provider is down, so the failure is logged here as one WARN line per minute for each
+ * kind of failure. A parse failure is reported too, because with additional JWK Set URIs another
+ * source can supply the key, and nothing else would show that this endpoint is broken.
  *
  * <p>The failure is rethrown unchanged. {@link OidcAccessTokenDecoderFactory} answers a fetch
  * failure as an unavailable identity provider and a parse failure as a server error. The failure
@@ -41,13 +41,13 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
   private final JWKSource<C> delegate;
   private final String endpoint;
 
-  /** The full URI, never logged. Two URIs that differ only in a redacted part get a limit each. */
-  private final String rateLimitKey;
+  // One limit per kind of failure, so an endpoint that starts answering garbage warns at once.
+  private final WarnRateLimit unreachableWarnings = new WarnRateLimit();
+  private final WarnRateLimit unparsableWarnings = new WarnRateLimit();
 
   JwksFailureLoggingSource(final JWKSource<C> delegate, final URL jwkSetUri) {
     this.delegate = delegate;
-    rateLimitKey = jwkSetUri.toString();
-    endpoint = UrlRedaction.redact(rateLimitKey);
+    endpoint = UrlRedaction.redact(jwkSetUri.toString());
   }
 
   @Override
@@ -68,8 +68,7 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
 
   private void report(final JWKSetUnavailableException failure) {
     final boolean unparsable = failure instanceof JWKSetParseException;
-    // A key of its own, so an endpoint that starts to answer garbage is reported at once.
-    if (!WarnRateLimit.shouldWarn(unparsable ? "unparsable " + rateLimitKey : rateLimitKey)) {
+    if (!(unparsable ? unparsableWarnings : unreachableWarnings).shouldWarn()) {
       return;
     }
     if (unparsable) {

@@ -22,6 +22,7 @@ import com.nimbusds.jose.proc.SecurityContext;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -129,19 +130,27 @@ final class JwksFailureLoggingSourceTest {
   @Test
   void shouldWarnAgainWhenTheEndpointChangesFromUnreachableToUnparsable(final CapturedOutput output)
       throws Exception {
-    // given
+    // given one endpoint that is unreachable, then answers garbage, then alternates
     final var path = UUID.randomUUID().toString();
-    final var url = "http://idp.example.com/" + path;
-    final var unreachable =
-        sourceFailingWith(new JWKSetRetrievalException("down", new IOException()), url);
-    final var unparsable =
-        sourceFailingWith(new JWKSetParseException("not a JWK Set", new IOException()), url);
+    final var unreachable = new JWKSetRetrievalException("down", new IOException());
+    final var unparsable = new JWKSetParseException("not a JWK Set", new IOException());
+    final var failures =
+        new ArrayDeque<KeySourceException>(
+            List.of(unreachable, unparsable, unreachable, unparsable));
+    final JWKSource<SecurityContext> delegate =
+        (selector, context) -> {
+          throw failures.removeFirst();
+        };
+    final var source =
+        new JwksFailureLoggingSource<>(
+            delegate, URI.create("http://idp.example.com/" + path).toURL());
 
     // when
-    catchThrown(unreachable);
-    catchThrown(unparsable);
+    for (int i = 0; i < 4; i++) {
+      catchThrown(source);
+    }
 
-    // then
+    // then each kind of failure is reported once
     assertThat(warningsFor(output, path)).hasSize(1);
     assertThat(linesFor(output, UNPARSABLE, path)).hasSize(1);
   }

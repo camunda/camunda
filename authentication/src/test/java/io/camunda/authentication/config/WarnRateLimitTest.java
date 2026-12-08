@@ -9,64 +9,75 @@ package io.camunda.authentication.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
-import java.util.UUID;
+import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 final class WarnRateLimitTest {
 
+  private final AtomicLong now = new AtomicLong(1_000);
+  private final WarnRateLimit warnings = new WarnRateLimit(now::get);
+
   @Test
-  void shouldAllowTheFirstWarningForASubjectAndSuppressTheNextWithinTheInterval() {
-    // given
-    final var subject = "http://idp.example.com/" + UUID.randomUUID();
-
-    // when
-    final var first = WarnRateLimit.shouldWarn(subject);
-    final var second = WarnRateLimit.shouldWarn(subject);
-
-    // then
-    assertThat(first).isTrue();
-    assertThat(second).isFalse();
+  void shouldWarnOnTheFirstCall() {
+    // when / then
+    assertThat(warnings.shouldWarn()).isTrue();
   }
 
   @Test
-  void shouldTrackEachSubjectSeparately() {
+  void shouldNotWarnAgainWithinTheInterval() {
     // given
-    final var one = "http://one.example.com/" + UUID.randomUUID();
-    final var two = "http://two.example.com/" + UUID.randomUUID();
+    warnings.shouldWarn();
 
     // when
-    final var firstForOne = WarnRateLimit.shouldWarn(one);
-    final var firstForTwo = WarnRateLimit.shouldWarn(two);
+    now.addAndGet(WarnRateLimit.INTERVAL.toNanos() - 1);
 
     // then
-    assertThat(firstForOne).isTrue();
-    assertThat(firstForTwo).isTrue();
+    assertThat(warnings.shouldWarn()).isFalse();
   }
 
   @Test
-  void shouldBoundTheNumberOfSubjectsItRemembers() {
+  void shouldWarnAgainOnceTheIntervalHasPassed() {
+    // given
+    warnings.shouldWarn();
+
     // when
-    for (var i = 0; i < WarnRateLimit.MAX_TRACKED_SUBJECTS * 2; i++) {
-      WarnRateLimit.shouldWarn("http://idp.example.com/" + UUID.randomUUID());
+    now.addAndGet(WarnRateLimit.INTERVAL.toNanos());
+
+    // then
+    assertThat(warnings.shouldWarn()).isTrue();
+  }
+
+  @Test
+  void shouldLetOnlyOneOfManyConcurrentCallersWarn() throws Exception {
+    // given callers that all start at the same moment
+    final int callers = 16;
+    final var start = new CountDownLatch(1);
+    try (var executor = Executors.newFixedThreadPool(callers)) {
+      final var results =
+          IntStream.range(0, callers)
+              .mapToObj(
+                  i ->
+                      executor.submit(
+                          () -> {
+                            start.await();
+                            return warnings.shouldWarn();
+                          }))
+              .toList();
+
+      // when
+      start.countDown();
+
+      // then
+      final var warned = new ArrayList<Boolean>();
+      for (final var result : results) {
+        warned.add(result.get(10, TimeUnit.SECONDS));
+      }
+      assertThat(warned).containsOnlyOnce(true);
     }
-
-    // then
-    assertThat(WarnRateLimit.trackedSubjectCount())
-        .isLessThanOrEqualTo(WarnRateLimit.MAX_TRACKED_SUBJECTS);
-  }
-
-  @Test
-  void shouldDropSubjectsWhoseLastWarningIsOlderThanTheInterval() {
-    // given
-    final var subject = "http://idp.example.com/" + UUID.randomUUID();
-    WarnRateLimit.shouldWarn(subject);
-
-    // when everything recorded so far is older than a minute
-    WarnRateLimit.removeIdleSubjects(System.nanoTime() + Duration.ofMinutes(2).toNanos());
-
-    // then
-    assertThat(WarnRateLimit.trackedSubjectCount()).isZero();
-    assertThat(WarnRateLimit.shouldWarn(subject)).isTrue();
   }
 }
