@@ -11,6 +11,7 @@ import {APIRequestContext, expect, test} from '@playwright/test';
 import {deploy, deployWithSubstitutions} from '../../../../utils/zeebeClient';
 import {
   assertForbiddenRequest,
+  assertNotFoundRequest,
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
@@ -452,6 +453,7 @@ test.describe('Process Definition Permission API - Suspension', () => {
   const grantedProcessId = `pd-perm-suspend-granted-${suffix}`;
   const otherProcessId = `pd-perm-suspend-other-${suffix}`;
 
+  let otherProcessKey: string;
   let userWithoutPermissions: TestUser;
   let userWithoutPermissionsToken: string;
   let userWithSuspendPermission: TestUser;
@@ -463,7 +465,8 @@ test.describe('Process Definition Permission API - Suspension', () => {
 
   test.beforeAll(async ({request}) => {
     await deployUserTaskProcess(grantedProcessId);
-    await deployUserTaskProcess(otherProcessId);
+    otherProcessKey = (await deployUserTaskProcess(otherProcessId))
+      .processDefinitionKey;
 
     [userWithoutPermissions, userWithoutPermissionsToken] =
       await createUserWithProcessDefinitionGrant(request, '*', []);
@@ -517,6 +520,47 @@ test.describe('Process Definition Permission API - Suspension', () => {
       await assertForbiddenRequest(existing, SUSPEND_FORBIDDEN_DETAIL);
       await assertForbiddenRequest(unknown, SUSPEND_FORBIDDEN_DETAIL);
       await assertForbiddenRequest(resume, SUSPEND_FORBIDDEN_DETAIL);
+    }).toPass(defaultAssertionOptions);
+  });
+
+  test('Suspend and resume by key - forbidden without SUSPEND_PROCESS_DEFINITION for an existing key, not found for an unknown key', async ({
+    request,
+  }) => {
+    const unknownKey = '2251799813999999';
+
+    await expect(async () => {
+      const suspend = await suspendProcessDefinitions(
+        request,
+        {processDefinitionKey: otherProcessKey},
+        userWithoutPermissionsToken,
+      );
+      const resume = await resumeProcessDefinitions(
+        request,
+        {processDefinitionKey: otherProcessKey},
+        userWithoutPermissionsToken,
+      );
+      const unknownSuspend = await suspendProcessDefinitions(
+        request,
+        {processDefinitionKey: unknownKey},
+        userWithoutPermissionsToken,
+      );
+      const unknownResume = await resumeProcessDefinitions(
+        request,
+        {processDefinitionKey: unknownKey},
+        userWithoutPermissionsToken,
+      );
+
+      // A key has to be resolved before its process id can be checked, so an
+      // unknown key answers 404 even without the permission, as resource
+      // deletion by key does (#71357).
+      for (const res of [suspend, resume]) {
+        await assertForbiddenRequest(
+          res,
+          `${SUSPEND_FORBIDDEN_DETAIL}, required resource identifiers are one of '[*, ${otherProcessId}]'`,
+        );
+      }
+      await assertNotFoundRequest(unknownSuspend, `with key '${unknownKey}'`);
+      await assertNotFoundRequest(unknownResume, `with key '${unknownKey}'`);
     }).toPass(defaultAssertionOptions);
   });
 
