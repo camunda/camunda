@@ -154,7 +154,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Retrigger job
-        uses: camunda/infra-global-github-actions/rerun-failed-run@405ecc95af077cd030bfe3249511e802fd9e4585 # rerun-failed-run-1.2.2
+        uses: camunda/infra-global-github-actions/rerun-failed-run@9547751e1748d096c559639f012fd6c20315e8ab # rerun-failed-run-1.2.3
         with:
           error-messages: |
             lost communication with the server
