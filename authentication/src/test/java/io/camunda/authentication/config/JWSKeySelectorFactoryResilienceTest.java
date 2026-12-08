@@ -404,7 +404,9 @@ final class JWSKeySelectorFactoryResilienceTest {
         "http://u:s3cret@idp.test/a b",
         "https://user:s3cret/w@idp.test/jwks",
         "https://user:s3cret#w@idp.test",
-        "https://us@er:s3cret@idp.test/certs"
+        "https://us@er:s3cret@idp.test/certs",
+        "https:/user:s3cret@idp.test/certs",
+        "https:user:s3cret@idp.test/certs"
       })
   void shouldNotQuoteAMalformedJwkSetUriInTheError(final String jwkSetUri) {
     // when // then
