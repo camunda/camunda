@@ -46,11 +46,13 @@ function toggleRuntimeFeature(flagName: RuntimeFeature) {
 const ENABLE_PROCESS_MIGRATION = true;
 const ENABLE_PROCESS_INSTANCE_MODIFICATION = true;
 const ENABLE_CASE_MANAGEMENT = import.meta.env.VITE_ENABLE_CASE_MANAGEMENT === 'true';
+const ENABLE_PROCESS_DEFINITION_SUSPENSION = isRuntimeFeatureEnabled('processDefinitionSuspension');
 
 export {
 	ENABLE_PROCESS_MIGRATION,
 	ENABLE_PROCESS_INSTANCE_MODIFICATION,
 	ENABLE_CASE_MANAGEMENT,
+	ENABLE_PROCESS_DEFINITION_SUSPENSION,
 	isRuntimeFeatureEnabled,
 	toggleRuntimeFeature,
 };
