@@ -48,7 +48,7 @@ jobs:
       # Vault JWT login. Only pr-review-agent's config job (no AI) uses it; the
       # agent's job gets the Anthropic key as a single-use wrapping token.
       id-token: write
-    uses: camunda/pr-review-agent/.github/workflows/pr-review.yml@abce98da904c71303e342c7f3169c289f43879d0 # v2.0.0
+    uses: camunda/pr-review-agent/.github/workflows/pr-review.yml@af6df3e521f0019af56cc540a1ae587389119784 # v2.1.0
     with:
       config: operate-admin
       force_shadow_mode: true
