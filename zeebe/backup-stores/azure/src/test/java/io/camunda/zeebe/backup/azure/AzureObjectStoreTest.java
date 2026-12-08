@@ -31,6 +31,7 @@ import com.azure.storage.blob.models.ListBlobsOptions;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Semaphore;
@@ -141,6 +142,8 @@ final class AzureObjectStoreTest {
     assertThatThrownBy(() -> store.head(invalidKey)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> store.delete(invalidKey)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> store.put(invalidKey, new byte[] {1}))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> store.putFile(invalidKey, Path.of("unused")))
         .isInstanceOf(IllegalArgumentException.class);
     verifyNoInteractions(container);
   }
