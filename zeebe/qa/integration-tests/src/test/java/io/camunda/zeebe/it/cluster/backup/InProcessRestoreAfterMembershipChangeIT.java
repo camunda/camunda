@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.it.cluster.backup;
 
+import static io.camunda.zeebe.qa.util.cluster.PhysicalTenantsITHelper.DEFAULT_TENANT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.client.CamundaClient;
@@ -14,11 +15,7 @@ import io.camunda.client.api.response.BrokerInfo;
 import io.camunda.client.api.response.PartitionBrokerRole;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup.BackupStoreType;
-import io.camunda.management.backups.BackupInfo;
-import io.camunda.management.backups.StateCode;
-import io.camunda.management.backups.TakeBackupRuntimeResponse;
 import io.camunda.zeebe.management.cluster.PlannedOperationsResponse;
-import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.actuator.ClusterActuator;
 import io.camunda.zeebe.qa.util.cluster.TestCluster;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
@@ -44,7 +41,7 @@ import org.junit.jupiter.api.io.TempDir;
 final class InProcessRestoreAfterMembershipChangeIT {
 
   private static final int BROKERS_COUNT = 3;
-  private static final int PARTITIONS_COUNT = 1;
+  private static final int PARTITIONS_COUNT = 3;
   private static final int PARTITION_ID = 1;
   private static final long BACKUP_ID = 61;
   private static final String PROCESS_ID = "in-process-restore-after-membership-change";
@@ -72,7 +69,8 @@ final class InProcessRestoreAfterMembershipChangeIT {
               client, PROCESS_ID, JOB_TYPE, PARTITIONS_COUNT);
       // The log of the backup holds the configuration entry of this change: members 0 and 1
       awaitChange(actuator, actuator.leavePartition(2, PARTITION_ID));
-      takeBackup(BackupActuator.of(cluster.availableGateway()));
+      // Without a snapshot first, the log in the backup keeps the configuration entry
+      InProcessRestoreTestUtil.takeBackup(cluster, DEFAULT_TENANT_ID, BACKUP_ID);
       // The live topology now differs from the members in the log of the backup
       awaitChange(actuator, actuator.joinPartition(2, PARTITION_ID, 1));
       awaitChange(actuator, InProcessRestoreTestUtil.changeMode(client, "RECOVERING", false));
@@ -80,7 +78,12 @@ final class InProcessRestoreAfterMembershipChangeIT {
       Awaitility.await("the recovering brokers report no active Raft role")
           .atMost(Duration.ofMinutes(1))
           .ignoreExceptions()
-          .untilAsserted(() -> assertThat(raftMembers(client)).isEmpty());
+          .untilAsserted(
+              () -> {
+                for (int partitionId = 1; partitionId <= PARTITIONS_COUNT; partitionId++) {
+                  assertThat(raftMembers(client, partitionId)).isEmpty();
+                }
+              });
 
       // when
       final var restoreChangeId = InProcessRestoreTestUtil.triggerRestore(client, BACKUP_ID);
@@ -100,28 +103,31 @@ final class InProcessRestoreAfterMembershipChangeIT {
       final CamundaClient client,
       final ClusterActuator actuator,
       final Set<String> expectedMembers) {
-    Awaitility.await("the Raft members of partition %d equal the topology".formatted(PARTITION_ID))
+    Awaitility.await("the Raft members of every partition equal the topology")
         .atMost(Duration.ofMinutes(2))
         .ignoreExceptions()
         .untilAsserted(
             () -> {
-              final var topologyMembers = topologyMembers(actuator);
-              assertThat(topologyMembers)
+              assertThat(topologyMembers(actuator, PARTITION_ID))
                   .describedAs("the topology members of partition %d", PARTITION_ID)
                   .isEqualTo(expectedMembers);
-              assertThat(raftMembers(client))
-                  .describedAs("the brokers with an active Raft role in partition %d", PARTITION_ID)
-                  .isEqualTo(topologyMembers);
+              for (int partitionId = 1; partitionId <= PARTITIONS_COUNT; partitionId++) {
+                assertThat(raftMembers(client, partitionId))
+                    .describedAs(
+                        "the brokers with an active Raft role in partition %d", partitionId)
+                    .isEqualTo(topologyMembers(actuator, partitionId));
+              }
             });
   }
 
   /** The members of the partition in the live topology of the cluster. */
-  private static Set<String> topologyMembers(final ClusterActuator actuator) {
+  private static Set<String> topologyMembers(
+      final ClusterActuator actuator, final int partitionId) {
     return actuator.getTopology().getBrokers().stream()
         .filter(
             broker ->
                 broker.getPartitions().stream()
-                    .anyMatch(partition -> partition.getId() == PARTITION_ID))
+                    .anyMatch(partition -> partition.getId() == partitionId))
         .map(broker -> broker.getId().toString())
         .collect(Collectors.toSet());
   }
@@ -130,14 +136,14 @@ final class InProcessRestoreAfterMembershipChangeIT {
    * The brokers with an active Raft role in the partition. A broker outside the Raft configuration
    * stays inactive, so this set shows the Raft members.
    */
-  private static Set<String> raftMembers(final CamundaClient client) {
+  private static Set<String> raftMembers(final CamundaClient client, final int partitionId) {
     return client.newTopologyRequest().send().join().getBrokers().stream()
         .filter(
             broker ->
                 broker.getPartitions().stream()
                     .anyMatch(
                         partition ->
-                            partition.getPartitionId() == PARTITION_ID
+                            partition.getPartitionId() == partitionId
                                 && (partition.getRole() == PartitionBrokerRole.LEADER
                                     || partition.getRole() == PartitionBrokerRole.FOLLOWER)))
         .map(BrokerInfo::getMemberId)
@@ -158,19 +164,6 @@ final class InProcessRestoreAfterMembershipChangeIT {
                 ClusterActuatorAssert.assertThat(actuator)
                     .hasCompletedChanges(changeId)
                     .doesNotHavePendingChanges());
-  }
-
-  /** Takes no snapshot first, so the log in the backup keeps the configuration entry. */
-  private static void takeBackup(final BackupActuator actuator) {
-    assertThat(actuator.take(BACKUP_ID)).isInstanceOf(TakeBackupRuntimeResponse.class);
-    Awaitility.await("the backup %d completes".formatted(BACKUP_ID))
-        .atMost(Duration.ofSeconds(60))
-        .ignoreExceptions() // 404 NOT_FOUND until the backup exists
-        .untilAsserted(
-            () ->
-                assertThat(actuator.status(BACKUP_ID))
-                    .extracting(BackupInfo::getBackupId, BackupInfo::getState)
-                    .containsExactly(BACKUP_ID, StateCode.COMPLETED));
   }
 
   private static void configureBackupStore(final Camunda cfg) {

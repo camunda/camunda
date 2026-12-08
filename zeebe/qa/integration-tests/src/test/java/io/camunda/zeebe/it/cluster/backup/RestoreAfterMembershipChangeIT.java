@@ -7,15 +7,11 @@
  */
 package io.camunda.zeebe.it.cluster.backup;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static io.camunda.zeebe.qa.util.cluster.PhysicalTenantsITHelper.DEFAULT_TENANT_ID;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
 import io.atomix.cluster.MemberId;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup.BackupStoreType;
-import io.camunda.management.backups.BackupInfo;
-import io.camunda.management.backups.StateCode;
-import io.camunda.management.backups.TakeBackupRuntimeResponse;
-import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.actuator.ClusterActuator;
 import io.camunda.zeebe.qa.util.cluster.TestCluster;
 import io.camunda.zeebe.qa.util.cluster.TestHealthProbe;
@@ -42,7 +38,7 @@ import org.junit.jupiter.api.io.TempDir;
 @ZeebeIntegration
 final class RestoreAfterMembershipChangeIT {
 
-  private static final int PARTITIONS_COUNT = 1;
+  private static final int PARTITIONS_COUNT = 3;
   private static final long BACKUP_ID = 11;
   private static final String PROCESS_ID = "restore-after-membership-change";
   private static final String JOB_TYPE = "restore-after-membership-change-job";
@@ -58,7 +54,7 @@ final class RestoreAfterMembershipChangeIT {
     try (final var cluster = buildCluster(3, 3).start().awaitCompleteTopology()) {
       instanceKeys = createInstances(cluster);
       leavePartition(cluster, 2, 1);
-      takeBackup(cluster);
+      InProcessRestoreTestUtil.takeBackup(cluster, DEFAULT_TENANT_ID, BACKUP_ID);
     }
 
     // when
@@ -77,7 +73,7 @@ final class RestoreAfterMembershipChangeIT {
     try (final var cluster = buildCluster(4, 4).start().awaitCompleteTopology()) {
       instanceKeys = createInstances(cluster);
       leavePartition(cluster, 0, 1);
-      takeBackup(cluster);
+      InProcessRestoreTestUtil.takeBackup(cluster, DEFAULT_TENANT_ID, BACKUP_ID);
     }
 
     // when
@@ -95,7 +91,7 @@ final class RestoreAfterMembershipChangeIT {
     final List<Long> instanceKeys;
     try (final var cluster = buildCluster(3, 3).start().awaitCompleteTopology()) {
       instanceKeys = createInstances(cluster);
-      takeBackup(cluster);
+      InProcessRestoreTestUtil.takeBackup(cluster, DEFAULT_TENANT_ID, BACKUP_ID);
     }
 
     // when
@@ -184,18 +180,5 @@ final class RestoreAfterMembershipChangeIT {
       final io.camunda.configuration.data.primarystorage.PrimaryStorageBackup backup) {
     backup.setStore(BackupStoreType.FILESYSTEM);
     backup.getFilesystem().setBasePath(backupDir.toAbsolutePath().toString());
-  }
-
-  private static void takeBackup(final TestCluster cluster) {
-    final var actuator = BackupActuator.of(cluster.availableGateway());
-    assertThat(actuator.take(BACKUP_ID)).isInstanceOf(TakeBackupRuntimeResponse.class);
-    Awaitility.await("until a backup exists with the given ID")
-        .atMost(Duration.ofSeconds(60))
-        .ignoreExceptions() // 404 NOT_FOUND throws exception
-        .untilAsserted(
-            () ->
-                assertThat(actuator.status(BACKUP_ID))
-                    .extracting(BackupInfo::getBackupId, BackupInfo::getState)
-                    .containsExactly(BACKUP_ID, StateCode.COMPLETED));
   }
 }
