@@ -6,10 +6,10 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useState} from 'react';
 import {afterEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {HttpResponse} from 'msw';
+import {useRouterState} from '@tanstack/react-router';
 import {
 	deleteResourceRequestBodySchema,
 	queryProcessInstancesRequestBodySchema,
@@ -197,20 +197,19 @@ describe('<ProcessOperations />', () => {
 		'should require a new confirmation when the definition $change while confirming',
 		async ({nextDefinition, confirmation}, {worker}) => {
 			worker.use(mockDrainingDefinitions(), mockRunningInstancesCount(0));
-			let changeDefinition = () => {};
-			const OperationsWithChangingDefinition = () => {
-				const [definition, setDefinition] = useState(DEFINITION);
-				useEffect(() => {
-					changeDefinition = () => setDefinition(nextDefinition);
-				}, []);
-				return <ProcessOperations definition={definition} />;
-			};
+			const OperationsWithChangingDefinition = () => (
+				<ProcessOperations
+					definition={useRouterState({
+						select: (state) => (state.location.hash === 'changed' ? nextDefinition : DEFINITION),
+					})}
+				/>
+			);
 			const screen = await renderWithRouter(OperationsWithChangingDefinition, {path: '/operate/processes'});
 
 			await userEvent.click(screen.getByRole('button', {name: ACTION_NAME}));
 			await userEvent.click(screen.getByText(CONFIRMATION));
 			await expect.element(screen.getByRole('button', {name: 'Delete', exact: true})).toBeEnabled();
-			changeDefinition();
+			screen.router.history.push('/operate/processes#changed');
 
 			const dialog = screen.getByRole('dialog');
 			await expect.element(dialog.getByRole('checkbox', {name: confirmation})).not.toBeChecked();

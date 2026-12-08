@@ -34,6 +34,8 @@ import {
 	mockQueryElementInstanceInspectionEndpoint,
 	mockQueryProcessInstanceIncidentsEndpoint,
 	mockDeleteResourceEndpoint,
+	mockGetProcessDefinitionEndpoint,
+	mockSuspendProcessDefinitionsEndpoint,
 	mockQueryElementInstancesEndpoint,
 	mockQueryVariablesEndpoint,
 	mockQueryAgentInstancesEndpoint,
@@ -160,13 +162,15 @@ test.describe('Operate processes page', () => {
 		];
 		let isTargetDeployed = false;
 		network.use(
-			http.post(apiEndpoints.queryProcessDefinitions.getUrl(), () =>
-				HttpResponse.json(
-					createQueryProcessDefinitionsResponse({
-						items: isTargetDeployed ? definitions : definitions.slice(0, 1),
-					}),
-				),
-			),
+			http.post(apiEndpoints.queryProcessDefinitions.getUrl(), async ({request}) => {
+				const isOtherProcessesQuery = z
+					.object({filter: z.object({processDefinitionId: z.object({$neq: z.string()})})})
+					.safeParse(await request.json()).success;
+				const deployedDefinitions = isTargetDeployed ? definitions : definitions.slice(0, 1);
+				return HttpResponse.json(
+					createQueryProcessDefinitionsResponse({items: isOtherProcessesQuery ? [] : deployedDefinitions}),
+				);
+			}),
 			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
 			mockGetProcessDefinitionStatisticsEndpoint({
 				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
@@ -373,6 +377,135 @@ test.describe('Operate processes page', () => {
 			expect(search.get('tenantId')).toBe('tenant-a');
 			expect(search.get('businessId')).toBe('order-1');
 		});
+	});
+
+	test('should show a suspended version only once Operate reports it as suspended', async ({
+		network,
+		page,
+		operateProcessesPage,
+	}) => {
+		const latest = createProcessDefinition({
+			name: 'Order Process',
+			processDefinitionId: 'order-process',
+			processDefinitionKey: '2251799813685279',
+			version: 2,
+		});
+		const previous = {...latest, processDefinitionKey: '2251799813685111', version: 1};
+		const mockVersions = (items: (typeof latest)[]) =>
+			mockQueryProcessDefinitionsEndpoint({
+				schema: queryProcessDefinitionsRequestBodySchema.refine((body) => body.filter?.state !== 'DRAINING'),
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items})),
+				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+			});
+		network.use(
+			mockVersions([latest, previous]),
+			mockQueryProcessInstancesEndpoint({successResponse: HttpResponse.json(createQueryProcessInstancesResponse())}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+			mockSuspendProcessDefinitionsEndpoint({
+				schema: z.strictObject({
+					processDefinitionKey: z.literal(latest.processDefinitionKey),
+					includeProcessInstances: z.literal(false),
+				}),
+				successResponse: HttpResponse.json({
+					processDefinitions: [
+						{processDefinitionKey: latest.processDefinitionKey, processDefinitionVersion: 2, outcome: 'SUSPENDED'},
+					],
+					batchOperationKey: null,
+				}),
+				failureResponse: new HttpResponse(null, {status: 400}),
+			}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(latest), once: true}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json({...latest, state: 'SUSPENDED'})}),
+		);
+		await operateProcessesPage.goto(
+			'?process=order-process&version=2&active=true&enableProcessDefinitionSuspension=true',
+		);
+		const suspendAction = page.getByRole('button', {name: 'Suspend Process Definition "Order Process - Version 2"'});
+		const toast = page.getByText('Version 2 suspended', {exact: true});
+
+		await test.step('keep the action pending while the index still reports the version as active', async () => {
+			await suspendAction.click();
+			const dialog = page.getByRole('dialog', {name: 'Suspend Process Definition'});
+			await expect(
+				dialog.getByRole('checkbox', {name: 'Also suspend the running process instances of this version'}),
+			).not.toBeChecked();
+			const lagging = page.waitForResponse(
+				(response) =>
+					response.request().method() === 'GET' &&
+					response.url().endsWith(`/v2/process-definitions/${latest.processDefinitionKey}`),
+			);
+			network.use(mockVersions([{...latest, state: 'SUSPENDED'}, previous]));
+			await dialog.getByRole('button', {name: 'Suspend', exact: true}).click();
+			expect((await (await lagging).json()).state).toBe('ACTIVE');
+
+			await expect(suspendAction).toBeDisabled();
+			await expect(toast).toBeHidden();
+		});
+
+		await test.step('show the result together with the suspended header once the index catches up', async () => {
+			await expect(toast).toBeVisible();
+			await expect(page.getByText('Version 1 is now the latest active version', {exact: true})).toBeVisible();
+			await expect(
+				page.getByRole('button', {
+					name: 'This process definition is suspended. No new process instances can be started from it until it is resumed.',
+				}),
+			).toBeVisible();
+			await expect(
+				page.getByRole('button', {name: 'Resume Process Definition "Order Process - Version 2"'}),
+			).toBeEnabled();
+			await operateProcessesPage.versionCombobox.click();
+			await expect(page.getByRole('option', {name: '2 (Suspended)'})).toBeVisible();
+			await expect(page.getByRole('option', {name: '1 (Latest active)'})).toBeVisible();
+		});
+	});
+
+	test('should not offer definition suspension without the feature flag', async ({
+		network,
+		page,
+		operateProcessesPage,
+	}) => {
+		const suspended = createProcessDefinition({
+			name: 'Order Process',
+			processDefinitionId: 'order-process',
+			processDefinitionKey: '2251799813685279',
+			version: 2,
+			state: 'SUSPENDED',
+		});
+		network.use(
+			mockQueryProcessDefinitionsEndpoint({
+				schema: queryProcessDefinitionsRequestBodySchema.refine((body) => body.filter?.state !== 'DRAINING'),
+				successResponse: HttpResponse.json(
+					createQueryProcessDefinitionsResponse({
+						items: [suspended, {...suspended, processDefinitionKey: '2251799813685111', version: 1, state: 'ACTIVE'}],
+					}),
+				),
+				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+			}),
+			mockQueryProcessInstancesEndpoint({successResponse: HttpResponse.json(createQueryProcessInstancesResponse())}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+		);
+		await operateProcessesPage.goto('?process=order-process&version=2&active=true');
+
+		await expect(
+			page.getByRole('button', {name: 'Delete Process Definition "Order Process - Version 2"'}),
+		).toBeEnabled();
+		await expect(
+			page.getByRole('button', {
+				name: 'This process definition is suspended. No new process instances can be started from it until it is resumed.',
+			}),
+		).toBeHidden();
+		await expect(
+			page.getByRole('button', {name: 'Resume Process Definition "Order Process - Version 2"'}),
+		).toBeHidden();
+		await operateProcessesPage.versionCombobox.click();
+		await expect(page.getByRole('option', {name: '2', exact: true})).toBeVisible();
+		await expect(page.getByRole('option', {name: '1', exact: true})).toBeVisible();
 	});
 
 	test('should cancel all matching instances and discard selection after acceptance', async ({
@@ -1015,7 +1148,7 @@ test.describe('Operate processes page', () => {
 		await operateProcessesPage.goto('?active=true&suspended=true&incidents=true');
 		await operateProcessesPage.instanceLink('1001').click();
 
-		await expect(page.getByRole('button', {name: 'More'})).toBeVisible();
+		await expect(page.getByRole('treeitem', {name: 'Order Process', selected: true})).toBeVisible();
 		await page.getByRole('button', {name: 'More'}).click();
 		await expect(page.getByRole('menuitem', {name: 'Step 2'})).toBeVisible();
 		await expect(page.getByLabel('Breadcrumb').getByText('Order Process')).toBeVisible();
