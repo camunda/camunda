@@ -13,6 +13,8 @@ allowedDependencies {
       "project::zeebe-log-format",
       "project::zeebe-protocol",
       "project::zeebe-protocol-impl",
+      "project::zeebe-cluster-behavior-api",
+      "project::zeebe-cluster-behavior-encoding",
       "project::zeebe-msgpack-core",
       "project::zeebe-msgpack-value",
       "project::zeebe-util",
