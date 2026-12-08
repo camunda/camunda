@@ -263,7 +263,7 @@ public class JWSKeySelectorFactory implements AutoCloseable {
    * <p>The JWK Set URI is the only identifier logged, redacted ({@link UrlRedaction}); no token
    * data.
    */
-  private static EventListener<CachingJWKSetSource<SecurityContext>, SecurityContext>
+  static EventListener<CachingJWKSetSource<SecurityContext>, SecurityContext>
       refreshFailureListener(final URL jwkSetUri) {
     final var redactedUri = UrlRedaction.redact(jwkSetUri);
     // Its own limit, so this WARN does not hide the request-path one when requests start failing.
