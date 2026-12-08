@@ -4,8 +4,8 @@
 
 **Status**: Accepted (8.11)
 
-**Purpose**: Defines how suspending and resuming a process definition reaches every partition, and
-which partition decides what changes.
+**Purpose**: Defines how suspending and resuming a process definition reaches every partition,
+which partition decides what changes, and how the running instances follow the definition.
 
 **Audience**: Zeebe engine engineers and AI agents working on process definition suspension, command
 distribution, or the instance cascade of suspend and resume.
@@ -19,9 +19,14 @@ against `SUSPEND_PROCESS_DEFINITION`. The deployments of those versions, the sus
 and authorization changes all reach the partitions through command distribution, which orders
 commands only within one queue from one sending partition.
 
+A request can also set `includeProcessInstances`, to suspend the running instances of the resolved
+versions or resume their suspended instances. Instances live on all partitions and are found
+through secondary storage, like the items of any batch operation.
+
 The outcome: the deployment partition alone resolves, authorizes and applies a request, then
 distributes it in the `DEPLOYMENT` queue. The other partitions change exactly the versions it
-changed, in the order it processed them.
+changed, in the order it processed them. With `includeProcessInstances`, a batch operation changes
+the instances once every partition applied the request.
 
 ## Decision
 
@@ -43,11 +48,11 @@ check their state again: by D2, their versions are in the state the deployment p
 Authorization changes travel on the `IDENTITY` queue with no ordering against `DEPLOYMENT`, so
 deciding again on each partition could apply a request on only some of them.
 
-**D4. A request that changes no version is not distributed.**
+**D4. A request that changes no version is not distributed, unless it includes the instances.**
 If every resolved version already has the requested state on the deployment partition, nothing
-changes, and by D2 the other partitions are in the same state, so there is nothing to send. Work
-that must reach every partition regardless of a state change, like the instance cascade, cannot
-rely on this distribution and is started on the deployment partition instead.
+changes, and by D2 the other partitions are in the same state, so there is nothing to send. A
+request with `includeProcessInstances` is distributed anyway: by D2, its batch (D7) then waits
+behind an earlier suspension of the same versions that is still on its way.
 
 **D5. A distributed copy is acknowledged only when it is rejected for an expected reason.**
 An expected rejection, such as a batch that exceeds the maximum size, would happen on every attempt,
@@ -59,6 +64,29 @@ stuck queue is preferred over a partition that silently keeps the previous state
 A request is answered once the deployment partition has applied it. Until another partition has
 applied the distributed command, it still treats the version as before: it accepts new instances
 of a suspended version, or rejects new instances of a resumed one.
+
+**D7. The instances follow through a batch operation, created once every partition applied the request.**
+The deployment partition distributes the request with an `onAllAcknowledged` hook that writes the
+command creating the batch once every partition acknowledged the request, or right away on a
+single partition. Only then can no partition create new instances of these versions while the
+batch collects its items. The deployment partition reserves the batch key before any other key of
+the request, so the response can return it and replay, which restores the key generator from
+record keys, moves past it before the batch exists. Only the deployment partition creates the
+batch, so there is exactly one.
+
+**D8. The batch runs with anonymous authentication; the caller's permissions are checked up front.**
+The batch command is written by the engine, which has the caller's claims but not the
+authentication a batch record stores, so the batch runs anonymously, like history deletion. The
+deployment partition therefore checks before any change what the batch items would otherwise
+check: `SUSPEND_PROCESS_INSTANCE` on the definition, and `CREATE` or
+`CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE` on `BATCH`. A missing permission rejects the
+whole request.
+
+**D9. The batch selects instances by the resolved definition keys in the target state.**
+Secondary storage knows the definition state only on the definition, so selecting by BPMN process
+ID would include the instances of draining versions. Versions already in the target state are
+included, so repeating a request picks up instances an earlier batch missed and interleaved
+requests converge.
 
 ## Alternatives considered
 
@@ -75,6 +103,12 @@ of a suspended version, or rejects new instances of a resumed one.
 - **Respond only after all partitions acknowledge.** Closes the window of D6, but ties every
   request's latency to the slowest partition, fails requests while any partition is unavailable,
   and needs a response path the engine doesn't have for distributed commands.
+- **Create the batch once the whole `DEPLOYMENT` queue is distributed.** Waits for unrelated
+  deployments and suspensions queued behind the request, so their distribution delays the batch.
+- **Create the batch right away and let each partition wait for its local suspension.** A batch
+  that waits on one partition blocks every other batch operation on that partition.
+- **Let each partition report back to the deployment partition, like process deletion.** Duplicates
+  what the acknowledgement of the distribution already provides.
 
 ## Consequences
 
@@ -89,13 +123,19 @@ of a suspended version, or rejects new instances of a resumed one.
   suspension.
 - Partitions added by scale-up get the suspended versions from the bootstrap snapshot, since the
   suspended marker lives in a global column family; they don't depend on this distribution.
-- The instance cascade of suspend and resume must create its batch operation on the deployment
-  partition only, never when a partition applies the distributed command, or one batch is created
-  per partition.
+- Only the deployment partition creates the instance batch (D7), never a partition applying the
+  distributed command, or one batch would be created per partition.
+- Instances not yet exported to secondary storage are missed; repeating the request picks them up.
+- The batch key in the response is not found until every partition acknowledged the request.
+- A request that resolves no version in the target state, such as one that resolves only draining
+  versions, creates no batch, and its response carries no batch key.
+- Resume can't tell instances suspended with their definition from instances suspended one at a
+  time, so it resumes both.
 
 ## Source
 
 - [Distribute process definition suspend/resume to all partitions (#65686)](https://github.com/camunda/camunda/issues/65686)
 - [Suspend and resume running instances together with the process definition (#65707)](https://github.com/camunda/camunda/issues/65707)
 - [feat: distribute process definition suspend and resume to all partitions (#70546)](https://github.com/camunda/camunda/pull/70546)
+- [feat: suspend and resume running instances together with the process definition (#71633)](https://github.com/camunda/camunda/pull/71633)
 
