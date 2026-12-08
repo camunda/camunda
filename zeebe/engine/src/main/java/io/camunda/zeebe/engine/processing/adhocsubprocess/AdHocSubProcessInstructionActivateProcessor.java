@@ -33,6 +33,7 @@ import io.camunda.zeebe.protocol.record.intent.AdHocSubProcessInstructionIntent;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
 
@@ -52,6 +53,8 @@ public class AdHocSubProcessInstructionActivateProcessor
   private final ProcessState processState;
   private final CslAuthorizationCheck cslCheck;
   private final BpmnAdHocSubProcessBehavior bpmnAdHocSubProcessBehavior;
+  private final VariableSourceRecord activationSource =
+      new VariableSourceRecord().setType(VariableOperationType.AD_HOC_SUB_PROCESS_ACTIVATION);
   private final VariableSourceRecord noSource = VariableSourceRecord.none();
 
   public AdHocSubProcessInstructionActivateProcessor(
@@ -158,13 +161,15 @@ public class AdHocSubProcessInstructionActivateProcessor
     }
 
     // activate the elements
+    final var variableSource =
+        variableSourceOf(command, adHocSubProcessElementInstance, adHocSubProcessElement);
     for (final var elementValue : command.getValue().activateElements()) {
       bpmnAdHocSubProcessBehavior.activateElement(
           adHocSubProcessElement,
           bpmnElementContext,
           elementValue.getElementId(),
           elementValue.getVariablesBuffer(),
-          noSource);
+          variableSource);
     }
 
     stateWriter.appendFollowUpEvent(
@@ -184,6 +189,21 @@ public class AdHocSubProcessInstructionActivateProcessor
   @Override
   public SuspensionAction onResuming(final TypedRecord<AdHocSubProcessInstructionRecord> record) {
     return SuspensionAware.processInternalOnly(record);
+  }
+
+  private VariableSourceRecord variableSourceOf(
+      final TypedRecord<AdHocSubProcessInstructionRecord> command,
+      final ElementInstance adHocSubProcessInstance,
+      final ExecutableAdHocSubProcess adHocSubProcess) {
+    if (command.isInternalCommand()) {
+      // The engine writes this command for the job result of an ad-hoc sub-process, so its
+      // variables are not a client's activation.
+      return noSource;
+    }
+    // The id buffer of the deployed element does not change while the variables are written.
+    return activationSource
+        .setElementInstanceKey(adHocSubProcessInstance.getKey())
+        .setElementId(adHocSubProcess.getId());
   }
 
   private void writeRejectionError(
