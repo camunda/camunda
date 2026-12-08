@@ -53,7 +53,7 @@ jobs:
     # failed required jobs.
     - name: Maintain Renovate PRs
       id: run-maintainer
-      uses: camunda/infra-global-github-actions/renovate-pr-maintainer@9d9d444bc36d39a6c78c94b85ddbea411f7e71a4 # renovate-pr-maintainer-1.2.0
+      uses: camunda/infra-global-github-actions/renovate-pr-maintainer@9547751e1748d096c559639f012fd6c20315e8ab # renovate-pr-maintainer-1.2.1
       with:
         dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || false }}
         github-token: ${{ secrets.GITHUB_TOKEN }}
