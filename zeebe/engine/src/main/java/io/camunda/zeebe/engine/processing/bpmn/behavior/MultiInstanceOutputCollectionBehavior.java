@@ -18,7 +18,9 @@ import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackToken;
 import io.camunda.zeebe.msgpack.spec.MsgPackType;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.util.Either;
 import java.util.Optional;
 import org.agrona.DirectBuffer;
@@ -28,6 +30,12 @@ import org.jspecify.annotations.NullMarked;
 
 @NullMarked
 public final class MultiInstanceOutputCollectionBehavior {
+
+  /** The item index of a write that fills no item of the collection. */
+  private static final int NO_ITEM_INDEX = -1;
+
+  private final VariableSourceRecord outputCollectionSource =
+      new VariableSourceRecord().setType(VariableOperationType.MULTI_INSTANCE_OUTPUT_COLLECTION);
 
   private final MsgPackReader outputCollectionReader = new MsgPackReader();
   private final MsgPackWriter outputCollectionWriter = new MsgPackWriter();
@@ -56,7 +64,13 @@ public final class MultiInstanceOutputCollectionBehavior {
 
     final var length = outputCollectionWriter.getOffset();
 
-    stateBehavior.setLocalVariable(context, variableName, outputCollectionBuffer, 0, length);
+    stateBehavior.setLocalVariable(
+        context,
+        variableName,
+        outputCollectionBuffer,
+        0,
+        length,
+        outputCollectionSource(context, NO_ITEM_INDEX));
   }
 
   /** Propagates the output collection of the multi-instance body, when the body has one. */
@@ -65,7 +79,10 @@ public final class MultiInstanceOutputCollectionBehavior {
     element
         .getLoopCharacteristics()
         .getOutputCollection()
-        .ifPresent(variableName -> stateBehavior.propagateVariable(context, variableName));
+        .ifPresent(
+            variableName ->
+                stateBehavior.propagateVariable(
+                    context, variableName, outputCollectionSource(context, NO_ITEM_INDEX)));
   }
 
   public Either<Failure, Void> updateOutputCollection(
@@ -116,11 +133,27 @@ public final class MultiInstanceOutputCollectionBehavior {
                       variableName)
                   .flatMap(
                       updatedCollection -> {
+                        // the loop counter is 1-based, the item index is 0-based
                         stateBehavior.setLocalVariable(
-                            flowScopeContext, variableName, updatedCollection);
+                            flowScopeContext,
+                            variableName,
+                            updatedCollection,
+                            outputCollectionSource(flowScopeContext, loopCounter - 1));
                         return Either.rightVoid();
                       });
             });
+  }
+
+  /**
+   * The causing element of an output collection write is the multi-instance body. The returned
+   * record is reused by the next call, so write the variable before you call again.
+   */
+  private VariableSourceRecord outputCollectionSource(
+      final BpmnElementContext bodyContext, final int itemIndex) {
+    return outputCollectionSource
+        .setElementInstanceKey(bodyContext.getElementInstanceKey())
+        .setElementId(bodyContext.getElementId())
+        .setItemIndex(itemIndex);
   }
 
   private Either<Failure, DirectBuffer> readOutputElementVariable(

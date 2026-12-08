@@ -183,7 +183,13 @@ public enum VariableOperationType {
    */
   MULTI_INSTANCE_OUTPUT_ELEMENT,
 
-  /** The output collection of a multi-instance activity, written by the engine. */
+  /**
+   * The output collection of a multi-instance activity, written by the engine when it creates the
+   * collection, when an inner instance completes and fills an item, and when the multi-instance
+   * body propagates the final collection to the enclosing scopes. The causing element is the
+   * multi-instance body, which has the same element id as the activity. The item that an update
+   * fills is given by {@link VariableSourceValue#getItemIndex()}.
+   */
   MULTI_INSTANCE_OUTPUT_COLLECTION,
 
   /**
