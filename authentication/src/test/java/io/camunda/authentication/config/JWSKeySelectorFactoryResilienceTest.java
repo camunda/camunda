@@ -36,6 +36,7 @@ import com.nimbusds.jose.proc.JWSKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jose.util.JSONObjectUtils;
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.time.Duration;
 import java.util.List;
@@ -136,40 +137,45 @@ final class JWSKeySelectorFactoryResilienceTest {
   }
 
   @Test
-  void shouldKeepServingFromTheWarmCacheWhileTheBackgroundRefreshIsStuck() throws Exception {
+  void shouldKeepServingFromTheWarmCacheWhileTheBackgroundRefreshIsStuck(
+      final CapturedOutput output) throws Exception {
     // given a warm cache whose background refresh starts after about a second
     final var path = uniquePath();
     stubJwks(path, key);
     final var selector =
-        timingFactory(30_000, 1_000, 28_000, 3_000).createJWSKeySelector(url(path));
+        timingFactory(30_000, 4_000, 25_000, 3_000).createJWSKeySelector(url(path));
     select(selector, key);
 
     // when the endpoint then stops answering and the refresh starts
     wireMock.stubFor(
-        get(urlEqualTo(path)).willReturn(aResponse().withStatus(200).withFixedDelay(20_000)));
+        get(urlEqualTo(path)).willReturn(aResponse().withStatus(200).withFixedDelay(3_500)));
     await().atMost(AWAIT).untilAsserted(() -> assertThat(requestCount(path)).isGreaterThan(1));
+    final var fetchesWhileStuck = requestCount(path);
 
-    // then a request is answered from the cache at once, without waiting for the stuck refresh
-    final var started = System.nanoTime();
+    // then a request is answered from the cache before the stuck refresh gives up
     assertThat(select(selector, key)).isNotEmpty();
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
+    assertThat(requestCount(path)).isEqualTo(fetchesWhileStuck);
+    assertThat(backgroundWarningsFor(output, path)).isEmpty();
+    await()
+        .atMost(AWAIT)
+        .untilAsserted(() -> assertThat(backgroundWarningsFor(output, path)).hasSize(1));
   }
 
   @Test
   void shouldApplyTheConfiguredHttpReadTimeoutToTheJwksFetch() {
-    // given an endpoint slower than the configured read timeout
+    // given an endpoint slower than the configured read timeout, but faster than the 3s default
     final var path = uniquePath();
     wireMock.stubFor(
-        get(urlEqualTo(path)).willReturn(aResponse().withStatus(200).withFixedDelay(5_000)));
+        get(urlEqualTo(path)).willReturn(aResponse().withStatus(200).withFixedDelay(1_500)));
     final var selector = timingFactory(60_000, 5_000, 1_000, 300).createJWSKeySelector(url(path));
 
     // when
-    final var started = System.nanoTime();
     final var failure = catchKeySelection(selector);
 
-    // then the fetch gave up at the configured 300ms, well before the 3s default
-    assertThat(failure).isInstanceOf(JWKSetUnavailableException.class);
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+    // then the fetch gave up at the configured 300ms; with the default it would have succeeded
+    assertThat(failure)
+        .isInstanceOf(JWKSetUnavailableException.class)
+        .hasRootCauseInstanceOf(SocketTimeoutException.class);
   }
 
   @Test
