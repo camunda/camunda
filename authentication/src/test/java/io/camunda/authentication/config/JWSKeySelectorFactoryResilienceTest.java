@@ -21,14 +21,21 @@ import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.KeySourceException;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.jwk.source.JWKSetRetrievalException;
 import com.nimbusds.jose.jwk.source.JWKSetUnavailableException;
+import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.JWSKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jose.util.JSONObjectUtils;
+import java.net.ConnectException;
+import java.net.URL;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -37,7 +44,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.stream.IntStream;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.config.Configurator;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -414,6 +424,93 @@ final class JWSKeySelectorFactoryResilienceTest {
   }
 
   @Test
+  void shouldWarnAboutAFailedEndpointWhenASubclassOverridesCreateJWKSource(
+      final CapturedOutput output) {
+    // given a subclass that builds its own source, which fails, for a URI with secrets
+    final var path = uniquePath();
+    final var uri = "http://user:s3cret@127.0.0.1:1" + path + "?sig=s3cret";
+    final var selector = factoryWithSources(url -> failingSource()).createJWSKeySelector(uri);
+
+    // when
+    final var thrown = catchKeySelection(selector);
+
+    // then the factory still reports the failure, naming the redacted endpoint
+    assertThat(thrown).isInstanceOf(JWKSetUnavailableException.class);
+    final var warnings = warningsFor(output, path);
+    assertThat(warnings).hasSize(1);
+    assertThat(warnings.getFirst()).contains("http://…@127.0.0.1:1" + path + "…");
+    assertThat(output.getAll()).doesNotContain("s3cret");
+  }
+
+  @Test
+  void shouldWarnAboutTheFailedPrimaryWhenASubclassOverridesCreateJWKSourceForSeveralEndpoints(
+      final CapturedOutput output) throws Exception {
+    // given a subclass whose primary source fails and whose additional source holds the key
+    final var primary = uniquePath();
+    final var additional = uniquePath();
+    final var factory =
+        factoryWithSources(
+            url ->
+                url.getPath().equals(primary)
+                    ? failingSource()
+                    : (selector, context) -> selector.select(new JWKSet(key)));
+    final var selector =
+        factory.createJWSKeySelector(
+            "http://127.0.0.1:1" + primary, List.of("http://127.0.0.1:1" + additional));
+
+    // when
+    final var keys = select(selector, key);
+
+    // then the key is returned, and one WARN names the failed primary only
+    assertThat(keys).isNotEmpty();
+    assertThat(warningsFor(output, primary)).hasSize(1);
+    assertThat(warningsFor(output, additional)).isEmpty();
+  }
+
+  @Test
+  void shouldNameTheRedactedEndpointWhenTheCompositeLogsAFailedSourceOfASubclass(
+      final CapturedOutput output) throws Exception {
+    // given a subclass whose failing primary source prints its raw URI, secrets included
+    final var primary = uniquePath();
+    final var primaryUri = "http://user:s3cret@127.0.0.1:1" + primary + "?sig=s3cret";
+    final var factory =
+        factoryWithSources(
+            url ->
+                url.getPath().equals(primary)
+                    ? new JWKSource<>() {
+                      @Override
+                      public List<JWK> get(final JWKSelector selector, final SecurityContext c)
+                          throws KeySourceException {
+                        return failingSource().get(selector, c);
+                      }
+
+                      @Override
+                      public String toString() {
+                        return url.toString();
+                      }
+                    }
+                    : (selector, context) -> selector.select(new JWKSet(key)));
+    final var selector =
+        factory.createJWSKeySelector(primaryUri, List.of("http://127.0.0.1:1" + uniquePath()));
+    final var compositeLogger = CompositeJWKSource.class.getName();
+    Configurator.setLevel(compositeLogger, Level.DEBUG);
+
+    // when
+    try {
+      select(selector, key);
+    } finally {
+      Configurator.setLevel(compositeLogger, (Level) null);
+    }
+
+    // then the composite names the failed source by its redacted endpoint
+    assertThat(output.getAll().lines().filter(line -> line.contains("JWK source [")))
+        .singleElement()
+        .asString()
+        .contains(" DEBUG ", "[http://…@127.0.0.1:1" + primary + "…]");
+    assertThat(output.getAll()).doesNotContain("s3cret");
+  }
+
+  @Test
   void shouldWarnWithTheRedactedJwkSetUriWhenABackgroundRefreshFails(final CapturedOutput output)
       throws Exception {
     // given a warm cache that refreshes in the background
@@ -582,6 +679,24 @@ final class JWSKeySelectorFactoryResilienceTest {
 
   private static int requestCount(final String path) {
     return wireMock.findAll(getRequestedFor(urlEqualTo(path))).size();
+  }
+
+  /** A factory as a subclass extends it: its own source for each URI, built by an override. */
+  private static JWSKeySelectorFactory factoryWithSources(
+      final Function<URL, JWKSource<SecurityContext>> sources) {
+    return new JWSKeySelectorFactory() {
+      @Override
+      protected JWKSource<SecurityContext> createJWKSource(final URL jwkSetUri) {
+        return sources.apply(jwkSetUri);
+      }
+    };
+  }
+
+  private static JWKSource<SecurityContext> failingSource() {
+    return (jwkSelector, context) -> {
+      throw new JWKSetRetrievalException(
+          "Couldn't retrieve JWK set", new ConnectException("Connection refused"));
+    };
   }
 
   private static String uniquePath() {
