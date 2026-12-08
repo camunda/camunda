@@ -13,7 +13,7 @@ env:
 jobs:
   helm-deploy:
     name: Helm chart Integration Tests
-    uses: camunda/camunda-platform-helm/.github/workflows/test-integration-template.yaml@main
+    uses: camunda/camunda-platform-helm/.github/workflows/test-integration-template.yaml@ece677d549953c0550c77b96f0dd1ffe3e73945a # main
     secrets: inherit
     with:
       identifier: camunda-helm-int
