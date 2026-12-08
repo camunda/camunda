@@ -70,7 +70,7 @@ jobs:
           - 'config/application.yaml'
           - 'qa/http/c8run-tests/application-h2.yaml'
     steps:
-      - uses: camunda/infra-global-github-actions/start-build-monitor@ead99f6c9c536f5c47e443929d47e8fcfdb05a81 # start-build-monitor-1.0.1
+      - uses: camunda/infra-global-github-actions/start-build-monitor@9547751e1748d096c559639f012fd6c20315e8ab # start-build-monitor-1.0.2
         continue-on-error: true
 
       - name: Checkout repository
