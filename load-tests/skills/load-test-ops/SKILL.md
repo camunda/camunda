@@ -31,6 +31,12 @@ back to it afterward.
 >   Stream interim status updates so the user can interrupt if something looks wrong. Don't
 >   ask "should I wait?" or "want me to fetch the result?" — that's friction; chaining is
 >   the default.
+> - **Clean up what you start.** Every namespace you create is yours to delete: once the numbers
+>   are captured (about 30 to 60 min of runtime), delete each one by explicit name and verify it
+>   is gone. Do not leave it to the TTL and do not ask the user first; the rule is standing. Keep a
+>   namespace only if the next step reuses it (see [Update / redeploy](#update--redeploy)) or the
+>   user asked to keep it. Name the namespaces and the delete step in the plan when you dispatch,
+>   see [Stop / clean up](#stop--clean-up).
 > - For GHA dispatches specifically: capture the run ID via
 >   `gh run list --workflow=<file> --repo camunda/camunda --limit 1 --json databaseId --jq '.[0].databaseId'`,
 >   watch it with `gh run watch <id> --repo camunda/camunda --exit-status`, then pull the
@@ -81,8 +87,9 @@ Most runs follow the same arc — each step links to its own section for full op
    report.
 6. **[Compare against a baseline](#compare-against-a-baseline)** — diff against daily tests or a
    parallel `main` run; absolute numbers are rarely conclusive on their own.
-7. **[Stop / clean up](#stop--clean-up)** — delete the namespace to free benchmark resources
-   (also auto-cleaned at `deadline-date`).
+7. **[Stop / clean up](#stop--clean-up)**: mandatory, not optional. Delete every namespace you
+   started, by explicit name, as soon as the results are captured. The TTL (`deadline-date`) is only
+   the safety net, and idle clusters hold benchmark node capacity.
 
 For automation, a downstream job can download the metrics workflow's
 `load-test-results-<namespace>` artifact (`results.json`, metric values only) and pass the
@@ -164,6 +171,41 @@ To run several tests from one build, dispatch `camunda-load-test-build.yml` once
 > Full guidance with copy-paste examples in the
 > [Trigger Camunda Load Test GitHub Workflow](https://github.com/camunda/camunda/blob/main/load-tests/README.md#trigger-camunda-load-test-github-workflow-recommended)
 > section of `load-tests/README.md`.
+
+### Build only a starter/worker image from a stable branch
+
+To get a worker image from `stable/X.Y` without building the platform, dispatch the workflow
+from that branch (`gh workflow run camunda-load-test.yml --repo camunda/camunda --ref stable/X.Y`, since the `ref` input
+only selects the checkout and the workflow on `main` calls scripts the stable branch lacks) with
+`ref=stable/X.Y`, `orchestration-tag=<released tag>` and the usual scenario inputs, then wait with
+`gh run watch <run-id> --repo camunda/camunda` and check `gh run view <run-id> --json conclusion,jobs`.
+Swap the image into an existing namespace with `kubectl set image` on the worker deployments, to
+the image digest (the same tag is a no-op) or follow with `kubectl rollout restart`.
+
+- With push access to a registry the cluster can pull from, build the image yourself instead. From
+  `load-tests/load-tester`, run `make build`, then `make docker-worker` (or `make docker-starter`).
+  It pushes `${docker.registry}/worker:SNAPSHOT` (default
+  `registry.camunda.cloud/team-reliability-testing`). That tag is shared by everyone who builds
+  locally and the targets have no tag override, so use them only when overwriting `SNAPSHOT` is
+  fine. They also take the Java client from the local Maven cache, not from your checkout, so use
+  the dispatch above for a client A/B. No cluster is deployed, so there is nothing to delete.
+- The dispatch still deploys a full cluster under the `name` you pass. Delete that namespace
+  when you have the image, see [Stop / clean up](#stop--clean-up).
+- The build overwrites `starter:<released tag>` and `worker:<released tag>`, which every cluster
+  on that tag shares, including release-pinned load tests. See the next section.
+
+### Client images share a tag: pin by digest when branches differ
+
+With `orchestration-tag` set, the workflow still builds starter and worker from `ref` and pushes them as
+`starter:<orchestration-tag>` and `worker:<orchestration-tag>`, so every cluster on that tag shares them. Two
+dispatches from different refs at the same time overwrite each other (seen: a cluster meant to run a client
+fix ran the build without it, and the result was worthless). Pods pull `Always`, so a restart can swap the
+image too, so dispatching one at a time only avoids the race during the builds: a later restart of
+an earlier arm pulls the newer image. For an A/B of client code, pin each cluster with
+`kubectl set image` to the digest from `status.containerStatuses[0].imageID`. Verify before measuring with
+`sha256sum /app/libs/camunda-client-java-*.jar` in each pod, never the file size: different clients can have
+the same byte count. Compare each hash with the jar of that arm's intended build (for example the jar in the
+build's `~/.m2` or the workflow's artifact), and check that the arms differ when the client code differs.
 
 ### Via manual setup (kubectl, existing image only)
 
@@ -402,6 +444,21 @@ outputs. The metrics workflow's `load-test-results-<namespace>` artifact makes t
 ---
 
 ## Stop / clean up
+
+### Rules
+
+- Delete after the read window, about 30 to 60 min of runtime. The data stays in Prometheus after
+  deletion, so nothing is lost by deleting early.
+- Delete by explicit full namespace name, never by pattern. Include every arm of a paired run
+  (baseline, branch, realistic, stress).
+- Do it as part of the same follow-through as the measurement, without asking, and report which
+  namespaces were deleted.
+- Verify afterwards: `kubectl get ns <name>` returns NotFound for each deleted name (deletion takes
+  about 3 min). Without kubectl, the delete workflow only starts the deletion
+  (`--wait=false`), so report the run link and that the deletion is not verified.
+- A PR benchmark started by a `benchmark-*` label tears itself down after its run once the metrics
+  comment is posted; otherwise it waits for an unlabel, the PR close or the TTL. The other
+  namespaces you dispatched do not tear down on their own.
 
 ### Via GHA (default — no kubectl needed)
 
