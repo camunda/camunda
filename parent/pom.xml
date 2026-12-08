@@ -954,6 +954,13 @@
         <version>${version.camunda-fanout}</version>
       </dependency>
 
+      <!-- fanout-protocol and the MCP SDK bring different versions -->
+      <dependency>
+        <groupId>com.networknt</groupId>
+        <artifactId>json-schema-validator</artifactId>
+        <version>${version.json-schema-validator}</version>
+      </dependency>
+
       <!-- Webapps Common -->
       <dependency>
         <groupId>io.camunda</groupId>
