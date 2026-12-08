@@ -23,6 +23,8 @@ import io.camunda.zeebe.model.bpmn.builder.ProcessBuilder;
 import io.camunda.zeebe.model.bpmn.builder.SubProcessBuilder;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCase;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeStage;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
@@ -429,6 +431,75 @@ public class ZeebeCasePathValidationTest {
 
     // when/then
     ProcessValidationUtil.assertThatProcessIsValid(process);
+  }
+
+  @Test
+  void shouldRejectAlternativeStageInModelWithoutOutgoingElements() {
+    // given: the flow nodes have no optional outgoing children, only the sequence flows connect
+    final BpmnModelInstance process =
+        modelWithoutOutgoingElements(
+            "no-outgoing-alternative",
+            String.join(
+                "\n",
+                "<bpmn:startEvent id=\"start\" />",
+                "<bpmn:subProcess id=\"stage\">",
+                "  <bpmn:extensionElements><zeebe:stage alternative=\"true\" /></bpmn:extensionElements>",
+                "  <bpmn:startEvent id=\"stage-start\" />",
+                "</bpmn:subProcess>",
+                "<bpmn:endEvent id=\"end\" />",
+                "<bpmn:sequenceFlow id=\"f1\" sourceRef=\"start\" targetRef=\"stage\" />",
+                "<bpmn:sequenceFlow id=\"f2\" sourceRef=\"stage\" targetRef=\"end\" />"));
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessHasViolations(
+        process,
+        expect(ZeebeCase.class, String.format(NO_PATH_MESSAGE, "no-outgoing-alternative")));
+  }
+
+  @Test
+  void shouldAcceptBoundaryEventDetourInModelWithoutOutgoingElements() {
+    // given: the flow nodes have no optional outgoing children, only the sequence flows connect
+    final BpmnModelInstance process =
+        modelWithoutOutgoingElements(
+            "no-outgoing-detour",
+            String.join(
+                "\n",
+                "<bpmn:startEvent id=\"start\" />",
+                "<bpmn:manualTask id=\"task\" />",
+                "<bpmn:boundaryEvent id=\"boundary\" attachedToRef=\"task\">",
+                "  <bpmn:signalEventDefinition signalRef=\"signal\" />",
+                "</bpmn:boundaryEvent>",
+                "<bpmn:subProcess id=\"stage\">",
+                "  <bpmn:extensionElements><zeebe:stage alternative=\"true\" /></bpmn:extensionElements>",
+                "  <bpmn:startEvent id=\"stage-start\" />",
+                "</bpmn:subProcess>",
+                "<bpmn:endEvent id=\"end\" />",
+                "<bpmn:endEvent id=\"end-detour\" />",
+                "<bpmn:sequenceFlow id=\"f1\" sourceRef=\"start\" targetRef=\"task\" />",
+                "<bpmn:sequenceFlow id=\"f2\" sourceRef=\"task\" targetRef=\"stage\" />",
+                "<bpmn:sequenceFlow id=\"f3\" sourceRef=\"stage\" targetRef=\"end\" />",
+                "<bpmn:sequenceFlow id=\"f4\" sourceRef=\"boundary\" targetRef=\"end-detour\" />"));
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessIsValid(process);
+  }
+
+  private static BpmnModelInstance modelWithoutOutgoingElements(
+      final String processId, final String processElementsXml) {
+    final String xml =
+        String.join(
+            "\n",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+            "<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"",
+            "                  xmlns:zeebe=\"http://camunda.org/schema/zeebe/1.0\"",
+            "                  targetNamespace=\"http://bpmn.io/schema/bpmn\">",
+            "  <bpmn:signal id=\"signal\" name=\"signal\" />",
+            "  <bpmn:process id=\"" + processId + "\" isExecutable=\"true\">",
+            "    <bpmn:extensionElements><zeebe:case title=\"caseTitle\" /></bpmn:extensionElements>",
+            processElementsXml,
+            "  </bpmn:process>",
+            "</bpmn:definitions>");
+    return Bpmn.readModelFromStream(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
   }
 
   private static Consumer<SubProcessBuilder> stage(final boolean alternative) {

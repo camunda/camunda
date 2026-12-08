@@ -15,6 +15,8 @@
  */
 package io.camunda.zeebe.model.bpmn.validation.zeebe;
 
+import static java.util.Collections.emptyList;
+
 import io.camunda.zeebe.model.bpmn.instance.BoundaryEvent;
 import io.camunda.zeebe.model.bpmn.instance.ExtensionElements;
 import io.camunda.zeebe.model.bpmn.instance.FlowNode;
@@ -31,8 +33,10 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.camunda.bpm.model.xml.instance.ModelElementInstance;
@@ -89,6 +93,7 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
 
   private static boolean hasPathThroughNonAlternativeStages(
       final Process process, final Collection<StartEvent> startEvents) {
+    final Map<FlowNode, List<FlowNode>> targets = getSequenceFlowTargets(process);
     final Set<FlowNode> visited = new HashSet<>(startEvents);
     final Deque<FlowNode> pending = new ArrayDeque<>(startEvents);
 
@@ -98,7 +103,7 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
         continue;
       }
 
-      final List<FlowNode> continuation = getContinuation(process, node);
+      final List<FlowNode> continuation = getContinuation(process, targets, node);
       if (continuation.isEmpty()) {
         return true;
       }
@@ -107,7 +112,7 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
           pending.push(nextNode);
         }
       }
-      for (final FlowNode detour : getBoundaryEventTargets(process, node)) {
+      for (final FlowNode detour : getBoundaryEventTargets(process, targets, node)) {
         if (visited.add(detour)) {
           pending.push(detour);
         }
@@ -117,13 +122,30 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
   }
 
   /**
+   * The targets of the sequence flows of each source node. It reads the {@code sourceRef} and
+   * {@code targetRef} of the sequence flows, like the engine does, and not the optional {@code
+   * outgoing} children of the flow nodes, which a model may omit.
+   */
+  private static Map<FlowNode, List<FlowNode>> getSequenceFlowTargets(final Process process) {
+    final Map<FlowNode, List<FlowNode>> targets = new HashMap<>();
+    for (final SequenceFlow sequenceFlow : process.getChildElementsByType(SequenceFlow.class)) {
+      final FlowNode source = sequenceFlow.getSource();
+      final FlowNode target = sequenceFlow.getTarget();
+      if (source != null && target != null) {
+        targets.computeIfAbsent(source, key -> new ArrayList<>()).add(target);
+      }
+    }
+    return targets;
+  }
+
+  /**
    * The nodes a token continues at when the node completes: the targets of its outgoing sequence
    * flows, or the matching link catch events of a link throw event. Empty if the node ends the
    * path.
    */
-  private static List<FlowNode> getContinuation(final Process process, final FlowNode node) {
-    final List<FlowNode> next = new ArrayList<>();
-    node.getOutgoing().stream().map(SequenceFlow::getTarget).forEach(next::add);
+  private static List<FlowNode> getContinuation(
+      final Process process, final Map<FlowNode, List<FlowNode>> targets, final FlowNode node) {
+    final List<FlowNode> next = new ArrayList<>(targets.getOrDefault(node, emptyList()));
 
     if (node instanceof IntermediateThrowEvent) {
       ((IntermediateThrowEvent) node)
@@ -137,11 +159,10 @@ public class ZeebeCasePathValidator implements ModelElementValidator<ZeebeCase> 
 
   /** The targets of the sequence flows of the boundary events attached to the node. */
   private static List<FlowNode> getBoundaryEventTargets(
-      final Process process, final FlowNode node) {
+      final Process process, final Map<FlowNode, List<FlowNode>> targets, final FlowNode node) {
     return process.getChildElementsByType(BoundaryEvent.class).stream()
-        .filter(boundaryEvent -> boundaryEvent.getAttachedTo() == node)
-        .flatMap(boundaryEvent -> boundaryEvent.getOutgoing().stream())
-        .map(SequenceFlow::getTarget)
+        .filter(boundaryEvent -> node.equals(boundaryEvent.getAttachedTo()))
+        .flatMap(boundaryEvent -> targets.getOrDefault(boundaryEvent, emptyList()).stream())
         .collect(Collectors.toList());
   }
 
