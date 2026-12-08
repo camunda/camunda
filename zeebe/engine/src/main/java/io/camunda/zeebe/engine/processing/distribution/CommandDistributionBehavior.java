@@ -527,7 +527,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
           .setValueType(valueType)
           .setIntent(intent);
       if (isStartedHere(distributionKey)) {
-        onCompleteDistribution(distributionKey, commandDistributionCompletePartition);
+        onCompletePartition(distributionKey, commandDistributionCompletePartition);
       } else {
         commandWriter.appendNewCommand(
             CommandDistributionIntent.COMPLETE_PARTITION, commandDistributionCompletePartition);
@@ -649,7 +649,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
         distributionKey, CommandDistributionIntent.FINISHED, distributionRecord);
     triggerHook(distributionKey, onAllAcknowledged);
 
-    // otherwise the last partition's completion completes it, see onCompleteDistribution
+    // otherwise the last partition's completion completes it, see onCompletePartition
     if (!distributionState.hasPendingCompletion(distributionKey)) {
       completeDistribution(distributionKey, distributionRecord);
     }
@@ -662,7 +662,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * completing its own share: it completed the work the distributed command started there. The
    * caller ensures the partition's distribution or completion is still pending.
    */
-  public void onCompleteDistribution(
+  public void onCompletePartition(
       final long distributionKey, final CommandDistributionRecord partitionRecord) {
     if (distributionState.hasPendingDistribution(
         distributionKey, partitionRecord.getPartitionId())) {

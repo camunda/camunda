@@ -87,7 +87,7 @@ public final class CommandDistributionCompletePartitionProcessor
           RejectionType.NOT_FOUND,
           ERROR_PENDING_COMPLETION_NOT_FOUND.formatted(distributionKey, partitionId));
     } else {
-      commandDistributionBehavior.onCompleteDistribution(distributionKey, partitionRecord);
+      commandDistributionBehavior.onCompletePartition(distributionKey, partitionRecord);
     }
   }
 }
