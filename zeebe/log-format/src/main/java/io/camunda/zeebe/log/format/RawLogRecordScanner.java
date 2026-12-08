@@ -21,8 +21,6 @@ final class RawLogRecordScanner {
 
   static final RawLogRecordCursor<RuntimeException> EMPTY_CURSOR = () -> null;
 
-  private static final DirectBuffer EMPTY_BUFFER = new UnsafeBuffer(new byte[0]);
-
   private static final int MIN_RECORD_LENGTH =
       DataFrameDescriptor.HEADER_LENGTH + LogEntryDescriptor.headerLength(0);
 
@@ -42,12 +40,12 @@ final class RawLogRecordScanner {
   static final class BufferCursor implements RawLogRecordCursor<RuntimeException> {
 
     private final FlyweightRawLogRecord record = new FlyweightRawLogRecord();
-    private DirectBuffer applicationData = EMPTY_BUFFER;
+    private final UnsafeBuffer applicationData = new UnsafeBuffer();
     private int capacity;
     private int offset;
 
     BufferCursor wrap(final DirectBuffer applicationData) {
-      this.applicationData = applicationData;
+      this.applicationData.wrap(applicationData);
       capacity = applicationData.capacity();
       offset = 0;
       return this;

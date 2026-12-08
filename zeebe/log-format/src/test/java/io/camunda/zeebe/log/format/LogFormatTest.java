@@ -23,6 +23,8 @@ import io.camunda.zeebe.log.format.framing.LogEntryDescriptor;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import javax.xml.parsers.DocumentBuilderFactory;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -34,6 +36,8 @@ import org.agrona.ExpandableArrayBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
 
 final class LogFormatTest {
 
@@ -220,6 +224,110 @@ final class LogFormatTest {
                 reader.readRecords(
                     encodeConfigurationEntry(2L, 5L, List.of("0", "1"), List.of("0")))))
         .isEmpty();
+  }
+
+  @Test
+  void shouldKeepReadRecordsCursorIndependentOfInterleavedReadCalls() {
+    // given: A has two larger records, B is shorter so aliasing reader.applicationData would
+    // either yield B's records or read past B's capacity
+    final var recordA1 = new TestRecord(1, -1, 3, false, new byte[] {1, 2, 3, 4}, new byte[] {9});
+    final var recordA2 =
+        new TestRecord(2, 10, 4, true, new byte[] {5, 6, 7, 8}, new byte[] {10, 11, 12});
+    final var entryA =
+        encodeApplicationEntry(1L, 10L, 11L, encodeRecords(List.of(recordA1, recordA2), 10L));
+    final var entryB =
+        encodeApplicationEntry(
+            2L,
+            20L,
+            20L,
+            encodeRecords(List.of(new TestRecord(3, -1, 5, false, new byte[1], new byte[1])), 20L));
+    final var reader = new RaftEntryReader();
+
+    // when: interleave read(B) both before consuming and mid-iteration of readRecords(A)
+    final var cursorBefore = reader.readRecords(entryA);
+    final var readBefore = reader.read(entryB);
+    assertThat(readPositions(cursorBefore)).containsExactly(10L, 11L);
+    assertThat(readPositions(readBefore.records())).containsExactly(20L);
+
+    try (var cursorMid = reader.readRecords(entryA)) {
+      final var first = cursorMid.next();
+      assertThat(first).isNotNull();
+      final var readMid = reader.read(entryB);
+      // even the already-returned flyweight stays valid until the next readRecords() / next()
+      assertThat(CapturedRecord.of(first))
+          .usingRecursiveComparison()
+          .isEqualTo(
+              new CapturedRecord(
+                  (short) 1, false, 10L, -1L, 1L, 3L, recordA1.metadata(), recordA1.value()));
+      final var second = cursorMid.next();
+      assertThat(second).isNotNull();
+      assertThat(CapturedRecord.of(second))
+          .usingRecursiveComparison()
+          .isEqualTo(
+              new CapturedRecord(
+                  (short) 1, true, 11L, 10L, 2L, 4L, recordA2.metadata(), recordA2.value()));
+      assertThat(cursorMid.next()).isNull();
+      assertThat(readPositions(readMid.records())).containsExactly(20L);
+    }
+  }
+
+  @Test
+  void shouldPinConfigurationEntryMemberGroupsToSingleMemberIdVarData() throws Exception {
+    // groupSizeEncoding carries only (blockLength, numInGroup), so existing repeating groups
+    // cannot safely add nested groups or extra <data> fields without breaking older SBE decoders
+    final var factory = DocumentBuilderFactory.newInstance();
+    factory.setNamespaceAware(true);
+    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+    final Document document;
+    try (var schema =
+        Objects.requireNonNull(
+            LogFormatTest.class.getResourceAsStream("/raft-entry-schema.xml"),
+            "raft-entry-schema.xml resource")) {
+      document = factory.newDocumentBuilder().parse(schema);
+    }
+
+    final var messages = document.getElementsByTagNameNS("*", "message");
+    Element configMessage = null;
+    for (int i = 0; i < messages.getLength(); i++) {
+      final var element = (Element) messages.item(i);
+      if ("ConfigurationEntry".equals(element.getAttribute("name"))) {
+        configMessage = element;
+        break;
+      }
+    }
+    assertThat(configMessage).as("ConfigurationEntry message in raft-entry-schema.xml").isNotNull();
+
+    final var checkedGroups = new ArrayList<String>();
+    final var children = Objects.requireNonNull(configMessage).getChildNodes();
+    for (int i = 0; i < children.getLength(); i++) {
+      if (!(children.item(i) instanceof final Element child)
+          || !"group".equals(child.getLocalName())) {
+        continue;
+      }
+      final var groupName = child.getAttribute("name");
+      if (!"newMembers".equals(groupName) && !"oldMembers".equals(groupName)) {
+        continue;
+      }
+      checkedGroups.add(groupName);
+      final var dataFields = new ArrayList<String>();
+      final var nestedGroups = new ArrayList<String>();
+      final var groupChildren = child.getChildNodes();
+      for (int j = 0; j < groupChildren.getLength(); j++) {
+        if (!(groupChildren.item(j) instanceof final Element groupChild)) {
+          continue;
+        }
+        if ("data".equals(groupChild.getLocalName())) {
+          dataFields.add(groupChild.getAttribute("name"));
+        } else if ("group".equals(groupChild.getLocalName())) {
+          nestedGroups.add(groupChild.getAttribute("name"));
+        }
+      }
+      assertThat(nestedGroups).as("nested groups in ConfigurationEntry.%s", groupName).isEmpty();
+      assertThat(dataFields)
+          .as("varData fields in ConfigurationEntry.%s", groupName)
+          .containsExactly("memberId");
+    }
+    assertThat(checkedGroups).containsExactly("newMembers", "oldMembers");
   }
 
   @Test

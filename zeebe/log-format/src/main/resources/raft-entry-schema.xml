@@ -4,6 +4,11 @@
   (especially RaftLogEntry, ApplicationEntry, and ConfigurationEntry) must be strictly additive
   (new fields/groups with incremented sinceVersion). Never reorder, resize, or change the semantics
   of existing fields, enum values, template IDs, or schema IDs.
+
+  Repeating groups use groupSizeEncoding (blockLength + numInGroup only, without numGroups or
+  numVarDataFields), so existing groups (such as newMembers and oldMembers) may append fixed fields
+  only — never add nested groups or additional variable-length <data> fields to an existing group,
+  as older SBE decoders (both brokers during rolling upgrades and offline readers) cannot skip them.
 -->
 <sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
   xmlns:xi="http://www.w3.org/2001/XInclude"
