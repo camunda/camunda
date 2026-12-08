@@ -121,6 +121,7 @@ test('should have no accessibility violations in the tenant created next step', 
 	await adminTenantsPage.createModal.nameInput.fill('New tenant');
 	await adminTenantsPage.createModal.createButton.click();
 	await expect(page.getByRole('heading', {name: 'Tenant created'})).toBeVisible();
+	await expect(page.locator('[data-sonner-toast]').filter({hasText: 'Tenant created'})).toHaveCSS('opacity', '1');
 
 	const accessibilityScanResults = await makeAxeBuilder().analyze();
 
