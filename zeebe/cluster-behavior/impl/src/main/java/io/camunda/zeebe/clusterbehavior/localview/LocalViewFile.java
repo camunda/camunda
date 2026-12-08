@@ -57,8 +57,10 @@ public final class LocalViewFile {
    *     exist.
    */
   public LocalViewFile(final Path directory) {
-    file = directory.resolve(FILE_NAME);
-    tempFile = directory.resolve(FILE_NAME + ".tmp");
+    // an empty path has no parent to flush after the move, but its absolute form does
+    final var absoluteDirectory = directory.toAbsolutePath();
+    file = absoluteDirectory.resolve(FILE_NAME);
+    tempFile = absoluteDirectory.resolve(FILE_NAME + ".tmp");
   }
 
   /**
