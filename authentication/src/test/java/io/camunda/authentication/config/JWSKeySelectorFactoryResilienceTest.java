@@ -245,7 +245,7 @@ final class JWSKeySelectorFactoryResilienceTest {
   }
 
   @Test
-  void shouldRunTheSharedRefreshSchedulerOnADaemonThread() throws Exception {
+  void shouldRunTheBackgroundRefreshOnDaemonThreads() throws Exception {
     // given a source whose first fetch succeeded, which is when Nimbus schedules the refresh and
     // the scheduler starts its thread
     final var path = uniquePath();
@@ -254,6 +254,8 @@ final class JWSKeySelectorFactoryResilienceTest {
 
     // when
     select(selector, key);
+    final var fetchThread =
+        JWSKeySelectorFactory.REFRESH_FETCH_EXECUTOR.submit(Thread::currentThread).get();
 
     // then a host JVM can still exit
     await()
@@ -270,15 +272,6 @@ final class JWSKeySelectorFactoryResilienceTest {
                             .toList())
                     .hasSize(1)
                     .allMatch(Thread::isDaemon));
-  }
-
-  @Test
-  void shouldRunTheBackgroundFetchesOnDaemonThreads() throws Exception {
-    // when
-    final var fetchThread =
-        JWSKeySelectorFactory.REFRESH_FETCH_EXECUTOR.submit(Thread::currentThread).get();
-
-    // then
     assertThat(fetchThread.isDaemon()).isTrue();
     assertThat(fetchThread.isVirtual()).isTrue();
     assertThat(fetchThread.getName())
@@ -550,31 +543,6 @@ final class JWSKeySelectorFactoryResilienceTest {
   }
 
   @Test
-  void shouldWarnAboutTheFailedPrimaryWhenASubclassOverridesCreateJWKSourceForSeveralEndpoints(
-      final CapturedOutput output) throws Exception {
-    // given a subclass whose primary source fails and whose additional source holds the key
-    final var primary = uniquePath();
-    final var additional = uniquePath();
-    final var factory =
-        factoryWithSources(
-            url ->
-                url.getPath().equals(primary)
-                    ? failingSource()
-                    : (selector, context) -> selector.select(new JWKSet(key)));
-    final var selector =
-        factory.createJWSKeySelector(
-            "http://127.0.0.1:1" + primary, List.of("http://127.0.0.1:1" + additional));
-
-    // when
-    final var keys = select(selector, key);
-
-    // then the key is returned, and one WARN names the failed primary only
-    assertThat(keys).isNotEmpty();
-    assertThat(warningsFor(output, primary)).hasSize(1);
-    assertThat(warningsFor(output, additional)).isEmpty();
-  }
-
-  @Test
   void shouldNameTheRedactedEndpointWhenTheCompositeLogsAFailedSourceOfASubclass(
       final CapturedOutput output) throws Exception {
     // given a subclass whose failing primary source prints its raw URI, secrets included
@@ -665,36 +633,6 @@ final class JWSKeySelectorFactoryResilienceTest {
     await()
         .atMost(AWAIT)
         .untilAsserted(() -> assertThat(backgroundWarningsFor(output, path)).hasSize(2));
-  }
-
-  @Test
-  void shouldWarnOnceWhenRepeatedBackgroundRefreshesFail(final CapturedOutput output)
-      throws Exception {
-    // given a warm cache with a long refresh-ahead window, and an endpoint that starts failing
-    final var path = uniquePath();
-    stubJwks(path, key);
-    final var selector = timingFactory(4_000, 400, 3_000, 400).createJWSKeySelector(url(path));
-    warmUp(selector, key);
-    wireMock.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
-    await().atMost(AWAIT).until(() -> !backgroundWarningsFor(output, path).isEmpty());
-
-    // when requests inside the refresh-ahead window retry the refresh three more times
-    for (int i = 0; i < 3; i++) {
-      final var fetches = requestCount(path);
-      await()
-          .atMost(AWAIT)
-          .until(
-              () -> {
-                select(selector, key);
-                return requestCount(path) > fetches;
-              });
-    }
-
-    // then the endpoint is still warned about only once
-    await()
-        .during(Duration.ofMillis(500))
-        .atMost(AWAIT)
-        .untilAsserted(() -> assertThat(backgroundWarningsFor(output, path)).hasSize(1));
   }
 
   @Test

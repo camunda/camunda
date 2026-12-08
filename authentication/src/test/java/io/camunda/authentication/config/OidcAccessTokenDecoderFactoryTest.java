@@ -89,35 +89,22 @@ final class OidcAccessTokenDecoderFactoryTest {
         .hasMessage("The JWK Set of the identity provider cannot be retrieved");
   }
 
-  @Test
-  void shouldKeepAnUnparsableJwkSetAsAServerError() {
-    // given
-    final var failure =
-        new JwtException("An error occurred", new JWKSetParseException("bad", null));
-    final JwtDecoder delegate = decoderFailingWith(failure);
-
-    // when // then
-    assertThatThrownBy(
-            () -> OidcAccessTokenDecoderFactory.wrapJwksRetrievalFailures(delegate).decode("t"))
-        .isSameAs(failure);
+  static Stream<Arguments> decoderFailuresLeftAlone() {
+    return Stream.of(
+        Arguments.of(
+            "unparsable JWK Set",
+            new JwtException("An error occurred", new JWKSetParseException("bad", null))),
+        Arguments.of(
+            "rejected token", new BadJwtException("Signed JWT rejected: no matching key(s) found")),
+        Arguments.of(
+            "other failure",
+            new JwtException("An error occurred", new IllegalStateException("other"))));
   }
 
-  @Test
-  void shouldKeepARejectedTokenAsABadJwt() {
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("decoderFailuresLeftAlone")
+  void shouldKeepAnyOtherDecoderFailureUnchanged(final String name, final JwtException failure) {
     // given
-    final var failure = new BadJwtException("Signed JWT rejected: no matching key(s) found");
-    final JwtDecoder delegate = decoderFailingWith(failure);
-
-    // when // then
-    assertThatThrownBy(
-            () -> OidcAccessTokenDecoderFactory.wrapJwksRetrievalFailures(delegate).decode("t"))
-        .isSameAs(failure);
-  }
-
-  @Test
-  void shouldKeepAnyOtherDecoderFailureUnchanged() {
-    // given
-    final var failure = new JwtException("An error occurred", new IllegalStateException("other"));
     final JwtDecoder delegate = decoderFailingWith(failure);
 
     // when // then
