@@ -126,6 +126,7 @@ public class JWSKeySelectorFactory implements AutoCloseable {
 
     final var url = toURL(jwkSetUri);
     final var jwkSource = withFailureLogging(createJWKSource(url), url);
+    sources.add(jwkSource);
     final var jwsAlgorithms = getJWSAlgorithms();
     return new JWSVerificationKeySelector<>(jwsAlgorithms, jwkSource);
   }
@@ -150,15 +151,18 @@ public class JWSKeySelectorFactory implements AutoCloseable {
       throw new IllegalArgumentException(ERROR_MISSING_JWK_SET_URI);
     }
 
-    final var sources =
+    // Every URI is parsed before any source is built, and the sources are registered only once all
+    // exist. A selector is created again on each request after a failure, so a source registered
+    // before a later URI fails to parse would be registered again, and kept, on every request.
+    final var urls =
         Stream.concat(
                 Stream.of(jwkSetUri), additionalJwkSetUris.stream().filter(StringUtils::hasText))
-            .map(
-                uri -> {
-                  final var url = toURL(uri);
-                  return withFailureLogging(createJWKSource(url), url);
-                })
+            .map(this::toURL)
             .toList();
+    final var loggingSources =
+        urls.stream().map(url -> withFailureLogging(createJWKSource(url), url)).toList();
+    this.sources.addAll(loggingSources);
+    final List<JWKSource<SecurityContext>> sources = List.copyOf(loggingSources);
 
     final var compositeSource = new CompositeJWKSource<>(sources);
     return new JWSVerificationKeySelector<>(getJWSAlgorithms(), compositeSource);
@@ -223,11 +227,9 @@ public class JWSKeySelectorFactory implements AutoCloseable {
   }
 
   /** Reports the source's failures at WARN, also when a subclass overrides createJWKSource. */
-  private JWKSource<SecurityContext> withFailureLogging(
+  private static JwksFailureLoggingSource<SecurityContext> withFailureLogging(
       final JWKSource<SecurityContext> source, final URL jwkSetUri) {
-    final var logging = new JwksFailureLoggingSource<>(source, jwkSetUri);
-    sources.add(logging);
-    return logging;
+    return new JwksFailureLoggingSource<>(source, jwkSetUri);
   }
 
   /**
