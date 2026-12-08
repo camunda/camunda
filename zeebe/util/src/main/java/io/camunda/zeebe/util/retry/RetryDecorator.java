@@ -9,11 +9,12 @@ package io.camunda.zeebe.util.retry;
 
 import io.camunda.zeebe.util.CheckedRunnable;
 import io.camunda.zeebe.util.ExponentialBackoffRetryDelay;
-import io.camunda.zeebe.util.RetryDelayStrategy;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.agrona.LangUtil;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -22,6 +23,7 @@ import org.slf4j.LoggerFactory;
 public class RetryDecorator {
 
   private static final Logger LOG = LoggerFactory.getLogger(RetryDecorator.class);
+  private static final Duration MIN_RETRY_DELAY = Duration.ofMillis(1);
   private static final Sleeper THREAD_SLEEPER = Thread::sleep;
 
   private final RetryConfiguration retryConfiguration;
@@ -75,27 +77,36 @@ public class RetryDecorator {
       final String operationName, final Callable<T> callable, final Predicate<T> retryPredicate)
       throws Exception {
     final int maxAttempts = validateMaxAttempts();
-    final RetryDelayStrategy delayStrategy = createDelayStrategy();
+    final Supplier<Duration> delayStrategy = createDelayStrategy();
 
     for (int attempt = 1; ; attempt++) {
+      final T result;
       try {
-        final T result = callable.call();
-        if (!retryPredicate.test(result)) {
-          return result;
-        }
-        if (attempt >= maxAttempts) {
-          LOG.error("Retry failed for '{}'", operationName);
-          return result;
-        }
-        LOG.warn("Retrying operation for '{}': attempt {}.", operationName, attempt);
-        if (!sleepBeforeRetry(delayStrategy)) {
-          LOG.error("Retry failed for '{}'", operationName);
-          return result;
-        }
+        result = callable.call();
       } catch (final Exception e) {
         if (!shouldRetryAfterException(operationName, attempt, maxAttempts, delayStrategy, e)) {
           throw e;
         }
+        continue;
+      }
+
+      if (!retryPredicate.test(result)) {
+        return result;
+      }
+      if (attempt >= maxAttempts) {
+        LOG.error("Retry failed for '{}'", operationName);
+        return result;
+      }
+      LOG.warn("Retrying operation for '{}': attempt {}.", operationName, attempt);
+      try {
+        sleepBeforeRetry(delayStrategy);
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        LOG.error("Retry failed for '{}'", operationName);
+        final var cancellation =
+            new CancellationException("Thread was interrupted during retry wait interval");
+        cancellation.initCause(e);
+        throw cancellation;
       }
     }
   }
@@ -106,7 +117,7 @@ public class RetryDecorator {
    */
   public void decorate(final String operationName, final Runnable runnable) {
     final int maxAttempts = validateMaxAttempts();
-    final RetryDelayStrategy delayStrategy = createDelayStrategy();
+    final Supplier<Duration> delayStrategy = createDelayStrategy();
 
     for (int attempt = 1; ; attempt++) {
       try {
@@ -132,7 +143,7 @@ public class RetryDecorator {
       final String operationName,
       final int attempt,
       final int maxAttempts,
-      final RetryDelayStrategy delayStrategy,
+      final Supplier<Duration> delayStrategy,
       final Exception exception) {
     if (!retryOnExceptionPredicate.test(exception)) {
       return false;
@@ -147,11 +158,14 @@ public class RetryDecorator {
         attempt,
         exception.getMessage());
     LOG.debug("Stacktrace:", exception);
-    if (!sleepBeforeRetry(delayStrategy)) {
+    try {
+      sleepBeforeRetry(delayStrategy);
+      return true;
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
       LOG.error("Retry failed for '{}': {}", operationName, exception.getMessage());
       return false;
     }
-    return true;
   }
 
   private int validateMaxAttempts() {
@@ -163,16 +177,18 @@ public class RetryDecorator {
     return maxAttempts;
   }
 
-  private RetryDelayStrategy createDelayStrategy() {
+  private Supplier<Duration> createDelayStrategy() {
     final Duration minDelay = retryConfiguration.getMinRetryDelay();
     final Duration maxDelay = retryConfiguration.getMaxRetryDelay();
     final double multiplier = retryConfiguration.getRetryDelayMultiplier();
 
-    if (minDelay.isNegative()) {
-      throw new IllegalArgumentException("minRetryDelay must not be negative, but was " + minDelay);
+    if (minDelay.compareTo(MIN_RETRY_DELAY) < 0) {
+      throw new IllegalArgumentException(
+          "minRetryDelay must be at least " + MIN_RETRY_DELAY + ", but was " + minDelay);
     }
-    if (maxDelay.isNegative()) {
-      throw new IllegalArgumentException("maxRetryDelay must not be negative, but was " + maxDelay);
+    if (maxDelay.compareTo(MIN_RETRY_DELAY) < 0) {
+      throw new IllegalArgumentException(
+          "maxRetryDelay must be at least " + MIN_RETRY_DELAY + ", but was " + maxDelay);
     }
     if (minDelay.compareTo(maxDelay) > 0) {
       throw new IllegalArgumentException(
@@ -183,38 +199,32 @@ public class RetryDecorator {
           "retryDelayMultiplier must be >= 1.0, but was " + multiplier);
     }
     if (multiplier == 1.0) {
-      return new ConstantRetryDelay(minDelay);
+      return () -> minDelay;
     }
-    return new ExponentialBackoffRetryDelay(maxDelay, minDelay, multiplier);
+    final var backoff = new ExponentialBackoffRetryDelay(maxDelay, minDelay, multiplier);
+    return () -> clampDelay(backoff.nextDelay(), maxDelay);
   }
 
-  private boolean sleepBeforeRetry(final RetryDelayStrategy delayStrategy) {
-    final Duration delay = delayStrategy.nextDelay();
-    if (delay.isNegative() || delay.isZero()) {
-      return true;
+  private static Duration clampDelay(final Duration delay, final Duration maxDelay) {
+    if (delay.compareTo(MIN_RETRY_DELAY) < 0) {
+      return MIN_RETRY_DELAY;
     }
-    try {
+    if (delay.compareTo(maxDelay) > 0) {
+      return maxDelay;
+    }
+    return delay;
+  }
+
+  private void sleepBeforeRetry(final Supplier<Duration> delayStrategy)
+      throws InterruptedException {
+    final Duration delay = delayStrategy.get();
+    if (delay.isPositive()) {
       sleeper.sleep(delay);
-      return true;
-    } catch (final InterruptedException e) {
-      Thread.currentThread().interrupt();
-      return false;
     }
   }
 
   @FunctionalInterface
   interface Sleeper {
     void sleep(Duration delay) throws InterruptedException;
-  }
-
-  private record ConstantRetryDelay(Duration delay) implements RetryDelayStrategy {
-
-    @Override
-    public Duration nextDelay() {
-      return delay;
-    }
-
-    @Override
-    public void reset() {}
   }
 }

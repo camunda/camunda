@@ -18,11 +18,14 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.agrona.LangUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 final class RetryDecoratorTest {
@@ -176,7 +179,7 @@ final class RetryDecoratorTest {
   @Test
   void shouldBackoffExponentiallyUpToMaxDelay() {
     // given
-    retryConfiguration.setMaxRetries(4);
+    retryConfiguration.setMaxRetries(30);
     retryConfiguration.setMinRetryDelay(Duration.ofMillis(100));
     retryConfiguration.setMaxRetryDelay(Duration.ofMillis(200));
     retryConfiguration.setRetryDelayMultiplier(2.0);
@@ -190,10 +193,12 @@ final class RetryDecoratorTest {
                       throw new IllegalStateException("fail");
                     }))
         .isInstanceOf(IllegalStateException.class);
-    assertThat(recordedDelays).hasSize(3);
+    assertThat(recordedDelays).hasSize(29);
     assertThat(recordedDelays.get(0)).isBetween(Duration.ofMillis(90), Duration.ofMillis(110));
-    assertThat(recordedDelays.get(1)).isBetween(Duration.ofMillis(162), Duration.ofMillis(220));
-    assertThat(recordedDelays.get(2)).isBetween(Duration.ofMillis(180), Duration.ofMillis(220));
+    assertThat(recordedDelays.get(1)).isBetween(Duration.ofMillis(162), Duration.ofMillis(200));
+    assertThat(recordedDelays.subList(2, recordedDelays.size()))
+        .allSatisfy(
+            delay -> assertThat(delay).isBetween(Duration.ofMillis(180), Duration.ofMillis(200)));
   }
 
   @Test
@@ -247,6 +252,37 @@ final class RetryDecoratorTest {
     }
   }
 
+  @Test
+  void shouldCancelAndRestoreInterruptFlagWhenInterruptedOnResultRetry() {
+    // given
+    retryConfiguration.setMaxRetries(5);
+    final var sleepCalls = new AtomicInteger();
+    final var interruptingDecorator =
+        new RetryDecorator(
+            retryConfiguration,
+            e -> true,
+            delay -> {
+              sleepCalls.incrementAndGet();
+              throw new InterruptedException("stop");
+            });
+    final var attempts = new AtomicInteger();
+
+    // when / then
+    try {
+      assertThatThrownBy(
+              () ->
+                  interruptingDecorator.decorate(
+                      "operation", attempts::incrementAndGet, value -> true))
+          .isInstanceOf(CancellationException.class)
+          .hasCauseInstanceOf(InterruptedException.class);
+      assertThat(attempts.get()).isEqualTo(1);
+      assertThat(sleepCalls.get()).isEqualTo(1);
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
   @ParameterizedTest
   @ValueSource(ints = {0, -1})
   void shouldRejectNonPositiveMaxRetries(final int invalidMaxRetries) {
@@ -256,6 +292,59 @@ final class RetryDecoratorTest {
     // when / then
     assertThatThrownBy(() -> retryDecorator.decorate("operation", () -> {}))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @ParameterizedTest
+  @MethodSource("delaysBelowOneMillisecond")
+  void shouldRejectMinDelayBelowOneMillisecond(final Duration invalidMinDelay) {
+    // given
+    retryConfiguration.setMinRetryDelay(invalidMinDelay);
+
+    // when / then
+    assertThatThrownBy(() -> retryDecorator.decorate("operation", () -> {}))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("minRetryDelay must be at least");
+  }
+
+  @ParameterizedTest
+  @MethodSource("delaysBelowOneMillisecond")
+  void shouldRejectMaxDelayBelowOneMillisecond(final Duration invalidMaxDelay) {
+    // given
+    retryConfiguration.setMaxRetryDelay(invalidMaxDelay);
+
+    // when / then
+    assertThatThrownBy(() -> retryDecorator.decorate("operation", () -> {}))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("maxRetryDelay must be at least");
+  }
+
+  @Test
+  void shouldAllowOneMillisecondMinAndMaxDelay() {
+    // given
+    retryConfiguration.setMaxRetries(3);
+    retryConfiguration.setMinRetryDelay(Duration.ofMillis(1));
+    retryConfiguration.setMaxRetryDelay(Duration.ofMillis(1));
+    retryConfiguration.setRetryDelayMultiplier(2.0);
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                retryDecorator.decorate(
+                    "operation",
+                    () -> {
+                      throw new IllegalStateException("fail");
+                    }))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(recordedDelays).containsExactly(Duration.ofMillis(1), Duration.ofMillis(1));
+  }
+
+  private static Stream<Duration> delaysBelowOneMillisecond() {
+    return Stream.of(
+        Duration.ofMillis(-1),
+        Duration.ZERO,
+        Duration.ofNanos(1),
+        Duration.ofNanos(500_000),
+        Duration.ofNanos(999_999));
   }
 
   @Test
