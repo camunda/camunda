@@ -113,7 +113,7 @@
   },
   "overrides": {
     "@bpmn-io/form-js-viewer": {
-      "dompurify": "3.5.0"
+      "dompurify": "3.5.1"
     }
   },
   "scarfSettings": {
