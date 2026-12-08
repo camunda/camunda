@@ -23,6 +23,7 @@ import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.Journal;
 import io.camunda.zeebe.journal.JournalMetaStore.InMemory;
 import io.camunda.zeebe.journal.JournalReader;
+import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.file.SegmentedJournal;
 import io.camunda.zeebe.snapshots.RestorableSnapshotStore;
 import io.camunda.zeebe.snapshots.SnapshotFileInfoProvider;
@@ -98,6 +99,7 @@ public class PartitionRestoreService {
             .withMetaStore(new InMemory())
             .build()) {
       Backup previousBackup = null;
+      JournalRecord lastRestoredRecord = null;
       final long lastBackupId = restore.backupIds().last();
       for (final var backupId : restore.backupIds()) {
         final var restoreTarget =
@@ -114,15 +116,17 @@ public class PartitionRestoreService {
             backupId == lastBackupId
                 ? restore.checkpointPosition().orElse(checkpointPosition)
                 : checkpointPosition;
-        copyBetweenCheckpoints(previousBackup, untilPosition, restoreTarget, restoredJournal);
+        lastRestoredRecord =
+            copyBetweenCheckpoints(previousBackup, untilPosition, restoreTarget, restoredJournal);
         previousBackup = backup;
         FileUtil.deleteFolder(restoreTarget);
       }
       restoredJournal.flush();
-    }
-    // Raft opens the restored log again, so the restore stores the members after it closes the log
-    if (raftMembersSource == RaftMembersSource.TARGET_TOPOLOGY) {
-      storeRestoredConfiguration();
+      // The record data is valid only while the journal is open
+      if (raftMembersSource == RaftMembersSource.TARGET_TOPOLOGY) {
+        storeRestoredConfiguration(
+            requireNonNull(lastRestoredRecord, "validateBackupIds requires at least one backup"));
+      }
     }
 
     // TODO: As an additional consistency check:
@@ -137,7 +141,7 @@ public class PartitionRestoreService {
    * <p>Store the members also when the log has no configuration entry. Replicas can restore
    * different backup copies, and only some copies can hold such an entry.
    */
-  private void storeRestoredConfiguration() {
+  private void storeRestoredConfiguration(final JournalRecord lastRestoredRecord) {
     final var members = partition.members();
     LOG.info(
         "The restore stores the members {} as the Raft configuration of partition {}. Raft then ignores the configuration entries in the restored log.",
@@ -148,7 +152,7 @@ public class PartitionRestoreService {
         .withPartitionId(partitionId)
         .withDirectory(rootDirectory.toFile())
         .build()
-        .storeConfigurationAtLastEntry(members);
+        .storeConfigurationAt(lastRestoredRecord, members);
   }
 
   private static void validateBackupIds(final SortedSet<Long> backupIds) {
@@ -169,7 +173,7 @@ public class PartitionRestoreService {
    * <p>If this is the first backup we are restoring, the target journal will be reset to match the
    * index of the source journal.
    */
-  private void copyBetweenCheckpoints(
+  private JournalRecord copyBetweenCheckpoints(
       final @Nullable Backup previousBackup,
       final long untilPosition,
       final Path sourceDirectory,
@@ -192,7 +196,7 @@ public class PartitionRestoreService {
         targetJournal.reset(sourceReader.getNextIndex());
       }
 
-      copyUntilCheckpoint(targetJournal, sourceReader, untilPosition);
+      return copyUntilCheckpoint(targetJournal, sourceReader, untilPosition);
     }
   }
 
@@ -200,31 +204,31 @@ public class PartitionRestoreService {
       final JournalReader reader, final long checkpointPosition) {
     reader.seekToAsqn(checkpointPosition);
     if (!reader.hasNext()) {
-      failedToFindCheckpointRecord(checkpointPosition, reader);
+      throw failedToFindCheckpointRecord(checkpointPosition, reader);
     }
     final var record = reader.next();
     if (record.asqn() != checkpointPosition) {
-      failedToFindCheckpointRecord(checkpointPosition, reader);
+      throw failedToFindCheckpointRecord(checkpointPosition, reader);
     }
     LOG.debug("Skipped over checkpoint record {} from source journal", record);
   }
 
-  private static void copyUntilCheckpoint(
+  private static JournalRecord copyUntilCheckpoint(
       final Journal targetJournal,
       final JournalReader sourceReader,
       final long checkpointPosition) {
     while (sourceReader.hasNext()) {
       final var record = sourceReader.next();
-      targetJournal.append(record.asqn(), new DirectBufferWriter(record.data()));
+      final var copied = targetJournal.append(record.asqn(), new DirectBufferWriter(record.data()));
       if (record.asqn() == checkpointPosition) {
         LOG.debug("Copied up to checkpoint record {} from source journal", record);
-        return;
+        return copied;
       }
     }
-    failedToFindCheckpointRecord(checkpointPosition, sourceReader);
+    throw failedToFindCheckpointRecord(checkpointPosition, sourceReader);
   }
 
-  private static void failedToFindCheckpointRecord(
+  private static IllegalStateException failedToFindCheckpointRecord(
       final long checkpointPosition, final JournalReader reader) {
     reader.seekToFirst();
     final var firstEntry = reader.hasNext() ? reader.next() : null;
@@ -237,7 +241,7 @@ public class PartitionRestoreService {
         firstEntry != null ? firstEntry.asqn() : -1,
         lastEntry != null ? lastEntry.index() : -1,
         lastEntry != null ? lastEntry.asqn() : -1);
-    throw new IllegalStateException(
+    return new IllegalStateException(
         "Failed to restore from backup. Cannot find a record at checkpoint position %d in the log."
             .formatted(checkpointPosition));
   }

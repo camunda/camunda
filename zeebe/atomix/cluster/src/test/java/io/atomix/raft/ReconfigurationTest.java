@@ -2324,8 +2324,9 @@ final class ReconfigurationTest {
           final var log = storage.openLog(metaStore, null)) {
         backup.forEach(log::append);
         log.flush();
+        final var last = log.getLastEntry();
+        storage.storeConfigurationAt(last.index(), last.term(), restoredMembers);
       }
-      storage.storeConfigurationAtLastEntry(restoredMembers);
     }
 
     private static RaftLogEntry applicationEntry(final long term, final long position) {

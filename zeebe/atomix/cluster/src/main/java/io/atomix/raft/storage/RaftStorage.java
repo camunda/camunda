@@ -26,10 +26,12 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogFlusher;
+import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.atomix.raft.storage.system.Configuration;
 import io.atomix.raft.storage.system.MetaStore;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.atomix.utils.concurrent.ThreadContextFactory;
+import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.file.SegmentAllocator;
 import io.camunda.zeebe.journal.file.SegmentedJournalBuilder;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
@@ -223,31 +225,32 @@ public final class RaftStorage {
 
   /**
    * A restore needs this when the members in the restored log differ from the members that hold the
-   * data. Raft then ignores the configuration entries up to the last entry. See
+   * data. Raft then ignores the configuration entries up to this record. See
    * https://github.com/camunda/camunda/issues/60088.
    *
-   * <p>No configuration entry at this index is necessary. Every restored entry is committed, and
-   * every member stores the same configuration before it starts.
-   *
-   * @throws IllegalStateException if the log is empty
+   * <p>The restore passes the record that it copied last. If Raft opens the log again, it can drop
+   * a damaged tail, and the configuration index then differs between the replicas.
    */
-  public void storeConfigurationAtLastEntry(final Collection<MemberId> members) {
-    try (final var metaStore = openMetaStore();
-        final var log = openLog(metaStore, null)) {
-      final var lastEntry = log.getLastEntry();
-      if (lastEntry == null) {
-        throw new IllegalStateException(
-            "Expected a log entry to store the configuration at, but the log in %s is empty"
-                .formatted(directory));
-      }
-      final var updated = Instant.ofEpochMilli(STORED_CONFIGURATION_TIME);
-      final List<RaftMember> raftMembers =
-          members.stream()
-              .<RaftMember>map(member -> new DefaultRaftMember(member, Type.ACTIVE, updated))
-              .toList();
+  public void storeConfigurationAt(
+      final JournalRecord lastRecord, final Collection<MemberId> members) {
+    final var term = new RaftEntrySBESerializer().readRaftLogEntry(lastRecord.data()).term();
+    storeConfigurationAt(lastRecord.index(), term, members);
+  }
+
+  /**
+   * No configuration entry at this index is necessary. Every restored entry is committed, and every
+   * member stores the same configuration before it starts.
+   */
+  public void storeConfigurationAt(
+      final long index, final long term, final Collection<MemberId> members) {
+    final var updated = Instant.ofEpochMilli(STORED_CONFIGURATION_TIME);
+    final List<RaftMember> raftMembers =
+        members.stream()
+            .<RaftMember>map(member -> new DefaultRaftMember(member, Type.ACTIVE, updated))
+            .toList();
+    try (final var metaStore = openMetaStore()) {
       metaStore.storeConfiguration(
-          new Configuration(
-              lastEntry.index(), lastEntry.term(), STORED_CONFIGURATION_TIME, raftMembers));
+          new Configuration(index, term, STORED_CONFIGURATION_TIME, raftMembers));
     }
   }
 
