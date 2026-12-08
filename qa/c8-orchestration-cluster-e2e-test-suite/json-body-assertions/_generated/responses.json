@@ -1,10 +1,10 @@
 {
   "metadata": {
     "sourceRepo": "https://github.com/camunda/camunda",
-    "commit": "fa10ce5f1e2a8459a86ed41e12c8dce724402cc3",
-    "generatedAt": "2026-12-08T07:53:41.175Z",
+    "commit": "9a1c322bd434507034298e8d02fcd11dee058788",
+    "generatedAt": "2026-12-08T12:08:28.840Z",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "c2ade5ae1876c568f8de4ef6ffbefbaca00fb6f6faf470a8e26441653843bf0b"
+    "specSha256": "46facbf25c9bcbad071d39d4e39375382938cddee53abe7a57b6ae4e8b0f2fda"
   },
   "responses": [
     {
@@ -2550,6 +2550,127 @@
               "PARTIALLY_COMPLETED",
               "SUSPENDED"
             ]
+          }
+        ],
+        "optional": []
+      }
+    },
+    {
+      "path": "/cases/search",
+      "method": "POST",
+      "status": "200",
+      "schema": {
+        "required": [
+          {
+            "name": "items",
+            "type": "array<object>",
+            "children": {
+              "required": [
+                {
+                  "name": "businessId",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "caseKey",
+                  "type": "string"
+                },
+                {
+                  "name": "processDefinitionId",
+                  "type": "string"
+                },
+                {
+                  "name": "processInstanceKey",
+                  "type": "string"
+                },
+                {
+                  "name": "stages",
+                  "type": "array<object>",
+                  "children": {
+                    "required": [
+                      {
+                        "name": "alternative",
+                        "type": "boolean"
+                      },
+                      {
+                        "name": "elementId",
+                        "type": "string"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "nextStageIds",
+                        "type": "array<string>"
+                      },
+                      {
+                        "name": "start",
+                        "type": "boolean"
+                      },
+                      {
+                        "name": "state",
+                        "type": "string",
+                        "enumValues": [
+                          "NOT_STARTED",
+                          "ACTIVE",
+                          "COMPLETED",
+                          "TERMINATED"
+                        ]
+                      }
+                    ],
+                    "optional": []
+                  }
+                },
+                {
+                  "name": "state",
+                  "type": "string",
+                  "enumValues": [
+                    "ACTIVE",
+                    "SUSPENDED",
+                    "COMPLETED",
+                    "TERMINATED"
+                  ]
+                },
+                {
+                  "name": "tenantId",
+                  "type": "string"
+                },
+                {
+                  "name": "title",
+                  "type": "string",
+                  "nullable": true
+                }
+              ],
+              "optional": []
+            }
+          },
+          {
+            "name": "page",
+            "type": "object",
+            "children": {
+              "required": [
+                {
+                  "name": "endCursor",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "hasMoreTotalItems",
+                  "type": "boolean"
+                },
+                {
+                  "name": "startCursor",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "totalItems",
+                  "type": "number"
+                }
+              ],
+              "optional": []
+            }
           }
         ],
         "optional": []

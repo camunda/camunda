@@ -133,6 +133,11 @@ export const RESPONSE_INDEX = {
       '200': 1,
     },
   },
+  '/cases/search': {
+    POST: {
+      '200': 1,
+    },
+  },
   '/clock': {
     GET: {
       '200': 1,
@@ -862,6 +867,11 @@ export const RESPONSE_INDEX = {
   },
   '/variables/history/search': {
     POST: {
+      '200': 1,
+    },
+  },
+  '/variables/history/{variableHistoryItemKey}': {
+    GET: {
       '200': 1,
     },
   },
