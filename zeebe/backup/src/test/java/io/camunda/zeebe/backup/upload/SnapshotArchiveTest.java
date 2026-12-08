@@ -39,6 +39,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -233,6 +234,31 @@ final class SnapshotArchiveTest {
             "1000-1-500-100-0", "1000-1-500-99-0", "1000-1-100-50-0", "1000-1-99-50-0");
     assertThat(SnapshotArchive.compareManifests(listed.get(0).manifest(), listed.get(1).manifest()))
         .isPositive();
+  }
+
+  @Test
+  void shouldOrderEqualProgressSnapshotsByUploadTimeRatherThanChecksumSuffix() throws Exception {
+    // given - a forced snapshot keeps index, term, and positions; only the checksum suffix changes
+    final var store = new InMemoryObjectStore();
+    final var now = new AtomicReference<>(FIXED_NOW);
+    final var archive = new SnapshotArchive(store, now::get);
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("100-1-50-40-9", 100L, 1L, 50L, 40L, 45L, Map.of("a", "1"), "c"),
+        Optional.of(HISTORY_ID));
+    now.set(FIXED_NOW.plusSeconds(1));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("100-1-50-40-1", 100L, 1L, 50L, 40L, 45L, Map.of("a", "2"), "c"),
+        Optional.of(HISTORY_ID));
+
+    // when
+    final List<ArchivedSnapshot> listed = archive.listComplete(LOG_ID);
+
+    // then
+    assertThat(listed)
+        .extracting(a -> a.manifest().snapshotId())
+        .containsExactly("100-1-50-40-1", "100-1-50-40-9");
   }
 
   @Test

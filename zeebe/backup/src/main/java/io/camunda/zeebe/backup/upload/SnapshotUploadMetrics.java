@@ -21,9 +21,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * Micrometer metrics for background and on-demand {@link SnapshotArchive} uploads.
  *
  * <p>Tracks the age of the last successfully uploaded snapshot alongside error, byte, object, and
- * duration meters. When an upload fails before any snapshot has succeeded on the current leader,
- * the age reference is anchored at the first failure timestamp so broken snapshot archiving
- * surfaces as monotonically increasing staleness rather than remaining silently at {@code 0}.
+ * duration meters. When an upload fails or is deferred before any snapshot has succeeded on the
+ * current leader, the age reference is anchored at the first such attempt so broken snapshot
+ * archiving (including cluster history that never becomes available) surfaces as monotonically
+ * increasing staleness rather than remaining silently at {@code 0}.
  */
 public final class SnapshotUploadMetrics implements AutoCloseable {
 
@@ -37,7 +38,7 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
   private final Timer uploadDuration;
   private final Gauge uploadedAgeSeconds;
   private final AtomicLong lastUploadedAtMillis = new AtomicLong(UNKNOWN_TIMESTAMP);
-  private final AtomicLong firstErrorAtMillis = new AtomicLong(UNKNOWN_TIMESTAMP);
+  private final AtomicLong firstUnsuccessfulAttemptAtMillis = new AtomicLong(UNKNOWN_TIMESTAMP);
 
   public SnapshotUploadMetrics(final MeterRegistry registry, final InstantSource clock) {
     this.registry = Objects.requireNonNull(registry, "registry");
@@ -83,14 +84,25 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
 
   public void recordError() {
     errors.increment();
-    firstErrorAtMillis.compareAndSet(UNKNOWN_TIMESTAMP, clock.millis());
+    firstUnsuccessfulAttemptAtMillis.compareAndSet(UNKNOWN_TIMESTAMP, clock.millis());
+  }
+
+  /**
+   * Records an upload deferred because a prerequisite such as cluster history is not available yet.
+   * Not an error during normal startup, but it starts the age reference so a prerequisite that
+   * never becomes available still surfaces as growing staleness.
+   */
+  public void recordDeferred() {
+    firstUnsuccessfulAttemptAtMillis.compareAndSet(UNKNOWN_TIMESTAMP, clock.millis());
   }
 
   /** Seconds elapsed since the last archived snapshot, or {@code 0.0} before any upload attempt. */
   public double uploadedAgeSeconds() {
     final long uploadedMillis = lastUploadedAtMillis.get();
     final long referenceMillis =
-        uploadedMillis != UNKNOWN_TIMESTAMP ? uploadedMillis : firstErrorAtMillis.get();
+        uploadedMillis != UNKNOWN_TIMESTAMP
+            ? uploadedMillis
+            : firstUnsuccessfulAttemptAtMillis.get();
     if (referenceMillis == UNKNOWN_TIMESTAMP) {
       return 0.0;
     }

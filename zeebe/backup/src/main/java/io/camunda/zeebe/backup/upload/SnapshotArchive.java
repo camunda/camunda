@@ -71,6 +71,9 @@ public final class SnapshotArchive {
           .thenComparingLong(SnapshotManifest::processedPosition)
           .thenComparingLong(SnapshotManifest::minExportedPosition)
           .thenComparingLong(SnapshotManifest::term)
+          // Equal-progress snapshots differ only in their checksum suffix, which is not
+          // chronological, so the upload time decides before the ID breaks remaining ties.
+          .thenComparing(SnapshotManifest::uploadedAt)
           .thenComparing(SnapshotManifest::snapshotId);
 
   private static final Comparator<ArchivedSnapshot> NEWEST_FIRST =
