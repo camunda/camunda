@@ -156,6 +156,9 @@ class HistoryCleanupServiceTest {
     when(rdbmsWriters.getWaitStateWriter()).thenReturn(waitStateWriter);
     when(rdbmsWriters.getAgentInstanceWriter()).thenReturn(agentInstanceWriter);
     when(rdbmsWriters.getAgentHistoryWriter()).thenReturn(agentHistoryWriter);
+    final var caseWriter = mock(CaseWriter.class);
+    when(caseWriter.deleteRootProcessInstanceRelatedData(any(), anyInt())).thenReturn(0);
+    when(rdbmsWriters.getCaseWriter()).thenReturn(caseWriter);
 
     historyCleanupService = new HistoryCleanupService(config, rdbmsWriters, processInstanceReader);
   }

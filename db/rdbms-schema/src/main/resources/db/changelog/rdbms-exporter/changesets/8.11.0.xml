@@ -168,4 +168,117 @@
     </createIndex>
   </changeSet>
 
-</databaseChangeLog>
+  <changeSet id="create_case_table" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="${prefix}CASE_"/>
+      </not>
+    </preConditions>
+    <createTable tableName="${prefix}CASE_">
+      <column name="CASE_KEY" type="BIGINT">
+        <constraints primaryKey="true"/>
+      </column>
+      <column name="PROCESS_INSTANCE_KEY" type="BIGINT"/>
+      <column name="ROOT_PROCESS_INSTANCE_KEY" type="BIGINT"/>
+      <column name="PROCESS_DEFINITION_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="TENANT_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="BUSINESS_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="TITLE" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="STATE" type="VARCHAR(20)"/>
+      <column name="PARTITION_ID" type="NUMBER"/>
+    </createTable>
+  </changeSet>
+
+  <changeSet id="create_case_process_instance_key_index" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists indexName="${prefix}IDX_CASE_PROCESS_INSTANCE_KEY"
+          tableName="${prefix}CASE_"/>
+      </not>
+    </preConditions>
+    <createIndex tableName="${prefix}CASE_"
+      indexName="${prefix}IDX_CASE_PROCESS_INSTANCE_KEY">
+      <column name="PROCESS_INSTANCE_KEY"/>
+    </createIndex>
+  </changeSet>
+
+  <changeSet id="create_case_root_process_instance_key_index" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists indexName="${prefix}IDX_CASE_ROOT_PROCESS_INSTANCE_KEY"
+          tableName="${prefix}CASE_"/>
+      </not>
+    </preConditions>
+    <createIndex tableName="${prefix}CASE_"
+      indexName="${prefix}IDX_CASE_ROOT_PROCESS_INSTANCE_KEY">
+>      <column name="ROOT_PROCESS_INSTANCE_KEY"/>
+    </createIndex>
+  </changeSet>
+
+  <changeSet id="create_case_stage_table" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="${prefix}CASE_STAGE"/>
+      </not>
+    </preConditions>
+    <createTable tableName="${prefix}CASE_STAGE">
+      <column name="CASE_KEY" type="BIGINT">
+        <constraints primaryKey="true"
+          foreignKeyName="${prefix}FK_CASE_STAGE_CASE"
+          referencedTableName="${prefix}CASE_"
+          referencedColumnNames="CASE_KEY" deleteCascade="true"/>
+      </column>
+      <column name="ELEMENT_ID" type="NVARCHAR(${userCharColumnSize})">
+        <constraints primaryKey="true"/>
+      </column>
+      <column name="NAME" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="ALTERNATIVE" type="BOOLEAN"/>
+      <column name="START_STAGE" type="BOOLEAN"/>
+      <column name="STATE" type="VARCHAR(20)"/>
+    </createTable>
+  </changeSet>
+
+  <changeSet id="create_case_stage_next_table" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="${prefix}CASE_STAGE_NEXT"/>
+      </not>
+    </preConditions>
+    <createTable tableName="${prefix}CASE_STAGE_NEXT">
+      <column name="CASE_KEY" type="BIGINT">
+        <constraints nullable="false"
+          foreignKeyName="${prefix}FK_CASE_STAGE_NEXT_CASE"
+          referencedTableName="${prefix}CASE_"
+          referencedColumnNames="CASE_KEY" deleteCascade="true"/>
+      </column>
+      <column name="ELEMENT_ID" type="NVARCHAR(${userCharColumnSize})">
+        <constraints nullable="false"/>
+      </column>
+      <column name="NEXT_ELEMENT_ID" type="NVARCHAR(${userCharColumnSize})">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+  </changeSet>
+
+  <!-- The primary key is a raw SQL change: the rolling-upgrade validator rejects AddPrimaryKeyChange.
+       On mssql it is non-clustered: the key is 1032 bytes, above the 900-byte clustered index limit. -->
+  <changeSet id="add_case_stage_next_primary_key" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <primaryKeyExists tableName="${prefix}CASE_STAGE_NEXT"
+          primaryKeyName="${prefix}PK_CASE_STAGE_NEXT"/>
+      </not>
+    </preConditions>
+    <sql dbms="mssql">
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      ADD CONSTRAINT ${prefix}PK_CASE_STAGE_NEXT
+      PRIMARY KEY NONCLUSTERED (CASE_KEY, ELEMENT_ID, NEXT_ELEMENT_ID)
+    </sql>
+    <sql dbms="postgresql,mysql,mariadb,h2,oracle">
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      ADD CONSTRAINT ${prefix}PK_CASE_STAGE_NEXT
+      PRIMARY KEY (CASE_KEY, ELEMENT_ID, NEXT_ELEMENT_ID)
+    </sql>
+  </changeSet>
+
+></databaseChangeLog>

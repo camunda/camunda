@@ -23,6 +23,11 @@ public record CaseStageFilter(
     List<Operation<String>> elementIdOperations, List<Operation<String>> stateOperations)
     implements FilterBase {
 
+  /** An empty stage filter does not narrow the search. */
+  public boolean isEmpty() {
+    return elementIdOperations.isEmpty() && stateOperations.isEmpty();
+  }
+
   public static final class Builder implements ObjectBuilder<CaseStageFilter> {
     private @Nullable List<Operation<String>> elementIdOperations;
     private @Nullable List<Operation<String>> stateOperations;

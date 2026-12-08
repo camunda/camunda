@@ -124,7 +124,7 @@ public record RdbmsTenantReaders(
         new BatchOperationDbReader(mappers.batchOperationMapper(), readerConfig),
         new BatchOperationItemDbReader(mappers.batchOperationMapper(), readerConfig),
         new ClusterVariableDbReader(mappers.clusterVariableMapper(), readerConfig),
-        new CaseDbReader(),
+        new CaseDbReader(mappers.caseMapper(), readerConfig),
         new CorrelatedMessageSubscriptionDbReader(
             mappers.correlatedMessageSubscriptionMapper(), readerConfig),
         new DecisionDefinitionDbReader(mappers.decisionDefinitionMapper(), readerConfig),

@@ -13,6 +13,7 @@ import io.camunda.db.rdbms.sql.AgentHistoryMapper;
 import io.camunda.db.rdbms.sql.AgentInstanceMapper;
 import io.camunda.db.rdbms.sql.AuditLogMapper;
 import io.camunda.db.rdbms.sql.BatchOperationMapper;
+import io.camunda.db.rdbms.sql.CaseMapper;
 import io.camunda.db.rdbms.sql.ClusterVariableMapper;
 import io.camunda.db.rdbms.sql.CorrelatedMessageSubscriptionMapper;
 import io.camunda.db.rdbms.sql.DecisionDefinitionMapper;
@@ -39,6 +40,7 @@ import io.camunda.db.rdbms.write.service.AgentInstanceWriter;
 import io.camunda.db.rdbms.write.service.AuditLogWriter;
 import io.camunda.db.rdbms.write.service.AuthorizationWriter;
 import io.camunda.db.rdbms.write.service.BatchOperationWriter;
+import io.camunda.db.rdbms.write.service.CaseWriter;
 import io.camunda.db.rdbms.write.service.ClusterVariableWriter;
 import io.camunda.db.rdbms.write.service.CorrelatedMessageSubscriptionWriter;
 import io.camunda.db.rdbms.write.service.DecisionDefinitionWriter;
@@ -118,7 +120,8 @@ public class RdbmsWriters implements AutoCloseable {
       final AgentDefinitionMapper agentDefinitionMapper,
       final AgentHistoryMapper agentHistoryMapper,
       final AgentInstanceMapper agentInstanceMapper,
-      final WaitStateMapper waitStateMapper) {
+      final WaitStateMapper waitStateMapper,
+      final CaseMapper caseMapper) {
     this.executionQueue = executionQueue;
     this.exporterPositionService = exporterPositionService;
     this.vendorDatabaseProperties = vendorDatabaseProperties;
@@ -202,6 +205,11 @@ public class RdbmsWriters implements AutoCloseable {
         AgentInstanceWriter.class,
         new AgentInstanceWriter(executionQueue, agentInstanceMapper, vendorDatabaseProperties));
     writers.put(WaitStateWriter.class, new WaitStateWriter(executionQueue, waitStateMapper));
+    writers.put(CaseWriter.class, new CaseWriter(executionQueue, caseMapper));
+  }
+
+  public CaseWriter getCaseWriter() {
+    return getWriter(CaseWriter.class);
   }
 
   public AuthorizationWriter getAuthorizationWriter() {

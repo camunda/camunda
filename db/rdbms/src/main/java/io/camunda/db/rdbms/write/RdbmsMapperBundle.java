@@ -15,6 +15,7 @@ import io.camunda.db.rdbms.sql.AgentInstanceMapper;
 import io.camunda.db.rdbms.sql.AuditLogMapper;
 import io.camunda.db.rdbms.sql.AuthorizationMapper;
 import io.camunda.db.rdbms.sql.BatchOperationMapper;
+import io.camunda.db.rdbms.sql.CaseMapper;
 import io.camunda.db.rdbms.sql.ClusterVariableMapper;
 import io.camunda.db.rdbms.sql.CorrelatedMessageSubscriptionMapper;
 import io.camunda.db.rdbms.sql.DecisionDefinitionMapper;
@@ -59,6 +60,7 @@ public record RdbmsMapperBundle(
     AuditLogMapper auditLogMapper,
     AuthorizationMapper authorizationMapper,
     BatchOperationMapper batchOperationMapper,
+    CaseMapper caseMapper,
     ClusterVariableMapper clusterVariableMapper,
     CorrelatedMessageSubscriptionMapper correlatedMessageSubscriptionMapper,
     DecisionDefinitionMapper decisionDefinitionMapper,
@@ -105,6 +107,7 @@ public record RdbmsMapperBundle(
         getMapper(sqlSession, AuditLogMapper.class),
         getMapper(sqlSession, AuthorizationMapper.class),
         getMapper(sqlSession, BatchOperationMapper.class),
+        getMapper(sqlSession, CaseMapper.class),
         getMapper(sqlSession, ClusterVariableMapper.class),
         getMapper(sqlSession, CorrelatedMessageSubscriptionMapper.class),
         getMapper(sqlSession, DecisionDefinitionMapper.class),

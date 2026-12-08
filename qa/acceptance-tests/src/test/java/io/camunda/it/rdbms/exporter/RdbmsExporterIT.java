@@ -13,6 +13,7 @@ import static io.camunda.it.rdbms.exporter.RecordFixtures.NO_PARENT_EXISTS_KEY;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.cluster.PartitionId;
 import io.camunda.cluster.PhysicalTenantIds;
@@ -39,6 +40,7 @@ import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemState;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.search.entities.BatchOperationType;
+import io.camunda.search.entities.CaseEntity;
 import io.camunda.search.entities.DecisionInstanceEntity.DecisionDefinitionType;
 import io.camunda.search.entities.FlowNodeInstanceEntity;
 import io.camunda.search.entities.FlowNodeInstanceEntity.FlowNodeState;
@@ -76,6 +78,8 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AuthorizationIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationChunkIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterVariableIntent;
 import io.camunda.zeebe.protocol.record.intent.GroupIntent;
 import io.camunda.zeebe.protocol.record.intent.HistoryDeletionIntent;
@@ -98,6 +102,8 @@ import io.camunda.zeebe.protocol.record.value.AuthorizationRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationChunkRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationCreationRecordValue;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
+import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.DecisionEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.GroupRecordValue;
@@ -495,6 +501,73 @@ class RdbmsExporterIT {
     assertThat(userTask.get().processInstanceKey()).isEqualTo(recordValue.getProcessInstanceKey());
     assertThat(userTask.get().rootProcessInstanceKey())
         .isEqualTo(recordValue.getRootProcessInstanceKey());
+  }
+
+  @Test
+  public void shouldExportCaseWithStages() {
+    // given - a case with two stages, A leads to B, and the case gets its business id late
+    final long caseKey = nextKey();
+    final long processInstanceKey = nextKey();
+    final List<Record<RecordValue>> records =
+        List.of(
+            FIXTURES.getCaseRecord(
+                CaseIntent.CREATED, caseKey, processInstanceKey, "", CaseLifecycleState.ACTIVE),
+            FIXTURES.getCaseStageRecord(
+                CaseStageIntent.CREATED,
+                caseKey,
+                processInstanceKey,
+                "A",
+                CaseStageState.NOT_STARTED,
+                List.of("B")),
+            FIXTURES.getCaseStageRecord(
+                CaseStageIntent.CREATED,
+                caseKey,
+                processInstanceKey,
+                "B",
+                CaseStageState.NOT_STARTED,
+                List.of()),
+            FIXTURES.getCaseStageRecord(
+                CaseStageIntent.ACTIVATED,
+                caseKey,
+                processInstanceKey,
+                "A",
+                CaseStageState.ACTIVE,
+                List.of("B")),
+            FIXTURES.getCaseRecord(
+                CaseIntent.BUSINESS_ID_ASSIGNED,
+                caseKey,
+                processInstanceKey,
+                "case-business-id",
+                CaseLifecycleState.ACTIVE));
+
+    // when
+    records.forEach(exporter::export);
+
+    // then
+    final var caseReader = rdbmsService.getCaseReader();
+    final var entity = caseReader.getByKey(caseKey, ResourceAccessChecks.disabled());
+    assertThat(entity).isNotNull();
+    assertThat(entity.businessId()).isEqualTo("case-business-id");
+    assertThat(entity.state()).isEqualTo(CaseEntity.CaseState.ACTIVE);
+    assertThat(entity.stages())
+        .extracting(CaseEntity.CaseStageEntity::elementId, CaseEntity.CaseStageEntity::state)
+        .containsExactly(
+            tuple("A", CaseEntity.CaseStageState.ACTIVE),
+            tuple("B", CaseEntity.CaseStageState.NOT_STARTED));
+    assertThat(entity.stages().getFirst().nextStageIds()).containsExactly("B");
+    assertThat(entity.stages().getLast().nextStageIds()).isEmpty();
+
+    // when - the root process instance is deleted
+    final var writers = rdbmsService.createWriter(1L);
+    final var deleted =
+        writers
+            .getCaseWriter()
+            .deleteRootProcessInstanceRelatedData(List.of(processInstanceKey), 100);
+    writers.flush();
+
+    // then - the case was stored with the process instance key as root key
+    assertThat(deleted).isEqualTo(1);
+    assertThat(caseReader.getByKey(caseKey, ResourceAccessChecks.disabled())).isNull();
   }
 
   @Test
