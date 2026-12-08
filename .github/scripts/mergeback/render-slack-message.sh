@@ -7,106 +7,144 @@
 #
 #   render-slack-message.sh [triage_json_file]   # reads stdin if no file given
 #   RUN_URL   (optional) link to the workflow run; used in the footer + truncation notice.
+#   REPO_URL  (optional) repository URL (e.g. https://github.com/camunda/camunda); links commit SHAs.
+#
+# Layout: one line per commit, in sections ordered by what the reader must do — a change only on
+# the release first (it can be lost at merge-back), then backports whose original is already on
+# target, then target-only changes, build changes, and conflicts with no attributed commit. Full
+# paths stay in the run log; a commit line shows its file count and owners.
 #
 # Safety: every piece of untrusted Git metadata (path, owner, commit subject/author) goes through
 # `slack_safe`, which neutralises the `< > &` that open Slack's link/mention syntax (<!here>, <@U…>).
 # Backticks are cosmetic, not a safety mechanism.
 #
 # Limits: Slack rejects >50 blocks or a section >3000 chars — which would drop the alert for exactly
-# the biggest conflicts. So we cap paths per bucket (max_paths) and commits per path (max_commits),
-# clip each section, and apply a global block budget (max_blocks) across all buckets. When anything
-# is cut, a truncation notice points to the run log, which holds the full untruncated triage.
+# the biggest conflicts. So each section lists at most max_items lines, lines are packed into blocks
+# of at most 2900 chars, and a global block budget (max_blocks) applies across sections. When
+# anything is cut, a truncation notice points to the run log, which holds the full triage.
 set -euo pipefail
 
 triage_json_file="${1:-}"
 run_url="${RUN_URL:-}"
+repo_url="${REPO_URL:-}"
 footer="Triggered by GitHub Actions${run_url:+ • <${run_url}|view workflow run>}"
 
 doc="$(if [ -n "$triage_json_file" ]; then cat "$triage_json_file"; else cat; fi)"
 
 # Blocks that are always present regardless of conflict volume: header + intro section + disclosure
-# note + truncation notice + footer. Reserved out of the 50-block budget so the actionable sections
-# can never push the message over Slack's limit.
+# note + truncation notice + footer. Reserved out of the 50-block budget so the sections can never
+# push the message over Slack's limit.
 reserved_blocks=5
 
-jq -c --arg footer "$footer" --arg run_url "$run_url" \
-  --argjson max_paths 20 --argjson max_commits 5 --argjson max_blocks 50 \
+jq -c --arg footer "$footer" --arg run_url "$run_url" --arg repo_url "$repo_url" \
+  --argjson max_items 15 --argjson max_chars 2900 --argjson max_blocks 50 \
   --argjson reserved_blocks "$reserved_blocks" '
   def slack_safe: gsub("&";"&amp;") | gsub("<";"&lt;") | gsub(">";"&gt;");
   def clip(n): if (. | length) > n then (.[:n] + "…") else . end;
+  def plural($n; $word): ($n | tostring) + " " + $word + (if $n == 1 then "" else "s" end);
+  def commit_ref($sha):
+    if $repo_url == "" then "`" + ($sha[:11] | slack_safe) + "`"
+    else "<" + $repo_url + "/commit/" + ($sha | slack_safe) + "|" + ($sha[:11] | slack_safe) + ">" end;
+  def basename: split("/") | last;
 
-  # Full (pre-clip) mrkdwn body for one actionable path. Its own function so the SAME text drives
-  # both rendering and the truncation check below.
-  def path_body($max_commits):
-    . as $p
-    | ( $p.commits[:$max_commits]
-        | map("   - *Ref:* `" + (.sha | slack_safe) + "` *Author:* `" + (.author | slack_safe)
-              + "` *Message:* " + (.subject | slack_safe)
-              + (if (.missing_on // "") != "" then "  _(missing on " + (.missing_on | slack_safe) + ")_" else "" end))
-        | join("\n") ) as $commit_lines
-    | ( "- `" + ($p.path | slack_safe) + "`"
-        + (if $p.owner != "" then "  — owner `" + ($p.owner | slack_safe) + "`" else "" end)
-        + "\n" + $commit_lines
-        + (if ($p.commits | length) > $max_commits
-           then "\n   - …(" + (($p.commits | length) - $max_commits | tostring) + " more commit(s))"
-           else "" end) );
+  # [{path, owner, commits, build}] -> one {commit, paths, owners, build_only} per commit, most files
+  # first. A commit is grouped across the source and build buckets, so a change to App.java and its
+  # pom.xml is one line; it counts as a build change only if every path it conflicts on is a build file.
+  def by_commit:
+    [ .[] | . as $p | (.commits // [])[] | {commit: ., path: $p.path, owner: ($p.owner // ""), build: ($p.build // false)} ]
+    | group_by(.commit.sha)
+    | map({ commit: .[0].commit,
+            paths: map(.path),
+            owners: ([.[].owner | split(" ")[] | select(. != "")] | unique),
+            build_only: all(.[]; .build) })
+    | sort_by(-(.paths | length));
 
-  def actionable_list(emoji; title; arr):
-    if (arr | length) > 0 then
-      [ { type: "section",
-          text: { type: "mrkdwn",
-                  text: (emoji + " *" + title + "*  (" + (arr | length | tostring) + ")"
-                         + (if (arr | length) > $max_paths
-                            then "  — showing first " + ($max_paths | tostring) else "" end)) } } ]
-      + ( arr[:$max_paths] | map(
-          path_body($max_commits)
-          | clip(2900)
-          | { type: "section", text: { type: "mrkdwn", text: . } } ) )
-    else [] end;
+  def owners_text: if length > 0 then " (" + (map(slack_safe) | join(", ")) + ")" else "" end;
 
-  # Fire the truncation notice whenever anything is cut — too many paths, too many commits, or a body
-  # clipped by clip(2900). Checked on the same path_body text that renders.
-  ( ((.source_missing | length) > $max_paths)
-    or ((.version_build_gap | length) > $max_paths)
-    or (((.needs_review // []) | length) > $max_paths)
-    or ([.source_missing[], .version_build_gap[]] | any(.commits | length > $max_commits))
-    or ([ (.source_missing[], .version_build_gap[]) | path_body($max_commits) | length > 2900 ] | any)
-  ) as $content_truncated
+  # "• sha subject · author · N files (owners)" plus where a backport original stands, unless the
+  # section heading already says it.
+  def commit_line($target; $say_on_target):
+    .commit as $c
+    | "• " + commit_ref($c.sha) + " " + ($c.subject | clip(100) | slack_safe)
+      + " · " + ($c.author | slack_safe)
+      + " · " + (if (.paths | length) == 1 then (.paths[0] | basename | slack_safe) else plural(.paths | length; "file") end)
+      + (.owners | owners_text)
+      + ( if ($c.backport_of // "") == "" then ""
+          else " ← " + commit_ref($c.backport_of)
+            + ( if $c.backport_status == "reverted_on_target" then " :warning: reverted on `" + $target + "`"
+                elif $c.backport_status == "not_on_target" then " (not on `" + $target + "`)"
+                elif $say_on_target then " (already on `" + $target + "`)"
+                else "" end )
+          end );
 
-  # One global block budget: the per-bucket cap cannot see the cross-bucket total, so concatenate all
-  # actionable sections and clip to what the fixed chrome ($reserved_blocks) leaves, keeping the
-  # whole message within max_blocks.
-  | ( actionable_list(":blob_detective:"; "Source changes maybe missing on target or release"; .source_missing)
-      + actionable_list(":package:"; "Dependency/build changes maybe missing on target"; .version_build_gap)
-      + actionable_list(":mag:"; "Conflicts needing manual review — cause not identified; resolve at merge-back"; (.needs_review // [])) ) as $actionable
-  | (((.version_build // []) | length) + ((.source_drift // []) | length)) as $unlisted
-  # The list is never the full merge-back picture: quiet buckets are hidden, attribution is
-  # best-effort, and the branches keep moving after this run. Say so, so the release manager
-  # expects more conflicts at merge-back instead of trusting the count.
-  | ( ":information_source: This list may be incomplete."
-      + (if $unlisted > 0
-         then " " + ($unlisted | tostring) + " more conflicting path(s) (version bumps, text drift) are not shown."
-         else "" end)
-      + " Late backports and the release version bump can add conflicts after this run."
-      + " Conflicts without a clear action are left to the release manager to resolve at merge-back." ) as $disclosure
+  # Pack a heading and its lines into section blocks of at most $max_chars each.
+  def section_blocks($heading; $lines):
+    ( [$heading] + $lines )
+    | reduce .[] as $l ([]; if length == 0 or ((.[-1] + "\n" + $l) | length) > $max_chars
+                            then . + [$l | clip($max_chars)] else .[:-1] + [.[-1] + "\n" + $l] end)
+    | map({ type: "section", text: { type: "mrkdwn", text: . } });
+
+  def capped($lines):
+    if ($lines | length) > $max_items
+    then $lines[:$max_items] + ["…and " + (($lines | length) - $max_items | tostring) + " more in the run log"]
+    else $lines end;
+
+  (.target_ref // "" | slack_safe) as $target
+  | ([ (.source_missing[] | .build = false), (.version_build_gap[] | .build = true) ] | by_commit) as $commits
+  | [ $commits[] | select(.build_only | not) ] as $src
+  | [ $src[] | select(.commit.missing_on != "release" and .commit.backport_status != "on_target") ] as $gap
+  | [ $src[] | select(.commit.missing_on != "release" and .commit.backport_status == "on_target") ] as $backport
+  | [ $src[] | select(.commit.missing_on == "release") ] as $ahead
+  | [ $commits[] | select(.build_only) ] as $build
+  | [ (.source_missing[], .version_build_gap[], (.needs_review // [])[])
+      | select((.commits // []) | length == 0) ] as $unexplained
+  | ( $unexplained | group_by(.owner // "")
+      | map( "• " + (map(.path | basename | slack_safe) | unique | join(" · "))
+             + ((.[0].owner // "") | split(" ") | map(select(. != "")) | owners_text) ) ) as $unexplained_lines
+
+  | ([ { n: ($gap | length), label: "to check",
+        heading: (":blob_detective: *On release, not on `" + $target + "`*: check nothing is lost"),
+        lines: ($gap | map(commit_line($target; true))) },
+      { n: ($backport | length), label: (if ($backport | length) == 1 then "backport" else "backports" end),
+        heading: (":blob_detective: *Backports, original already on `" + $target + "`*: usually keep `" + $target + "`'"'"'s side"),
+        lines: ($backport | map(commit_line($target; false))) },
+      { n: ($ahead | length), label: ("on `" + $target + "` only"),
+        heading: (":blob_detective: *On `" + $target + "`, not on release*"),
+        lines: ($ahead | map(commit_line($target; true))) },
+      { n: ($build | length), label: (if ($build | length) == 1 then "build change" else "build changes" end),
+        heading: (":package: *Build changes on release, not on `" + $target + "`*"),
+        lines: ($build | map(commit_line($target; true))) },
+      { n: ($unexplained | length), label: "unexplained",
+        heading: (":mag: *Unexplained*: resolve at merge-back"),
+        lines: $unexplained_lines } ]
+    | map(select(.n > 0))) as $sections
+
+  | ([ $sections[] | (.lines | length > $max_items), (.lines[] | length > $max_chars) ] | any) as $content_truncated
+  | [ $sections[] | section_blocks(.heading; capped(.lines))[] ] as $actionable
   | ($max_blocks - $reserved_blocks) as $actionable_budget
-  | ($actionable | length > $actionable_budget) as $block_overflow
-  # $truncated also fires on a global block clip, so the notice ships whenever ANYTHING is cut.
-  | ($content_truncated or $block_overflow) as $truncated
+  | ($content_truncated or ($actionable | length > $actionable_budget)) as $truncated
+  | (((.version_build // []) | length) + ((.source_drift // []) | length)) as $unlisted
+
   | { text: (.verdict | slack_safe),
       blocks: (
         [ { type: "header",
             text: { type: "plain_text", text: ":human-robot-heart: Merge-back needs a human", emoji: true } },
           { type: "section",
-            text: { type: "mrkdwn", text: ("*`" + (.release_ref | slack_safe) + "`* → *`" + (.target_ref | slack_safe) + "`*\n:cta: " + (.verdict | slack_safe)
-              + "\nReview both branches: act now on a missing required change; otherwise record the later merge resolution or escalate to the owner.") } } ]
+            text: { type: "mrkdwn",
+                    text: ("*`" + (.release_ref | slack_safe) + "`* → *`" + $target + "`*\n:cta: "
+                           + plural(.action_count; "path") + " need a human"
+                           + (if ($sections | length) > 0
+                              then ": " + ($sections | map((.n | tostring) + " " + .label) | join(", "))
+                              else "" end)) } } ]
         + $actionable[:$actionable_budget]
-        + [ { type: "context", elements: [ { type: "mrkdwn", text: $disclosure } ] } ]
+        + [ { type: "context", elements: [ { type: "mrkdwn",
+              text: (":information_source: "
+                     + (if $unlisted > 0 then "Not shown: " + plural($unlisted; "version-bump or text-drift path") + ". " else "" end)
+                     + "More conflicts can appear before merge-back.") } ] } ]
         + (if $truncated
            then [ { type: "context", elements: [ { type: "mrkdwn",
-                  text: (":warning: Too many changes to fit one Slack message — this is a partial list. The complete, untruncated detail is in the "
-                         + (if $run_url != "" then "<" + $run_url + "|GitHub Actions run>" else "GitHub Actions run" end)
-                         + " log.") } ] } ]
+                  text: (":warning: Partial list. Full detail in the "
+                         + (if $run_url != "" then "<" + $run_url + "|run log>" else "run log" end) + ".") } ] } ]
            else [] end)
         + [ { type: "context", elements: [ { type: "mrkdwn", text: $footer } ] } ]
       ) }' <<< "$doc"

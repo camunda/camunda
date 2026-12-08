@@ -23,6 +23,11 @@
 #
 # action_count = |source_missing| + |version_build_gap| + |needs_review|; gate downstream on > 0.
 #
+# Backport note: a commit missing on target that carries a `(cherry picked from commit S)` trailer
+# also reports S and whether S is on target (on_target / reverted_on_target / not_on_target). A
+# backport adjusted to apply has a new patch-id, so git cherry flags it even when its original is
+# already on target. The note only explains; the path stays actionable.
+#
 # Read-only (git reads only). Requires jq.
 #
 # Usage:
@@ -149,12 +154,36 @@ commit_is_release_noise() {
   return 1
 }
 
-# Emit {sha,author,subject,missing_on} for <sha>. $2 = the side it is missing on ("target" = on
-# release but not target; "release" = on target but not release). NUL-delimited fields so a '|' in
+# Print "<S> <status>" for a RELEASE commit cherry-picked from S, nothing otherwise. The last trailer
+# wins: it names the immediate source when a commit was picked more than once. A revert of S is
+# searched from S onward, not from the fork: S may have been reverted before the release branched
+# and then brought back by the backport. A later reapply is not followed, so that case errs on the
+# side of "reverted".
+backport_origin() {
+  local src
+  src="$(git log -1 --format=%B "$1" 2>/dev/null \
+    | sed -n 's/.*(cherry picked from commit \([0-9a-f]\{40\}\)).*/\1/p' | tail -1)"
+  [ -n "$src" ] || return 0
+  if ! git merge-base --is-ancestor "$src" "$target_ref" 2>/dev/null; then
+    printf '%s not_on_target' "$src"
+  elif [ -n "$(git log -1 --format=%h -F --grep="This reverts commit ${src}" "${src}..${target_ref}" 2>/dev/null)" ]; then
+    printf '%s reverted_on_target' "$src"
+  else
+    printf '%s on_target' "$src"
+  fi
+}
+
+# Emit {sha,author,subject,missing_on[,backport_of,backport_status]} for <sha>. $2 = the side it is
+# missing on ("target" = on release but not target; "release" = on target but not release). The
+# backport fields are added for missing_on=target only. NUL-delimited fields so a '|' in
 # author/subject can't mis-split; the trailing %x00 absorbs git's end-of-entry newline.
 commit_detail_json() {
+  local origin=""
+  [ "$2" = target ] && origin="$(backport_origin "$1")"
   git log -1 --format='%h%x00%an%x00%s%x00' "$1" 2>/dev/null \
-    | jq -Rsc --arg missing_on "$2" 'split("\u0000") | {sha: .[0], author: .[1], subject: .[2], missing_on: $missing_on}'
+    | jq -Rsc --arg missing_on "$2" --arg origin "$origin" '
+        split("\u0000") | {sha: .[0], author: .[1], subject: .[2], missing_on: $missing_on}
+        + (if $origin == "" then {} else ($origin | split(" ") | {backport_of: .[0], backport_status: .[1]}) end)'
 }
 
 # Reverse attribution for a source path. Emits commit_detail_json objects (missing_on:release) for
