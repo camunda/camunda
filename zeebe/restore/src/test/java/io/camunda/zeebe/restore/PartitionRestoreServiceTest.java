@@ -141,7 +141,7 @@ class PartitionRestoreServiceTest {
             nodeId,
             snapshotPath -> SnapshotFilesInfo.none(),
             meterRegistry,
-            true);
+            RaftMembersSource.TARGET_TOPOLOGY);
 
     journal =
         SegmentedJournal.builder(meterRegistry)
@@ -452,7 +452,7 @@ class PartitionRestoreServiceTest {
             nodeId + 1,
             snapshotPath -> SnapshotFilesInfo.none(),
             meterRegistry,
-            true);
+            RaftMembersSource.TARGET_TOPOLOGY);
 
     // when
     restoreService.restore(1, BackupValidator.none());
@@ -486,7 +486,7 @@ class PartitionRestoreServiceTest {
             nodeId,
             snapshotPath -> SnapshotFilesInfo.none(),
             meterRegistry,
-            false);
+            RaftMembersSource.BACKED_UP_LOG);
 
     // when
     service.restore(1, BackupValidator.none());
