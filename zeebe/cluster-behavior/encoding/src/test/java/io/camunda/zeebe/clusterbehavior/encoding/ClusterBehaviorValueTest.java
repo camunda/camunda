@@ -43,6 +43,37 @@ final class ClusterBehaviorValueTest {
     assertThat(decoded.behaviorVersion()).isEqualTo(VERSION);
   }
 
+  @Test
+  void shouldReplaceTheWholeValueWhenSet() {
+    // given a value with an unknown property
+    final var value = wrap(write(new WireValue("8.12.3", true)));
+    final var replacement =
+        ClusterBehavior.ofOrdinals(new SemanticVersion(8, 13, 0, null, null), 0, 2);
+
+    // when
+    value.setClusterBehavior(replacement);
+
+    // then
+    assertThat(write(value))
+        .isEqualTo(write(ClusterBehaviorValue.fromClusterBehavior(replacement)));
+  }
+
+  @Test
+  void shouldDropTheWordsOfThePreviousValueWhenSet() {
+    // given
+    final var value =
+        ClusterBehaviorValue.fromClusterBehavior(ClusterBehavior.ofOrdinals(VERSION, 0, 70, 200));
+    final var replacement = ClusterBehavior.ofOrdinals(VERSION, 1);
+
+    // when
+    value.setClusterBehavior(replacement);
+
+    // then
+    assertThat(write(value))
+        .isEqualTo(write(ClusterBehaviorValue.fromClusterBehavior(replacement)));
+    assertThat(value.toClusterBehavior()).isEqualTo(replacement);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"not-a-version", "8.11.2147483648"})
   void shouldReadAnUnparsableBehaviorVersionAsUnknown(final String version) {

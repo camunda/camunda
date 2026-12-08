@@ -53,16 +53,24 @@ public final class ClusterBehaviorValue extends UnpackedObject {
 
   /** Encodes the given cluster behavior into a new value. */
   public static ClusterBehaviorValue fromClusterBehavior(final ClusterBehavior clusterBehavior) {
-    final var value = new ClusterBehaviorValue();
-    value.firstUnsupportedCapabilityProp.setValue(clusterBehavior.firstUnsupportedCapability());
+    return new ClusterBehaviorValue().setClusterBehavior(clusterBehavior);
+  }
+
+  /**
+   * Encodes the given cluster behavior into this value, replacing all of its properties, the
+   * unknown ones included.
+   */
+  public ClusterBehaviorValue setClusterBehavior(final ClusterBehavior clusterBehavior) {
+    reset();
+    firstUnsupportedCapabilityProp.setValue(clusterBehavior.firstUnsupportedCapability());
     for (final long word : clusterBehavior.capabilityBitmask()) {
-      value.capabilityBitmaskProp.add().setValue(word);
+      capabilityBitmaskProp.add().setValue(word);
     }
     final var behaviorVersion = clusterBehavior.behaviorVersion();
     // "" is the default, so an unknown version has a single encoding
-    value.behaviorVersionProp.setValue(
+    behaviorVersionProp.setValue(
         behaviorVersion.equals(ClusterBehavior.UNKNOWN_VERSION) ? "" : behaviorVersion.toString());
-    return value;
+    return this;
   }
 
   /** Decodes this value into a new cluster behavior. */

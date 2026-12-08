@@ -13,7 +13,6 @@ import io.camunda.zeebe.msgpack.property.ObjectProperty;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterBehaviorRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableEncodedClusterBehaviorValue;
-import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.stream.LongStream;
 import org.jspecify.annotations.NullMarked;
 
@@ -62,8 +61,7 @@ public final class ClusterBehaviorRecord extends UnifiedRecordValue
 
   /** Sets the cluster behavior of the commit, replacing the previous one. */
   public ClusterBehaviorRecord setClusterBehavior(final ClusterBehavior clusterBehavior) {
-    BufferUtil.copy(
-        ClusterBehaviorValue.fromClusterBehavior(clusterBehavior), clusterBehaviorProp.getValue());
+    clusterBehaviorProp.getValue().setClusterBehavior(clusterBehavior);
     return this;
   }
 }
