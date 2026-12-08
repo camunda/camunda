@@ -9,6 +9,7 @@ package io.camunda.zeebe.shared;
 
 import io.camunda.zeebe.shared.ConfigSanitizingFunction.ConfigSanitizingProperties;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.actuate.endpoint.SanitizableData;
 import org.springframework.boot.actuate.endpoint.SanitizingFunction;
@@ -38,7 +39,7 @@ public final class ConfigSanitizingFunction implements SanitizingFunction {
       // at times the cases are changed by Spring, e.g. when it tries to sanitize the input via a
       // qualified key; it might be upper case, lower case, etc., so anything with camel case, for
       // example, would not be matched. instead, we match all cases.
-      if (key.toLowerCase().contains(keyword.toLowerCase())) {
+      if (key.toLowerCase(Locale.ROOT).contains(keyword.toLowerCase(Locale.ROOT))) {
         return data.withSanitizedValue();
       }
     }
