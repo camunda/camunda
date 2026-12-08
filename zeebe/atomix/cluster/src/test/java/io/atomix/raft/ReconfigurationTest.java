@@ -2255,8 +2255,6 @@ final class ReconfigurationTest {
 
   @Nested
   final class Restoring {
-    // The restore stores this time, because every replica must store the same configuration
-    private static final long RESTORED_CONFIGURATION_TIME = 1L;
     private final MemberId id1 = MemberId.from("1");
     private final MemberId id2 = MemberId.from("2");
     private final MemberId id3 = MemberId.from("3");
@@ -2314,10 +2312,7 @@ final class ReconfigurationTest {
           .succeedsWithin(Duration.ofSeconds(10));
     }
 
-    /**
-     * Leaves the data directory of the member in the state that the restore leaves it. The restore
-     * copies the log of the backup and stores the restored members at the last index.
-     */
+    /** The restore copies the log of the backup, so the test writes the entries directly. */
     private void restore(
         final Path dir,
         final MemberId memberId,
@@ -2329,14 +2324,8 @@ final class ReconfigurationTest {
           final var log = storage.openLog(metaStore, null)) {
         backup.forEach(log::append);
         log.flush();
-        final var last = log.getLastEntry();
-        metaStore.storeConfiguration(
-            new Configuration(
-                last.index(),
-                last.term(),
-                RESTORED_CONFIGURATION_TIME,
-                activeMembers(restoredMembers.toArray(MemberId[]::new))));
       }
+      storage.storeConfigurationAtLastEntry(restoredMembers);
     }
 
     private static RaftLogEntry applicationEntry(final long term, final long position) {
@@ -2346,10 +2335,7 @@ final class ReconfigurationTest {
 
     private static List<RaftMember> activeMembers(final MemberId... memberIds) {
       return Arrays.stream(memberIds)
-          .<RaftMember>map(
-              memberId ->
-                  new DefaultRaftMember(
-                      memberId, Type.ACTIVE, Instant.ofEpochMilli(RESTORED_CONFIGURATION_TIME)))
+          .<RaftMember>map(memberId -> new DefaultRaftMember(memberId, Type.ACTIVE, Instant.EPOCH))
           .toList();
     }
 
