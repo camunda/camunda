@@ -42,5 +42,11 @@ public enum JobKind {
    * Represents jobs created for ad-hoc sub-processes. These jobs are associated with the execution
    * of ad-hoc sub-processes within a BPMN workflow.
    */
-  AD_HOC_SUB_PROCESS
+  AD_HOC_SUB_PROCESS,
+
+  /**
+   * Represents jobs that stand in for the called process of a call activity that is stubbed. A
+   * worker completes the job instead of the engine starting a child process.
+   */
+  CALL_ACTIVITY_STUB
 }
