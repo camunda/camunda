@@ -61,7 +61,9 @@ final class ClusterBehaviorRecordTest {
     // given
     final var record =
         new ClusterBehaviorRecord()
-            .setClusterBehavior(ClusterBehavior.ofOrdinals(VERSION, 0, 1, 2, 4, 63, 70));
+            .setClusterBehavior(
+                ClusterBehavior.ofOrdinals(
+                    new SemanticVersion(8, 11, 0, null, null), 0, 1, 2, 4, 63, 70));
 
     // when
     final var clusterBehavior = record.getClusterBehavior();
@@ -108,7 +110,8 @@ final class ClusterBehaviorRecordTest {
 
     // then
     assertThat(clusterBehavior.getBehaviorVersion()).isEqualTo("8.11.0-alpha1");
-    assertThat(record.toClusterBehavior().behaviorVersion()).isEqualTo(VERSION);
+    assertThat(record.toClusterBehavior().behaviorVersion())
+        .isEqualTo(new SemanticVersion(8, 11, 0, null, null));
   }
 
   @ParameterizedTest
@@ -150,8 +153,10 @@ final class ClusterBehaviorRecordTest {
 
     // then
     final var decoded = record.toClusterBehavior();
-    assertThat(decoded).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1, 2, 4));
-    assertThat(decoded.behaviorVersion()).isEqualTo(VERSION);
+    assertThat(decoded)
+        .isEqualTo(
+            ClusterBehavior.ofOrdinals(new SemanticVersion(8, 11, 0, null, null), 0, 1, 2, 4));
+    assertThat(decoded.behaviorVersion()).isEqualTo(new SemanticVersion(8, 11, 0, null, null));
   }
 
   @Test
@@ -175,8 +180,10 @@ final class ClusterBehaviorRecordTest {
 
     // then
     final var decoded = copy.toClusterBehavior();
-    assertThat(decoded).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 0, 1, 2, 4));
-    assertThat(decoded.behaviorVersion()).isEqualTo(VERSION);
+    assertThat(decoded)
+        .isEqualTo(
+            ClusterBehavior.ofOrdinals(new SemanticVersion(8, 11, 0, null, null), 0, 1, 2, 4));
+    assertThat(decoded.behaviorVersion()).isEqualTo(new SemanticVersion(8, 11, 0, null, null));
     assertThat(toJson(copy)).contains("\"addedByNewerVersion\":\"x\"");
   }
 

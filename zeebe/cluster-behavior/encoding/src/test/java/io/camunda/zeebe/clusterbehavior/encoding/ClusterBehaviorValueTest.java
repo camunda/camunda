@@ -48,7 +48,8 @@ final class ClusterBehaviorValueTest {
     // given words that use the sign bit
     final var value =
         ClusterBehaviorValue.fromClusterBehavior(
-            ClusterBehavior.ofOrdinals(VERSION, 0, 1, 2, 4, 63, 70));
+            ClusterBehavior.ofOrdinals(
+                new SemanticVersion(8, 12, 3, null, null), 0, 1, 2, 4, 63, 70));
 
     // when
     final var firstUnsupportedCapability = value.getFirstUnsupportedCapability();
@@ -117,7 +118,9 @@ final class ClusterBehaviorValueTest {
 
     // then
     assertThat(decoded)
-        .isEqualTo(ClusterBehavior.ofOrdinals(VERSION, IntStream.range(0, 64).toArray()));
+        .isEqualTo(
+            ClusterBehavior.ofOrdinals(
+                ClusterBehavior.UNKNOWN_VERSION, IntStream.range(0, 64).toArray()));
     assertThat(decoded.behaviorVersion()).isEqualTo(ClusterBehavior.UNKNOWN_VERSION);
   }
 
@@ -144,8 +147,10 @@ final class ClusterBehaviorValueTest {
 
     // then
     assertThat(decoded)
-        .isEqualTo(ClusterBehavior.ofOrdinals(VERSION, IntStream.range(0, 64).toArray()));
-    assertThat(decoded.behaviorVersion()).isEqualTo(VERSION);
+        .isEqualTo(
+            ClusterBehavior.ofOrdinals(
+                new SemanticVersion(8, 12, 3, null, null), IntStream.range(0, 64).toArray()));
+    assertThat(decoded.behaviorVersion()).isEqualTo(new SemanticVersion(8, 12, 3, null, null));
   }
 
   @Test
