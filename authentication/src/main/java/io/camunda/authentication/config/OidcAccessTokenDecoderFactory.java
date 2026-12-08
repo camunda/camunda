@@ -152,10 +152,8 @@ public class OidcAccessTokenDecoderFactory {
   }
 
   /**
-   * Reports a failure to fetch the JWK Set ({@link JWKSetUnavailableException}), which a client may
-   * retry, as {@link IdentityProviderUnavailableException}. That includes an HTTP error status from
-   * the JWK Set endpoint, which Nimbus reports as an I/O error. A {@link JWKSetParseException} and
-   * every other failure are rethrown unchanged.
+   * Reports a JWK Set retrieval failure (see {@link #isJwksRetrievalFailure}) as {@link
+   * IdentityProviderUnavailableException}; every other failure is rethrown unchanged.
    */
   static JwtDecoder wrapJwksRetrievalFailures(final JwtDecoder delegate) {
     return token -> {
@@ -164,8 +162,7 @@ public class OidcAccessTokenDecoderFactory {
       } catch (final JwtException ex) {
         if (isJwksRetrievalFailure(ex.getCause())) {
           throw new IdentityProviderUnavailableException(
-              "The JWK Set of the identity provider cannot be retrieved",
-              (JWKSetUnavailableException) ex.getCause());
+              "The JWK Set of the identity provider cannot be retrieved", ex.getCause());
         }
         throw ex;
       }
@@ -173,13 +170,10 @@ public class OidcAccessTokenDecoderFactory {
   }
 
   /**
-   * Whether the failure means the JWK Set could not be fetched (timeout, I/O error, or an HTTP
-   * error status), which a client may retry. As in the Camunda Security Library (ADR-0055), every
-   * HTTP error status counts: a wrong {@code jwk-set-uri} (404) or a rejected request (401, 403) is
-   * answered as unavailable until the configuration is fixed, and the WARN of the JWK Set source
-   * names the endpoint. Answering a permanent 4xx otherwise would take the status from the message
-   * text to decide the response, and a 429 must stay retryable. An unparsable set is not a
-   * retrieval failure, because a retry reads the same answer.
+   * Whether the JWK Set could not be fetched (timeout, I/O error or any HTTP error status), which a
+   * client may retry. As in the Camunda Security Library (ADR-0055), a 4xx counts too: telling a
+   * permanent one apart would mean parsing the message, and a 429 must stay retryable. An
+   * unparsable set does not count, because a retry reads the same answer.
    */
   static boolean isJwksRetrievalFailure(final Throwable failure) {
     return failure instanceof JWKSetUnavailableException

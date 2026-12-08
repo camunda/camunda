@@ -22,11 +22,9 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 
 /**
- * Wrapping failure handler that logs {@link AuthenticationServiceException} instances and forwards
- * them as 500 error responses, while delegating all other failures to the wrapped handler. One
- * exception: an unavailable identity provider ({@link IdentityProviderUnavailableException}) is
- * answered with 503 and a {@code Retry-After} header. An unparsable JWK Set is answered with 500.
- * It is logged at DEBUG only, because the JWK Set source already reports it at WARN.
+ * Answers an {@link AuthenticationServiceException} with 500, or with 503 and {@code Retry-After}
+ * when the identity provider is unavailable, and delegates every other failure. JWK Set failures
+ * are logged at DEBUG only, because the JWK Set source already reports them at WARN.
  */
 public class LoggingAuthenticationFailureHandler implements AuthenticationFailureHandler {
 
@@ -35,11 +33,7 @@ public class LoggingAuthenticationFailureHandler implements AuthenticationFailur
 
   private static final String IDENTITY_PROVIDER_UNAVAILABLE = "Identity provider is unavailable";
 
-  /**
-   * Seconds a client waits before it asks again when the JWK Set cannot be retrieved. A hint only,
-   * because a failure is not cached and every request makes a new attempt. It is not derived from
-   * the HTTP timeouts.
-   */
+  /** A hint only: a failure is not cached, so every request makes a new attempt. */
   private static final String RETRY_AFTER_SECONDS = "5";
 
   private final AuthenticationFailureHandler delegate;
@@ -61,10 +55,7 @@ public class LoggingAuthenticationFailureHandler implements AuthenticationFailur
       return;
     }
 
-    // A token that cannot be verified because the identity provider is unreachable is not a server
-    // fault, and a client may retry. JwksFailureLoggingSource reports the outage at WARN, once per
-    // interval, so a request logs it at DEBUG only. No exception attribute is set, so the error
-    // page is built from the fixed message alone.
+    // No exception attribute is set, so the error page is built from the fixed message alone.
     if (exception.getCause() instanceof final IdentityProviderUnavailableException unavailable) {
       LOG.debug(
           "{} while authenticating a bearer token: {}",
@@ -75,7 +66,6 @@ public class LoggingAuthenticationFailureHandler implements AuthenticationFailur
       return;
     }
 
-    // The JWK Set source has already reported an unparsable set at WARN, once a minute per source.
     final var parseFailure = findUnparsableJwkSet(exception);
     if (parseFailure != null) {
       LOG.debug("The JWK Set could not be parsed ({})", parseFailure.getClass().getSimpleName());

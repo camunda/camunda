@@ -22,23 +22,22 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Reports a failure to fetch or parse the JWK Set from a request, naming the endpoint that failed.
- * Nimbus names no endpoint in its exceptions, and a stack trace per request would flood the log
- * while the provider is down, so the failure is logged here as one WARN line per minute for each
- * kind of failure. A parse failure is reported too, because with additional JWK Set URIs another
- * source can supply the key, and nothing else would show that this endpoint is broken.
- *
- * <p>The failure is rethrown unchanged. {@link OidcAccessTokenDecoderFactory} answers a fetch
- * failure as an unavailable identity provider and a parse failure as a server error. The failure
- * handler logs a parse failure at DEBUG only, so this WARN is its only report. Only the endpoint
- * (redacted, see {@link UrlRedaction}) and the exception types are logged, because an HTTP client's
- * message can embed the URL with its user-info.
+ * Logs a failure to fetch or parse the JWK Set at WARN, naming the endpoint, which Nimbus does not.
+ * A parse failure is reported too, because with additional JWK Set URIs another source can supply
+ * the key and nothing else would show this endpoint is broken. Only the redacted endpoint and the
+ * exception types are logged, at most once a minute per kind of failure; the failure is rethrown.
  *
  * @param <C> the security context type
  */
 final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSource<C>, Closeable {
 
   private static final Logger LOG = LoggerFactory.getLogger(JwksFailureLoggingSource.class);
+
+  private static final String UNREACHABLE =
+      "The JWK Set at '{}' could not be retrieved ({}). The next request makes a new attempt.";
+  private static final String UNPARSABLE =
+      "The JWK Set endpoint '{}' returned an unparsable JWK Set ({}). The next request makes a new"
+          + " attempt.";
 
   private final JWKSource<C> delegate;
   private final String endpoint;
@@ -57,7 +56,11 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
     try {
       return delegate.get(jwkSelector, context);
     } catch (final JWKSetUnavailableException failure) {
-      report(failure);
+      final boolean unparsable = failure instanceof JWKSetParseException;
+      if ((unparsable ? unparsableWarnings : unreachableWarnings).shouldWarn()) {
+        LOG.warn(
+            unparsable ? UNPARSABLE : UNREACHABLE, endpoint, FailureDescription.describe(failure));
+      }
       throw failure;
     }
   }
@@ -74,24 +77,5 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
   @Override
   public String toString() {
     return endpoint;
-  }
-
-  private void report(final JWKSetUnavailableException failure) {
-    final boolean unparsable = failure instanceof JWKSetParseException;
-    if (!(unparsable ? unparsableWarnings : unreachableWarnings).shouldWarn()) {
-      return;
-    }
-    if (unparsable) {
-      LOG.warn(
-          "The JWK Set endpoint '{}' returned an unparsable JWK Set ({}). The next request makes a"
-              + " new attempt.",
-          endpoint,
-          FailureDescription.describe(failure));
-    } else {
-      LOG.warn(
-          "The JWK Set at '{}' could not be retrieved ({}). The next request makes a new attempt.",
-          endpoint,
-          FailureDescription.describe(failure));
-    }
   }
 }
