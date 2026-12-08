@@ -3,6 +3,8 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
+    // Pin GitHub Actions to commit SHAs (version kept as a trailing comment).
+    "helpers:pinGitHubActionDigests",
     "github>camunda/infra-renovate-config:herodevs.json5",
     "github>camunda/infra-renovate-config:rebase.json5",
     // Version-tracks camunda/infra-global-github-actions sub-action pins (`# <family>-X.Y.Z`).
@@ -890,6 +892,12 @@
       allowedVersions: "<4",
     },
 
+    {
+      description: "Same-repo reusable workflows (camunda/camunda/.github/workflows/*@main|@stable/*) must follow the branch, so never pin them to a digest.",
+      matchManagers: ["github-actions"],
+      matchDepNames: ["/^camunda\\/camunda(\\/|$)/"],
+      pinDigests: false,
+    },
     {
       // Disable Renovate for load tests on stable branches.
       // Once a stable branch is branched off main, all load test dependencies

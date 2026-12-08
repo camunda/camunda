@@ -72,7 +72,7 @@ jobs:
 
     steps:
       - name: Checkout main for workflow tooling
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -111,7 +111,7 @@ jobs:
           fi
 
       - name: Upload scope
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unskip-scope
           path: /tmp/unskip-scope.json
@@ -146,7 +146,7 @@ jobs:
         continue-on-error: true
 
       - name: Checkout main for workflow tooling
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           # The agent works inside the workspace-cli checkout, which is
@@ -155,7 +155,7 @@ jobs:
           persist-credentials: false
 
       - name: Download scope
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unskip-scope
           path: /tmp/scope
@@ -602,7 +602,7 @@ jobs:
 
       - name: Upload cell artifacts
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unskip-cell-${{ matrix.cell }}
           path: |
@@ -615,7 +615,7 @@ jobs:
 
       - name: Upload Playwright report
         if: ${{ always() && steps.plan.outputs.run == 'true' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unskip-report-${{ matrix.cell }}
           path: |
@@ -651,7 +651,7 @@ jobs:
     steps:
       - name: Download cell results
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: unskip-cell-*
           path: /tmp/cells
