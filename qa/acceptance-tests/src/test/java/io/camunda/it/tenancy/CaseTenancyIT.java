@@ -11,10 +11,9 @@ import static io.camunda.it.util.TestHelper.deployProcessForTenantAndWaitForIt;
 import static io.camunda.qa.util.multidb.CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.search.filter.CaseFilter;
+import io.camunda.client.api.search.response.Case;
 import io.camunda.qa.util.auth.Authenticated;
 import io.camunda.qa.util.auth.TenantDefinition;
 import io.camunda.qa.util.auth.TestTenant;
@@ -25,18 +24,10 @@ import io.camunda.qa.util.multidb.MultiDbTestApplication;
 import io.camunda.security.api.model.config.initialization.InitializationConfiguration;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
-import java.net.http.HttpResponse.BodyHandlers;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.StreamSupport;
+import java.util.function.Consumer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -79,7 +70,7 @@ class CaseTenancyIT {
           .addUsers(InitializationConfiguration.DEFAULT_USER_USERNAME);
 
   @BeforeAll
-  static void setUp(@Authenticated final CamundaClient adminClient) throws Exception {
+  static void setUp(@Authenticated final CamundaClient adminClient) {
     final var model =
         Bpmn.createExecutableProcess(PROCESS_ID)
             .zeebeCase("caseTitle")
@@ -105,34 +96,24 @@ class CaseTenancyIT {
         .ignoreExceptions()
         .untilAsserted(
             () ->
-                assertThat(
-                        searchCaseTenantIds(
-                            adminClient,
-                            InitializationConfiguration.DEFAULT_USER_USERNAME,
-                            InitializationConfiguration.DEFAULT_USER_PASSWORD,
-                            Map.of()))
+                assertThat(searchCaseTenantIds(adminClient, f -> f.processDefinitionId(PROCESS_ID)))
                     .containsExactlyInAnyOrder(TENANT_A, TENANT_B));
   }
 
   @Test
-  void shouldReturnOnlyCasesOfAssignedTenants(@Authenticated(USER1) final CamundaClient client)
-      throws Exception {
+  void shouldReturnOnlyCasesOfAssignedTenants(@Authenticated(USER1) final CamundaClient client) {
     // when
-    final var tenantIds = searchCaseTenantIds(client, USER1, PASSWORD, Map.of());
+    final var tenantIds = searchCaseTenantIds(client, f -> f.processDefinitionId(PROCESS_ID));
 
     // then
     assertThat(tenantIds).containsExactly(TENANT_A);
   }
 
   @Test
-  void shouldFilterByTenantId(@Authenticated final CamundaClient client) throws Exception {
+  void shouldFilterByTenantId(@Authenticated final CamundaClient client) {
     // when
     final var tenantIds =
-        searchCaseTenantIds(
-            client,
-            InitializationConfiguration.DEFAULT_USER_USERNAME,
-            InitializationConfiguration.DEFAULT_USER_PASSWORD,
-            Map.of("tenantId", TENANT_B));
+        searchCaseTenantIds(client, f -> f.processDefinitionId(PROCESS_ID).tenantId(TENANT_B));
 
     // then
     assertThat(tenantIds).containsExactly(TENANT_B);
@@ -148,49 +129,10 @@ class CaseTenancyIT {
         .execute();
   }
 
-  /**
-   * Temporary raw HTTP call to {@code POST /v2/cases/search}. Replace it with the Java client case
-   * search, which follows in a separate PR for https://github.com/camunda/camunda/issues/66834.
-   *
-   * <p>Authenticates as the given user and returns the tenant ids of the returned cases of this
-   * test's process.
-   */
   private static List<String> searchCaseTenantIds(
-      final CamundaClient camundaClient,
-      final String username,
-      final String password,
-      final Map<String, Object> filter)
-      throws Exception {
-    final var objectMapper =
-        new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-    final var scopedFilter = new java.util.HashMap<>(filter);
-    scopedFilter.put("processDefinitionId", PROCESS_ID);
-    final var body = objectMapper.writeValueAsString(Map.of("filter", scopedFilter));
-    final var request =
-        HttpRequest.newBuilder()
-            .uri(createUri(camundaClient, "v2/cases/search"))
-            .header("Content-Type", "application/json")
-            .header(
-                "Authorization",
-                "Basic "
-                    + Base64.getEncoder()
-                        .encodeToString(
-                            (username + ":" + password).getBytes(StandardCharsets.UTF_8)))
-            .POST(BodyPublishers.ofString(body))
-            .build();
-    final var response = HttpClient.newHttpClient().send(request, BodyHandlers.ofString());
-    assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(200);
-
-    final JsonNode root = objectMapper.readTree(response.body());
-    return StreamSupport.stream(root.get("items").spliterator(), false)
-        .map(item -> item.get("tenantId").asText())
+      final CamundaClient client, final Consumer<CaseFilter> filter) {
+    return client.newCaseSearchRequest().filter(filter).send().join().items().stream()
+        .map(Case::getTenantId)
         .toList();
-  }
-
-  private static URI createUri(final CamundaClient client, final String path)
-      throws URISyntaxException {
-    final String base = client.getConfiguration().getRestAddress().toString();
-    final String separator = base.endsWith("/") ? "" : "/";
-    return new URI(base + separator + path);
   }
 }

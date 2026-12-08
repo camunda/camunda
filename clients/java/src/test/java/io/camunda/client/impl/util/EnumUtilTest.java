@@ -22,6 +22,8 @@ import io.camunda.client.api.search.enums.BatchOperationErrorType;
 import io.camunda.client.api.search.enums.BatchOperationItemState;
 import io.camunda.client.api.search.enums.BatchOperationState;
 import io.camunda.client.api.search.enums.BatchOperationType;
+import io.camunda.client.api.search.enums.CaseStageState;
+import io.camunda.client.api.search.enums.CaseState;
 import io.camunda.client.api.search.enums.ElementInstanceState;
 import io.camunda.client.api.search.enums.ElementInstanceType;
 import io.camunda.client.api.search.enums.IncidentErrorType;
@@ -37,6 +39,8 @@ import io.camunda.client.protocol.rest.BatchOperationError;
 import io.camunda.client.protocol.rest.BatchOperationItemResponse;
 import io.camunda.client.protocol.rest.BatchOperationStateEnum;
 import io.camunda.client.protocol.rest.BatchOperationTypeEnum;
+import io.camunda.client.protocol.rest.CaseStageStateEnum;
+import io.camunda.client.protocol.rest.CaseStateEnum;
 import io.camunda.client.protocol.rest.IncidentErrorTypeEnum;
 import io.camunda.client.protocol.rest.IncidentStateEnum;
 import io.camunda.client.protocol.rest.MessageSubscriptionStateEnum;
@@ -124,6 +128,54 @@ public class EnumUtilTest {
       if (protocolValue
           == io.camunda.client.protocol.rest.PermissionTypeEnum.UNKNOWN_DEFAULT_OPEN_API) {
         assertThat(value).isEqualTo(PermissionType.UNKNOWN_ENUM_VALUE);
+      } else {
+        assertThat(value.name()).isEqualTo(protocolValue.name());
+      }
+    }
+  }
+
+  @Test
+  public void shouldConvertCaseState() {
+
+    for (final CaseState value : CaseState.values()) {
+      final CaseStateEnum protocolValue = EnumUtil.convert(value, CaseStateEnum.class);
+      assertThat(protocolValue).isNotNull();
+      if (value == CaseState.UNKNOWN_ENUM_VALUE) {
+        assertThat(protocolValue).isEqualTo(CaseStateEnum.UNKNOWN_DEFAULT_OPEN_API);
+      } else {
+        assertThat(protocolValue.name()).isEqualTo(value.name());
+      }
+    }
+
+    for (final CaseStateEnum protocolValue : CaseStateEnum.values()) {
+      final CaseState value = EnumUtil.convert(protocolValue, CaseState.class);
+      assertThat(value).isNotNull();
+      if (protocolValue == CaseStateEnum.UNKNOWN_DEFAULT_OPEN_API) {
+        assertThat(value).isEqualTo(CaseState.UNKNOWN_ENUM_VALUE);
+      } else {
+        assertThat(value.name()).isEqualTo(protocolValue.name());
+      }
+    }
+  }
+
+  @Test
+  public void shouldConvertCaseStageState() {
+
+    for (final CaseStageState value : CaseStageState.values()) {
+      final CaseStageStateEnum protocolValue = EnumUtil.convert(value, CaseStageStateEnum.class);
+      assertThat(protocolValue).isNotNull();
+      if (value == CaseStageState.UNKNOWN_ENUM_VALUE) {
+        assertThat(protocolValue).isEqualTo(CaseStageStateEnum.UNKNOWN_DEFAULT_OPEN_API);
+      } else {
+        assertThat(protocolValue.name()).isEqualTo(value.name());
+      }
+    }
+
+    for (final CaseStageStateEnum protocolValue : CaseStageStateEnum.values()) {
+      final CaseStageState value = EnumUtil.convert(protocolValue, CaseStageState.class);
+      assertThat(value).isNotNull();
+      if (protocolValue == CaseStageStateEnum.UNKNOWN_DEFAULT_OPEN_API) {
+        assertThat(value).isEqualTo(CaseStageState.UNKNOWN_ENUM_VALUE);
       } else {
         assertThat(value.name()).isEqualTo(protocolValue.name());
       }

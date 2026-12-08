@@ -161,6 +161,7 @@ import io.camunda.client.api.search.request.AgentInstanceSearchRequest;
 import io.camunda.client.api.search.request.AuditLogSearchRequest;
 import io.camunda.client.api.search.request.BatchOperationItemSearchRequest;
 import io.camunda.client.api.search.request.BatchOperationSearchRequest;
+import io.camunda.client.api.search.request.CaseSearchRequest;
 import io.camunda.client.api.search.request.ClientsByGroupSearchRequest;
 import io.camunda.client.api.search.request.ClientsByRoleSearchRequest;
 import io.camunda.client.api.search.request.ClientsByTenantSearchRequest;
@@ -3890,6 +3891,24 @@ public interface CamundaClient extends AutoCloseable, JobClient {
    * @return a builder for searching agent instances
    */
   AgentInstanceSearchRequest newAgentInstanceSearchRequest();
+
+  /**
+   * Creates a request to search for cases.
+   *
+   * <p>Cases can be searched with filtering and sorting capabilities. Each case is returned with
+   * its stages:
+   *
+   * <pre>
+   *   camundaClient
+   *       .newCaseSearchRequest()
+   *       .filter(f -> f.businessId("order-123").state(CaseState.ACTIVE))
+   *       .sort(s -> s.title().asc())
+   *       .send();
+   * </pre>
+   *
+   * @return a builder for searching cases
+   */
+  CaseSearchRequest newCaseSearchRequest();
 
   /**
    * Creates a request to search the conversation history of an agent instance.

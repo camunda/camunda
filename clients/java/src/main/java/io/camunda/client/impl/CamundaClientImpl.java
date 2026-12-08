@@ -172,6 +172,7 @@ import io.camunda.client.api.search.request.AgentInstanceSearchRequest;
 import io.camunda.client.api.search.request.AuditLogSearchRequest;
 import io.camunda.client.api.search.request.BatchOperationItemSearchRequest;
 import io.camunda.client.api.search.request.BatchOperationSearchRequest;
+import io.camunda.client.api.search.request.CaseSearchRequest;
 import io.camunda.client.api.search.request.ClientsByGroupSearchRequest;
 import io.camunda.client.api.search.request.ClientsByRoleSearchRequest;
 import io.camunda.client.api.search.request.ClientsByTenantSearchRequest;
@@ -374,6 +375,7 @@ import io.camunda.client.impl.search.request.AuditLogSearchRequestImpl;
 import io.camunda.client.impl.search.request.AuthorizationsSearchRequestImpl;
 import io.camunda.client.impl.search.request.BatchOperationItemSearchRequestImpl;
 import io.camunda.client.impl.search.request.BatchOperationSearchRequestImpl;
+import io.camunda.client.impl.search.request.CaseSearchRequestImpl;
 import io.camunda.client.impl.search.request.ClientsByGroupSearchRequestImpl;
 import io.camunda.client.impl.search.request.ClientsByRoleSearchRequestImpl;
 import io.camunda.client.impl.search.request.ClientsByTenantSearchRequestImpl;
@@ -1923,6 +1925,11 @@ public final class CamundaClientImpl implements CamundaClient {
   @Override
   public AgentInstanceSearchRequest newAgentInstanceSearchRequest() {
     return new AgentInstanceSearchRequestImpl(httpClient, jsonMapper);
+  }
+
+  @Override
+  public CaseSearchRequest newCaseSearchRequest() {
+    return new CaseSearchRequestImpl(httpClient, jsonMapper);
   }
 
   @Override
