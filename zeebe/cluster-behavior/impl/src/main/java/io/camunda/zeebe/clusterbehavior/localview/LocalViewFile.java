@@ -32,6 +32,10 @@ import org.slf4j.LoggerFactory;
  * [1 byte: format version][8 bytes: CRC32C of the body, little-endian][body]
  * </pre>
  *
+ * <p>The file has at most {@value #MAX_FILE_LENGTH} bytes (4 MiB), so that reading a damaged file
+ * cannot use up the memory. A newer version must keep its files within this limit, or change the
+ * format version.
+ *
  * <p>Not safe for concurrent writes: write from one thread only.
  */
 public final class LocalViewFile {
@@ -39,6 +43,7 @@ public final class LocalViewFile {
   static final String FILE_NAME = ".cluster-behavior.meta";
   static final byte VERSION = 1;
   static final int HEADER_LENGTH = Byte.BYTES + Long.BYTES;
+  static final int MAX_FILE_LENGTH = 4 * 1024 * 1024;
 
   private static final Logger LOG = LoggerFactory.getLogger(LocalViewFile.class);
   private static final String READ_FAILED_MESSAGE =
@@ -61,7 +66,8 @@ public final class LocalViewFile {
    *
    * <p>Returns {@link ClusterBehavior#empty()} if there is no file, as for a new broker or one that
    * ran 8.10 before. Also returns it, and logs an error, if the file cannot be read or does not
-   * hold a valid view: for example, if the file is damaged, or was written in a newer format.
+   * hold a valid view: for example, if the file is damaged or too large, or was written in a newer
+   * format.
    *
    * <p>A file whose checksum matches is trusted to hold a view that {@link #write} wrote. The
    * checksum finds damage, but not a file made on purpose to pass it.
@@ -70,14 +76,19 @@ public final class LocalViewFile {
    */
   public ClusterBehavior read() {
     final byte[] content;
-    try {
-      content = Files.readAllBytes(file);
+    try (final var input = Files.newInputStream(file)) {
+      // one byte past the limit tells a file at the limit from a larger one
+      content = input.readNBytes(MAX_FILE_LENGTH + 1);
     } catch (final NoSuchFileException e) {
       return ClusterBehavior.empty();
     } catch (final IOException e) {
       return emptyViewBecause("the file cannot be read", e);
     }
 
+    if (content.length > MAX_FILE_LENGTH) {
+      return emptyViewBecause(
+          "the file is larger than the limit of %d bytes".formatted(MAX_FILE_LENGTH));
+    }
     if (content.length < HEADER_LENGTH) {
       return emptyViewBecause(
           "the file has only %d bytes, fewer than the %d bytes of its header"
@@ -116,12 +127,20 @@ public final class LocalViewFile {
    * Replaces the view in the file. When this returns, the new view is on disk. If it throws, the
    * file still holds the previous view, or already holds the new one.
    *
+   * @throws IllegalArgumentException if the file would have more than {@value #MAX_FILE_LENGTH}
+   *     bytes, so that {@link #read()} could not read the view back. The file is left as it was.
    * @throws IOException if writing fails
    */
   public void write(final ClusterBehavior view) throws IOException {
     final var value = ClusterBehaviorValue.fromClusterBehavior(view);
     final int bodyLength = value.getLength();
-    final var content = new byte[HEADER_LENGTH + bodyLength];
+    final int fileLength = HEADER_LENGTH + bodyLength;
+    if (fileLength > MAX_FILE_LENGTH) {
+      throw new IllegalArgumentException(
+          "Expected a file of at most %d bytes, but the view needs a file of %d bytes"
+              .formatted(MAX_FILE_LENGTH, fileLength));
+    }
+    final var content = new byte[fileLength];
     final var buffer = new UnsafeBuffer(content);
     value.write(buffer, HEADER_LENGTH);
     buffer.putByte(0, VERSION);

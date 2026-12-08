@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
+import io.camunda.zeebe.clusterbehavior.encoding.ClusterBehaviorValue;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.io.IOException;
@@ -104,6 +105,51 @@ final class LocalViewFileTest {
     // then
     assertThat(read).isEqualTo(ClusterBehavior.empty());
     assertLoggedError("the file has only 8 bytes, fewer than the 9 bytes of its header");
+  }
+
+  @Test
+  void shouldReadAnEmptyViewWhenTheFileIsLargerThanTheLimit() throws IOException {
+    // given
+    replaceFile(new byte[LocalViewFile.MAX_FILE_LENGTH + 1]);
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.empty());
+    assertLoggedError("the file is larger than the limit of 4194304 bytes");
+  }
+
+  @Test
+  void shouldReadAViewThatFillsTheLargestFile() throws IOException {
+    // given
+    final var view = viewWithFileLength(LocalViewFile.MAX_FILE_LENGTH);
+    final var file = new LocalViewFile(directory);
+
+    // when
+    file.write(view);
+
+    // then
+    assertThat(directory.resolve(LocalViewFile.FILE_NAME)).hasSize(LocalViewFile.MAX_FILE_LENGTH);
+    assertThat(file.read()).isEqualTo(view);
+  }
+
+  @Test
+  void shouldNotWriteAViewTooLargeToReadBack() throws IOException {
+    // given
+    final var file = new LocalViewFile(directory);
+    file.write(ClusterBehavior.ofOrdinals(VERSION, 7));
+    final var tooLarge = viewWithFileLength(LocalViewFile.MAX_FILE_LENGTH + 1);
+
+    // when
+    final var thrown = catchThrowable(() -> file.write(tooLarge));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(
+            "Expected a file of at most 4194304 bytes, but the view needs a file of 4194305 bytes");
+    assertThat(file.read()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 7));
   }
 
   @Test
@@ -262,5 +308,24 @@ final class LocalViewFileTest {
         .putLong(checksum.getValue())
         .put(body)
         .array();
+  }
+
+  /**
+   * A view whose file has the given length. Each word of its bitmask takes one byte in the file, so
+   * the number of words sets the length.
+   */
+  private static ClusterBehavior viewWithFileLength(final int fileLength) {
+    final int sampleWords = 100_000;
+    final int bytesBesidesTheWords = fileLength(viewWithWords(sampleWords)) - sampleWords;
+    return viewWithWords(fileLength - bytesBesidesTheWords);
+  }
+
+  /** A view whose bitmask is all 0 words, then a last word of 1: each one is a 1-byte integer. */
+  private static ClusterBehavior viewWithWords(final int words) {
+    return ClusterBehavior.ofOrdinals(VERSION, (words - 1) * Long.SIZE);
+  }
+
+  private static int fileLength(final ClusterBehavior view) {
+    return LocalViewFile.HEADER_LENGTH + ClusterBehaviorValue.fromClusterBehavior(view).getLength();
   }
 }
