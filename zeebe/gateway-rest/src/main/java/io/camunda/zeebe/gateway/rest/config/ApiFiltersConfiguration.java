@@ -76,8 +76,8 @@ public class ApiFiltersConfiguration {
   }
 
   /**
-   * Writes {@code Camunda-API-Dialect} on every Orchestration Cluster REST response, including 401s
-   * from Spring Security. See {@link CamundaApiDialectFilter}.
+   * Writes {@code Camunda-API-Dialect} on Orchestration Cluster REST responses, except 401s. See
+   * {@link CamundaApiDialectFilter}.
    */
   @Bean
   public FilterRegistrationBean<CamundaApiDialectFilter> camundaApiDialectFilter() {

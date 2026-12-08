@@ -147,7 +147,8 @@ class CamundaApiDialectFilterTest {
   }
 
   @Test
-  void shouldPreserveCamundaApiDialectWhenDownstreamResetsTheResponse() throws Exception {
+  void shouldKeepCamundaApiDialectWhenDownstreamResetsTheResponseToANon401Status()
+      throws Exception {
     // given — JsonProblemDetailAuthFailureHandler (and anything else that rebuilds the
     // response) calls response.reset(), which clears headers already written
     final var request = new MockHttpServletRequest("GET", "/v2/topology");
@@ -155,8 +156,31 @@ class CamundaApiDialectFilterTest {
     final FilterChain resetting =
         (req, res) -> {
           final var http = (HttpServletResponse) res;
+          http.setHeader(CAMUNDA_API_DIALECT_HEADER, "stale");
+          http.reset();
+          http.setStatus(HttpServletResponse.SC_FORBIDDEN);
+          http.getWriter().write("forbidden");
+        };
+
+    // when
+    filter.doFilter(request, response, resetting);
+
+    // then
+    assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
+    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+  }
+
+  @Test
+  void shouldNotSetCamundaApiDialectWhenDownstreamResetsTheResponseTo401() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/topology");
+    final var response = new MockHttpServletResponse();
+    final FilterChain resetting =
+        (req, res) -> {
+          final var http = (HttpServletResponse) res;
           http.reset();
           http.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+          http.getWriter().write("unauthorized");
         };
 
     // when
@@ -164,11 +188,43 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+    assertThat(response.containsHeader(CAMUNDA_API_DIALECT_HEADER)).isFalse();
+  }
+
+  @Test
+  void shouldNotSetCamundaApiDialectWhenSendError401() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/topology");
+    final var response = new MockHttpServletResponse();
+    final FilterChain unauthorized =
+        (req, res) -> ((HttpServletResponse) res).sendError(HttpServletResponse.SC_UNAUTHORIZED);
+
+    // when
+    filter.doFilter(request, response, unauthorized);
+
+    // then
+    assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+    assertThat(response.containsHeader(CAMUNDA_API_DIALECT_HEADER)).isFalse();
+  }
+
+  @Test
+  void shouldSetCamundaApiDialectOnOtherErrorStatuses() throws Exception {
+    // given
+    final var request = new MockHttpServletRequest("GET", "/v2/topology");
+    final var response = new MockHttpServletResponse();
+    final FilterChain failing =
+        (req, res) ->
+            ((HttpServletResponse) res).sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+
+    // when
+    filter.doFilter(request, response, failing);
+
+    // then
     assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
   }
 
   @Test
-  void shouldPreserveCamundaApiDialectWhenAuthFailureHandlerWrites401() throws Exception {
+  void shouldNotSetCamundaApiDialectWhenAuthFailureHandlerWrites401() throws Exception {
     // given — the real CSL handler, not a stand-in: it is what unauthenticated /v2 calls hit
     final var request = new MockHttpServletRequest("GET", "/v2/topology");
     final var response = new MockHttpServletResponse();
@@ -185,7 +241,7 @@ class CamundaApiDialectFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
-    assertThat(response.getHeader(CAMUNDA_API_DIALECT_HEADER)).isEqualTo(VersionUtil.getVersion());
+    assertThat(response.containsHeader(CAMUNDA_API_DIALECT_HEADER)).isFalse();
   }
 
   @Test
@@ -197,7 +253,7 @@ class CamundaApiDialectFilterTest {
     // when
     filter.doFilter(request, response, chain);
 
-    // then — the wrapper is what lets reset() restore Camunda-API-Dialect
+    // then — the wrapper is what withholds Camunda-API-Dialect on 401
     verify(chain).doFilter(eq(request), any(HttpServletResponseWrapper.class));
   }
 

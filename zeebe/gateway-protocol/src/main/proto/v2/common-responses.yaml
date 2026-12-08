@@ -5,13 +5,14 @@ components:
       description: >
         The product version of the Orchestration Cluster this gateway belongs
         to (the same string as `gatewayVersion` on `GET /v2/topology`, e.g.
-        `8.9.3`). Present on every Orchestration Cluster REST (`/v2/**`)
-        response, including errors and unauthenticated responses. The value is
-        the release version (`major.minor.patch`), not the API generation in
-        the path (`v2`). Clients that ship this specification compare its
-        `major.minor` with `x-added-in-version` to decide which operations the
-        cluster supports. A missing header means the cluster predates this
-        header.
+        `8.9.3`). Present on Orchestration Cluster REST (`/v2/**`) responses,
+        including most error responses, but not on `401 Unauthorized`
+        responses, so that unauthenticated callers cannot learn the server
+        version. The value is the release version (`major.minor.patch`), not
+        the API generation in the path (`v2`). Clients that ship this
+        specification compare its `major.minor` with `x-added-in-version` to
+        decide which operations the cluster supports. A missing header on a
+        non-401 response means the cluster predates this header.
       schema:
         type: string
         example: 8.9.3
@@ -21,8 +22,6 @@ components:
     Unauthorized:
       description: The request lacks valid authentication credentials.
       headers:
-        Camunda-API-Dialect:
-          $ref: '#/components/headers/CamundaApiDialect'
         WWW-Authenticate:
           schema:
             type: string
