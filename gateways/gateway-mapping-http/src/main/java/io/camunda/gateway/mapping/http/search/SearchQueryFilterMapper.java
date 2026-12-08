@@ -64,6 +64,8 @@ import io.camunda.search.filter.AgentInstanceHistoryFilter;
 import io.camunda.search.filter.AuditLogFilter;
 import io.camunda.search.filter.AuthorizationFilter;
 import io.camunda.search.filter.BatchOperationFilter;
+import io.camunda.search.filter.CaseFilter;
+import io.camunda.search.filter.CaseStageFilter;
 import io.camunda.search.filter.ClusterVariableFilter;
 import io.camunda.search.filter.CorrelatedMessageSubscriptionFilter;
 import io.camunda.search.filter.DecisionDefinitionFilter;
@@ -1878,6 +1880,53 @@ public class SearchQueryFilterMapper {
     return validationErrors.isEmpty()
         ? Either.right(builder.build())
         : Either.left(validationErrors);
+  }
+
+  static Either<List<String>, CaseFilter> toCaseFilter(
+      final io.camunda.gateway.protocol.model.@Nullable CaseFilter filter) {
+    final var builder = FilterBuilders.caseFilter();
+    final List<String> validationErrors = new ArrayList<>();
+    if (filter != null) {
+      ofNullable(filter.getCaseKey())
+          .map(mapToKeyOperations("caseKey", validationErrors))
+          .ifPresent(builder::caseKeyOperations);
+      ofNullable(filter.getProcessInstanceKey())
+          .map(mapToKeyOperations("processInstanceKey", validationErrors))
+          .ifPresent(builder::processInstanceKeyOperations);
+      ofNullable(filter.getProcessDefinitionId())
+          .map(mapToStringOperations())
+          .ifPresent(builder::processDefinitionIdOperations);
+      ofNullable(filter.getTenantId())
+          .map(mapToStringOperations())
+          .ifPresent(builder::tenantIdOperations);
+      ofNullable(filter.getBusinessId())
+          .map(mapToStringOperations())
+          .ifPresent(builder::businessIdOperations);
+      ofNullable(filter.getTitle())
+          .map(mapToStringOperations())
+          .ifPresent(builder::titleOperations);
+      ofNullable(filter.getState())
+          .map(mapToStringOperations())
+          .ifPresent(builder::stateOperations);
+      if (!CollectionUtils.isEmpty(filter.getStages())) {
+        builder.stages(
+            filter.getStages().stream().map(SearchQueryFilterMapper::toCaseStageFilter).toList());
+      }
+    }
+
+    return validationErrors.isEmpty()
+        ? Either.right(builder.build())
+        : Either.left(validationErrors);
+  }
+
+  private static CaseStageFilter toCaseStageFilter(
+      final io.camunda.gateway.protocol.model.CaseStageFilter stage) {
+    final var builder = FilterBuilders.caseStage();
+    ofNullable(stage.getElementId())
+        .map(mapToStringOperations())
+        .ifPresent(builder::elementIdOperations);
+    ofNullable(stage.getState()).map(mapToStringOperations()).ifPresent(builder::stateOperations);
+    return builder.build();
   }
 
   static Either<List<String>, AgentInstanceHistoryFilter> toAgentInstanceHistoryFilter(

@@ -14,6 +14,7 @@ import io.camunda.service.AgentInstanceServices;
 import io.camunda.service.AuditLogServices;
 import io.camunda.service.AuthorizationServices;
 import io.camunda.service.BatchOperationServices;
+import io.camunda.service.CaseServices;
 import io.camunda.service.ClockServices;
 import io.camunda.service.ClusterExportingServices;
 import io.camunda.service.ClusterHistoryBackupServices;
@@ -78,6 +79,7 @@ public record DefaultServiceRegistry(
     Map<String, AuthorizationServices> authorizationByTenant,
     Map<String, RuntimeBackupServices> backupByTenant,
     Map<String, BatchOperationServices> batchOperationByTenant,
+    Map<String, CaseServices> caseByTenant,
     Map<String, ClockServices> clockByTenant,
     Map<String, ClusterVariableServices> clusterVariableByTenant,
     Map<String, ConditionalServices> conditionalByTenant,
@@ -170,6 +172,11 @@ public record DefaultServiceRegistry(
   @Override
   public BatchOperationServices batchOperationServices(final String physicalTenantId) {
     return byTenant(batchOperationByTenant, physicalTenantId);
+  }
+
+  @Override
+  public CaseServices caseServices(final String physicalTenantId) {
+    return byTenant(caseByTenant, physicalTenantId);
   }
 
   @Override
@@ -441,6 +448,7 @@ public record DefaultServiceRegistry(
     private final Map<String, AuthorizationServices> authorizationByTenant = new HashMap<>();
     private final Map<String, RuntimeBackupServices> backupByTenant = new HashMap<>();
     private final Map<String, BatchOperationServices> batchOperationByTenant = new HashMap<>();
+    private final Map<String, CaseServices> caseByTenant = new HashMap<>();
     private final Map<String, ClockServices> clockByTenant = new HashMap<>();
     private final Map<String, ClusterVariableServices> clusterVariableByTenant = new HashMap<>();
     private final Map<String, ConditionalServices> conditionalByTenant = new HashMap<>();
@@ -531,6 +539,11 @@ public record DefaultServiceRegistry(
     public Builder batchOperationServices(
         final String tenantId, final BatchOperationServices service) {
       batchOperationByTenant.put(tenantId, service);
+      return this;
+    }
+
+    public Builder caseServices(final String tenantId, final CaseServices service) {
+      caseByTenant.put(tenantId, service);
       return this;
     }
 
@@ -770,6 +783,7 @@ public record DefaultServiceRegistry(
           Map.copyOf(authorizationByTenant),
           Map.copyOf(backupByTenant),
           Map.copyOf(batchOperationByTenant),
+          Map.copyOf(caseByTenant),
           Map.copyOf(clockByTenant),
           Map.copyOf(clusterVariableByTenant),
           Map.copyOf(conditionalByTenant),

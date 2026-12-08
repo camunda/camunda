@@ -31,6 +31,7 @@ import io.camunda.service.ApiServicesExecutorProvider;
 import io.camunda.service.AuditLogServices;
 import io.camunda.service.AuthorizationServices;
 import io.camunda.service.BatchOperationServices;
+import io.camunda.service.CaseServices;
 import io.camunda.service.ClockServices;
 import io.camunda.service.ClusterExportingServices;
 import io.camunda.service.ClusterHistoryBackupServices;
@@ -358,6 +359,15 @@ public class CamundaServicesConfiguration {
                   .batchOperationServices(
                       tenantId,
                       new BatchOperationServices(
+                          tenantId,
+                          brokerClient,
+                          securityContextProvider,
+                          search,
+                          executor,
+                          converter))
+                  .caseServices(
+                      tenantId,
+                      new CaseServices(
                           tenantId,
                           brokerClient,
                           securityContextProvider,

@@ -55,6 +55,11 @@ import io.camunda.gateway.protocol.model.BatchOperationSearchQueryResult;
 import io.camunda.gateway.protocol.model.BatchOperationStateEnum;
 import io.camunda.gateway.protocol.model.BatchOperationTypeEnum;
 import io.camunda.gateway.protocol.model.CamundaUserResult;
+import io.camunda.gateway.protocol.model.CaseResult;
+import io.camunda.gateway.protocol.model.CaseSearchQueryResult;
+import io.camunda.gateway.protocol.model.CaseStageResult;
+import io.camunda.gateway.protocol.model.CaseStageStateEnum;
+import io.camunda.gateway.protocol.model.CaseStateEnum;
 import io.camunda.gateway.protocol.model.ClusterVariableKindEnum;
 import io.camunda.gateway.protocol.model.ClusterVariableResult;
 import io.camunda.gateway.protocol.model.ClusterVariableScopeEnum;
@@ -197,6 +202,7 @@ import io.camunda.search.entities.AuthorizationEntity;
 import io.camunda.search.entities.BatchOperationEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationErrorEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemEntity;
+import io.camunda.search.entities.CaseEntity;
 import io.camunda.search.entities.ClusterVariableEntity;
 import io.camunda.search.entities.ClusterVariableKind;
 import io.camunda.search.entities.ClusterVariableScope;
@@ -2364,6 +2370,42 @@ public final class SearchQueryResponseMapper {
                             .map(SearchQueryResponseMapper::toAgentInstanceResult)
                             .toList())
                 .orElseGet(Collections::emptyList))
+        .build();
+  }
+
+  public static CaseSearchQueryResult toCaseSearchQueryResponse(
+      final SearchQueryResult<CaseEntity> result) {
+    final var page = toSearchQueryPageResponse(result);
+    return CaseSearchQueryResult.Builder.create()
+        .page(page)
+        .items(
+            ofNullable(result.items())
+                .map(items -> items.stream().map(SearchQueryResponseMapper::toCaseResult).toList())
+                .orElseGet(Collections::emptyList))
+        .build();
+  }
+
+  public static CaseResult toCaseResult(final CaseEntity entity) {
+    return CaseResult.Builder.create()
+        .caseKey(keyToString(entity.caseKey()))
+        .processInstanceKey(keyToString(entity.processInstanceKey()))
+        .processDefinitionId(entity.processDefinitionId())
+        .tenantId(entity.tenantId())
+        .businessId(entity.businessId())
+        .title(entity.title())
+        .state(CaseStateEnum.fromValue(entity.state().name()))
+        .stages(entity.stages().stream().map(SearchQueryResponseMapper::toCaseStageResult).toList())
+        .build();
+  }
+
+  private static CaseStageResult toCaseStageResult(final CaseEntity.CaseStageEntity entity) {
+    return CaseStageResult.Builder.create()
+        .elementId(entity.elementId())
+        .name(entity.name())
+        .start(entity.start())
+        .alternative(entity.alternative())
+        .state(CaseStageStateEnum.fromValue(entity.state().name()))
+        .nextStageIds(entity.nextStageIds())
         .build();
   }
 

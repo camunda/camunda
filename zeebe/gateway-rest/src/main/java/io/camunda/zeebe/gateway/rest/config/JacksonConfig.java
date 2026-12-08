@@ -27,6 +27,8 @@ import io.camunda.gateway.protocol.model.BasicStringFilterProperty;
 import io.camunda.gateway.protocol.model.BatchOperationItemStateFilterProperty;
 import io.camunda.gateway.protocol.model.BatchOperationStateFilterProperty;
 import io.camunda.gateway.protocol.model.BatchOperationTypeFilterProperty;
+import io.camunda.gateway.protocol.model.CaseStageStateFilterProperty;
+import io.camunda.gateway.protocol.model.CaseStateFilterProperty;
 import io.camunda.gateway.protocol.model.CategoryFilterProperty;
 import io.camunda.gateway.protocol.model.ClusterVariableKindFilterProperty;
 import io.camunda.gateway.protocol.model.ClusterVariableScopeFilterProperty;
@@ -72,6 +74,8 @@ import io.camunda.zeebe.gateway.rest.deserializer.BasicStringFilterPropertyDeser
 import io.camunda.zeebe.gateway.rest.deserializer.BatchOperatioItemStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.BatchOperationStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.BatchOperationTypeFilterPropertyDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.CaseStageStateFilterPropertyDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.CaseStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ClusterVariableKindFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ClusterVariableScopeFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.DateTimeFilterPropertyDeserializer;
@@ -188,6 +192,10 @@ public class JacksonConfig {
     module.addDeserializer(
         AgentInstanceStatusFilterProperty.class,
         new AgentInstanceStatusFilterPropertyDeserializer());
+    module.addDeserializer(
+        CaseStateFilterProperty.class, new CaseStateFilterPropertyDeserializer());
+    module.addDeserializer(
+        CaseStageStateFilterProperty.class, new CaseStageStateFilterPropertyDeserializer());
     module.addDeserializer(
         SecretStatusFilterProperty.class, new SecretStatusFilterPropertyDeserializer());
     module.addDeserializer(

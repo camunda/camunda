@@ -14,6 +14,7 @@ import io.camunda.service.AgentInstanceServices;
 import io.camunda.service.AuditLogServices;
 import io.camunda.service.AuthorizationServices;
 import io.camunda.service.BatchOperationServices;
+import io.camunda.service.CaseServices;
 import io.camunda.service.ClockServices;
 import io.camunda.service.ClusterExportingServices;
 import io.camunda.service.ClusterHistoryBackupServices;
@@ -85,6 +86,8 @@ public interface ServiceRegistry {
   RuntimeBackupServices backupServices(String physicalTenantId);
 
   BatchOperationServices batchOperationServices(String physicalTenantId);
+
+  CaseServices caseServices(String physicalTenantId);
 
   ClockServices clockServices(String physicalTenantId);
 
