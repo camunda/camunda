@@ -67,7 +67,7 @@ public final class SnapshotDirectorPartitionTransitionStep implements PartitionT
               processingMode,
               snapshotPeriod,
               flushLog,
-              DbPositionSupplier.create(zeebeDb, backupCfg, context.getUploadProgress()));
+              new DbPositionSupplier(zeebeDb, backupCfg, context.getUploadProgress()));
 
       // The returned future must not complete until the director has been published on the
       // context. Otherwise the next transition step (SnapshotAfterMigrationTransitionStep) can

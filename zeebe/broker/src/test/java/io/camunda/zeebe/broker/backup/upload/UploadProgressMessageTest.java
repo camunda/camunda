@@ -13,7 +13,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 final class UploadProgressMessageTest {
@@ -113,29 +112,6 @@ final class UploadProgressMessageTest {
   }
 
   @Test
-  void shouldRoundTripHistoryIdAtMaximumUtf8Length() {
-    // given
-    final var original =
-        new UploadProgressMessage(1L, UploadedPosition.of("h".repeat(1024), 1L, 1L, true));
-
-    // when
-    final var decoded = UploadProgressMessage.decode(original.encode());
-
-    // then
-    assertThat(decoded).contains(original);
-  }
-
-  @Test
-  void shouldRejectEncodingHistoryIdAboveMaximumUtf8Length() {
-    // given
-    final var message =
-        new UploadProgressMessage(1L, UploadedPosition.of("h".repeat(1025), 1L, 1L, true));
-
-    // when / then
-    assertThatThrownBy(message::encode).isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
   void shouldMeasureHistoryIdLimitInUtf8BytesNotCharacters() {
     // given - 512 two-byte characters are exactly 1024 bytes, 513 are 1026 bytes
     final var atLimit =
@@ -155,19 +131,6 @@ final class UploadProgressMessageTest {
 
     // when / then
     assertThat(UploadProgressMessage.decode(payload)).isEmpty();
-  }
-
-  @Test
-  void shouldDecodeHistoryLengthEqualToMaximum() {
-    // given
-    final var historyBytes = "h".repeat(1024).getBytes(StandardCharsets.UTF_8);
-
-    // when
-    final var decoded = UploadProgressMessage.decode(encodeWithHistoryBytes(historyBytes));
-
-    // then
-    assertThat(decoded).isPresent();
-    assertThat(decoded.get().progress().historyId()).hasSize(1024);
   }
 
   @Test

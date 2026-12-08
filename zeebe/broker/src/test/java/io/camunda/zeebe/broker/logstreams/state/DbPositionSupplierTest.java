@@ -53,7 +53,7 @@ final class DbPositionSupplierTest {
     cfg.setLogUploadInterval(null);
     final var uploadProgress = FileUploadProgress.open(progressDir);
     uploadProgress.advance(UploadedPosition.of("hist-1", 10, 50, true));
-    final var supplier = DbPositionSupplier.create(zeebeDb, cfg, uploadProgress);
+    final var supplier = new DbPositionSupplier(zeebeDb, cfg, uploadProgress);
 
     // when
     final long position = supplier.getHighestBackupPosition();
@@ -71,7 +71,7 @@ final class DbPositionSupplierTest {
     cfg.setLogUploadInterval(null);
     final var uploadProgress = FileUploadProgress.open(progressDir);
     uploadProgress.advance(UploadedPosition.of("hist-1", 10, 999, true));
-    final var supplier = DbPositionSupplier.create(zeebeDb, cfg, uploadProgress);
+    final var supplier = new DbPositionSupplier(zeebeDb, cfg, uploadProgress);
 
     // when / then - no checkpoint yet -> NO_CHECKPOINT
     assertThat(supplier.getHighestBackupPosition()).isEqualTo(CheckpointState.NO_CHECKPOINT);
@@ -88,7 +88,7 @@ final class DbPositionSupplierTest {
     cfg.setContinuous(true);
     cfg.setLogUploadInterval(Duration.ofSeconds(10));
     final var uploadProgress = FileUploadProgress.open(progressDir);
-    final var supplier = DbPositionSupplier.create(zeebeDb, cfg, uploadProgress);
+    final var supplier = new DbPositionSupplier(zeebeDb, cfg, uploadProgress);
 
     // when / then - absent UploadProgress + no checkpoint -> NO_CHECKPOINT
     assertThat(supplier.getHighestBackupPosition()).isEqualTo(CheckpointState.NO_CHECKPOINT);
@@ -117,7 +117,7 @@ final class DbPositionSupplierTest {
     exportersState.setPosition("exporter-a", 75L);
     final var uploadProgress = FileUploadProgress.open(progressDir);
     uploadProgress.advance(UploadedPosition.of("hist-1", 50, 999L, true));
-    final var supplier = DbPositionSupplier.create(zeebeDb, cfg, uploadProgress);
+    final var supplier = new DbPositionSupplier(zeebeDb, cfg, uploadProgress);
 
     // when / then
     assertThat(supplier.getHighestExportedPosition()).isEqualTo(75L);

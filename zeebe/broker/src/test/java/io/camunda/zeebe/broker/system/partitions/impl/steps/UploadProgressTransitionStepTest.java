@@ -103,11 +103,10 @@ final class UploadProgressTransitionStepTest {
     assertThat(context.getUploadProgressBroadcaster()).isNotSameAs(leaderService);
     step.transitionTo(context, 2L, Role.FOLLOWER).join();
 
-    // then - fresh service installed, broadcaster cleared, UploadProgress preserved
+    // then - fresh service installed, UploadProgress preserved
     final UploadProgressDistributionService followerService =
         context.getUploadProgressDistributionService();
     assertThat(followerService).isNotNull().isNotSameAs(leaderService);
-    assertThat(context.getUploadProgressBroadcaster()).isNotSameAs(followerService);
     assertThat(context.getUploadProgress().current()).contains(initial);
 
     // when - transition FOLLOWER -> CANDIDATE -> INACTIVE

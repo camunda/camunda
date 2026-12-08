@@ -8,7 +8,6 @@
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.atomix.raft.RaftServer.Role;
-import io.camunda.zeebe.broker.backup.upload.UploadProgressBroadcaster;
 import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionStep;
@@ -32,14 +31,8 @@ public final class UploadProgressTransitionStep implements PartitionTransitionSt
       final PartitionTransitionContext context, final long term, final Role targetRole) {
     final var service = context.getUploadProgressDistributionService();
     if (service != null) {
-      context.setUploadProgressBroadcaster(UploadProgressBroadcaster.noop());
-      return service
-          .closeAsync()
-          .thenApply(
-              ignored -> {
-                context.setUploadProgressDistributionService(null);
-                return null;
-              });
+      context.setUploadProgressDistributionService(null);
+      return service.closeAsync();
     }
     return CompletableActorFuture.completed(null);
   }
@@ -58,7 +51,7 @@ public final class UploadProgressTransitionStep implements PartitionTransitionSt
         new UploadProgressDistributionService(
             context.partitionId(),
             term,
-            () -> raftPartition != null ? Math.max(term, raftPartition.term()) : term,
+            raftPartition != null ? raftPartition::term : () -> term,
             targetRole,
             context.getUploadProgress(),
             context.getMessagingService(),
@@ -69,8 +62,6 @@ public final class UploadProgressTransitionStep implements PartitionTransitionSt
         .thenApply(
             ignored -> {
               context.setUploadProgressDistributionService(service);
-              context.setUploadProgressBroadcaster(
-                  targetRole == Role.LEADER ? service : UploadProgressBroadcaster.noop());
               return null;
             });
   }

@@ -168,9 +168,15 @@ public interface PartitionTransitionContext extends PartitionContext {
   void setUploadProgressDistributionService(
       @Nullable UploadProgressDistributionService uploadProgressDistributionService);
 
-  UploadProgressBroadcaster getUploadProgressBroadcaster();
-
-  void setUploadProgressBroadcaster(UploadProgressBroadcaster uploadProgressBroadcaster);
+  /**
+   * Returns the installed {@link UploadProgressDistributionService}, which only broadcasts on
+   * leaders, or a no-op broadcaster when none is installed.
+   */
+  @Override
+  default UploadProgressBroadcaster getUploadProgressBroadcaster() {
+    final var service = getUploadProgressDistributionService();
+    return service != null ? service : UploadProgressBroadcaster.noop();
+  }
 
   /**
    * Returns a meter registry which already has some common tags for the partition (so you can omit

@@ -302,7 +302,7 @@ public final class ZeebePartitionFactory {
         snapshotStore,
         runtimeDirectory,
         new AtomixRecordEntrySupplierImpl(raftPartition.getServer()),
-        zeebeDb -> DbPositionSupplier.create(zeebeDb, backupCfg, uploadProgress),
+        zeebeDb -> new DbPositionSupplier(zeebeDb, backupCfg, uploadProgress),
         concurrencyControl);
   }
 

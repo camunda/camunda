@@ -16,7 +16,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -222,15 +221,11 @@ public final class FileUploadProgress implements UploadProgress {
           }
           durability.forceFile(channel);
         }
-        try {
-          FileUtil.moveDurably(
-              tempFile,
-              progressFile,
-              StandardCopyOption.ATOMIC_MOVE,
-              StandardCopyOption.REPLACE_EXISTING);
-        } catch (final AtomicMoveNotSupportedException e) {
-          FileUtil.moveDurably(tempFile, progressFile, StandardCopyOption.REPLACE_EXISTING);
-        }
+        FileUtil.moveDurably(
+            tempFile,
+            progressFile,
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING);
         moved = true;
       } finally {
         if (!moved) {
