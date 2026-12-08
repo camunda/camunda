@@ -8,6 +8,8 @@
 package io.camunda.zeebe.backup.filesystem;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -17,10 +19,12 @@ import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.FileSet;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -68,6 +72,26 @@ class FileSetManagerTest {
   @Test
   void testDeleteNonExistingFile() {
     fileSetManager.delete(backupIdentifier, "nonExistingFileSet");
+  }
+
+  @Test
+  void shouldFailDeleteWhenFileSetExistenceCannotBeDetermined() throws IOException {
+    // given - the backup directory cannot be traversed, so the file set's existence is unknown
+    final Path backupPath = backupDir.resolve("0/42/1337");
+    Files.createDirectories(backupPath.resolve("fileSetName"));
+    assumeThat(backupPath.getFileSystem().supportedFileAttributeViews()).contains("posix");
+    final var originalPermissions = Files.getPosixFilePermissions(backupPath);
+    Files.setPosixFilePermissions(backupPath, Set.of());
+    try {
+      assumeThat(Files.isReadable(backupPath)).as("not running with elevated privileges").isFalse();
+
+      // when / then - the access error surfaces instead of reporting an already deleted file set
+      assertThatThrownBy(() -> fileSetManager.delete(backupIdentifier, "fileSetName"))
+          .isInstanceOf(UncheckedIOException.class);
+    } finally {
+      Files.setPosixFilePermissions(backupPath, originalPermissions);
+    }
+    assertThat(backupPath.resolve("fileSetName")).exists();
   }
 
   @Test

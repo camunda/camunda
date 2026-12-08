@@ -73,7 +73,8 @@ final class FileSetManager {
 
   public void delete(final BackupIdentifier id, final String fileSetName) {
     final var fileSetPath = fileSetPath(id, fileSetName);
-    if (!Files.exists(fileSetPath)) {
+    // notExists() is false when existence cannot be determined, so access errors still propagate.
+    if (Files.notExists(fileSetPath)) {
       return;
     }
     try {
