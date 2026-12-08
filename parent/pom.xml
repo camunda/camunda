@@ -57,7 +57,7 @@
     <version.awaitility>4.4.0</version.awaitility>
     <version.bouncycastle>1.87</version.bouncycastle>
     <version.camunda>7.24.0</version.camunda>
-    <version.camunda-fanout>0.1.0-alpha4</version.camunda-fanout>
+    <version.camunda-fanout>0.1.0-alpha5</version.camunda-fanout>
     <version.camunda-license-check>2.11.2</version.camunda-license-check>
     <version.camunda-security-library>1.4.1</version.camunda-security-library>
     <version.checkstyle>14.5.0</version.checkstyle>
@@ -946,6 +946,19 @@
         <groupId>io.camunda.fanout</groupId>
         <artifactId>fanout-protocol</artifactId>
         <version>${version.camunda-fanout}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>io.camunda.fanout</groupId>
+        <artifactId>fanout-client</artifactId>
+        <version>${version.camunda-fanout}</version>
+      </dependency>
+
+      <!-- fanout-protocol and the MCP SDK bring different versions -->
+      <dependency>
+        <groupId>com.networknt</groupId>
+        <artifactId>json-schema-validator</artifactId>
+        <version>${version.json-schema-validator}</version>
       </dependency>
 
       <!-- Webapps Common -->
