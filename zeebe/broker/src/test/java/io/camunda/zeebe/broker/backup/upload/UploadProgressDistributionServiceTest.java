@@ -116,6 +116,45 @@ final class UploadProgressDistributionServiceTest {
   }
 
   @Test
+  void shouldBroadcastExistingProgressImmediatelyOnLeaderStartAndStopAfterClose(
+      @TempDir final Path leaderDir, @TempDir final Path followerDir) {
+    // given - leader already has persisted progress before the actor starts
+    final var bus = new InMemoryMessagingBus();
+    final var leaderProgress = FileUploadProgress.open(leaderDir);
+    final var existing = UploadedPosition.of("hist-1", 42, 420, true);
+    assertThat(leaderProgress.advance(existing)).isTrue();
+    final var followerProgress = FileUploadProgress.open(followerDir);
+    final var follower =
+        new UploadProgressDistributionService(
+            PARTITION, 3L, Role.FOLLOWER, followerProgress, bus, INTERVAL);
+    final var leader =
+        new UploadProgressDistributionService(
+            PARTITION, 3L, Role.LEADER, leaderProgress, bus, INTERVAL);
+
+    // when - start actors without advancing the clock or calling broadcast() explicitly
+    scheduler.submitActor(follower);
+    scheduler.submitActor(leader);
+    scheduler.workUntilDone();
+
+    // then - existing progress was broadcast immediately on startup
+    assertThat(bus.sentPayloads).hasSize(1);
+    assertThat(followerProgress.current()).contains(existing);
+
+    // when - close leader and advance clock past multiple distribution intervals
+    leader.closeAsync();
+    scheduler.workUntilDone();
+    final int sentBeforeAdvance = bus.sentPayloads.size();
+    clock.addTime(INTERVAL.multipliedBy(3));
+    scheduler.workUntilDone();
+
+    // then - periodic broadcast timer was cancelled on close
+    assertThat(bus.sentPayloads).hasSize(sentBeforeAdvance);
+
+    follower.closeAsync();
+    scheduler.workUntilDone();
+  }
+
+  @Test
   void shouldIgnoreMalformedStaleTermAndMismatchedHistoryBroadcasts(
       @TempDir final Path followerDir) {
     // given
