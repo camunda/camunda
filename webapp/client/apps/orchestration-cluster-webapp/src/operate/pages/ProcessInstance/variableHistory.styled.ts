@@ -62,6 +62,19 @@ const Count = styled.p`
 	color: var(--cds-text-secondary);
 `;
 
+const FilterControls = styled.div`
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--cds-spacing-03);
+`;
+
+const FilterChip = styled.span`
+	display: inline-flex;
+	align-items: center;
+	min-width: 0;
+`;
+
 const ScrollContainer = styled.div`
 	position: relative;
 	flex: 1 0 0;
@@ -104,6 +117,25 @@ const ValueCellPreview = styled(ValuePreview)`
 	-webkit-line-clamp: 3;
 	line-clamp: 3;
 	white-space: normal;
+	overflow-wrap: anywhere;
+`;
+
+const ElementButton = styled.button<{$isIdentifier: boolean}>`
+	all: unset;
+	cursor: pointer;
+	color: var(--cds-link-primary);
+	overflow-wrap: ${({$isIdentifier}) => ($isIdentifier ? 'anywhere' : 'break-word')};
+
+	&:hover {
+		text-decoration: underline;
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--cds-focus);
+	}
+`;
+
+const IdentifierText = styled.span`
 	overflow-wrap: anywhere;
 `;
 
@@ -218,9 +250,13 @@ export {
 	Title,
 	Facts,
 	Count,
+	FilterControls,
+	FilterChip,
 	ScrollContainer,
 	ValuePreview,
 	ValueCellPreview,
+	ElementButton,
+	IdentifierText,
 	TwoLines,
 	SecondaryLine,
 	InlineError,

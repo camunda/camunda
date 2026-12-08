@@ -2346,6 +2346,10 @@
 					"count_one": "{{loaded}} sur {{count}} modification",
 					"count_other": "{{loaded}} sur {{count}} modifications",
 					"countLowerBound": "{{loaded}} sur {{count}}+ modifications",
+					"filterByElement": "Afficher uniquement les modifications dans {{element}}",
+					"filteredBy": "Filtré par : {{element}}",
+					"removeElementFilter": "Supprimer le filtre : {{element}}",
+					"removeFilter": "Supprimer le filtre",
 					"sortByTimeLatestFirst": "Trier par heure, actuellement les plus récentes d'abord",
 					"sortByTimeOldestFirst": "Trier par heure, actuellement les plus anciennes d'abord",
 					"actorTypes": {
@@ -2386,6 +2390,7 @@
 					},
 					"emptyHeading": "Aucune modification enregistrée",
 					"emptyDescription": "Ce cluster n'a enregistré aucune modification de cette variable. Il ne liste pas les modifications faites avant le début de l'enregistrement ni celles des sources qu'il n'enregistre pas.",
+					"emptyFiltered": "Aucune modification enregistrée dans {{element}}",
 					"error": "Nous n'avons pas pu charger l'historique de cette variable",
 					"errorInfo": "Réessayez. Si le problème persiste, contactez votre administrateur.",
 					"loadMoreError": "Nous n'avons pas pu charger plus de modifications",

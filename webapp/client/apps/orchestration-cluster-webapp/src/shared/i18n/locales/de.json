@@ -2343,6 +2343,10 @@
 					"count_one": "{{loaded}} von {{count}} Änderung",
 					"count_other": "{{loaded}} von {{count}} Änderungen",
 					"countLowerBound": "{{loaded}} von {{count}}+ Änderungen",
+					"filterByElement": "Nur Änderungen bei {{element}} anzeigen",
+					"filteredBy": "Gefiltert nach: {{element}}",
+					"removeElementFilter": "Filter entfernen: {{element}}",
+					"removeFilter": "Filter entfernen",
 					"sortByTimeLatestFirst": "Nach Zeit sortieren, aktuell neueste zuerst",
 					"sortByTimeOldestFirst": "Nach Zeit sortieren, aktuell älteste zuerst",
 					"actorTypes": {
@@ -2383,6 +2387,7 @@
 					},
 					"emptyHeading": "Keine aufgezeichneten Änderungen",
 					"emptyDescription": "Dieser Cluster hat keine Änderungen an dieser Variable aufgezeichnet. Änderungen vor Beginn der Aufzeichnung und Änderungen durch Quellen, die er nicht aufzeichnet, listet er nicht auf.",
+					"emptyFiltered": "Keine aufgezeichneten Änderungen bei {{element}}",
 					"error": "Wir konnten den Verlauf dieser Variable nicht laden",
 					"errorInfo": "Versuchen Sie es erneut. Wenn das Problem weiterhin besteht, wenden Sie sich an Ihren Admin.",
 					"loadMoreError": "Wir konnten keine weiteren Änderungen laden",

@@ -24,21 +24,29 @@ const VARIABLE_HISTORY_PAGE_SIZE = 50;
 function variableHistoryQuery({
 	processInstanceKey,
 	variableKey,
+	elementFilter,
 	order,
 	isPolling,
 }: {
 	processInstanceKey: string;
 	variableKey: string;
+	elementFilter: {elementId?: string; elementInstanceKey?: string};
 	order: QuerySortOrder;
 	isPolling: boolean;
 }) {
 	return infiniteQueryOptions({
-		queryKey: [...variableQueryKeys.instanceVariables(processInstanceKey), 'history', variableKey, order] as const,
+		queryKey: [
+			...variableQueryKeys.instanceVariables(processInstanceKey),
+			'history',
+			variableKey,
+			elementFilter,
+			order,
+		] as const,
 		queryFn: ({pageParam, signal}) =>
 			instanceRequest<QueryVariableHistoryResponseBody>(
 				endpoints.queryVariableHistory({
 					truncateValues: true,
-					filter: {variableKey},
+					filter: {variableKey, ...elementFilter},
 					sort: [{field: 'variableHistoryItemKey', order}],
 					page:
 						pageParam === null

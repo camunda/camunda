@@ -2355,6 +2355,10 @@
 					"count_one": "{{loaded}} of {{count}} change",
 					"count_other": "{{loaded}} of {{count}} changes",
 					"countLowerBound": "{{loaded}} of {{count}}+ changes",
+					"filterByElement": "Show only changes at {{element}}",
+					"filteredBy": "Filtered by: {{element}}",
+					"removeElementFilter": "Remove filter: {{element}}",
+					"removeFilter": "Remove filter",
 					"sortByTimeLatestFirst": "Sort by time, currently latest first",
 					"sortByTimeOldestFirst": "Sort by time, currently oldest first",
 					"actorTypes": {
@@ -2395,6 +2399,7 @@
 					},
 					"emptyHeading": "No recorded changes",
 					"emptyDescription": "This cluster hasn't recorded any changes to this variable. It doesn't list changes made before recording started or by sources it doesn't record.",
+					"emptyFiltered": "No recorded changes at {{element}}",
 					"error": "Couldn't load the history of this variable",
 					"errorInfo": "Try again. If the problem persists, contact your admin.",
 					"loadMoreError": "Couldn't load more changes",

@@ -26,6 +26,8 @@ const processInstanceSearchSchema = processInstanceSelectionSchema
 		elementStatus: elementStatusSchema.optional().catch(undefined),
 		variableHistory: z.coerce.string().optional(),
 		variableHistorySort: querySortOrderSchema.unwrap().optional().catch(undefined),
+		variableHistoryElementId: z.coerce.string().optional(),
+		variableHistoryElementInstanceKey: z.coerce.string().optional(),
 	})
 	.loose();
 
@@ -49,6 +51,8 @@ function validateProcessInstanceRouteSearch(
 		elementStatus?: string;
 		variableHistory?: string;
 		variableHistorySort?: string;
+		variableHistoryElementId?: string;
+		variableHistoryElementInstanceKey?: string;
 	},
 ): ProcessInstanceSelection & {
 	tenantId?: string;
@@ -56,6 +60,8 @@ function validateProcessInstanceRouteSearch(
 	elementStatus?: ElementStatusFilter;
 	variableHistory?: string;
 	variableHistorySort?: QuerySortOrder;
+	variableHistoryElementId?: string;
+	variableHistoryElementInstanceKey?: string;
 } {
 	return processInstanceSearchSchema.parse(search);
 }

@@ -2343,6 +2343,10 @@
 					"count_one": "{{loaded}} de {{count}} cambio",
 					"count_other": "{{loaded}} de {{count}} cambios",
 					"countLowerBound": "{{loaded}} de {{count}}+ cambios",
+					"filterByElement": "Mostrar solo los cambios en {{element}}",
+					"filteredBy": "Filtrado por: {{element}}",
+					"removeElementFilter": "Quitar filtro: {{element}}",
+					"removeFilter": "Quitar filtro",
 					"sortByTimeLatestFirst": "Ordenar por hora, actualmente los más recientes primero",
 					"sortByTimeOldestFirst": "Ordenar por hora, actualmente los más antiguos primero",
 					"actorTypes": {
@@ -2383,6 +2387,7 @@
 					},
 					"emptyHeading": "No hay cambios registrados",
 					"emptyDescription": "Este clúster no ha registrado ningún cambio en esta variable. No muestra los cambios hechos antes de que empezara el registro ni los de fuentes que no registra.",
+					"emptyFiltered": "No hay cambios registrados en {{element}}",
 					"error": "No pudimos cargar el historial de esta variable",
 					"errorInfo": "Inténtelo de nuevo. Si el problema persiste, contacte con su administrador.",
 					"loadMoreError": "No pudimos cargar más cambios",

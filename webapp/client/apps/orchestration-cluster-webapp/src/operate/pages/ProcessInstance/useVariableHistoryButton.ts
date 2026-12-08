@@ -8,16 +8,20 @@
 
 import {useNavigate} from '@tanstack/react-router';
 import {useVariableHistoryContext} from './useVariableHistoryContext';
+import {useProcessInstancePage} from './useProcessInstancePage';
+import {getProcessInstanceSelection} from './processInstanceSearch';
 
 function useVariableHistoryButton(variableKey: string) {
-	const {setExpandedRows, scrollPositionRef} = useVariableHistoryContext();
 	const navigate = useNavigate();
+	const {search} = useProcessInstancePage();
+	const {setExpandedRows, scrollPositionRef, originSelectionRef} = useVariableHistoryContext();
 
 	return {
 		'data-history-key': variableKey,
 		onClick: () => {
 			setExpandedRows(null);
 			scrollPositionRef.current = null;
+			originSelectionRef.current = {variableKey, selection: getProcessInstanceSelection(search)};
 			void navigate({to: '.', search: (current) => ({...current, variableHistory: variableKey})});
 		},
 	};

@@ -7,8 +7,13 @@
  */
 
 import {createContext} from 'react';
+import type {ProcessInstanceSelection} from './processInstanceSearch';
 
 type VariableHistoryContextValue = {
+	returnFocusToRef: React.RefObject<string | null>;
+	originSelectionRef: React.RefObject<{variableKey: string; selection: ProcessInstanceSelection} | null>;
+	previewElementId: string | null;
+	setPreviewElementId: (elementId: string | null) => void;
 	expandedRows: {variableKey: string; rowKeys: string[]} | null;
 	setExpandedRows: (expandedRows: {variableKey: string; rowKeys: string[]} | null) => void;
 	scrollPositionRef: React.RefObject<{variableKey: string; listKey: string; scrollTop: number} | null>;

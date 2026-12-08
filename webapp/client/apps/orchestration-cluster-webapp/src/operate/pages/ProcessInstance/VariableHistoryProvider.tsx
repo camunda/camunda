@@ -8,15 +8,30 @@
 
 import {useMemo, useRef, useState} from 'react';
 import {VariableHistoryContext} from './VariableHistoryContext';
+import type {ProcessInstanceSelection} from './processInstanceSearch';
 
 type Props = {
 	children: React.ReactNode;
 };
 
 const VariableHistoryProvider: React.FC<Props> = ({children}) => {
+	const returnFocusToRef = useRef<string | null>(null);
+	const originSelectionRef = useRef<{variableKey: string; selection: ProcessInstanceSelection} | null>(null);
+	const [previewElementId, setPreviewElementId] = useState<string | null>(null);
 	const [expandedRows, setExpandedRows] = useState<{variableKey: string; rowKeys: string[]} | null>(null);
 	const scrollPositionRef = useRef<{variableKey: string; listKey: string; scrollTop: number} | null>(null);
-	const value = useMemo(() => ({expandedRows, setExpandedRows, scrollPositionRef}), [expandedRows]);
+	const value = useMemo(
+		() => ({
+			returnFocusToRef,
+			originSelectionRef,
+			previewElementId,
+			setPreviewElementId,
+			expandedRows,
+			setExpandedRows,
+			scrollPositionRef,
+		}),
+		[previewElementId, expandedRows],
+	);
 
 	return <VariableHistoryContext value={value}>{children}</VariableHistoryContext>;
 };
