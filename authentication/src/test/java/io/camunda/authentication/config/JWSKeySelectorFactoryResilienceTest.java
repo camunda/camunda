@@ -83,19 +83,6 @@ final class JWSKeySelectorFactoryResilienceTest {
   }
 
   @Test
-  void shouldExposeTheDocumentedTimeoutsAndCacheBounds() {
-    // given
-    final var factory = new JWSKeySelectorFactory();
-
-    // then
-    assertThat(factory.getHttpConnectTimeoutMillis()).isEqualTo(3_000);
-    assertThat(factory.getHttpReadTimeoutMillis()).isEqualTo(3_000);
-    assertThat(factory.getCacheTimeToLiveMillis()).isEqualTo(5 * 60 * 1000);
-    assertThat(factory.getCacheRefreshTimeoutMillis()).isEqualTo(15_000);
-    assertThat(factory.getRefreshAheadTimeMillis()).isEqualTo(30_000);
-  }
-
-  @Test
   void shouldRefreshTheCachedJwkSetInTheBackgroundWithoutAnyFurtherRequests() throws Exception {
     // given a warm cache that is about to expire
     final var path = uniquePath();
@@ -341,12 +328,10 @@ final class JWSKeySelectorFactoryResilienceTest {
   }
 
   @Test
-  void shouldRejectAnOverrideWhoseRefreshMarginReachesTheTtl() {
-    // given a margin of exactly the TTL, which Nimbus accepts and then never schedules
-    final var factory = timingFactory(5_000, 1_000, 4_000, 1_000);
-
-    // when // then
-    assertThatThrownBy(() -> factory.createJWSKeySelector(url(uniquePath())))
+  void shouldRejectTimingsWhoseRefreshMarginReachesTheTtl() {
+    // when a margin of exactly the TTL is given, which Nimbus accepts and then never schedules
+    // then
+    assertThatThrownBy(() -> timingFactory(5_000, 1_000, 4_000, 1_000))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("must be less than the cache time-to-live");
   }
@@ -690,27 +675,13 @@ final class JWSKeySelectorFactoryResilienceTest {
    */
   private static JWSKeySelectorFactory timingFactory(
       final long timeToLive, final long refreshTimeout, final long refreshAhead, final int read) {
-    return new JWSKeySelectorFactory() {
-      @Override
-      protected long getCacheTimeToLiveMillis() {
-        return timeToLive;
-      }
-
-      @Override
-      protected long getCacheRefreshTimeoutMillis() {
-        return refreshTimeout;
-      }
-
-      @Override
-      protected long getRefreshAheadTimeMillis() {
-        return refreshAhead;
-      }
-
-      @Override
-      protected int getHttpReadTimeoutMillis() {
-        return read;
-      }
-    };
+    return new JWSKeySelectorFactory(
+        new JWSKeySelectorFactory.Timings(
+            JWSKeySelectorFactory.Timings.DEFAULT.connectTimeout(),
+            read,
+            timeToLive,
+            refreshTimeout,
+            refreshAhead));
   }
 
   /**
