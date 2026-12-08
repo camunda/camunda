@@ -244,6 +244,7 @@ public final class FileBasedSnapshotStoreImpl {
           metadata,
           metadataBytes.length,
           this::onSnapshotDeleted,
+          this::onLastReservationReleased,
           actor);
     } catch (final Exception e) {
       LOGGER.warn("Could not load snapshot in {}", path, e);
@@ -550,6 +551,7 @@ public final class FileBasedSnapshotStoreImpl {
               metadata,
               metadataSizeBytes,
               this::onSnapshotDeleted,
+              this::onLastReservationReleased,
               actor);
 
       // a copy for bootstrap must never become the latest snapshot: it only contains part of the
@@ -663,6 +665,21 @@ public final class FileBasedSnapshotStoreImpl {
 
   void onSnapshotDeleted(final FileBasedSnapshot snapshot) {
     availableSnapshots.remove(snapshot);
+  }
+
+  /**
+   * Deletes a snapshot that was superseded while reserved: {@link #deleteOlderSnapshots} skipped
+   * it, and without a newer snapshot being persisted an idle partition would otherwise retain it
+   * and its compaction bound indefinitely.
+   */
+  private void onLastReservationReleased(final FileBasedSnapshot snapshot) {
+    final var latest = currentSnapshot.get();
+    if (latest != null
+        && !latest.getId().equals(snapshot.getId())
+        && availableSnapshots.contains(snapshot)) {
+      LOGGER.debug("Deleting superseded snapshot {} after its last reservation", snapshot.getId());
+      snapshot.delete();
+    }
   }
 
   @Override
