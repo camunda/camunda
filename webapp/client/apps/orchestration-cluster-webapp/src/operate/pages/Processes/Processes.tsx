@@ -39,7 +39,7 @@ import {
 import {DiagramPanel, type ProcessDefinitionSelection} from './DiagramPanel';
 import {InstancesTable} from './InstancesTable';
 import {MigrationView} from './MigrationView';
-import {ENABLE_PROCESS_MIGRATION} from '#/shared/feature-flags';
+import {ENABLE_PROCESS_DEFINITION_SUSPENSION, ENABLE_PROCESS_MIGRATION} from '#/shared/feature-flags';
 import {getInstanceMigration} from './instanceMigration';
 import {useDiagramXml} from './useDiagramXml';
 import {latestDefinitionsQuery, selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
@@ -47,6 +47,7 @@ import type {BatchModificationScope} from './useBatchModificationStatistics';
 import {setVariableConditions, useVariableConditions} from './VariablesFilter/variableFilterStore';
 import {getInlineCondition} from './VariablesFilter/variableConditions';
 import {useHideOptionalFiltersRequest} from '#/operate/shared/hooks/useHideOptionalFiltersRequest';
+import {getLatestActiveVersion} from './getLatestActiveVersion';
 
 type FiltersFormValues = OptionalFilterValues & VariableFieldValues & {tenantId?: string};
 
@@ -260,6 +261,28 @@ const Processes: React.FC<Props> = ({
 		return tenantItem ?? {...first, id: first.processDefinitionId, tenantId: undefined, label: first.name};
 	}, [matchingDefinitions, process, processItems, specificTenantId, version]);
 	const selectedVersion = version ?? 'all';
+	const latestActiveVersion = useMemo(() => {
+		const latest = getLatestActiveVersion(matchingDefinitions);
+		return latest !== undefined && matchingDefinitions.some((definition) => definition.version > latest)
+			? latest
+			: undefined;
+	}, [matchingDefinitions]);
+	const getVersionLabel = (item: number | string) => {
+		const definitions = matchingDefinitions.filter((definition) => definition.version === item);
+		if (definitions.every((definition) => definition.state === 'DELETED')) {
+			return t('operate.operationsLog.filters.deletedVersion', {version: item});
+		}
+		if (!ENABLE_PROCESS_DEFINITION_SUSPENSION) {
+			return String(item);
+		}
+		if (definitions.every((definition) => definition.state === 'SUSPENDED')) {
+			return t('operate.processes.filters.suspendedVersion', {version: item});
+		}
+		if (item === latestActiveVersion) {
+			return t('operate.processes.filters.latestActiveVersion', {version: item});
+		}
+		return String(item);
+	};
 
 	const processDefinitionSelection = useMemo<ProcessDefinitionSelection>(() => {
 		if (!isDefinitionsReady) {
@@ -488,11 +511,7 @@ const Processes: React.FC<Props> = ({
 												itemToString={(item) =>
 													item === 'all' || item === undefined || item === null
 														? t('operate.processes.filters.allVersions')
-														: matchingDefinitions
-																	.filter((definition) => definition.version === item)
-																	.every((definition) => definition.state === 'DELETED')
-															? t('operate.operationsLog.filters.deletedVersion', {version: item})
-															: String(item)
+														: getVersionLabel(item)
 												}
 												selectedItem={process ? selectedVersion : version}
 												disabled={!isDefinitionsReady || versionNumbers.length === 0 || mode !== 'list'}
