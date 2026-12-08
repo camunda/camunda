@@ -2,6 +2,7 @@ import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.test-jar-conventions")
   id("buildlogic.parallel-test-classes-conventions")
   id("buildlogic.mutation-testing-conventions")
 }
@@ -23,6 +24,8 @@ dependencies {
   implementation(libs.org.slf4j.slf4j.api)
   api(libs.io.micrometer.micrometer.core)
   api(libs.io.micrometer.micrometer.commons)
+  api(libs.io.opentelemetry.opentelemetry.api)
+  implementation(libs.io.opentelemetry.opentelemetry.context)
   api(libs.com.fasterxml.jackson.core.jackson.core)
   api(libs.com.fasterxml.jackson.core.jackson.databind)
   implementation(libs.com.fasterxml.jackson.core.jackson.annotations)
@@ -37,6 +40,8 @@ dependencies {
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
   testImplementation(libs.net.jqwik.jqwik.api)
   testImplementation(libs.net.jqwik.jqwik)
+  testImplementation(libs.io.opentelemetry.opentelemetry.sdk.testing)
+  testImplementation("io.opentelemetry:opentelemetry-sdk-trace")
 }
 
 description = "Zeebe Backup"

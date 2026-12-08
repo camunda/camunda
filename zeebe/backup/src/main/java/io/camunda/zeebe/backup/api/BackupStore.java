@@ -10,11 +10,19 @@ package io.camunda.zeebe.backup.api;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
 /** A store where the backup is stored * */
 public interface BackupStore {
+
+  /**
+   * Dedicated top-level subdirectory under a backup store's configured base path where {@link
+   * #objectStore()} stores raw streaming-backup objects, isolated from {@code contents/}, {@code
+   * manifests/}, and {@code metadata/}.
+   */
+  String STREAMING_DIRECTORY_NAME = "streaming";
 
   /** Saves the backup to the backup storage. */
   CompletableFuture<Void> save(Backup backup);
@@ -75,4 +83,31 @@ public interface BackupStore {
   CompletableFuture<Void> closeAsync();
 
   CompletableFuture<Void> verifyConnection();
+
+  /**
+   * Returns a raw-byte {@link ObjectStore} view scoped to the dedicated {@value
+   * #STREAMING_DIRECTORY_NAME}{@code /} subtree under this backup store's configured base path,
+   * isolated from {@code contents/}, {@code manifests/}, and {@code metadata/}.
+   *
+   * @throws UnsupportedOperationException if this backup store implementation does not expose an
+   *     object store
+   */
+  default ObjectStore objectStore() {
+    throw new UnsupportedOperationException(
+        getClass().getName() + " does not expose an ObjectStore");
+  }
+
+  /**
+   * Returns a raw-byte {@link ObjectStore} view with {@code innerLayer} applied directly around the
+   * raw backend store — <em>inside</em> any store-owned concurrency limiting (such as {@link
+   * io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore}) — so metrics and tracing
+   * measure raw backend latency and in-flight requests after the concurrency guard.
+   *
+   * @throws UnsupportedOperationException if this backup store implementation does not expose an
+   *     object store
+   */
+  default ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    Objects.requireNonNull(innerLayer, "innerLayer");
+    return innerLayer.wrap(objectStore());
+  }
 }
