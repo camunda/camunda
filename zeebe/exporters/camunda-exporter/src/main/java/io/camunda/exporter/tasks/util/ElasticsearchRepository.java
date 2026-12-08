@@ -123,6 +123,11 @@ public class ElasticsearchRepository implements AutoCloseable {
           f -> f.term(t -> t.field(filter.getKey()).value(FieldValue.of(filter.getValue()))));
     }
 
+    // Exclude all docs matching any of the excluded keys
+    for (final var entry : filterByKeys.excludedKeysByField().entrySet()) {
+      boolBuilder.mustNot(f -> f.terms(buildIdTermsQuery(entry.getKey(), entry.getValue())));
+    }
+
     return boolBuilder.build()._toQuery();
   }
 
