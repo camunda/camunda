@@ -30,7 +30,7 @@ export const HEADER_MAX = 120;
 // conventional-commit header shape config-conventional parses.
 const HEADER = /^(?<type>[^\s():!]+)(?<scope>\([^)]*\))?!?:[ ](?<subject>.+)$/;
 
-/** Wraps a title fragment before it goes into the sticky comment — the gate
+/** Wraps a title fragment before it goes into the review body — the gate
  *  posts with a write token, so a raw `@mention` would notify via the bot. */
 function code(value: string | undefined): string {
   return `\`${(value ?? '').replace(/`/g, '')}\``;
