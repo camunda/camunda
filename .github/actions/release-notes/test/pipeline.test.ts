@@ -582,3 +582,54 @@ test('a manual backport closing an issue in its own Related issues section reads
   assert.equal(out.attribution.deliveryPath, 'backportHop');
   assert.deepEqual(out.attribution.issueNumbers, [101]);
 });
+
+// --- Prose about "the backport of #N" is not a marker (8.11.0-alpha2 lost #68205) ---
+
+test('prose about "the backport of #N" is not a hop — the PR keeps its own section (#68217)', async () => {
+  const counts = { originalPulls: 0, resolveCalls: 0 };
+  const resolver = fakeResolver({ 66033: { body: '## Related issues\n\n- [x] This PR does not need a linked issue', title: 'fix: x' } }, {}, counts);
+  const out = await processPr(
+    resolver,
+    prInput({
+      number: 68217,
+      body: 'On `stable/8.10`: the backport of #66033 (#67390) makes the web app access check pass.\n\n## Related issues\ncloses #68205',
+    }),
+    { gateRequiredAt: null },
+  );
+  assert.equal(out.attribution.source, 'section');
+  assert.equal(out.attribution.deliveryPath, 'direct');
+  assert.deepEqual(out.attribution.issueNumbers, [68205]);
+  assert.equal(counts.originalPulls, 0);
+});
+
+test('a manual backport phrased "Manual backport of <url>" still hops (#68891)', async () => {
+  // given — the marker is a full URL to this repo, which the real resolver treats as same-repo
+  const base = fakeResolver({ 68199: { body: '## Related issues\ncloses #65929', title: 'fix: real work' } });
+  const resolver: PipelineResolver = {
+    ...base,
+    fetchOriginalPull: (number, repo) => base.fetchOriginalPull(number, repo === 'camunda/camunda' ? null : repo),
+  };
+
+  // when
+  const out = await processPr(
+    resolver,
+    prInput({
+      number: 68891,
+      body: 'Manual backport of https://github.com/camunda/camunda/pull/68199\n\n## Related issues\nrelated to #65929',
+    }),
+    { gateRequiredAt: null },
+  );
+
+  // then
+  assert.equal(out.attribution.deliveryPath, 'backportHop');
+  assert.deepEqual(out.attribution.issueNumbers, [65929]);
+});
+
+test('the bot template "⤵️ Backport of #N → `stable/x`" is a hop', async () => {
+  const resolver = fakeResolver({ 200: { body: '## Related issues\ncloses #100', title: 'fix: real work' } });
+  const out = await processPr(resolver, botBackport(304, '⤵️ Backport of #200 → `stable/8.9`\n\nrelates to #1234'), {
+    gateRequiredAt: null,
+  });
+  assert.equal(out.attribution.deliveryPath, 'backportHop');
+  assert.deepEqual(out.attribution.issueNumbers, [100]);
+});

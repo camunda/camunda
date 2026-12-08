@@ -287,7 +287,12 @@ Parsing rules that catch people out:
   before any local issue lookup, including references to private repositories. A foreign issue
   number never becomes a same-numbered local issue. Without a valid local reference, the normal
   opt-out, bot-exemption, or unattributed handling applies.
-- **A `Backport of #N` marker is a delivery-hop signal, not an attribution reference.**
+- **A `Backport of #N` marker is a delivery-hop signal, not an attribution reference.** It counts
+  however it is phrased (`⤵️ Backport of #N`, `Manual backport of <url>`, `This is a manual
+  backport of #N`), except in prose about a backport: right after `the` (`the backport of #N`,
+  `the 8.8 backport of #N`) or a negation (`not a`, `isn't a`). That prose is a bare `#N`. The
+  accepted cost: a manual backport whose only marker reads `This PR is the 8.10 backport of #N`
+  loses its hop and fails the gate as unlinked; write `Backport of #N` instead.
 - At most **20** references per pull request are resolved (`MAX_REFS`), prioritised so closing
   references survive the cap ahead of merely informational ones, and at most **5** in flight
   (`CONCURRENCY`). This is a defence against a body engineered to fan out into hundreds of API calls.
