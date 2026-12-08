@@ -127,12 +127,12 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 			: undefined;
 	}, [matchingDefinitions]);
 	const getVersionLabel = (item: number) => {
-		if (!ENABLE_PROCESS_DEFINITION_SUSPENSION) {
-			return String(item);
-		}
 		const definitions = matchingDefinitions.filter((definition) => definition.version === item);
 		if (definitions.every((definition) => definition.state === 'DELETED')) {
 			return t('operate.operationsLog.filters.deletedVersion', {version: item});
+		}
+		if (!ENABLE_PROCESS_DEFINITION_SUSPENSION) {
+			return String(item);
 		}
 		if (definitions.every((definition) => definition.state === 'SUSPENDED')) {
 			return t('operate.processes.filters.suspendedVersion', {version: item});

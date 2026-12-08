@@ -80,14 +80,18 @@ function mockSuspendedAndDeletedVersions() {
 		processDefinitionId: 'order',
 		name: 'Order process',
 		processDefinitionKey: '2251799813685279',
-		version: 2,
+		version: 3,
 		state: 'SUSPENDED',
 	});
 	return mockQueryProcessDefinitionsEndpoint({
 		schema: z.object({filter: z.object({processDefinitionId: z.object({$eq: z.literal('order')})})}),
 		successResponse: HttpResponse.json(
 			createQueryProcessDefinitionsResponse({
-				items: [suspended, {...suspended, processDefinitionKey: '2251799813685111', version: 1, state: 'DELETED'}],
+				items: [
+					suspended,
+					{...suspended, processDefinitionKey: '2251799813685222', version: 2, state: 'ACTIVE'},
+					{...suspended, processDefinitionKey: '2251799813685111', version: 1, state: 'DELETED'},
+				],
 			}),
 		),
 		failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
@@ -254,14 +258,15 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
 			}),
 		);
-		await operatePreviewProcessesPage.goto('?active=true&process=order&version=2');
+		await operatePreviewProcessesPage.goto('?active=true&process=order&version=3');
 
-		await expect(operatePreviewProcessesPage.deleteDefinitionButton('Order process - Version 2')).toBeEnabled();
+		await expect(operatePreviewProcessesPage.deleteDefinitionButton('Order process - Version 3')).toBeEnabled();
 		await expect(operatePreviewProcessesPage.suspendedBadge).toBeHidden();
-		await expect(operatePreviewProcessesPage.resumeDefinitionButton('Order process - Version 2')).toBeHidden();
+		await expect(operatePreviewProcessesPage.resumeDefinitionButton('Order process - Version 3')).toBeHidden();
 		await operatePreviewProcessesPage.versionCombobox.click();
+		await expect(operatePreviewProcessesPage.versionOption('3')).toBeVisible();
 		await expect(operatePreviewProcessesPage.versionOption('2')).toBeVisible();
-		await expect(operatePreviewProcessesPage.versionOption('1')).toBeVisible();
+		await expect(operatePreviewProcessesPage.versionOption('1 (Deleted)')).toBeVisible();
 	});
 
 	test('should not mark suspended versions in the Operations Log without the feature flag', async ({
@@ -275,11 +280,11 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 			}),
 			mockQueryAuditLogsEndpoint({successResponse: HttpResponse.json(createQueryAuditLogsResponse())}),
 		);
-		await operatePreviewOperationsLogPage.goto('?process=order&version=2');
+		await operatePreviewOperationsLogPage.goto('?process=order&version=3');
 
 		await expect(operatePreviewOperationsLogPage.versionCombobox).toBeEnabled();
 		await operatePreviewOperationsLogPage.versionCombobox.click();
-		await expect(operatePreviewOperationsLogPage.versionOption('2')).toBeVisible();
+		await expect(operatePreviewOperationsLogPage.versionOption('3')).toBeVisible();
 		await expect(operatePreviewOperationsLogPage.versionOption('1 (Deleted)')).toBeVisible();
 	});
 
