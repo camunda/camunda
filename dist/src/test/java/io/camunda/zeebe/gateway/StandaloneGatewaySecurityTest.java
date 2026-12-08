@@ -342,6 +342,7 @@ final class StandaloneGatewaySecurityTest {
             null,
             new SimpleMeterRegistry(),
             gatewayRestConfiguration,
+            camunda,
             null);
   }
 }

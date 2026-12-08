@@ -433,7 +433,8 @@ class CamundaServicesConfigurationTest {
         mock(ObjectProvider.class),
         new ApiServicesExecutorProvider(Executors.newSingleThreadExecutor()),
         secretStoreRegistries,
-        new MigrationStatusAggregator(List.of()));
+        new MigrationStatusAggregator(List.of()),
+        new Camunda());
   }
 
   /**

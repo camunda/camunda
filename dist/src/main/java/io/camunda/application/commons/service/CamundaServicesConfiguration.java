@@ -94,6 +94,7 @@ import io.camunda.zeebe.dynamic.config.api.ExportingStateController;
 import io.camunda.zeebe.gateway.impl.job.ActivateJobsHandler;
 import io.camunda.zeebe.gateway.impl.probe.LongPollingActivateProbesHandler;
 import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.rebalance.RebalanceRequestSender;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.InstantSource;
@@ -168,9 +169,13 @@ public class CamundaServicesConfiguration {
       final ObjectProvider<HistoryBackupApi> historyBackupApi,
       final ApiServicesExecutorProvider executor,
       final SecretStoreRegistries secretStoreRegistries,
-      final MigrationStatusAggregator migrationStatusAggregator) {
+      final MigrationStatusAggregator migrationStatusAggregator,
+      final Camunda camunda) {
 
-    final int maxNameFieldLength = gatewayRestConfiguration.getMaxNameFieldLength();
+    final var storageType = camunda.getData().getSecondaryStorage().getType();
+    final var variableNameLimits =
+        VariableNameLimits.of(
+            gatewayRestConfiguration.getMaxNameFieldLength(), storageType.isDocumentBased());
     final boolean secondaryStorageEnabled =
         DatabaseTypeUtils.isSecondaryStorageEnabled(environment);
 
@@ -282,7 +287,7 @@ public class CamundaServicesConfiguration {
                       incident,
                       executor,
                       converter,
-                      maxNameFieldLength);
+                      variableNameLimits);
               final var userTask =
                   new UserTaskServices(
                       tenantId,
@@ -296,7 +301,7 @@ public class CamundaServicesConfiguration {
                       processCache,
                       executor,
                       converter,
-                      maxNameFieldLength);
+                      variableNameLimits);
 
               builder
                   .adHocSubProcessActivityServices(
@@ -454,7 +459,7 @@ public class CamundaServicesConfiguration {
                           search,
                           executor,
                           converter,
-                          maxNameFieldLength))
+                          variableNameLimits))
                   .mappingRuleServices(
                       tenantId,
                       new MappingRuleServices(
@@ -472,7 +477,7 @@ public class CamundaServicesConfiguration {
                           securityContextProvider,
                           executor,
                           converter,
-                          maxNameFieldLength))
+                          variableNameLimits))
                   .messageSubscriptionServices(
                       tenantId,
                       new MessageSubscriptionServices(
