@@ -55,6 +55,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -395,6 +396,32 @@ final class JWSKeySelectorFactoryResilienceTest {
         .contains("JWKSetRetrievalException")
         .doesNotContain("s3cret");
     assertThat(output.getAll()).doesNotContain("s3cret").doesNotContain("\tat ");
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "403 | JWKSetRetrievalException <- IOException: HTTP 403)",
+        "500 | JWKSetRetrievalException <- IOException: HTTP 500)",
+        "404 | JWKSetRetrievalException <- FileNotFoundException)"
+      })
+  void shouldNameTheHttpErrorWithoutTheUrlOrTheReasonPhrase(
+      final int status, final String expected, final CapturedOutput output) {
+    // given an endpoint addressed with credentials that answers an error with its own reason phrase
+    final var path = uniquePath();
+    wireMock.stubFor(
+        get(urlEqualTo(path))
+            .willReturn(aResponse().withStatus(status).withStatusMessage("s3cret")));
+    final var uri = "http://u:s3cret@localhost:" + wireMock.getPort() + path;
+    final var selector = new JWSKeySelectorFactory().createJWSKeySelector(uri);
+
+    // when
+    catchKeySelection(selector);
+
+    // then the WARN tells the errors apart, without the URL or the server's text
+    assertThat(warningsFor(output, path)).singleElement().asString().contains(expected);
+    assertThat(output.getAll()).doesNotContain("s3cret");
   }
 
   @Test
