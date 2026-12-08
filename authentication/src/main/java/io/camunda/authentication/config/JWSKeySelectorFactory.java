@@ -121,7 +121,7 @@ public class JWSKeySelectorFactory {
     }
 
     final var url = toURL(jwkSetUri);
-    final var jwkSource = createJWKSource(url);
+    final var jwkSource = withFailureLogging(createJWKSource(url), url);
     final var jwsAlgorithms = getJWSAlgorithms();
     return new JWSVerificationKeySelector<>(jwsAlgorithms, jwkSource);
   }
@@ -149,7 +149,11 @@ public class JWSKeySelectorFactory {
     final var sources =
         Stream.concat(
                 Stream.of(jwkSetUri), additionalJwkSetUris.stream().filter(StringUtils::hasText))
-            .map(uri -> createJWKSource(toURL(uri)))
+            .map(
+                uri -> {
+                  final var url = toURL(uri);
+                  return withFailureLogging(createJWKSource(url), url);
+                })
             .toList();
 
     final var compositeSource = new CompositeJWKSource<>(sources);
@@ -182,6 +186,9 @@ public class JWSKeySelectorFactory {
    * JWKS endpoint does not block concurrent requests. The shared daemon executors replace Nimbus's
    * non-daemon per-source pools, which nothing shuts down.
    *
+   * <p>The factory wraps the returned source, so its failures are reported at WARN. An override
+   * does not need to do this.
+   *
    * @see org.springframework.security.oauth2.jwt.NimbusJwtDecoder.JwkSetUriJwtDecoderBuilder
    * @param jwkSetUri the JWK Set URI
    * @return a {@link JWKSource} for use in verifying JWT signatures
@@ -197,19 +204,23 @@ public class JWSKeySelectorFactory {
     final var refreshTimeout = getCacheRefreshTimeoutMillis();
     final var refreshAhead = getRefreshAheadTimeMillis();
     requireRefreshToBeScheduled(timeToLive, refreshTimeout, refreshAhead);
-    final var cached =
-        JWKSourceBuilder.<SecurityContext>create(jwkSetUri, retriever)
-            .cache(timeToLive, refreshTimeout)
-            .refreshAheadCache(
-                refreshAhead,
-                refreshFailureListener(jwkSetUri),
-                REFRESH_FETCH_EXECUTOR,
-                false,
-                REFRESH_SCHEDULER,
-                false)
-            .rateLimited(false)
-            .build();
-    return new JwksFailureLoggingSource<>(cached, jwkSetUri);
+    return JWKSourceBuilder.<SecurityContext>create(jwkSetUri, retriever)
+        .cache(timeToLive, refreshTimeout)
+        .refreshAheadCache(
+            refreshAhead,
+            refreshFailureListener(jwkSetUri),
+            REFRESH_FETCH_EXECUTOR,
+            false,
+            REFRESH_SCHEDULER,
+            false)
+        .rateLimited(false)
+        .build();
+  }
+
+  /** Reports the source's failures at WARN, also when a subclass overrides createJWKSource. */
+  private static JWKSource<SecurityContext> withFailureLogging(
+      final JWKSource<SecurityContext> source, final URL jwkSetUri) {
+    return new JwksFailureLoggingSource<>(source, jwkSetUri);
   }
 
   /**
