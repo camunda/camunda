@@ -20,7 +20,10 @@ import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {handleOperationError} from '#/operate/shared/utils/handleOperationError';
 import {getBatchOperationOptions} from '#/operate/pages/BatchOperation/batchOperation.queries';
 import {getLatestActiveVersion} from '#/operate/pages/Processes/getLatestActiveVersion';
-import {operationsLogDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
+import {
+	operationsLogDefinitionsQuery,
+	selectedDefinitionsQuery,
+} from '#/operate/shared/queries/processDefinitions.queries';
 
 const STATE_POLL_ATTEMPTS = 30;
 const STATE_POLL_DELAY = 1000;
@@ -119,6 +122,12 @@ function useDefinitionSuspension(
 		return t('operate.processes.definitionSuspension.latestActiveVersion', {version: latestActiveVersion});
 	};
 
+	const refreshDefinitions = () =>
+		Promise.all([
+			queryClient.invalidateQueries({queryKey: ['queryProcessDefinitions']}),
+			queryClient.invalidateQueries({queryKey: ['operationsLogDefinitions']}),
+		]);
+
 	const waitForVisibleState = async (expectedState: ProcessDefinition['state'], lifetimeSignal: AbortSignal) => {
 		const {processDefinitionKey} = definition;
 		const queryKey = ['processDefinitionSuspensionState', processDefinitionKey, expectedState] as const;
@@ -127,24 +136,59 @@ function useDefinitionSuspension(
 		}
 		const cancelPoll = () => void queryClient.cancelQueries({queryKey, exact: true});
 		lifetimeSignal.addEventListener('abort', cancelPoll, {once: true});
+		const selection = {
+			queryKey: selectedDefinitionsQuery(definition.processDefinitionId).queryKey,
+			type: 'active',
+		} as const;
+		const activeSelections = () => queryClient.getQueriesData<ProcessDefinition[]>(selection);
+		const selectedVersion = (items: ProcessDefinition[] | undefined) =>
+			items?.find((item) => item.processDefinitionKey === processDefinitionKey);
+		const displayed = new Set(
+			activeSelections()
+				.filter(([, items]) => selectedVersion(items))
+				.map(([key]) => key),
+		);
+		const laggingSelections = () =>
+			activeSelections().filter(([key, items]) => {
+				const selected = selectedVersion(items);
+				return (displayed.has(key) || selected !== undefined) && selected?.state !== expectedState;
+			});
+		let isDetailConfirmed = false;
 		try {
 			await queryClient.fetchQuery({
 				queryKey,
 				staleTime: 0,
 				retry: (failureCount) => !lifetimeSignal.aborted && failureCount < STATE_POLL_ATTEMPTS,
 				retryDelay: STATE_POLL_DELAY,
-				queryFn: async ({signal}): Promise<ProcessDefinition> => {
-					const {response, error} = await request(
-						new Request(endpoints.getProcessDefinition({processDefinitionKey}), {signal}),
-					);
-					if (error !== null) {
-						throw error;
+				queryFn: async ({signal}) => {
+					if (!isDetailConfirmed) {
+						const {response, error} = await request(
+							new Request(endpoints.getProcessDefinition({processDefinitionKey}), {signal}),
+						);
+						if (error !== null) {
+							throw error;
+						}
+						const current: ProcessDefinition = await response.json();
+						if (current.state !== expectedState) {
+							throw new Error(`Process definition ${processDefinitionKey} is not ${expectedState} yet`);
+						}
+						isDetailConfirmed = true;
+						await refreshDefinitions();
+					} else {
+						await Promise.all(
+							laggingSelections().map(([key]) =>
+								queryClient.refetchQueries(
+									{queryKey: key, exact: true, type: 'active'},
+									{throwOnError: true, cancelRefetch: false},
+								),
+							),
+						);
 					}
-					const current: ProcessDefinition = await response.json();
-					if (current.state !== expectedState) {
-						throw new Error(`Process definition ${processDefinitionKey} is not ${expectedState} yet`);
+					signal.throwIfAborted();
+					if (laggingSelections().length > 0) {
+						throw new Error(`Process definition search does not show ${processDefinitionKey} as ${expectedState} yet`);
 					}
-					return current;
+					return expectedState;
 				},
 			});
 			return true;
@@ -233,10 +277,9 @@ function useDefinitionSuspension(
 				);
 			}
 			const isStateVisible = await waitForVisibleState(EXPECTED_STATE[action], signal);
-			await Promise.all([
-				queryClient.invalidateQueries({queryKey: ['queryProcessDefinitions']}),
-				queryClient.invalidateQueries({queryKey: ['operationsLogDefinitions']}),
-			]);
+			if (!isStateVisible) {
+				await refreshDefinitions();
+			}
 			const versions =
 				isStateVisible && !signal.aborted
 					? await queryClient

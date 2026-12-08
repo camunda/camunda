@@ -431,16 +431,23 @@ test.describe('Operate processes page', () => {
 			await expect(toast).toBeHidden();
 		});
 
-		await test.step('show the result together with the suspended header once the index catches up', async () => {
+		const refreshed = {...latest, name: 'Updated Order Process'};
+		await test.step('keep waiting when the detail GET has changed but the displayed search result has not', async () => {
 			network.use(
-				mockVersions([{...latest, state: 'SUSPENDED'}, previous]),
-				mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json({...latest, state: 'SUSPENDED'})}),
+				mockVersions([refreshed, previous]),
+				mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json({...refreshed, state: 'SUSPENDED'})}),
 			);
+			await expect(operateProcessesPage.suspendDefinitionButton('Updated Order Process - Version 2')).toBeDisabled();
+			await expect(toast).toBeHidden();
+		});
+
+		await test.step('show the result together with the suspended header once search catches up', async () => {
+			network.use(mockVersions([{...refreshed, state: 'SUSPENDED'}, previous]));
 
 			await expect(toast).toBeVisible();
 			await expect(toast).toContainText('Version 1 is now the latest active version');
 			await expect(operateProcessesPage.suspendedDefinitionIndicator).toBeVisible();
-			await expect(operateProcessesPage.resumeDefinitionButton('Order Process - Version 2')).toBeEnabled();
+			await expect(operateProcessesPage.resumeDefinitionButton('Updated Order Process - Version 2')).toBeEnabled();
 			await operateProcessesPage.versionCombobox.click();
 			await expect(operateProcessesPage.versionOption('2 (Suspended)')).toBeVisible();
 			await expect(operateProcessesPage.versionOption('1 (Latest active)')).toBeVisible();

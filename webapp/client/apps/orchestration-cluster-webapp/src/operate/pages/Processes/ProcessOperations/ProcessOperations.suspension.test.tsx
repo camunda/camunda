@@ -11,6 +11,7 @@ import {userEvent} from 'vitest/browser';
 import {HttpResponse, type RequestHandler} from 'msw';
 import type {SetupWorker} from 'msw/browser';
 import {useState} from 'react';
+import {useSuspenseQuery} from '@tanstack/react-query';
 import {z} from 'zod';
 import {
 	type BatchOperation,
@@ -36,6 +37,7 @@ import {createBatchOperation} from '#/shared-test-modules/api-mocks/batch-operat
 import {Notifications} from '#/shared/notifications/components/Notifications';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {clearSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
+import {selectedDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
 
 storeSessionState('enabledFeatureFlags', ['processDefinitionSuspension']);
 const {ProcessOperations} = await import('./ProcessOperations');
@@ -167,6 +169,18 @@ function renderOperations(definition: ProcessDefinition = DEFINITION) {
 		path: '/operate/processes',
 		initialEntry: '/operate/processes?process=order-process&version=2',
 	});
+}
+
+function SelectedOperationsPage() {
+	const {data} = useSuspenseQuery(
+		selectedDefinitionsQuery(DEFINITION.processDefinitionId, DEFINITION.tenantId, {
+			retry: false,
+			requireComplete: true,
+			selectionVersion: DEFINITION.version,
+		}),
+	);
+	const selected = data.find(({processDefinitionKey}) => processDefinitionKey === DEFINITION.processDefinitionKey);
+	return selected && <OperationsPage definition={selected} />;
 }
 
 describe('<ProcessOperations /> definition suspension', () => {
@@ -542,6 +556,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 			actionName: SUSPEND_ACTION_NAME,
 			selectedOptions: ['Also suspend the running process instances of this version'],
 			currentDefinition: DEFINITION,
+			laggingRead: 'detail GET',
 			outcome: 'SUSPENDED',
 			detailsActions: 1,
 		},
@@ -550,11 +565,12 @@ describe('<ProcessOperations /> definition suspension', () => {
 			actionName: RESUME_ACTION_NAME,
 			selectedOptions: [],
 			currentDefinition: SUSPENDED_DEFINITION,
+			laggingRead: 'selected search',
 			outcome: 'RESUMED',
 			detailsActions: 0,
 		},
 	] as const)(
-		'should warn and allow another $action once the version never shows the new state',
+		'should warn and allow another $action when the $laggingRead never shows the new state',
 		async ({action, actionName, selectedOptions, currentDefinition, outcome, detailsActions}, {worker}) => {
 			worker.use(
 				mockDefinitionVersions([currentDefinition, VERSION_1]),
@@ -569,10 +585,10 @@ describe('<ProcessOperations /> definition suspension', () => {
 					successResponse: suspensionResponse('RESUMED'),
 					failureResponse: new HttpResponse(null, {status: 400}),
 				}),
-				mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(currentDefinition)}),
+				mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(DEFINITION)}),
 				mockBatchOperation('COMPLETED'),
 			);
-			const screen = await renderOperations(currentDefinition);
+			const screen = await renderWithRouter(SelectedOperationsPage, {path: '/operate/processes'});
 
 			await userEvent.click(screen.getByRole('button', {name: actionName}));
 			const dialog = screen.getByRole('dialog');
