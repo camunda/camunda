@@ -7,9 +7,9 @@ description: >
 inputs:
   token:
     description: >
-      Token used to read issue/PR metadata and — when can-write is true — post
-      the sticky comment and sync the no-issue label. Pass GITHUB_TOKEN; the job
-      needs `pull-requests: write` for the comment and label, plus `issues:
+      Token used to read issue/PR metadata and — when can-write is true — file
+      the blocking review and sync the no-issue label. Pass GITHUB_TOKEN; the job
+      needs `pull-requests: write` for the review and label, plus `issues:
       write` so a deleted no-issue label can be recreated.
     required: true
   pr-number:
@@ -20,8 +20,17 @@ inputs:
       Whether the token can write to this PR. Pass false for fork PRs, where
       GitHub issues a read-only token regardless of the requested permissions:
       the gate still evaluates and reports to the job summary, but skips the
-      comment and label instead of failing on a 403. Defaults to false so a
+      review and label instead of failing on a 403. Defaults to false so a
       caller that forgets it degrades to read-only rather than erroring.
+    required: false
+    default: 'false'
+  blocking-review:
+    description: >
+      When 'true' and can-write is true, a failing gate files one
+      REQUEST_CHANGES review as github-actions[bot] and dismisses it when the
+      gate passes, so the required-reviews rule blocks the merge without a
+      second required status check. Never approves. Needs `pull-requests:
+      write`. See README for dismissal behaviour.
     required: false
     default: 'false'
   enforce:
@@ -37,6 +46,8 @@ outputs:
     description: Comma-separated labels of the checks that failed (empty on pass).
   label-action:
     description: added | removed | noop — what the no-issue label sync did.
+  review-action:
+    description: requested | updated | refiled | dismissed | skipped | noop — what the blocking-review sync did (skipped = the PR is authored by github-actions[bot]).
 runs:
   using: node24
   main: dist/index.js

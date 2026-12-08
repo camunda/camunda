@@ -656,8 +656,8 @@ exports.summary = new Summary();
 
 
 /**
- * Shared GitHub REST plumbing for the three fetch-based adapters (resolver,
- * comment, labels): one definition of auth/headers/retry, previously copied
+ * Shared GitHub REST plumbing for the fetch-based adapters (resolver, review,
+ * labels): one definition of auth/headers/retry, previously copied
  * into each. Stays octokit-free — a handful of endpoints, not a client.
  *
  * `retryableStatus`/`backoffMs`/`MAX_RETRIES` are also reused by resolve/index.ts

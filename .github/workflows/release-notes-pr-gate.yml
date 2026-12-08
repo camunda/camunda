@@ -67,7 +67,7 @@ jobs:
     permissions:
       id-token: write # Vault JWT login
       contents: read # checkout, for the local action
-      pull-requests: write # sticky comment + no-issue label (internal PRs only)
+      pull-requests: write # blocking review + no-issue label (internal PRs only)
       issues: write # recreate the no-issue label if it was deleted
     env:
       TEST_PRODUCT: Orchestration Cluster
@@ -86,6 +86,7 @@ jobs:
           # False on fork PRs: GitHub withholds write access there, so the gate
           # evaluates and reports to the job summary but skips its two writes.
           can-write: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          blocking-review: 'true'
           enforce: 'true'
 
       - name: Observe build status
