@@ -7,10 +7,11 @@
  */
 
 import {getSessionState, storeSessionState} from '#/shared/browser-storage/session-storage';
+import type {RuntimeFeature} from '#/shared/runtime-feature';
 
 const BOOT_SEARCH_PARAMS = new URLSearchParams(window.location.search);
 
-function getFlagSearchParam(flagName: string) {
+function getFlagSearchParam(flagName: RuntimeFeature) {
 	return `enable${flagName.charAt(0).toUpperCase()}${flagName.slice(1)}`;
 }
 
@@ -18,13 +19,13 @@ function getEnabledFlags() {
 	return getSessionState('enabledFeatureFlags') ?? [];
 }
 
-function storeFlag(flagName: string, isEnabled: boolean) {
+function storeFlag(flagName: RuntimeFeature, isEnabled: boolean) {
 	const otherFlags = getEnabledFlags().filter((name) => name !== flagName);
 
 	storeSessionState('enabledFeatureFlags', isEnabled ? [...otherFlags, flagName] : otherFlags);
 }
 
-function isRuntimeFeatureEnabled(flagName: string) {
+function isRuntimeFeatureEnabled(flagName: RuntimeFeature) {
 	const searchParamValue = BOOT_SEARCH_PARAMS.get(getFlagSearchParam(flagName));
 
 	if (searchParamValue === 'true' || searchParamValue === 'false') {
@@ -34,7 +35,7 @@ function isRuntimeFeatureEnabled(flagName: string) {
 	return getEnabledFlags().includes(flagName);
 }
 
-function toggleRuntimeFeature(flagName: string) {
+function toggleRuntimeFeature(flagName: RuntimeFeature) {
 	const url = new URL(window.location.href);
 
 	storeFlag(flagName, !getEnabledFlags().includes(flagName));

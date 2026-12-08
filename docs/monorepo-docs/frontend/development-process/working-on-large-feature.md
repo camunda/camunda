@@ -37,7 +37,8 @@ to merge to `main`, gate it behind a feature flag.
 
 ### Creating a flag
 
-Export a boolean `const` from
+Add the flag name to `runtimeFeatureSchema` in
+`src/shared/runtime-feature.ts`, then export a boolean `const` from
 `src/shared/feature-flags.ts`. Use `SCREAMING_SNAKE_CASE` and
 initialize it with `isRuntimeFeatureEnabled`, which is `false` unless
 the flag is switched on at runtime.

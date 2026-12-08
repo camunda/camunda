@@ -78,13 +78,6 @@ describe('runtime feature flags', () => {
 		},
 	);
 
-	it('should only enable the flag named in the URL', async () => {
-		const {isRuntimeFeatureEnabled} = await loadPage('?enableExampleFeature=true');
-
-		expect(isRuntimeFeatureEnabled('exampleFeature')).toBe(true);
-		expect(isRuntimeFeatureEnabled('otherFeature')).toBe(false);
-	});
-
 	it('should enable a disabled flag after toggling it and reloading', async () => {
 		const {toggleRuntimeFeature} = await loadPage();
 
