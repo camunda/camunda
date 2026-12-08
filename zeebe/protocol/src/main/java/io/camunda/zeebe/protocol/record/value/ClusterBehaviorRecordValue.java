@@ -39,8 +39,7 @@ public interface ClusterBehaviorRecordValue extends RecordValue {
   /**
    * A cluster behavior in the form in which it is stored. A capability is identified by its
    * ordinal: every ordinal below {@link #getFirstUnsupportedCapability()} is enabled, and the
-   * others are the set bits of {@link #getCapabilityBitmask()}. Only the behavior version is read
-   * rather than passed on as stored, see {@link #getBehaviorVersion()}.
+   * others are the set bits of {@link #getCapabilityBitmask()}.
    */
   @Value.Immutable
   @ImmutableProtocol(builder = ImmutableEncodedClusterBehaviorValue.Builder.class)
@@ -62,9 +61,9 @@ public interface ClusterBehaviorRecordValue extends RecordValue {
     List<Long> getCapabilityBitmask();
 
     /**
-     * @return the behavior version, for display and never used to decide which capabilities are
-     *     enabled: the stored semantic version without pre-release and build metadata, or an empty
-     *     string if it is not known or the stored value is not a semantic version
+     * @return the behavior version as stored, for display and never used to decide which
+     *     capabilities are enabled: a semantic version without pre-release and build metadata, or
+     *     an empty string if it is not known
      */
     String getBehaviorVersion();
   }

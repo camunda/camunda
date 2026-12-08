@@ -88,6 +88,29 @@ final class ClusterBehaviorRecordTest {
     assertThat(clusterBehavior.getBehaviorVersion()).isEmpty();
   }
 
+  @Test
+  void shouldExposeTheBehaviorVersionAsStored() {
+    // given a version that the encoder does not write
+    final var json =
+        """
+        {
+          "clusterBehavior": {
+            "firstUnsupportedCapability": 3,
+            "capabilityBitmask": [23],
+            "behaviorVersion": "8.11.0-alpha1"
+          }
+        }""";
+    final var record = new ClusterBehaviorRecord();
+    record.wrap(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(json)));
+
+    // when
+    final var clusterBehavior = record.getClusterBehavior();
+
+    // then
+    assertThat(clusterBehavior.getBehaviorVersion()).isEqualTo("8.11.0-alpha1");
+    assertThat(record.toClusterBehavior().behaviorVersion()).isEqualTo(VERSION);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"{}", "{\"clusterBehavior\": {}}"})
   void shouldReadMissingPropertiesAsTheEmptyClusterBehavior(final String json) {

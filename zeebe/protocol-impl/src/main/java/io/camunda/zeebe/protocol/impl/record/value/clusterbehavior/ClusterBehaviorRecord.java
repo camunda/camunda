@@ -12,8 +12,6 @@ import io.camunda.zeebe.clusterbehavior.encoding.ClusterBehaviorValue;
 import io.camunda.zeebe.msgpack.property.ObjectProperty;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterBehaviorRecordValue;
-import io.camunda.zeebe.protocol.record.value.ImmutableEncodedClusterBehaviorValue;
-import java.util.stream.LongStream;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -38,16 +36,7 @@ public final class ClusterBehaviorRecord extends UnifiedRecordValue
 
   @Override
   public EncodedClusterBehaviorValue getClusterBehavior() {
-    final var clusterBehavior = toClusterBehavior();
-    final var behaviorVersion = clusterBehavior.behaviorVersion();
-    return ImmutableEncodedClusterBehaviorValue.builder()
-        .withFirstUnsupportedCapability(clusterBehavior.firstUnsupportedCapability())
-        .withCapabilityBitmask(LongStream.of(clusterBehavior.capabilityBitmask()).boxed().toList())
-        .withBehaviorVersion(
-            behaviorVersion.equals(ClusterBehavior.UNKNOWN_VERSION)
-                ? ""
-                : behaviorVersion.toString())
-        .build();
+    return clusterBehaviorProp.getValue();
   }
 
   /**

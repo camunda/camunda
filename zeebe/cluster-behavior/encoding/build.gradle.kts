@@ -6,6 +6,8 @@ plugins {
 dependencies {
   api(project(":zeebe-cluster-behavior-api"))
   api(project(":zeebe-msgpack-value"))
+  api(project(":zeebe-protocol"))
+  api(libs.com.fasterxml.jackson.core.jackson.annotations)
   implementation(project(":zeebe-util"))
   implementation(libs.org.agrona.agrona)
   implementation(libs.org.jspecify.jspecify)

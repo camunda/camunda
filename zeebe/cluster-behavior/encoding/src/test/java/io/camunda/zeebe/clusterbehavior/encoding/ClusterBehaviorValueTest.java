@@ -44,6 +44,38 @@ final class ClusterBehaviorValueTest {
   }
 
   @Test
+  void shouldExposeTheStoredForm() {
+    // given words that use the sign bit
+    final var value =
+        ClusterBehaviorValue.fromClusterBehavior(
+            ClusterBehavior.ofOrdinals(VERSION, 0, 1, 2, 4, 63, 70));
+
+    // when
+    final var firstUnsupportedCapability = value.getFirstUnsupportedCapability();
+    final var capabilityBitmask = value.getCapabilityBitmask();
+    final var behaviorVersion = value.getBehaviorVersion();
+
+    // then
+    assertThat(firstUnsupportedCapability).isEqualTo(3);
+    assertThat(capabilityBitmask).containsExactly(0b10111L | 1L << 63, 1L << 6);
+    assertThat(behaviorVersion).isEqualTo("8.12.3");
+  }
+
+  @Test
+  void shouldExposeTheBehaviorVersionAsStored() {
+    // given a version that does not decode
+    final var value = wrap(write(new WireValue("not-a-version")));
+
+    // when
+    final var behaviorVersion = value.getBehaviorVersion();
+
+    // then
+    assertThat(behaviorVersion).isEqualTo("not-a-version");
+    assertThat(value.toClusterBehavior().behaviorVersion())
+        .isEqualTo(ClusterBehavior.UNKNOWN_VERSION);
+  }
+
+  @Test
   void shouldReplaceTheWholeValueWhenSet() {
     // given a value with an unknown property
     final var value = wrap(write(new WireValue("8.12.3", true)));
