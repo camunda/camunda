@@ -1,10 +1,10 @@
 {
   "metadata": {
     "sourceRepo": "https://github.com/camunda/camunda",
-    "commit": "a34703fb77c410c40de8c29197c973dc0edb2d56",
-    "generatedAt": "2026-12-02T12:11:28.796Z",
+    "commit": "fa10ce5f1e2a8459a86ed41e12c8dce724402cc3",
+    "generatedAt": "2026-12-08T07:53:41.175Z",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "3a05576f378e276434933733f9bf7c27ef30d6dfca5555de3975b6520a697565"
+    "specSha256": "c2ade5ae1876c568f8de4ef6ffbefbaca00fb6f6faf470a8e26441653843bf0b"
   },
   "responses": [
     {
@@ -11790,6 +11790,11 @@
                   "type": "object"
                 },
                 {
+                  "name": "displayName",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
                   "name": "dueDate",
                   "type": "string",
                   "nullable": true
@@ -11958,6 +11963,11 @@
           {
             "name": "customHeaders",
             "type": "object"
+          },
+          {
+            "name": "displayName",
+            "type": "string",
+            "nullable": true
           },
           {
             "name": "dueDate",
@@ -12454,6 +12464,11 @@
           {
             "name": "customHeaders",
             "type": "object"
+          },
+          {
+            "name": "displayName",
+            "type": "string",
+            "nullable": true
           },
           {
             "name": "dueDate",
