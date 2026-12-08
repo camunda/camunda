@@ -397,6 +397,8 @@ public final class JobCompleteProcessor
                       .setElementId(element.getElementId())
                       .setVariables(element.getVariablesBuffer()));
 
+      // The variables of this internal command get JOB_COMPLETION. Another engine writer of
+      // ACTIVATE needs its own type in the activate processor.
       commandWriter.appendFollowUpCommand(
           jobRecord.getElementInstanceKey(),
           AdHocSubProcessInstructionIntent.ACTIVATE,

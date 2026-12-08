@@ -40,7 +40,8 @@ import org.junit.Test;
  * Checks the source of the variables that activate the activities of an ad-hoc sub-process. A
  * client decides the value of its variables, so their source names the activation and the ad-hoc
  * sub-process that it addresses. The engine writes the same command for the job result of an ad-hoc
- * sub-process, and those variables keep an unknown source.
+ * sub-process. Those variables, and the job variables merged into the ad-hoc sub-process, name the
+ * job completion instead.
  */
 public final class AdHocSubProcessVariableSourceTest {
 
@@ -185,21 +186,72 @@ public final class AdHocSubProcessVariableSourceTest {
   }
 
   @Test
-  public void shouldKeepUnknownSourceOfVariablesThatJobResultActivates() {
+  public void shouldSourceVariablesThatJobResultActivatesFromJobCompletion() {
     // given an ad-hoc sub-process that a job drives
     deployJobDrivenProcess(
         adHocSubProcess -> adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)));
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    final long adHocSubProcessInstanceKey = adHocSubProcessInstanceKey(processInstanceKey);
 
-    // when the job result activates an element with variables
+    // when a worker completes the job with a result that activates an element with variables, as
+    // a gateway command with request metadata
     final var jobKey = activateAdHocJob().getJobKeys().getFirst();
-    ENGINE.job().withKey(jobKey).withResult(jobResultActivating("A", Map.of("x", 1))).complete();
+    ENGINE
+        .job()
+        .withKey(jobKey)
+        .withResult(jobResultActivating("A", Map.of("x", 1)))
+        .complete(WORKER);
 
     // then the engine's command is not a client's activation
     final var variable = createdVariable(processInstanceKey, "x");
     assertThat(variable.getValue().getScopeKey())
         .isEqualTo(innerInstanceKeyOf(processInstanceKey, "A"));
-    assertThat(sourceOf(variable)).isEqualTo(NO_SOURCE);
+    assertThat(sourceOf(variable)).isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+  }
+
+  @Test
+  public void shouldSourceVariablesThatJobResultActivatesFromActivatedAdHocSubProcessInstance() {
+    // given a multi-instance ad-hoc sub-process that a job drives
+    deployJobDrivenProcess(
+        adHocSubProcess -> {
+          adHocSubProcess.multiInstance(
+              mi -> mi.zeebeInputCollectionExpression("[1,2,3]").zeebeInputElement("item"));
+          adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType));
+        });
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when the job of one inner instance activates an element with variables
+    final var jobs = activateAdHocJob();
+    final long adHocSubProcessInstanceKey = jobs.getJobs().getFirst().getElementInstanceKey();
+    ENGINE
+        .job()
+        .withKey(jobs.getJobKeys().getFirst())
+        .withResult(jobResultActivating("A", Map.of("x", 1)))
+        .complete();
+
+    // then the inner instance that the job belongs to causes the variable
+    final var variable = createdVariable(processInstanceKey, "x");
+    assertThat(sourceOf(variable)).isEqualTo(jobCompletionSource(adHocSubProcessInstanceKey));
+  }
+
+  @Test
+  public void shouldWriteVariablesThatJobResultActivatesUnderWorkerIdentity() {
+    // given
+    deployJobDrivenProcess(
+        adHocSubProcess -> adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)));
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // when
+    final var jobKey = activateAdHocJob().getJobKeys().getFirst();
+    ENGINE
+        .job()
+        .withKey(jobKey)
+        .withResult(jobResultActivating("A", Map.of("x", 1)))
+        .complete(WORKER);
+
+    // then the actor of the history can name the worker
+    assertThat(createdVariable(processInstanceKey, "x").getAuthorizations())
+        .containsEntry(Authorization.AUTHORIZED_USERNAME, WORKER);
   }
 
   @Test

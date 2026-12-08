@@ -65,6 +65,9 @@ public enum VariableOperationType {
   /**
    * A job completion. This includes job-based script and business rule tasks, and the job result of
    * an ad-hoc sub-process.
+   *
+   * <p>For an ad-hoc sub-process job, the causing element is the ad-hoc sub-process. This holds for
+   * the job variables and for the variables of the activities that the job result activates.
    */
   JOB_COMPLETION,
 
