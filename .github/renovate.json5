@@ -370,6 +370,17 @@
       groupName: "oracle-free container version",
     },
     {
+      description: "Update springdoc and the swagger-core family together. swagger-core generates the OpenAPI docs from the swagger-annotations, so a separate bump changes the docs' shape. The enforce-same-swagger-versions rule in parent/pom.xml fails the build if they drift.",
+      matchManagers: [
+        "maven",
+      ],
+      matchPackageNames: [
+        "org.springdoc:**",
+        "io.swagger.core.v3:**",
+      ],
+      groupName: "springdoc and swagger-core",
+    },
+    {
       description: "Skip lucene major updates to avoid breaking changes.",
       matchManagers: [
         "maven",
