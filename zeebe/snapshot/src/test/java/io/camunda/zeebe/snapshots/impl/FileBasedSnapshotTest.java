@@ -11,6 +11,7 @@ import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.scheduler.Actor;
+import io.camunda.zeebe.scheduler.ActorThread;
 import io.camunda.zeebe.scheduler.testing.ActorSchedulerRule;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
@@ -19,6 +20,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -93,31 +96,37 @@ public final class FileBasedSnapshotTest {
     final var snapshotPath = snapshotDir.resolve("snapshot");
     final Path checksumPath = snapshotDir.resolve("checksum");
     final var snapshot = createSnapshot(snapshotPath, checksumPath);
-    final var released = new java.util.concurrent.CompletableFuture<Void>();
+    final var releasedOnActorThread = new CompletableFuture<Boolean>();
 
-    // when - release() invoked directly from reserve().onComplete(), which runs on the actor thread
-    snapshot
-        .reserve()
-        .onComplete(
-            (reservation, err) -> {
-              if (err != null) {
-                released.completeExceptionally(err);
-                return;
-              }
-              reservation
-                  .release()
-                  .onComplete(
-                      (ignored, releaseErr) -> {
-                        if (releaseErr != null) {
-                          released.completeExceptionally(releaseErr);
-                        } else {
-                          released.complete(null);
-                        }
-                      });
-            });
+    // when - reserving on the actor defers completion, so the callback and its release() call run
+    // on the actor thread rather than inline on the test thread
+    actor
+        .getActorControl()
+        .run(
+            () ->
+                snapshot
+                    .reserve()
+                    .onComplete(
+                        (reservation, error) -> {
+                          if (error != null) {
+                            releasedOnActorThread.completeExceptionally(error);
+                            return;
+                          }
+                          final boolean onActorThread = ActorThread.isCalledFromActorThread();
+                          reservation
+                              .release()
+                              .onComplete(
+                                  (ignored, releaseError) -> {
+                                    if (releaseError != null) {
+                                      releasedOnActorThread.completeExceptionally(releaseError);
+                                    } else {
+                                      releasedOnActorThread.complete(onActorThread);
+                                    }
+                                  });
+                        }));
 
     // then
-    released.get(5, java.util.concurrent.TimeUnit.SECONDS);
+    assertThat(releasedOnActorThread.get(5, TimeUnit.SECONDS)).isTrue();
     assertThat(snapshot.isReserved()).isFalse();
   }
 
