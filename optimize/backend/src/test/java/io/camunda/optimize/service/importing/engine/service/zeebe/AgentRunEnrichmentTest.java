@@ -166,7 +166,7 @@ class AgentRunEnrichmentTest {
     final AgentRunDto second = run("2", 120, 180, "110");
     final ProcessInstanceDto processInstance =
         processInstance(
-            List.of(node("100", AGENT), node("110", AGENT)),
+            List.of(node("100", AGENT, 0, 60L), node("110", AGENT, 120, 180L)),
             incident(AGENT, 30, "first failed"),
             incident(AGENT, 150, "second failed"));
     final List<AgentRunDto> runs = List.of(first, second);
@@ -207,13 +207,14 @@ class AgentRunEnrichmentTest {
   }
 
   @Test
-  void shouldGiveAnIncidentAfterTheLastUsageToTheLatestRunThatStartedBeforeIt() {
-    // given
+  void shouldGiveAFailedModelCallAfterTheLastUsageToTheRunWhoseElementInstanceWasOpen() {
+    // given a failed model call, which reports no usage
     final AgentRunDto first = run("1", 0, 60, "100");
     final AgentRunDto second = run("2", 120, 180, "110");
     final ProcessInstanceDto processInstance =
         processInstance(
-            List.of(node("100", AGENT), node("110", AGENT)), incident(AGENT, 90, "failed call"));
+            List.of(node("100", AGENT, 0, 100L), node("110", AGENT, 120, 180L)),
+            incident(AGENT, 90, "failed call"));
     final List<AgentRunDto> runs = List.of(first, second);
 
     // when
@@ -228,7 +229,7 @@ class AgentRunEnrichmentTest {
   }
 
   @Test
-  void shouldGiveAnIncidentToEveryRunActiveAtThatTime() {
+  void shouldGiveAnAgentIncidentToEveryRunWithAnElementInstanceOpenAtItsTime() {
     // given parallel runs of a multi-instance agent, a known limit of matching by element ID
     final AgentRunDto first = run("1", 0, 60, "100");
     final AgentRunDto second = run("2", 0, 60, "110");
@@ -287,8 +288,11 @@ class AgentRunEnrichmentTest {
             FailureReasonDto::getMessage,
             FailureReasonDto::getCount)
         .containsExactly(
-            tuple("FAILED_MODEL_CALL", FAILED_CALL_MESSAGE, 2L),
-            tuple("MAXIMUM_NUMBER_OF_MODEL_CALLS_REACHED", MAX_CALLS_MESSAGE, 1L));
+            tuple("FAILED_MODEL_CALL", "Model call failed", 2L),
+            tuple(
+                "MAXIMUM_NUMBER_OF_MODEL_CALLS_REACHED",
+                "Maximum number of model calls reached",
+                1L));
   }
 
   @Test
@@ -408,6 +412,328 @@ class AgentRunEnrichmentTest {
     assertThat(second).isEqualTo(first);
   }
 
+  @Test
+  void shouldNotGiveAnyRunAnIncidentOnAnAgentElementInstanceThatNoRunHolds() {
+    // given an agent element instance that failed before it created a run
+    final AgentRunDto run = run("1", 0, 60, "100");
+    final ProcessInstanceDto processInstance =
+        processInstance(List.of(node("100", AGENT), node("110", AGENT)), incident("110", 30, "x"));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.hasIncident()).isFalse();
+    assertThat(result.failureReasons()).isEmpty();
+  }
+
+  @Test
+  void shouldNotGiveARunAnIncidentFromBeforeItsStart() {
+    // given
+    final AgentRunDto run = run("1", 60, 120, "100");
+    run.setToolFlowNodeIds(List.of(TOOL));
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(node("100", AGENT, 60, 120L), node("101", TOOL, 60, 120L)),
+            incident(AGENT, 30, "before the run"),
+            incident(TOOL, 30, "before the run"));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.hasIncident()).isFalse();
+    assertThat(result.toolIncidentCount()).isZero();
+  }
+
+  @Test
+  void shouldNotGiveAnyOfSeveralRunsAnIncidentFromBeforeAllOfThem() {
+    // given
+    final AgentRunDto first = run("1", 60, 120, "100");
+    final AgentRunDto second = run("2", 180, 240, "110");
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(node("100", AGENT, 60, 120L), node("110", AGENT, 180, 240L)),
+            incident(AGENT, 30, "x"));
+    final List<AgentRunDto> runs = List.of(first, second);
+
+    // when
+    final Result firstResult =
+        AgentRunEnrichment.calculate(first, runs, processInstance, null, NOW);
+    final Result secondResult =
+        AgentRunEnrichment.calculate(second, runs, processInstance, null, NOW);
+
+    // then
+    assertThat(firstResult.hasIncident()).isFalse();
+    assertThat(secondResult.hasIncident()).isFalse();
+  }
+
+  @Test
+  void shouldReadOnlyTheCodeOfTheErrorObjectNotOfItsVariables() {
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Failed | Error variables: {error={code=FAILED_MODEL_CALL,"
+                    + " variables={response={code=REMOTE}}}}"))
+        .isEqualTo("FAILED_MODEL_CALL");
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Failed | Error variables: {error={variables={response={code=REMOTE},"
+                    + " status=500}, message=Failed, code=FAILED_MODEL_CALL}}"))
+        .isEqualTo("FAILED_MODEL_CALL");
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Failed | Error variables: {error={type=io.camunda.Exception,"
+                    + " variables={code=REMOTE}, message=Failed}}"))
+        .isNull();
+  }
+
+  @Test
+  void shouldReadNoErrorCodeWhenTheMessageEndsInTheCode() {
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Failed | Error variables: {error={message=Failed, code=FAILED_MO"))
+        .isNull();
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Failed | Error variables: {error={message=Failed, code=FAILED_MODEL_CALL"))
+        .isNull();
+  }
+
+  @Test
+  void shouldGiveAnIncidentAfterTheLastUsageToEveryParallelRunWhateverTheOrderOfTheRuns() {
+    // given parallel runs that start together, and a failed model call after their last usage
+    final AgentRunDto first = run("1", 0, 60, "100");
+    final AgentRunDto second = run("2", 0, 60, "110");
+    final ProcessInstanceDto processInstance =
+        processInstance(List.of(node("100", AGENT), node("110", AGENT)), incident(AGENT, 90, "x"));
+
+    // when the order of the runs changes
+    final Result firstResult =
+        AgentRunEnrichment.calculate(first, List.of(first, second), processInstance, null, NOW);
+    final Result secondResult =
+        AgentRunEnrichment.calculate(second, List.of(second, first), processInstance, null, NOW);
+    final Result firstReversedResult =
+        AgentRunEnrichment.calculate(first, List.of(second, first), processInstance, null, NOW);
+
+    // then
+    assertThat(firstResult.hasIncident()).isTrue();
+    assertThat(secondResult.hasIncident()).isTrue();
+    assertThat(firstReversedResult.hasIncident()).isTrue();
+  }
+
+  @Test
+  void shouldReadAnErrorCodeThatContainsSpaces() {
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Upload failed | Error variables: {error={message=Upload failed,"
+                    + " code=Failed to upload file}}"))
+        .isEqualTo("Failed to upload file");
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Upload failed | Error variables: {error={code=Failed to upload file,"
+                    + " message=Upload failed}}"))
+        .isEqualTo("Failed to upload file");
+  }
+
+  @Test
+  void shouldNotGiveAnyRunAnIncidentOnAnAgentElementInstanceThatNoRunHoldsByItsElementId() {
+    // given a loop around the agent: the second element instance fails before it creates a run
+    final AgentRunDto run = run("1", 0, 60, "100");
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(node("100", AGENT, 0, 60L), node("110", AGENT, 90, null)),
+            incident(AGENT, 95, "input mapping failed"));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.hasIncident()).isFalse();
+    assertThat(result.failureReasons()).isEmpty();
+  }
+
+  @Test
+  void shouldGiveAnAgentIncidentToTheFailedRunWhenAnOverlappingRunIsStillReportingUsage() {
+    // given parallel runs with different starts: the first fails after its last usage
+    final AgentRunDto failed = run("1", 0, 50, "100");
+    final AgentRunDto other = run("2", 2, 80, "110");
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(node("100", AGENT, 0, 200L), node("110", AGENT, 2, 90L)),
+            incident(AGENT, 55, "x"));
+    final List<AgentRunDto> runs = List.of(failed, other);
+
+    // when
+    final Result failedResult =
+        AgentRunEnrichment.calculate(failed, runs, processInstance, null, NOW);
+    final Result otherResult =
+        AgentRunEnrichment.calculate(other, runs, processInstance, null, NOW);
+
+    // then the failed run gets it; the open element instance of the other run is the known limit
+    assertThat(failedResult.hasIncident()).isTrue();
+    assertThat(otherResult.hasIncident()).isTrue();
+  }
+
+  @Test
+  void shouldNotGiveARunAnAgentIncidentFromAfterItsElementInstanceEnded() {
+    // given
+    final AgentRunDto run = run("1", 0, 60, "100");
+    final ProcessInstanceDto processInstance =
+        processInstance(List.of(node("100", AGENT, 0, 60L)), incident(AGENT, 10_000, "x"));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.hasIncident()).isFalse();
+  }
+
+  @Test
+  void shouldTakeTheResolveTimeOfAnIncidentWithoutCreateTime() {
+    // given an incident whose CREATED record Optimize does not have
+    final AgentRunDto first = run("1", 0, 60, "100");
+    final AgentRunDto second = run("2", 120, 180, "110");
+    final IncidentDto incident = incident(AGENT, 0, "x");
+    incident.setCreateTime(null);
+    incident.setEndTime(START.plusSeconds(150));
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(node("100", AGENT, 0, 60L), node("110", AGENT, 120, 180L)), incident);
+    final List<AgentRunDto> runs = List.of(first, second);
+
+    // when
+    final Result firstResult =
+        AgentRunEnrichment.calculate(first, runs, processInstance, null, NOW);
+    final Result secondResult =
+        AgentRunEnrichment.calculate(second, runs, processInstance, null, NOW);
+
+    // then
+    assertThat(firstResult.hasIncident()).isFalse();
+    assertThat(secondResult.hasIncident()).isTrue();
+  }
+
+  @Test
+  void shouldGiveAnIncidentWithoutAnyTimeOnlyToASingleRun() {
+    // given
+    final AgentRunDto first = run("1", 0, 60, "100");
+    first.setToolFlowNodeIds(List.of(TOOL));
+    final AgentRunDto second = run("2", 120, 180, "110");
+    second.setToolFlowNodeIds(List.of(TOOL));
+    final IncidentDto agentIncident = incident(AGENT, 0, "x");
+    agentIncident.setCreateTime(null);
+    final IncidentDto toolIncident = incident(TOOL, 0, "y");
+    toolIncident.setCreateTime(null);
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(node("100", AGENT, 0, 60L), node("110", AGENT, 120, 180L)),
+            agentIncident,
+            toolIncident);
+
+    // when
+    final Result alone =
+        AgentRunEnrichment.calculate(first, List.of(first), processInstance, null, NOW);
+    final Result withAnother =
+        AgentRunEnrichment.calculate(first, List.of(first, second), processInstance, null, NOW);
+
+    // then
+    assertThat(alone.hasIncident()).isTrue();
+    assertThat(alone.toolIncidentCount()).isEqualTo(1L);
+    assertThat(withAnother.hasIncident()).isFalse();
+    assertThat(withAnother.toolIncidentCount()).isZero();
+  }
+
+  @Test
+  void shouldGiveASingleRunEveryLaterIncidentOfItsTools() {
+    // given a failed tool, which reports no usage
+    final AgentRunDto run = run("1", 0, 60, "100");
+    run.setToolFlowNodeIds(List.of(TOOL));
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(node("100", AGENT, 0, 60L), node("101", TOOL, 60, null)),
+            incident(TOOL, 600, "Tool failed"));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.toolIncidentCount()).isEqualTo(1L);
+  }
+
+  @Test
+  void shouldKeepTheErrorVariablesOutOfTheMessage() {
+    // given
+    final AgentRunDto run = run("1", 0, 60, "100");
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(node("100", AGENT)),
+            incident(
+                "100",
+                30,
+                "Request failed | Error variables: {error={code=401,"
+                    + " variables={response={body={token=secret}}}}}"));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.failureReasons())
+        .extracting(FailureReasonDto::getErrorType, FailureReasonDto::getMessage)
+        .containsExactly(tuple("401", "Request failed"));
+  }
+
+  @Test
+  void shouldNotCutAMessageInsideACharacter() {
+    // given an emoji, two chars, at the end of the kept part
+    final AgentRunDto run = run("1", 0, 60, "100");
+    final String message =
+        "x".repeat(AgentRunEnrichment.MAX_MESSAGE_LENGTH - 1) + "\uD83D\uDE00 end";
+    final ProcessInstanceDto processInstance =
+        processInstance(List.of(node("100", AGENT)), incident("100", 30, message));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.failureReasons())
+        .singleElement()
+        .satisfies(
+            reason ->
+                assertThat(reason.getMessage())
+                    .isEqualTo("x".repeat(AgentRunEnrichment.MAX_MESSAGE_LENGTH - 1)));
+  }
+
+  @Test
+  void shouldReadNoErrorCodeAfterABraceInAnEarlierValue() {
+    // a known limit: the map is printed without escaping, so the brace ends the error object
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Failed | Error variables: {error={type=X, message=Unexpected character"
+                    + " ('}' ...), code=FAILED_MODEL_CALL}}"))
+        .isNull();
+  }
+
+  @Test
+  void shouldTakeTheProcessOfTheRunAsTheRootWhenTheRecordHasNoRootKey() {
+    // given a process instance from before 8.8, whose agent record has the root key -1
+    final AgentRunDto run = run("1", 0, 60, "100");
+    run.setRootProcessInstanceId("-1");
+    final ProcessInstanceDto processInstance = processInstance(List.of(node("100", AGENT)));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.rootProcessDefinitionKey()).isEqualTo(PROCESS);
+  }
+
   private static AgentRunDto run(
       final String id,
       final long startSeconds,
@@ -435,10 +761,21 @@ class AgentRunEnrichmentTest {
     return processInstance;
   }
 
+  /** An element instance that is open from the start of the test on. */
   private static FlowNodeInstanceDto node(final String instanceKey, final String elementId) {
+    return node(instanceKey, elementId, 0, null);
+  }
+
+  private static FlowNodeInstanceDto node(
+      final String instanceKey,
+      final String elementId,
+      final long startSeconds,
+      final Long endSeconds) {
     final FlowNodeInstanceDto node = new FlowNodeInstanceDto();
     node.setFlowNodeInstanceId(instanceKey);
     node.setFlowNodeId(elementId);
+    node.setStartDate(START.plusSeconds(startSeconds));
+    node.setEndDate(endSeconds == null ? null : START.plusSeconds(endSeconds));
     return node;
   }
 
