@@ -98,6 +98,23 @@ public final class DbCaseState implements MutableCaseState {
   }
 
   @Override
+  public void deleteCase(final long caseKey) {
+    this.caseKey.wrapLong(caseKey);
+    final var stored = caseColumnFamily.get(this.caseKey, CaseRecordDbValue::new);
+    if (stored != null) {
+      rootProcessInstanceKey.wrapLong(stored.getRecord().getProcessInstanceKey());
+      caseKeyByRootProcessInstanceKey.deleteExisting(rootProcessInstanceKey);
+    }
+    caseColumnFamily.deleteExisting(this.caseKey);
+
+    stageColumnFamily.whileEqualPrefix(
+        this.caseKey,
+        (key, value) -> {
+          stageColumnFamily.deleteExisting(key);
+        });
+  }
+
+  @Override
   public @Nullable CaseStageRecord getStage(final long caseKey, final String elementId) {
     this.caseKey.wrapLong(caseKey);
     stageElementId.wrapString(elementId);

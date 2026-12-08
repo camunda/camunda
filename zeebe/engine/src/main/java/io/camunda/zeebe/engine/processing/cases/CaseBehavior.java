@@ -15,6 +15,7 @@ import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
 import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
 import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
@@ -37,6 +38,10 @@ import org.jspecify.annotations.NullMarked;
  * <p>The title is the value of the variable named by the {@code zeebe:case} title, taken from the
  * top-level variables the instance is created with. Only a non-blank string counts; in every other
  * case the title falls back to the process name or process ID. See {@link CaseTitle}.
+ *
+ * <p>When the root process instance completes or terminates, {@link #endCaseIfExists} writes the
+ * {@link CaseIntent#COMPLETED} or {@link CaseIntent#TERMINATED} event with the full case in the
+ * same processing step. Applying it removes the case from the state.
  */
 @NullMarked
 public final class CaseBehavior {
@@ -127,6 +132,29 @@ public final class CaseBehavior {
     storedCase.setBusinessId(businessId);
     stateWriter.appendFollowUpEvent(
         storedCase.getCaseKey(), CaseIntent.BUSINESS_ID_ASSIGNED, storedCase);
+  }
+
+  /**
+   * Writes the {@link CaseIntent#COMPLETED} or {@link CaseIntent#TERMINATED} event, carrying the
+   * full stored case, if the process instance is a case. Does nothing otherwise.
+   *
+   * @param processInstanceKey the key of the root process instance that ended
+   * @param processEnd {@link ProcessInstanceIntent#ELEMENT_COMPLETED} or {@link
+   *     ProcessInstanceIntent#ELEMENT_TERMINATED}
+   */
+  public void endCaseIfExists(
+      final long processInstanceKey, final ProcessInstanceIntent processEnd) {
+    final var storedCase = caseState.getCaseByProcessInstanceKey(processInstanceKey);
+    if (storedCase == null) {
+      return;
+    }
+
+    final var completed = processEnd == ProcessInstanceIntent.ELEMENT_COMPLETED;
+    storedCase.setState(completed ? CaseLifecycleState.COMPLETED : CaseLifecycleState.TERMINATED);
+    stateWriter.appendFollowUpEvent(
+        storedCase.getCaseKey(),
+        completed ? CaseIntent.COMPLETED : CaseIntent.TERMINATED,
+        storedCase);
   }
 
   /** The process name, or the BPMN process ID if the process has no name. */
