@@ -112,6 +112,27 @@ class JobExportHandlerTest {
     assertThat(jobDbModelCaptor.getValue().priority()).isZero();
   }
 
+  @ParameterizedTest
+  @EnumSource(JobKind.class)
+  void shouldExportAllJobKinds(final JobKind jobKind) {
+    // given
+    final var recordValue = ImmutableJobRecordValue.builder().withJobKind(jobKind).build();
+    final Record<JobRecordValue> record =
+        factory.generateRecord(
+            ValueType.JOB,
+            r ->
+                r.withIntent(JobIntent.CREATED)
+                    .withValueType(ValueType.JOB)
+                    .withValue(recordValue));
+
+    // when
+    handler.export(record);
+
+    // then
+    verify(jobWriter).create(jobDbModelCaptor.capture());
+    assertThat(jobDbModelCaptor.getValue().kind()).hasToString(jobKind.name());
+  }
+
   @Test
   void shouldMapPriorityOnCreate() {
     // given

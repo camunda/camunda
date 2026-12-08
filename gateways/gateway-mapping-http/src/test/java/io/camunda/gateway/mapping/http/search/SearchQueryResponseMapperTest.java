@@ -94,6 +94,8 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class SearchQueryResponseMapperTest {
 
@@ -1565,6 +1567,71 @@ class SearchQueryResponseMapperTest {
           .isNotNull()
           .isEqualTo(JobListenerEventTypeEnum.fromValue(type.name()));
     }
+  }
+
+  @ParameterizedTest
+  @EnumSource(JobKind.class)
+  void shouldMapAllJobKindsToJobSearchResult(final JobKind jobKind) {
+    // given
+    final JobEntity job =
+        new JobEntity.Builder()
+            .jobKey(1L)
+            .type("job")
+            .worker("worker")
+            .state(JobState.CREATED)
+            .kind(jobKind)
+            .listenerEventType(ListenerEventType.UNSPECIFIED)
+            .retries(1)
+            .hasFailedWithRetriesLeft(false)
+            .processDefinitionId("p1")
+            .processDefinitionKey(1L)
+            .processInstanceKey(2L)
+            .elementId("e1")
+            .elementInstanceKey(3L)
+            .tenantId("default")
+            .creationTime(OffsetDateTime.now())
+            .lastUpdateTime(OffsetDateTime.now())
+            .build();
+    final SearchQueryResult<JobEntity> result =
+        new SearchQueryResult<>(1, false, List.of(job), null, null);
+
+    // when
+    final JobSearchQueryResult response =
+        SearchQueryResponseMapper.toJobSearchQueryResponse(result);
+
+    // then
+    assertThat(response.getItems())
+        .singleElement()
+        .satisfies(item -> assertThat(item.getKind().getValue()).isEqualTo(jobKind.name()));
+  }
+
+  @ParameterizedTest
+  @EnumSource(JobKind.class)
+  void shouldMapAllJobKindsToWaitStateJobDetails(final JobKind jobKind) {
+    // given
+    final var jobDetails =
+        new WaitStateJobDetails(111L, "job-type", jobKind, ListenerEventType.UNSPECIFIED, 3);
+    final var entity =
+        new WaitStateEntity.Builder()
+            .waitStateKey(111L)
+            .processInstanceKey(789L)
+            .elementInstanceKey(111L)
+            .elementId("serviceTask")
+            .elementType(FlowNodeType.SERVICE_TASK)
+            .rootProcessInstanceKey(999L)
+            .bpmnProcessId("process1")
+            .details(jobDetails)
+            .tenantId("default")
+            .build();
+
+    // when
+    final var result =
+        SearchQueryResponseMapper.toElementInstanceWaitStateQueryResult(
+            new SearchQueryResult<>(1, false, List.of(entity), null, null));
+
+    // then
+    final var responseDetails = (JobWaitStateDetails) result.getItems().getFirst().getDetails();
+    assertThat(responseDetails.getJobKind().getValue()).isEqualTo(jobKind.name());
   }
 
   @Test

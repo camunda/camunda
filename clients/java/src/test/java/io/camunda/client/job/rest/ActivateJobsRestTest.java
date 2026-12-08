@@ -49,6 +49,8 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.EnumSource.Mode;
 import org.junit.jupiter.params.provider.MethodSource;
 
 public final class ActivateJobsRestTest extends ClientRestTest {
@@ -226,6 +228,45 @@ public final class ActivateJobsRestTest extends ClientRestTest {
     assertThat(job.getListenerEventType()).isEqualTo(ListenerEventType.BEFORE_ALL);
     assertThat(job.getListenerEventType())
         .isEqualTo(EnumUtil.convert(activatedJob.getListenerEventType(), ListenerEventType.class));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = JobKindEnum.class,
+      names = {"UNKNOWN_DEFAULT_OPEN_API"},
+      mode = Mode.EXCLUDE)
+  void shouldMapAllJobKinds(final JobKindEnum jobKind) {
+    // given
+    final ActivatedJobResult activatedJob =
+        new ActivatedJobResult()
+            .jobKey("99")
+            .type("kind-type")
+            .processInstanceKey("100")
+            .processDefinitionId("process1")
+            .processDefinitionVersion(1)
+            .processDefinitionKey("200")
+            .elementId("element1")
+            .elementInstanceKey("300")
+            .customHeaders(singletonMap("header", "value"))
+            .worker("worker1")
+            .retries(3)
+            .deadline(5000L)
+            .variables(singletonMap("var", "val"))
+            .tenantId("default")
+            .kind(jobKind)
+            .listenerEventType(JobListenerEventTypeEnum.UNSPECIFIED)
+            .rootProcessInstanceKey("100");
+
+    gatewayService.onActivateJobsRequest(new JobActivationResult().addJobsItem(activatedJob));
+
+    // when
+    final ActivateJobsResponse response =
+        client.newActivateJobsCommand().jobType("kind-type").maxJobsToActivate(1).send().join();
+
+    // then
+    assertThat(response.getJobs())
+        .singleElement()
+        .satisfies(job -> assertThat(job.getKind().name()).isEqualTo(jobKind.name()));
   }
 
   @ParameterizedTest

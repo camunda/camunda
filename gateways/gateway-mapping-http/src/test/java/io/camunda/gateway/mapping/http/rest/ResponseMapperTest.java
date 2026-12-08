@@ -446,6 +446,37 @@ class ResponseMapperTest {
           .satisfies(job -> assertThat(job.getPhysicalTenantId()).isEqualTo("riskproduction"));
     }
 
+    @ParameterizedTest
+    @EnumSource(JobKind.class)
+    void shouldMapActivatedJobWithAllJobKinds(final JobKind jobKind) {
+      // given
+      final JobRecord jobRecord =
+          new JobRecord()
+              .setJobKind(jobKind)
+              .setType("test-type")
+              .setBpmnProcessId("procId")
+              .setElementId("elementId")
+              .setProcessInstanceKey(456L)
+              .setProcessDefinitionVersion(1)
+              .setProcessDefinitionKey(123L)
+              .setElementInstanceKey(555L)
+              .setWorker("worker")
+              .setRetries(3)
+              .setDeadline(0L)
+              .setTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+      final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
+      final JobActivationResponse activationResponse =
+          new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
+
+      // when
+      final var result = ResponseMapper.toActivateJobsResponse(activationResponse);
+
+      // then
+      assertThat(result.getActivateJobsResponse().getJobs())
+          .singleElement()
+          .satisfies(job -> assertThat(job.getKind().getValue()).isEqualTo(jobKind.name()));
+    }
+
     static Stream<ActivatedJobWithUserTaskPropsCase> activatedJobWithUserTaskPropsCases() {
       return Stream.of(
           new ActivatedJobWithUserTaskPropsCase(

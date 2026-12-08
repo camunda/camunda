@@ -39,6 +39,7 @@ import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UserTaskProperties;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.Test;
 
 public final class ActivateJobsTest extends ClientTest {
@@ -174,6 +175,37 @@ public final class ActivateJobsTest extends ClientTest {
     assertThat(request.getMaxJobsToActivate()).isEqualTo(3);
     assertThat(request.getTimeout()).isEqualTo(1000);
     assertThat(request.getWorker()).isEqualTo("worker1");
+  }
+
+  @Test
+  public void shouldMapAllJobKinds() {
+    // given
+    final List<String> jobKindNames =
+        Arrays.stream(JobKind.values())
+            .filter(jobKind -> jobKind != JobKind.UNRECOGNIZED)
+            .map(JobKind::name)
+            .collect(Collectors.toList());
+    final ActivatedJob[] activatedJobs =
+        jobKindNames.stream()
+            .map(
+                jobKindName ->
+                    ActivatedJob.newBuilder()
+                        .setType("foo")
+                        .setCustomHeaders("{}")
+                        .setVariables("{}")
+                        .setKind(JobKind.valueOf(jobKindName))
+                        .build())
+            .toArray(ActivatedJob[]::new);
+    gatewayService.onActivateJobsRequest(activatedJobs);
+
+    // when
+    final ActivateJobsResponse response =
+        client.newActivateJobsCommand().jobType("foo").maxJobsToActivate(10).send().join();
+
+    // then
+    assertThat(response.getJobs())
+        .extracting(job -> job.getKind().name())
+        .containsExactlyElementsOf(jobKindNames);
   }
 
   @Test
