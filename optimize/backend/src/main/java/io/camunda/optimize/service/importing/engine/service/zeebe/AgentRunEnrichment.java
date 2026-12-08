@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -49,8 +48,9 @@ public final class AgentRunEnrichment {
   static final int MAX_MESSAGE_LENGTH = 500;
 
   private static final String ERROR_VARIABLES_MARKER = " | Error variables: ";
-  private static final Pattern ERROR_CODE =
-      Pattern.compile("[{,]\\s*code=([A-Za-z0-9_.-]+)\\s*[,}]");
+  private static final String ERROR_OBJECT_START = "{error={";
+  private static final String CODE_KEY = "code=";
+  private static final Pattern ERROR_CODE = Pattern.compile("[A-Za-z0-9_.-]+");
   private static final Comparator<IncidentDto> BY_CREATE_TIME =
       Comparator.comparing(
           IncidentDto::getCreateTime, Comparator.nullsLast(Comparator.naturalOrder()));
@@ -91,11 +91,12 @@ public final class AgentRunEnrichment {
       final boolean isInstanceKey = elementIdByInstanceKey.containsKey(activityId);
       final String elementId = isInstanceKey ? elementIdByInstanceKey.get(activityId) : activityId;
       if (Objects.equals(elementId, run.getFlowNodeId())) {
-        final Optional<AgentRunDto> owner =
-            isInstanceKey ? ownerOfInstanceKey(runs, activityId) : Optional.empty();
+        // An agent element instance that no run holds failed before it created a run.
         final boolean isOfRun =
-            owner.isPresent()
-                ? isSameRun(owner.get(), run)
+            isInstanceKey
+                ? ownerOfInstanceKey(runs, activityId)
+                    .map(owner -> isSameRun(owner, run))
+                    .orElse(false)
                 : isOfRunByTime(
                     run,
                     runs.stream()
@@ -134,7 +135,11 @@ public final class AgentRunEnrichment {
 
   /**
    * The error code of the connector that raised the incident, from the error variables the
-   * connector runtime adds to the incident message. Null when the message has none.
+   * connector runtime adds to the incident message as {@code {error={type=..., message=...,
+   * code=..., variables={...}}}}. Only the {@code code} key of the error object itself counts: the
+   * nested {@code variables} can hold a {@code code} of their own, such as one from an HTTP
+   * response. The map is printed without escaping, so a brace or {@code ", code="} inside the
+   * message text can still mislead this. Null when the error object has no code.
    */
   static String errorCode(final String incidentMessage) {
     if (incidentMessage == null) {
@@ -144,14 +149,48 @@ public final class AgentRunEnrichment {
     if (markerIndex < 0) {
       return null;
     }
-    final Matcher matcher =
-        ERROR_CODE.matcher(
-            incidentMessage.substring(markerIndex + ERROR_VARIABLES_MARKER.length()));
-    String code = null;
-    while (matcher.find()) {
-      code = matcher.group(1);
+    final String variables =
+        incidentMessage.substring(markerIndex + ERROR_VARIABLES_MARKER.length());
+    final int errorIndex = variables.indexOf(ERROR_OBJECT_START);
+    if (errorIndex < 0) {
+      return null;
     }
-    return code;
+    int depth = 0;
+    boolean atKey = true;
+    for (int i = errorIndex + ERROR_OBJECT_START.length(); i < variables.length(); i++) {
+      final char c = variables.charAt(i);
+      if (depth == 0 && atKey) {
+        if (c == ' ') {
+          continue;
+        }
+        atKey = false;
+        if (variables.startsWith(CODE_KEY, i)) {
+          return codeValue(variables, i + CODE_KEY.length());
+        }
+      }
+      if (c == '{') {
+        depth++;
+      } else if (c == '}') {
+        if (depth == 0) {
+          return null;
+        }
+        depth--;
+      } else if (c == ',' && depth == 0) {
+        atKey = true;
+      }
+    }
+    return null;
+  }
+
+  private static String codeValue(final String variables, final int start) {
+    int end = start;
+    while (end < variables.length()
+        && variables.charAt(end) != ','
+        && variables.charAt(end) != '}') {
+      end++;
+    }
+    final String code = variables.substring(start, end).trim();
+    return ERROR_CODE.matcher(code).matches() ? code : null;
   }
 
   private static List<AgentRunDto> withRun(
@@ -184,14 +223,20 @@ public final class AgentRunEnrichment {
   }
 
   /**
-   * Picks the runs of the incident among the runs with the incident's element. One run gets it
-   * without a check. Of several, the runs active at the incident time get it: from their start to
-   * their last reported usage. A failed model call reports no usage, so an incident after the last
-   * usage of every run goes to the latest run that started before it.
+   * Picks the runs of the incident among the runs with the incident's element. No run gets an
+   * incident from before its start. Of several runs, the runs active at the incident time get it:
+   * from their start to their last reported usage. A failed model call reports no usage, so an
+   * incident after the last usage of every run goes to the latest run that started before it.
    */
   private static boolean isOfRunByTime(
       final AgentRunDto run, final List<AgentRunDto> candidates, final OffsetDateTime time) {
-    if (candidates.size() <= 1 || time == null) {
+    if (time == null) {
+      return true;
+    }
+    if (run.getStartDate() != null && time.isBefore(run.getStartDate())) {
+      return false;
+    }
+    if (candidates.size() <= 1) {
       return true;
     }
     final List<AgentRunDto> active =
@@ -203,11 +248,6 @@ public final class AgentRunEnrichment {
         .filter(candidate -> candidate.getStartDate() != null)
         .filter(candidate -> !candidate.getStartDate().isAfter(time))
         .max(Comparator.comparing(AgentRunDto::getStartDate))
-        .or(
-            () ->
-                candidates.stream()
-                    .filter(candidate -> candidate.getStartDate() != null)
-                    .min(Comparator.comparing(AgentRunDto::getStartDate)))
         .map(latest -> isSameRun(latest, run))
         .orElse(true);
   }

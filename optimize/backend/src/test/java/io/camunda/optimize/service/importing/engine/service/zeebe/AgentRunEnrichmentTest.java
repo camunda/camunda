@@ -390,6 +390,81 @@ class AgentRunEnrichmentTest {
     assertThat(second).isEqualTo(first);
   }
 
+  @Test
+  void shouldNotGiveAnyRunAnIncidentOnAnAgentElementInstanceThatNoRunHolds() {
+    // given an agent element instance that failed before it created a run
+    final AgentRunDto run = run("1", 0, 60, "100");
+    final ProcessInstanceDto processInstance =
+        processInstance(List.of(node("100", AGENT), node("110", AGENT)), incident("110", 30, "x"));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.hasIncident()).isFalse();
+    assertThat(result.failureReasons()).isEmpty();
+  }
+
+  @Test
+  void shouldNotGiveARunAnIncidentFromBeforeItsStart() {
+    // given
+    final AgentRunDto run = run("1", 60, 120, "100");
+    run.setToolFlowNodeIds(List.of(TOOL));
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(node("100", AGENT), node("101", TOOL)),
+            incident(AGENT, 30, "before the run"),
+            incident(TOOL, 30, "before the run"));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.hasIncident()).isFalse();
+    assertThat(result.toolIncidentCount()).isZero();
+  }
+
+  @Test
+  void shouldNotGiveAnyOfSeveralRunsAnIncidentFromBeforeAllOfThem() {
+    // given
+    final AgentRunDto first = run("1", 60, 120, "100");
+    final AgentRunDto second = run("2", 180, 240, "110");
+    final ProcessInstanceDto processInstance =
+        processInstance(List.of(node("100", AGENT), node("110", AGENT)), incident(AGENT, 30, "x"));
+    final List<AgentRunDto> runs = List.of(first, second);
+
+    // when
+    final Result firstResult =
+        AgentRunEnrichment.calculate(first, runs, processInstance, null, NOW);
+    final Result secondResult =
+        AgentRunEnrichment.calculate(second, runs, processInstance, null, NOW);
+
+    // then
+    assertThat(firstResult.hasIncident()).isFalse();
+    assertThat(secondResult.hasIncident()).isFalse();
+  }
+
+  @Test
+  void shouldReadOnlyTheCodeOfTheErrorObjectNotOfItsVariables() {
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Failed | Error variables: {error={code=FAILED_MODEL_CALL,"
+                    + " variables={response={code=REMOTE}}}}"))
+        .isEqualTo("FAILED_MODEL_CALL");
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Failed | Error variables: {error={variables={response={code=REMOTE},"
+                    + " status=500}, message=Failed, code=FAILED_MODEL_CALL}}"))
+        .isEqualTo("FAILED_MODEL_CALL");
+    assertThat(
+            AgentRunEnrichment.errorCode(
+                "Failed | Error variables: {error={type=io.camunda.Exception,"
+                    + " variables={code=REMOTE}, message=Failed}}"))
+        .isNull();
+  }
+
   private static AgentRunDto run(
       final String id,
       final long startSeconds,
