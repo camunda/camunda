@@ -134,6 +134,20 @@ jobs:
           shell: bash
           command: DATABASE=${{ matrix.database }} docker compose -f tasklist/config/docker-compose.yml pull ${{ matrix.database }}
 
+      # Testcontainers pulls Ryuk (reaper) and sshd (used by Testcontainers.exposeHostPorts) from
+      # Docker Hub at runtime, without a bounded retry; a stalled pull hung a job for 37 min until the
+      # 40 min job limit (INC-9671). Pre-pull them here so a bad pull is retried at a named step.
+      # Keep the tags in sync with RyukContainer and PortForwardingContainer of the Testcontainers
+      # version in parent/pom.xml.
+      - name: Pre-pull Testcontainers Ryuk and sshd images
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          max_attempts: 3
+          retry_wait_seconds: 30
+          timeout_minutes: 2
+          shell: bash
+          command: docker pull testcontainers/ryuk:0.14.0 && docker pull testcontainers/sshd:1.3.0
+
       # Run this shard's integration tests in parallel. Unit tests are covered by the unified
       # Tasklist CI, so only the integration-tests module is exercised here.
       - name: Run Integration Tests
