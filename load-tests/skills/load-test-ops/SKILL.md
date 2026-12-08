@@ -182,13 +182,13 @@ only selects the checkout and the workflow on `main` calls scripts the stable br
 Swap the image into an existing namespace with `kubectl set image` on the worker deployments, to
 the image digest (the same tag is a no-op) or follow with `kubectl rollout restart`.
 
-- With push access to a registry the cluster can pull from, build the image yourself instead. From
-  `load-tests/load-tester`, run `make build`, then `make docker-worker` (or `make docker-starter`).
-  It pushes `${docker.registry}/worker:SNAPSHOT` (default
-  `registry.camunda.cloud/team-reliability-testing`). That tag is shared by everyone who builds
-  locally and the targets have no tag override, so use them only when overwriting `SNAPSHOT` is
-  fine. They also take the Java client from the local Maven cache, not from your checkout, so use
-  the dispatch above for a client A/B. No cluster is deployed, so there is nothing to delete.
+- With push access to a registry the cluster can pull from, build the image yourself instead. Check
+  out the ref, then from `load-tests/load-tester` run
+  `make docker-worker IMAGE=REGISTRY/worker:UNIQUE_TAG` (or `make docker-starter`). The target first
+  builds and installs the upstream modules, so the image carries the Java client of your checkout,
+  then pushes exactly `IMAGE`. Use a tag nobody else uses: without `IMAGE` it pushes the shared
+  `${docker.registry}/worker:SNAPSHOT`. `stable/8.8` and newer have these targets, `stable/8.7` has no
+  Makefile there. No cluster is deployed, so there is nothing to delete.
 - The dispatch still deploys a full cluster under the `name` you pass. Delete that namespace
   when you have the image, see [Stop / clean up](#stop--clean-up).
 - The build overwrites `starter:<released tag>` and `worker:<released tag>`, which every cluster
