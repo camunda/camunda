@@ -1,6 +1,6 @@
 # description: Reusable workflow that scaffolds a load test with newLoadTest.sh and installs it
 #              with `make install` on a GKE cluster. It builds nothing: the images come from
-#              the image-tag input.
+#              the image tag inputs.
 # called-by: camunda-load-test.yml
 # type: CI
 # owner: @camunda/reliability-testing
@@ -59,35 +59,46 @@ on:
         type: string
         default: ""
         required: false
-      image-tag:
-        description: Tag of the images to install
+      global-image-tag:
+        description: Tag of the orchestration, starter and worker images, and of the Optimize image when it is built from source
         type: string
-        required: true
+        default: ""
+        required: false
+      image-tag:
+        description: Deprecated, use global-image-tag. Ignored when global-image-tag is set
+        type: string
+        default: ""
+        required: false
+      metrics-exporter-built:
+        description: Deprecated, use metrics-exporter-image-tag. When true and metrics-exporter-image-tag is empty, the metrics exporter uses the global image tag
+        type: boolean
+        default: false
+        required: false
       orchestration-image-tag:
         type: string
         default: ""
         required: false
-        description: Docker Hub orchestration tag, passed to the install script
+        description: Docker Hub orchestration tag. Empty to install the images built with the global image tag
       optimize-image-tag:
         type: string
         default: ""
         required: false
-        description: Optimize tag, passed to the install script
+        description: Optimize tag. Empty to use the Optimize image built with the global image tag, or the chart default when orchestration-image-tag is set
       identity-image-tag:
         type: string
         default: ""
         required: false
-        description: Identity tag, passed to the install script
+        description: Identity tag. Empty to use the chart default
       connectors-image-tag:
         type: string
         default: ""
         required: false
-        description: Connectors tag, passed to the install script
-      metrics-exporter-built:
-        description: Whether the metrics exporter image was built with the image tag
-        type: boolean
-        default: false
+        description: Connectors tag. Empty to use the chart default
+      metrics-exporter-image-tag:
+        type: string
+        default: ""
         required: false
+        description: Metrics exporter tag. Empty to use the chart default
       image-repository:
         description: Registry path of the images to install
         type: string
@@ -166,6 +177,7 @@ env:
   LOAD_TEST_CHART_ARGS: ${{ inputs.load-test-chart-args }}
   LOAD_TEST_SETUP_HELM_ARGS: ${{ inputs.load-test-setup-helm-args }}
   OPTIMIZE_IMAGE_TAG: ${{ inputs.optimize-image-tag }}
+  METRICS_EXPORTER_IMAGE_TAG: ${{ inputs.metrics-exporter-image-tag || (inputs.metrics-exporter-built && (inputs.global-image-tag || inputs.image-tag)) || '' }}
   ORCHESTRATION_IMAGE_TAG: ${{ inputs.orchestration-image-tag }}
   ENABLE_READ_BENCHMARKS: ${{ inputs.enable-read-benchmarks }}
   PHYSICAL_TENANT_COUNT: ${{ inputs.physical-tenant-count }}
@@ -189,6 +201,23 @@ jobs:
     permissions:
       id-token: write # Teleport cluster auth
     steps:
+      - name: Check image tag inputs
+        env:
+          GLOBAL_IMAGE_TAG: ${{ inputs.global-image-tag }}
+          DEPRECATED_IMAGE_TAG: ${{ inputs.image-tag }}
+          METRICS_EXPORTER_BUILT: ${{ inputs.metrics-exporter-built }}
+        run: |
+          if [[ -n "${DEPRECATED_IMAGE_TAG}" ]]; then
+            echo "::warning::The 'image-tag' input is deprecated, use 'global-image-tag'."
+          fi
+          if [[ "${METRICS_EXPORTER_BUILT}" == "true" ]]; then
+            echo "::warning::The 'metrics-exporter-built' input is deprecated, use 'metrics-exporter-image-tag'."
+          fi
+          if [[ -z "${GLOBAL_IMAGE_TAG}" && -z "${DEPRECATED_IMAGE_TAG}" ]]; then
+            echo "::error::The 'global-image-tag' input is required."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -259,11 +288,10 @@ jobs:
         shell: bash --noprofile --norc -exo pipefail {0}
         env:
           INSTALL_TARGET: ${{ inputs.use-stable-vms && 'install-stable' || 'install' }}
-          CALCULATED_IMAGE_TAG: ${{ inputs.image-tag }}
+          CALCULATED_IMAGE_TAG: ${{ inputs.global-image-tag || inputs.image-tag }}
           RESOLVED_IMAGE_REGISTRY: ${{ inputs.orchestration-image-tag != '' && 'docker.io' || 'registry.camunda.cloud' }}
           CAMUNDA_REPO: ${{ inputs.orchestration-image-tag != '' && 'camunda/camunda' || 'team-zeebe/camunda' }}
           OPTIMIZE_REPO: ${{ inputs.orchestration-image-tag != '' && 'camunda/optimize' || 'team-zeebe/optimize' }}
-          METRICS_EXPORTER_BUILT: ${{ inputs.metrics-exporter-built }}
         run: |-
           # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
           # before the option existed rejects it as an unknown argument.
@@ -286,13 +314,13 @@ jobs:
               "${ENABLE_READ_BENCHMARKS}" \
               "${ENABLE_OPTIMIZE}" \
               "${ENABLE_OPTIMIZE_METRICS}" \
-              "${METRICS_EXPORTER_BUILT}" \
               "${ENABLE_CHAOS}" \
               "${PHYSICAL_TENANT_COUNT}" \
               --optimize-tag "${OPTIMIZE_IMAGE_TAG}" \
               --orchestration-tag "${ORCHESTRATION_IMAGE_TAG}" \
               --identity-tag "${IDENTITY_IMAGE_TAG}" \
               --connectors-tag "${CONNECTORS_IMAGE_TAG}" \
+              --metrics-exporter-tag "${METRICS_EXPORTER_IMAGE_TAG}" \
               --platform-helm-values "${PLATFORM_HELM_ARGS}" \
               --load-test-setup-helm-values "${LOAD_TEST_SETUP_HELM_ARGS}" \
               --scenario "${SCENARIO}" \
