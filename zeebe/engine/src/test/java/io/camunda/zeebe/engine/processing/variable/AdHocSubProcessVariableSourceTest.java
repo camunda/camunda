@@ -21,6 +21,7 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.JobBatchRecordValue;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.test.util.Strings;
@@ -28,7 +29,6 @@ import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.Consumer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.assertj.core.groups.Tuple;
@@ -63,6 +63,7 @@ public final class AdHocSubProcessVariableSourceTest {
 
   private final String processId = Strings.newRandomValidBpmnId();
   private final String taskJobType = Strings.newRandomValidBpmnId();
+  private final String adHocJobType = Strings.newRandomValidBpmnId();
 
   @Test
   public void shouldSourceActivationVariablesFromAdHocSubProcessActivation() {
@@ -183,36 +184,13 @@ public final class AdHocSubProcessVariableSourceTest {
   @Test
   public void shouldKeepUnknownSourceOfVariablesThatJobResultActivates() {
     // given an ad-hoc sub-process that a job drives
-    final var jobType = UUID.randomUUID().toString();
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .adHocSubProcess(
-                    AD_HOC_SUB_PROCESS_ID,
-                    adHocSubProcess ->
-                        adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)))
-                .zeebeJobType(jobType)
-                .endEvent()
-                .done())
-        .deploy();
+    deployJobDrivenProcess(
+        adHocSubProcess -> adHocSubProcess.serviceTask("A", t -> t.zeebeJobType(taskJobType)));
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
 
     // when the job result activates an element with variables
-    final var jobKey =
-        ENGINE.jobs().withType(jobType).activate().getValue().getJobKeys().getFirst();
-    final var jobResult =
-        new JobResult()
-            .setActivateElements(
-                List.of(
-                    new JobResultActivateElement()
-                        .setElementId("A")
-                        .setVariables(
-                            new UnsafeBuffer(MsgPackConverter.convertToMsgPack(Map.of("x", 1))))))
-            .setCompletionConditionFulfilled(false)
-            .setCancelRemainingInstances(false);
-    ENGINE.job().withKey(jobKey).withResult(jobResult).complete();
+    final var jobKey = activateAdHocJob().getJobKeys().getFirst();
+    ENGINE.job().withKey(jobKey).withResult(jobResultActivating("A", Map.of("x", 1))).complete();
 
     // then the engine's command is not a client's activation
     final var variable = createdVariable(processInstanceKey, "x");
@@ -231,6 +209,35 @@ public final class AdHocSubProcessVariableSourceTest {
                 .endEvent()
                 .done())
         .deploy();
+  }
+
+  private void deployJobDrivenProcess(final Consumer<AdHocSubProcessBuilder> modifier) {
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .adHocSubProcess(AD_HOC_SUB_PROCESS_ID, modifier)
+                .zeebeJobType(adHocJobType)
+                .endEvent()
+                .done())
+        .deploy();
+  }
+
+  private JobBatchRecordValue activateAdHocJob() {
+    return ENGINE.jobs().withType(adHocJobType).activate().getValue();
+  }
+
+  private static JobResult jobResultActivating(
+      final String elementId, final Map<String, Object> variables) {
+    return new JobResult()
+        .setActivateElements(
+            List.of(
+                new JobResultActivateElement()
+                    .setElementId(elementId)
+                    .setVariables(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(variables)))))
+        .setCompletionConditionFulfilled(false)
+        .setCancelRemainingInstances(false);
   }
 
   private static long adHocSubProcessInstanceKey(final long processInstanceKey) {
