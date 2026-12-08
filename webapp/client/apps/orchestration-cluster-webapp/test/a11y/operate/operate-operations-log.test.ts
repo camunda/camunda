@@ -102,7 +102,6 @@ test('should have no accessibility violations with the details modal open', asyn
 });
 
 test('should have no accessibility violations when the audit log request fails', async ({
-	page,
 	network,
 	page,
 	operateOperationsLogPage,
