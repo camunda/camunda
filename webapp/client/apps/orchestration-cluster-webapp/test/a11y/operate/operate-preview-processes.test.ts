@@ -216,6 +216,59 @@ test('should have no accessibility violations with the process definition deleti
 	expect(results.violations).toEqual([]);
 });
 
+test('should have no accessibility violations with a suspended process definition and its resume dialog open', async ({
+	network,
+	operatePreviewProcessesPage,
+	makeAxeBuilder,
+}) => {
+	network.use(
+		mockCurrentUserEndpoint({
+			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
+		}),
+		mockSystemConfigurationEndpoint({
+			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
+		}),
+		mockLicenseEndpoint({
+			successResponse: HttpResponse.json(createLicense()),
+		}),
+		mockQueryProcessDefinitionsEndpoint({
+			schema: queryProcessDefinitionsRequestBodySchema.refine(({filter}) => filter?.state !== 'DRAINING'),
+			successResponse: HttpResponse.json(
+				createQueryProcessDefinitionsResponse({
+					items: [
+						createProcessDefinition({
+							processDefinitionId: 'order',
+							name: 'Order process',
+							version: 1,
+							state: 'SUSPENDED',
+						}),
+					],
+				}),
+			),
+			failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: []})),
+		}),
+		mockQueryProcessInstancesEndpoint({
+			successResponse: HttpResponse.json(createQueryProcessInstancesResponse({items: []})),
+		}),
+		mockQueryBatchOperationItemsEndpoint({
+			successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
+		}),
+		mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+		mockGetProcessDefinitionStatisticsEndpoint({
+			successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+		}),
+	);
+
+	await operatePreviewProcessesPage.goto('?active=true&process=order&version=1&enableProcessDefinitionSuspension=true');
+	await expect(operatePreviewProcessesPage.diagram).toBeVisible();
+	await expect(operatePreviewProcessesPage.suspendedBadge).toBeVisible();
+	expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
+
+	await operatePreviewProcessesPage.resumeDefinitionButton('Order process - Version 1').click();
+	await expect(operatePreviewProcessesPage.resumptionDialog).toBeVisible();
+	expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
+});
+
 test('should have no accessibility violations in batch modification mode and its helper dialog', async ({
 	network,
 	operatePreviewProcessesPage,
