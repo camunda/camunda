@@ -41,6 +41,7 @@ This is a small overview of the contents of the different modules:
 * `gateway-rest` gateway REST API implementation
 * `journal` contains the append-only log used by the consensus algorithm
 * `log-format` defines the SBE schemas, framing descriptors and wire-level reader for a partition's replicated log
+* `log-records` decodes a partition's replicated log into typed protocol records without broker dependencies
 * `logstreams` is an implementation of an append-only log backed by the filesystem
 * `metadata-store` namespaced key-value store for cluster metadata, backed by the system partition
 * `micrometer` Micrometer helpers: stateful gauges, enum meters and bounded meter caches
