@@ -845,5 +845,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48001974785",
     "updated_at": "2026-12-08T07:25:11Z",
     "cooldown_until": "2026-12-15T07:25:11Z"
+  },
+  "bcee166d": {
+    "version": "main",
+    "file": "tests/api/v2/decision-definition/business-rule-task-version-tag-api.spec.ts",
+    "titlePath": [
+      "Business rule task - FEEL version tag expression",
+      "resolves the decision version tag from a conditional FEEL expression"
+    ],
+    "last_action": "delete_branch",
+    "last_reason": "the agent produced no fix",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48001945048",
+    "updated_at": "2026-12-08T07:26:29Z",
+    "cooldown_until": "2026-12-15T07:26:29Z"
   }
 }
