@@ -618,18 +618,16 @@ public class JunitExtensionTest {
     }
 
     @Test
-    void shouldNotReportDisplayNameWhenJunitUsesItsDefault(final TestInfo testInfo)
-        throws Exception {
+    void shouldReportDisplayNameWhenJunitUsesItsDefault(final TestInfo testInfo) throws Exception {
       // given
       // when
       final CoverageTestIdentifier testRun = runTestCaseAndCaptureCoverageIdentifier(testInfo);
 
       // then
       assertThat(testInfo.getDisplayName())
-          .isEqualTo("shouldNotReportDisplayNameWhenJunitUsesItsDefault(TestInfo)");
-      assertThat(testRun.getDisplayName()).isNull();
-      assertThat(testRun.getRunName())
-          .endsWith("#shouldNotReportDisplayNameWhenJunitUsesItsDefault");
+          .isEqualTo("shouldReportDisplayNameWhenJunitUsesItsDefault(TestInfo)");
+      assertThat(testRun.getDisplayName()).isEqualTo(testInfo.getDisplayName());
+      assertThat(testRun.getRunName()).endsWith("#shouldReportDisplayNameWhenJunitUsesItsDefault");
     }
 
     /**
