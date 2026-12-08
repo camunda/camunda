@@ -51,7 +51,8 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 	const {data: runningInstancesCount} = useDefinitionRunningInstancesCount(definition.processDefinitionKey);
 
 	const mutationKey = ['deleteProcessDefinition', definition.processDefinitionKey];
-	const isOperationRunning = useIsMutating({mutationKey}) > 0;
+	const isDeletionPending = useIsMutating({mutationKey}) > 0;
+	const isOperationPending = isDeletionPending || isSuspensionPending;
 
 	const {mutate: deleteDefinition} = useMutation<void, RequestError>({
 		mutationKey,
@@ -87,10 +88,10 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 	return (
 		<>
 			<div className="ml-auto flex shrink-0 items-center gap-2 pl-4">
-				{(isOperationRunning || isSuspensionPending) && (
+				{isOperationPending && (
 					<Spinner
 						accessibleLabel={t(
-							isOperationRunning
+							isDeletionPending
 								? 'operate.processes.definitionDeletion.loadingMessage'
 								: 'operate.processes.definitionSuspension.loadingMessage',
 						)}
@@ -139,7 +140,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 											: 'operate.processes.definitionSuspension.suspendButtonTitle',
 										{name, version: definition.version},
 									)}
-									disabled={isSuspensionPending}
+									disabled={isOperationPending}
 									onClick={() => setSuspensionAction(isSuspended ? 'resume' : 'suspend')}
 								/>
 							)}
@@ -156,7 +157,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 												{name, version: definition.version},
 											)
 								}
-								disabled={isOperationRunning || hasRunningInstances}
+								disabled={isOperationPending || hasRunningInstances}
 								onClick={() => setIsDeleteModalVisible(true)}
 							/>
 						</OperationItems>
