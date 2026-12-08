@@ -5,9 +5,12 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.command;
 
-/** What a {@link Mode} reports to {@link Es9MigratorApp}, which alone maps it to an exit code. */
+import org.jspecify.annotations.NullMarked;
+
+/** What a {@link Mode} reports to {@code Es9MigratorApp}, which alone maps it to an exit code. */
+@NullMarked
 public sealed interface ModeResult {
 
   /** Everything the mode was asked to do is finished. */

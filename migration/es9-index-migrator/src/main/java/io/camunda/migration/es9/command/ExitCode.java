@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.command;
 
 /**
  * The exit-code contract between the Job and the operator's Job definition. Any other exit code

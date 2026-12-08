@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.es;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import io.camunda.configuration.Camunda;
@@ -26,16 +26,16 @@ import org.springframework.core.env.Environment;
  * as in the broker. Binding them directly avoids starting a Spring context.
  */
 @NullMarked
-final class ElasticsearchClientFactory {
+public final class ElasticsearchClientFactory {
 
   private ElasticsearchClientFactory() {}
 
-  static ElasticsearchClient create(final Environment environment) {
+  public static ElasticsearchClient create(final Environment environment) {
     return ElasticsearchConnector.forElasticsearch8(connectConfiguration(environment))
         .createClient();
   }
 
-  static ConnectConfiguration connectConfiguration(final Environment environment) {
+  public static ConnectConfiguration connectConfiguration(final Environment environment) {
     // No UnifiedConfigurationHelper is created, so the unified properties ignore legacy ones.
     final var camunda =
         Binder.get(environment).bind(Camunda.PREFIX, Camunda.class).orElseGet(Camunda::new);

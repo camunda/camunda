@@ -7,6 +7,12 @@
  */
 package io.camunda.migration.es9;
 
+import io.camunda.migration.es9.command.ExitCode;
+import io.camunda.migration.es9.command.MigrateCommand;
+import io.camunda.migration.es9.command.Mode;
+import io.camunda.migration.es9.command.ModeResult;
+import io.camunda.migration.es9.command.PrepareCommand;
+import io.camunda.migration.es9.command.RecoverCommand;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
@@ -59,6 +65,7 @@ public final class Es9MigratorApp {
   }
 
   static int execute(final Mode mode) {
+    LOG.info("Starting {}", mode.getClass().getSimpleName());
     try {
       return exitCodeOf(mode.run());
     } catch (final Exception e) {
@@ -75,7 +82,7 @@ public final class Es9MigratorApp {
           LOG.error("Exiting with {}: {}", exitCode.code(), reason);
       case ModeResult.NeedsHumanUnclean(final var reason) ->
           LOG.error("Exiting with {}: {}", exitCode.code(), reason);
-      case ModeResult.Done ignored -> {}
+      case final ModeResult.Done ignored -> LOG.info("Done, exiting with {}", exitCode.code());
     }
     return exitCode.code();
   }

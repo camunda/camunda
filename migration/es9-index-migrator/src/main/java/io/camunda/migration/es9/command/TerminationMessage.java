@@ -5,19 +5,20 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.migration.es9;
+package io.camunda.migration.es9.command;
 
+import io.camunda.migration.es9.model.Group;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Collectors;
 
-final class TerminationMessage {
+public final class TerminationMessage {
 
   private TerminationMessage() {}
 
-  static void write(final Path path, final List<Group> groups) throws IOException {
+  public static void write(final Path path, final List<Group> groups) throws IOException {
     // group ids are fixed lower-case words, so no JSON escaping is needed
     final var ids = groups.stream().map(g -> '"' + g.id() + '"').collect(Collectors.joining(","));
     Files.writeString(path, "{\"groups\":[" + ids + "]}");
