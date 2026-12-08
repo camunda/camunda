@@ -207,7 +207,11 @@ public final class LogUploader {
       // Publish lag and upload-held bytes from local progress before performing any store I/O so
       // an initial outage immediately reflects the committed backlog and its true record age.
       recordLagFromLocalProgress(
-          reader, historyId.toString(), journalFirstIndex, initialStartIndex, raftEntryReader);
+          reader,
+          uploadProgress.current().filter(p -> p.historyId().equals(historyId.toString())),
+          journalFirstIndex,
+          initialStartIndex,
+          raftEntryReader);
 
       if (!journalHasEntries
           && journalFirstIndex <= 1L
@@ -219,29 +223,6 @@ public final class LogUploader {
       final StartState start =
           resolveStartState(logId, historyId, journalFirstIndex, initialStartIndex);
       final long nextIndexToUpload = start.resumeAfterIndex() + 1L;
-      if (!journalHasEntries || nextIndexToUpload > targetIndex) {
-        recordLagAndHeldMetrics(
-            reader,
-            nextIndexToUpload,
-            start.lastPosition(),
-            journalFirstIndex,
-            initialStartIndex,
-            raftEntryReader);
-        return new UploadResult.UpToDate(start.resumeAfterIndex());
-      }
-
-      reader.seek(nextIndexToUpload);
-      if (!reader.hasNext() || reader.getNextIndex() > targetIndex) {
-        recordLagAndHeldMetrics(
-            reader,
-            nextIndexToUpload,
-            start.lastPosition(),
-            journalFirstIndex,
-            initialStartIndex,
-            raftEntryReader);
-        return new UploadResult.UpToDate(start.resumeAfterIndex());
-      }
-
       // Refine lag and held metrics after resolving start state (e.g. after store recovery).
       recordLagAndHeldMetrics(
           reader,
@@ -251,6 +232,12 @@ public final class LogUploader {
           initialStartIndex,
           raftEntryReader);
       reader.seek(nextIndexToUpload);
+      if (!journalHasEntries
+          || nextIndexToUpload > targetIndex
+          || !reader.hasNext()
+          || reader.getNextIndex() > targetIndex) {
+        return new UploadResult.UpToDate(start.resumeAfterIndex());
+      }
 
       ensureHistoryManifest(logId, history);
 
@@ -304,32 +291,29 @@ public final class LogUploader {
     }
   }
 
+  /**
+   * Records lag and held bytes from {@code localProgress}, or from the initial backup checkpoint
+   * (or journal head) when no applicable local progress exists.
+   */
   private void recordLagFromLocalProgress(
       final JournalReader reader,
-      final String historyIdText,
+      final Optional<UploadedPosition> localProgress,
       final long journalFirstIndex,
       final long initialStartIndex,
       final RaftEntryReader raftEntryReader) {
-    final var localOpt = uploadProgress.current();
-    if (localOpt.isPresent() && localOpt.get().historyId().equals(historyIdText)) {
-      final var local = localOpt.get();
-      recordLagAndHeldMetrics(
-          reader,
-          local.index() + 1L,
-          local.position(),
-          journalFirstIndex,
-          initialStartIndex,
-          raftEntryReader);
-    } else {
-      final long startBoundary = Math.max(journalFirstIndex, initialStartIndex);
-      recordLagAndHeldMetrics(
-          reader,
-          startBoundary,
-          OptionalLong.empty(),
-          journalFirstIndex,
-          initialStartIndex,
-          raftEntryReader);
-    }
+    final long nextIndexToUpload =
+        localProgress
+            .map(local -> local.index() + 1L)
+            .orElse(Math.max(journalFirstIndex, initialStartIndex));
+    final OptionalLong lastUploadedPosition =
+        localProgress.map(UploadedPosition::position).orElse(OptionalLong.empty());
+    recordLagAndHeldMetrics(
+        reader,
+        nextIndexToUpload,
+        lastUploadedPosition,
+        journalFirstIndex,
+        initialStartIndex,
+        raftEntryReader);
   }
 
   private void recordLagAndHeldMetrics(
@@ -410,28 +394,14 @@ public final class LogUploader {
 
   private void updateDeferredMetrics() {
     try (final JournalReader reader = readerSupplier.get()) {
-      final var raftEntryReader = new RaftEntryReader();
       final long journalFirstIndex = reader.seekToFirst();
-      final long initialStartIndex = initialStartIndexSupplier.getAsLong();
-      final var current = uploadProgress.current();
-      if (current.isPresent()) {
-        recordLagAndHeldMetrics(
-            reader,
-            current.get().index() + 1L,
-            current.get().position(),
-            journalFirstIndex,
-            initialStartIndex,
-            raftEntryReader);
-      } else {
-        final long startBoundary = Math.max(journalFirstIndex, initialStartIndex);
-        recordLagAndHeldMetrics(
-            reader,
-            startBoundary,
-            OptionalLong.empty(),
-            journalFirstIndex,
-            initialStartIndex,
-            raftEntryReader);
-      }
+      // The history is unknown while deferred, so any local progress is the best lag estimate.
+      recordLagFromLocalProgress(
+          reader,
+          uploadProgress.current(),
+          journalFirstIndex,
+          initialStartIndexSupplier.getAsLong(),
+          new RaftEntryReader());
     } catch (final RuntimeException e) {
       LOG.debug("Failed to refresh deferred upload lag metrics on partition {}", partitionId, e);
     }
@@ -442,51 +412,58 @@ public final class LogUploader {
       final UUID historyId,
       final long journalFirstIndex,
       final long suggestedStart) {
-    final String historyIdText = historyId.toString();
-    final var localOpt = uploadProgress.current();
-
-    if (localOpt.isPresent() && localOpt.get().historyId().equals(historyIdText)) {
-      final var local = localOpt.get();
-      if (local.index() >= journalFirstIndex - 1L) {
-        return new StartState(local.index(), local.position(), local.contiguous(), false);
-      }
-      // Local progress lags behind journal compaction (e.g. Raft snapshot transfer while missing
-      // UploadProgress broadcasts). Verify the object store before declaring a gap.
-      return recoverFromStoreOrHandleGap(
-          logId, historyId, journalFirstIndex, local.index(), !local.contiguous(), false);
+    final var anyLocal = uploadProgress.current();
+    final var local = anyLocal.filter(p -> p.historyId().equals(historyId.toString()));
+    if (local.isPresent() && local.get().index() >= journalFirstIndex - 1L) {
+      final var matching = local.get();
+      return new StartState(matching.index(), matching.position(), matching.contiguous(), false);
     }
 
-    final boolean switchingHistory = localOpt.isPresent();
-    final var storeLatest = findLatestUploadedInStore(logId, historyId, false);
-    if (storeLatest.isPresent()) {
+    // Local progress is missing, belongs to another history, or lags behind journal compaction
+    // (e.g. Raft snapshot transfer while missing UploadProgress broadcasts). Verify the object
+    // store before declaring a gap.
+    final boolean switchingHistory = anyLocal.isPresent() && local.isEmpty();
+    final boolean knownNonContiguous = local.isPresent() && !local.get().contiguous();
+    final var storeLatest = findLatestUploadedInStore(logId, historyId, knownNonContiguous);
+    if (storeLatest.isPresent() && storeLatest.get().index() >= journalFirstIndex - 1L) {
       final var recovered = storeLatest.get();
-      if (recovered.index() >= journalFirstIndex - 1L) {
-        if (switchingHistory) {
-          uploadProgress.reset(recovered);
-        } else {
-          uploadProgress.advance(recovered);
-        }
-        progressListener.accept(recovered);
-        return new StartState(
-            recovered.index(), recovered.position(), recovered.contiguous(), false);
+      LOG.info(
+          "Recovered upload progress from object store on partition {} (local index {} -> store index {})",
+          partitionId,
+          local.isPresent() ? local.get().index() : "none",
+          recovered.index());
+      if (switchingHistory) {
+        uploadProgress.reset(recovered);
+      } else {
+        uploadProgress.advance(recovered);
       }
+      progressListener.accept(recovered);
+      return new StartState(recovered.index(), recovered.position(), recovered.contiguous(), false);
+    }
+
+    if (storeLatest.isPresent()) {
+      final long storeIndex = storeLatest.get().index();
       // If uploads were previously disabled (clearing local progress) and a newer confirmed backup
       // checkpoint now exists at or past the compacted journal start, honor that newer checkpoint
       // as the restart boundary while preserving the discontinuity from the stale store tail.
-      if (suggestedStart > recovered.index() + 1L && suggestedStart >= journalFirstIndex) {
+      if (local.isEmpty()
+          && suggestedStart > storeIndex + 1L
+          && suggestedStart >= journalFirstIndex) {
         LOG.info(
             "Resuming log uploads on partition {} from newer confirmed backup checkpoint index {} (stale store tail was {}, journal starts at {}); marking range non-contiguous",
             partitionId,
             suggestedStart,
-            recovered.index(),
+            storeIndex,
             journalFirstIndex);
         return new StartState(suggestedStart - 1L, OptionalLong.empty(), false, switchingHistory);
       }
       return handleVerifiedGap(
-          recovered.index() + 1L,
-          journalFirstIndex,
-          OptionalLong.of(recovered.index()),
-          switchingHistory);
+          storeIndex + 1L, journalFirstIndex, OptionalLong.of(storeIndex), switchingHistory);
+    }
+
+    if (local.isPresent()) {
+      return handleVerifiedGap(
+          local.get().index() + 1L, journalFirstIndex, OptionalLong.empty(), switchingHistory);
     }
 
     // No segments exist in this history yet; start at the last confirmed backup checkpoint index
@@ -498,41 +475,6 @@ public final class LogUploader {
     }
     final long startIndex = Math.max(journalFirstIndex, suggestedStart);
     return new StartState(startIndex - 1L, OptionalLong.empty(), true, switchingHistory);
-  }
-
-  private StartState recoverFromStoreOrHandleGap(
-      final LogId logId,
-      final UUID historyId,
-      final long journalFirstIndex,
-      final long localLastIndex,
-      final boolean knownNonContiguous,
-      final boolean switchingHistory) {
-    final var storeLatest = findLatestUploadedInStore(logId, historyId, knownNonContiguous);
-    if (storeLatest.isPresent()) {
-      final var recovered = storeLatest.get();
-      if (recovered.index() >= journalFirstIndex - 1L) {
-        LOG.info(
-            "Recovered upload progress from object store on partition {} (local index {} -> store index {})",
-            partitionId,
-            localLastIndex,
-            recovered.index());
-        if (switchingHistory) {
-          uploadProgress.reset(recovered);
-        } else {
-          uploadProgress.advance(recovered);
-        }
-        progressListener.accept(recovered);
-        return new StartState(
-            recovered.index(), recovered.position(), recovered.contiguous(), false);
-      }
-      return handleVerifiedGap(
-          recovered.index() + 1L,
-          journalFirstIndex,
-          OptionalLong.of(recovered.index()),
-          switchingHistory);
-    }
-    return handleVerifiedGap(
-        localLastIndex + 1L, journalFirstIndex, OptionalLong.empty(), switchingHistory);
   }
 
   private StartState handleVerifiedGap(
