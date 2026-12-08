@@ -247,6 +247,11 @@ public final class IndexCopier {
         sourceCount,
         tmpCount,
         changed);
+    return failsVerification(sourceCount, tmpCount, changed);
+  }
+
+  static boolean failsVerification(
+      final long sourceCount, final long tmpCount, final boolean changed) {
     return changed || sourceCount != tmpCount;
   }
 
@@ -322,7 +327,7 @@ public final class IndexCopier {
   }
 
   /** Built as JSON because the typed request leaves out an empty {@code _meta}, which clears it. */
-  private static StringReader metaBody(final Map<String, JsonData> meta) {
+  static StringReader metaBody(final Map<String, JsonData> meta) {
     final var body = JSON.createObjectNode();
     final var entries = body.putObject("_meta");
     try {
@@ -362,7 +367,7 @@ public final class IndexCopier {
   }
 
   /** What the source looked like before the copy, which the clone must give back. */
-  private static final class Original {
+  static final class Original {
     private final String name;
     private final IndexState state;
     private final ObjectNode settingsTree;

@@ -23,6 +23,7 @@ dependencies {
   testImplementation(libs.org.testcontainers.testcontainers)
   testImplementation(libs.org.testcontainers.testcontainers.elasticsearch)
   testImplementation(libs.org.assertj.assertj.core)
+  testImplementation(libs.org.mockito.mockito.core)
 }
 
 description = "ES9 Index Migrator"
