@@ -14,9 +14,11 @@ import {
   TableContainer,
   TableHeader,
   TableToolbarContent,
+  TableToolbarSearch,
 } from '@carbon/react';
 
 import EntityList from './EntityList';
+import ListItemAction from './ListItemAction';
 
 const props: ComponentProps<typeof EntityList> = {
   title: 'EntityList Name',
@@ -218,4 +220,48 @@ it('should render action and pass disabled and tabIndex props', () => {
     disabled: false,
     tabIndex: 0,
   });
+});
+
+it('should bind row actions to the matching entity after filtering', () => {
+  // given
+  const firstAction = {icon: 'copy', text: 'Copy first', action: jest.fn()};
+  const lastAction = {icon: 'copy', text: 'Copy blank', action: jest.fn()};
+  const rows = [
+    {...props.rows[0]!, id: 'firstId', name: 'Copy test', actions: [firstAction]},
+    {...props.rows[1]!, id: 'middleId', name: 'Other dashboard', actions: []},
+    {...props.rows[2]!, id: 'lastId', name: 'Blank dashboard', actions: [lastAction]},
+  ];
+  const node = shallow(<EntityList {...props} rows={rows} headers={['Name']} />);
+  const dataTable = node.find(DataTable).dive();
+
+  // when
+  dataTable.find(TableToolbarSearch).simulate('change', {target: {value: 'blank'}});
+
+  // then
+  const rowActions = dataTable.find(ListItemAction);
+  expect(rowActions).toHaveLength(1);
+  expect(rowActions.prop('actions')).toEqual([lastAction]);
+});
+
+it('should match the search word against the entity of each row id', () => {
+  // given
+  const node = shallow(<EntityList {...props} headers={['Name']} />);
+  const filterRows = node.find(DataTable).prop('filterRows');
+
+  // when
+  // Carbon may pass the row ids in a different order than the rows prop, e.g. after sorting
+  const filteredIds = filterRows({
+    rowIds: ['aReportId', 'aDashboardId', 'aCollectionId'],
+    headers: [{key: '0', header: 'Name'}],
+    cellsById: {
+      'aReportId:0': {info: {header: '0'}},
+      'aDashboardId:0': {info: {header: '0'}},
+      'aCollectionId:0': {info: {header: '0'}},
+    },
+    getCellId: (rowId: string, key: string) => `${rowId}:${key}`,
+    inputValue: 'aReport',
+  });
+
+  // then
+  expect(filteredIds).toEqual(['aReportId']);
 });
