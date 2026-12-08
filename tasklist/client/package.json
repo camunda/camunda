@@ -111,6 +111,11 @@
     "vite-tsconfig-paths": "5.1.4",
     "vitest": "3.2.7"
   },
+  "overrides": {
+    "@bpmn-io/form-js-viewer": {
+      "dompurify": "3.5.0"
+    }
+  },
   "scarfSettings": {
     "enabled": false
   },
