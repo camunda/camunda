@@ -158,14 +158,20 @@ public class OidcAccessTokenDecoderFactory {
       try {
         return delegate.decode(token);
       } catch (final JwtException ex) {
-        if (ex.getCause() instanceof final JWKSetUnavailableException unavailable
-            && !(unavailable instanceof JWKSetParseException)) {
+        if (isJwksRetrievalFailure(ex.getCause())) {
           throw new IdentityProviderUnavailableException(
-              "The JWK Set of the identity provider cannot be retrieved", unavailable);
+              "The JWK Set of the identity provider cannot be retrieved",
+              (JWKSetUnavailableException) ex.getCause());
         }
         throw ex;
       }
     };
+  }
+
+  /** Whether the failure means the JWK Set could not be fetched, which a client may retry. */
+  static boolean isJwksRetrievalFailure(final Throwable failure) {
+    return failure instanceof JWKSetUnavailableException
+        && !(failure instanceof JWKSetParseException);
   }
 
   /**

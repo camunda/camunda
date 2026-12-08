@@ -22,8 +22,15 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Sources are tried in order. A source that throws a {@link KeySourceException} is logged at
  * debug level, with exception types only, and the next source is tried; {@link
- * JwksFailureLoggingSource} reports the outage at warn level. If all sources return empty or fail,
- * the last exception is rethrown, or an empty list is returned if none failed.
+ * JwksFailureLoggingSource} reports the outage at warn level.
+ *
+ * <p>If no source has the key, the result does not depend on the order of the sources:
+ *
+ * <ul>
+ *   <li>If a source could not be reached, its retrieval failure is thrown (503).
+ *   <li>If not, the last other failure is thrown.
+ *   <li>If every source answered, the result is an empty list (401).
+ * </ul>
  *
  * <p>This class is thread-safe: the source list is immutable and each delegate {@link JWKSource} is
  * responsible for its own internal thread safety.
@@ -42,7 +49,8 @@ public class CompositeJWKSource<C extends SecurityContext> implements JWKSource<
 
   @Override
   public List<JWK> get(final JWKSelector jwkSelector, final C context) throws KeySourceException {
-    KeySourceException lastException = null;
+    KeySourceException unreachable = null;
+    KeySourceException otherFailure = null;
 
     for (int i = 0; i < sources.size(); i++) {
       final JWKSource<C> source = sources.get(i);
@@ -58,14 +66,22 @@ public class CompositeJWKSource<C extends SecurityContext> implements JWKSource<
         } else {
           LOG.debug("JWK source [{}] failed ({}); no further sources to try", source, reason);
         }
-        lastException = e;
+        if (OidcAccessTokenDecoderFactory.isJwksRetrievalFailure(e)) {
+          if (unreachable == null) {
+            unreachable = e;
+          }
+        } else {
+          otherFailure = e;
+        }
       }
     }
 
-    if (lastException != null) {
-      throw lastException;
+    if (unreachable != null) {
+      throw unreachable;
     }
-
+    if (otherFailure != null) {
+      throw otherFailure;
+    }
     return List.of();
   }
 }
