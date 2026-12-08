@@ -64,9 +64,9 @@ runs:
           ${{ inputs.fossa-api-key-vault-path }} ${{ inputs.fossa-api-key-vault-key }} | FOSSA_API_KEY;
     - name: Get FOSSA context
       id: fossa-context
-      uses: camunda/infra-global-github-actions/fossa/info@398dd6792ed2a09edb9eb0e401cd7adedc010332 # fossa-1.1.4
+      uses: camunda/infra-global-github-actions/fossa/info@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
     - name: Wait for FOSSA scan completion
-      uses: camunda/infra-global-github-actions/fossa/wait-for-scan@398dd6792ed2a09edb9eb0e401cd7adedc010332 # fossa-1.1.4
+      uses: camunda/infra-global-github-actions/fossa/wait-for-scan@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         branch: ${{ steps.fossa-context.outputs.head-ref }}
@@ -74,7 +74,7 @@ runs:
         revision-id: ${{ inputs.revision-id }}
         dry-run: ${{ inputs.dry-run }}
     - name: Create FOSSA releases and generate reports
-      uses: camunda/infra-global-github-actions/fossa/release@398dd6792ed2a09edb9eb0e401cd7adedc010332 # fossa-1.1.4
+      uses: camunda/infra-global-github-actions/fossa/release@9547751e1748d096c559639f012fd6c20315e8ab # fossa-1.1.5
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         branch: ${{ steps.fossa-context.outputs.head-ref }}
