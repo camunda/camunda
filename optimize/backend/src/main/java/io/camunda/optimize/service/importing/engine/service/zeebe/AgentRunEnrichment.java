@@ -21,9 +21,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Calculates the process data of a completed agent run: its incidents, its failure reasons and the
@@ -33,11 +30,22 @@ import java.util.regex.Pattern;
  * <p>The calculation reads only its arguments, so the same inputs always give the same result. This
  * lets the enrichment job calculate a run again after a late incident.
  *
- * <p>The incident import stores the element instance key of an incident in {@code activityId}, and
- * the process import later replaces it with the element ID. An incident with the key belongs to the
- * run that holds this key. An incident with the element ID belongs to the runs of the process
- * instance with this element; when there are several, the time of the incident decides. Runs at the
- * same time (a parallel multi-instance agent) all get the incident.
+ * <p>The incident import stores the element instance key of an incident in {@code activityId}. A
+ * write of the process instance replaces it with the element ID as soon as the process instance has
+ * this element instance, which is usually right away. An incident with the key belongs to the run
+ * that holds this key. An agent incident with the element ID belongs to the run that holds an
+ * element instance of the agent that was open at the incident time: the connector adds the element
+ * instance to the run before it calls the model, so a failed model call is on its run. An incident
+ * on an element instance that no run holds, for example one that fails in its input mapping and
+ * never goes on, is on no run. If the turn goes on after the incident is resolved, the run then
+ * holds the element instance and gets the incident. A tool incident with the element ID belongs to
+ * the runs of the process instance with this tool; when there are several, the time of the incident
+ * decides. No run gets an incident from before its start.
+ *
+ * <p>One incident can count for several runs: an agent incident when parallel element instances of
+ * the agent were open at its time, and a tool incident when several runs with the tool were active
+ * at its time or share the latest start before it. Summing {@code toolIncidentCount} or counting
+ * runs with {@code hasIncident} can therefore exceed the number of incidents.
  */
 public final class AgentRunEnrichment {
 
@@ -49,11 +57,13 @@ public final class AgentRunEnrichment {
   static final int MAX_MESSAGE_LENGTH = 500;
 
   private static final String ERROR_VARIABLES_MARKER = " | Error variables: ";
-  private static final Pattern ERROR_CODE =
-      Pattern.compile("[{,]\\s*code=([A-Za-z0-9_.-]+)\\s*[,}]");
-  private static final Comparator<IncidentDto> BY_CREATE_TIME =
+  private static final String NO_KEY = "-1";
+  private static final String ERROR_OBJECT_START = "{error={";
+  private static final String CODE_KEY = "code=";
+  private static final Comparator<IncidentDto> BY_TIME =
       Comparator.comparing(
-          IncidentDto::getCreateTime, Comparator.nullsLast(Comparator.naturalOrder()));
+              AgentRunEnrichment::incidentTime, Comparator.nullsLast(Comparator.naturalOrder()))
+          .thenComparing(IncidentDto::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
   private AgentRunEnrichment() {}
 
@@ -67,7 +77,7 @@ public final class AgentRunEnrichment {
    *     is not the run's own process instance; null when unknown
    * @param now the enrichment time
    */
-  public static Result calculate(
+  static Result calculate(
       final AgentRunDto run,
       final List<AgentRunDto> runsOfProcessInstance,
       final ProcessInstanceDto processInstance,
@@ -80,36 +90,12 @@ public final class AgentRunEnrichment {
     final List<IncidentDto> agentIncidents = new ArrayList<>();
     final List<IncidentDto> toolIncidents = new ArrayList<>();
     for (final IncidentDto incident : processInstance.getIncidents()) {
-      final String activityId = incident.getActivityId();
-      if (activityId == null) {
+      if (incident.getActivityId() == null) {
         continue;
       }
-      if (run.getFlowNodeInstanceIds().contains(activityId)) {
+      if (isAgentIncidentOfRun(incident, run, runs, processInstance, elementIdByInstanceKey)) {
         agentIncidents.add(incident);
-        continue;
-      }
-      final boolean isInstanceKey = elementIdByInstanceKey.containsKey(activityId);
-      final String elementId = isInstanceKey ? elementIdByInstanceKey.get(activityId) : activityId;
-      if (Objects.equals(elementId, run.getFlowNodeId())) {
-        final Optional<AgentRunDto> owner =
-            isInstanceKey ? ownerOfInstanceKey(runs, activityId) : Optional.empty();
-        final boolean isOfRun =
-            owner.isPresent()
-                ? isSameRun(owner.get(), run)
-                : isOfRunByTime(
-                    run,
-                    runs.stream()
-                        .filter(other -> Objects.equals(other.getFlowNodeId(), elementId))
-                        .toList(),
-                    incident.getCreateTime());
-        if (isOfRun) {
-          agentIncidents.add(incident);
-        }
-      } else if (toolFlowNodeIds(run).contains(elementId)
-          && isOfRunByTime(
-              run,
-              runs.stream().filter(other -> toolFlowNodeIds(other).contains(elementId)).toList(),
-              incident.getCreateTime())) {
+      } else if (isToolIncidentOfRun(incident, run, runs, elementIdByInstanceKey)) {
         toolIncidents.add(incident);
       }
     }
@@ -132,7 +118,13 @@ public final class AgentRunEnrichment {
 
   /**
    * The error code of the connector that raised the incident, from the error variables the
-   * connector runtime adds to the incident message. Null when the message has none.
+   * connector runtime adds to the incident message as {@code {error={type=..., message=...,
+   * code=..., variables={...}}}}. Only the {@code code} key of the error object itself counts: the
+   * nested {@code variables} can hold a {@code code} of their own, such as one from an HTTP
+   * response. The map is printed without escaping, so a brace or {@code ", code="} inside the
+   * message text can still mislead this. A code is free text, for example {@code Failed to upload
+   * file}, so it ends only at a comma or a closing brace. Null when the error object has no code,
+   * or when the message ends before the code does.
    */
   static String errorCode(final String incidentMessage) {
     if (incidentMessage == null) {
@@ -142,14 +134,52 @@ public final class AgentRunEnrichment {
     if (markerIndex < 0) {
       return null;
     }
-    final Matcher matcher =
-        ERROR_CODE.matcher(
-            incidentMessage.substring(markerIndex + ERROR_VARIABLES_MARKER.length()));
-    String code = null;
-    while (matcher.find()) {
-      code = matcher.group(1);
+    final String variables =
+        incidentMessage.substring(markerIndex + ERROR_VARIABLES_MARKER.length());
+    final int errorIndex = variables.indexOf(ERROR_OBJECT_START);
+    if (errorIndex < 0) {
+      return null;
     }
-    return code;
+    int depth = 0;
+    boolean atKey = true;
+    for (int i = errorIndex + ERROR_OBJECT_START.length(); i < variables.length(); i++) {
+      final char c = variables.charAt(i);
+      if (depth == 0 && atKey) {
+        if (c == ' ') {
+          continue;
+        }
+        atKey = false;
+        if (variables.startsWith(CODE_KEY, i)) {
+          return codeValue(variables, i + CODE_KEY.length());
+        }
+      }
+      if (c == '{') {
+        depth++;
+      } else if (c == '}') {
+        if (depth == 0) {
+          return null;
+        }
+        depth--;
+      } else if (c == ',' && depth == 0) {
+        atKey = true;
+      }
+    }
+    return null;
+  }
+
+  private static String codeValue(final String variables, final int start) {
+    int end = start;
+    while (end < variables.length()
+        && variables.charAt(end) != ','
+        && variables.charAt(end) != '}') {
+      end++;
+    }
+    // The connector runtime cuts long incident messages, which can cut a code in half.
+    if (end == variables.length()) {
+      return null;
+    }
+    final String code = variables.substring(start, end).trim();
+    return code.isEmpty() ? null : code;
   }
 
   private static List<AgentRunDto> withRun(
@@ -174,22 +204,100 @@ public final class AgentRunEnrichment {
     return elementIds;
   }
 
-  private static Optional<AgentRunDto> ownerOfInstanceKey(
-      final List<AgentRunDto> runs, final String instanceKey) {
-    return runs.stream()
-        .filter(other -> other.getFlowNodeInstanceIds().contains(instanceKey))
-        .findFirst();
+  private static boolean isAgentIncidentOfRun(
+      final IncidentDto incident,
+      final AgentRunDto run,
+      final List<AgentRunDto> runs,
+      final ProcessInstanceDto processInstance,
+      final Map<String, String> elementIdByInstanceKey) {
+    final String activityId = incident.getActivityId();
+    final OffsetDateTime time = incidentTime(incident);
+    if (isBeforeStart(run, time)) {
+      return false;
+    }
+    if (run.getFlowNodeInstanceIds().contains(activityId)) {
+      return true;
+    }
+    if (elementIdByInstanceKey.containsKey(activityId)) {
+      return false;
+    }
+    if (!Objects.equals(activityId, run.getFlowNodeId())) {
+      return false;
+    }
+    if (time == null) {
+      return runs.stream().filter(other -> isOfElement(other, activityId)).count() == 1;
+    }
+    return processInstance.getFlowNodeInstances().stream()
+        .filter(
+            flowNodeInstance ->
+                run.getFlowNodeInstanceIds().contains(flowNodeInstance.getFlowNodeInstanceId()))
+        .anyMatch(flowNodeInstance -> isOpenAt(flowNodeInstance, time, run.getStartDate()));
+  }
+
+  private static boolean isToolIncidentOfRun(
+      final IncidentDto incident,
+      final AgentRunDto run,
+      final List<AgentRunDto> runs,
+      final Map<String, String> elementIdByInstanceKey) {
+    final String elementId =
+        elementIdByInstanceKey.getOrDefault(incident.getActivityId(), incident.getActivityId());
+    return toolFlowNodeIds(run).contains(elementId)
+        && isOfRunByTime(
+            run,
+            runs.stream().filter(other -> toolFlowNodeIds(other).contains(elementId)).toList(),
+            incidentTime(incident));
+  }
+
+  private static boolean isOfElement(final AgentRunDto run, final String elementId) {
+    return Objects.equals(run.getFlowNodeId(), elementId);
+  }
+
+  /** Without its CREATED record, an incident has only the time it was resolved. */
+  private static OffsetDateTime incidentTime(final IncidentDto incident) {
+    return incident.getCreateTime() != null ? incident.getCreateTime() : incident.getEndTime();
   }
 
   /**
-   * Picks the runs of the incident among the runs with the incident's element. One run gets it
-   * without a check. Of several, the runs active at the incident time get it: from their start to
-   * their last reported usage. A failed model call reports no usage, so an incident after the last
-   * usage of every run goes to the latest run that started before it.
+   * An incident from before the run started is about entering the agent element, for example its
+   * input mapping, not about the agent. A run imported without its CREATED record starts at its
+   * oldest record Optimize still reads, so incidents before that record are not counted.
+   */
+  private static boolean isBeforeStart(final AgentRunDto run, final OffsetDateTime time) {
+    return time != null && run.getStartDate() != null && time.isBefore(run.getStartDate());
+  }
+
+  /**
+   * The start of an element instance comes from its ELEMENT_ACTIVATING record. Without that record,
+   * the instance counts as open from {@code startIfMissing}.
+   */
+  private static boolean isOpenAt(
+      final FlowNodeInstanceDto flowNodeInstance,
+      final OffsetDateTime time,
+      final OffsetDateTime startIfMissing) {
+    final OffsetDateTime start =
+        flowNodeInstance.getStartDate() != null ? flowNodeInstance.getStartDate() : startIfMissing;
+    final OffsetDateTime end = flowNodeInstance.getEndDate();
+    return start != null && !time.isBefore(start) && (end == null || !time.isAfter(end));
+  }
+
+  /**
+   * Picks the runs of a tool incident among the runs with the tool. No run gets an incident from
+   * before its start. A failed tool reports no usage, so the window of a run has no end: a single
+   * run gets every later incident of its tools, and a tool runs only inside a run, so a later run
+   * of the same agent takes the incidents from its own start. Of several runs, the runs active at
+   * the incident time get it: from their start to their last reported usage. Otherwise the runs
+   * that started latest before it get it; parallel runs can share that start, so they all get it.
+   * Without a time, only a single run gets the incident.
    */
   private static boolean isOfRunByTime(
       final AgentRunDto run, final List<AgentRunDto> candidates, final OffsetDateTime time) {
-    if (candidates.size() <= 1 || time == null) {
+    if (time == null) {
+      return candidates.size() <= 1;
+    }
+    if (isBeforeStart(run, time)) {
+      return false;
+    }
+    if (candidates.size() <= 1) {
       return true;
     }
     final List<AgentRunDto> active =
@@ -198,15 +306,11 @@ public final class AgentRunEnrichment {
       return active.stream().anyMatch(candidate -> isSameRun(candidate, run));
     }
     return candidates.stream()
-        .filter(candidate -> candidate.getStartDate() != null)
-        .filter(candidate -> !candidate.getStartDate().isAfter(time))
-        .max(Comparator.comparing(AgentRunDto::getStartDate))
-        .or(
-            () ->
-                candidates.stream()
-                    .filter(candidate -> candidate.getStartDate() != null)
-                    .min(Comparator.comparing(AgentRunDto::getStartDate)))
-        .map(latest -> isSameRun(latest, run))
+        .map(AgentRunDto::getStartDate)
+        .filter(Objects::nonNull)
+        .filter(start -> !start.isAfter(time))
+        .max(Comparator.naturalOrder())
+        .map(latestStart -> run.getStartDate() != null && latestStart.isEqual(run.getStartDate()))
         .orElse(true);
   }
 
@@ -226,9 +330,12 @@ public final class AgentRunEnrichment {
     return Objects.equals(one.getAgentInstanceId(), other.getAgentInstanceId());
   }
 
+  /** The agent record has no root key, {@code -1}, for a process instance from before 8.8. */
   private static boolean isOwnProcessInstanceTheRoot(final AgentRunDto run) {
-    return run.getRootProcessInstanceId() == null
-        || run.getRootProcessInstanceId().equals(run.getProcessInstanceId());
+    final String rootProcessInstanceId = run.getRootProcessInstanceId();
+    return rootProcessInstanceId == null
+        || NO_KEY.equals(rootProcessInstanceId)
+        || rootProcessInstanceId.equals(run.getProcessInstanceId());
   }
 
   private static List<FailureReasonDto> limitReasons(final AgentRunDto run) {
@@ -252,7 +359,7 @@ public final class AgentRunEnrichment {
       final Map<String, String> elementIdByInstanceKey) {
     final Map<List<String>, FailureReasonDto> reasons = new LinkedHashMap<>();
     incidents.stream()
-        .sorted(BY_CREATE_TIME)
+        .sorted(BY_TIME)
         .forEach(
             incident -> {
               final String elementId =
@@ -269,7 +376,7 @@ public final class AgentRunEnrichment {
                         created.setKind(kind);
                         created.setFlowNodeId(elementId);
                         created.setErrorType(errorCode);
-                        created.setMessage(truncate(incident.getIncidentMessage()));
+                        created.setMessage(messageWithoutErrorVariables(incident));
                         created.setCount(0L);
                         return created;
                       });
@@ -278,18 +385,35 @@ public final class AgentRunEnrichment {
     return new ArrayList<>(reasons.values());
   }
 
+  /**
+   * The error variables can hold response bodies, tokens or personal data. History cleanup does not
+   * reach the agent run index, so the copy of the message leaves them out and keeps only the start.
+   */
+  private static String messageWithoutErrorVariables(final IncidentDto incident) {
+    final String message = incident.getIncidentMessage();
+    if (message == null) {
+      return null;
+    }
+    final int markerIndex = message.indexOf(ERROR_VARIABLES_MARKER);
+    return truncate(markerIndex < 0 ? message : message.substring(0, markerIndex));
+  }
+
   private static String truncate(final String message) {
-    if (message == null || message.length() <= MAX_MESSAGE_LENGTH) {
+    if (message.length() <= MAX_MESSAGE_LENGTH) {
       return message;
     }
-    return message.substring(0, MAX_MESSAGE_LENGTH);
+    final int end =
+        Character.isHighSurrogate(message.charAt(MAX_MESSAGE_LENGTH - 1))
+            ? MAX_MESSAGE_LENGTH - 1
+            : MAX_MESSAGE_LENGTH;
+    return message.substring(0, end);
   }
 
   /**
    * The enrichment fields of a run, for a partial update that leaves the fields from the agent
    * record alone.
    */
-  public record Result(
+  record Result(
       boolean hasIncident,
       long toolIncidentCount,
       List<FailureReasonDto> failureReasons,
