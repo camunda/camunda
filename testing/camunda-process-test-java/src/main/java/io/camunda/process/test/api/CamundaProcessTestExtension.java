@@ -31,13 +31,13 @@ import io.camunda.process.test.impl.lifecycle.CamundaProcessTestLifecycleImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeDefaults;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -46,6 +46,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
 import org.junit.jupiter.api.extension.ExtensionContext.Store;
 import org.junit.platform.commons.util.AnnotationUtils;
+import org.junit.platform.commons.util.ClassUtils;
 import org.junit.platform.commons.util.ExceptionUtils;
 import org.junit.platform.commons.util.ReflectionUtils;
 import org.slf4j.Logger;
@@ -270,15 +271,23 @@ public class CamundaProcessTestExtension
   }
 
   /**
-   * Returns the {@code @DisplayName} annotation value for the test method, or {@code null} if no
-   * explicit display name is set.
+   * Returns the display name resolved by JUnit for this test invocation, or {@code null} if it is
+   * JUnit's default name for the test method (e.g. {@code test(String)}), so that the coverage
+   * report does not show the method name twice.
    */
   private static String getDisplayName(final ExtensionContext context) {
     return context
         .getTestMethod()
-        .flatMap(m -> AnnotationUtils.findAnnotation(m, DisplayName.class))
-        .map(DisplayName::value)
+        .filter(method -> !context.getDisplayName().equals(defaultDisplayName(method)))
+        .map(method -> context.getDisplayName())
         .orElse(null);
+  }
+
+  /** JUnit's default display name for a method, e.g. {@code test(String, int)}. */
+  private static String defaultDisplayName(final Method method) {
+    final String parameterTypes =
+        ClassUtils.nullSafeToString(Class::getSimpleName, method.getParameterTypes());
+    return method.getName() + "(" + parameterTypes + ")";
   }
 
   @Override
