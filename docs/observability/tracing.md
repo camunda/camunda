@@ -62,9 +62,16 @@ Reading a trace:
 - **Rejections**: business rejections are recorded as `camunda.rejection.type` without setting error
   status. Exception: when a processor raises the rejection as an exception and turns it into a
   rejection in its error handling (for example an invalid resource in a deployment), the broker
-  `camunda.stream_processor` spans also have error status and an `exception` event, which keeps the
-  stack trace. To count only unexpected broker errors, exclude spans that carry
-  `camunda.rejection.type` from error-rate queries and tail-sampling rules.
+  `camunda.stream_processor` span and its `camunda.stream_processor.process` child also have error
+  status and an `exception` event, which keeps the stack trace. Unexpected processing errors are
+  returned as rejections too, with `camunda.rejection.type` set to `PROCESSING_ERROR` or
+  `EXCEEDED_BATCH_RECORD_SIZE`; the gateway reports these two types as internal errors. To count only
+  unexpected broker errors:
+  - In error-rate queries on `camunda.stream_processor` spans, exclude spans whose
+    `camunda.rejection.type` has any other value.
+  - The `camunda.stream_processor.process` child doesn't carry `camunda.rejection.type`. Queries and
+    tail-sampling rules that match error status on any span of a trace must check the attribute on
+    the parent `camunda.stream_processor` span instead.
 
 ## Known gaps
 
