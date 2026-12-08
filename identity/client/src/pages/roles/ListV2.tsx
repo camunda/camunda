@@ -11,7 +11,7 @@ import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { roleQueries } from "src/utility/api/roles/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
 import EntityList from "src/components/entityListV2";
@@ -43,6 +43,7 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...roleQueries.search(pageParams),
     select: addRoleId,
@@ -62,7 +63,14 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
 
   const showDetails = ({ roleId }: Role) => navigate(roleId);
 
-  const shouldShowEmptyState = success && !search && !roles?.items.length;
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    roles?.page?.totalItems,
+    isFetching,
+  );
+
+  const shouldShowEmptyState = success && !search && !roles?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader

@@ -10,7 +10,7 @@ import { FC } from "react";
 import { Trash2 } from "@camunda/design-system/icons";
 import useTranslate from "src/utility/localization";
 import { useQuery } from "@tanstack/react-query";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { tenantQueries } from "src/utility/api/tenants/queries";
 import EntityList from "src/components/entityListV2";
 import { useEntityModal } from "src/components/modalV2";
@@ -33,6 +33,7 @@ const MappingRules: FC<MappingRulesProps> = ({ tenantId }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...tenantQueries.mappingRules(tenantId, pageParams),
     select: (data) => ({
@@ -44,8 +45,15 @@ const MappingRules: FC<MappingRulesProps> = ({ tenantId }) => {
     }),
   });
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    mappingRules?.page?.totalItems,
+    isFetching,
+  );
+
   const isAssignedMappingRulesListEmpty =
-    !mappingRules || mappingRules.items?.length === 0;
+    !mappingRules || mappingRules.page.totalItems === 0;
 
   const [assignMappingRules, assignMappingRulesModal] = useEntityModal(
     AssignMappingRulesModal,

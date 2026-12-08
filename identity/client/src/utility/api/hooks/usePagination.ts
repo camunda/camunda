@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { QueryPage } from "@camunda/camunda-api-zod-schemas/8.10";
 
 export type PageSearchParams = {
@@ -159,4 +159,18 @@ const usePagination = (
   };
 };
 
+const useClampPageNumber = (
+  page: Page,
+  setPageNumber: (newPage: number) => void,
+  totalItems: number | undefined,
+  isFetching: boolean,
+) => {
+  useEffect(() => {
+    if (isFetching || !totalItems) return;
+    const lastPage = Math.ceil(totalItems / page.pageSize);
+    if (page.pageNumber > lastPage) setPageNumber(lastPage);
+  }, [page.pageNumber, page.pageSize, totalItems, isFetching, setPageNumber]);
+};
+
+export { useClampPageNumber };
 export default usePagination;
