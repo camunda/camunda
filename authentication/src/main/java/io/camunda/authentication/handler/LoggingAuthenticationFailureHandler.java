@@ -8,7 +8,6 @@
 package io.camunda.authentication.handler;
 
 import com.nimbusds.jose.jwk.source.JWKSetParseException;
-import io.camunda.authentication.config.FailureDescription;
 import io.camunda.authentication.exception.IdentityProviderUnavailableException;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletException;
@@ -77,10 +76,9 @@ public class LoggingAuthenticationFailureHandler implements AuthenticationFailur
     }
 
     // The JWK Set source has already reported an unparsable set at WARN, once a minute per source.
-    if (causedByAnUnparsableJwkSet(exception)) {
-      if (LOG.isDebugEnabled()) {
-        LOG.debug("The JWK Set could not be parsed ({})", FailureDescription.describe(exception));
-      }
+    final var parseFailure = findUnparsableJwkSet(exception);
+    if (parseFailure != null) {
+      LOG.debug("The JWK Set could not be parsed ({})", parseFailure.getClass().getSimpleName());
     } else {
       LOG.warn("A technical authentication problem occurred", exception);
     }
@@ -91,14 +89,14 @@ public class LoggingAuthenticationFailureHandler implements AuthenticationFailur
     response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
   }
 
-  private static boolean causedByAnUnparsableJwkSet(final Throwable exception) {
+  private static Throwable findUnparsableJwkSet(final Throwable exception) {
     Throwable cause = exception.getCause();
     for (int depth = 0; cause != null && depth < 4; depth++) {
       if (cause instanceof JWKSetParseException) {
-        return true;
+        return cause;
       }
       cause = cause.getCause();
     }
-    return false;
+    return null;
   }
 }

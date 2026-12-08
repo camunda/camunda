@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
  * the message the JDK or Nimbus gives it; the URL and the reason phrase around it are left out. A
  * 404 already reads {@code FileNotFoundException}.
  */
-public final class FailureDescription {
+final class FailureDescription {
 
   /** Enough of the chain to name a root cause without turning a log line into a stack trace. */
   private static final int MAX_CAUSE_DEPTH = 4;
@@ -32,7 +32,7 @@ public final class FailureDescription {
 
   private FailureDescription() {}
 
-  public static String describe(final Throwable failure) {
+  static String describe(final Throwable failure) {
     final var types = new ArrayList<String>();
     for (var cause = failure;
         cause != null && types.size() < MAX_CAUSE_DEPTH;
