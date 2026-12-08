@@ -42,6 +42,10 @@ import org.jspecify.annotations.NullMarked;
  * <p>When the root process instance completes or terminates, {@link #endCaseIfExists} writes the
  * {@link CaseIntent#COMPLETED} or {@link CaseIntent#TERMINATED} event with the full case in the
  * same processing step. Applying it removes the case from the state.
+ *
+ * <p>The case also follows the suspension and resumption of its root process instance: the {@link
+ * CaseIntent#SUSPENDED} and {@link CaseIntent#RESUMED} events are written with the process
+ * instance's events, and carry the case in the matching state.
  */
 @NullMarked
 public final class CaseBehavior {
@@ -146,17 +150,44 @@ public final class CaseBehavior {
    */
   public void endCaseIfExists(
       final long processInstanceKey, final ProcessInstanceIntent processEnd) {
+    if (processEnd == ProcessInstanceIntent.ELEMENT_COMPLETED) {
+      writeStateChange(processInstanceKey, CaseLifecycleState.COMPLETED, CaseIntent.COMPLETED);
+    } else {
+      writeStateChange(processInstanceKey, CaseLifecycleState.TERMINATED, CaseIntent.TERMINATED);
+    }
+  }
+
+  /**
+   * Writes the {@link CaseIntent#SUSPENDED} event, carrying the full case in state {@link
+   * CaseLifecycleState#SUSPENDED}, if the process instance is the root of a case. Does nothing
+   * otherwise.
+   *
+   * @param processInstanceKey the key of the root process instance that is suspended
+   */
+  public void suspendCase(final long processInstanceKey) {
+    writeStateChange(processInstanceKey, CaseLifecycleState.SUSPENDED, CaseIntent.SUSPENDED);
+  }
+
+  /**
+   * Writes the {@link CaseIntent#RESUMED} event, carrying the full case in state {@link
+   * CaseLifecycleState#ACTIVE}, if the process instance is the root of a case. Does nothing
+   * otherwise.
+   *
+   * @param processInstanceKey the key of the root process instance that is resumed
+   */
+  public void resumeCase(final long processInstanceKey) {
+    writeStateChange(processInstanceKey, CaseLifecycleState.ACTIVE, CaseIntent.RESUMED);
+  }
+
+  private void writeStateChange(
+      final long processInstanceKey, final CaseLifecycleState state, final CaseIntent intent) {
     final var storedCase = caseState.getCaseByProcessInstanceKey(processInstanceKey);
     if (storedCase == null) {
       return;
     }
 
-    final var completed = processEnd == ProcessInstanceIntent.ELEMENT_COMPLETED;
-    storedCase.setState(completed ? CaseLifecycleState.COMPLETED : CaseLifecycleState.TERMINATED);
-    stateWriter.appendFollowUpEvent(
-        storedCase.getCaseKey(),
-        completed ? CaseIntent.COMPLETED : CaseIntent.TERMINATED,
-        storedCase);
+    storedCase.setState(state);
+    stateWriter.appendFollowUpEvent(storedCase.getCaseKey(), intent, storedCase);
   }
 
   /** The process name, or the BPMN process ID if the process has no name. */

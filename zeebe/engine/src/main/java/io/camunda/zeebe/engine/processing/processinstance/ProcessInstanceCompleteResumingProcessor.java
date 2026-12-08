@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.processinstance;
 
 import io.camunda.zeebe.engine.metrics.SuspensionMetrics;
 import io.camunda.zeebe.engine.processing.ExcludeAuthorizationCheck;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.SuspensionAware;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
@@ -61,8 +62,10 @@ public final class ProcessInstanceCompleteResumingProcessor
       final SuspensionState suspensionState,
       final AsyncRequestState asyncRequestState,
       final Writers writers,
-      final SuspensionMetrics suspensionMetrics) {
-    resumedWriter = new ProcessInstanceResumedWriter(writers.state(), asyncRequestState);
+      final SuspensionMetrics suspensionMetrics,
+      final CaseBehavior caseBehavior) {
+    resumedWriter =
+        new ProcessInstanceResumedWriter(writers.state(), asyncRequestState, caseBehavior);
     rejectionWriter = writers.rejection();
     this.elementInstanceState = elementInstanceState;
     this.suspensionState = suspensionState;

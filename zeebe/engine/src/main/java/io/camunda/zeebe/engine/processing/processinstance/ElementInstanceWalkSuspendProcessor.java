@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.processinstance;
 import io.camunda.zeebe.engine.Loggers;
 import io.camunda.zeebe.engine.metrics.SuspensionMetrics;
 import io.camunda.zeebe.engine.processing.ExcludeAuthorizationCheck;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.SuspensionAware;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
@@ -53,6 +54,8 @@ import org.slf4j.Logger;
  * not grow with the tree. Running each step in its own batch also lets the partition process other
  * commands in between walk steps, so suspending a large instance doesn't hurt processing
  * performance much.
+ *
+ * <p>For the root of a case it also writes {@code CASE.SUSPENDED} in the same step.
  */
 @ExcludeAuthorizationCheck
 public final class ElementInstanceWalkSuspendProcessor
@@ -79,13 +82,15 @@ public final class ElementInstanceWalkSuspendProcessor
   private final SuspensionState suspensionState;
   private final SuspensionMetrics suspensionMetrics;
   private final List<ElementInstanceVisitor> visitors;
+  private final CaseBehavior caseBehavior;
 
   public ElementInstanceWalkSuspendProcessor(
       final Writers writers,
       final ElementInstanceState elementInstanceState,
       final SuspensionState suspensionState,
       final List<ElementInstanceVisitor> visitors,
-      final SuspensionMetrics suspensionMetrics) {
+      final SuspensionMetrics suspensionMetrics,
+      final CaseBehavior caseBehavior) {
     stateWriter = writers.state();
     commandWriter = writers.command();
     rejectionWriter = writers.rejection();
@@ -93,6 +98,7 @@ public final class ElementInstanceWalkSuspendProcessor
     this.suspensionState = suspensionState;
     this.suspensionMetrics = suspensionMetrics;
     this.visitors = visitors;
+    this.caseBehavior = caseBehavior;
   }
 
   @Override
@@ -185,6 +191,7 @@ public final class ElementInstanceWalkSuspendProcessor
           value.getProcessInstanceKey(),
           ProcessInstanceIntent.SUSPENDED,
           instanceToSuspend.getValue());
+      caseBehavior.suspendCase(value.getProcessInstanceKey());
       suspensionMetrics.instanceSuspended();
       suspensionMetrics.stopSuspendDuration(value.getProcessInstanceKey());
     } else {
