@@ -45,6 +45,7 @@ import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
 import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.engine.api.HubFanout;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -407,7 +408,8 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
                 exporterRepository,
                 new SecretStoreRegistry(Map.of()),
                 TestEngineFactory.create(),
-                null));
+                null,
+                HubFanout.NOT_CONNECTED));
   }
 
   @Override

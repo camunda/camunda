@@ -51,27 +51,4 @@ public record PhysicalTenantContext(
     SecretStoreRegistry secretStoreRegistry,
     EngineFactory engineFactory,
     @Nullable Double cpuShare,
-    FanoutFactory hubFanoutFactory) {
-
-  /** A physical tenant of a cluster that is not connected to Hub. */
-  public PhysicalTenantContext(
-      final EngineSecurityConfig securityConfig,
-      final BrokerRequestAuthorizationConverter authorizationConverter,
-      final FeatureFlags featureFlags,
-      final BrokerCfg config,
-      final ExporterRepository exporterRepository,
-      final SecretStoreRegistry secretStoreRegistry,
-      final EngineFactory engineFactory,
-      final @Nullable Double cpuShare) {
-    this(
-        securityConfig,
-        authorizationConverter,
-        featureFlags,
-        config,
-        exporterRepository,
-        secretStoreRegistry,
-        engineFactory,
-        cpuShare,
-        HubFanout.NOT_CONNECTED);
-  }
-}
+    FanoutFactory hubFanoutFactory) {}
