@@ -69,6 +69,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.AfterAll;
@@ -80,6 +81,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Timeout(value = 60)
@@ -316,11 +319,16 @@ class PartitionRestoreServiceTest {
     assertThat(lastRestoredPosition()).isEqualTo(3);
   }
 
-  @Test
-  void shouldStoreRestoredMembersWhenLogMembershipExcludesAMember() throws Exception {
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("backedUpMemberships")
+  void shouldStoreRestoredMembers(
+      final String backedUpMembership, final List<String> newMembers, final List<String> oldMembers)
+      throws Exception {
     // given
     appendRecord(1, "data");
-    appendConfiguration(List.of("0", "1"), List.of());
+    if (newMembers != null) {
+      appendConfiguration(newMembers, oldMembers);
+    }
     appendRecord(2, "data");
     appendRecord(3, "checkpoint");
     takeSnapshot(1, 1);
@@ -333,37 +341,13 @@ class PartitionRestoreServiceTest {
     assertThat(storedConfiguration()).isNotNull().satisfies(this::hasRestoredMembers);
   }
 
-  @Test
-  void shouldStoreRestoredMembersWhenRestoringIntoASmallerCluster() throws Exception {
-    // given
-    appendRecord(1, "data");
-    appendConfiguration(List.of("14", "15", "16"), List.of());
-    appendRecord(2, "data");
-    appendRecord(3, "checkpoint");
-    takeSnapshot(1, 1);
-    takeBackup(1, 3);
-
-    // when
-    restoreService.restore(1, BackupValidator.none());
-
-    // then
-    assertThat(storedConfiguration()).isNotNull().satisfies(this::hasRestoredMembers);
-  }
-
-  @Test
-  void shouldStoreRestoredMembersWhenLogEndsInJointConsensus() throws Exception {
-    // given
-    appendRecord(1, "data");
-    appendConfiguration(List.of("0", "1", "3"), List.of("0", "1", "2"));
-    appendRecord(2, "checkpoint");
-    takeSnapshot(1, 1);
-    takeBackup(1, 2);
-
-    // when
-    restoreService.restore(1, BackupValidator.none());
-
-    // then
-    assertThat(storedConfiguration()).isNotNull().satisfies(this::hasRestoredMembers);
+  private static Stream<Arguments> backedUpMemberships() {
+    return Stream.of(
+        Arguments.of("a member is excluded", List.of("0", "1"), List.of()),
+        Arguments.of("the backed up cluster is larger", List.of("14", "15", "16"), List.of()),
+        Arguments.of(
+            "the log ends in joint consensus", List.of("0", "1", "3"), List.of("0", "1", "2")),
+        Arguments.of("the log has no configuration entry", null, null));
   }
 
   @Test
@@ -380,22 +364,6 @@ class PartitionRestoreServiceTest {
 
     // when
     restoreService.restore(restoreUpTo(4, 1L, 2L), BackupValidator.none());
-
-    // then
-    assertThat(storedConfiguration()).isNotNull().satisfies(this::hasRestoredMembers);
-  }
-
-  @Test
-  void shouldStoreRestoredMembersWhenLogHasNoConfigurationEntry() throws Exception {
-    // given
-    appendRecord(1, "data");
-    appendRecord(2, "data");
-    appendRecord(3, "checkpoint");
-    takeSnapshot(1, 1);
-    takeBackup(1, 3);
-
-    // when
-    restoreService.restore(1, BackupValidator.none());
 
     // then
     assertThat(storedConfiguration()).isNotNull().satisfies(this::hasRestoredMembers);
@@ -442,7 +410,8 @@ class PartitionRestoreServiceTest {
         .extracting(Configuration::index, Configuration::term, Configuration::time)
         .containsExactly(
             fromCopyWithEntry.index(), fromCopyWithEntry.term(), fromCopyWithEntry.time());
-    assertThat(members(fromCopyWithoutEntry)).isEqualTo(members(fromCopyWithEntry));
+    assertThat(members(fromCopyWithoutEntry))
+        .containsExactlyInAnyOrderElementsOf(members(fromCopyWithEntry));
   }
 
   @Test
