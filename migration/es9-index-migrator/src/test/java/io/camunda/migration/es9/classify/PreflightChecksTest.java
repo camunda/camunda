@@ -28,7 +28,7 @@ final class PreflightChecksTest {
   private static Classification of(
       final String name, final boolean closed, final int shards, final Action action) {
     return new Classification(
-        new IndexInfo(name, closed, false, false, 1, false), action, Group.OC);
+        new IndexInfo(name, closed, false, false, 1, 1, false), action, Group.OC);
   }
 
   @ParameterizedTest
@@ -145,7 +145,9 @@ final class PreflightChecksTest {
     // given
     final var unreadable =
         new Classification(
-            new IndexInfo("zeebe-record-job", false, true, false, -1, false), Action.BLOCKED, null);
+            new IndexInfo("zeebe-record-job", false, true, false, -1, 1, false),
+            Action.BLOCKED,
+            null);
 
     // when / then
     assertThat(PreflightChecks.blockers(List.of(unreadable), 10, 1000, REQUIRED_FREE_SHARDS))
@@ -219,7 +221,7 @@ final class PreflightChecksTest {
   private static TmpCopy copy(final boolean swapStarted, final TmpCopy.Source source) {
     return new TmpCopy(
         "es9-migration-tmp-analytics_state",
-        new TmpCopy.Marker("analytics_state", Map.of("0", 5L), swapStarted),
+        new TmpCopy.Marker("analytics_state", Map.of("0", 5L), swapStarted, swapStarted),
         source);
   }
 }

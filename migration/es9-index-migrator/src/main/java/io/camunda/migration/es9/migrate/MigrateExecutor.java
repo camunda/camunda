@@ -15,8 +15,10 @@ import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.model.Group;
+import io.camunda.migration.es9.model.IndexInfo;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -25,7 +27,7 @@ import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Rewrites the pre-8 indices of one group; for now it only deletes what needs no copy. */
+/** Rewrites the pre-8 indices of one group: deletes what needs no copy, copies the rest. */
 @NullMarked
 public final class MigrateExecutor {
 
@@ -34,14 +36,17 @@ public final class MigrateExecutor {
   private final ClusterInspector inspector;
   private final IndexDeleter deleter;
   private final IndexClassifier classifier;
+  private final IndexCopier copier;
 
   public MigrateExecutor(
       final ClusterInspector inspector,
       final IndexDeleter deleter,
-      final IndexClassifier classifier) {
+      final IndexClassifier classifier,
+      final IndexCopier copier) {
     this.inspector = inspector;
     this.deleter = deleter;
     this.classifier = classifier;
+    this.copier = copier;
   }
 
   public ModeResult run(final Group group) throws IOException {
@@ -52,7 +57,24 @@ public final class MigrateExecutor {
       return new ModeResult.NeedsHumanUnclean(
           ReasonCode.UNKNOWN_INDEX.with("data stream " + streams));
     }
+    for (final var index : copyOrder(group, classified)) {
+      if (!copier.copy(index)) {
+        return new ModeResult.NeedsHumanUnclean(
+            ReasonCode.COPY_NOT_VERIFIED.with(
+                index + " could not be verified after two attempts to copy it"));
+      }
+    }
     return new ModeResult.Done();
+  }
+
+  /** The indices to copy in the group, smallest on disk first, so the cheap ones are done early. */
+  static List<String> copyOrder(final Group group, final List<Classification> classified) {
+    return classified.stream()
+        .filter(c -> c.action() == Action.COPY && c.group() == group)
+        .map(Classification::index)
+        .sorted(Comparator.comparingLong(IndexInfo::sizeBytes).thenComparing(IndexInfo::name))
+        .map(IndexInfo::name)
+        .toList();
   }
 
   List<Classification> classify() throws IOException {

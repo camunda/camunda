@@ -12,6 +12,7 @@ import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.ElasticsearchClientFactory;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.Retrier;
+import io.camunda.migration.es9.migrate.IndexCopier;
 import io.camunda.migration.es9.migrate.MigrateExecutor;
 import io.camunda.migration.es9.model.Group;
 import org.slf4j.Logger;
@@ -40,10 +41,13 @@ public final class MigrateCommand implements Mode {
     LOG.info("migrate --group={}", group.id());
     try (final var client = ElasticsearchClientFactory.create(new StandardEnvironment())) {
       final var retrier = new Retrier();
+      final var inspector = new ClusterInspector(client, retrier);
+      final var deleter = new IndexDeleter(client, retrier);
       return new MigrateExecutor(
-              new ClusterInspector(client, retrier),
-              new IndexDeleter(client, retrier),
-              new IndexClassifier())
+              inspector,
+              deleter,
+              new IndexClassifier(),
+              new IndexCopier(client, retrier, inspector, deleter))
           .run(group);
     }
   }

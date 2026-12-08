@@ -23,7 +23,8 @@ public enum ReasonCode {
   SHARD_BUDGET_EXCEEDED("shard_budget_exceeded"),
   UNRECOVERABLE_SWAP("unrecoverable_swap"),
   SWAP_CONFLICT("swap_conflict"),
-  FRESH_NONEMPTY_INDEX("fresh_nonempty_index");
+  FRESH_NONEMPTY_INDEX("fresh_nonempty_index"),
+  COPY_NOT_VERIFIED("copy_not_verified");
 
   private final String code;
 

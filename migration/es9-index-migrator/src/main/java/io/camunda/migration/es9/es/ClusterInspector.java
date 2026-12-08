@@ -8,6 +8,7 @@
 package io.camunda.migration.es9.es;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.Bytes;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch._types.Level;
 import co.elastic.clients.elasticsearch._types.ShardStatistics;
@@ -15,6 +16,8 @@ import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
 import co.elastic.clients.elasticsearch.indices.DataStream;
 import co.elastic.clients.elasticsearch.indices.IndexSettings;
 import co.elastic.clients.elasticsearch.indices.IndexState;
+import co.elastic.clients.elasticsearch.indices.stats.IndicesStats;
+import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
 import co.elastic.clients.json.JsonData;
 import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.model.IndexInfo;
@@ -26,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -74,7 +78,9 @@ public final class ClusterInspector {
                 () ->
                     client
                         .cat()
-                        .indices(r -> r.index("*").expandWildcards(ExpandWildcard.All))
+                        .indices(
+                            r ->
+                                r.index("*").expandWildcards(ExpandWildcard.All).bytes(Bytes.Bytes))
                         .indices())
             .stream()
             .collect(Collectors.toMap(IndicesRecord::index, r -> r));
@@ -103,10 +109,17 @@ public final class ClusterInspector {
               unreadable,
               system,
               closed || unreadable || system ? -1 : exactDocCount(name),
+              closed || unreadable || system ? -1 : sizeBytes(record),
               !entry.getValue().aliases().isEmpty()));
     }
     LOG.debug("scanned {} indices, {} created before ES 8", response.size(), indices.size());
     return indices;
+  }
+
+  /** The size of the primary shards; ES counts it per cat call, so it can lag by seconds. */
+  private static long sizeBytes(final @Nullable IndicesRecord record) {
+    final var size = record == null ? null : record.priStoreSize();
+    return size == null ? -1 : Long.parseLong(size);
   }
 
   /**
@@ -172,7 +185,7 @@ public final class ClusterInspector {
    * or count that failed on a shard still answers with HTTP 200 and would count too few documents,
    * so it is retried like a transient error instead of being trusted.
    */
-  private long exactDocCount(final String index) throws IOException {
+  public long exactDocCount(final String index) throws IOException {
     return retrier.call(
         "count " + index,
         () -> {
@@ -262,7 +275,10 @@ public final class ClusterInspector {
       parsed.put(String.valueOf(shard.getKey()), seqNo.longValue());
     }
     return new TmpCopy.Marker(
-        sourceName, parsed, Boolean.TRUE.equals(map.get(TmpCopy.Marker.SWAP_STARTED)));
+        sourceName,
+        parsed,
+        Boolean.TRUE.equals(map.get(TmpCopy.Marker.COPY_COMPLETE)),
+        Boolean.TRUE.equals(map.get(TmpCopy.Marker.SWAP_STARTED)));
   }
 
   /**
@@ -319,36 +335,59 @@ public final class ClusterInspector {
         .anyMatch(r -> "close".equals(r.status()) || "red".equals(r.health()));
   }
 
+  /** The highest sequence number of every primary shard of an index, by shard number. */
+  public Map<String, Long> seqNoBaselines(final String index) throws IOException {
+    final var stats = shardStats(index);
+    if (stats == null) {
+      throw new IllegalStateException("Elasticsearch returned no stats for index " + index);
+    }
+    final var baselines = new HashMap<String, Long>();
+    stats
+        .shards()
+        .forEach((shard, copies) -> primarySeqNo(copies).ifPresent(n -> baselines.put(shard, n)));
+    if (baselines.size() != stats.shards().size()) {
+      throw new IllegalStateException(
+          "Elasticsearch returned no sequence number for a shard of " + index);
+    }
+    return baselines;
+  }
+
   /**
    * Whether the highest sequence number of any primary shard differs from the stored baseline. A
    * shard that is missing from the answer cannot be compared, so it counts as changed.
    */
-  private boolean changedSince(final String index, final Map<String, Long> baselines)
+  public boolean changedSince(final String index, final Map<String, Long> baselines)
       throws IOException {
-    final var stats =
-        retrier
-            .call(
-                "read the stats of " + index,
-                () -> {
-                  final var response =
-                      client.indices().stats(s -> s.index(index).level(Level.Shards));
-                  requireNoFailedShards(response.shards(), index);
-                  return response;
-                })
-            .indices()
-            .get(index);
+    final var stats = shardStats(index);
     return stats == null
         || !stats.shards().keySet().equals(baselines.keySet())
         || stats.shards().entrySet().stream()
             .anyMatch(
                 shard ->
-                    shard.getValue().stream()
-                        .noneMatch(
-                            copy ->
-                                (copy.routing() == null || copy.routing().primary())
-                                    && copy.seqNo() != null
-                                    && Long.valueOf(copy.seqNo().maxSeqNo())
-                                        .equals(baselines.get(shard.getKey()))));
+                    !primarySeqNo(shard.getValue())
+                        .equals(Optional.ofNullable(baselines.get(shard.getKey()))));
+  }
+
+  private @Nullable IndicesStats shardStats(final String index) throws IOException {
+    return retrier
+        .call(
+            "read the stats of " + index,
+            () -> {
+              final var response = client.indices().stats(s -> s.index(index).level(Level.Shards));
+              requireNoFailedShards(response.shards(), index);
+              return response;
+            })
+        .indices()
+        .get(index);
+  }
+
+  private static Optional<Long> primarySeqNo(final List<ShardStats> copies) {
+    return copies.stream()
+        .filter(c -> c.routing() == null || c.routing().primary())
+        .map(ShardStats::seqNo)
+        .filter(Objects::nonNull)
+        .findFirst()
+        .map(n -> n.maxSeqNo());
   }
 
   /** Whether {@code _migration/system_features} has anything left to migrate. */

@@ -175,10 +175,13 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
 
   private static MigrateExecutor executor() {
     final var retrier = new Retrier();
+    final var inspector = new ClusterInspector(client, retrier);
+    final var deleter = new IndexDeleter(client, retrier);
     return new MigrateExecutor(
-        new ClusterInspector(client, retrier),
-        new IndexDeleter(client, retrier),
-        new IndexClassifier());
+        inspector,
+        deleter,
+        new IndexClassifier(),
+        new IndexCopier(client, retrier, inspector, deleter));
   }
 
   private static List<String> existing() throws IOException {
