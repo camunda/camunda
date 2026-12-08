@@ -87,8 +87,8 @@ jobs:
       security-events: write # required to upload SARIF files
     steps:
       - name: Install Snyk CLI
-        uses: snyk/actions/setup@master
-      - uses: actions/checkout@v4
+        uses: snyk/actions/setup@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref }}
       - uses: ./.github/actions/setup-build
