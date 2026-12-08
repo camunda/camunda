@@ -184,11 +184,11 @@ the image digest (the same tag is a no-op) or follow with `kubectl rollout resta
 
 - With push access to a registry the cluster can pull from, build the image yourself instead. Check
   out the ref, then from `load-tests/load-tester` run
-  `make docker-worker IMAGE=REGISTRY/worker:UNIQUE_TAG` (or `make docker-starter`). The target first
-  builds and installs the upstream modules, so the image carries the Java client of your checkout,
-  then pushes exactly `IMAGE`. Use a tag nobody else uses: without `IMAGE` it pushes the shared
-  `${docker.registry}/worker:SNAPSHOT`. `stable/8.8` and newer have these targets, `stable/8.7` has no
-  Makefile there. No cluster is deployed, so there is nothing to delete.
+  `make docker-worker IMAGE=REGISTRY/worker:UNIQUE_TAG` (or
+  `make docker-starter IMAGE=REGISTRY/starter:UNIQUE_TAG`). The target first builds and installs the
+  upstream modules, so the image carries the Java client of your checkout, then pushes exactly `IMAGE`.
+  Use a tag nobody else uses: without `IMAGE` it pushes the shared `${docker.registry}/worker:SNAPSHOT`
+  (or `starter:SNAPSHOT`). `stable/8.8` and newer have these targets, `stable/8.7` has no Makefile there. No cluster is deployed, so there is nothing to delete.
 - The dispatch still deploys a full cluster under the `name` you pass. Delete that namespace
   when you have the image, see [Stop / clean up](#stop--clean-up).
 - The build overwrites `starter:<released tag>` and `worker:<released tag>`, which every cluster
@@ -204,8 +204,10 @@ image too, so dispatching one at a time only avoids the race during the builds: 
 an earlier arm pulls the newer image. For an A/B of client code, pin each cluster with
 `kubectl set image` to the digest from `status.containerStatuses[0].imageID`. Verify before measuring with
 `sha256sum /app/libs/camunda-client-java-*.jar` in each pod, never the file size: different clients can have
-the same byte count. Compare each hash with the jar of that arm's intended build (for example the jar in the
-build's `~/.m2` or the workflow's artifact), and check that the arms differ when the client code differs.
+the same byte count. Compare each hash with the jar of that arm's intended build: after a local build with the make
+targets, that is the jar in `~/.m2/repository/io/camunda/camunda-client-java/`. The workflow uploads no
+client jar, so for an arm built by the workflow compare it with the other arm instead and check that the
+hashes differ when the client code differs.
 
 ### Via manual setup (kubectl, existing image only)
 
