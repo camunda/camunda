@@ -25,5 +25,6 @@ public final class CommandDistributionCompletedApplier
   @Override
   public void applyState(final long key, final CommandDistributionRecord value) {
     distributionState.removeHook(key, Trigger.ALL_COMPLETED);
+    distributionState.removeReference(key);
   }
 }

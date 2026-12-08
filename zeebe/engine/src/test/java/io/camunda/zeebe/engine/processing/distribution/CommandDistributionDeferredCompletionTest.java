@@ -11,11 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -25,7 +22,7 @@ import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavi
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.AtomicKeyGenerator;
 import io.camunda.zeebe.engine.state.appliers.EventAppliers;
-import io.camunda.zeebe.engine.state.distribution.Deferral;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.state.routing.RoutingInfo;
 import io.camunda.zeebe.engine.util.MockTypedRecord;
@@ -77,6 +74,8 @@ final class CommandDistributionDeferredCompletionTest {
   private static final int PARTITION_COUNT = 3;
   private static final long REFERENCE_KEY = 123L;
   private static final String QUEUE = "queue";
+  private static final DistributionReference DEPLOYMENT_REFERENCE =
+      DistributionReference.of(ValueType.DEPLOYMENT, DeploymentIntent.CREATE, REFERENCE_KEY);
 
   /* Injected from {@link ProcessingStateExtension} */
   private MutableProcessingState state;
@@ -290,33 +289,42 @@ final class CommandDistributionDeferredCompletionTest {
   }
 
   @Test
-  void shouldRejectRepeatedOwnCompletionWithoutAcknowledging() {
+  void shouldWriteNothingWhenCompletingOwnShareAgain() {
     // given
     partition.distributeDeferringOwnCompletion();
     partition.completeOwn();
-    final var ownCompletion =
-        partition.records().stream()
-            .filter(record -> record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION)
-            .findFirst()
-            .orElseThrow();
     partition.processCommands();
     final var recordCount = partition.records().size();
 
     // when
-    partition.completeProcessor.processNewCommand(partition.command(ownCompletion));
+    partition.completeOwn();
 
     // then
-    assertThat(partition.records().subList(recordCount, partition.records().size()))
-        .extracting(Record::getRecordType, Record::getRejectionType)
-        .containsExactly(tuple(RecordType.COMMAND_REJECTION, RejectionType.NOT_FOUND));
-    partition.resultBuilder.flushPostCommitTasks();
-    verify(commandSender, never())
-        .sendCommand(
-            anyInt(),
-            eq(ValueType.COMMAND_DISTRIBUTION),
-            eq(CommandDistributionIntent.ACKNOWLEDGE),
-            anyLong(),
-            any());
+    assertThat(partition.records()).hasSize(recordCount);
+  }
+
+  @Test
+  void shouldCompleteOwnShareOnceWhenCompletedTwiceInTheSameProcessingStep() {
+    // given
+    final var key = partition.distributeDeferringOwnCompletion();
+
+    // when
+    partition.completeOwn();
+    partition.completeOwn();
+
+    // then
+    assertThat(partition.records())
+        .filteredOn(record -> record.getKey() == key)
+        .extracting(Record::getIntent)
+        .filteredOn(
+            intent ->
+                intent == CommandDistributionIntent.DEFERRAL_COMPLETED
+                    || intent == CommandDistributionIntent.PARTITION_COMPLETED)
+        .containsExactly(
+            CommandDistributionIntent.DEFERRAL_COMPLETED,
+            CommandDistributionIntent.PARTITION_COMPLETED);
+    assertThat(partition.records())
+        .noneMatch(record -> record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION);
   }
 
   @ParameterizedTest
@@ -435,9 +443,7 @@ final class CommandDistributionDeferredCompletionTest {
 
     // when
     final ThrowingCallable deferNewCommand =
-        () ->
-            receiver.behavior.acknowledgeCommand(
-                newCommand, Deferral.of(newCommand, REFERENCE_KEY));
+        () -> receiver.behavior.acknowledgeCommand(newCommand, Deferral.of(REFERENCE_KEY));
 
     // then
     assertThatThrownBy(deferNewCommand).isInstanceOf(IllegalStateException.class);
@@ -505,6 +511,165 @@ final class CommandDistributionDeferredCompletionTest {
   }
 
   @Test
+  void shouldFindDistributionByReferenceUntilCompleted() {
+    // given a distribution with a reference, deferred by this partition and partition 2
+    final var key = partition.distribute(request -> request.deferCompletion(REFERENCE_KEY));
+    partition.acknowledge(key, 2, true);
+    partition.acknowledge(key, 3, false);
+    partition.processCommands();
+    assertThat(partition.records()).anyMatch(isEvent(key, CommandDistributionIntent.FINISHED));
+    final var foundWhileDeferred =
+        partition.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE);
+
+    // when every partition completed, this one first
+    partition.completeOwn();
+    partition.processCommands();
+    final var foundAfterOwnCompletion =
+        partition.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE);
+    partition.complete(key, 2);
+
+    // then
+    assertThat(foundWhileDeferred).contains(key);
+    assertThat(foundAfterOwnCompletion).contains(key);
+    assertCompletedOnce(partition.records(), key);
+    assertThat(partition.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE)).isEmpty();
+  }
+
+  @Test
+  void shouldNotTrackDistributionWithoutReference() {
+    // when
+    partition.distributeWithOnAllCompletedHook();
+
+    // then
+    assertThat(partition.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE)).isEmpty();
+  }
+
+  @Test
+  void shouldRejectASecondReference() {
+    // given
+    final var request = partition.behavior.withKey(keyGenerator.nextKey()).unordered();
+    request.deferCompletion(REFERENCE_KEY);
+
+    // when
+    final ThrowingCallable secondReference = () -> request.deferCompletion(REFERENCE_KEY);
+
+    // then
+    assertThatThrownBy(secondReference).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void shouldCompleteInOnePartitionClusterWhenOwnShareCompletedInTheSameProcessingStep() {
+    // given
+    final var single = new Partition(state, 1, 1);
+
+    // when the processor defers and completes its own work in the same step
+    final var key = single.distribute(request -> request.deferCompletion(REFERENCE_KEY));
+    single.completeOwn();
+    single.processCommands();
+
+    // then
+    assertCompletedOnce(single.records(), key);
+    assertThat(single.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE)).isEmpty();
+    assertThat(state.getDistributionState().getDistributionKeys(DEPLOYMENT_REFERENCE)).isEmpty();
+  }
+
+  @Test
+  void shouldFindDistributionDeferringOwnCompletionInOnePartitionClusterUntilCompleted() {
+    // given
+    final var single = new Partition(state, 1, 1);
+    final var key = single.distribute(request -> request.deferCompletion(REFERENCE_KEY));
+    single.processCommands();
+    final var foundBeforeCompleting =
+        single.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE);
+
+    // when
+    single.completeOwn();
+    single.processCommands();
+
+    // then
+    assertThat(foundBeforeCompleting).contains(key);
+    assertCompletedOnce(single.records(), key);
+    assertThat(single.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE)).isEmpty();
+    assertThat(state.getDistributionState().getDistributionKeys(DEPLOYMENT_REFERENCE)).isEmpty();
+  }
+
+  @Test
+  void shouldFindDistributionWhoseOwnShareCompletedInTheSameProcessingStepUntilCompleted() {
+    // given the processor defers and completes its own work in the same step
+    final var key = partition.distribute(request -> request.deferCompletion(REFERENCE_KEY));
+    partition.completeOwn();
+    partition.acknowledge(key, 2, true);
+    partition.acknowledge(key, 3, false);
+    partition.processCommands();
+    final var foundWhileReceiverDefers =
+        partition.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE);
+
+    // when
+    partition.complete(key, 2);
+
+    // then
+    assertThat(foundWhileReceiverDefers).contains(key);
+    assertCompletedOnce(partition.records(), key);
+    assertThat(partition.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE)).isEmpty();
+    assertThat(state.getDistributionState().getDistributionKeys(DEPLOYMENT_REFERENCE)).isEmpty();
+  }
+
+  @Test
+  void shouldNotFindADistributionThisPartitionDeferredAsReceiver() {
+    // given partition 2 deferred completing a command that partition 1 distributed
+    final var receiver = new Partition(state, 2, PARTITION_COUNT);
+    final var key = keyGenerator.nextKey();
+    receiver.acknowledgeDeferred(key, ProcessDefinitionSuspensionIntent.SUSPEND, REFERENCE_KEY);
+
+    // when
+    final var found =
+        receiver.behavior.findDistributionByReference(
+            DistributionReference.of(
+                ValueType.PROCESS_DEFINITION_SUSPENSION,
+                ProcessDefinitionSuspensionIntent.SUSPEND,
+                REFERENCE_KEY));
+
+    // then
+    assertThat(found).isEmpty();
+  }
+
+  @Test
+  void shouldFindTheOtherDistributionWithTheSameReferenceWhenOneCompleted() {
+    // given two distributions with the same reference, both deferred by partition 2
+    final var first = partition.distribute(request -> request.deferCompletion(REFERENCE_KEY));
+    final var second = partition.distribute(request -> request.deferCompletion(REFERENCE_KEY));
+    partition.completeOwn();
+    for (final var key : List.of(first, second)) {
+      partition.acknowledge(key, 2, true);
+      partition.acknowledge(key, 3, false);
+    }
+    partition.processCommands();
+
+    // when
+    partition.complete(first, 2);
+
+    // then
+    assertThat(partition.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE))
+        .contains(second);
+  }
+
+  @Test
+  void shouldFindQueuedDistributionWhileItWaits() {
+    // given a distribution ahead in the queue
+    partition.distribute(QUEUE, UnaryOperator.identity());
+
+    // when
+    final var queued =
+        partition.distribute(QUEUE, request -> request.deferCompletion(REFERENCE_KEY));
+
+    // then
+    assertThat(partition.records())
+        .noneMatch(isEvent(queued, CommandDistributionIntent.DISTRIBUTING));
+    assertThat(partition.behavior.findDistributionByReference(DEPLOYMENT_REFERENCE))
+        .contains(queued);
+  }
+
+  @Test
   void shouldAcknowledgeAsDeferredUntilCompleted() {
     // given partition 2 deferred completing a distributed command and acknowledged it
     final var receiver = new Partition(state, 2, PARTITION_COUNT);
@@ -534,6 +699,35 @@ final class CommandDistributionDeferredCompletionTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void shouldNotCompleteWhenCompletedBeforeDeferringInTheSameStep() {
+    // given a distribution that partition 2 receives
+    final var key = partition.distributeWithOnAllCompletedHook();
+    final var receiver = new Partition(state, 2, PARTITION_COUNT);
+    final TypedRecord<DeploymentRecord> distributedCommand = mock(TypedRecord.class);
+    when(distributedCommand.getKey()).thenReturn(key);
+    when(distributedCommand.getValueType()).thenReturn(ValueType.DEPLOYMENT);
+    when(distributedCommand.getIntent()).thenReturn(DeploymentIntent.CREATE);
+    when(distributedCommand.isCommandDistributed()).thenReturn(true);
+
+    // when its work finishes in the same step, completing before deferring
+    receiver.completeOwn();
+    receiver.behavior.acknowledgeCommand(distributedCommand, Deferral.of(REFERENCE_KEY));
+    partition.acknowledge(key, 2, true);
+    partition.acknowledge(key, 3, false);
+    partition.processCommands();
+
+    // then the early completion is lost and the distribution hangs: this pins the documented
+    // limitation and should flip if early completions are ever remembered
+    assertThat(receiver.records())
+        .noneMatch(record -> record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION);
+    assertThat(partition.records()).anyMatch(isEvent(key, CommandDistributionIntent.FINISHED));
+    assertThat(partition.records()).noneMatch(isEvent(key, CommandDistributionIntent.COMPLETED));
+    assertThat(state.getDistributionState().hasPendingCompletion(key, 2)).isTrue();
+    assertThat(state.getDistributionState().getReferenceId(key)).isPresent();
+  }
+
+  @Test
   void shouldCompleteEveryDistributionDeferredForTheSameWork() {
     // given
     final var receiver = new Partition(state, 2, PARTITION_COUNT);
@@ -558,10 +752,10 @@ final class CommandDistributionDeferredCompletionTest {
         .extracting(record -> ((CommandDistributionRecord) record.getValue()).getDistributionKey())
         .containsExactlyInAnyOrder(firstSuspend, secondSuspend);
     final var distributionState = state.getDistributionState();
-    assertThat(distributionState.hasDeferral(firstSuspend)).isFalse();
-    assertThat(distributionState.hasDeferral(secondSuspend)).isFalse();
-    assertThat(distributionState.hasDeferral(resume)).isTrue();
-    assertThat(distributionState.hasDeferral(otherEntitySuspend)).isTrue();
+    assertThat(distributionState.getReferenceId(firstSuspend)).isEmpty();
+    assertThat(distributionState.getReferenceId(secondSuspend)).isEmpty();
+    assertThat(distributionState.getReferenceId(resume)).isPresent();
+    assertThat(distributionState.getReferenceId(otherEntitySuspend)).isPresent();
   }
 
   @SuppressWarnings("unchecked")
@@ -603,8 +797,8 @@ final class CommandDistributionDeferredCompletionTest {
 
   /**
    * A partition, by default the distributing partition 1: its processors write to one result. The
-   * commands it writes, FINISH and COMPLETE_PARTITION, are processed in log order when the test
-   * says so, as they are appended to the end of the log.
+   * commands it writes, FINISH and CONTINUE, are processed in log order when the test says so, as
+   * they are appended to the end of the log.
    */
   private final class Partition {
     private final FakeProcessingResultBuilder<UnifiedRecordValue> resultBuilder =
@@ -725,7 +919,7 @@ final class CommandDistributionDeferredCompletionTest {
     private void acknowledgeDeferred(
         final long key, final ProcessDefinitionSuspensionIntent intent, final long referenceKey) {
       final var command = suspensionCommand(key, intent);
-      behavior.acknowledgeCommand(command, Deferral.of(command, referenceKey));
+      behavior.acknowledgeCommand(command, Deferral.of(referenceKey));
     }
 
     private void processCommands() {
@@ -734,9 +928,6 @@ final class CommandDistributionDeferredCompletionTest {
         if (record.getRecordType() == RecordType.COMMAND
             && record.getIntent() == CommandDistributionIntent.FINISH) {
           finishProcessor.processRecord(command(record));
-        } else if (record.getRecordType() == RecordType.COMMAND
-            && record.getIntent() == CommandDistributionIntent.COMPLETE_PARTITION) {
-          completeProcessor.processNewCommand(command(record));
         } else if (record.getRecordType() == RecordType.COMMAND
             && record.getIntent() == CommandDistributionIntent.CONTINUE) {
           continueProcessor.processRecord(command(record));

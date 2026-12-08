@@ -7,7 +7,7 @@
  */
 package io.camunda.zeebe.engine.state.mutable;
 
-import io.camunda.zeebe.engine.state.distribution.Deferral;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.immutable.DistributionState;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
@@ -50,11 +50,19 @@ public interface MutableDistributionState extends DistributionState {
    */
   void removePendingCompletion(long distributionKey, int partition);
 
-  /** Adds that this partition deferred completing the given work for the given distribution. */
-  void addDeferral(long distributionKey, Deferral deferral);
+  /**
+   * Indexes the given distribution under its reference. It does not track pending work: a
+   * receiver's entry exists while it defers; the distributing partition's entry stays until
+   * COMPLETED, and its own pending work is the pending completion, see {@link
+   * #addPendingCompletion}.
+   */
+  void addReference(long distributionKey, DistributionReference reference);
 
-  /** Removes the deferral of the given distribution, if it has one. */
-  void removeDeferral(long distributionKey);
+  /**
+   * Removes the given distribution from the reference index, if indexed: a receiver's entry when it
+   * completed its deferral, the distributing partition's entry on COMPLETED.
+   */
+  void removeReference(long distributionKey);
 
   /**
    * Removes the hook of a distribution for the given trigger, if it has one.

@@ -7,8 +7,8 @@
  */
 package io.camunda.zeebe.engine.state.immutable;
 
-import io.camunda.zeebe.engine.state.distribution.Deferral;
 import io.camunda.zeebe.engine.state.distribution.DistributionMetadata;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.distribution.PersistedCommandDistribution;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
@@ -143,22 +143,28 @@ public interface DistributionState {
   /** Returns whether any partition has yet to complete the given distribution. */
   boolean hasPendingCompletion(long distributionKey);
 
+  /** Returns whether the given partition has yet to complete the given distribution. */
+  boolean hasPendingCompletion(long distributionKey, int partition);
+
   /**
    * Whether the partition has not acknowledged the distribution yet or its completion is pending.
    */
   boolean hasPendingPartition(long distributionKey, int partition);
 
-  /** Returns whether this partition deferred completing the work of the given distribution. */
-  boolean hasDeferral(long distributionKey);
+  /**
+   * Returns the reference id stored for the given distribution key, if any, see {@link
+   * DistributionReference#toId}. Callers pass a receiver's distribution key: for a distribution
+   * this partition started, the entry exists until {@code COMPLETED}; whether its own share is
+   * still deferred is answered by its pending completion.
+   */
+  Optional<String> getReferenceId(long distributionKey);
 
   /**
-   * Returns the stored id of the deferral of the given distribution, if any, see {@link
-   * Deferral#toId}.
+   * Returns the keys of all distributions with the given reference on this partition, in ascending
+   * order: distributions this partition started, until COMPLETED, and distributions it received and
+   * deferred completing, until it completes them.
    */
-  Optional<String> getDeferralId(long distributionKey);
-
-  /** Returns the keys of the distributions whose given work this partition deferred completing. */
-  List<Long> getDeferredDistributionKeys(Deferral deferral);
+  List<Long> getDistributionKeys(DistributionReference reference);
 
   /**
    * Returns whether there are any queued distributions for the given queue.

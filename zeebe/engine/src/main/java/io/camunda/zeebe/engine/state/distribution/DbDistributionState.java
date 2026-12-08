@@ -63,20 +63,21 @@ public class DbDistributionState implements MutableDistributionState {
       pendingCompletionColumnFamily;
 
   /**
-   * [deferral id | distribution key] => [DbNil]: completeCommand knows only the deferral id, so it
-   * finds every distribution waiting on it by that prefix.
+   * [reference id | distribution key] => [DbNil]: findDistributionByReference and completeCommand
+   * know only the reference, so they find its distributions by that prefix.
    */
   private final ColumnFamily<DbCompositeKey<DbString, DbLong>, DbNil>
-      deferredByDeferralIdColumnFamily;
+      distributionsByReferenceIdColumnFamily;
 
-  private final DbString deferralId;
-  private final DbCompositeKey<DbString, DbLong> deferralIdDistributionKey;
+  private final DbString referenceId;
+  private final DbCompositeKey<DbString, DbLong> referenceIdDistributionKey;
 
   /**
-   * [distribution key] => [deferral id]: acknowledging, the mismatch check and removing a deferral
-   * know only the distribution, which the column family above can't find without a scan.
+   * [distribution key] => [reference id]: acknowledging, the mismatch check, completing the
+   * deferral and COMPLETED know only the distribution, which the column family above can't find
+   * without a scan.
    */
-  private final ColumnFamily<DbLong, DbString> deferredByDistributionKeyColumnFamily;
+  private final ColumnFamily<DbLong, DbString> referenceByDistributionKeyColumnFamily;
 
   /** [distribution key | partition id] => [DistributionMetadata] */
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbInt>, DistributionMetadata>
@@ -143,17 +144,17 @@ public class DbDistributionState implements MutableDistributionState {
             distributionPartitionKey,
             DbNil.INSTANCE);
 
-    deferralId = new DbString();
-    deferralIdDistributionKey = new DbCompositeKey<>(deferralId, distributionKey);
-    deferredByDeferralIdColumnFamily =
+    referenceId = new DbString();
+    referenceIdDistributionKey = new DbCompositeKey<>(referenceId, distributionKey);
+    distributionsByReferenceIdColumnFamily =
         zeebeDb.createColumnFamily(
-            ZbColumnFamilies.COMMAND_DISTRIBUTION_DEFERRED_BY_DEFERRAL_ID,
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_BY_REFERENCE_ID,
             transactionContext,
-            deferralIdDistributionKey,
+            referenceIdDistributionKey,
             DbNil.INSTANCE);
-    deferredByDistributionKeyColumnFamily =
+    referenceByDistributionKeyColumnFamily =
         zeebeDb.createColumnFamily(
-            ZbColumnFamilies.COMMAND_DISTRIBUTION_DEFERRED_BY_DISTRIBUTION_KEY,
+            ZbColumnFamilies.COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY,
             transactionContext,
             distributionKey,
             new DbString());
@@ -481,23 +482,37 @@ public class DbDistributionState implements MutableDistributionState {
   }
 
   @Override
-  public void addDeferral(final long distributionKey, final Deferral deferral) {
-    deferralId.wrapString(deferral.toId());
+  public void addReference(final long distributionKey, final DistributionReference reference) {
+    referenceId.wrapString(reference.toId());
     this.distributionKey.wrapLong(distributionKey);
-    deferredByDeferralIdColumnFamily.insert(deferralIdDistributionKey, DbNil.INSTANCE);
-    deferredByDistributionKeyColumnFamily.insert(this.distributionKey, deferralId);
+    distributionsByReferenceIdColumnFamily.insert(referenceIdDistributionKey, DbNil.INSTANCE);
+    referenceByDistributionKeyColumnFamily.insert(this.distributionKey, referenceId);
   }
 
   @Override
-  public void removeDeferral(final long distributionKey) {
-    this.distributionKey.wrapLong(distributionKey);
-    final var storedDeferralId = deferredByDistributionKeyColumnFamily.get(this.distributionKey);
-    if (storedDeferralId == null) {
+  public void removeReference(final long distributionKey) {
+    // most distributions have no reference: a delete would still write a tombstone, so check first
+    if (!wrapStoredReference(distributionKey)) {
       return;
     }
-    deferralId.wrapBuffer(storedDeferralId.getBuffer());
-    deferredByDeferralIdColumnFamily.deleteExisting(deferralIdDistributionKey);
-    deferredByDistributionKeyColumnFamily.deleteExisting(this.distributionKey);
+    distributionsByReferenceIdColumnFamily.deleteExisting(referenceIdDistributionKey);
+    referenceByDistributionKeyColumnFamily.deleteExisting(this.distributionKey);
+  }
+
+  /**
+   * Wraps the distribution key and its stored reference id into the keys of the reference column
+   * families.
+   *
+   * @return whether the distribution has a reference on this partition
+   */
+  private boolean wrapStoredReference(final long distributionKey) {
+    this.distributionKey.wrapLong(distributionKey);
+    final var storedReferenceId = referenceByDistributionKeyColumnFamily.get(this.distributionKey);
+    if (storedReferenceId == null) {
+      return false;
+    }
+    referenceId.wrapBuffer(storedReferenceId.getBuffer());
+    return true;
   }
 
   @Override
@@ -514,35 +529,33 @@ public class DbDistributionState implements MutableDistributionState {
   }
 
   @Override
-  public boolean hasPendingPartition(final long distributionKey, final int partition) {
-    if (hasPendingDistribution(distributionKey, partition)) {
-      return true;
-    }
+  public boolean hasPendingCompletion(final long distributionKey, final int partition) {
     this.distributionKey.wrapLong(distributionKey);
     partitionKey.wrapInt(partition);
     return pendingCompletionColumnFamily.exists(distributionPartitionKey);
   }
 
   @Override
-  public boolean hasDeferral(final long distributionKey) {
-    this.distributionKey.wrapLong(distributionKey);
-    return deferredByDistributionKeyColumnFamily.exists(this.distributionKey);
+  public boolean hasPendingPartition(final long distributionKey, final int partition) {
+    return hasPendingDistribution(distributionKey, partition)
+        || hasPendingCompletion(distributionKey, partition);
   }
 
   @Override
-  public Optional<String> getDeferralId(final long distributionKey) {
-    this.distributionKey.wrapLong(distributionKey);
-    return Optional.ofNullable(deferredByDistributionKeyColumnFamily.get(this.distributionKey))
-        .map(DbString::toString);
+  public Optional<String> getReferenceId(final long distributionKey) {
+    if (!wrapStoredReference(distributionKey)) {
+      return Optional.empty();
+    }
+    return Optional.of(referenceId.toString());
   }
 
   @Override
-  public List<Long> getDeferredDistributionKeys(final Deferral deferral) {
-    deferralId.wrapString(deferral.toId());
+  public List<Long> getDistributionKeys(final DistributionReference reference) {
+    referenceId.wrapString(reference.toId());
     final var distributionKeys = new ArrayList<Long>();
-    deferredByDeferralIdColumnFamily.whileEqualPrefix(
-        deferralId,
-        key -> {
+    distributionsByReferenceIdColumnFamily.whileEqualPrefix(
+        referenceId,
+        (key, ignored) -> {
           distributionKeys.add(key.second().getValue());
         });
     return distributionKeys;

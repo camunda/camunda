@@ -13,8 +13,8 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.SideEffectWrit
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
-import io.camunda.zeebe.engine.state.distribution.Deferral;
 import io.camunda.zeebe.engine.state.distribution.DistributionQueue;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.immutable.DistributionState;
 import io.camunda.zeebe.engine.state.immutable.DistributionState.PendingDistributionVisitor;
 import io.camunda.zeebe.engine.state.routing.RoutingInfo;
@@ -171,46 +171,43 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    *     for command distribution. Don't reuse the key to distribute another command. Don't reuse
    *     the key to distribute another command until the previous command distribution has been
    *     completed.
-   * @param queue the queue to distribute the command to or null if the distribution can be
-   *     unordered.
    * @param valueType the type of the command to distribute
    * @param intent the intent of the command to distribute
    * @param value the value of the command to distribute
    * @param authInfo Auth info that will be attached to the distributed command, for receiving
    *     partitions to check authorizations. May be null to not distribute any auth info.
-   * @param partitions the partitions to distribute the command to
-   * @param ownDeferral the work this partition deferred completing, or null
+   * @param options how to distribute the command
    */
   private <T extends UnifiedRecordValue> void distributeCommand(
-      final String queue,
       final long distributionKey,
       final ValueType valueType,
       final Intent intent,
       final T value,
       final AuthInfo authInfo,
-      final Set<Integer> partitions,
-      final Hooks hooks,
-      final @Nullable Deferral ownDeferral) {
-    final var receivers = receivingPartitions(partitions);
-    if (receivers.isEmpty() && ownDeferral == null) {
+      final DistributionOptions options) {
+    if (options.receivers().isEmpty() && options.deferral().isNone()) {
       // neither another partition nor this one has work left, so all of them are done already
-      triggerHook(distributionKey, hooks.onAllAcknowledged());
-      triggerHook(distributionKey, hooks.onAllCompleted());
+      triggerHook(distributionKey, options.hooks().onAllAcknowledged());
+      triggerHook(distributionKey, options.hooks().onAllCompleted());
       return;
     }
 
     final var distributionRecord =
-        startDistribution(queue, distributionKey, valueType, intent, value, authInfo, hooks);
-    if (ownDeferral != null) {
-      defer(distributionKey, ownDeferral);
+        startDistribution(distributionKey, valueType, intent, value, authInfo, options);
+    if (!options.deferral().isNone()) {
+      defer(
+          distributionKey,
+          DistributionReference.of(valueType, intent, options.deferral().referenceKey()));
     }
 
-    if (receivers.isEmpty()) {
+    if (options.receivers().isEmpty()) {
       // no receiver will acknowledge, so finish right away
-      finishCommand(distributionKey, valueType, intent, queue);
+      finishCommand(distributionKey, valueType, intent, options.queue());
     } else {
-      receivers.forEach(
-          partition -> distributeToPartition(partition, distributionRecord, distributionKey));
+      options
+          .receivers()
+          .forEach(
+              partition -> distributeToPartition(partition, distributionRecord, distributionKey));
     }
 
     getMetrics().startedDistribution();
@@ -224,18 +221,17 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   }
 
   private <T extends UnifiedRecordValue> CommandDistributionRecord startDistribution(
-      final String queue,
       final long distributionKey,
       final ValueType valueType,
       final Intent intent,
       final T value,
       final AuthInfo authInfo,
-      final Hooks hooks) {
+      final DistributionOptions options) {
     commandDistributionStarted.reset();
 
     final var distributionRecord =
         commandDistributionStarted
-            .setQueueId(queue)
+            .setQueueId(options.queue())
             .setPartitionId(currentPartitionId)
             .setValueType(valueType)
             .setIntent(intent)
@@ -245,7 +241,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       distributionRecord.setAuthInfo(authInfo);
     }
 
-    hooks.forEach(distributionRecord::addHook);
+    options.hooks().forEach(distributionRecord::addHook);
     stateWriter.appendFollowUpEvent(
         distributionKey, CommandDistributionIntent.STARTED, distributionRecord);
     return distributionRecord;
@@ -368,16 +364,16 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * @param command the command that was distributed
    */
   public <T extends UnifiedRecordValue> void acknowledgeCommand(final TypedRecord<T> command) {
-    acknowledgeCommand(command, null);
+    acknowledgeCommand(command, Deferral.none());
   }
 
   /**
-   * Acknowledges that a command was distributed to another partition successfully and, if a
-   * deferral is given, first defers completing the work that the command starts on this partition:
-   * the distributing partition writes COMPLETED only after this partition completed it with {@link
+   * Acknowledges that a command was distributed to another partition successfully. A deferral first
+   * defers this partition's completion of the work that the command starts here: the distributing
+   * partition writes COMPLETED only after this partition completed it with {@link
    * #completeCommand}. The acknowledgement tells the distributing partition whether this partition
    * deferred. Deferring the same work again does nothing. The distributing partition defers with
-   * {@link DistributionRequestBuilder#deferCompletion} instead.
+   * {@link DistributionRequestBuilder#deferCompletion(long)} instead.
    *
    * <p><b>A feature that defers MUST eventually call {@link #completeCommand} for the deferred
    * work.</b> Otherwise the distribution never completes, its onAllCompleted hook never runs, and
@@ -394,20 +390,23 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * rejected as not found.
    *
    * @param command the command that was distributed
-   * @param deferral the work this partition defers completing, see {@link Deferral#of(TypedRecord,
-   *     long)}, or null to not defer
-   * @throws IllegalStateException if a deferral is given but the command is not a distributed one
+   * @param deferral the work this partition defers completing, or {@link Deferral#none()} to not
+   *     defer
+   * @throws IllegalStateException if it defers but the command is not a distributed one
    */
   public <T extends UnifiedRecordValue> void acknowledgeCommand(
-      final TypedRecord<T> command, final @Nullable Deferral deferral) {
+      final TypedRecord<T> command, final Deferral deferral) {
     final long distributionKey = command.getKey();
-    if (deferral != null) {
+    if (!deferral.isNone()) {
       if (!command.isCommandDistributed()) {
         throw new IllegalStateException(
             "Expected to defer completing a distributed command, but command %d with intent %s %s was not distributed"
                 .formatted(distributionKey, command.getValueType(), command.getIntent()));
       }
-      defer(distributionKey, deferral);
+      defer(
+          distributionKey,
+          DistributionReference.of(
+              command.getValueType(), command.getIntent(), deferral.referenceKey()));
     }
 
     // ACKNOWLEDGE must be a new record as it is transmitted as a side effect
@@ -416,7 +415,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
             .setPartitionId(currentPartitionId)
             .setValueType(command.getValueType())
             .setIntent(command.getIntent())
-            .setCompletionDeferred(distributionState.hasDeferral(distributionKey));
+            .setCompletionDeferred(distributionState.getReferenceId(distributionKey).isPresent());
 
     final int receiverPartitionId = Protocol.decodePartitionId(distributionKey);
     sideEffectWriter.appendSideEffect(
@@ -436,22 +435,47 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * Records the deferral unless the distribution is already deferred; a different deferral id is
    * logged and ignored, see {@link #acknowledgeCommand(TypedRecord, Deferral)} for the trade-off.
    */
-  private void defer(final long distributionKey, final Deferral deferral) {
-    final var existingDeferralId = distributionState.getDeferralId(distributionKey);
+  private void defer(final long distributionKey, final DistributionReference reference) {
+    final var existingDeferralId = distributionState.getReferenceId(distributionKey);
     if (existingDeferralId.isEmpty()) {
       stateWriter.appendFollowUpEvent(
-          distributionKey, CommandDistributionIntent.COMPLETION_DEFERRED, deferralRecord(deferral));
+          distributionKey,
+          CommandDistributionIntent.COMPLETION_DEFERRED,
+          deferralRecord(reference));
       return;
     }
 
-    final var isOtherWork = !existingDeferralId.get().equals(deferral.toId());
+    final var isOtherWork = !existingDeferralId.get().equals(reference.toId());
     if (isOtherWork) {
       LOG.error(
           "Expected to defer completing distribution {} with id '{}', but it is already deferred with id '{}'. Keeping the existing deferral, so the distribution completes once that work is completed.",
           distributionKey,
-          deferral.toId(),
+          reference.toId(),
           existingDeferralId.get());
     }
+  }
+
+  /**
+   * Returns the key of a distribution with the given reference that this partition started, from
+   * STARTED until COMPLETED is written: until then some partition, this one included, still has to
+   * acknowledge it or complete its work. Finds only distributions started with a reference, see
+   * {@link DistributionRequestBuilder#deferCompletion(long)}.
+   *
+   * <p>Returns only distributions that this partition started, never ones it received: as a
+   * receiver of another partition's distribution, this partition defers under the same reference
+   * id, and such a deferral is not a distribution this partition is still distributing.
+   *
+   * <p>The distribution is no longer found once COMPLETED is written, before its onAllCompleted
+   * command is processed. A feature that must reject conflicting requests until its final step ran
+   * covers that window with its own state.
+   *
+   * @param reference the distributed command's value type and intent, and the reference key, see
+   *     {@link DistributionReference#of(ValueType, Intent, long)}
+   */
+  public Optional<Long> findDistributionByReference(final DistributionReference reference) {
+    return distributionState.getDistributionKeys(reference).stream()
+        .filter(this::isStartedHere)
+        .findFirst();
   }
 
   /**
@@ -464,9 +488,23 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * the work fails or is cancelled. Otherwise the distribution never completes, its onAllCompleted
    * hook never runs, and its state is never cleaned up.
    *
-   * <p>Writes one command per waiting distribution in this processing step, so features should keep
-   * the number of distributions waiting on the same work small, e.g. by rejecting re-requests while
-   * the work is open.
+   * <p><b>Only deferrals that exist when this is called are completed.</b> A call before the work
+   * is deferred does nothing, nothing reports the miss, and the later deferral is never completed,
+   * so the distribution hangs. Typical trap: the work finishes in the same processing step and a
+   * shared "work finished" hook calls this before {@code acknowledgeCommand(command,
+   * Deferral.of(key))} defers. On a receiver, defer only work that is still running after
+   * processing, otherwise acknowledge with {@link Deferral#none()}. On the distributing partition,
+   * which may defer even without work left, call this only after {@code distribute(...)}.
+   *
+   * <p>Completes every deferral of this partition with this reference: its own deferral of a
+   * distribution it started and its deferrals as a receiver of other partitions' distributions
+   * alike. Distributions of the same command must therefore share a reference key only if they wait
+   * for the same work.
+   *
+   * <p>Its own share completes right away, in this processing step: if all other partitions are
+   * done, this step writes COMPLETED and the onAllCompleted command too. Each receiver's share is
+   * reported with one command. Features should keep the number of distributions waiting on the same
+   * work small, e.g. by rejecting re-requests while the work is open.
    *
    * @param valueType the value type of the distributed command
    * @param intent the intent of the distributed command
@@ -474,28 +512,50 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    */
   public void completeCommand(
       final ValueType valueType, final Intent intent, final long referenceKey) {
-    final var deferral = Deferral.of(valueType, intent, referenceKey);
-    for (final long distributionKey : distributionState.getDeferredDistributionKeys(deferral)) {
+    final var reference = DistributionReference.of(valueType, intent, referenceKey);
+    final var deferredDistributionKeys =
+        distributionState.getDistributionKeys(reference).stream()
+            .filter(this::isDeferredHere)
+            .toList();
+    for (final long distributionKey : deferredDistributionKeys) {
       stateWriter.appendFollowUpEvent(
-          distributionKey, CommandDistributionIntent.DEFERRAL_COMPLETED, deferralRecord(deferral));
+          distributionKey, CommandDistributionIntent.DEFERRAL_COMPLETED, deferralRecord(reference));
       commandDistributionCompletePartition.reset();
-      commandWriter.appendNewCommand(
-          CommandDistributionIntent.COMPLETE_PARTITION,
-          commandDistributionCompletePartition
-              .setDistributionKey(distributionKey)
-              .setPartitionId(currentPartitionId)
-              .setValueType(valueType)
-              .setIntent(intent));
+      commandDistributionCompletePartition
+          .setDistributionKey(distributionKey)
+          .setPartitionId(currentPartitionId)
+          .setValueType(valueType)
+          .setIntent(intent);
+      if (isStartedHere(distributionKey)) {
+        onCompletePartition(distributionKey, commandDistributionCompletePartition);
+      } else {
+        commandWriter.appendNewCommand(
+            CommandDistributionIntent.COMPLETE_PARTITION, commandDistributionCompletePartition);
+      }
     }
   }
 
-  private CommandDistributionRecord deferralRecord(final Deferral deferral) {
+  private boolean isStartedHere(final long distributionKey) {
+    return Protocol.decodePartitionId(distributionKey) == currentPartitionId;
+  }
+
+  /**
+   * Whether this partition deferred completing the distribution: as a receiver, or for a
+   * distribution it started while its own completion is pending. A distribution started here keeps
+   * its reference until COMPLETED, also after its own share completed.
+   */
+  private boolean isDeferredHere(final long distributionKey) {
+    return !isStartedHere(distributionKey)
+        || distributionState.hasPendingCompletion(distributionKey, currentPartitionId);
+  }
+
+  private CommandDistributionRecord deferralRecord(final DistributionReference reference) {
     commandDistributionDeferral.reset();
     return commandDistributionDeferral
         .setPartitionId(currentPartitionId)
-        .setValueType(deferral.valueType())
-        .setIntent(deferral.intent())
-        .setReferenceKey(deferral.referenceKey());
+        .setValueType(reference.valueType())
+        .setIntent(reference.intent())
+        .setReferenceKey(reference.referenceKey());
   }
 
   private <T extends UnifiedRecordValue> void requestContinuation(
@@ -589,7 +649,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
         distributionKey, CommandDistributionIntent.FINISHED, distributionRecord);
     triggerHook(distributionKey, onAllAcknowledged);
 
-    // otherwise the last partition's COMPLETE_PARTITION completes it, see onCompleteDistribution
+    // otherwise the last partition's completion completes it, see onCompletePartition
     if (!distributionState.hasPendingCompletion(distributionKey)) {
       completeDistribution(distributionKey, distributionRecord);
     }
@@ -598,11 +658,11 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
   }
 
   /**
-   * Handles a partition's completion report (COMPLETE_PARTITION): it completed the work the
-   * distributed command started there. The caller ensures the partition's distribution or
-   * completion is still pending.
+   * Handles a partition's completion report (COMPLETE_PARTITION), or the distributing partition
+   * completing its own share: it completed the work the distributed command started there. The
+   * caller ensures the partition's distribution or completion is still pending.
    */
-  public void onCompleteDistribution(
+  public void onCompletePartition(
       final long distributionKey, final CommandDistributionRecord partitionRecord) {
     if (distributionState.hasPendingDistribution(
         distributionKey, partitionRecord.getPartitionId())) {
@@ -632,7 +692,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
   /**
    * Writes COMPLETED, exactly once: on FINISH if no partition's completion is pending anymore,
-   * otherwise on the last COMPLETE_PARTITION.
+   * otherwise on the last partition's completion.
    */
   private void completeDistribution(
       final long distributionKey, final CommandDistributionRecord completedRecord) {
@@ -714,7 +774,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
      * Specifies the command that this partition writes once all partitions completed the
      * distributed command, right after COMPLETED, keyed by the distribution key. In a one-partition
      * cluster it is written right away, after the onAllAcknowledged command, unless this partition
-     * deferred completing the command, see {@link #deferCompletion}.
+     * deferred completing the command, see {@link #deferCompletion(long)}.
      *
      * @throws IllegalStateException if the distribution already has such a command
      */
@@ -722,14 +782,24 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
         Intent intent, T value);
 
     /**
-     * Defers completing the work that the distributed command starts on this partition: COMPLETED
-     * is written only after this partition completed it with {@link
-     * CommandDistributionBehavior#completeCommand}. <b>The feature MUST eventually call
-     * completeCommand for this work</b>, otherwise the distribution never completes and its state
-     * is never cleaned up.
+     * Defers completing this partition's own work that the distributed command starts: COMPLETED is
+     * written only after this partition completed it with {@link
+     * CommandDistributionBehavior#completeCommand} and the reference key. If this partition has no
+     * work left, call completeCommand right after distributing, in the same processing step. <b>The
+     * feature MUST eventually call completeCommand for this work</b>, otherwise the distribution
+     * never completes and its state is never cleaned up.
      *
-     * @param referenceKey the feature's identifier of the deferred work; the same reference key for
-     *     the same command means the same work
+     * <p>Together with the distributed command's value type and intent, the reference key is the
+     * distribution's reference: this partition can find the distribution by it until it completes,
+     * see {@link CommandDistributionBehavior#findDistributionByReference}. The distribution key
+     * must be generated on this (the distributing) partition, as the index decodes the distributing
+     * partition from it: do not combine this with {@link CommandDistributionBehavior#withKey} of a
+     * foreign key.
+     *
+     * @param referenceKey the feature's identifier of the work; the same reference key for the same
+     *     command means the same work
+     * @throws IllegalStateException if the distribution already has a reference key, even the same
+     *     one
      */
     DistributionRequestBuilder deferCompletion(long referenceKey);
 
@@ -763,7 +833,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     String queue;
     Set<Integer> partitions = routingInfo.desiredPartitions();
     Hooks hooks = Hooks.NONE;
-    @Nullable Long ownReferenceKey;
+    Deferral deferral = Deferral.none();
 
     public DistributionRequest(final long key) {
       this.key = key;
@@ -821,12 +891,16 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
 
     @Override
     public DistributionRequestBuilder deferCompletion(final long referenceKey) {
-      ownReferenceKey = referenceKey;
+      if (!deferral.isNone()) {
+        throw new IllegalStateException(
+            "Expected at most one reference key per distribution, but it already has one");
+      }
+      deferral = Deferral.of(referenceKey);
       return this;
     }
 
-    private @Nullable Deferral ownDeferral(final ValueType valueType, final Intent intent) {
-      return ownReferenceKey == null ? null : Deferral.of(valueType, intent, ownReferenceKey);
+    private DistributionOptions options() {
+      return new DistributionOptions(queue, receivingPartitions(partitions), hooks, deferral);
     }
 
     private static CommandDistributionHook hook(
@@ -839,30 +913,24 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     @Override
     public <T extends UnifiedRecordValue> void distribute(final TypedRecord<T> command) {
       distributeCommand(
-          queue,
           key,
           command.getValueType(),
           command.getIntent(),
           command.getValue(),
           command.getAuthInfo(),
-          partitions,
-          hooks,
-          ownDeferral(command.getValueType(), command.getIntent()));
+          options());
     }
 
     @Override
     public <T extends UnifiedRecordValue> void distribute(
         final ValueType valueType, final Intent intent, final T value, final AuthInfo authInfo) {
       distributeCommand(
-          queue,
           key,
           Objects.requireNonNull(valueType),
           Objects.requireNonNull(intent),
           Objects.requireNonNull(value),
           authInfo,
-          partitions,
-          hooks,
-          ownDeferral(valueType, intent));
+          options());
     }
 
     @Override
@@ -882,6 +950,18 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
       requestContinuation(queue, key, valueType, intent, value, authInfo);
     }
   }
+
+  /**
+   * How to distribute a command, as chosen on the builder.
+   *
+   * @param queue the queue to distribute the command in, or null if the distribution can be
+   *     unordered
+   * @param receivers the partitions to distribute the command to, without this one
+   * @param hooks the commands to write once all partitions acknowledged or completed
+   * @param deferral the work this partition defers completing, or {@link Deferral#none()}
+   */
+  private record DistributionOptions(
+      @Nullable String queue, Set<Integer> receivers, Hooks hooks, Deferral deferral) {}
 
   /** The hooks of a distribution, at most one per trigger. */
   record Hooks(

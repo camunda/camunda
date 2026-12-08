@@ -8,7 +8,7 @@
 package io.camunda.zeebe.engine.state.appliers;
 
 import io.camunda.zeebe.engine.state.TypedEventApplier;
-import io.camunda.zeebe.engine.state.distribution.Deferral;
+import io.camunda.zeebe.engine.state.distribution.DistributionReference;
 import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
@@ -26,8 +26,10 @@ public final class CommandDistributionCompletionDeferredApplier
 
   @Override
   public void applyState(final long key, final CommandDistributionRecord value) {
-    distributionState.addDeferral(
-        key, new Deferral(value.getValueType(), value.getIntent(), value.getReferenceKey()));
+    distributionState.addReference(
+        key,
+        new DistributionReference(
+            value.getValueType(), value.getIntent(), value.getReferenceKey()));
     final var isDistributingPartition = Protocol.decodePartitionId(key) == value.getPartitionId();
     if (isDistributingPartition) {
       distributionState.addPendingCompletion(key, value.getPartitionId());

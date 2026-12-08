@@ -77,20 +77,36 @@ single-partition distribution of its own that names the `distributionKey`. Each
 `COMPLETE_PARTITION` that overtakes the acknowledgement first acknowledges as deferred, then
 completes.
 
+The distributing partition names the work on the builder with `.deferCompletion(referenceKey)`,
+which always defers its own share, see below; a distribution has at most one reference key.
+Together with the distributed command's value type and intent, the reference key is the
+distribution's reference. The distributing partition keeps the distribution indexed by its
+reference from `COMPLETION_DEFERRED` until `COMPLETED`, also after its own `DEFERRAL_COMPLETED`, so
+`findDistributionByReference(DistributionReference.of(valueType, intent, referenceKey))` finds a
+distribution with that reference still running anywhere, e.g. to reject a request that conflicts
+with it. It finds only distributions this partition started: as a receiver of another partition's
+distribution, this partition defers under the same reference. The index entry is dropped on
+`COMPLETED`, before the `onAllCompleted` command is processed; a feature that must reject
+conflicting requests until its final step ran covers that window with its own state.
+
 A receiving processor defers where the work starts, by acknowledging with
-`acknowledgeCommand(command, Deferral.of(command, referenceKey))`: it defers, then acknowledges, so
-the acknowledgement carries `completionDeferred`, also when a retried distribution is acknowledged
-again while the work is open. Once the work is done, it
-calls `completeCommand(valueType, intent, referenceKey)`, which completes every distribution
-deferred for that work. `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED` track the deferral on the
-deferring partition.
+`acknowledgeCommand(command, Deferral.of(referenceKey))`: it defers, then acknowledges, so the
+acknowledgement carries `completionDeferred`, also when a retried distribution is acknowledged
+again while the work is open. `acknowledgeCommand(command)` acknowledges without deferring. Once
+the work is done, it calls `completeCommand(valueType, intent, referenceKey)`, which completes
+every distribution deferred for that work. `COMPLETION_DEFERRED` and `DEFERRAL_COMPLETED` track the
+deferral on the deferring partition. `Deferral` is never stored: the engine stores the work as a
+`DistributionReference`, the command's value type and intent plus the reference key.
 
 The distributing partition defers on the builder, with `.deferCompletion(referenceKey)` before
-`distribute(...)`, and completes with the same `completeCommand`. `COMPLETION_DEFERRED` follows
+`distribute(...)`, and completes with the same `completeCommand`. If it has no work of its own
+left, it calls `completeCommand` right after `distribute(...)`, in the same processing step; this
+costs a `COMPLETION_DEFERRED` and a `DEFERRAL_COMPLETED` event. `COMPLETION_DEFERRED` follows
 `STARTED` right away, so `COMPLETED` can never precede `STARTED`. Its share uses a pending completion
-and `COMPLETE_PARTITION` like any receiver's; it processes its own `COMPLETE_PARTITION` directly,
-without distributing or acknowledging it, so every partition's share closes with
-`PARTITION_COMPLETED`. If there is nothing to distribute, for example in a one-partition cluster,
+like any receiver's, which also tells whether its own work is still deferred. `completeCommand`
+completes it right away, without a `COMPLETE_PARTITION`, so every partition's share closes with
+`PARTITION_COMPLETED`; if all other partitions are done, that step also writes `COMPLETED` and the
+`onAllCompleted` command. If there is nothing to distribute, for example in a one-partition cluster,
 `STARTED` is followed by `FINISH` right away, and `COMPLETED` waits for the completion.
 
 ### The `CommandDistributionRecord`
@@ -109,7 +125,7 @@ The value of the partition id depends on the `CommandDistributionIntent`:
   partition that the command is distributed to.
 - `COMPLETION_DEFERRED`, `DEFERRAL_COMPLETED`, `COMPLETE_PARTITION` and `PARTITION_COMPLETED`: The
   partition id is equal to the partition that deferred and completes its work, a receiver or the
-  distributing partition itself.
+  distributing partition itself; only receivers write `COMPLETE_PARTITION`.
 
 #### Queue id
 
@@ -160,7 +176,8 @@ definition uses its `processDefinitionKey`.
 Duplicate reference keys are expected, not an error:
 
 - Distributions of the same command that defer the same reference key wait on the same work:
-  `completeCommand` completes all of them, e.g. deleting a process definition again while its
+  `completeCommand` completes all of this partition's deferrals with it, its own and those it
+  received alike, e.g. deleting a process definition again while its
   first deletion is still running.
 - Deferring the same work again for the same distribution, e.g. when a retried distribution is
   processed twice, does nothing.
@@ -180,6 +197,14 @@ Contract for features that defer:
 - **Every feature that defers MUST eventually call `completeCommand` for the deferred work**, also
   when the work fails or is cancelled. Otherwise the distribution never completes, its
   `onAllCompleted` hook never runs, and its distribution and deferral state is never cleaned up.
+- **Defer before completing.** `completeCommand` completes only deferrals that exist when it is
+  called; a call before the deferral is registered does nothing, nothing reports the miss, and the
+  later deferral hangs the distribution. Typical trap: the work finishes in the same processing
+  step and a shared "work finished" hook calls `completeCommand` before
+  `acknowledgeCommand(command, Deferral.of(key))` defers. On a receiver, defer only work that is
+  still running after processing, otherwise acknowledge with `Deferral.none()`. On the
+  distributing partition, which may defer even without work left, call `completeCommand` only
+  after `distribute(...)`. Test the case where the work finishes immediately.
 - `acknowledgeCommand(command, deferral)` only defers for a distributed command and throws an
   `IllegalStateException` for a new one; the distributing partition defers on the builder instead.
   Deferring and acknowledging are one call, so a feature cannot acknowledge before it defers.
@@ -187,8 +212,9 @@ Contract for features that defer:
   processing this command started. Deferring on a retry after an earlier plain `ACKNOWLEDGE` lets
   the distribution complete before that work: the late `ACKNOWLEDGE` and `COMPLETE_PARTITION` are
   rejected as `NOT_FOUND`.
-- `completeCommand` writes one `COMPLETE_PARTITION` per distribution waiting on the work, all in
-  one processing step. Keep the number of distributions waiting on the same work small, e.g. by
+- `completeCommand` completes every distribution waiting on the work in one processing step: a
+  receiver writes one `COMPLETE_PARTITION` per distribution, the distributing partition completes
+  its own share inline. Keep the number of distributions waiting on the same work small, e.g. by
   rejecting re-requests while the work is open.
 
 ### Example
