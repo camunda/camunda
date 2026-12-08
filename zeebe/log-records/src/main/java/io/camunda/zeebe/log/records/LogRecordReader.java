@@ -164,7 +164,8 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
               ? UnifiedRecordValue.fromValueType(valueType)
               : null;
       if (recordValue == null) {
-        return toUnknown(partitionId, record, metadataDecoder);
+        return toUnknown(
+            partitionId, record, metadataDecoder, LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE);
       }
 
       if (valueLength == 0) {
@@ -190,7 +191,8 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
             && isNewerBrokerVersion(
                 metadata.getBrokerVersion(), RecordMetadata.CURRENT_BROKER_VERSION)) {
           validateCompleteMsgPack(valueBytes, record.position());
-          return toUnknown(partitionId, record, metadataDecoder);
+          return toUnknown(
+              partitionId, record, metadataDecoder, LogRecord.Unknown.Reason.UNKNOWN_ENUM_VALUE);
         }
         throw e;
       }
@@ -214,7 +216,8 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
   private static LogRecord.Unknown toUnknown(
       final int partitionId,
       final RawLogRecord record,
-      final RecordMetadataDecoder metadataDecoder) {
+      final RecordMetadataDecoder metadataDecoder,
+      final LogRecord.Unknown.Reason reason) {
     return new LogRecord.Unknown(
         partitionId,
         record.position(),
@@ -224,7 +227,8 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
         metadataDecoder.recordType(),
         metadataDecoder.valueTypeRaw(),
         metadataDecoder.intent(),
-        readBrokerVersion(metadataDecoder));
+        readBrokerVersion(metadataDecoder),
+        reason);
   }
 
   private static void validateCompleteMsgPack(final byte[] valueBytes, final long position) {

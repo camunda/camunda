@@ -341,7 +341,8 @@ final class LogRecordReaderTest {
                 RecordType.EVENT,
                 UNKNOWN_VALUE_TYPE,
                 VariableIntent.CREATED.value(),
-                "8.12.3"));
+                "8.12.3",
+                LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE));
     assertThat(records.get(1)).isInstanceOf(LogRecord.Known.class);
     assertThat(records).extracting(LogRecord::position).containsExactly(7L, 8L);
   }
@@ -422,7 +423,8 @@ final class LogRecordReaderTest {
                 RecordType.COMMAND,
                 ValueType.NULL_VAL.value(),
                 Intent.NULL_VAL,
-                "8.11.0"));
+                "8.11.0",
+                LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE));
   }
 
   @Test
@@ -539,7 +541,8 @@ final class LogRecordReaderTest {
                 RecordType.EVENT,
                 UNKNOWN_VALUE_TYPE,
                 1,
-                "8.3.2"));
+                "8.3.2",
+                LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE));
   }
 
   @Test
@@ -579,7 +582,8 @@ final class LogRecordReaderTest {
                 RecordType.EVENT,
                 UNKNOWN_VALUE_TYPE,
                 VariableIntent.CREATED.value(),
-                "9.0.0"));
+                "9.0.0",
+                LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE));
   }
 
   @Test
@@ -636,7 +640,8 @@ final class LogRecordReaderTest {
                 RecordType.EVENT,
                 ValueType.PROCESS_INSTANCE.value(),
                 ProcessInstanceIntent.ELEMENT_ACTIVATED.value(),
-                newerPatch.toString()));
+                newerPatch.toString(),
+                LogRecord.Unknown.Reason.UNKNOWN_ENUM_VALUE));
 
     // 3. Unrecognized enum literal from the same (or older) broker fails as malformed
     final var sameBrokerMeta =

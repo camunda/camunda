@@ -25,8 +25,12 @@ public final class CopiedRecords {
       case final LogRecord.Known known -> (CopiedRecord<?>) known.record();
       case final LogRecord.Unknown unknown ->
           throw new IllegalArgumentException(
-              "Cannot copy unsupported record at position %d (value type %d, broker version %s)"
-                  .formatted(unknown.position(), unknown.valueType(), unknown.brokerVersion()));
+              "Cannot copy unsupported record at position %d (reason %s, value type %d, broker version %s)"
+                  .formatted(
+                      unknown.position(),
+                      unknown.reason(),
+                      unknown.valueType(),
+                      unknown.brokerVersion()));
     };
   }
 

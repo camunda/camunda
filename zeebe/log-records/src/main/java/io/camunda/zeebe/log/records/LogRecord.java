@@ -82,6 +82,7 @@ public sealed interface LogRecord {
    * @param intent the intent as encoded, unsigned (0..255)
    * @param brokerVersion the broker version that wrote this record (e.g. {@code "8.11.0"}), or
    *     {@code "0.0.0"} if absent in older metadata
+   * @param reason why this record could not be decoded into a typed {@link Record}
    */
   record Unknown(
       int partitionId,
@@ -92,12 +93,25 @@ public sealed interface LogRecord {
       RecordType recordType,
       int valueType,
       int intent,
-      String brokerVersion)
+      String brokerVersion,
+      Reason reason)
       implements LogRecord {
 
     public Unknown {
       Objects.requireNonNull(recordType, "recordType");
       Objects.requireNonNull(brokerVersion, "brokerVersion");
+      Objects.requireNonNull(reason, "reason");
+    }
+
+    /** Why a record could not be decoded into a typed {@link Record}. */
+    public enum Reason {
+      /** This reader has no decoder registered for {@link Unknown#valueType()}. */
+      UNKNOWN_VALUE_TYPE,
+      /**
+       * The record's {@link Unknown#valueType()} is known, but its MsgPack payload contains an enum
+       * constant not present in this reader's protocol model (written by a newer broker version).
+       */
+      UNKNOWN_ENUM_VALUE
     }
   }
 }
