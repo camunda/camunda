@@ -72,10 +72,14 @@ jobs:
     # camunda/infra-global-github-actions (PR #930). Replace with the released SHA
     # (`@<sha> # stale-backport-tracker-X.Y.Z`) once that PR is merged and released.
 <<<<<<< HEAD
+<<<<<<< HEAD
     uses: camunda/infra-global-github-actions/.github/workflows/stale-backport-tracker.yml@e0a612b475b2267e8affcbbbd4e23f7ec076e2cf # feat-reuse-backport-tracker
 =======
     uses: camunda/infra-global-github-actions/.github/workflows/stale-backport-tracker.yml@3b7173e14cf598a5b4725f9913087dc880e3f9dd # feat-reuse-backport-tracker
 >>>>>>> e7b345aac (feat: updated sha)
+=======
+    uses: camunda/infra-global-github-actions/.github/workflows/stale-backport-tracker.yml@e0a612b475b2267e8affcbbbd4e23f7ec076e2cf # feat-reuse-backport-tracker
+>>>>>>> c27379c93 (feat: added observer status to report tracker job result)
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
       VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
@@ -131,6 +135,45 @@ jobs:
           job_name: collect-stale-backports
           job_id: ${{ needs.stale-backports.outputs.collect_job_id }}
           build_status: ${{ needs.stale-backports.outputs.collect_result }}
+<<<<<<< HEAD
+=======
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      - name: Observe notify-github job status
+        if: always() && needs.stale-backports.outputs.notify_github_result != 'skipped'
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: notify-github
+          job_id: ${{ needs.stale-backports.outputs.notify_github_job_id }}
+          build_status: ${{ needs.stale-backports.outputs.notify_github_result }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      - name: Observe notify-slack job status
+        if: always() && needs.stale-backports.outputs.notify_slack_result != 'skipped'
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: notify-slack
+          job_id: ${{ needs.stale-backports.outputs.notify_slack_job_id }}
+          build_status: ${{ needs.stale-backports.outputs.notify_slack_result }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      - name: Observe summary job status
+        if: always() && needs.stale-backports.outputs.summary_result != 'skipped'
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: summary
+          job_id: ${{ needs.stale-backports.outputs.summary_job_id }}
+          build_status: ${{ needs.stale-backports.outputs.summary_result }}
+>>>>>>> c27379c93 (feat: added observer status to report tracker job result)
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
