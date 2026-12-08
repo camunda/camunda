@@ -156,7 +156,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 		rows,
 		rowKey,
 		ariaLabel,
-		size = 'md',
+		size = 'sm',
 		isFetching = false,
 		loadingRowCount,
 		isFetchingPreviousPage = false,
