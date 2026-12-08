@@ -58,10 +58,45 @@ final class UploadProgressDistributionServiceTest {
     // when / then
     assertThat(UploadProgressDistributionService.distributionIntervalFor(Duration.ofNanos(500_000)))
         .isEqualTo(Duration.ofMillis(1));
+    assertThat(UploadProgressDistributionService.distributionIntervalFor(Duration.ofMillis(1)))
+        .isEqualTo(Duration.ofMillis(1));
     assertThat(UploadProgressDistributionService.distributionIntervalFor(Duration.ofSeconds(2)))
         .isEqualTo(Duration.ofSeconds(2));
+    assertThat(UploadProgressDistributionService.distributionIntervalFor(Duration.ofSeconds(10)))
+        .isEqualTo(Duration.ofSeconds(10));
     assertThat(UploadProgressDistributionService.distributionIntervalFor(Duration.ofMinutes(5)))
         .isEqualTo(UploadProgressDistributionService.DEFAULT_DISTRIBUTION_INTERVAL);
+  }
+
+  @Test
+  void shouldBroadcastAndReceiveProgressAtTermZero(
+      @TempDir final Path leaderDir, @TempDir final Path followerDir) {
+    // given
+    final var bus = new InMemoryMessagingBus();
+    final var leaderProgress = FileUploadProgress.open(leaderDir);
+    final var followerProgress = FileUploadProgress.open(followerDir);
+    final var leader =
+        new UploadProgressDistributionService(
+            PARTITION, 0L, Role.LEADER, leaderProgress, bus, INTERVAL);
+    final var follower =
+        new UploadProgressDistributionService(
+            PARTITION, 0L, Role.FOLLOWER, followerProgress, bus, INTERVAL);
+    scheduler.submitActor(follower);
+    scheduler.submitActor(leader);
+    scheduler.workUntilDone();
+
+    // when
+    final var first = UploadedPosition.of("hist-1", 10, 100, true);
+    leaderProgress.advance(first);
+    leader.broadcast(first);
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(followerProgress.current()).contains(first);
+
+    leader.closeAsync();
+    follower.closeAsync();
+    scheduler.workUntilDone();
   }
 
   @Test

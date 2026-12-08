@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -231,6 +232,30 @@ final class FileUploadProgressTest {
     assertThat(events).containsExactly("force");
     assertThat(dir.resolve(FileUploadProgress.PROGRESS_FILE_NAME)).isRegularFile();
     assertThat(dir.resolve(FileUploadProgress.TEMP_FILE_NAME)).doesNotExist();
+  }
+
+  @Test
+  void shouldRemoveTempFileAndFailWhenForcingTempFileFails(@TempDir final Path dir) {
+    // given
+    final var durability =
+        new FileUploadProgress.Durability() {
+          @Override
+          public void forceFile(final FileChannel channel) throws IOException {
+            throw new IOException("force failed");
+          }
+
+          @Override
+          public void flushDirectory(final Path directory) {}
+        };
+    final var progress = FileUploadProgress.open(dir, durability);
+
+    // when / then
+    assertThatThrownBy(() -> progress.advance(UploadedPosition.of(HISTORY_A, 10, 100, true)))
+        .isInstanceOf(UncheckedIOException.class)
+        .hasRootCauseMessage("force failed");
+    assertThat(dir.resolve(FileUploadProgress.TEMP_FILE_NAME)).doesNotExist();
+    assertThat(dir.resolve(FileUploadProgress.PROGRESS_FILE_NAME)).doesNotExist();
+    assertThat(progress.current()).isEmpty();
   }
 
   @Test

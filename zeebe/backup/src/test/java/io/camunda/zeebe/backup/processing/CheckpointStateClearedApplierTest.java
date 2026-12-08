@@ -182,6 +182,28 @@ final class CheckpointStateClearedApplierTest {
   }
 
   @Test
+  void shouldClearDbStateOnReplay() {
+    // given
+    checkpointState.setLatestCheckpointInfo(10L, 100L, 10000L, CheckpointType.MANUAL_BACKUP);
+    checkpointState.setLatestBackupInfo(8L, 80L, 8000L, CheckpointType.SCHEDULED_BACKUP, 70L);
+    checkpointMetadataState.addBackupCheckpoint(
+        8L, 80L, 8000L, CheckpointType.SCHEDULED_BACKUP, 70L);
+    backupRangeState.startNewRange(5L);
+    backupRangeState.updateRangeEnd(5L, 8L);
+
+    // when
+    applier.applyOnReplay(100L);
+
+    // then
+    assertThat(checkpointState.getLatestCheckpointId()).isEqualTo(-1L);
+    assertThat(checkpointState.getLatestCheckpointPosition()).isEqualTo(-1L);
+    assertThat(checkpointState.getLatestBackupId()).isEqualTo(-1L);
+    assertThat(checkpointState.getLatestBackupPosition()).isEqualTo(-1L);
+    assertThat(checkpointMetadataState.getCheckpoint(8L)).isNull();
+    assertThat(backupRangeState.getAllRanges()).isEmpty();
+  }
+
+  @Test
   void shouldClearPersistedUploadProgressOnApplyAndReplayUpToEventPosition(
       @TempDir final Path progressDir) {
     final var uploadProgress = FileUploadProgress.open(progressDir);
