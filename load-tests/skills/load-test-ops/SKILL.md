@@ -200,8 +200,10 @@ dispatches from different refs at the same time overwrite each other (seen: a cl
 fix ran the build without it, and the result was worthless). Pods pull `Always`, so a restart can swap the
 image too, so dispatching one at a time only avoids the race during the builds: a later restart of
 an earlier arm pulls the newer image. For an A/B of client code, pin each cluster with
-`kubectl set image` to the digest from `status.containerStatuses[0].imageID`, and verify before measuring by comparing the size or
-hash of `/app/libs/camunda-client-java-*.jar` in the pods (`stat -c %s`, `sha256sum`).
+`kubectl set image` to the digest from `status.containerStatuses[0].imageID`. Verify before measuring with
+`sha256sum /app/libs/camunda-client-java-*.jar` in each pod, never the file size: different clients can have
+the same byte count. Compare each hash with the jar of that arm's intended build (for example the jar in the
+build's `~/.m2` or the workflow's artifact), and check that the arms differ when the client code differs.
 
 ### Via manual setup (kubectl, existing image only)
 
