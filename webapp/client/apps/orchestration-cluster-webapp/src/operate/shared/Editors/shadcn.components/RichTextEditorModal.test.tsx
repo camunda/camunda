@@ -83,6 +83,7 @@ describe('Editors (design system)', () => {
 			await expect.element(screen.getByRole('heading', {name: 'Edit value'})).toBeVisible();
 			await userEvent.click(screen.getByText('true', {exact: true}));
 			await userEvent.keyboard('{End}{Backspace}');
+			await expect.element(screen.getByText('tru', {exact: true})).toBeVisible();
 
 			await userEvent.click(screen.getByRole('button', {name: 'View', exact: true}));
 
