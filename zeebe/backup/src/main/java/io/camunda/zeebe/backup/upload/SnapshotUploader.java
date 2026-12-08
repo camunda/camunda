@@ -388,38 +388,24 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
   private void drain() {
     while (true) {
       final PendingUpload next;
-      final PendingUpload droppedOnClose;
       final CompletableFuture<Void> toComplete;
       synchronized (lock) {
-        if (closed) {
-          droppedOnClose = pending;
-          pending = null;
-          if (droppedOnClose != null) {
-            inFlightReleases++;
-          }
+        // closeAsync() clears pending and closed uploaders never accept candidates, so a closed
+        // uploader always has nothing left to drain here.
+        if (closed || pending == null) {
           running = false;
           workerThread = null;
-          toComplete = isIdleLocked() ? closeFuture : null;
-          next = null;
-        } else if (pending == null) {
-          running = false;
-          workerThread = null;
-          droppedOnClose = null;
-          toComplete = null;
+          toComplete = closed && isIdleLocked() ? closeFuture : null;
           next = null;
         } else {
           next = pending;
           pending = null;
           workerThread = Thread.currentThread();
-          droppedOnClose = null;
           toComplete = null;
         }
       }
 
       if (next == null) {
-        if (droppedOnClose != null) {
-          executeRelease(droppedOnClose);
-        }
         if (toComplete != null) {
           completeClose(toComplete);
         }
@@ -430,18 +416,14 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       try {
         outcome = uploadOne(next.snapshot());
       } catch (final Throwable t) {
-        final CompletableFuture<Void> closeOnError;
         synchronized (lock) {
           workerThread = null;
           running = false;
+          // finishRelease() owns close completion once this release settles.
           inFlightReleases++;
-          closeOnError = closed && isIdleLocked() ? closeFuture : null;
         }
         Thread.interrupted();
         executeRelease(next);
-        if (closeOnError != null) {
-          completeClose(closeOnError);
-        }
         throw t;
       } finally {
         synchronized (lock) {
