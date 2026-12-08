@@ -38,6 +38,11 @@ import org.jspecify.annotations.Nullable;
  * //}), {@code .} or {@code ..} segments, backslashes, or NUL bytes. Key layout within that root is
  * the caller's responsibility.
  *
+ * <p>Portable callers must not rely on a key also being a directory prefix of another key (such as
+ * {@code p/a} and {@code p/a/b}), nor on keys that differ only by ASCII case (such as {@code A} and
+ * {@code a}): filesystem-backed stores map keys to paths, so such keys collide or fail there even
+ * though cloud stores treat them as independent objects.
+ *
  * <p>Semantics shared by all implementations:
  *
  * <ul>

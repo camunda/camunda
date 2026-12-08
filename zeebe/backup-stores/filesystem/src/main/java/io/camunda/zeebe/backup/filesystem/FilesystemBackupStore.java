@@ -40,6 +40,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,10 +64,12 @@ public final class FilesystemBackupStore implements BackupStore {
   private final ExecutorService executor;
   private final FileSetManager fileSetManager;
   private final ManifestManager manifestManager;
-  private final FilesystemObjectStore objectStore;
   private final FilesystemBackupConfig config;
   private final Path rangesDir;
   private final Path metadataBaseDir;
+  private final Path streamingDir;
+  private final ReentrantLock objectStoreLock = new ReentrantLock();
+  private volatile @Nullable FilesystemObjectStore objectStore;
 
   FilesystemBackupStore(final FilesystemBackupConfig config) {
     this(config, Executors.newVirtualThreadPerTaskExecutor());
@@ -80,13 +84,12 @@ public final class FilesystemBackupStore implements BackupStore {
     final var manifestsDir = Path.of(config.basePath()).resolve(MANIFESTS_DIRECTORY_NAME);
     rangesDir = Path.of(config.basePath()).resolve(RANGES_PATH);
     metadataBaseDir = Path.of(config.basePath()).resolve(METADATA_DIRECTORY_NAME);
-    final var streamingDir = Path.of(config.basePath()).resolve(STREAMING_DIRECTORY_NAME);
+    streamingDir = Path.of(config.basePath()).resolve(STREAMING_DIRECTORY_NAME);
     try {
       FileUtil.ensureDirectoryExists(contentsDir);
       FileUtil.ensureDirectoryExists(manifestsDir);
       FileUtil.ensureDirectoryExists(rangesDir);
       FileUtil.ensureDirectoryExists(metadataBaseDir);
-      FileUtil.ensureDirectoryExists(streamingDir);
     } catch (final IOException e) {
       throw new UncheckedIOException(
           "Unable to create backup directory structure; do you have the right permissions or configuration?",
@@ -95,12 +98,40 @@ public final class FilesystemBackupStore implements BackupStore {
 
     fileSetManager = new FileSetManager(contentsDir);
     manifestManager = new ManifestManager(manifestsDir);
-    objectStore = new FilesystemObjectStore(streamingDir);
   }
 
+  /**
+   * Creates the object store on first use, so backup stores that never use streaming backups do not
+   * create its directories or scan for stale staging files.
+   */
   @Override
   public ObjectStore objectStore() {
-    return objectStore;
+    final var existing = objectStore;
+    if (existing != null) {
+      return existing;
+    }
+    objectStoreLock.lock();
+    try {
+      var created = objectStore;
+      if (created == null) {
+        created = createObjectStore();
+        objectStore = created;
+      }
+      return created;
+    } finally {
+      objectStoreLock.unlock();
+    }
+  }
+
+  private FilesystemObjectStore createObjectStore() {
+    try {
+      return new FilesystemObjectStore(streamingDir);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(
+          "Unable to create streaming backup directory '%s'; do you have the right permissions or configuration?"
+              .formatted(streamingDir),
+          e);
+    }
   }
 
   @Override

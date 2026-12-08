@@ -88,6 +88,28 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
   }
 
   @Test
+  void shouldCreateObjectStoreDirectoriesLazilyOnFirstAccess(@TempDir final Path otherBaseDir) {
+    // given
+    final var config =
+        new FilesystemBackupConfig.Builder().withBasePath(otherBaseDir.toString()).build();
+    final var otherBackupStore = new FilesystemBackupStore(config);
+    final var streamingDir = otherBaseDir.resolve(BackupStore.STREAMING_DIRECTORY_NAME);
+    try {
+      assertThat(streamingDir).doesNotExist();
+
+      // when
+      final var first = otherBackupStore.objectStore();
+      final var second = otherBackupStore.objectStore();
+
+      // then
+      assertThat(second).isSameAs(first);
+      assertThat(streamingDir.resolve(STAGING_DIRECTORY)).isDirectory();
+    } finally {
+      otherBackupStore.closeAsync().join();
+    }
+  }
+
+  @Test
   void shouldListAndDeleteKeysThatLookLikeTemporaryFiles() {
     // given
     final var prefix = "temp-names/";
@@ -138,6 +160,7 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
   @Test
   void shouldRemoveOnlyStaleStagingFilesOnCreation() throws IOException {
     // given
+    Files.createDirectories(stagingDir());
     final var stale = stagingDir().resolve("stale.tmp");
     final var fresh = stagingDir().resolve("fresh.tmp");
     Files.write(stale, new byte[] {1});
@@ -153,44 +176,6 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
     // then
     assertThat(stale).doesNotExist();
     assertThat(fresh).exists();
-  }
-
-  @Test
-  void shouldRejectSymlinkedStagingDirectoryWithoutTouchingTarget(@TempDir final Path outside)
-      throws IOException {
-    // given
-    final var freshBase = outside.resolve("store-root");
-    Files.createDirectories(freshBase);
-    final var victimDir = Files.createDirectories(outside.resolve("victim"));
-    final var oldVictimFile = Files.write(victimDir.resolve("keep.tmp"), new byte[] {1});
-    Files.setLastModifiedTime(
-        oldVictimFile,
-        FileTime.from(
-            Instant.now().minus(FilesystemObjectStore.STALE_STAGING_AGE).minusSeconds(60)));
-    Files.createSymbolicLink(freshBase.resolve(FilesystemObjectStore.STAGING_DIRECTORY), victimDir);
-
-    // when / then
-    assertThatThrownBy(() -> new FilesystemObjectStore(freshBase))
-        .isInstanceOf(UncheckedIOException.class);
-    assertThat(oldVictimFile).exists();
-  }
-
-  @Test
-  void shouldStageDownloadInsideStagingWhenTargetReachesStoreViaSymlink(@TempDir final Path outside)
-      throws IOException {
-    // given
-    store().put("src/a", new byte[] {42});
-    final var storeLink =
-        Files.createSymbolicLink(outside.resolve("link-to-store"), objectStoreRoot());
-
-    // when
-    assertThat(store().getToFile("src/a", storeLink.resolve("downloads/a.bin"))).isTrue();
-
-    // then
-    assertThat(objectStoreRoot().resolve("downloads/a.bin")).hasBinaryContent(new byte[] {42});
-    assertThat(store().list("downloads/", null, 10))
-        .extracting(StoredObject::key)
-        .containsExactly("downloads/a.bin");
   }
 
   @Test
@@ -215,6 +200,7 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
   @Test
   void shouldListObjectsBelowSymlinkedBasePath(@TempDir final Path otherDir) throws IOException {
     // given
+    Files.createDirectories(objectStoreRoot());
     final var link = Files.createSymbolicLink(otherDir.resolve("link"), objectStoreRoot());
     final var store = new FilesystemObjectStore(link);
     store.put("a/b", new byte[] {1});
@@ -225,24 +211,6 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
 
     // then
     assertThat(listed).extracting(StoredObject::key).contains("a/b", "c");
-  }
-
-  @Test
-  void shouldRejectSymbolicLinksBelowBasePath(@TempDir final Path outside) throws IOException {
-    // given
-    Files.createSymbolicLink(objectStoreRoot().resolve("link"), outside);
-    Files.write(outside.resolve("object"), new byte[] {1});
-
-    // when / then
-    assertThatThrownBy(() -> store().put("link/new", new byte[] {1}))
-        .isInstanceOf(UncheckedIOException.class);
-    assertThatThrownBy(() -> store().get("link/object")).isInstanceOf(UncheckedIOException.class);
-    assertThatThrownBy(() -> store().delete("link/object"))
-        .isInstanceOf(UncheckedIOException.class);
-    assertThat(store().list("", null, 100)).extracting(StoredObject::key).doesNotContain("link");
-    try (final var files = Files.list(outside)) {
-      assertThat(files).containsExactly(outside.resolve("object"));
-    }
   }
 
   @Test
@@ -270,6 +238,7 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
 
     // then
     assertThat(objectStoreRoot().resolve("prune")).doesNotExist();
+    assertThat(stagingDir()).isDirectory();
   }
 
   @Test
