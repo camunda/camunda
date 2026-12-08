@@ -11,7 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { userQueries } from "src/utility/api/users/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
 import EntityList from "src/components/entityListV2";
@@ -32,6 +32,7 @@ const List: FC = () => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...userQueries.search(pageParams),
     select: (data) => ({
@@ -46,8 +47,15 @@ const List: FC = () => {
 
   const showDetails = ({ username }: User) => navigate(`${username}`);
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    userSearchResults?.page?.totalItems,
+    isFetching,
+  );
+
   const shouldShowEmptyState =
-    success && !search && userSearchResults.items.length === 0;
+    success && !search && !userSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader

@@ -10,7 +10,7 @@ import { FC } from "react";
 import { Trash2 } from "@camunda/design-system/icons";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { groupQueries } from "src/utility/api/groups/queries";
 import EntityList from "src/components/entityListV2";
 import { useEntityModal } from "src/components/modalV2";
@@ -33,6 +33,7 @@ const Roles: FC<RolesProps> = ({ groupId }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...groupQueries.roles(groupId, pageParams),
     select: (data) => ({
@@ -41,7 +42,14 @@ const Roles: FC<RolesProps> = ({ groupId }) => {
     }),
   });
 
-  const isRolesListEmpty = !roles || roles.items?.length === 0;
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    roles?.page?.totalItems,
+    isFetching,
+  );
+
+  const isRolesListEmpty = !roles || roles.page.totalItems === 0;
 
   const [assignRoles, assignRolesModal] = useEntityModal(
     AssignRolesModal,
