@@ -36,7 +36,11 @@ public class LoggingAuthenticationFailureHandler implements AuthenticationFailur
 
   private static final String IDENTITY_PROVIDER_UNAVAILABLE = "Identity provider is unavailable";
 
-  /** Seconds a client waits before it asks again. */
+  /**
+   * Seconds a client waits before it asks again when the JWK Set cannot be retrieved. A hint only,
+   * because a failure is not cached and every request makes a new attempt. It is not derived from
+   * the HTTP timeouts.
+   */
   private static final String RETRY_AFTER_SECONDS = "5";
 
   private final AuthenticationFailureHandler delegate;
