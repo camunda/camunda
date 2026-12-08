@@ -858,5 +858,18 @@
     "last_run": "https://github.com/camunda/camunda/actions/runs/48001945048",
     "updated_at": "2026-12-08T07:26:29Z",
     "cooldown_until": "2026-12-15T07:26:29Z"
+  },
+  "a260d01d": {
+    "version": "main",
+    "file": "tests/api/v2/audit-log/audit-log-search-api-tests.spec.ts",
+    "titlePath": [
+      "Search Audit Logs API Tests",
+      "Search Audit Logs - user task lookups are not recorded"
+    ],
+    "last_action": "delete_branch",
+    "last_reason": "the agent produced no fix",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/48001916424",
+    "updated_at": "2026-12-08T07:26:51Z",
+    "cooldown_until": "2026-12-15T07:26:51Z"
   }
 }
