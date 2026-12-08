@@ -129,7 +129,12 @@ class PartitionRestoreServiceTest {
         new RaftPartition(partitionMetadata, null, dataDirectoryToRestore.toFile(), meterRegistry);
     restoreService =
         new PartitionRestoreService(
-            backupStore, raftPartition, nodeId, snapshotPath -> Map.of(), meterRegistry, true);
+            backupStore,
+            raftPartition,
+            nodeId,
+            snapshotPath -> Map.of(),
+            meterRegistry,
+            RaftMembersSource.TARGET_TOPOLOGY);
 
     journal =
         SegmentedJournal.builder(meterRegistry)
@@ -433,7 +438,7 @@ class PartitionRestoreServiceTest {
             nodeId + 1,
             snapshotPath -> Map.of(),
             meterRegistry,
-            true);
+            RaftMembersSource.TARGET_TOPOLOGY);
 
     // when
     restoreService.restore(1, BackupValidator.none());
@@ -462,7 +467,12 @@ class PartitionRestoreServiceTest {
     takeBackup(1, 3);
     final var service =
         new PartitionRestoreService(
-            backupStore, raftPartition, nodeId, snapshotPath -> Map.of(), meterRegistry, false);
+            backupStore,
+            raftPartition,
+            nodeId,
+            snapshotPath -> Map.of(),
+            meterRegistry,
+            RaftMembersSource.BACKED_UP_LOG);
 
     // when
     service.restore(1, BackupValidator.none());
