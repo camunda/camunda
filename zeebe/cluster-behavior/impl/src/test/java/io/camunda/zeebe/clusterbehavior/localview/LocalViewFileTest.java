@@ -26,7 +26,10 @@ import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
 
+// the captured logs would otherwise also hold errors logged by tests of other classes
+@Isolated
 final class LocalViewFileTest {
 
   private static final SemanticVersion VERSION = new SemanticVersion(8, 12, 3, null, null);
