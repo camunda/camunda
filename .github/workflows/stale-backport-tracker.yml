@@ -119,7 +119,7 @@ jobs:
         with:
           sparse-checkout: .github
           persist-credentials: false
-      - name: Observe collect job status
+      - name: Observe build status
         if: always() && needs.stale-backports.outputs.collect_result != 'skipped'
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
@@ -131,7 +131,7 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-      - name: Observe notify-github job status
+      - name: Observe build status
         if: always() && needs.stale-backports.outputs.notify_github_result != 'skipped'
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
@@ -143,7 +143,7 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-      - name: Observe notify-slack job status
+      - name: Observe build status
         if: always() && needs.stale-backports.outputs.notify_slack_result != 'skipped'
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
@@ -155,7 +155,7 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-      - name: Observe summary job status
+      - name: Observe build status
         if: always() && needs.stale-backports.outputs.summary_result != 'skipped'
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
