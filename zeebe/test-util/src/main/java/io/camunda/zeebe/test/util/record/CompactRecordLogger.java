@@ -93,6 +93,7 @@ import io.camunda.zeebe.protocol.record.value.BufferedCommandRecordValue;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
 import io.camunda.zeebe.protocol.record.value.CaseStageRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClockRecordValue;
+import io.camunda.zeebe.protocol.record.value.ClusterBehaviorRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
 import io.camunda.zeebe.protocol.record.value.CompensationSubscriptionRecordValue;
@@ -735,9 +736,12 @@ public class CompactRecordLogger {
     return result.toString();
   }
 
-  private String summarizeClusterBehavior(final Record<?> record) {
-    // the record has no properties yet
-    return "";
+  String summarizeClusterBehavior(final Record<?> record) {
+    final var value = ((ClusterBehaviorRecordValue) record.getValue()).getClusterBehavior();
+    final var behaviorVersion =
+        value.getBehaviorVersion().isEmpty() ? "unknown" : value.getBehaviorVersion();
+    return "version:%s firstUnsupported:%d"
+        .formatted(behaviorVersion, value.getFirstUnsupportedCapability());
   }
 
   private String summarizeDocumentReference(final DocumentReferenceValue ref) {

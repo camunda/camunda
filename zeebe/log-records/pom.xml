@@ -106,6 +106,8 @@
                     <include>io.camunda:zeebe-log-format</include>
                     <include>io.camunda:zeebe-protocol</include>
                     <include>io.camunda:zeebe-protocol-impl</include>
+                    <include>io.camunda:zeebe-cluster-behavior-api</include>
+                    <include>io.camunda:zeebe-cluster-behavior-encoding</include>
                     <include>io.camunda:zeebe-msgpack-core</include>
                     <include>io.camunda:zeebe-msgpack-value</include>
                     <include>io.camunda:zeebe-util</include>

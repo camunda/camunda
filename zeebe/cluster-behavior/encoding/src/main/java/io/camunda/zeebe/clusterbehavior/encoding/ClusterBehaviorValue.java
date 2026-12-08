@@ -9,13 +9,16 @@ package io.camunda.zeebe.clusterbehavior.encoding;
 
 import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.msgpack.UnpackedObject;
 import io.camunda.zeebe.msgpack.property.ArrayProperty;
 import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.LongValue;
+import io.camunda.zeebe.protocol.record.value.ClusterBehaviorRecordValue.EncodedClusterBehaviorValue;
 import io.camunda.zeebe.util.SemanticVersion;
+import java.util.List;
 
 /**
  * The serialized form of a {@link ClusterBehavior}, shared by everything that stores or sends one.
@@ -31,11 +34,21 @@ import io.camunda.zeebe.util.SemanticVersion;
  * <p>Compare the {@link ClusterBehavior}s, not the bytes: equal sets can have different bytes.
  * Decoding and encoding again drops unknown properties, so do not do that to forward a value.
  *
+ * <p>The getters give the stored form, which is what records expose to exporters. They do not
+ * decode: read the set and the behavior version with {@link #toClusterBehavior()}.
+ *
  * <p>Stored values outlive binaries: only add properties, with a default. Never rename, retype,
  * reorder or remove one, and keep the canonical form and the {@code int} type of {@code
  * firstUnsupportedCapability}. See {@code ClusterBehaviorValueCompatibilityTest}.
  */
-public final class ClusterBehaviorValue extends UnpackedObject {
+@JsonIgnoreProperties({
+  // inherited from the msgpack object, without meaning in the JSON of a record
+  "empty",
+  "encodedLength",
+  "length"
+})
+public final class ClusterBehaviorValue extends UnpackedObject
+    implements EncodedClusterBehaviorValue {
 
   // the declaration order determines the bytes: do not reorder
   private final IntegerProperty firstUnsupportedCapabilityProp =
@@ -53,16 +66,39 @@ public final class ClusterBehaviorValue extends UnpackedObject {
 
   /** Encodes the given cluster behavior into a new value. */
   public static ClusterBehaviorValue fromClusterBehavior(final ClusterBehavior clusterBehavior) {
-    final var value = new ClusterBehaviorValue();
-    value.firstUnsupportedCapabilityProp.setValue(clusterBehavior.firstUnsupportedCapability());
+    return new ClusterBehaviorValue().setClusterBehavior(clusterBehavior);
+  }
+
+  /**
+   * Encodes the given cluster behavior into this value, replacing all of its properties, the
+   * unknown ones included.
+   */
+  public ClusterBehaviorValue setClusterBehavior(final ClusterBehavior clusterBehavior) {
+    reset();
+    firstUnsupportedCapabilityProp.setValue(clusterBehavior.firstUnsupportedCapability());
     for (final long word : clusterBehavior.capabilityBitmask()) {
-      value.capabilityBitmaskProp.add().setValue(word);
+      capabilityBitmaskProp.add().setValue(word);
     }
     final var behaviorVersion = clusterBehavior.behaviorVersion();
     // "" is the default, so an unknown version has a single encoding
-    value.behaviorVersionProp.setValue(
+    behaviorVersionProp.setValue(
         behaviorVersion.equals(ClusterBehavior.UNKNOWN_VERSION) ? "" : behaviorVersion.toString());
-    return value;
+    return this;
+  }
+
+  @Override
+  public int getFirstUnsupportedCapability() {
+    return firstUnsupportedCapabilityProp.getValue();
+  }
+
+  @Override
+  public List<Long> getCapabilityBitmask() {
+    return capabilityBitmaskProp.stream().map(LongValue::getValue).toList();
+  }
+
+  @Override
+  public String getBehaviorVersion() {
+    return bufferAsString(behaviorVersionProp.getValue());
   }
 
   /** Decodes this value into a new cluster behavior. */

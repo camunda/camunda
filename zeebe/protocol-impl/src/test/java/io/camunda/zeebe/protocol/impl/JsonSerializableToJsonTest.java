@@ -13,6 +13,7 @@ import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.protocol.impl.encoding.AgentInfo;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
 import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
@@ -46,6 +47,7 @@ import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperation
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseRecord;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clock.ClockRecord;
+import io.camunda.zeebe.protocol.impl.record.value.clusterbehavior.ClusterBehaviorRecord;
 import io.camunda.zeebe.protocol.impl.record.value.clustervariable.ClusterVariableRecord;
 import io.camunda.zeebe.protocol.impl.record.value.compensation.CompensationSubscriptionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.conditional.ConditionalEvaluationRecord;
@@ -163,6 +165,7 @@ import io.camunda.zeebe.protocol.record.value.VariableDocumentUpdateSemantic;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.test.util.JsonUtil;
+import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -6663,6 +6666,40 @@ final class JsonSerializableToJsonTest {
           "operationReference": -1,
           "batchOperationReference": -1,
           "storageOrdinal": 0
+        }
+        """
+      },
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      ////////////////////////////////// ClusterBehaviorRecord ////////////////////////////////////
+      /////////////////////////////////////////////////////////////////////////////////////////////
+      {
+        "ClusterBehaviorRecord",
+        (Supplier<ClusterBehaviorRecord>)
+            () ->
+                new ClusterBehaviorRecord()
+                    .setClusterBehavior(
+                        ClusterBehavior.ofOrdinals(
+                            new SemanticVersion(8, 11, 0, null, null), 0, 1, 2, 4, 70)),
+        """
+        {
+          "clusterBehavior": {
+            "firstUnsupportedCapability": 3,
+            "capabilityBitmask": [23, 64],
+            "behaviorVersion": "8.11.0"
+          }
+        }
+        """
+      },
+      {
+        "Empty ClusterBehaviorRecord",
+        (Supplier<ClusterBehaviorRecord>) ClusterBehaviorRecord::new,
+        """
+        {
+          "clusterBehavior": {
+            "firstUnsupportedCapability": 0,
+            "capabilityBitmask": [],
+            "behaviorVersion": ""
+          }
         }
         """
       }
