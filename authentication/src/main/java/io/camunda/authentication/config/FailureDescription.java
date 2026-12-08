@@ -13,20 +13,15 @@ import java.util.regex.Pattern;
 
 /**
  * Describes a failure by its exception types, outermost first, e.g. {@code JWKSetRetrievalException
- * <- SocketTimeoutException}. No messages, because they can contain the URL with credentials. The
- * one exception is the status code of an HTTP error, e.g. {@code IOException: HTTP 403}, taken from
- * the message the JDK or Nimbus gives it; the URL and the reason phrase around it are left out. A
- * 404 already reads {@code FileNotFoundException}.
+ * <- SocketTimeoutException}, plus the status of an HTTP error ({@code IOException: HTTP 403}).
+ * Messages are left out, because they can contain the URL with credentials.
  */
 final class FailureDescription {
 
   /** Enough of the chain to name a root cause without turning a log line into a stack trace. */
   private static final int MAX_CAUSE_DEPTH = 4;
 
-  /**
-   * The start of the message {@code HttpURLConnection} throws for a status of 400 or above, or the
-   * one {@code DefaultResourceRetriever} throws for any other non-2xx status.
-   */
+  /** The message prefixes of {@code HttpURLConnection} and {@code DefaultResourceRetriever}. */
   private static final Pattern HTTP_STATUS =
       Pattern.compile("^(?:Server returned HTTP response code: (\\d{3}) for URL:|HTTP (\\d{3}):)");
 

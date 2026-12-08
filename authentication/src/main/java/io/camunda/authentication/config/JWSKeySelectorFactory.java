@@ -42,10 +42,8 @@ import org.springframework.util.StringUtils;
  */
 public class JWSKeySelectorFactory implements AutoCloseable {
 
-  /** Name of the shared scheduler thread, so a thread dump identifies it. */
   static final String REFRESH_SCHEDULER_THREAD_NAME = "camunda-jwks-refresh-scheduler";
 
-  /** Name prefix of the virtual threads that run the background fetches. */
   static final String REFRESH_FETCH_THREAD_NAME_PREFIX = "camunda-jwks-refresh-fetch-";
 
   private static final Logger LOG = LoggerFactory.getLogger(JWSKeySelectorFactory.class);
@@ -68,10 +66,7 @@ public class JWSKeySelectorFactory implements AutoCloseable {
           JWSAlgorithm.ES384,
           JWSAlgorithm.ES512);
 
-  /**
-   * One daemon thread for all sources: it only hands each fetch to the executor below. Never shut
-   * down, hence {@code shutdownOnClose = false}.
-   */
+  /** Shared by all sources and never shut down; it only hands each fetch to the executor below. */
   private static final ScheduledExecutorService REFRESH_SCHEDULER =
       Executors.newSingleThreadScheduledExecutor(
           runnable -> {
@@ -80,10 +75,7 @@ public class JWSKeySelectorFactory implements AutoCloseable {
             return thread;
           });
 
-  /**
-   * Runs the blocking background fetches, one virtual thread per fetch. Virtual threads are always
-   * daemon, and unlike Nimbus's default non-daemon pools, nothing keeps the JVM alive.
-   */
+  /** Runs each blocking background fetch on its own (daemon) virtual thread. */
   static final ExecutorService REFRESH_FETCH_EXECUTOR =
       Executors.newThreadPerTaskExecutor(
           Thread.ofVirtual().name(REFRESH_FETCH_THREAD_NAME_PREFIX, 0).factory());
@@ -125,10 +117,9 @@ public class JWSKeySelectorFactory implements AutoCloseable {
     }
 
     final var url = toURL(jwkSetUri);
-    final var jwkSource = withFailureLogging(createJWKSource(url), url);
+    final var jwkSource = new JwksFailureLoggingSource<>(createJWKSource(url), url);
     sources.add(jwkSource);
-    final var jwsAlgorithms = getJWSAlgorithms();
-    return new JWSVerificationKeySelector<>(jwsAlgorithms, jwkSource);
+    return new JWSVerificationKeySelector<>(getJWSAlgorithms(), jwkSource);
   }
 
   /**
@@ -151,21 +142,21 @@ public class JWSKeySelectorFactory implements AutoCloseable {
       throw new IllegalArgumentException(ERROR_MISSING_JWK_SET_URI);
     }
 
-    // Every URI is parsed before any source is built, and the sources are registered only once all
-    // exist. A selector is created again on each request after a failure, so a source registered
-    // before a later URI fails to parse would be registered again, and kept, on every request.
+    // Parse all URIs before registering any source: a selector is created again on each request
+    // after a failure, so a partial registration would leak a source per request.
     final var urls =
         Stream.concat(
                 Stream.of(jwkSetUri), additionalJwkSetUris.stream().filter(StringUtils::hasText))
             .map(this::toURL)
             .toList();
     final var loggingSources =
-        urls.stream().map(url -> withFailureLogging(createJWKSource(url), url)).toList();
-    this.sources.addAll(loggingSources);
-    final List<JWKSource<SecurityContext>> sources = List.copyOf(loggingSources);
-
-    final var compositeSource = new CompositeJWKSource<>(sources);
-    return new JWSVerificationKeySelector<>(getJWSAlgorithms(), compositeSource);
+        urls.stream()
+            .map(url -> new JwksFailureLoggingSource<>(createJWKSource(url), url))
+            .toList();
+    sources.addAll(loggingSources);
+    final List<JWKSource<SecurityContext>> delegates = List.copyOf(loggingSources);
+    return new JWSVerificationKeySelector<>(
+        getJWSAlgorithms(), new CompositeJWKSource<>(delegates));
   }
 
   /**
@@ -180,14 +171,12 @@ public class JWSKeySelectorFactory implements AutoCloseable {
     try {
       url = URI.create(jwkSetUri).toURL();
     } catch (final MalformedURLException | IllegalArgumentException ex) {
-      // Neither the value nor the cause: the value may carry credentials, which the parser's
-      // message quotes.
+      // Neither the value nor the parser's message, which quotes it: it may carry credentials.
       throw new IllegalArgumentException(
           ERROR_INVALID_JWK_SET_URI.formatted(ex.getClass().getSimpleName()));
     }
-    // A network URL without a host was not parsed as one, for example "https:/user:s3cret@idp/x"
-    // or a password with an unencoded '@'. Its credentials end up in the path, which is logged.
-    // Only file: URLs have no host.
+    // A network URL without a host, e.g. "https:/user:s3cret@idp/x", has its credentials in the
+    // path, which is logged. Only file: URLs have no host.
     if (url.getHost().isEmpty() && !"file".equals(url.getProtocol())) {
       throw new IllegalArgumentException(ERROR_INVALID_JWK_SET_URI.formatted("no host"));
     }
@@ -199,10 +188,8 @@ public class JWSKeySelectorFactory implements AutoCloseable {
    *
    * <p>Refreshes the cache in the background and bounds each fetch by the HTTP timeouts, so a slow
    * JWKS endpoint does not block concurrent requests. The shared daemon executors replace Nimbus's
-   * non-daemon per-source pools, which nothing shuts down.
-   *
-   * <p>The factory wraps the returned source, so its failures are reported at WARN. An override
-   * does not need to do this.
+   * non-daemon per-source pools, which nothing shuts down. The factory adds the failure logging, so
+   * an override need not.
    *
    * @see org.springframework.security.oauth2.jwt.NimbusJwtDecoder.JwkSetUriJwtDecoderBuilder
    * @param jwkSetUri the JWK Set URI
@@ -227,22 +214,10 @@ public class JWSKeySelectorFactory implements AutoCloseable {
         .build();
   }
 
-  /** Reports the source's failures at WARN, also when a subclass overrides createJWKSource. */
-  private static JwksFailureLoggingSource<SecurityContext> withFailureLogging(
-      final JWKSource<SecurityContext> source, final URL jwkSetUri) {
-    return new JwksFailureLoggingSource<>(source, jwkSetUri);
-  }
-
   /**
-   * Stops the background refresh of every source this factory built. The refresh scheduler is
-   * shared and outlives the factory, and it holds each source it has scheduled, so a source that is
-   * never closed keeps polling its endpoint after its Spring context is gone. The shared executors
-   * keep running.
-   *
-   * <p>Nimbus has no closed state: a fetch that is already in flight when this runs schedules one
-   * more refresh when it completes, and that source then keeps polling. The window is the length of
-   * one fetch (at most the read timeout) at context shutdown, which a closed flag here could not
-   * shut, because the background fetch does not pass through this factory's wrapper.
+   * Stops the background refresh of every source this factory built; the shared scheduler outlives
+   * the factory and would keep polling them. A fetch already in flight still schedules one more
+   * refresh when it completes, because Nimbus has no closed state.
    */
   @Override
   public void close() {
@@ -260,9 +235,6 @@ public class JWSKeySelectorFactory implements AutoCloseable {
   /**
    * Logs the background refresh failures Nimbus reports only through its event listener; without it
    * an IdP outage is invisible until the cache expires and decoding starts failing.
-   *
-   * <p>The JWK Set URI is the only identifier logged, redacted ({@link UrlRedaction}); no token
-   * data.
    */
   static EventListener<CachingJWKSetSource<SecurityContext>, SecurityContext>
       refreshFailureListener(final URL jwkSetUri) {
@@ -326,10 +298,8 @@ public class JWSKeySelectorFactory implements AutoCloseable {
             JWKSourceBuilder.DEFAULT_CACHE_REFRESH_TIMEOUT,
             JWKSourceBuilder.DEFAULT_REFRESH_AHEAD_TIME);
 
-    /**
-     * Nimbus accepts refresh-ahead time plus refresh timeout equal to the TTL, but then never
-     * schedules the refresh, so equality is rejected too.
-     */
+    // Nimbus accepts refreshAhead + refreshTimeout == timeToLive, but then never schedules the
+    // refresh.
     Timings {
       if (refreshAhead + refreshTimeout >= timeToLive) {
         throw new IllegalArgumentException(

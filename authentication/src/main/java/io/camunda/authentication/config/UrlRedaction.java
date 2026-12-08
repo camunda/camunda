@@ -10,9 +10,8 @@ package io.camunda.authentication.config;
 import java.net.URL;
 
 /**
- * Makes a JWK Set URL safe to log, in the form CSL logs it: scheme, host, port and path, with the
- * user-info, the query and the fragment's contents replaced by an ellipsis. It takes a parsed URL,
- * so a malformed value cannot slip past it; an invalid value is never logged.
+ * Makes a JWK Set URL safe to log, as the Camunda Security Library does: scheme, host, port and
+ * path, with the user-info, query and fragment replaced by an ellipsis.
  */
 final class UrlRedaction {
 
