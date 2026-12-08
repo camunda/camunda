@@ -47,6 +47,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.apache.logging.log4j.Level;
@@ -129,6 +130,35 @@ final class JWSKeySelectorFactoryResilienceTest {
         .during(Duration.ofSeconds(4))
         .atMost(Duration.ofSeconds(6))
         .untilAsserted(() -> assertThat(requestCount(path)).isEqualTo(fetchesWhenWarm));
+  }
+
+  @Test
+  void shouldBuildNoSourceWhenAnAdditionalUriIsInvalid() {
+    // given a factory that counts the sources it builds
+    final var built = new AtomicInteger();
+    final var factory =
+        factoryWithSources(
+            url -> {
+              built.incrementAndGet();
+              return failingSource();
+            });
+
+    // when the selector is requested twice, as on two bearer requests, with an invalid additional
+    // URI that a later request would meet again
+    final var attempts =
+        IntStream.range(0, 2)
+            .mapToObj(
+                i ->
+                    catchThrowable(
+                        () ->
+                            factory.createJWSKeySelector(
+                                "http://localhost/" + uniquePath(), List.of("http://[invalid"))))
+            .toList();
+
+    // then each attempt fails, and no source was built or kept
+    assertThat(attempts)
+        .allSatisfy(e -> assertThat(e).isInstanceOf(IllegalArgumentException.class));
+    assertThat(built).hasValue(0);
   }
 
   @Test
