@@ -11,7 +11,6 @@ import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.clusterbehavior.encoding.ClusterBehaviorValue;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -20,6 +19,8 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.zip.CRC32C;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The file in which a broker keeps its local view of the enabled capabilities, so that the view
@@ -39,6 +40,10 @@ public final class LocalViewFile {
   static final byte VERSION = 1;
   static final int HEADER_LENGTH = Byte.BYTES + Long.BYTES;
 
+  private static final Logger LOG = LoggerFactory.getLogger(LocalViewFile.class);
+  private static final String READ_FAILED_MESSAGE =
+      "Expected to read the enabled capabilities from '{}', but {}. Using an empty view instead.";
+
   private final Path file;
   private final Path tempFile;
 
@@ -52,11 +57,16 @@ public final class LocalViewFile {
   }
 
   /**
-   * Reads the view from the file.
+   * Reads the view from the file. Never throws.
    *
-   * @return the view in the file, or {@link ClusterBehavior#empty()} if there is no file, as for a
-   *     new broker or one that ran 8.10 before
-   * @throws UncheckedIOException if the file cannot be read
+   * <p>Returns {@link ClusterBehavior#empty()} if there is no file, as for a new broker or one that
+   * ran 8.10 before. Also returns it, and logs an error, if the file cannot be read or does not
+   * hold a valid view: for example, if the file is damaged, or was written in a newer format.
+   *
+   * <p>A file whose checksum matches is trusted to hold a view that {@link #write} wrote. The
+   * checksum finds damage, but not a file made on purpose to pass it.
+   *
+   * @return the view in the file, or the empty view
    */
   public ClusterBehavior read() {
     final byte[] content;
@@ -65,12 +75,41 @@ public final class LocalViewFile {
     } catch (final NoSuchFileException e) {
       return ClusterBehavior.empty();
     } catch (final IOException e) {
-      throw new UncheckedIOException(e);
+      return emptyViewBecause("the file cannot be read", e);
     }
 
-    final var value = new ClusterBehaviorValue();
-    value.wrap(new UnsafeBuffer(content), HEADER_LENGTH, content.length - HEADER_LENGTH);
-    return value.toClusterBehavior();
+    if (content.length < HEADER_LENGTH) {
+      return emptyViewBecause(
+          "the file has only %d bytes, fewer than the %d bytes of its header"
+              .formatted(content.length, HEADER_LENGTH));
+    }
+    final var buffer = new UnsafeBuffer(content);
+    final byte version = buffer.getByte(0);
+    if (version != VERSION) {
+      return emptyViewBecause(
+          "the file has format version %d, and only format version %d can be read"
+              .formatted(Byte.toUnsignedInt(version), VERSION));
+    }
+    final int bodyLength = content.length - HEADER_LENGTH;
+    final long checksum = buffer.getLong(Byte.BYTES, ByteOrder.LITTLE_ENDIAN);
+    if (checksum != checksum(content, HEADER_LENGTH, bodyLength)) {
+      return emptyViewBecause("the checksum in the header does not match the content of the file");
+    }
+
+    try {
+      final var value = new ClusterBehaviorValue();
+      value.wrap(buffer, HEADER_LENGTH, bodyLength);
+      // the decoder reads one view and ignores any bytes after it
+      final int valueLength = value.getLength();
+      if (valueLength != bodyLength) {
+        return emptyViewBecause(
+            "the view in the file is %d bytes long, but the file has %d bytes after its header"
+                .formatted(valueLength, bodyLength));
+      }
+      return value.toClusterBehavior();
+    } catch (final RuntimeException e) {
+      return emptyViewBecause("the content of the file is not a valid view", e);
+    }
   }
 
   /**
@@ -100,6 +139,16 @@ public final class LocalViewFile {
         StandardOpenOption.DSYNC);
     FileUtil.moveDurably(
         tempFile, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+  }
+
+  private ClusterBehavior emptyViewBecause(final String reason) {
+    LOG.error(READ_FAILED_MESSAGE, file, reason);
+    return ClusterBehavior.empty();
+  }
+
+  private ClusterBehavior emptyViewBecause(final String reason, final Exception cause) {
+    LOG.error(READ_FAILED_MESSAGE, file, reason, cause);
+    return ClusterBehavior.empty();
   }
 
   private static long checksum(final byte[] bytes, final int offset, final int length) {

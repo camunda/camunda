@@ -8,11 +8,20 @@
 package io.camunda.zeebe.clusterbehavior.localview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
+import io.camunda.zeebe.test.util.logging.LogCapturer;
 import io.camunda.zeebe.util.SemanticVersion;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.zip.CRC32C;
+import org.apache.logging.log4j.Level;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -21,6 +30,13 @@ final class LocalViewFileTest {
   private static final SemanticVersion VERSION = new SemanticVersion(8, 12, 3, null, null);
 
   @TempDir private Path directory;
+
+  private final LogCapturer logs = LogCapturer.capturing(LocalViewFile.class, Level.TRACE);
+
+  @AfterEach
+  void stopCapturingLogs() {
+    logs.close();
+  }
 
   @Test
   void shouldReadTheViewAfterARestart() throws IOException {
@@ -44,6 +60,7 @@ final class LocalViewFileTest {
     // then
     assertThat(read).isEqualTo(ClusterBehavior.empty());
     assertThat(read.behaviorVersion()).isEqualTo(ClusterBehavior.UNKNOWN_VERSION);
+    assertThat(logs.messages()).isEmpty();
   }
 
   @Test
@@ -60,5 +77,139 @@ final class LocalViewFileTest {
     final var read = file.read();
     assertThat(read).isEqualTo(ClusterBehavior.ofOrdinals(newerVersion, 1));
     assertThat(read.behaviorVersion()).isEqualTo(newerVersion);
+  }
+
+  @Test
+  void shouldReadAnEmptyViewWhenTheFileCannotBeRead() throws IOException {
+    // given a directory where the file should be
+    Files.createDirectory(directory.resolve(LocalViewFile.FILE_NAME));
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.empty());
+    assertLoggedError("the file cannot be read");
+  }
+
+  @Test
+  void shouldReadAnEmptyViewWhenTheFileIsShorterThanTheHeader() throws IOException {
+    // given
+    replaceFile(Arrays.copyOf(writeNonEmptyView(), LocalViewFile.HEADER_LENGTH - 1));
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.empty());
+    assertLoggedError("the file has only 8 bytes, fewer than the 9 bytes of its header");
+  }
+
+  @Test
+  void shouldReadAnEmptyViewWhenTheFormatVersionIsNewer() throws IOException {
+    // given
+    final var content = writeNonEmptyView();
+    content[0] = LocalViewFile.VERSION + 1;
+    replaceFile(content);
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.empty());
+    assertLoggedError("the file has format version 2, and only format version 1 can be read");
+  }
+
+  @Test
+  void shouldReadAnEmptyViewWhenTheChecksumDoesNotMatch() throws IOException {
+    // given a bit flipped in the last byte of the body
+    final var content = writeNonEmptyView();
+    content[content.length - 1] ^= 1;
+    replaceFile(content);
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.empty());
+    assertLoggedError("the checksum in the header does not match the content of the file");
+  }
+
+  @Test
+  void shouldReadAnEmptyViewWhenBytesFollowTheView() throws IOException {
+    // given a valid header, and a 0 after the view, which is a whole msgpack value on its own
+    final var content = writeNonEmptyView();
+    final var body = Arrays.copyOfRange(content, LocalViewFile.HEADER_LENGTH, content.length + 1);
+    replaceFile(withHeader(body));
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.empty());
+    assertLoggedError(
+        "the view in the file is %d bytes long, but the file has %d bytes after its header"
+            .formatted(body.length - 1, body.length));
+  }
+
+  @Test
+  void shouldReadAnEmptyViewWhenTheContentIsNotAView() throws IOException {
+    // given a valid header, and the msgpack string "a" as the body
+    replaceFile(withHeader(new byte[] {(byte) 0xa1, 'a'}));
+
+    // when
+    final var read = new LocalViewFile(directory).read();
+
+    // then
+    assertThat(read).isEqualTo(ClusterBehavior.empty());
+    assertLoggedError("the content of the file is not a valid view");
+  }
+
+  @Test
+  void shouldReplaceAnUnreadableFileOnTheNextWrite() throws IOException {
+    // given
+    replaceFile(new byte[] {1, 2, 3});
+    final var file = new LocalViewFile(directory);
+
+    // when
+    file.write(ClusterBehavior.ofOrdinals(VERSION, 5));
+
+    // then
+    assertThat(file.read()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 5));
+    assertThat(logs.messages()).isEmpty();
+  }
+
+  /**
+   * Writes a view that is not empty, so that a test can tell the view in the file apart from the
+   * empty view it reads when the file is damaged.
+   *
+   * @return the content of the file
+   */
+  private byte[] writeNonEmptyView() throws IOException {
+    new LocalViewFile(directory).write(ClusterBehavior.ofOrdinals(VERSION, 0, 63, 64, 1000));
+    return Files.readAllBytes(directory.resolve(LocalViewFile.FILE_NAME));
+  }
+
+  private void replaceFile(final byte[] content) throws IOException {
+    Files.write(directory.resolve(LocalViewFile.FILE_NAME), content);
+  }
+
+  private void assertLoggedError(final String reason) {
+    assertThat(logs.messagesAt(Level.ERROR))
+        .singleElement(STRING)
+        .contains(directory.resolve(LocalViewFile.FILE_NAME).toString())
+        .contains(reason);
+  }
+
+  /** Puts a header with the current format version and a matching checksum before the body. */
+  private static byte[] withHeader(final byte[] body) {
+    final var checksum = new CRC32C();
+    checksum.update(body);
+    return ByteBuffer.allocate(LocalViewFile.HEADER_LENGTH + body.length)
+        .order(ByteOrder.LITTLE_ENDIAN)
+        .put(LocalViewFile.VERSION)
+        .putLong(checksum.getValue())
+        .put(body)
+        .array();
   }
 }
