@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.upload;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import java.io.IOException;
@@ -188,64 +189,11 @@ final class StagingBufferTest {
 
   private static ObjectStore trackingPutStagedFile(
       final InMemoryObjectStore delegate, final AtomicBoolean usedPutStagedFile) {
-    return new ObjectStore() {
-      @Override
-      public void put(final String key, final byte[] content) {
-        delegate.put(key, content);
-      }
-
-      @Override
-      public void putFile(final String key, final Path file) {
-        delegate.putFile(key, file);
-      }
-
+    return new ForwardingObjectStore(delegate) {
       @Override
       public void putStagedFile(final String key, final Path file) {
         usedPutStagedFile.set(true);
-        delegate.putStagedFile(key, file);
-      }
-
-      @Override
-      public java.util.Optional<byte[]> get(final String key) {
-        return delegate.get(key);
-      }
-
-      @Override
-      public java.util.Optional<java.io.InputStream> openStream(final String key) {
-        return delegate.openStream(key);
-      }
-
-      @Override
-      public java.util.Optional<byte[]> getRange(
-          final String key, final long offset, final int length) {
-        return delegate.getRange(key, offset, length);
-      }
-
-      @Override
-      public java.util.Optional<java.io.InputStream> openRange(
-          final String key, final long offset, final long length) {
-        return delegate.openRange(key, offset, length);
-      }
-
-      @Override
-      public java.util.Optional<io.camunda.zeebe.backup.api.StoredObject> head(final String key) {
-        return delegate.head(key);
-      }
-
-      @Override
-      public java.util.List<io.camunda.zeebe.backup.api.StoredObject> list(
-          final String prefix, final String startAfter, final int limit) {
-        return delegate.list(prefix, startAfter, limit);
-      }
-
-      @Override
-      public void delete(final String key) {
-        delegate.delete(key);
-      }
-
-      @Override
-      public void deletePrefix(final String prefix) {
-        delegate.deletePrefix(prefix);
+        super.putStagedFile(key, file);
       }
     };
   }

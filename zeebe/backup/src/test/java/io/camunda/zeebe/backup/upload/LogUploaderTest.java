@@ -14,6 +14,7 @@ import io.atomix.raft.storage.serializer.ApplicationEntryEncoder;
 import io.atomix.raft.storage.serializer.EntryType;
 import io.atomix.raft.storage.serializer.MessageHeaderEncoder;
 import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
@@ -39,7 +40,6 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -73,6 +73,7 @@ import net.jqwik.api.Tuple;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -914,87 +915,6 @@ final class LogUploaderTest {
   }
 
   @Test
-  void shouldPublishInitialBacklogLagMetricsEvenWhenInitialStoreListFails(@TempDir final Path dir) {
-    // given
-    final var store = new InMemoryObjectStore();
-    final var failingStore =
-        new ObjectStore() {
-          @Override
-          public void put(final String key, final byte[] content) {
-            throw new IllegalStateException("store unreachable");
-          }
-
-          @Override
-          public void putFile(final String key, final Path file) {
-            throw new IllegalStateException("store unreachable");
-          }
-
-          @Override
-          public Optional<byte[]> get(final String key) {
-            return store.get(key);
-          }
-
-          @Override
-          public Optional<InputStream> openStream(final String key) {
-            return store.openStream(key);
-          }
-
-          @Override
-          public Optional<byte[]> getRange(final String key, final long offset, final int length) {
-            return store.getRange(key, offset, length);
-          }
-
-          @Override
-          public Optional<InputStream> openRange(
-              final String key, final long offset, final long length) {
-            return store.openRange(key, offset, length);
-          }
-
-          @Override
-          public Optional<StoredObject> head(final String key) {
-            return store.head(key);
-          }
-
-          @Override
-          public List<StoredObject> list(
-              final String prefix, final String startAfter, final int maxKeys) {
-            throw new IllegalStateException("store unreachable on list");
-          }
-
-          @Override
-          public void delete(final String key) {}
-
-          @Override
-          public void deletePrefix(final String prefix) {}
-        };
-    final var journal = new FakeJournal();
-    for (long i = 1; i <= 5; i++) {
-      journal.appendApplication(i, i * 10, i * 1_000L);
-    }
-    final var metrics = new LogUploadMetrics(new SimpleMeterRegistry(), InstantSource.system());
-    final var uploader =
-        new LogUploader(
-            PARTITION_ID,
-            failingStore,
-            journal::openReader,
-            FileUploadProgress.open(dir.resolve("progress")),
-            ignored -> {},
-            new DeterministicHistorySupplier(CLUSTER_ID, TENANT_ID),
-            () -> 0L,
-            COMPRESSOR,
-            dir.resolve("scratch"),
-            metrics,
-            Options.DEFAULT);
-
-    // when / then
-    assertThatThrownBy(() -> uploader.uploadUpTo(Long.MAX_VALUE))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("store unreachable on list");
-    assertThat(metrics.lagBytes()).isGreaterThan(0L);
-    assertThat(metrics.heldLogBytes()).isGreaterThan(0L);
-  }
-
-  @Test
   void shouldLookBackBeyondSixteenRecordlessSegmentsToRecoverLastPosition(@TempDir final Path dir) {
     // given - 1 application segment followed by 20 recordless segments
     final var store = new InMemoryObjectStore();
@@ -1067,60 +987,14 @@ final class LogUploaderTest {
     final var store = new InMemoryObjectStore();
     final var failList = new AtomicBoolean(true);
     final var flakyStore =
-        new ObjectStore() {
-          @Override
-          public void put(final String key, final byte[] content) {
-            store.put(key, content);
-          }
-
-          @Override
-          public void putFile(final String key, final Path file) {
-            store.putFile(key, file);
-          }
-
-          @Override
-          public Optional<byte[]> get(final String key) {
-            return store.get(key);
-          }
-
-          @Override
-          public Optional<InputStream> openStream(final String key) {
-            return store.openStream(key);
-          }
-
-          @Override
-          public Optional<byte[]> getRange(final String key, final long offset, final int length) {
-            return store.getRange(key, offset, length);
-          }
-
-          @Override
-          public Optional<InputStream> openRange(
-              final String key, final long offset, final long length) {
-            return store.openRange(key, offset, length);
-          }
-
-          @Override
-          public Optional<StoredObject> head(final String key) {
-            return store.head(key);
-          }
-
+        new ForwardingObjectStore(store) {
           @Override
           public List<StoredObject> list(
-              final String prefix, final String startAfter, final int limit) {
+              final String prefix, final @Nullable String startAfter, final int limit) {
             if (failList.get()) {
               throw new IllegalStateException("initial store outage");
             }
-            return store.list(prefix, startAfter, limit);
-          }
-
-          @Override
-          public void delete(final String key) {
-            store.delete(key);
-          }
-
-          @Override
-          public void deletePrefix(final String prefix) {
-            store.deletePrefix(prefix);
+            return super.list(prefix, startAfter, limit);
           }
         };
     final var journal = new FakeJournal();
@@ -1144,7 +1018,8 @@ final class LogUploaderTest {
 
     // when - initial list fails
     assertThatThrownBy(() -> uploader.uploadUpTo(Long.MAX_VALUE))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("initial store outage");
 
     // then - reports true 3600s backlog age and held bytes
     assertThat(metrics.lagBytes()).isGreaterThan(0L);
@@ -1512,66 +1387,32 @@ final class LogUploaderTest {
   private static ObjectStore wrappingStore(
       final InMemoryObjectStore delegate,
       final AtomicInteger putCounter,
-      final Runnable beforePut) {
-    return new ObjectStore() {
+      final @Nullable Runnable beforePut) {
+    return new ForwardingObjectStore(delegate) {
       @Override
       public void put(final String key, final byte[] content) {
-        putCounter.incrementAndGet();
-        if (beforePut != null) {
-          beforePut.run();
-        }
-        delegate.put(key, content);
+        beforeWrite();
+        super.put(key, content);
       }
 
       @Override
       public void putFile(final String key, final Path file) {
+        beforeWrite();
+        super.putFile(key, file);
+      }
+
+      // ForwardingObjectStore forwards putStagedFile directly, bypassing putFile above.
+      @Override
+      public void putStagedFile(final String key, final Path file) {
+        beforeWrite();
+        super.putStagedFile(key, file);
+      }
+
+      private void beforeWrite() {
         putCounter.incrementAndGet();
         if (beforePut != null) {
           beforePut.run();
         }
-        delegate.putFile(key, file);
-      }
-
-      @Override
-      public Optional<byte[]> get(final String key) {
-        return delegate.get(key);
-      }
-
-      @Override
-      public Optional<InputStream> openStream(final String key) {
-        return delegate.openStream(key);
-      }
-
-      @Override
-      public Optional<byte[]> getRange(final String key, final long offset, final int length) {
-        return delegate.getRange(key, offset, length);
-      }
-
-      @Override
-      public Optional<InputStream> openRange(
-          final String key, final long offset, final long length) {
-        return delegate.openRange(key, offset, length);
-      }
-
-      @Override
-      public Optional<StoredObject> head(final String key) {
-        return delegate.head(key);
-      }
-
-      @Override
-      public List<StoredObject> list(
-          final String prefix, final String startAfter, final int limit) {
-        return delegate.list(prefix, startAfter, limit);
-      }
-
-      @Override
-      public void delete(final String key) {
-        delegate.delete(key);
-      }
-
-      @Override
-      public void deletePrefix(final String prefix) {
-        delegate.deletePrefix(prefix);
       }
     };
   }
