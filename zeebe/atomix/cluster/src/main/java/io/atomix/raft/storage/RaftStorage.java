@@ -20,8 +20,13 @@ import static com.google.common.base.MoreObjects.toStringHelper;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.RaftMember;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogFlusher;
+import io.atomix.raft.storage.system.Configuration;
 import io.atomix.raft.storage.system.MetaStore;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.atomix.utils.concurrent.ThreadContextFactory;
@@ -39,6 +44,9 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -59,6 +67,10 @@ import java.util.Objects;
  * @see RaftLog
  */
 public final class RaftStorage {
+
+  // Every member must store the same configuration, so the current time is not possible. Raft uses
+  // the time only as information, but it must be positive.
+  private static final long STORED_CONFIGURATION_TIME = 1L;
 
   private final String prefix;
   private final int partitionId;
@@ -207,6 +219,36 @@ public final class RaftStorage {
         .withMetaStore(metaStore)
         .withFlusher(flusherFactory.createFlusher(threadFactory))
         .build();
+  }
+
+  /**
+   * A restore needs this when the members in the restored log differ from the members that hold the
+   * data. Raft then ignores the configuration entries up to the last entry. See
+   * https://github.com/camunda/camunda/issues/60088.
+   *
+   * <p>No configuration entry at this index is necessary. Every restored entry is committed, and
+   * every member stores the same configuration before it starts.
+   *
+   * @throws IllegalStateException if the log is empty
+   */
+  public void storeConfigurationAtLastEntry(final Collection<MemberId> members) {
+    try (final var metaStore = openMetaStore();
+        final var log = openLog(metaStore, null)) {
+      final var lastEntry = log.getLastEntry();
+      if (lastEntry == null) {
+        throw new IllegalStateException(
+            "Expected a log entry to store the configuration at, but the log in %s is empty"
+                .formatted(directory));
+      }
+      final var updated = Instant.ofEpochMilli(STORED_CONFIGURATION_TIME);
+      final List<RaftMember> raftMembers =
+          members.stream()
+              .<RaftMember>map(member -> new DefaultRaftMember(member, Type.ACTIVE, updated))
+              .toList();
+      metaStore.storeConfiguration(
+          new Configuration(
+              lastEntry.index(), lastEntry.term(), STORED_CONFIGURATION_TIME, raftMembers));
+    }
   }
 
   @Override
