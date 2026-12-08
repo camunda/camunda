@@ -13,14 +13,14 @@ import java.util.ArrayList;
  * Describes a failure by its exception types, outermost first, e.g. {@code JWKSetRetrievalException
  * <- SocketTimeoutException}. No messages, because they can contain the URL with credentials.
  */
-final class FailureDescription {
+public final class FailureDescription {
 
   /** Enough of the chain to name a root cause without turning a log line into a stack trace. */
   private static final int MAX_CAUSE_DEPTH = 4;
 
   private FailureDescription() {}
 
-  static String describe(final Throwable failure) {
+  public static String describe(final Throwable failure) {
     final var types = new ArrayList<String>();
     for (var cause = failure;
         cause != null && types.size() < MAX_CAUSE_DEPTH;

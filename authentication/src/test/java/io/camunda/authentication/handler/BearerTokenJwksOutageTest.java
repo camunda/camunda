@@ -24,6 +24,7 @@ import io.camunda.authentication.config.WebSecurityConfig;
 import io.camunda.authentication.config.controllers.OidcFlowTestContext;
 import io.camunda.security.configuration.OidcAuthenticationConfiguration;
 import jakarta.servlet.RequestDispatcher;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -123,24 +124,34 @@ final class BearerTokenJwksOutageTest {
   }
 
   @Test
-  void shouldKeepAnUnparsableJwkSetAsAServerError(final CapturedOutput output) {
+  void shouldKeepAnUnparsableJwkSetAsAServerErrorAndWarnOnce(final CapturedOutput output) {
     // given an endpoint that answers, but not with a JWK Set: a retry reads the same answer
     wireMock.stubFor(
         get(urlEqualTo(ENDPOINT_JWKS))
             .willReturn(
-                aResponse().withHeader("Content-Type", "application/json").withBody("not json")));
+                aResponse()
+                    .withHeader("Content-Type", "text/html")
+                    .withBody("<html>login</html>")));
 
     // when
-    final var result = callApi(mockMvcTester, validToken(KEY, wireMock.getPort()));
+    final var results =
+        IntStream.range(0, 3)
+            .mapToObj(i -> callApi(mockMvcTester, validToken(KEY, wireMock.getPort())))
+            .toList();
 
     // then
-    assertThat(result).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
-    assertThat(result.getResponse().getHeader("Retry-After")).isNull();
+    assertThat(results)
+        .allSatisfy(
+            result -> {
+              assertThat(result).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
+              assertThat(result.getResponse().getHeader("Retry-After")).isNull();
+            });
 
-    // and the technical problem is logged at WARN by the failure handler, not at ERROR
-    assertThat(output.getOut())
-        .contains("A technical authentication problem occurred")
-        .doesNotContain("ERROR");
+    // and the only WARN or ERROR is the JWK Set source's single line, not the failure handler's
+    assertThat(output.getOut().lines().filter(line -> line.matches("^\\S+ (WARN|ERROR) .*")))
+        .singleElement()
+        .asString()
+        .contains("WARN", "JwksFailureLoggingSource", "returned an unparsable JWK Set");
   }
 
   /**

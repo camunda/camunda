@@ -20,9 +20,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Logs a failed JWK Set fetch as one WARN per endpoint per minute, naming the redacted endpoint and
- * the exception types, then rethrows it unchanged. A {@link JWKSetParseException} is not logged:
- * the endpoint answered, so it is not an outage.
+ * Reports a failure to fetch or parse the JWK Set from a request, naming the endpoint that failed.
+ * Nimbus names no endpoint in its exceptions, and a stack trace per request would flood the log
+ * while the provider is down, so the failure is logged here as one rate-limited WARN line. A parse
+ * failure is reported too, because with additional JWK Set URIs another source can supply the key,
+ * and nothing else would show that this endpoint is broken.
+ *
+ * <p>The failure is rethrown unchanged. {@link OidcAccessTokenDecoderFactory} answers a fetch
+ * failure as an unavailable identity provider and a parse failure as a server error. The failure
+ * handler logs a parse failure at DEBUG only, so this WARN is its only report. Only the endpoint
+ * (redacted, see {@link UrlRedaction}) and the exception types are logged, because an HTTP client's
+ * message can embed the URL with its user-info.
  *
  * @param <C> the security context type
  */
@@ -33,9 +41,13 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
   private final JWKSource<C> delegate;
   private final String endpoint;
 
+  /** The full URI, never logged. Two URIs that differ only in a redacted part get a limit each. */
+  private final String rateLimitKey;
+
   JwksFailureLoggingSource(final JWKSource<C> delegate, final URL jwkSetUri) {
     this.delegate = delegate;
-    endpoint = UrlRedaction.redact(jwkSetUri.toString());
+    rateLimitKey = jwkSetUri.toString();
+    endpoint = UrlRedaction.redact(rateLimitKey);
   }
 
   @Override
@@ -43,13 +55,34 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
     try {
       return delegate.get(jwkSelector, context);
     } catch (final JWKSetUnavailableException failure) {
-      if (!(failure instanceof JWKSetParseException) && WarnRateLimit.shouldWarn(endpoint)) {
-        LOG.warn(
-            "The JWK Set at '{}' could not be retrieved ({}). The next request makes a new attempt.",
-            endpoint,
-            FailureDescription.describe(failure));
-      }
+      report(failure);
       throw failure;
+    }
+  }
+
+  /** The redacted endpoint, so a log line that prints this source says which one it is. */
+  @Override
+  public String toString() {
+    return endpoint;
+  }
+
+  private void report(final JWKSetUnavailableException failure) {
+    final boolean unparsable = failure instanceof JWKSetParseException;
+    // A key of its own, so an endpoint that starts to answer garbage is reported at once.
+    if (!WarnRateLimit.shouldWarn(unparsable ? "unparsable " + rateLimitKey : rateLimitKey)) {
+      return;
+    }
+    if (unparsable) {
+      LOG.warn(
+          "The JWK Set endpoint '{}' returned an unparsable JWK Set ({}). The next request makes a"
+              + " new attempt.",
+          endpoint,
+          FailureDescription.describe(failure));
+    } else {
+      LOG.warn(
+          "The JWK Set at '{}' could not be retrieved ({}). The next request makes a new attempt.",
+          endpoint,
+          FailureDescription.describe(failure));
     }
   }
 }
