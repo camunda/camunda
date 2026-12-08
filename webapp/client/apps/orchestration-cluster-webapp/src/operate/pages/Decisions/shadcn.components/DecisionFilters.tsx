@@ -41,7 +41,8 @@ const DecisionFilters: React.FC<Props> = ({
 }) => {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
-	const {decisionOptions, versions, latestVersions} = useDecisionFilterOptions({
+	const isMultiTenancyEnabled = getClientConfig().deployment.isMultiTenancyEnabled;
+	const {comboboxOptions, decisionOptions, selectedValue, fallbackSelection, versions} = useDecisionFilterOptions({
 		decisionDefinitionId,
 		decisionDefinitionVersion,
 		tenantId,
@@ -57,7 +58,7 @@ const DecisionFilters: React.FC<Props> = ({
 	return (
 		<div className="flex flex-col gap-8">
 			<div className="flex flex-col gap-5">
-				{getClientConfig().deployment.isMultiTenancyEnabled && (
+				{isMultiTenancyEnabled && (
 					<section className="flex flex-col gap-3">
 						<Heading as="h3" variant="heading-xs">
 							{t('operate.decisions.filters.tenant')}
@@ -75,18 +76,20 @@ const DecisionFilters: React.FC<Props> = ({
 							id="decision-name-filter"
 							className="w-full"
 							size="sm"
-							options={decisionOptions}
-							value={decisionDefinitionId ?? ''}
-							placeholder={t('operate.decisions.ds.filters.searchByName')}
+							options={comboboxOptions}
+							value={fallbackSelection === undefined ? selectedValue : ''}
+							disabled={isMultiTenancyEnabled && tenantId === undefined}
+							placeholder={fallbackSelection?.label ?? t('operate.decisions.ds.filters.searchByName')}
 							searchPlaceholder={t('operate.decisions.ds.filters.searchByName')}
 							onValueChange={(value) => {
+								const option = decisionOptions.find((candidate) => candidate.value === value);
 								void navigate({
 									to: '.',
 									search: (prev) => ({
 										...prev,
-										decisionDefinitionId: value,
-										decisionDefinitionVersion:
-											value === decisionDefinitionId ? decisionDefinitionVersion : latestVersions.get(value ?? ''),
+										...(option?.tenantId === undefined ? {} : {tenantId: option.tenantId}),
+										decisionDefinitionId: option?.decisionDefinitionId,
+										decisionDefinitionVersion: option?.version,
 									}),
 								});
 							}}
