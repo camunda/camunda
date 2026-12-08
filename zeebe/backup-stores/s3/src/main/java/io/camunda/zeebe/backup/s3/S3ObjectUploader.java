@@ -36,7 +36,6 @@ import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -49,13 +48,26 @@ import software.amazon.awssdk.services.s3.model.CompletedPart;
 import software.amazon.awssdk.services.s3.model.NoSuchUploadException;
 
 /**
- * Writes objects for {@link S3ObjectStore}. Every upload request (single PUT or part) holds one of
- * the shared upload permits while it runs, and file uploads read their source through the broker's
- * read rate limiter.
+ * Writes objects for {@link S3ObjectStore}. File uploads read their source through the broker's
+ * read rate limiter, unless the file was freshly staged.
  *
  * <p>Files up to the multipart threshold are uploaded with a single PUT; larger files with a
- * bounded-concurrency multipart upload, so large snapshot files and rollups avoid S3's 5 GiB
- * single-PUT limit and stream directly from disk.
+ * multipart upload, so large snapshot files and rollups avoid S3's 5 GiB single-PUT limit and
+ * stream directly from disk.
+ *
+ * <p>The uploader holds no permits itself: each {@code put}, {@code putFile}, or {@code
+ * putStagedFile} call is admitted by the single {@link
+ * io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore} semaphore that {@link
+ * S3BackupStore} shares with {@link FileSetManager}. That semaphore takes half of the client's
+ * connections, so the parts of an unthrottled multipart upload run in parallel (up to {@code
+ * maxPartConcurrency}) against the remaining half of the Netty connection pool, waiting at most the
+ * configured connection acquisition timeout for a connection. Rate-limited file uploads upload
+ * their parts one after another, since the shared read rate limiter bounds their throughput anyway.
+ *
+ * <p>A broker that crashes abruptly (for example {@code SIGKILL} or OOM) cannot abort its
+ * in-progress multipart uploads, and S3 keeps their parts (and bills their storage) until they are
+ * aborted. Configure an {@code AbortIncompleteMultipartUpload} lifecycle rule on the bucket to
+ * clean them up.
  */
 final class S3ObjectUploader {
 
@@ -67,7 +79,6 @@ final class S3ObjectUploader {
 
   private final S3AsyncClient client;
   private final String bucket;
-  private final Semaphore uploadPermits;
   private final BackupReadRateLimiter readRateLimiter;
   private final Optional<Duration> apiCallTimeout;
   private final ExecutorService limitedReadExecutor;
@@ -76,8 +87,6 @@ final class S3ObjectUploader {
   private final int maxPartConcurrency;
 
   /**
-   * @param uploadPermits bounds concurrent upload requests (single PUTs and parts); share it with
-   *     every other uploader of {@code client} so uploads cannot exhaust its connection pool
    * @param readRateLimiter limits how fast uploads read local files; shared by the whole broker
    * @param apiCallTimeout the configured API call timeout, enforced for rate-limited uploads
    *     without counting the time they waited for the read limit
@@ -85,7 +94,6 @@ final class S3ObjectUploader {
   S3ObjectUploader(
       final S3AsyncClient client,
       final String bucket,
-      final Semaphore uploadPermits,
       final BackupReadRateLimiter readRateLimiter,
       final Optional<Duration> apiCallTimeout,
       final long multipartThresholdBytes,
@@ -105,7 +113,6 @@ final class S3ObjectUploader {
     }
     this.client = Objects.requireNonNull(client, "client");
     this.bucket = Objects.requireNonNull(bucket, "bucket");
-    this.uploadPermits = Objects.requireNonNull(uploadPermits, "uploadPermits");
     this.readRateLimiter = Objects.requireNonNull(readRateLimiter, "readRateLimiter");
     this.apiCallTimeout = Objects.requireNonNull(apiCallTimeout, "apiCallTimeout");
     this.multipartThresholdBytes = multipartThresholdBytes;
@@ -134,16 +141,11 @@ final class S3ObjectUploader {
     limitedReadExecutor.shutdownNow();
   }
 
-  /** Uploads {@code content} with a single PUT, holding one upload permit. */
+  /** Uploads {@code content} with a single PUT. */
   void put(final String fullKey, final byte[] content) {
-    acquireUploadPermit();
-    try {
-      await(
-          client.putObject(
-              req -> req.bucket(bucket).key(fullKey), AsyncRequestBody.fromBytes(content)));
-    } finally {
-      uploadPermits.release();
-    }
+    await(
+        client.putObject(
+            req -> req.bucket(bucket).key(fullKey), AsyncRequestBody.fromBytes(content)));
   }
 
   /** Uploads a regular file with a single PUT or, above the multipart threshold, in parts. */
@@ -152,8 +154,8 @@ final class S3ObjectUploader {
   }
 
   /**
-   * Uploads a freshly staged scratch file bypassing {@link #readRateLimiter} while still holding
-   * upload permits and switching to multipart above the multipart threshold.
+   * Uploads a freshly staged scratch file bypassing {@link #readRateLimiter}, switching to a
+   * multipart upload with parallel parts above the multipart threshold.
    */
   void putStagedFile(final String fullKey, final Path file) {
     putFile(fullKey, file, BackupReadRateLimiter.unlimited());
@@ -218,10 +220,12 @@ final class S3ObjectUploader {
   }
 
   /**
-   * Uploads all parts with at most {@link #maxPartConcurrency} workers. Fails as soon as any part
-   * fails: no further part starts, and the other workers are interrupted, which cancels their part
-   * requests. Returns only once every worker has stopped, so no part request is in flight anymore
-   * when the upload is aborted.
+   * Uploads all parts with at most {@link #maxPartConcurrency} workers, or with a single worker
+   * when the source is read through a rate limiter, as parallel parts would only compete for the
+   * same read budget while each holding a connection. Fails as soon as any part fails: no further
+   * part starts, and the other workers are interrupted, which cancels their part requests. Returns
+   * only once every worker has stopped, so no part request is in flight anymore when the upload is
+   * aborted.
    */
   private void uploadParts(
       final String fullKey,
@@ -249,7 +253,8 @@ final class S3ObjectUploader {
             throw e;
           }
         };
-    final int workerCount = Math.min(maxPartConcurrency, partCount);
+    final int workerCount =
+        effectiveLimiter.isUnlimited() ? Math.min(maxPartConcurrency, partCount) : 1;
     try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       final var completions = new ExecutorCompletionService<Void>(executor);
       final var workers = new ArrayList<Future<Void>>(workerCount);
@@ -303,9 +308,9 @@ final class S3ObjectUploader {
   }
 
   /**
-   * Sends one upload request for {@code length} bytes of {@code file} starting at {@code position},
-   * holding one of the shared upload permits while it runs. Rate-limited reads go through the
-   * provided limiter, and their API call timeout does not count the time spent waiting for it.
+   * Sends one upload request for {@code length} bytes of {@code file} starting at {@code position}.
+   * Rate-limited reads go through the provided limiter, and their API call timeout does not count
+   * the time spent waiting for it.
    */
   private <T> T upload(
       final Path file,
@@ -313,22 +318,17 @@ final class S3ObjectUploader {
       final long length,
       final BackupReadRateLimiter effectiveLimiter,
       final UploadRequest<T> request) {
-    acquireUploadPermit();
-    try {
-      if (length == 0) {
-        return await(request.send(AsyncRequestBody.empty(), Optional.empty()));
-      }
-      if (effectiveLimiter.isUnlimited()) {
-        return await(
-            request.send(
-                AsyncRequestBody.fromFile(
-                    cfg -> cfg.path(file).position(position).numBytesToRead(length)),
-                Optional.empty()));
-      }
-      return uploadRateLimited(file, position, length, effectiveLimiter, request);
-    } finally {
-      uploadPermits.release();
+    if (length == 0) {
+      return await(request.send(AsyncRequestBody.empty(), Optional.empty()));
     }
+    if (effectiveLimiter.isUnlimited()) {
+      return await(
+          request.send(
+              AsyncRequestBody.fromFile(
+                  cfg -> cfg.path(file).position(position).numBytesToRead(length)),
+              Optional.empty()));
+    }
+    return uploadRateLimited(file, position, length, effectiveLimiter, request);
   }
 
   private <T> T uploadRateLimited(
@@ -405,15 +405,6 @@ final class S3ObjectUploader {
         return false;
       }
       throw e;
-    }
-  }
-
-  private void acquireUploadPermit() {
-    try {
-      uploadPermits.acquire();
-    } catch (final InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw interrupted(e);
     }
   }
 

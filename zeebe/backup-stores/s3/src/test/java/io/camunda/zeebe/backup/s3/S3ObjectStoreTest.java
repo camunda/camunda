@@ -17,14 +17,18 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupDeletionIncomplete;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReplicationFailed;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReplicationTimedOut;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -42,8 +46,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -56,13 +58,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.reactivestreams.Subscriber;
 import org.reactivestreams.Subscription;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.async.AsyncRequestBody;
 import software.amazon.awssdk.core.async.AsyncResponseTransformer;
+import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.AbortMultipartUploadResponse;
@@ -70,6 +75,7 @@ import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadResponse;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
@@ -239,7 +245,6 @@ final class S3ObjectStoreTest {
             "bucket",
             "prefix/",
             ReplicationAwaiter.NONE,
-            new Semaphore(4),
             limiter,
             Optional.empty(),
             16 * 1024,
@@ -336,73 +341,212 @@ final class S3ObjectStoreTest {
   }
 
   @Test
-  void shouldShareUploadPermitsAcrossConcurrentUploads(@TempDir final Path tempDir)
+  @Timeout(30)
+  void shouldBoundBackupStoreObjectStoreToHalfTheConnectionsUntilStreamsAreClosed()
       throws Exception {
+    // given - 4 connections leave 2 permits for transfers
+    final var config =
+        new S3BackupConfig.Builder().withBucketName(BUCKET).withMaxConcurrentConnections(4).build();
+    final var backupStore = new S3BackupStore(config, client);
+    when(client.getObject(any(Consumer.class), any(AsyncResponseTransformer.class)))
+        .thenAnswer(
+            invocation ->
+                CompletableFuture.completedFuture(
+                    new ResponseInputStream<>(
+                        GetObjectResponse.builder().build(),
+                        AbortableInputStream.create(new ByteArrayInputStream(new byte[] {1})))));
+    final var store = backupStore.objectStore();
+
+    try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      final var first = store.openStream("a").orElseThrow();
+      store.openStream("b").orElseThrow();
+      final var blockedThread = new AtomicReference<Thread>();
+
+      // when
+      final var third =
+          executor.submit(
+              () -> {
+                blockedThread.set(Thread.currentThread());
+                return store.openStream("c").orElseThrow();
+              });
+
+      // then - the third stream waits for a permit before reaching the client
+      Awaitility.await("third openStream waits for a transfer permit")
+          .until(
+              () ->
+                  blockedThread.get() != null
+                      && blockedThread.get().getState() == Thread.State.WAITING);
+      verify(client, times(2)).getObject(any(Consumer.class), any(AsyncResponseTransformer.class));
+      first.close();
+      third.get(30, TimeUnit.SECONDS).close();
+      verify(client, times(3)).getObject(any(Consumer.class), any(AsyncResponseTransformer.class));
+    } finally {
+      backupStore.closeAsync().join();
+    }
+  }
+
+  @Test
+  void shouldScopeBackupStoreObjectStoreUnderStreamingAndPlaceInnerLayerInsideLimiter() {
     // given
-    final var file = tempDir.resolve("small.bin");
-    Files.write(file, new byte[16]);
-    final var pendingUploads = new LinkedBlockingQueue<CompletableFuture<PutObjectResponse>>();
+    final var config =
+        new S3BackupConfig.Builder().withBucketName(BUCKET).withBasePath("tenant-a").build();
+    final var backupStore = new S3BackupStore(config, client);
     when(client.putObject(any(Consumer.class), any(AsyncRequestBody.class)))
+        .thenReturn(CompletableFuture.completedFuture(PutObjectResponse.builder().build()));
+    final var wrappedDelegate = new AtomicReference<ObjectStore>();
+    final var layered =
+        backupStore.objectStore(
+            delegate -> {
+              wrappedDelegate.set(delegate);
+              return delegate;
+            });
+
+    try {
+      // when
+      layered.put("c/t/1/h/0001.seg", new byte[] {1, 2});
+
+      // then - inner layer wraps the raw S3ObjectStore directly, inside the concurrency limiter
+      assertThat(wrappedDelegate.get()).isInstanceOf(S3ObjectStore.class);
+      assertThat(layered).isInstanceOf(ConcurrencyLimitingObjectStore.class);
+      assertThat(backupStore.objectStore()).isInstanceOf(ConcurrencyLimitingObjectStore.class);
+      final var request = ArgumentCaptor.forClass(Consumer.class);
+      verify(client).putObject(request.capture(), any(AsyncRequestBody.class));
+      final var builder = PutObjectRequest.builder();
+      request.getValue().accept(builder);
+      assertThat(builder.build().key()).isEqualTo("tenant-a/streaming/c/t/1/h/0001.seg");
+    } finally {
+      backupStore.closeAsync().join();
+    }
+  }
+
+  @Test
+  @Timeout(30)
+  void shouldCompleteMultipartUploadWithASingleTransferPermit(@TempDir final Path tempDir)
+      throws IOException {
+    // given - 2 connections leave a single permit, held by the putFile call for all its parts
+    final var file = tempDir.resolve("large.bin");
+    try (final var raf = new RandomAccessFile(file.toFile(), "rw")) {
+      raf.setLength(S3ObjectUploader.DEFAULT_MULTIPART_THRESHOLD_BYTES + 1);
+    }
+    final var config =
+        new S3BackupConfig.Builder().withBucketName(BUCKET).withMaxConcurrentConnections(2).build();
+    final var backupStore = new S3BackupStore(config, client);
+    when(client.createMultipartUpload(any(Consumer.class)))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                CreateMultipartUploadResponse.builder().uploadId("upload-1").build()));
+    when(client.uploadPart(any(Consumer.class), any(AsyncRequestBody.class)))
+        .thenReturn(
+            CompletableFuture.completedFuture(UploadPartResponse.builder().eTag("e").build()));
+    when(client.completeMultipartUpload(any(Consumer.class)))
+        .thenReturn(
+            CompletableFuture.completedFuture(CompleteMultipartUploadResponse.builder().build()));
+
+    try {
+      // when
+      backupStore.objectStore().putFile("rollups/large.seg", file);
+
+      // then
+      verify(client, times(3)).uploadPart(any(Consumer.class), any(AsyncRequestBody.class));
+      verify(client).completeMultipartUpload(any(Consumer.class));
+    } finally {
+      backupStore.closeAsync().join();
+    }
+  }
+
+  @Test
+  void shouldUploadRateLimitedMultipartPartsOneAtATime(@TempDir final Path tempDir)
+      throws IOException {
+    // given
+    final var file = Files.write(tempDir.resolve("limited.bin"), randomBytes(4000));
+    final var inFlight = new AtomicInteger();
+    final var maxInFlight = new AtomicInteger();
+    stubMultipartUpload();
+    when(client.uploadPart(any(Consumer.class), any(AsyncRequestBody.class)))
         .thenAnswer(
             invocation -> {
-              final var upload = new CompletableFuture<PutObjectResponse>();
-              pendingUploads.add(upload);
-              return upload;
+              final var request = uploadPartRequest(invocation.getArgument(0));
+              maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+              return drain(invocation.getArgument(1))
+                  .thenApply(
+                      ignored -> {
+                        inFlight.decrementAndGet();
+                        return UploadPartResponse.builder()
+                            .eTag("e" + request.partNumber())
+                            .build();
+                      });
             });
-    final var permits = new Semaphore(1);
-    final var store = storeWithPermits(permits);
+    final var store =
+        new S3ObjectStore(
+            client,
+            BUCKET,
+            BASE_PATH,
+            ReplicationAwaiter.NONE,
+            BackupReadRateLimiter.of(1L << 40),
+            Optional.empty(),
+            1024,
+            1000,
+            4);
 
-    try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    try {
       // when
-      final var first = executor.submit(() -> store.putFile("a", file));
-      final var firstUpload = pendingUploads.poll(30, TimeUnit.SECONDS);
-      final var second = executor.submit(() -> store.putFile("b", file));
-      Awaitility.await("second upload waits for a permit").until(() -> permits.hasQueuedThreads());
+      store.putFile("snap/limited.sst", file);
 
       // then
-      assertThat(pendingUploads).isEmpty();
-      firstUpload.complete(PutObjectResponse.builder().build());
-      first.get(30, TimeUnit.SECONDS);
-      pendingUploads.poll(30, TimeUnit.SECONDS).complete(PutObjectResponse.builder().build());
-      second.get(30, TimeUnit.SECONDS);
-      assertThat(permits.availablePermits()).isOne();
+      verify(client, times(4)).uploadPart(any(Consumer.class), any(AsyncRequestBody.class));
+      assertThat(maxInFlight).hasValue(1);
+    } finally {
+      store.close();
     }
   }
 
   @Test
-  void shouldHoldUploadPermitWhilePuttingBytes() throws Exception {
-    // given
-    final var pendingUpload = new CompletableFuture<PutObjectResponse>();
-    when(client.putObject(any(Consumer.class), any(AsyncRequestBody.class)))
-        .thenReturn(pendingUpload);
-    final var permits = new Semaphore(1);
-    final var store = storeWithPermits(permits);
+  @Timeout(30)
+  void shouldUploadStagedMultipartPartsConcurrently(@TempDir final Path tempDir)
+      throws IOException {
+    // given - no part completes before two parts are in flight
+    final var file = Files.write(tempDir.resolve("staged.bin"), randomBytes(4000));
+    final var started = new AtomicInteger();
+    final var inFlight = new AtomicInteger();
+    final var maxInFlight = new AtomicInteger();
+    final var twoPartsInFlight = new CompletableFuture<Void>();
+    stubMultipartUpload();
+    when(client.uploadPart(any(Consumer.class), any(AsyncRequestBody.class)))
+        .thenAnswer(
+            invocation -> {
+              final var request = uploadPartRequest(invocation.getArgument(0));
+              maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+              if (started.incrementAndGet() == 2) {
+                twoPartsInFlight.complete(null);
+              }
+              return twoPartsInFlight.thenApply(
+                  ignored -> {
+                    inFlight.decrementAndGet();
+                    return UploadPartResponse.builder().eTag("e" + request.partNumber()).build();
+                  });
+            });
+    final var store =
+        new S3ObjectStore(
+            client,
+            BUCKET,
+            BASE_PATH,
+            ReplicationAwaiter.NONE,
+            BackupReadRateLimiter.of(1L << 40),
+            Optional.empty(),
+            1024,
+            1000,
+            4);
 
-    try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    try {
       // when
-      final var put = executor.submit(() -> store.put("a", new byte[] {1}));
+      store.putStagedFile("seg/staged.seg", file);
 
       // then
-      Awaitility.await("put holds the upload permit").until(() -> permits.availablePermits() == 0);
-      pendingUpload.complete(PutObjectResponse.builder().build());
-      put.get(30, TimeUnit.SECONDS);
-      assertThat(permits.availablePermits()).isOne();
+      verify(client, times(4)).uploadPart(any(Consumer.class), any(AsyncRequestBody.class));
+      assertThat(maxInFlight.get()).isGreaterThanOrEqualTo(2);
+    } finally {
+      store.close();
     }
-  }
-
-  @Test
-  void shouldReleaseUploadPermitWhenPuttingBytesFails() {
-    // given
-    when(client.putObject(any(Consumer.class), any(AsyncRequestBody.class)))
-        .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("boom")));
-    final var permits = new Semaphore(1);
-    final var store = storeWithPermits(permits);
-
-    // when
-    assertThatThrownBy(() -> store.put("a", new byte[] {1})).hasMessage("boom");
-
-    // then
-    assertThat(permits.availablePermits()).isOne();
   }
 
   @Test
@@ -449,7 +593,6 @@ final class S3ObjectStoreTest {
             BUCKET,
             BASE_PATH,
             ReplicationAwaiter.NONE,
-            new Semaphore(4),
             countingLimiter(bytesRead),
             Optional.of(Duration.ofMinutes(1)),
             1024,
@@ -708,7 +851,6 @@ final class S3ObjectStoreTest {
             BUCKET,
             BASE_PATH,
             ReplicationAwaiter.NONE,
-            new Semaphore(2),
             limiter,
             Optional.empty(),
             payload.length,
@@ -745,7 +887,6 @@ final class S3ObjectStoreTest {
             BUCKET,
             BASE_PATH,
             ReplicationAwaiter.NONE,
-            new Semaphore(4),
             limiter,
             Optional.empty(),
             partSize,
@@ -796,7 +937,6 @@ final class S3ObjectStoreTest {
         BUCKET,
         BASE_PATH,
         ReplicationAwaiter.NONE,
-        new Semaphore(partConcurrency),
         BackupReadRateLimiter.unlimited(),
         Optional.empty(),
         multipartThreshold,
@@ -804,15 +944,14 @@ final class S3ObjectStoreTest {
         partConcurrency);
   }
 
-  private S3ObjectStore storeWithPermits(final Semaphore uploadPermits) {
-    return new S3ObjectStore(
-        client,
-        BUCKET,
-        BASE_PATH,
-        ReplicationAwaiter.NONE,
-        uploadPermits,
-        BackupReadRateLimiter.unlimited(),
-        Optional.empty());
+  private void stubMultipartUpload() {
+    when(client.createMultipartUpload(any(Consumer.class)))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                CreateMultipartUploadResponse.builder().uploadId("upload-1").build()));
+    when(client.completeMultipartUpload(any(Consumer.class)))
+        .thenReturn(
+            CompletableFuture.completedFuture(CompleteMultipartUploadResponse.builder().build()));
   }
 
   private static UploadPartRequest uploadPartRequest(

@@ -74,8 +74,9 @@ final class FileSetManager {
   }
 
   /**
-   * @param concurrencyLimit bounds concurrent uploads; shared with every other uploader of {@code
-   *     client}
+   * @param concurrencyLimit bounds concurrent transfers; shared with the {@link
+   *     io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore} around the streaming object
+   *     store of the same {@code client}
    */
   FileSetManager(
       final S3AsyncClient client,

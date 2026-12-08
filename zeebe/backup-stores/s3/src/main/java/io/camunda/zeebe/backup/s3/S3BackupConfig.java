@@ -17,6 +17,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * Holds configuration for the {@link S3BackupStore S3 Backup Store}.
  *
+ * <p>Streaming backups upload large files with multipart uploads. A broker that crashes abruptly
+ * (for example {@code SIGKILL} or OOM) cannot abort them, and S3 keeps and bills their uploaded
+ * parts until they are aborted, so configure an {@code AbortIncompleteMultipartUpload} lifecycle
+ * rule on the bucket.
+ *
  * @param bucketName Name of the bucket that will be used for storing backups.
  * @param endpoint URL for the S3 endpoint to connect to.
  * @param region Name of the S3 region to use, will be parsed by {@link
@@ -28,7 +33,10 @@ import org.jspecify.annotations.Nullable;
  *     the timeout may fail and result in failed backups.
  * @param forcePathStyleAccess Forces the AWS SDK to always use paths for accessing the bucket. Off
  *     by default, which allows the AWS SDK to choose virtual-hosted-style bucket access.
- * @param compressionAlgorithm Algorithm to use (if any) for compressing backup contents.
+ * @param compressionAlgorithm Algorithm to use (if any) for compressing backup contents. Applies
+ *     only to file-set backups; streaming backup objects under {@code streaming/} are stored
+ *     verbatim, because their {@code .seg} files already consist of seekable zstd frames and ranged
+ *     reads must see exact byte offsets.
  * @param basePath Prefix to use for all objects in this bucket. Leading and trailing '/' are
  *     removed, and a blank value means no prefix.
  * @param maxConcurrentConnections Maximum number of connections allowed in a connection pool.
@@ -52,6 +60,9 @@ import org.jspecify.annotations.Nullable;
  *     still pending replication. Only used when {@code waitForReplication} is enabled.
  * @param replicationTimeout How long to wait for all objects of a backup to be replicated before
  *     the backup fails. Only used when {@code waitForReplication} is enabled.
+ * @see <a
+ *     href=https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html>
+ *     Configuring a bucket lifecycle configuration to delete incomplete multipart uploads</a>
  * @see <a
  *     href=https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/region-selection.html#automatically-determine-the-aws-region-from-the-environment>
  *     Automatically determine the Region from the environment</a>

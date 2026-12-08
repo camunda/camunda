@@ -27,7 +27,6 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Semaphore;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import software.amazon.awssdk.core.FileTransformerConfiguration;
@@ -49,8 +48,15 @@ import software.amazon.awssdk.services.s3.model.S3Object;
  * calling virtual thread. Objects are written verbatim, deliberately bypassing legacy {@link
  * FileSetManager} compression so ranged reads see exact byte offsets.
  *
- * <p>Writes go through {@link S3ObjectUploader}, which bounds concurrent upload requests and
- * switches to multipart uploads for large files.
+ * <p>Writes go through {@link S3ObjectUploader}, which switches to multipart uploads for large
+ * files.
+ *
+ * <p>This store does not limit concurrency itself. {@link S3BackupStore} wraps it in a {@link
+ * io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore} whose single semaphore it shares
+ * with the legacy {@link FileSetManager}, so every operation of either, including streams that are
+ * still open, counts against the same bound of half the client's connections. Only the parts of an
+ * unthrottled multipart upload above the threshold run in parallel within one admitted call,
+ * against the remaining half of the Netty connection pool.
  */
 final class S3ObjectStore implements ObjectStore {
 
@@ -71,15 +77,14 @@ final class S3ObjectStore implements ObjectStore {
   private final S3ObjectUploader uploader;
 
   /**
-   * Writes go through an {@link S3ObjectUploader} created from {@code uploadPermits}, {@code
-   * readRateLimiter}, and {@code apiCallTimeout}; see there for what they bound.
+   * Writes go through an {@link S3ObjectUploader} created from {@code readRateLimiter} and {@code
+   * apiCallTimeout}; see there for what they bound.
    */
   S3ObjectStore(
       final S3AsyncClient client,
       final String bucket,
       final String basePath,
       final ReplicationAwaiter replicationAwaiter,
-      final Semaphore uploadPermits,
       final BackupReadRateLimiter readRateLimiter,
       final Optional<Duration> apiCallTimeout) {
     this(
@@ -87,7 +92,6 @@ final class S3ObjectStore implements ObjectStore {
         bucket,
         basePath,
         replicationAwaiter,
-        uploadPermits,
         readRateLimiter,
         apiCallTimeout,
         S3ObjectUploader.DEFAULT_MULTIPART_THRESHOLD_BYTES,
@@ -100,7 +104,6 @@ final class S3ObjectStore implements ObjectStore {
       final String bucket,
       final String basePath,
       final ReplicationAwaiter replicationAwaiter,
-      final Semaphore uploadPermits,
       final BackupReadRateLimiter readRateLimiter,
       final Optional<Duration> apiCallTimeout,
       final long multipartThresholdBytes,
@@ -114,7 +117,6 @@ final class S3ObjectStore implements ObjectStore {
         new S3ObjectUploader(
             client,
             bucket,
-            uploadPermits,
             readRateLimiter,
             apiCallTimeout,
             multipartThresholdBytes,
@@ -304,6 +306,8 @@ final class S3ObjectStore implements ObjectStore {
           continue;
         }
         final var relativeKey = object.key().substring(basePath.length());
+        // Folder markers created by the S3 console or other tools are not objects of this store:
+        // list skips them, so deletePrefix leaves them in place.
         if (relativeKey.endsWith("/")) {
           continue;
         }

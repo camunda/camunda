@@ -20,7 +20,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Random;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.AfterEach;
@@ -139,7 +138,6 @@ final class S3ObjectStoreIT {
               bucket,
               "mp-tenant/",
               ReplicationAwaiter.NONE,
-              new Semaphore(2),
               rateLimited ? BackupReadRateLimiter.of(1L << 40) : BackupReadRateLimiter.unlimited(),
               Optional.of(Duration.ofMinutes(1)),
               fiveMiB,
