@@ -8,9 +8,9 @@
 
 import {createFileRoute} from '@tanstack/react-router';
 import {t} from 'i18next';
-import {Decisions} from '#/operate/pages/Decisions/shadcn.components/Decisions';
+import {Decisions} from '#/operate/pages/Decisions/Decisions';
 import {validateDecisionsSearch} from '#/operate/pages/Decisions/decisionsSearch';
-import {decisionsRouteLoader} from '#/operate/pages/Decisions/shadcn.components/decisionsRouteLoader';
+import {decisionsRouteLoader} from '#/operate/pages/Decisions/decisionsRouteLoader';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate/decisions/')({
 	validateSearch: validateDecisionsSearch,

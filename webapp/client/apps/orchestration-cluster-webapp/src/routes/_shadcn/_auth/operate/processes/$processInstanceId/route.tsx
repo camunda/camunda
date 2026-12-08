@@ -16,24 +16,24 @@ import {
 } from '@tanstack/react-router';
 import {useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {t} from 'i18next';
-import {ProcessInstance} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstance';
-import {ProcessInstanceWithVisibleTabs} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceWithVisibleTabs';
+import {ProcessInstance} from '#/operate/pages/ProcessInstance/ProcessInstance';
+import {ProcessInstanceWithVisibleTabs} from '#/operate/pages/ProcessInstance/ProcessInstanceWithVisibleTabs';
 import {
 	getProcessInstanceTabFromPath,
 	getVisibleProcessInstanceTabs,
 	type ProcessInstanceTab,
-} from '#/operate/pages/ProcessInstance/shadcn.components/processInstanceTabs';
-import {ProcessInstanceBreadcrumb} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceBreadcrumb';
-import {InstanceHistory} from '#/operate/pages/ProcessInstance/shadcn.components/InstanceHistory';
+} from '#/operate/pages/ProcessInstance/processInstanceTabs';
+import {ProcessInstanceBreadcrumb} from '#/operate/pages/ProcessInstance/ProcessInstanceBreadcrumb';
+import {InstanceHistory} from '#/operate/pages/ProcessInstance/InstanceHistory';
 import {isWidthAboveBreakpoint, useMatchMedia} from '#/operate/shared/useMatchMedia';
-import {InstanceDiagram} from '#/operate/pages/ProcessInstance/shadcn.components/InstanceDiagram';
-import {ProcessInstanceError} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceError';
-import {ProcessInstanceHeader} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceHeader';
-import {ProcessInstanceHeaderSkeleton} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceHeaderSkeleton';
-import {ProcessInstanceOperations} from '#/operate/pages/ProcessInstance/ProcessInstanceOperations/shadcn.components/ProcessInstanceOperations';
-import {ProcessInstanceModificationFooter} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceModificationFooter';
-import {ModificationLeaveDialog} from '#/operate/pages/ProcessInstance/shadcn.components/ModificationLeaveDialog';
-import {ProcessInstanceHelperModal} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceHelperModal';
+import {InstanceDiagram} from '#/operate/pages/ProcessInstance/InstanceDiagram';
+import {ProcessInstanceError} from '#/operate/pages/ProcessInstance/ProcessInstanceError';
+import {ProcessInstanceHeader} from '#/operate/pages/ProcessInstance/ProcessInstanceHeader';
+import {ProcessInstanceHeaderSkeleton} from '#/operate/pages/ProcessInstance/ProcessInstanceHeaderSkeleton';
+import {ProcessInstanceOperations} from '#/operate/pages/ProcessInstance/ProcessInstanceOperations/ProcessInstanceOperations';
+import {ProcessInstanceModificationFooter} from '#/operate/pages/ProcessInstance/ProcessInstanceModificationFooter';
+import {ModificationLeaveDialog} from '#/operate/pages/ProcessInstance/ModificationLeaveDialog';
+import {ProcessInstanceHelperModal} from '#/operate/pages/ProcessInstance/ProcessInstanceHelperModal';
 import {useModificationController} from '#/operate/pages/ProcessInstance/useProcessInstanceModification';
 import {useModificationLeaveBlocker} from '#/operate/pages/ProcessInstance/useModificationLeaveBlocker';
 import {ProcessInstancePageProvider} from '#/operate/pages/ProcessInstance/ProcessInstancePageProvider';
