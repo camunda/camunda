@@ -23,23 +23,30 @@ import static org.mockito.Mockito.when;
 import com.azure.core.http.rest.PagedIterable;
 import com.azure.core.http.rest.Response;
 import com.azure.storage.blob.BlobContainerClient;
+import com.azure.storage.blob.BlobServiceClient;
 import com.azure.storage.blob.batch.BlobBatch;
 import com.azure.storage.blob.batch.BlobBatchClient;
 import com.azure.storage.blob.models.BlobItem;
+import com.azure.storage.blob.models.BlobItemProperties;
 import com.azure.storage.blob.models.BlobStorageException;
 import com.azure.storage.blob.models.ListBlobsOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 final class AzureObjectStoreTest {
 
@@ -101,11 +108,79 @@ final class AzureObjectStoreTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"/abs/", "a/../b/", "a//b/", "a\\b/"})
+  @ValueSource(strings = {"", "no-slash", "a/b", "/abs/", "a/../b/", "a//b/", "a\\b/"})
   void shouldRejectInvalidPrefixInDeletePrefix(final String invalidPrefix) {
     // when / then
     assertThatThrownBy(() -> store.deletePrefix(invalidPrefix))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void shouldScopeKeysUnderBasePathAndStripBasePathOnList() {
+    // given
+    final var scoped = new AzureObjectStore(container, batchClient, "streaming/", () -> {});
+    final var now = OffsetDateTime.now();
+    final var items =
+        List.of(
+            new BlobItem()
+                .setName("streaming/p/a")
+                .setProperties(new BlobItemProperties().setContentLength(4L).setLastModified(now)),
+            new BlobItem()
+                .setName("streaming/p/b")
+                .setProperties(new BlobItemProperties().setContentLength(8L).setLastModified(now)));
+    @SuppressWarnings("unchecked")
+    final PagedIterable<BlobItem> pages = mock(PagedIterable.class);
+    when(pages.iterator()).thenAnswer(ignored -> items.iterator());
+    when(container.listBlobs(any(ListBlobsOptions.class), isNull())).thenReturn(pages);
+
+    // when
+    scoped.put("p/a", new byte[] {1, 2});
+    final var listed = scoped.list("p/", "p/a", 10);
+
+    // then
+    verify(container).getBlobClient("streaming/p/a");
+    final var optionsCaptor = ArgumentCaptor.forClass(ListBlobsOptions.class);
+    verify(container).listBlobs(optionsCaptor.capture(), isNull());
+    assertThat(optionsCaptor.getValue().getPrefix()).isEqualTo("streaming/p/");
+    assertThat(optionsCaptor.getValue().getStartFrom()).isEqualTo("streaming/p/a");
+    assertThat(listed).extracting(StoredObject::key).containsExactly("p/b");
+  }
+
+  @Test
+  void shouldScopeBackupStoreObjectStoreUnderStreamingAndPlaceInnerLayerInsideLimiter() {
+    // given
+    final var serviceClient = mock(BlobServiceClient.class, RETURNS_DEEP_STUBS);
+    when(serviceClient.getBlobContainerClient("container")).thenReturn(container);
+    when(container.exists()).thenReturn(true);
+    when(container.getBlobContainerUrl())
+        .thenReturn("https://example.blob.core.windows.net/container");
+    final var config =
+        new AzureBackupConfig.Builder()
+            .withEndpoint("https://example.blob.core.windows.net")
+            .withContainerName("container")
+            .withCreateContainer(false)
+            .build();
+    final var backupStore = new AzureBackupStore(config, serviceClient);
+    final var wrappedDelegate = new AtomicReference<ObjectStore>();
+    final var layered =
+        backupStore.objectStore(
+            delegate -> {
+              wrappedDelegate.set(delegate);
+              return delegate;
+            });
+
+    try {
+      // when
+      layered.put("c/t/1/h/0001.seg", new byte[] {1, 2});
+
+      // then: inner layer wraps raw AzureObjectStore directly, inside
+      // ConcurrencyLimitingObjectStore
+      assertThat(wrappedDelegate.get()).isInstanceOf(AzureObjectStore.class);
+      assertThat(layered).isInstanceOf(ConcurrencyLimitingObjectStore.class);
+      verify(container).getBlobClient("streaming/c/t/1/h/0001.seg");
+    } finally {
+      backupStore.closeAsync().join();
+    }
   }
 
   @Test

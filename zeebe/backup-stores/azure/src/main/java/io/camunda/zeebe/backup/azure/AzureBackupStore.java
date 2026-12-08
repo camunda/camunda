@@ -31,6 +31,7 @@ import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.azure.AzureBackupStoreException.ConfigurationException;
 import io.camunda.zeebe.backup.azure.AzureBackupStoreException.ContainerDoesNotExist;
 import io.camunda.zeebe.backup.common.BackupImpl;
@@ -83,6 +84,8 @@ public final class AzureBackupStore implements BackupStore {
   private final ReentrantLock containerCreationLock = new ReentrantLock();
   private final FileSetManager fileSetManager;
   private final ManifestManager manifestManager;
+  private final Semaphore transferConcurrencyLimit;
+  private final ObjectStore rawObjectStore;
   private final ObjectStore objectStore;
   private final BlobContainerClient blobContainerClient;
   private volatile boolean containerCreated;
@@ -113,7 +116,7 @@ public final class AzureBackupStore implements BackupStore {
     containerCreated = !createContainer;
 
     final var blobBatchClient = new BlobBatchClientBuilder(client).buildClient();
-    final var transferConcurrencyLimit = new Semaphore(MAX_CONCURRENT_FILE_OPERATIONS, true);
+    transferConcurrencyLimit = new Semaphore(MAX_CONCURRENT_FILE_OPERATIONS, true);
     fileSetManager =
         new FileSetManager(
             blobContainerClient,
@@ -122,19 +125,27 @@ public final class AzureBackupStore implements BackupStore {
             executor,
             transferConcurrencyLimit);
     manifestManager = new ManifestManager(blobContainerClient, createContainer, executor);
+    rawObjectStore =
+        new AzureObjectStore(
+            blobContainerClient,
+            // container-scoped, so container (service or user delegation) SAS tokens work
+            new BlobBatchClientBuilder(blobContainerClient).buildClient(),
+            STREAMING_DIRECTORY_NAME + "/",
+            this::assureContainerCreated);
     objectStore =
-        ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit)
-            .wrap(
-                new AzureObjectStore(
-                    blobContainerClient,
-                    // container-scoped, so container (service or user delegation) SAS tokens work
-                    new BlobBatchClientBuilder(blobContainerClient).buildClient(),
-                    this::assureContainerCreated));
+        ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit).wrap(rawObjectStore);
   }
 
   @Override
   public ObjectStore objectStore() {
     return objectStore;
+  }
+
+  @Override
+  public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    Objects.requireNonNull(innerLayer, "innerLayer");
+    return ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit)
+        .wrap(innerLayer.wrap(rawObjectStore));
   }
 
   /**

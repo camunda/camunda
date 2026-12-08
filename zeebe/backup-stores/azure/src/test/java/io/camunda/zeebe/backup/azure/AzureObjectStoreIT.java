@@ -112,7 +112,7 @@ final class AzureObjectStoreIT implements ObjectStoreContractTest {
             .connectionString(AZURITE.externalConnectionString())
             .buildClient()
             .getBlobContainerClient(containerName)
-            .getBlobClient("leased/a");
+            .getBlobClient(AzureBackupStore.STREAMING_DIRECTORY_NAME + "/leased/a");
     new BlobLeaseClientBuilder().blobClient(blobClient).buildClient().acquireLease(60);
 
     // when / then

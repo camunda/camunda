@@ -41,9 +41,10 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@link ObjectStore} backed directly by an Azure Blob Storage container. The container root is the
- * base path (Azure backup store maps {@code basePath} to {@code containerName}). It does not bound
- * its own concurrency; {@link AzureBackupStore} wraps it in a {@link
+ * {@link ObjectStore} backed by an Azure Blob Storage container, optionally scoped under a {@code
+ * basePath} prefix (such as {@code streaming/} when created by {@link AzureBackupStore}, isolating
+ * streaming-backup objects from {@code contents/}, {@code manifests/}, and {@code metadata/}). It
+ * does not bound its own concurrency; {@link AzureBackupStore} wraps it in a {@link
  * io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore} sharing the transfer semaphore of
  * {@link FileSetManager} so virtual-thread fan-out cannot exhaust connections.
  *
@@ -70,15 +71,34 @@ final class AzureObjectStore implements ObjectStore {
 
   private final BlobContainerClient container;
   private final BlobBatchClient batchClient;
+  private final String basePath;
   private final Runnable ensureContainer;
 
   AzureObjectStore(
       final BlobContainerClient container,
       final BlobBatchClient batchClient,
       final Runnable ensureContainer) {
+    this(container, batchClient, "", ensureContainer);
+  }
+
+  AzureObjectStore(
+      final BlobContainerClient container,
+      final BlobBatchClient batchClient,
+      final String basePath,
+      final Runnable ensureContainer) {
     this.container = Objects.requireNonNull(container, "container");
     this.batchClient = Objects.requireNonNull(batchClient, "batchClient");
+    Objects.requireNonNull(basePath, "basePath");
+    if (!basePath.isEmpty() && !basePath.endsWith("/")) {
+      throw new IllegalArgumentException(
+          "basePath must be empty or end with '/', got '%s'".formatted(basePath));
+    }
+    this.basePath = basePath;
     this.ensureContainer = Objects.requireNonNull(ensureContainer, "ensureContainer");
+  }
+
+  private String blobName(final String key) {
+    return basePath + key;
   }
 
   @Override
@@ -88,7 +108,7 @@ final class AzureObjectStore implements ObjectStore {
     executeSdk(
         () -> {
           ensureContainer.run();
-          container.getBlobClient(key).upload(BinaryData.fromBytes(content), true);
+          container.getBlobClient(blobName(key)).upload(BinaryData.fromBytes(content), true);
         });
   }
 
@@ -117,7 +137,7 @@ final class AzureObjectStore implements ObjectStore {
                           .setMaxSingleUploadSizeLong(MAX_SINGLE_UPLOAD_SIZE)
                           .setMaxConcurrency(MAX_UPLOAD_CONCURRENCY))
                   .setHeaders(new BlobHttpHeaders().setContentType("application/octet-stream"));
-          container.getBlobClient(key).uploadFromFileWithResponse(options, null, null);
+          container.getBlobClient(blobName(key)).uploadFromFileWithResponse(options, null, null);
         });
   }
 
@@ -127,7 +147,7 @@ final class AzureObjectStore implements ObjectStore {
     return executeSdk(
         () -> {
           try {
-            return Optional.of(container.getBlobClient(key).downloadContent().toBytes());
+            return Optional.of(container.getBlobClient(blobName(key)).downloadContent().toBytes());
           } catch (final BlobStorageException e) {
             return notFound(e);
           }
@@ -148,7 +168,7 @@ final class AzureObjectStore implements ObjectStore {
             if (parent != null) {
               Files.createDirectories(parent);
             }
-            container.getBlobClient(key).downloadToFile(temp.toString(), true);
+            container.getBlobClient(blobName(key)).downloadToFile(temp.toString(), true);
             BackupStoreFiles.moveAtomically(temp, normalizedTarget);
             moved = true;
             return true;
@@ -173,7 +193,7 @@ final class AzureObjectStore implements ObjectStore {
     return executeSdk(
         () -> {
           try {
-            return Optional.of(container.getBlobClient(key).openInputStream());
+            return Optional.of(container.getBlobClient(blobName(key)).openInputStream());
           } catch (final BlobStorageException e) {
             if (e.getStatusCode() == HTTP_RANGE_NOT_SATISFIABLE) {
               return Optional.of(InputStream.nullInputStream());
@@ -191,7 +211,7 @@ final class AzureObjectStore implements ObjectStore {
         () -> {
           try (final var out = new ByteArrayOutputStream()) {
             container
-                .getBlobClient(key)
+                .getBlobClient(blobName(key))
                 .downloadStreamWithResponse(
                     out, new BlobRange(offset, (long) length), null, null, false, null, null);
             return Optional.of(out.toByteArray());
@@ -216,7 +236,7 @@ final class AzureObjectStore implements ObjectStore {
           try {
             final var options =
                 new BlobInputStreamOptions().setRange(new BlobRange(offset, length));
-            return Optional.of(container.getBlobClient(key).openInputStream(options));
+            return Optional.of(container.getBlobClient(blobName(key)).openInputStream(options));
           } catch (final BlobStorageException e) {
             if (e.getStatusCode() == HTTP_RANGE_NOT_SATISFIABLE) {
               return Optional.of(InputStream.nullInputStream());
@@ -232,7 +252,7 @@ final class AzureObjectStore implements ObjectStore {
     return executeSdk(
         () -> {
           try {
-            final var props = container.getBlobClient(key).getProperties();
+            final var props = container.getBlobClient(blobName(key)).getProperties();
             return Optional.of(
                 new StoredObject(key, props.getBlobSize(), props.getLastModified().toInstant()));
           } catch (final BlobStorageException e) {
@@ -251,25 +271,28 @@ final class AzureObjectStore implements ObjectStore {
         () -> {
           final int pageSize = Math.min(limit, MAX_RESULTS_PER_PAGE - 1) + 1;
           final var options =
-              new ListBlobsOptions().setPrefix(prefix).setMaxResultsPerPage(pageSize);
+              new ListBlobsOptions().setPrefix(basePath + prefix).setMaxResultsPerPage(pageSize);
           if (startAfter != null) {
-            options.setStartFrom(startAfter);
+            options.setStartFrom(basePath + startAfter);
           }
           final var result = new ArrayList<StoredObject>();
           try {
             final PagedIterable<BlobItem> items = container.listBlobs(options, null);
             for (final var item : items) {
               final var name = item.getName();
-              if (name.endsWith("/")) {
+              if (name.endsWith("/") || !name.startsWith(basePath)) {
                 continue;
               }
-              if (startAfter != null && ObjectStore.compareKeysUtf8(name, startAfter) <= 0) {
+              final var relativeKey = name.substring(basePath.length());
+              if (relativeKey.isEmpty()
+                  || (startAfter != null
+                      && ObjectStore.compareKeysUtf8(relativeKey, startAfter) <= 0)) {
                 continue;
               }
               final var props = item.getProperties();
               result.add(
                   new StoredObject(
-                      name, props.getContentLength(), props.getLastModified().toInstant()));
+                      relativeKey, props.getContentLength(), props.getLastModified().toInstant()));
               if (result.size() == limit) {
                 break;
               }
@@ -287,7 +310,7 @@ final class AzureObjectStore implements ObjectStore {
     executeSdk(
         () -> {
           try {
-            container.getBlobClient(key).deleteIfExists();
+            container.getBlobClient(blobName(key)).deleteIfExists();
           } catch (final BlobStorageException e) {
             // A missing container means the blob does not exist.
             notFound(e);
@@ -297,13 +320,13 @@ final class AzureObjectStore implements ObjectStore {
 
   @Override
   public void deletePrefix(final String prefix) {
-    ObjectStore.validatePrefix(prefix);
+    ObjectStore.validateDeletePrefix(prefix);
     executeSdk(
         () -> {
           final var batchUrls = new ArrayList<String>(MAX_DELETE_BATCH_SIZE);
           try {
             for (final var item :
-                container.listBlobs(new ListBlobsOptions().setPrefix(prefix), null)) {
+                container.listBlobs(new ListBlobsOptions().setPrefix(basePath + prefix), null)) {
               batchUrls.add(container.getBlobClient(item.getName()).getBlobUrl());
               if (batchUrls.size() == MAX_DELETE_BATCH_SIZE) {
                 submitDeleteBatch(batchUrls);
