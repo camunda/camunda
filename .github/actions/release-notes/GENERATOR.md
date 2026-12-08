@@ -306,11 +306,25 @@ the hop on failure once let a 2018 issue title describe a 2026 fix. An explicit 
 backport is the one thing that outranks the original: unlike a copied reference, it is a deliberate
 statement about this pull request.
 
+The backport's own **closing** references (`closes`/`fixes`/`resolves`/`completes`) are added on top
+of the original's issues: a human adds one to a backport for a branch-specific issue, and
+`backport-action` never writes one. Its `relates to`, bare `#N` and cross-repo references stay
+ignored — that is where the copied references land. As for a direct pull request, a backport with a
+`## Related issues` section counts only the closing references inside it; without one, its whole
+body is read. If the original yields no issue but the backport closes one, the backport's own
+references decide, read as `section` when they sit in its `## Related issues` section and
+`legacyBodyScan` otherwise. Either way the delivery path stays `backportHop`. A dead closing
+reference on the backport is never used, and is reported exactly as for a direct pull request. A
+backport that links an issue only through `relates to` is not attributed to it. The PR-gate does not
+read the backport's own body: when the original links no issue, a backport passes the gate only if
+its `closes #N` sits under its own `## Related issues`.
+
 **The post-gate anomaly.** When `gate-required-at` is set, a pull request merged after that watermark
 should have terminated at the section step by construction. Reaching `closingIssuesReferences` or
 `legacyBodyScan` instead means the section contract was not observed, and the run warns
 `post_gate_fallback_attribution`. For a backport hop the timestamp compared is **the original's** — a
-post-gate backport of a pre-gate original is not a gate violation. This affects the warning only,
+post-gate backport of a pre-gate original is not a gate violation — unless the backport's own
+closing references decided, in which case it is the backport's. This affects the warning only,
 never the attribution.
 
 ### 4. Categorization — which section does it go in?
@@ -395,7 +409,8 @@ Three rules, in order:
 1. **A backport hop is trusted wholesale.** The backport bot writes no closing keyword, and a merge
    into a stable branch fires no close event at all — GitHub only auto-closes from the **default**
    branch. Both signals are structurally blank for every backport, so trusting the hop is what keeps a
-   patch release from reporting its entire contents as partial.
+   patch release from reporting its entire contents as partial. This covers the issues a backport
+   closes itself too: its merge into a stable branch fires no close event either.
 2. **Where GitHub recorded a closer, it decides — both ways.** Naming another pull request is a
    positive statement that this one did *not* close the issue, even if this one's body says it did.
 3. **Where it recorded none** — the issue is open, a human clicked Close, or a bare commit closed it —
@@ -545,7 +560,7 @@ A quick index of everything handled specially, and where.
 | PR template boilerplate in an untouched body              | HTML comments stripped before parsing                                      | `parser/index.ts`                      |
 | Cross-repo reference                                      | recorded, never attributes                                                 | `attribution/index.ts`                 |
 | Dead / deleted issue reference                            | `resolutionFailed`, named in the failure message                           | `attribution/index.ts`                 |
-| Backport pull request                                     | attributed from the **original's** body                                    | `pipeline/index.ts`                    |
+| Backport pull request                                     | the **original's** issues, plus the backport's own closing references      | `pipeline/index.ts`                    |
 | Opt-out ticked on a backport                              | outranks the original                                                      | `pipeline/index.ts`                    |
 | `renovate[bot]` with no link                              | `botExempt`, does not fail the guard                                       | `pipeline/index.ts`, `title/index.ts`  |
 | Post-gate fallback attribution                            | warning only, never changes attribution                                    | `attribution/index.ts`                 |
