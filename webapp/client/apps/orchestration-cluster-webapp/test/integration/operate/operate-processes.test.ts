@@ -360,7 +360,7 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			await operatePreviewProcessesPage.goto('?process=my_simple_process&version=1&tenantId=tenant-a&elementId=task-1');
 			await planBatchMove({page, operatePreviewProcessesPage});
 
-			await page.getByRole('button', {name: 'Name', exact: true}).click();
+			await page.getByRole('button', {name: 'Sort by Name', exact: true}).click();
 
 			await expect(page.getByRole('alertdialog')).toHaveCount(0);
 			await expect(page.getByText('Batch modification mode', {exact: true})).toBeVisible();
@@ -378,7 +378,7 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			);
 			await planBatchMove({page, operatePreviewProcessesPage});
 
-			await page.getByRole('button', {name: 'Name', exact: true}).click();
+			await page.getByRole('button', {name: 'Sort by Name', exact: true}).click();
 			await page.goBack();
 
 			await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -396,7 +396,7 @@ test.describe('Operate Processes DS preview (/operate/processes)', () => {
 			);
 			await planBatchMove({page, operatePreviewProcessesPage});
 
-			await page.getByRole('button', {name: 'Name', exact: true}).click();
+			await page.getByRole('button', {name: 'Sort by Name', exact: true}).click();
 			await page.goBack();
 
 			await expect(page.getByRole('alertdialog')).toHaveCount(0);
