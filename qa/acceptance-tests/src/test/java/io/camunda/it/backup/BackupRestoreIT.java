@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.stream.Stream;
 import org.agrona.CloseHelper;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -84,13 +86,22 @@ public class BackupRestoreIT extends AbstractBackupRestoreIT {
     VersionUtil.resetVersionForTesting();
   }
 
-  @ParameterizedTest
-  @MethodSource("supportedDatabases")
-  void shouldBackupAndRestoreAllData(final DatabaseType databaseType) throws Exception {
-    runBackupRestoreForDatabase(databaseType);
+  private static Stream<Arguments> supportedDatabasesAndContinuousModes() {
+    return supportedDatabases()
+        .flatMap(
+            databaseType ->
+                Stream.of(Arguments.of(databaseType, false), Arguments.of(databaseType, true)));
   }
 
-  private void runBackupRestoreForDatabase(final DatabaseType databaseType) throws Exception {
+  @ParameterizedTest
+  @MethodSource("supportedDatabasesAndContinuousModes")
+  void shouldBackupAndRestoreAllData(
+      final DatabaseType databaseType, final boolean continuousBackups) throws Exception {
+    runBackupRestoreForDatabase(databaseType, continuousBackups);
+  }
+
+  private void runBackupRestoreForDatabase(
+      final DatabaseType databaseType, final boolean continuousBackups) throws Exception {
     testStandaloneApplication =
         super.setup(
             databaseType,
@@ -98,7 +109,8 @@ public class BackupRestoreIT extends AbstractBackupRestoreIT {
             INDEX_PREFIX,
             CLIENT_TIMEOUT,
             AZURITE_CONTAINER,
-            EXECUTOR);
+            EXECUTOR,
+            continuousBackups);
 
     final var operateGenerator = new OperateDataGenerator(camundaClient);
     final var tasklistGenerator = new TasklistDataGenerator(camundaClient);
@@ -140,7 +152,7 @@ public class BackupRestoreIT extends AbstractBackupRestoreIT {
               });
 
       webappsDBClient.restore(REPOSITORY_NAME, snapshots);
-      restoreZeebe(BACKUP_ID, AZURITE_CONTAINER);
+      restoreZeebe(BACKUP_ID, AZURITE_CONTAINER, continuousBackups);
 
       testStandaloneApplication.withBean(
           "workingDirectory", workingDirectory, WorkingDirectory.class);

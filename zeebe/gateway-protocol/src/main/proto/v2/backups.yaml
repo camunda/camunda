@@ -18,7 +18,8 @@ paths:
 
         The `backupId` must be omitted if continuous backups and/or a backup or checkpoint
         schedule is enabled for the physical tenant, as the id is generated automatically.
-        Otherwise, `backupId` is required.
+        Otherwise, `backupId` is required. Physical tenants with an Elasticsearch or OpenSearch
+        secondary storage always require a `backupId`, even with continuous backups enabled.
       requestBody:
         required: false
         content:
@@ -548,7 +549,9 @@ components:
         backupId:
           description: |
             The id of the backup to take. Must be omitted if continuous backups and/or a
-            backup or checkpoint schedule is enabled for the physical tenant.
+            backup or checkpoint schedule is enabled for the physical tenant. Required for
+            physical tenants with an Elasticsearch or OpenSearch secondary storage, even with
+            continuous backups enabled.
           nullable: true
           allOf:
             - $ref: '#/components/schemas/BackupId'

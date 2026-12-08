@@ -51,6 +51,14 @@ public class PrimaryStorageBackup implements Cloneable {
   private boolean continuous = false;
   private String schedule;
   private Duration checkpointInterval;
+
+  /**
+   * How often the leader uploads committed Raft log entries to the backup store between backups.
+   * Requires {@code camunda.data.primary-storage.backup.continuous} to be {@code true}. When unset,
+   * log segments are not uploaded continuously between backups.
+   */
+  private @Nullable Duration logUploadInterval;
+
   private long offset;
   private @Nullable Duration readTimeout;
   private @Nullable Duration writeTimeout;
@@ -166,6 +174,14 @@ public class PrimaryStorageBackup implements Cloneable {
 
   public void setCheckpointInterval(final Duration checkpointInterval) {
     this.checkpointInterval = checkpointInterval;
+  }
+
+  public @Nullable Duration getLogUploadInterval() {
+    return logUploadInterval;
+  }
+
+  public void setLogUploadInterval(final @Nullable Duration logUploadInterval) {
+    this.logUploadInterval = logUploadInterval;
   }
 
   public long getOffset() {

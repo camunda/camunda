@@ -87,7 +87,6 @@ import io.camunda.service.security.SecurityContextProvider;
 import io.camunda.spring.utils.DatabaseTypeUtils;
 import io.camunda.zeebe.backup.client.api.BackupRequestHandler;
 import io.camunda.zeebe.backup.common.CheckpointIdGenerator;
-import io.camunda.zeebe.backup.schedule.Schedule;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.dynamic.config.api.ClusterConfigurationManagementRequestSender;
@@ -97,6 +96,7 @@ import io.camunda.zeebe.gateway.impl.probe.LongPollingActivateProbesHandler;
 import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
 import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.rebalance.RebalanceRequestSender;
+import io.camunda.zeebe.shared.management.BackupEndpoint;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -638,9 +638,8 @@ public class CamundaServicesConfiguration {
 
   /**
    * Builds the per-tenant runtime-backup port, mirroring the wiring of the {@code backupRuntime}
-   * actuator ({@code BackupEndpoint}): backup ids must be omitted (they are generated from the
-   * current timestamp plus the configured offset) whenever continuous backups, a backup schedule,
-   * or a checkpoint interval is configured for the physical tenant.
+   * actuator ({@link BackupEndpoint#generatesBackupIds}): document-based secondary storages keep
+   * caller-chosen IDs even with continuous backups enabled.
    *
    * <p>The port is what both the per-tenant and the cluster-wide service are built on, so the mode
    * the per-tenant endpoint enforces is by construction the mode the cluster-wide one reports.
@@ -648,11 +647,7 @@ public class CamundaServicesConfiguration {
   private static PhysicalTenantBackupPort runtimeBackupPort(
       final String tenantId, final Camunda tenantConfig, final BrokerClient brokerClient) {
     final var backupCfg = tenantConfig.getData().getPrimaryStorage().getBackup();
-    final var backupIdGenerated =
-        backupCfg.isContinuous()
-            || !(Schedule.parseSchedule(backupCfg.getSchedule()) instanceof Schedule.NoneSchedule)
-            || (backupCfg.getCheckpointInterval() != null
-                && !backupCfg.getCheckpointInterval().isZero());
+    final var backupIdGenerated = BackupEndpoint.generatesBackupIds(tenantConfig);
     final var backupApi =
         new BackupRequestHandler(brokerClient, new CheckpointIdGenerator(backupCfg.getOffset()));
     return new PhysicalTenantBackupPort(tenantId, backupApi, backupIdGenerated);

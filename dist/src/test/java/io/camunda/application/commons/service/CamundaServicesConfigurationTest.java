@@ -22,6 +22,7 @@ import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.application.commons.security.AuthorizationCheckerProvider;
 import io.camunda.cluster.SecondaryStorageReadiness;
 import io.camunda.configuration.Camunda;
+import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretResolutionResult;
@@ -447,6 +448,47 @@ class CamundaServicesConfigurationTest {
     final ObjectProvider<SecondaryStorageReadiness> provider = mock(ObjectProvider.class);
     when(provider.getObject()).thenReturn(SecondaryStorageReadiness.ALWAYS_READY);
     return provider;
+  }
+
+  @Test
+  void shouldKeepCallerChosenBackupIdsForDocumentStoresWithContinuousBackups() {
+    // given — ES/OS with continuous=true expects caller-chosen IDs; RDBMS with continuous=true
+    // generates IDs itself
+    final var esTenant = tenantWithAuthorizations(false);
+    esTenant.getData().getSecondaryStorage().setType(SecondaryStorageType.elasticsearch);
+    esTenant.getData().getPrimaryStorage().getBackup().setContinuous(true);
+
+    final var osTenant = tenantWithAuthorizations(false);
+    osTenant.getData().getSecondaryStorage().setType(SecondaryStorageType.opensearch);
+    osTenant.getData().getPrimaryStorage().getBackup().setContinuous(true);
+
+    final var rdbmsTenant = tenantWithAuthorizations(false);
+    rdbmsTenant.getData().getSecondaryStorage().setType(SecondaryStorageType.rdbms);
+    rdbmsTenant.getData().getPrimaryStorage().getBackup().setContinuous(true);
+
+    final var tenants = new LinkedHashMap<String, Camunda>();
+    tenants.put("es", esTenant);
+    tenants.put("os", osTenant);
+    tenants.put("rdbms", rdbmsTenant);
+
+    final var registry =
+        buildRegistry(
+            tenants, new AuthorizationCheckerProvider(sharedAuthorizationChecker, Map.of()));
+
+    // when / then — ES and OS reject missing backupId (require caller-chosen ID)
+    assertThat(registry.backupServices("es").takeBackup(null, authentication))
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableThat()
+        .withMessageContaining("A backupId must be provided");
+    assertThat(registry.backupServices("os").takeBackup(null, authentication))
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableThat()
+        .withMessageContaining("A backupId must be provided");
+    // RDBMS rejects explicit backupId (generates IDs itself)
+    assertThat(registry.backupServices("rdbms").takeBackup(42L, authentication))
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableThat()
+        .withMessageContaining("Cannot take backup with an explicit backupId");
   }
 
   /** A physical tenant config with {@code security.authorizations.enabled} set as given. */
