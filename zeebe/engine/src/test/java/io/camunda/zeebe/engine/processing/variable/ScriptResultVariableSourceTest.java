@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.model.bpmn.builder.ScriptTaskBuilder;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
@@ -22,6 +23,7 @@ import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import org.assertj.core.groups.Tuple;
 import org.junit.ClassRule;
 import org.junit.Rule;
@@ -46,15 +48,7 @@ public final class ScriptResultVariableSourceTest {
   @Test
   public void shouldSourceCreatedResultVariableFromScriptResult() {
     // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .scriptTask("task", t -> t.zeebeExpression("= 1 + 1").zeebeResultVariable("result"))
-                .endEvent()
-                .done())
-        .deploy();
+    deployProcess(t -> t);
 
     // when
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
@@ -72,15 +66,7 @@ public final class ScriptResultVariableSourceTest {
   @Test
   public void shouldSourceUpdatedResultVariableFromScriptResult() {
     // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .scriptTask("task", t -> t.zeebeExpression("= 1 + 1").zeebeResultVariable("result"))
-                .endEvent()
-                .done())
-        .deploy();
+    deployProcess(t -> t);
 
     // when
     final long processInstanceKey =
@@ -97,20 +83,7 @@ public final class ScriptResultVariableSourceTest {
   @Test
   public void shouldSourceLocalCopyFromScriptResultWithOutputMapping() {
     // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .scriptTask(
-                    "task",
-                    t ->
-                        t.zeebeExpression("= 1 + 1")
-                            .zeebeResultVariable("result")
-                            .zeebeOutputExpression("result", "total"))
-                .endEvent()
-                .done())
-        .deploy();
+    deployProcess(t -> t.zeebeOutputExpression("result", "total"));
 
     // when
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
@@ -133,20 +106,7 @@ public final class ScriptResultVariableSourceTest {
   @Test
   public void shouldSourceResultVariableOfScriptTaskWithTaskHeaderFromScriptResult() {
     // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .scriptTask(
-                    "task",
-                    t ->
-                        t.zeebeExpression("= 1 + 1")
-                            .zeebeResultVariable("result")
-                            .zeebeTaskHeader("key", "value"))
-                .endEvent()
-                .done())
-        .deploy();
+    deployProcess(t -> t.zeebeTaskHeader("key", "value"));
 
     // when
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
@@ -161,20 +121,7 @@ public final class ScriptResultVariableSourceTest {
   @Test
   public void shouldKeepListenerSourceOfStartListenerVariableOnScriptTask() {
     // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .scriptTask(
-                    "task",
-                    t ->
-                        t.zeebeExpression("= 1 + 1")
-                            .zeebeResultVariable("result")
-                            .zeebeStartExecutionListener(listenerType))
-                .endEvent()
-                .done())
-        .deploy();
+    deployProcess(t -> t.zeebeStartExecutionListener(listenerType));
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
 
     // when
@@ -197,20 +144,7 @@ public final class ScriptResultVariableSourceTest {
   @Test
   public void shouldKeepListenerSourceOfEndListenerVariableOnScriptTask() {
     // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .scriptTask(
-                    "task",
-                    t ->
-                        t.zeebeExpression("= 1 + 1")
-                            .zeebeResultVariable("result")
-                            .zeebeEndExecutionListener(listenerType))
-                .endEvent()
-                .done())
-        .deploy();
+    deployProcess(t -> t.zeebeEndExecutionListener(listenerType));
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
 
     // when
@@ -233,24 +167,14 @@ public final class ScriptResultVariableSourceTest {
   @Test
   public void shouldSourceEachResultOfMultiInstanceScriptTaskFromItsOwnInstance() {
     // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .scriptTask(
-                    "task",
-                    t ->
-                        t.zeebeExpression("= item * 10")
-                            .zeebeResultVariable("result")
-                            .multiInstance(
-                                m ->
-                                    m.sequential()
-                                        .zeebeInputCollectionExpression("[1,2]")
-                                        .zeebeInputElement("item")))
-                .endEvent()
-                .done())
-        .deploy();
+    deployProcess(
+        t ->
+            t.zeebeExpression("= item * 10")
+                .multiInstance(
+                    m ->
+                        m.sequential()
+                            .zeebeInputCollectionExpression("[1,2]")
+                            .zeebeInputElement("item")));
 
     // when
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
@@ -272,6 +196,26 @@ public final class ScriptResultVariableSourceTest {
             tuple(
                 "20",
                 tuple(VariableOperationType.SCRIPT_RESULT, innerInstanceKeys.get(1), "task")));
+  }
+
+  /**
+   * Deploys a process with the script task "task" that stores "= 1 + 1" in "result". The config can
+   * add to the task or replace its expression.
+   */
+  private void deployProcess(final UnaryOperator<ScriptTaskBuilder> taskConfig) {
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .scriptTask(
+                    "task",
+                    t ->
+                        taskConfig.apply(
+                            t.zeebeExpression("= 1 + 1").zeebeResultVariable("result")))
+                .endEvent()
+                .done())
+        .deploy();
   }
 
   private static long elementInstanceKey(final long processInstanceKey, final String elementId) {
