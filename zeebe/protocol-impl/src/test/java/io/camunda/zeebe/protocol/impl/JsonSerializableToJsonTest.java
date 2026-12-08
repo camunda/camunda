@@ -1787,7 +1787,8 @@ final class JsonSerializableToJsonTest {
                   "source": {
                     "type":"API",
                     "elementInstanceKey": -1,
-                    "elementId": ""
+                    "elementId": "",
+                    "itemIndex": -1
                   }
                 }
                 """
@@ -1835,7 +1836,8 @@ final class JsonSerializableToJsonTest {
                   "source": {
                     "type":"API",
                     "elementInstanceKey": -1,
-                    "elementId": ""
+                    "elementId": "",
+                    "itemIndex": -1
                   }
                 }
                 """
@@ -1886,7 +1888,61 @@ final class JsonSerializableToJsonTest {
                   "source": {
                     "type":"JOB_COMPLETION",
                     "elementInstanceKey": 7,
-                    "elementId": "ChargeCard"
+                    "elementId": "ChargeCard",
+                    "itemIndex": -1
+                  }
+                }
+                """
+      },
+
+      // with the item of a multi-instance output collection that the variable operation filled
+      {
+        "VariableRecord",
+        (Supplier<UnifiedRecordValue>)
+            () -> {
+              final String name = "x";
+              final String value = "[1,null]";
+              final long scopeKey = 3;
+              final long processInstanceKey = 2;
+              final long processDefinitionKey = 4;
+              final String bpmnProcessId = "process";
+              final long rootProcessInstanceKey = 5;
+              final int storageOrdinal = 6;
+              final VariableSourceRecord source =
+                  new VariableSourceRecord()
+                      .setType(VariableOperationType.MULTI_INSTANCE_OUTPUT_COLLECTION)
+                      .setElementInstanceKey(7)
+                      .setElementId("ChargeCard")
+                      .setItemIndex(0);
+
+              return new VariableRecord()
+                  .setName(wrapString(name))
+                  .setValue(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(value)))
+                  .setScopeKey(scopeKey)
+                  .setProcessInstanceKey(processInstanceKey)
+                  .setProcessDefinitionKey(processDefinitionKey)
+                  .setBpmnProcessId(wrapString(bpmnProcessId))
+                  .setSource(source)
+                  .setRootProcessInstanceKey(rootProcessInstanceKey)
+                  .setStorageOrdinal(storageOrdinal);
+            },
+        """
+                {
+                  "scopeKey": 3,
+                  "processInstanceKey": 2,
+                  "processDefinitionKey": 4,
+                  "bpmnProcessId": "process",
+                  "name": "x",
+                  "value": "[1,null]",
+                  "tenantId": "<default>",
+                  "rootProcessInstanceKey": 5,
+                  "storageOrdinal": 6,
+                  "elementInstanceKey": 3,
+                  "source": {
+                    "type":"MULTI_INSTANCE_OUTPUT_COLLECTION",
+                    "elementInstanceKey": 7,
+                    "elementId": "ChargeCard",
+                    "itemIndex": 0
                   }
                 }
                 """

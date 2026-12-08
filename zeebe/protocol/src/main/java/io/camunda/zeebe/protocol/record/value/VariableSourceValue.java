@@ -52,4 +52,14 @@ public interface VariableSourceValue extends RecordValue {
   default String getElementId() {
     return "";
   }
+
+  /**
+   * @return the zero-based index of the list item that this write fills, or {@code -1} if it fills
+   *     no item. The engine sets it on each update of a multi-instance output collection. The
+   *     variable value still holds the whole list.
+   */
+  @Value.Default
+  default int getItemIndex() {
+    return -1;
+  }
 }
