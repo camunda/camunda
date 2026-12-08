@@ -8,9 +8,17 @@
 package io.camunda.exporter.tasks.archiver;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
 import io.camunda.exporter.ExporterResourceProvider;
 import io.camunda.exporter.config.ExporterConfiguration;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.search.test.utils.SearchClientAdapter;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.ProcessInstanceDependant;
@@ -48,6 +56,7 @@ import io.camunda.webapps.schema.entities.usertask.TaskEntity;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.TestInstance;
@@ -483,6 +492,73 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
           // and - the failure must be surfaced to the caller instead of being silently swallowed
           assertThat(result).isCompletedExceptionally();
         });
+  }
+
+  @TestTemplate
+  void shouldKeepRootUntilAllDescendantProcessInstancesAreArchived(
+      final ExporterConfiguration config, final SearchClientAdapter client) throws Exception {
+    // smaller than the hierarchy, so the descendants move in several sub-batches
+    config.getHistory().setReindexBatchSize(10);
+    withTask(
+        config,
+        (job, resourceProvider) -> {
+          // given
+          final var listViewTemplate =
+              resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class);
+
+          final var root = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+          root.setRootProcessInstanceKey(root.getKey());
+          final List<ProcessInstanceForListViewEntity> descendants = new ArrayList<>();
+          for (var i = 0; i < 25; i++) {
+            final var child = processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
+            child.setRootProcessInstanceKey(root.getKey());
+            child.setParentProcessInstanceKey(root.getKey());
+            descendants.add(child);
+          }
+
+          store(listViewTemplate, client, root);
+          for (final var descendant : descendants) {
+            store(listViewTemplate, client, descendant);
+          }
+          client.refresh(testPrefix);
+
+          // and - the move of the roots fails, as if the exporter stopped after the descendants
+          final var repository = createArchiverRepository(config, resourceProvider);
+          final var failingRepository = mock(ArchiverRepository.class, delegatesTo(repository));
+          doReturn(CompletableFuture.failedFuture(new IllegalStateException("simulated failure")))
+              .when(failingRepository)
+              .moveDocumentsById(
+                  eq(listViewTemplate.getFullQualifiedName()),
+                  anyString(),
+                  argThat(ProcessInstanceArchiverJobIT::isRootsMove),
+                  any());
+          final var failingJob = createArchiveJob(config, resourceProvider, failingRepository);
+
+          // when
+          final var failed = failingJob.execute();
+
+          // then - every descendant has moved, but the root that selects the batch has not
+          assertThat(failed).failsWithin(EXECUTE_TIMEOUT);
+          client.refresh(testPrefix);
+          for (final var descendant : descendants) {
+            verifyMoved(listViewTemplate, client, descendant, "2020-01-01");
+          }
+          verifyNotMoved(listViewTemplate, client, root);
+
+          // when - the next run selects the root again
+          final var archived = job.execute();
+
+          // then
+          assertThat(archived).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
+          verifyMoved(listViewTemplate, client, root, "2020-01-01");
+        });
+  }
+
+  private static boolean isRootsMove(final FilterByKeysQuery<String> filter) {
+    return filter != null
+        && ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION.equals(
+            filter.inclusionFilters().get(ListViewTemplate.JOIN_RELATION))
+        && filter.excludedKeysByField().isEmpty();
   }
 
   @TestTemplate
