@@ -6,9 +6,8 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useEffectEvent, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {QueryObserver, skipToken, useIsMutating, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {CancelledError, QueryObserver, useIsMutating, useMutation, useQueryClient} from '@tanstack/react-query';
 import type {
 	ProcessDefinition,
 	ResumeProcessDefinitionsResponseBody,
@@ -29,7 +28,7 @@ const STATE_POLL_ATTEMPTS = 30;
 const STATE_POLL_DELAY = 1000;
 const BATCH_POLL_DELAY = 5000;
 const BATCH_READ_RETRIES = 60;
-const PENDING_BATCHES_KEY = ['processDefinitionSuspensionPendingBatches'] as const;
+const MAX_BATCH_TRACKING_MS = 60 * 60 * 1000;
 const BATCH_OPERATION_QUERY_KEYS = [
 	['processInstances'],
 	['processDefinitionStatistics'],
@@ -44,14 +43,6 @@ type SuspensionResult = SuspendProcessDefinitionsResponseBody | ResumeProcessDef
 type SuspensionOutcome = SuspensionResult['processDefinitions'][number]['outcome'];
 
 type SuspensionVariables = {action: SuspensionAction; includeProcessInstances: boolean};
-type PendingBatch = {batchOperationKey: string; processDefinitionKey: string};
-
-type SuspensionData = {
-	result: SuspensionResult;
-	isStateVisible: boolean;
-	isStopped: boolean;
-	versions: ProcessDefinition[] | undefined;
-};
 
 const RESULTING_STATE: Record<SuspensionOutcome, ProcessDefinition['state'] | undefined> = {
 	SUSPENDED: 'SUSPENDED',
@@ -84,21 +75,8 @@ function useDefinitionSuspension(
 	const queryClient = useQueryClient();
 	const mutationKey = ['changeProcessDefinitionSuspension', definition.processDefinitionKey];
 	const isPending = useIsMutating({mutationKey}) > 0;
-	const {data: pendingBatches} = useQuery({
-		queryKey: PENDING_BATCHES_KEY,
-		queryFn: skipToken,
-		initialData: (): PendingBatch[] => [],
-		gcTime: Infinity,
-		select: (batches) => batches.filter((batch) => batch.processDefinitionKey === definition.processDefinitionKey),
-	});
-	const [initialLifetime] = useState(() => new AbortController());
-	const lifetime = useRef(initialLifetime);
-
-	useEffect(() => {
-		const controller = new AbortController();
-		lifetime.current = controller;
-		return () => controller.abort();
-	}, []);
+	const isInCurrentSession = (variables: SuspensionVariables) =>
+		queryClient.isMutating({mutationKey, predicate: (mutation) => mutation.state.variables === variables}) > 0;
 
 	const getLatestActiveSubtitle = (result: SuspensionResult, versions: ProcessDefinition[] | undefined) => {
 		if (versions === undefined) {
@@ -128,14 +106,9 @@ function useDefinitionSuspension(
 			queryClient.invalidateQueries({queryKey: ['operationsLogDefinitions']}),
 		]);
 
-	const waitForVisibleState = async (expectedState: ProcessDefinition['state'], lifetimeSignal: AbortSignal) => {
+	const waitForVisibleState = async (expectedState: ProcessDefinition['state']) => {
 		const {processDefinitionKey} = definition;
 		const queryKey = ['processDefinitionSuspensionState', processDefinitionKey, expectedState] as const;
-		if (lifetimeSignal.aborted) {
-			return false;
-		}
-		const cancelPoll = () => void queryClient.cancelQueries({queryKey, exact: true});
-		lifetimeSignal.addEventListener('abort', cancelPoll, {once: true});
 		const selection = {
 			queryKey: selectedDefinitionsQuery(definition.processDefinitionId).queryKey,
 			type: 'active',
@@ -155,10 +128,11 @@ function useDefinitionSuspension(
 			});
 		let isDetailConfirmed = false;
 		try {
-			await queryClient.fetchQuery({
+			await queryClient.query({
 				queryKey,
 				staleTime: 0,
-				retry: (failureCount) => !lifetimeSignal.aborted && failureCount < STATE_POLL_ATTEMPTS,
+				gcTime: 0,
+				retry: STATE_POLL_ATTEMPTS,
 				retryDelay: STATE_POLL_DELAY,
 				queryFn: async ({signal}) => {
 					if (!isDetailConfirmed) {
@@ -169,6 +143,7 @@ function useDefinitionSuspension(
 							throw error;
 						}
 						const current: ProcessDefinition = await response.json();
+						signal.throwIfAborted();
 						if (current.state !== expectedState) {
 							throw new Error(`Process definition ${processDefinitionKey} is not ${expectedState} yet`);
 						}
@@ -192,11 +167,11 @@ function useDefinitionSuspension(
 				},
 			});
 			return true;
-		} catch {
+		} catch (error) {
+			if (!(error instanceof CancelledError)) {
+				await refreshDefinitions();
+			}
 			return false;
-		} finally {
-			lifetimeSignal.removeEventListener('abort', cancelPoll);
-			queryClient.removeQueries({queryKey, exact: true});
 		}
 	};
 
@@ -212,29 +187,30 @@ function useDefinitionSuspension(
 					onActionButtonClick: () => onOpenBatchOperation(batchOperationKey),
 				};
 
-	const observeBatch = useEffectEvent(({batchOperationKey, processDefinitionKey}: PendingBatch) => {
+	const observeBatch = (batchOperationKey: string) => {
 		const observer = new QueryObserver(queryClient, {
 			...getBatchOperationOptions(batchOperationKey),
 			refetchInterval: BATCH_POLL_DELAY,
 			retry: BATCH_READ_RETRIES,
 			retryDelay: BATCH_POLL_DELAY,
 		});
-		return observer.subscribe((result) => {
-			if (result.fetchStatus !== 'idle') {
-				return;
+		const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+			if (event.type === 'removed' && event.query === observer.getCurrentQuery()) {
+				stop();
 			}
-			if (result.isSuccess && result.data.endDate === null) {
-				void queryClient.invalidateQueries({
-					queryKey: ['processInstances', 'runningInstancesCount', processDefinitionKey],
-				});
-				return;
-			}
+		});
+		const deadline = setTimeout(() => finish(false), MAX_BATCH_TRACKING_MS);
+
+		function stop() {
+			clearTimeout(deadline);
+			unsubscribe();
 			observer.destroy();
-			queryClient.setQueryData<PendingBatch[]>(PENDING_BATCHES_KEY, (batches) =>
-				batches?.filter((batch) => batch.batchOperationKey !== batchOperationKey),
-			);
+		}
+
+		function finish(isConfirmed: boolean) {
+			stop();
 			void refreshBatchOperationResults();
-			if (result.isError) {
+			if (!isConfirmed) {
 				notificationsStore.displayNotification({
 					kind: 'warning',
 					title: t('operate.batchOperation.actions.convergenceUnknownTitle'),
@@ -244,21 +220,25 @@ function useDefinitionSuspension(
 					...batchDetailsAction(batchOperationKey),
 				});
 			}
-		});
-	});
-
-	useEffect(() => {
-		if (!pendingBatches?.length) {
-			return;
 		}
-		const unsubscribe = pendingBatches.map((batch) => observeBatch(batch));
-		return () => unsubscribe.forEach((stop) => stop());
-	}, [pendingBatches]);
 
-	const {mutate} = useMutation<SuspensionData, RequestError, SuspensionVariables>({
+		observer.subscribe((result) => {
+			if (result.fetchStatus !== 'idle') {
+				return;
+			}
+			if (result.isSuccess && result.data.endDate === null) {
+				void queryClient.invalidateQueries({
+					queryKey: ['processInstances', 'runningInstancesCount', definition.processDefinitionKey],
+				});
+				return;
+			}
+			finish(result.isSuccess);
+		});
+	};
+
+	const {mutate} = useMutation<SuspensionResult, RequestError, SuspensionVariables>({
 		mutationKey,
 		mutationFn: async ({action, includeProcessInstances}) => {
-			const {signal} = lifetime.current;
 			const body = {processDefinitionKey: definition.processDefinitionKey, includeProcessInstances};
 			const {response, error} = await request(
 				action === 'suspend' ? endpoints.suspendProcessDefinitions(body) : endpoints.resumeProcessDefinitions(body),
@@ -268,34 +248,19 @@ function useDefinitionSuspension(
 				throw error;
 			}
 
-			const result: SuspensionResult = await response.json();
-			const {batchOperationKey} = result;
-			if (batchOperationKey !== null) {
-				void refreshBatchOperationResults();
-				queryClient.setQueryData<PendingBatch[]>(PENDING_BATCHES_KEY, (batches) =>
-					batches?.concat({batchOperationKey, processDefinitionKey: body.processDefinitionKey}),
-				);
-			}
-			const isStateVisible = await waitForVisibleState(EXPECTED_STATE[action], signal);
-			if (!isStateVisible) {
-				await refreshDefinitions();
-			}
-			const versions =
-				isStateVisible && !signal.aborted
-					? await queryClient
-							.fetchQuery(
-								operationsLogDefinitionsQuery(
-									{processDefinitionId: {$eq: definition.processDefinitionId}, tenantId: definition.tenantId},
-									{requireComplete: true},
-								),
-							)
-							.catch(() => undefined)
-					: undefined;
-
-			return {result, isStateVisible, isStopped: signal.aborted, versions};
+			return response.json();
 		},
-		onSuccess: ({result, isStateVisible, isStopped, versions}, {action}) => {
-			if (isStopped) {
+		onSuccess: async (result, variables) => {
+			if (!isInCurrentSession(variables)) {
+				return;
+			}
+			const {action} = variables;
+			if (result.batchOperationKey !== null) {
+				void refreshBatchOperationResults();
+				observeBatch(result.batchOperationKey);
+			}
+			const isStateVisible = await waitForVisibleState(EXPECTED_STATE[action]);
+			if (!isInCurrentSession(variables)) {
 				return;
 			}
 			const batchOperationAction = batchDetailsAction(result.batchOperationKey);
@@ -307,6 +272,17 @@ function useDefinitionSuspension(
 					isDismissable: true,
 					...batchOperationAction,
 				});
+				return;
+			}
+			const versions = await queryClient
+				.query(
+					operationsLogDefinitionsQuery(
+						{processDefinitionId: {$eq: definition.processDefinitionId}, tenantId: definition.tenantId},
+						{requireComplete: true},
+					),
+				)
+				.catch(() => undefined);
+			if (!isInCurrentSession(variables)) {
 				return;
 			}
 			const ownOutcome = result.processDefinitions.find(
@@ -321,7 +297,16 @@ function useDefinitionSuspension(
 				...batchOperationAction,
 			});
 		},
-		onError: (error) => handleOperationError(error.response?.status),
+		onError: async (error, variables) => {
+			if (!isInCurrentSession(variables)) {
+				return;
+			}
+			const status = error.response?.status;
+			handleOperationError(status);
+			if (status === 404 || status === 409) {
+				await refreshDefinitions();
+			}
+		},
 	});
 
 	return {changeSuspension: mutate, isPending};

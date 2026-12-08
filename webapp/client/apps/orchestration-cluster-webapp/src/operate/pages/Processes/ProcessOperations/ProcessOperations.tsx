@@ -8,7 +8,7 @@
 
 import {useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useIsMutating, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from '@tanstack/react-router';
 import {InlineLoading, Link, ListItem, Stack, Tag, Tooltip} from '@carbon/react';
 import type {ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
@@ -51,7 +51,11 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 
 	const {data: runningInstancesCount} = useDefinitionRunningInstancesCount(definition.processDefinitionKey);
 
-	const {mutate: deleteDefinition, isPending: isOperationRunning} = useMutation<void, RequestError>({
+	const deleteMutationKey = ['deleteProcessDefinition', definition.processDefinitionKey];
+	const isDeletionPending = useIsMutating({mutationKey: deleteMutationKey}) > 0;
+	const isOperationRunning = isDeletionPending || isSuspensionPending;
+	const {mutate: deleteDefinition} = useMutation<void, RequestError>({
+		mutationKey: deleteMutationKey,
 		mutationFn: async () => {
 			const {error} = await request(endpoints.deleteResource(definition.processDefinitionKey, {deleteHistory: true}));
 
@@ -84,7 +88,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 	return (
 		<>
 			<DeleteButtonContainer>
-				{(isOperationRunning || isSuspensionPending) && <InlineLoading />}
+				{isOperationRunning && <InlineLoading />}
 				{isDraining ? (
 					<DrainingTag
 						label={t('operate.dashboard.draining')}
@@ -121,7 +125,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 											: 'operate.processes.definitionSuspension.suspendButtonTitle',
 										{name, version: definition.version},
 									)}
-									disabled={isSuspensionPending}
+									disabled={isOperationRunning}
 									onClick={(event) => {
 										suspensionTriggerRef.current = event.currentTarget;
 										setSuspensionAction(isSuspended ? 'resume' : 'suspend');
