@@ -37,7 +37,11 @@ class OperatePreviewDecisionsPage extends BasePage {
 	}
 
 	get instancesTable() {
-		return this.page.getByTestId('decision-instances-table');
+		return this.page.getByRole('table', {name: 'Decision instances', exact: true});
+	}
+
+	get instancesTableScrollContainer() {
+		return this.page.locator('[data-slot="table-container"]').filter({has: this.instancesTable});
 	}
 
 	get panelResizeHandle() {

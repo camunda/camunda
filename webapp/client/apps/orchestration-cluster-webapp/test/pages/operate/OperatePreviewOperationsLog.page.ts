@@ -18,11 +18,15 @@ class OperatePreviewOperationsLogPage extends BasePage {
 	}
 
 	get table() {
-		return this.page.getByTestId('operations-log-table');
+		return this.page.getByRole('table', {name: 'Operations log', exact: true});
 	}
 
 	get filtersPanel() {
 		return this.page.getByRole('region', {name: 'Filter', exact: true});
+	}
+
+	get contentPanel() {
+		return this.page.getByRole('heading', {name: 'Operations Log', level: 2}).locator('xpath=ancestor::section[1]');
 	}
 
 	get decisionNamesError() {

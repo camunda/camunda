@@ -145,7 +145,7 @@ test('should match the instances table snapshot with evaluated and failed instan
 	await page.goto(`${operatePreviewDecisionsPage.decisionsUrl}?evaluated=true&failed=true`);
 
 	await expect(operatePreviewDecisionsPage.instancesTable.getByText('2251799813700001')).toBeVisible();
-	await expect(operatePreviewDecisionsPage.instancesTable).toHaveScreenshot();
+	await expect(operatePreviewDecisionsPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 
 test('should match the instances table snapshot when no instances match', async ({
@@ -161,7 +161,7 @@ test('should match the instances table snapshot when no instances match', async 
 	await page.goto(`${operatePreviewDecisionsPage.decisionsUrl}?evaluated=true&failed=true`);
 
 	await expect(operatePreviewDecisionsPage.instancesTable.getByText(/no instances matching/)).toBeVisible();
-	await expect(operatePreviewDecisionsPage.instancesTable).toHaveScreenshot();
+	await expect(operatePreviewDecisionsPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 
 test('should match the instances table snapshot when loading fails', async ({
@@ -188,7 +188,7 @@ test('should match the instances table snapshot when loading fails', async ({
 	await waitForRetriedFailures;
 
 	await expect(operatePreviewDecisionsPage.instancesTable.getByText("Couldn't fetch data")).toBeVisible();
-	await expect(operatePreviewDecisionsPage.instancesTable).toHaveScreenshot();
+	await expect(operatePreviewDecisionsPage.instancesTableScrollContainer).toHaveScreenshot();
 });
 
 test('should match the decisions page snapshot with a selected decision definition', async ({
