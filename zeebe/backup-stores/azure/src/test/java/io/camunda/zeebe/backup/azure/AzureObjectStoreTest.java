@@ -35,14 +35,17 @@ import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -223,6 +226,99 @@ final class AzureObjectStoreTest {
     verifyNoInteractions(container);
   }
 
+  @Test
+  void shouldReturnFalseAndLeaveNoTempFileWhenGetToFileFindsNoBlob(@TempDir final Path dir)
+      throws Exception {
+    // given
+    final var target = dir.resolve("target");
+    givenDownloadWritesTempFileThenFails(failure(404));
+
+    // when
+    final var found = store.getToFile("a/b", target);
+
+    // then
+    assertThat(found).isFalse();
+    assertThat(target).doesNotExist();
+    try (final var remaining = Files.list(dir)) {
+      assertThat(remaining).isEmpty();
+    }
+  }
+
+  @Test
+  void shouldPropagateAndLeaveNoTempFileWhenGetToFileFailsWithOtherError(@TempDir final Path dir)
+      throws Exception {
+    // given
+    final var target = dir.resolve("target");
+    final var forbidden = failure(403);
+    givenDownloadWritesTempFileThenFails(forbidden);
+
+    // when / then
+    assertThatThrownBy(() -> store.getToFile("a/b", target)).isSameAs(forbidden);
+    assertThat(target).doesNotExist();
+    try (final var remaining = Files.list(dir)) {
+      assertThat(remaining).isEmpty();
+    }
+  }
+
+  @Test
+  void shouldExcludeKeysUpToAndIncludingStartAfterOnList() {
+    // given
+    givenListedBlobs("p/a", "p/b", "p/c", "p/d");
+
+    // when
+    final var listed = store.list("p/", "p/b", 10);
+
+    // then
+    assertThat(listed).extracting(StoredObject::key).containsExactly("p/c", "p/d");
+  }
+
+  @Test
+  void shouldExcludeKeysBeforeStartAfterWhenStartAfterIsNotAnExistingKey() {
+    // given
+    givenListedBlobs("p/a", "p/b", "p/d");
+
+    // when
+    final var listed = store.list("p/", "p/c", 10);
+
+    // then
+    assertThat(listed).extracting(StoredObject::key).containsExactly("p/d");
+  }
+
+  @Test
+  void shouldStopListingAtLimit() {
+    // given
+    givenListedBlobs("p/a", "p/b", "p/c", "p/d");
+
+    // when
+    final var listed = store.list("p/", "p/a", 2);
+
+    // then
+    assertThat(listed).extracting(StoredObject::key).containsExactly("p/b", "p/c");
+  }
+
+  @Test
+  void shouldRejectInvalidPrefixInList() {
+    // when / then
+    assertThatThrownBy(() -> store.list("/abs/", null, 10))
+        .isInstanceOf(IllegalArgumentException.class);
+    verifyNoInteractions(container);
+  }
+
+  @Test
+  void shouldRejectInvalidStartAfterInList() {
+    // when / then
+    assertThatThrownBy(() -> store.list("p/", "", 10)).isInstanceOf(IllegalArgumentException.class);
+    verifyNoInteractions(container);
+  }
+
+  @Test
+  void shouldRejectInvalidLimitInList() {
+    // when / then
+    assertThatThrownBy(() -> store.list("p/", null, 0))
+        .isInstanceOf(IllegalArgumentException.class);
+    verifyNoInteractions(container);
+  }
+
   @SuppressWarnings("unchecked")
   private void givenBlobs(final int count) {
     final var items =
@@ -231,6 +327,32 @@ final class AzureObjectStoreTest {
     when(pages.iterator()).thenAnswer(ignored -> items.iterator());
     when(container.listBlobs(any(ListBlobsOptions.class), any())).thenReturn(pages);
     when(container.getBlobClient(anyString()).getBlobUrl()).thenReturn("https://blob/p");
+  }
+
+  private void givenDownloadWritesTempFileThenFails(final BlobStorageException failure) {
+    when(container.getBlobClient("a/b").downloadToFile(anyString(), eq(true)))
+        .thenAnswer(
+            invocation -> {
+              Files.writeString(Path.of(invocation.<String>getArgument(0)), "partial");
+              throw failure;
+            });
+  }
+
+  @SuppressWarnings("unchecked")
+  private void givenListedBlobs(final String... names) {
+    final var now = OffsetDateTime.now();
+    final var items =
+        Arrays.stream(names)
+            .map(
+                name ->
+                    new BlobItem()
+                        .setName(name)
+                        .setProperties(
+                            new BlobItemProperties().setContentLength(1L).setLastModified(now)))
+            .toList();
+    final PagedIterable<BlobItem> pages = mock(PagedIterable.class);
+    when(pages.iterator()).thenAnswer(ignored -> items.iterator());
+    when(container.listBlobs(any(ListBlobsOptions.class), isNull())).thenReturn(pages);
   }
 
   private void givenBatchResponses(final List<Response<Void>> responses) {
