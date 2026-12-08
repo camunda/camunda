@@ -900,6 +900,7 @@ final class SnapshotUploaderTest {
     final var clock = new MutableClock(T0);
     final var archive = new SnapshotArchive(flakyStore, clock);
     final var metrics = new SnapshotUploadMetrics(meterRegistry, clock);
+    final var scheduledRetries = new ArrayList<Runnable>();
     final var uploader =
         new SnapshotUploader(
             PARTITION_ID,
@@ -909,9 +910,17 @@ final class SnapshotUploaderTest {
             SnapshotUploadPolicy.uploadEverySnapshot(),
             Runnable::run,
             clock,
-            metrics);
+            metrics,
+            () -> {},
+            (delay, task) -> {
+              scheduledRetries.add(task);
+              return () -> {};
+            },
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(10));
 
     uploader.onNewSnapshot(createSnapshot("100-1-50-200-0", 100L, 1L));
+    assertThat(scheduledRetries).hasSize(1);
     clock.advance(Duration.ofSeconds(120));
     assertThat(metrics.uploadedAgeSeconds()).isEqualTo(120.0);
 
