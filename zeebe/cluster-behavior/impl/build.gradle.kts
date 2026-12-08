@@ -5,9 +5,10 @@ plugins {
 
 dependencies {
   api(project(":zeebe-cluster-behavior-api"))
+  implementation(project(":zeebe-cluster-behavior-encoding"))
+  implementation(project(":zeebe-util"))
+  implementation(libs.org.agrona.agrona)
   implementation(libs.org.jspecify.jspecify)
-
-  testImplementation(project(":zeebe-util"))
 }
 
 description = "Zeebe Cluster Behavior Implementation"
