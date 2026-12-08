@@ -143,6 +143,7 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
 
           // now both should be gone
           verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance1);
+          verifyDeleted(listViewTemplate, STORAGE_ORDINAL2, client, processInstance2);
         });
   }
 
@@ -525,10 +526,10 @@ class ProcessInstanceDeleterJobIT extends BackgroundTaskIT<ProcessInstanceDelete
           assertThat(deleted).succeedsWithin(EXECUTE_TIMEOUT).isEqualTo(1);
 
           // check that the process is no longer in the index
-          verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance, "2020-01-01");
+          verifyDeleted(listViewTemplate, STORAGE_ORDINAL1, client, processInstance);
           for (final var dependent : processInstanceDependent) {
             for (final var entity : dependent.entities()) {
-              verifyDeleted(dependent.template(), STORAGE_ORDINAL1, client, entity, "2020-01-01");
+              verifyDeleted(dependent.template(), STORAGE_ORDINAL1, client, entity);
             }
           }
         });
