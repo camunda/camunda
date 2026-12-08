@@ -313,10 +313,11 @@ public final class SystemContextLoader {
       brokerConfig.getData().setDirectory(resolvedDataDirectory.directory());
     }
 
-    final var hub = camunda.getHub();
+    // the engine only knows its partition, not the physical tenant ID the target defaults to
     final var hubCfg = brokerConfig.getExperimental().getEngine().getHub();
-    hubCfg.setManaged(hub.isManaged());
-    hubCfg.setTarget(hub.targetOf(physicalTenantId));
+    if (hubCfg.getTarget() == null) {
+      hubCfg.setTarget(physicalTenantId);
+    }
 
     final var featureFlags = brokerConfig.getExperimental().getFeatures().toFeatureFlags();
 

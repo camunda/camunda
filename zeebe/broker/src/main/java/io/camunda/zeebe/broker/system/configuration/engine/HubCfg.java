@@ -12,9 +12,8 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Whether Hub manages the identity data of the physical tenant. Not part of the unified
- * configuration override: the broker fills it from the Hub config of the physical tenant, {@code
- * camunda.hub.*} with its physical tenant overrides.
+ * Whether Hub manages the identity data of the physical tenant, filled from {@code camunda.hub.*}
+ * with its physical tenant overrides.
  */
 @NullMarked
 public class HubCfg implements ConfigurationEntry {
@@ -30,7 +29,10 @@ public class HubCfg implements ConfigurationEntry {
     this.managed = managed;
   }
 
-  /** The name of the physical tenant in the feed of Hub; the physical tenant ID if not set. */
+  /**
+   * The name of the physical tenant in the feed of Hub; {@code null} if not configured, until the
+   * broker defaults it to the physical tenant ID when it builds the physical tenant.
+   */
   public @Nullable String getTarget() {
     return target;
   }

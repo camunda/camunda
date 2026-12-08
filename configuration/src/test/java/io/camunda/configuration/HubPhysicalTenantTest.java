@@ -11,7 +11,9 @@ import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.zeebe.broker.system.configuration.engine.HubCfg;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -263,6 +265,33 @@ class HubPhysicalTenantTest {
     assertThatExceptionOfType(UnifiedConfigurationException.class)
         .isThrownBy(this::newResolver)
         .withMessageContaining("hub.fanout");
+  }
+
+  @Test
+  void shouldHandTheHubSettingsOfEachTenantToItsBrokerConfig() {
+    // given
+    environment.setProperty("camunda.hub.base-url", BASE_URL);
+    environment.setProperty(TENANT_PREFIX + "hub.managed", "true");
+    environment.setProperty(TENANT_PREFIX + "hub.target", "hub-target-a");
+
+    // when
+    final var resolver = newResolver();
+
+    // then
+    assertThat(hubCfgOf(resolver, TENANT_A))
+        .returns(true, HubCfg::isManaged)
+        .returns("hub-target-a", HubCfg::getTarget);
+    assertThat(hubCfgOf(resolver, DEFAULT_PHYSICAL_TENANT_ID))
+        .returns(false, HubCfg::isManaged)
+        .returns(null, HubCfg::getTarget);
+  }
+
+  private static HubCfg hubCfgOf(
+      final PhysicalTenantResolver resolver, final String physicalTenantId) {
+    return BrokerBasedPropertiesOverride.convert(resolver.forPhysicalTenant(physicalTenantId))
+        .getExperimental()
+        .getEngine()
+        .getHub();
   }
 
   private static Hub hubOf(final PhysicalTenantResolver resolver, final String physicalTenantId) {
