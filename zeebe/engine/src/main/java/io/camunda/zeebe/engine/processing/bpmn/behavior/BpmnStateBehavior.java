@@ -300,7 +300,7 @@ public final class BpmnStateBehavior {
         targetStorageOrdinal,
         targetProcess,
         variables,
-        callActivityInput(sourceScopeKey, callActivity));
+        callActivityInputSource(callActivity, sourceScopeKey));
   }
 
   /**
@@ -321,7 +321,7 @@ public final class BpmnStateBehavior {
         targetStorageOrdinal,
         targetProcess,
         variables,
-        callActivityInput(sourceScopeKey, callActivity));
+        callActivityInputSource(callActivity, sourceScopeKey));
   }
 
   /**
@@ -366,8 +366,8 @@ public final class BpmnStateBehavior {
   /**
    * The returned record is reused by the next call, so write the variables before you call again.
    */
-  private VariableSourceRecord callActivityInput(
-      final long callActivityInstanceKey, final ExecutableCallActivity callActivity) {
+  private VariableSourceRecord callActivityInputSource(
+      final ExecutableCallActivity callActivity, final long callActivityInstanceKey) {
     return callActivityInputSource
         .setElementInstanceKey(callActivityInstanceKey)
         .setElementId(callActivity.getId());
