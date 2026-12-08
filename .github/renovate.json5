@@ -893,6 +893,12 @@
     },
 
     {
+      description: "Same-repo reusable workflows (camunda/camunda/.github/workflows/*@main|@stable/*) must follow the branch, so never pin them to a digest.",
+      matchManagers: ["github-actions"],
+      matchDepNames: ["/^camunda\\/camunda(\\/|$)/"],
+      pinDigests: false,
+    },
+    {
       // Disable Renovate for load tests on stable branches.
       // Once a stable branch is branched off main, all load test dependencies
       // under load-tests/ in stable branches are unused and unmaintained and
