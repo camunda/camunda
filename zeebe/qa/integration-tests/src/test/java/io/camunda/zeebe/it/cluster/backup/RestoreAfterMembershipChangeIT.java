@@ -51,7 +51,7 @@ import org.junit.jupiter.api.io.TempDir;
 @ZeebeIntegration
 final class RestoreAfterMembershipChangeIT {
 
-  private static final int PARTITIONS_COUNT = 1;
+  private static final int PARTITIONS_COUNT = 3;
   private static final long BACKUP_ID = 11;
   private static final String PROCESS_ID = "restore-after-membership-change";
   private static final String JOB_TYPE = "restore-after-membership-change-job";
