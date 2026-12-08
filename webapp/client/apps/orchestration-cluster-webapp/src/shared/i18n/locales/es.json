@@ -2387,6 +2387,13 @@
 					"errorInfo": "Inténtelo de nuevo. Si el problema persiste, contacte con su administrador.",
 					"loadMoreError": "No pudimos cargar más cambios",
 					"refreshError": "No pudimos actualizar los cambios",
+					"sortError": "No pudimos ordenar los cambios. Se muestra el orden anterior.",
+					"currentVariableError": "No pudimos cargar la variable actual",
+					"currentVariableForbidden": "No tiene permiso para ver la variable actual",
+					"showFullValue": "Mostrar el valor completo",
+					"hideFullValue": "Ocultar el valor completo",
+					"fullValueError": "No pudimos cargar el valor histórico completo",
+					"fullValueForbidden": "No tiene permiso para ver el valor histórico completo",
 					"forbidden": "No tiene permiso para ver el historial de esta variable",
 					"forbiddenInfo": "Contacte con su administrador para solicitar acceso."
 				}

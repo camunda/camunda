@@ -8,19 +8,19 @@
 
 import {useEffect, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Button, DataTableSkeleton, InlineNotification} from '@carbon/react';
+import {Button, DataTableSkeleton} from '@carbon/react';
 import {ArrowLeft} from '@carbon/react/icons';
 import {EmptyMessage} from '#/operate/shared/EmptyMessage/EmptyMessage';
 import {ErrorMessage} from '#/operate/shared/ErrorMessage/ErrorMessage';
 import {useVariableHistory} from './useVariableHistory';
 import {VariableHistoryTable} from './VariableHistoryTable';
+import {VariableHistoryError} from './VariableHistoryError';
 import {
 	BackButtonContainer,
 	Container,
 	Count,
 	Facts,
 	Header,
-	InlineError,
 	MessageContainer,
 	Title,
 	ValuePreview,
@@ -63,6 +63,10 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 						</>
 					)}
 				</Facts>
+				{history.isVariableLoading && <span role="status">{t('operate.processInstance.variables.loadingValue')}</span>}
+				{history.variableError !== null && (
+					<VariableHistoryError title={history.variableError} onRetry={history.retryVariable} />
+				)}
 				{history.countLabel !== null && <Count>{history.countLabel}</Count>}
 			</Header>
 			{history.isForbidden ? (
@@ -83,7 +87,7 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					</Button>
 				</MessageContainer>
 			) : history.isLoading ? (
-				<DataTableSkeleton columnCount={5} rowCount={5} showHeader={false} showToolbar={false} />
+				<DataTableSkeleton columnCount={6} rowCount={5} showHeader={false} showToolbar={false} />
 			) : history.items.length === 0 ? (
 				<MessageContainer>
 					<EmptyMessage
@@ -92,26 +96,17 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 					/>
 				</MessageContainer>
 			) : (
-				<>
-					<VariableHistoryTable
-						variableName={history.name}
-						items={history.items}
-						order={history.order}
-						sortLabel={history.sortLabel}
-						resolveElementName={history.resolveElementName}
-						onSort={history.toggleSort}
-						onVerticalScrollEndReach={history.fetchNextPage}
-					/>
-					{history.inlineError !== null && (
-						<InlineError>
-							<InlineNotification kind="error" lowContrast hideCloseButton title={history.inlineError} />
-							<Button kind="tertiary" size="sm" onClick={history.retry}>
-								{t('errorGenericErrorPageButtonLabel')}
-							</Button>
-						</InlineError>
-					)}
-				</>
+				<VariableHistoryTable
+					variableName={history.name}
+					items={history.items}
+					order={history.order}
+					sortLabel={history.sortLabel}
+					resolveElementName={history.resolveElementName}
+					onSort={history.toggleSort}
+					onVerticalScrollEndReach={history.fetchNextPage}
+				/>
 			)}
+			{history.inlineError !== null && <VariableHistoryError title={history.inlineError} onRetry={history.retry} />}
 		</Container>
 	);
 };

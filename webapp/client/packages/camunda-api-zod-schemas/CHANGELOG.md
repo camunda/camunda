@@ -8,7 +8,7 @@
 - Add the `suspendProcessDefinitions` and `resumeProcessDefinitions` endpoints with their request and response schemas to the 8.11 process definition schemas, with their types ([#65618](https://github.com/camunda/camunda/issues/65618))
 - Add the `PROBE` audit log entity type to the 8.11 schemas ([#68871](https://github.com/camunda/camunda/issues/68871))
 - Add the nullable `displayName` to the 8.11 user task and user task lookup result schemas, to the user task search filter, and to the user task search sort fields ([#72335](https://github.com/camunda/camunda/issues/72335))
-- Add the `queryVariableHistory` endpoint with its request and response schemas to the 8.11 variable schemas, with their types ([#72741](https://github.com/camunda/camunda/issues/72741))
+- Add `queryVariableHistory` and `getVariableHistoryItem` to the 8.11 variable schemas, with request and response schemas and types ([#72741](https://github.com/camunda/camunda/issues/72741))
 
 ### ❤️ Contributors
 

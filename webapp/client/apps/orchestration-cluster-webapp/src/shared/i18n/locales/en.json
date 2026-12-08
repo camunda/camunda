@@ -2399,6 +2399,13 @@
 					"errorInfo": "Try again. If the problem persists, contact your admin.",
 					"loadMoreError": "Couldn't load more changes",
 					"refreshError": "Couldn't refresh the changes",
+					"sortError": "Couldn't sort the changes. Showing the previous order.",
+					"currentVariableError": "Couldn't load the current variable",
+					"currentVariableForbidden": "You don't have permission to view the current variable",
+					"showFullValue": "Show full value",
+					"hideFullValue": "Hide full value",
+					"fullValueError": "Couldn't load the full historical value",
+					"fullValueForbidden": "You don't have permission to view the full historical value",
 					"forbidden": "You don't have permission to view the history of this variable",
 					"forbiddenInfo": "Contact your admin to request access."
 				}

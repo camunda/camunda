@@ -802,6 +802,12 @@ const endpoints = {
 			headers: {'Content-Type': 'application/json'},
 		}),
 
+	getVariableHistoryItem: (variableHistoryItemKey: string) =>
+		new Request(getFullURL(unifiedAPIEndpoints.getVariableHistoryItem.getUrl({variableHistoryItemKey})), {
+			...BASE_REQUEST_OPTIONS,
+			method: unifiedAPIEndpoints.getVariableHistoryItem.method,
+		}),
+
 	createDocuments: ({documentsPayload}: {documentsPayload: Map<string, CreateDocumentsFileEntry>}) => {
 		const {body, headers} = buildDocumentMultipart(documentsPayload);
 

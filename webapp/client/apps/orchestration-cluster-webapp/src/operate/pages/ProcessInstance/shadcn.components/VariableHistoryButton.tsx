@@ -13,18 +13,17 @@ import {useVariableHistoryButton} from '../useVariableHistoryButton';
 
 const VariableHistoryButton: React.FC<{variableKey: string; variableName: string}> = ({variableKey, variableName}) => {
 	const {t} = useTranslation();
-	const {ref, onClick} = useVariableHistoryButton(variableKey);
+	const buttonProps = useVariableHistoryButton(variableKey);
 
 	return (
 		<IconButton
-			ref={ref}
+			{...buttonProps}
 			type="button"
 			variant="ghost"
 			size="sm"
 			tooltipSide="top"
 			icon={History}
 			label={t('operate.processInstance.variableHistory.viewHistory', {name: variableName})}
-			onClick={onClick}
 		/>
 	);
 };

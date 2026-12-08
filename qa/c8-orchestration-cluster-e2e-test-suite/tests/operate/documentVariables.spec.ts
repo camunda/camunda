@@ -8,7 +8,12 @@
 
 import {test} from 'fixtures';
 import {expect} from '@playwright/test';
-import {deploy, createSingleInstance} from 'utils/zeebeClient';
+import {
+  cancelProcessInstance,
+  deploy,
+  createSingleInstance,
+} from 'utils/zeebeClient';
+import {searchVariableByNameAndProcessInstanceKey} from '@requestHelpers';
 import {buildUrl, defaultHeaders} from 'utils/http';
 import {CREATE_ON_FLY_DOCUMENT_REQUEST_BODY_WITH_METADATA} from 'utils/beans/requestBeans';
 import {generateUniqueId} from 'utils/constants';
@@ -56,6 +61,69 @@ test.describe('Process Instance Document Variables', () => {
   test.afterEach(async ({page}, testInfo) => {
     await captureScreenshot(page, testInfo);
     await captureFailureVideo(page, testInfo);
+  });
+
+  test('should return from history to the filtered document and its history button', async ({
+    page,
+    request,
+  }) => {
+    const instance = await createSingleInstance(PROCESS_ID, 1, {
+      ...Object.fromEntries(
+        Array.from({length: 55}, (_, i) => [`amount_${i}`, i]),
+      ),
+      [VARIABLE_NAME]: documentReference,
+    });
+    const key = String(instance.processInstanceKey);
+    try {
+      await searchVariableByNameAndProcessInstanceKey(request, {
+        processInstanceKey: key,
+        name: VARIABLE_NAME,
+      });
+      const path = `/operate/processes/${key}/variables`;
+      const search = page.getByRole('searchbox', {
+        name: 'Search variables by name',
+      });
+      const documents = page.getByRole('button', {
+        name: 'Documents',
+        exact: true,
+      });
+      const history = page.getByRole('button', {
+        name: `View history of ${VARIABLE_NAME}`,
+      });
+      await page.goto(path);
+      await search.fill('reference');
+      await expect(page.getByText(VARIABLE_NAME, {exact: true})).toBeVisible();
+      await expect(history).toBeHidden();
+
+      await page.goto(`${path}?enableVariableHistory=true`);
+      await search.fill('reference');
+      await documents.click();
+      await history.click();
+
+      const heading = page.getByRole('heading', {
+        name: `History of ${VARIABLE_NAME}`,
+      });
+      await expect(heading).toBeFocused();
+      await expect(page.getByText('Global', {exact: true})).toBeVisible();
+      await expect(
+        page.getByText('Current value', {exact: true}),
+      ).toBeVisible();
+      await expect(page).toHaveURL((url) =>
+        url.searchParams.has('variableHistory'),
+      );
+      await page.getByRole('button', {name: 'Back to variables'}).click();
+
+      await expect(history).toBeFocused();
+      await expect(documents).toHaveAttribute('aria-pressed', 'true');
+      await expect(search).toHaveValue('reference');
+      await expect(page).not.toHaveURL((url) =>
+        url.searchParams.has('variableHistory'),
+      );
+      await page.goBack();
+      await expect(heading).toBeFocused();
+    } finally {
+      await cancelProcessInstance(key);
+    }
   });
 
   test('View and download a document reference variable', async ({

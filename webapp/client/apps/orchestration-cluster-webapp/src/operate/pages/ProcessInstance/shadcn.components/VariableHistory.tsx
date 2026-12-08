@@ -61,6 +61,10 @@ const VariableHistory: React.FC<{variableKey: string}> = ({variableKey}) => {
 						</>
 					)}
 				</dl>
+				{history.isVariableLoading && <span role="status">{t('operate.processInstance.variables.loadingValue')}</span>}
+				{history.variableError !== null && (
+					<DataLoadErrorAlert title={history.variableError} onRetry={history.retryVariable} />
+				)}
 				{history.countLabel !== null && (
 					<p className="m-0 text-xs text-neutral-foreground-subtle">{history.countLabel}</p>
 				)}

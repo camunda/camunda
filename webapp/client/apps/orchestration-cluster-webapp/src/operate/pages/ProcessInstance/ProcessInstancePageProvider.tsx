@@ -17,8 +17,6 @@ import {getProcessInstanceSelection, type ProcessInstanceSearch} from './process
 import {ProcessInstanceModificationContext, type ModificationController} from './useProcessInstanceModification';
 import {getElementModifications} from './modifications/modificationSelectors';
 import type {ElementModificationPayload} from './modifications/modificationReducer';
-import {VariableHistoryProvider} from './VariableHistoryProvider';
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 
 function getNewScopeIds(elementModifications: ElementModificationPayload[]) {
 	return elementModifications.flatMap((modification) => {
@@ -38,14 +36,12 @@ function ProcessInstancePageProvider({
 	processInstance,
 	search,
 	modification,
-	isVariableHistoryEnabled = ENABLE_VARIABLE_HISTORY,
 	children,
 }: {
 	processInstanceId: string;
 	processInstance: ProcessInstance;
 	search: ProcessInstanceSearch;
 	modification?: ModificationController;
-	isVariableHistoryEnabled?: boolean;
 	children: React.ReactNode;
 }) {
 	const history = useHistoryController(processInstance, modification?.isModificationModeEnabled ?? false);
@@ -79,27 +75,25 @@ function ProcessInstancePageProvider({
 			<ElementSelectionContext value={selection}>
 				<InstanceHistoryContext value={history}>
 					<IncidentsFilterContext value={incidentsFilter}>
-						<VariableHistoryProvider isEnabled={isVariableHistoryEnabled}>
-							{modification === undefined ? (
-								children
-							) : (
-								<ProcessInstanceModificationContext
-									value={{
-										...modification,
-										enterModificationMode: () => {
-											modification.dispatch({type: 'enableModificationMode'});
-											selection.clearSelection();
-										},
-										discardModifications: () => {
-											modification.dispatch({type: 'reset'});
-											selection.clearSelection();
-										},
-									}}
-								>
-									{children}
-								</ProcessInstanceModificationContext>
-							)}
-						</VariableHistoryProvider>
+						{modification === undefined ? (
+							children
+						) : (
+							<ProcessInstanceModificationContext
+								value={{
+									...modification,
+									enterModificationMode: () => {
+										modification.dispatch({type: 'enableModificationMode'});
+										selection.clearSelection();
+									},
+									discardModifications: () => {
+										modification.dispatch({type: 'reset'});
+										selection.clearSelection();
+									},
+								}}
+							>
+								{children}
+							</ProcessInstanceModificationContext>
+						)}
 					</IncidentsFilterContext>
 				</InstanceHistoryContext>
 			</ElementSelectionContext>

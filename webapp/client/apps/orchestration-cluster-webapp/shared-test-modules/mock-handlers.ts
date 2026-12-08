@@ -337,6 +337,17 @@ const mockGetVariableEndpoint = createEndpointMock({
 	method: endpoints.getVariable.method,
 });
 
+const mockQueryVariableHistoryEndpoint = createEndpointMock({
+	endpoint: endpoints.queryVariableHistory.getUrl(),
+	method: endpoints.queryVariableHistory.method,
+});
+
+const mockGetVariableHistoryItemEndpoint = (variableHistoryItemKey: string) =>
+	createEndpointMock({
+		endpoint: endpoints.getVariableHistoryItem.getUrl({variableHistoryItemKey}),
+		method: endpoints.getVariableHistoryItem.method,
+	});
+
 const mockQueryVariablesEndpoint = createEndpointMock({
 	endpoint: endpoints.queryVariables.getUrl(),
 	method: endpoints.queryVariables.method,
@@ -821,6 +832,8 @@ export {
 	mockQueryVariablesByUserTaskEndpoint,
 	mockGetDocumentEndpoint,
 	mockGetVariableEndpoint,
+	mockQueryVariableHistoryEndpoint,
+	mockGetVariableHistoryItemEndpoint,
 	mockQueryVariablesEndpoint,
 	mockUpdateElementInstanceVariablesEndpoint,
 	mockQueryJobsEndpoint,

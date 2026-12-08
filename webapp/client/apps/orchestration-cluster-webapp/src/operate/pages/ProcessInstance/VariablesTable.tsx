@@ -38,8 +38,7 @@ import {DocumentValueCell} from './DocumentValueCell';
 import {ViewDocumentListButton} from './ViewDocumentListButton';
 import {VariablesError} from './VariablesError';
 import {VariableHistoryButton} from './VariableHistoryButton';
-import {useVariableHistoryContext} from './useVariableHistoryContext';
-import {useClearVariableHistoryReturnFocus} from './useClearVariableHistoryReturnFocus';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import type {NewVariableFormValues, VariableFormValues} from './variableFormValues';
 import {
 	DimmableResults,
@@ -63,8 +62,7 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {canQuery, isVariableModificationAllowed} = useVariableScope();
 	const canEditVariables = useCanEditVariables();
-	const {isEnabled: isVariableHistoryEnabled} = useVariableHistoryContext();
-	const showHistoryButton = isVariableHistoryEnabled && !isModificationModeEnabled;
+	const showHistoryButton = ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled;
 	const operationsWidth = showHistoryButton ? '152px' : '120px';
 	const [searchValue, setSearchValue] = useState('');
 	const [showDocumentsOnly, setShowDocumentsOnly] = useState(false);
@@ -81,7 +79,6 @@ const VariablesTable: React.FC<{scopeKey: string}> = ({scopeKey}) => {
 		placeholderData: keepPreviousData,
 		refetchOnMount: false,
 	});
-	useClearVariableHistoryReturnFocus(!isLoading && data !== undefined && !isPlaceholderData);
 	const pages = useMemo(
 		() =>
 			(data?.pages ?? []).map((page) =>

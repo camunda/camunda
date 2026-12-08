@@ -13,12 +13,12 @@ import {useVariableHistoryButton} from './useVariableHistoryButton';
 
 const VariableHistoryButton: React.FC<{variableKey: string; variableName: string}> = ({variableKey, variableName}) => {
 	const {t} = useTranslation();
-	const {ref, onClick} = useVariableHistoryButton(variableKey);
+	const buttonProps = useVariableHistoryButton(variableKey);
 	const label = t('operate.processInstance.variableHistory.viewHistory', {name: variableName});
 
 	return (
 		<Button
-			ref={ref}
+			{...buttonProps}
 			kind="ghost"
 			size="sm"
 			tooltipPosition="left"
@@ -26,7 +26,6 @@ const VariableHistoryButton: React.FC<{variableKey: string; variableName: string
 			aria-label={label}
 			hasIconOnly
 			renderIcon={RecentlyViewed}
-			onClick={onClick}
 		/>
 	);
 };

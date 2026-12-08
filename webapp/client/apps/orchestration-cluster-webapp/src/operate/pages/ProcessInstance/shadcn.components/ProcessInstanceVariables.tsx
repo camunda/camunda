@@ -18,7 +18,7 @@ import {variablesQuery} from '../variables.queries';
 import {VariablesError} from './VariablesError';
 import {VariablesForm} from './VariablesForm';
 import {VariableHistory} from './VariableHistory';
-import {useVariableHistoryContext} from '../useVariableHistoryContext';
+import {VariableHistoryPanel} from '../VariableHistoryPanel';
 
 const CenteredMessage: React.FC<{heading: string; description: string}> = ({heading, description}) => (
 	<div className="flex h-full items-center justify-center">
@@ -26,20 +26,15 @@ const CenteredMessage: React.FC<{heading: string; description: string}> = ({head
 	</div>
 );
 
-const ProcessInstanceVariables: React.FC = () => {
+const VariablesList: React.FC = () => {
 	const {t} = useTranslation();
-	const {processInstanceId, search} = useProcessInstancePage();
-	const {isEnabled: isVariableHistoryEnabled} = useVariableHistoryContext();
+	const {processInstanceId} = useProcessInstancePage();
 	const {isFetchingElementError, refetchElement} = useProcessInstanceElementSelection();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {scopeKey, isPlaceholder, hasNoContent, hasMultipleInstances, canQuery} = useVariableScope();
 	const {data, error, isError, isLoading, refetch} = useInfiniteQuery(
 		variablesQuery({processInstanceKey: processInstanceId, scopeKey: canQuery ? scopeKey : null}),
 	);
-
-	if (isVariableHistoryEnabled && search.variableHistory !== undefined && !isModificationModeEnabled) {
-		return <VariableHistory key={search.variableHistory} variableKey={search.variableHistory} />;
-	}
 
 	if ((canQuery && isError) || isFetchingElementError) {
 		return (
@@ -97,5 +92,11 @@ const ProcessInstanceVariables: React.FC = () => {
 		</div>
 	);
 };
+
+const ProcessInstanceVariables: React.FC = () => (
+	<VariableHistoryPanel history={VariableHistory}>
+		<VariablesList />
+	</VariableHistoryPanel>
+);
 
 export {ProcessInstanceVariables};

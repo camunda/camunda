@@ -2387,6 +2387,13 @@
 					"errorInfo": "Versuchen Sie es erneut. Wenn das Problem weiterhin besteht, wenden Sie sich an Ihren Admin.",
 					"loadMoreError": "Wir konnten keine weiteren Änderungen laden",
 					"refreshError": "Wir konnten die Änderungen nicht aktualisieren",
+					"sortError": "Wir konnten die Änderungen nicht sortieren. Die bisherige Reihenfolge bleibt erhalten.",
+					"currentVariableError": "Wir konnten die aktuelle Variable nicht laden",
+					"currentVariableForbidden": "Sie haben keine Berechtigung, die aktuelle Variable anzuzeigen",
+					"showFullValue": "Vollständigen Wert anzeigen",
+					"hideFullValue": "Vollständigen Wert ausblenden",
+					"fullValueError": "Wir konnten den vollständigen historischen Wert nicht laden",
+					"fullValueForbidden": "Sie haben keine Berechtigung, den vollständigen historischen Wert anzuzeigen",
 					"forbidden": "Sie haben keine Berechtigung, den Verlauf dieser Variable anzuzeigen",
 					"forbiddenInfo": "Wenden Sie sich an Ihren Admin, um Zugriff anzufordern."
 				}

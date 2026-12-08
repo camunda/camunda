@@ -78,7 +78,7 @@ const ScrollContainer = styled.div`
 		overflow-wrap: anywhere;
 	}
 
-	td:nth-child(4) {
+	td:nth-child(5) {
 		min-width: 10rem;
 	}
 
@@ -136,7 +136,8 @@ const MessageContainer = styled.div`
 	align-items: center;
 	justify-content: center;
 	gap: var(--cds-spacing-05);
-	height: 100%;
+	flex: 1;
+	min-height: 0;
 	padding: var(--cds-spacing-05);
 	text-align: center;
 `;

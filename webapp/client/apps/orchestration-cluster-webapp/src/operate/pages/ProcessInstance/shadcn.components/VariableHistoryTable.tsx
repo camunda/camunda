@@ -12,6 +12,8 @@ import {DataTable, EmptyState, type DataTableColumn} from '@camunda/design-syste
 import {History} from '@camunda/design-system/icons';
 import type {QuerySortOrder, VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
+import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
+import {VariableHistoryValue} from '../VariableHistoryValue';
 import {getVariableHistoryActor} from '../getVariableHistoryActor';
 import {getVariableOperationLabel} from '../getVariableOperationLabel';
 
@@ -114,6 +116,9 @@ const VariableHistoryTable: React.FC<Props> = ({
 			loading={isLoading}
 			sorting={{manual: true, sortState: [{id: 'time', desc: order === 'DESC'}], onSortingChange: onSort}}
 			infiniteScroll={{root: 'self', hasNextPage, isFetchingNextPage, onLoadNext}}
+			expansion={(item) => <VariableHistoryValue item={item} errorAlert={DataLoadErrorAlert} />}
+			expandRowLabel={t('operate.processInstance.variableHistory.showFullValue')}
+			collapseRowLabel={t('operate.processInstance.variableHistory.hideFullValue')}
 			emptyState={
 				<EmptyState
 					size="sm"

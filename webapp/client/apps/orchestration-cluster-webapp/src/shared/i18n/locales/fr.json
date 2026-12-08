@@ -2390,6 +2390,13 @@
 					"errorInfo": "Réessayez. Si le problème persiste, contactez votre administrateur.",
 					"loadMoreError": "Nous n'avons pas pu charger plus de modifications",
 					"refreshError": "Nous n'avons pas pu actualiser les modifications",
+					"sortError": "Nous n'avons pas pu trier les modifications. L'ordre précédent est conservé.",
+					"currentVariableError": "Nous n'avons pas pu charger la variable actuelle",
+					"currentVariableForbidden": "Vous n'avez pas la permission de consulter la variable actuelle",
+					"showFullValue": "Afficher la valeur complète",
+					"hideFullValue": "Masquer la valeur complète",
+					"fullValueError": "Nous n'avons pas pu charger la valeur historique complète",
+					"fullValueForbidden": "Vous n'avez pas la permission de consulter la valeur historique complète",
 					"forbidden": "Vous n'avez pas l'autorisation d'afficher l'historique de cette variable",
 					"forbiddenInfo": "Contactez votre administrateur pour demander l'accès."
 				}

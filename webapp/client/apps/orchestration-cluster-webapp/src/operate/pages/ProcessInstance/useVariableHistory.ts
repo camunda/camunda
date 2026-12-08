@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useCallback} from 'react';
+import {useCallback, useMemo} from 'react';
 import {useInfiniteQuery, useQuery} from '@tanstack/react-query';
 import {useNavigate} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
@@ -15,7 +15,6 @@ import {getElementName} from '#/operate/pages/Processes/getElementName';
 import {isInstanceRunning} from '#/operate/shared/utils/processInstance';
 import {ForbiddenError} from '#/shared/errors';
 import {useProcessInstancePage} from './useProcessInstancePage';
-import {useVariableHistoryContext} from './useVariableHistoryContext';
 import {variableQuery} from './variables.queries';
 import {POLLING_INTERVAL_MS} from './processInstance.queries';
 import {variableHistoryQuery, variableScopeElementInstanceQuery} from './variableHistory.queries';
@@ -24,21 +23,36 @@ function useVariableHistory(variableKey: string) {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const {processInstanceId, processInstance, search} = useProcessInstancePage();
-	const {returnFocusToRef} = useVariableHistoryContext();
 	const order = search.variableHistorySort ?? 'DESC';
 	const isPolling = isInstanceRunning(processInstance);
 	const variable = useQuery({...variableQuery(variableKey), refetchInterval: isPolling ? POLLING_INTERVAL_MS : false});
-	const scopeKey = variable.data?.scopeKey ?? null;
+	const isVariableForbidden = variable.error instanceof ForbiddenError;
+	const currentVariable = isVariableForbidden ? undefined : variable.data;
+	const scopeKey = currentVariable?.scopeKey ?? null;
 	const isGlobal = scopeKey === processInstanceId;
 	const scopeElementInstance = useQuery(variableScopeElementInstanceQuery(isGlobal ? null : scopeKey));
 	const {data: diagram} = useDiagramXml(processInstance.processDefinitionKey);
 	const history = useInfiniteQuery(
 		variableHistoryQuery({processInstanceKey: processInstanceId, variableKey, order, isPolling}),
 	);
-	const items = history.data?.pages.flatMap((page) => page.items) ?? [];
-	const lastPage = history.data?.pages.at(-1);
+	const oppositeOrder = order === 'DESC' ? 'ASC' : 'DESC';
+	const previousOrder = useInfiniteQuery({
+		...variableHistoryQuery({
+			processInstanceKey: processInstanceId,
+			variableKey,
+			order: oppositeOrder,
+			isPolling: false,
+		}),
+		enabled: false,
+	});
+	const isForbidden = history.error instanceof ForbiddenError;
+	const previousData = previousOrder.error instanceof ForbiddenError ? undefined : previousOrder.data;
+	const data = isForbidden ? undefined : (history.data ?? previousData);
+	const isPreviousOrder = history.data === undefined && data !== undefined;
+	const displayedOrder = isPreviousOrder ? oppositeOrder : order;
+	const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data]);
+	const lastPage = data?.pages.at(-1);
 	const totalItems = lastPage?.page.totalItems ?? 0;
-	const hasData = history.data !== undefined;
 	const businessObjects = diagram?.businessObjects;
 	const resolveElementName = useCallback(
 		(elementId: string) => getElementName({businessObjects, elementId}),
@@ -47,8 +61,17 @@ function useVariableHistory(variableKey: string) {
 	const scopeElementId = scopeElementInstance.data?.elementId;
 
 	return {
-		name: variable.data?.name ?? items[0]?.name ?? '',
-		currentValue: variable.data?.value,
+		name: currentVariable?.name ?? items[0]?.name ?? '',
+		currentValue: currentVariable?.value,
+		isVariableLoading: variable.isLoading,
+		variableError: variable.isError
+			? t(
+					isVariableForbidden
+						? 'operate.processInstance.variableHistory.currentVariableForbidden'
+						: 'operate.processInstance.variableHistory.currentVariableError',
+				)
+			: null,
+		retryVariable: isVariableForbidden ? undefined : () => void variable.refetch(),
 		scopeLabel:
 			scopeKey === null
 				? undefined
@@ -66,40 +89,48 @@ function useVariableHistory(variableKey: string) {
 							: 'operate.processInstance.variableHistory.count',
 						{loaded: items.length, count: totalItems},
 					),
-		order,
+		order: displayedOrder,
 		sortLabel: t(
-			order === 'DESC'
+			displayedOrder === 'DESC'
 				? 'operate.processInstance.variableHistory.sortByTimeLatestFirst'
 				: 'operate.processInstance.variableHistory.sortByTimeOldestFirst',
 		),
-		toggleSort: () =>
+		toggleSort: () => {
+			if (isPreviousOrder) {
+				if (history.isError) {
+					void history.refetch();
+				}
+				return;
+			}
 			void navigate({
 				to: '.',
-				search: (current) => ({...current, variableHistorySort: order === 'DESC' ? 'ASC' : 'DESC'}),
-			}),
+				search: (current) => ({...current, variableHistorySort: oppositeOrder}),
+			});
+		},
 		items,
 		resolveElementName,
-		isLoading: history.isLoading,
-		isForbidden: !hasData && history.error instanceof ForbiddenError,
-		hasLoadError: !hasData && history.error !== null,
+		isLoading: data === undefined && history.isLoading,
+		isForbidden,
+		hasLoadError: data === undefined && history.isError,
 		inlineError:
-			hasData && history.error !== null
+			data !== undefined && history.isError
 				? t(
-						history.isFetchNextPageError
-							? 'operate.processInstance.variableHistory.loadMoreError'
-							: 'operate.processInstance.variableHistory.refreshError',
+						isPreviousOrder
+							? 'operate.processInstance.variableHistory.sortError'
+							: history.isFetchNextPageError
+								? 'operate.processInstance.variableHistory.loadMoreError'
+								: 'operate.processInstance.variableHistory.refreshError',
 					)
 				: null,
 		retry: () => void (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch()),
-		hasNextPage: history.hasNextPage,
+		hasNextPage: !isPreviousOrder && history.hasNextPage,
 		isFetchingNextPage: history.isFetchingNextPage,
 		fetchNextPage: () => {
-			if (history.hasNextPage && !history.isFetchingNextPage && history.error === null) {
+			if (!isPreviousOrder && history.hasNextPage && !history.isFetching && history.error === null) {
 				void history.fetchNextPage();
 			}
 		},
 		back: () => {
-			returnFocusToRef.current = variableKey;
 			void navigate({
 				to: '.',
 				search: (current) => ({

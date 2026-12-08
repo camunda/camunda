@@ -19,6 +19,8 @@ import {variableHistoryItemSearchResultSchema} from './gen/zod/variableHistoryIt
 import type {VariableHistoryItemSearchQuery} from './gen/types/VariableHistoryItemSearchQuery';
 import type {VariableHistoryItemSearchQueryResult} from './gen/types/VariableHistoryItemSearchQueryResult';
 import type {VariableHistoryItemSearchResult} from './gen/types/VariableHistoryItemSearchResult';
+import type {VariableHistoryItemResult} from './gen/types/VariableHistoryItemResult';
+import {variableHistoryItemResultSchema} from './gen/zod/variableHistoryItemResultSchema';
 import type {VariableHistoryItemVariableOperationTypeEnumKey} from './gen/types/VariableHistoryItemVariableOperationTypeEnum';
 
 // The search result is used because it includes `isTruncated`. `GET /variables/{key}` returns `VariableResult`, which has no `isTruncated`.
@@ -33,6 +35,9 @@ type QueryVariablesResponseBody = VariableSearchQueryResult;
 
 const variableHistoryItemSchema = variableHistoryItemSearchResultSchema;
 type VariableHistoryItem = VariableHistoryItemSearchResult;
+
+const getVariableHistoryItemResponseBodySchema = variableHistoryItemResultSchema;
+type GetVariableHistoryItemResponseBody = VariableHistoryItemResult;
 
 const queryVariableHistoryRequestBodySchema = variableHistoryItemSearchQuerySchema;
 type QueryVariableHistoryRequestBody = VariableHistoryItemSearchQuery;
@@ -59,14 +64,21 @@ const queryVariableHistory = {
 		`/${API_VERSION}/variables/history/search${truncateValues !== undefined ? `?truncateValues=${truncateValues}` : ''}` as const,
 } as const satisfies Endpoint<{truncateValues?: boolean}>;
 
+const getVariableHistoryItem = {
+	method: 'GET',
+	getUrl: ({variableHistoryItemKey}) => `/${API_VERSION}/variables/history/${variableHistoryItemKey}` as const,
+} as const satisfies Endpoint<Pick<VariableHistoryItem, 'variableHistoryItemKey'>>;
+
 export {
 	getVariable,
 	queryVariables,
 	queryVariableHistory,
+	getVariableHistoryItem,
 	variableSchema,
 	queryVariablesRequestBodySchema,
 	queryVariablesResponseBodySchema,
 	variableHistoryItemSchema,
+	getVariableHistoryItemResponseBodySchema,
 	queryVariableHistoryRequestBodySchema,
 	queryVariableHistoryResponseBodySchema,
 };
@@ -76,6 +88,7 @@ export type {
 	QueryVariablesRequestBody,
 	QueryVariablesResponseBody,
 	VariableHistoryItem,
+	GetVariableHistoryItemResponseBody,
 	QueryVariableHistoryRequestBody,
 	QueryVariableHistoryResponseBody,
 	VariableHistoryVariableOperationType,
