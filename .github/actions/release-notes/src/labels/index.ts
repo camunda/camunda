@@ -1,9 +1,9 @@
-import { githubHeaders, repoApiUrl } from '../github';
+import { fetchJsonWithRetry, fetchWithRetry, githubHeaders, repoApiUrl } from '../github';
 import type { GateOutcome, PolicyOutcome } from '../types';
 
 /**
  * Syncs the display-only `no-issue` label to the PR-issue-link check only
- * (not title). Best-effort like the sticky comment: a sync failure never
+ * (not title). Best-effort like the blocking review: a sync failure never
  * fails the gate, and it runs regardless of `enforce` — informational, not
  * a blocking mechanism.
  */
@@ -41,7 +41,8 @@ export async function syncNoIssueLabel(api: LabelApi, gate: GateOutcome): Promis
   return action;
 }
 
-/** issue-labels API over plain fetch — same rationale as GithubCommentApi. */
+/** issue-labels API over `fetchWithRetry`, like GithubReviewApi: throttles and
+ *  5xx back off, while the 404/422 this adapter handles return at once. */
 export class GithubLabelApi implements LabelApi {
   private readonly repoUrl: string;
   private readonly headers: Record<string, string>;
@@ -57,14 +58,13 @@ export class GithubLabelApi implements LabelApi {
   }
 
   async list(): Promise<string[]> {
-    // No pagination (unlike GithubCommentApi): GitHub caps an issue/PR at 100
+    // No pagination (unlike GithubReviewApi): GitHub caps an issue/PR at 100
     // labels, so a single per_page=100 page is always the complete set.
-    const res = await fetch(`${this.repoUrl}/issues/${this.issueNumber}/labels?per_page=100`, {
+    const res = await fetchJsonWithRetry<{ name: string }[]>(`${this.repoUrl}/issues/${this.issueNumber}/labels?per_page=100`, {
       headers: this.headers,
     });
     if (!res.ok) throw new Error(`GitHub API ${res.status} listing labels on #${this.issueNumber}`);
-    const data = (await res.json()) as { name: string }[];
-    return data.map((label) => label.name);
+    return res.data.map((label) => label.name);
   }
 
   async add(label: string): Promise<void> {
@@ -82,7 +82,7 @@ export class GithubLabelApi implements LabelApi {
   }
 
   async remove(label: string): Promise<void> {
-    const res = await fetch(`${this.repoUrl}/issues/${this.issueNumber}/labels/${encodeURIComponent(label)}`, {
+    const res = await fetchWithRetry(`${this.repoUrl}/issues/${this.issueNumber}/labels/${encodeURIComponent(label)}`, {
       method: 'DELETE',
       headers: this.headers,
     });
@@ -93,7 +93,7 @@ export class GithubLabelApi implements LabelApi {
   }
 
   private postLabel(label: string): Promise<Response> {
-    return fetch(`${this.repoUrl}/issues/${this.issueNumber}/labels`, {
+    return fetchWithRetry(`${this.repoUrl}/issues/${this.issueNumber}/labels`, {
       method: 'POST',
       headers: this.headers,
       body: JSON.stringify({ labels: [label] }),
@@ -101,7 +101,7 @@ export class GithubLabelApi implements LabelApi {
   }
 
   private async ensureLabelExists(label: string): Promise<void> {
-    const res = await fetch(`${this.repoUrl}/labels`, {
+    const res = await fetchWithRetry(`${this.repoUrl}/labels`, {
       method: 'POST',
       headers: this.headers,
       body: JSON.stringify({ name: label, color: NO_ISSUE_LABEL_COLOR, description: NO_ISSUE_LABEL_DESCRIPTION }),
