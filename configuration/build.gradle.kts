@@ -70,7 +70,6 @@ dependencies {
   implementation(project(":zeebe-broker"))
   implementation(project(":zeebe-cluster-config-api"))
   implementation(project(":zeebe-scheduler"))
-  implementation(project(":zeebe-backup"))
   implementation(project(":zeebe-backup-store-azure"))
   implementation(project(":zeebe-backup-store-s3"))
   implementation(project(":zeebe-db"))
@@ -106,6 +105,7 @@ dependencies {
   testImplementation(libs.org.springframework.boot.spring.boot.test)
   testImplementation(libs.org.apache.logging.log4j.log4j.core.test)
   testImplementation(libs.org.apache.logging.log4j.log4j.api)
+  testImplementation(project(":zeebe-backup"))
   testImplementation(project(":zeebe-test-util"))
   testImplementation(project(":webapps-schema"))
 }

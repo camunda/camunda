@@ -92,6 +92,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 
@@ -2147,6 +2148,54 @@ final class BackupEndpointTest {
               new CheckpointStateResponse.PartitionCheckpointState(
                   partitionId, 1L, CheckpointType.MARKER, 20L, 10L)));
       return response;
+    }
+  }
+
+  @Nested
+  class BackupIdGenerationRules {
+
+    @ParameterizedTest
+    @EnumSource(
+        value = SecondaryStorageType.class,
+        names = {"elasticsearch", "opensearch"})
+    void shouldKeepCallerChosenBackupIdsOnDocumentStoresEvenWhenContinuous(
+        final SecondaryStorageType secondaryStorageType) {
+      final var config = new Camunda();
+      config.getData().getSecondaryStorage().setType(secondaryStorageType);
+      config.getData().getPrimaryStorage().getBackup().setContinuous(true);
+      config.getData().getPrimaryStorage().getBackup().setLogUploadInterval(Duration.ofMinutes(1));
+
+      assertThat(BackupEndpoint.generatesBackupIds(config)).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = SecondaryStorageType.class,
+        names = {"rdbms", "none"})
+    void shouldGenerateBackupIdsOnNonDocumentStoresWhenContinuousOrScheduled(
+        final SecondaryStorageType secondaryStorageType) {
+      final var manual = new Camunda();
+      manual.getData().getSecondaryStorage().setType(secondaryStorageType);
+      assertThat(BackupEndpoint.generatesBackupIds(manual)).isFalse();
+
+      final var continuous = new Camunda();
+      continuous.getData().getSecondaryStorage().setType(secondaryStorageType);
+      continuous.getData().getPrimaryStorage().getBackup().setContinuous(true);
+      assertThat(BackupEndpoint.generatesBackupIds(continuous)).isTrue();
+
+      final var scheduled = new Camunda();
+      scheduled.getData().getSecondaryStorage().setType(secondaryStorageType);
+      scheduled.getData().getPrimaryStorage().getBackup().setSchedule("PT1H");
+      assertThat(BackupEndpoint.generatesBackupIds(scheduled)).isTrue();
+
+      final var checkpointed = new Camunda();
+      checkpointed.getData().getSecondaryStorage().setType(secondaryStorageType);
+      checkpointed
+          .getData()
+          .getPrimaryStorage()
+          .getBackup()
+          .setCheckpointInterval(Duration.ofMinutes(5));
+      assertThat(BackupEndpoint.generatesBackupIds(checkpointed)).isTrue();
     }
   }
 }

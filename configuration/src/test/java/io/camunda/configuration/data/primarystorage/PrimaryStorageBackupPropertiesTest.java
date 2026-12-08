@@ -17,7 +17,6 @@ import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.beans.BrokerBasedProperties;
-import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.backup.schedule.Schedule.CronSchedule;
 import io.camunda.zeebe.backup.schedule.Schedule.IntervalSchedule;
@@ -28,7 +27,6 @@ import java.util.Map;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
@@ -855,45 +853,6 @@ public class PrimaryStorageBackupPropertiesTest {
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("Backup schedule is mandatory")
           .hasMessageContaining("camunda.data.primary-storage.backup.schedule");
-    }
-  }
-
-  @Nested
-  class BackupIdGenerationRules {
-
-    @ParameterizedTest
-    @EnumSource(
-        value = SecondaryStorageType.class,
-        names = {"elasticsearch", "opensearch"})
-    void shouldKeepCallerChosenBackupIdsOnDocumentStoresEvenWhenContinuous(
-        final SecondaryStorageType secondaryStorageType) {
-      final var backup = new PrimaryStorageBackup();
-      backup.setContinuous(true);
-      backup.setLogUploadInterval(Duration.ofMinutes(1));
-
-      assertThat(backup.generatesBackupIds(secondaryStorageType)).isFalse();
-    }
-
-    @ParameterizedTest
-    @EnumSource(
-        value = SecondaryStorageType.class,
-        names = {"rdbms", "none"})
-    void shouldGenerateBackupIdsOnNonDocumentStoresWhenContinuousOrScheduled(
-        final SecondaryStorageType secondaryStorageType) {
-      final var manual = new PrimaryStorageBackup();
-      assertThat(manual.generatesBackupIds(secondaryStorageType)).isFalse();
-
-      final var continuous = new PrimaryStorageBackup();
-      continuous.setContinuous(true);
-      assertThat(continuous.generatesBackupIds(secondaryStorageType)).isTrue();
-
-      final var scheduled = new PrimaryStorageBackup();
-      scheduled.setSchedule("PT1H");
-      assertThat(scheduled.generatesBackupIds(secondaryStorageType)).isTrue();
-
-      final var checkpointed = new PrimaryStorageBackup();
-      checkpointed.setCheckpointInterval(Duration.ofMinutes(5));
-      assertThat(checkpointed.generatesBackupIds(secondaryStorageType)).isTrue();
     }
   }
 

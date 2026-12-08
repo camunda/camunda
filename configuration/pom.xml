@@ -209,6 +209,7 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-backup</artifactId>
+      <scope>test</scope>
     </dependency>
 
     <dependency>

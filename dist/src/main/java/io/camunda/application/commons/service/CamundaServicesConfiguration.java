@@ -94,6 +94,7 @@ import io.camunda.zeebe.gateway.impl.job.ActivateJobsHandler;
 import io.camunda.zeebe.gateway.impl.probe.LongPollingActivateProbesHandler;
 import io.camunda.zeebe.gateway.rest.config.GatewayRestConfiguration;
 import io.camunda.zeebe.rebalance.RebalanceRequestSender;
+import io.camunda.zeebe.shared.management.BackupEndpoint;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -622,9 +623,8 @@ public class CamundaServicesConfiguration {
 
   /**
    * Builds the per-tenant runtime-backup port, mirroring the wiring of the {@code backupRuntime}
-   * actuator ({@code BackupEndpoint}): delegates backup-id generation mode to {@link
-   * io.camunda.configuration.data.primarystorage.PrimaryStorageBackup#generatesBackupIds} so
-   * document-based secondary storages keep caller-chosen IDs even with continuous backups enabled.
+   * actuator ({@link BackupEndpoint#generatesBackupIds}): document-based secondary storages keep
+   * caller-chosen IDs even with continuous backups enabled.
    *
    * <p>The port is what both the per-tenant and the cluster-wide service are built on, so the mode
    * the per-tenant endpoint enforces is by construction the mode the cluster-wide one reports.
@@ -632,8 +632,7 @@ public class CamundaServicesConfiguration {
   private static PhysicalTenantBackupPort runtimeBackupPort(
       final String tenantId, final Camunda tenantConfig, final BrokerClient brokerClient) {
     final var backupCfg = tenantConfig.getData().getPrimaryStorage().getBackup();
-    final var backupIdGenerated =
-        backupCfg.generatesBackupIds(tenantConfig.getData().getSecondaryStorage().getType());
+    final var backupIdGenerated = BackupEndpoint.generatesBackupIds(tenantConfig);
     final var backupApi =
         new BackupRequestHandler(brokerClient, new CheckpointIdGenerator(backupCfg.getOffset()));
     return new PhysicalTenantBackupPort(tenantId, backupApi, backupIdGenerated);

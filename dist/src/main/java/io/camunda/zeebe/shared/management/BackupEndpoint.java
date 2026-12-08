@@ -30,6 +30,7 @@ import io.camunda.zeebe.backup.client.api.BackupStatus;
 import io.camunda.zeebe.backup.client.api.PartitionBackupStatus;
 import io.camunda.zeebe.backup.client.api.State;
 import io.camunda.zeebe.backup.common.CheckpointIdGenerator;
+import io.camunda.zeebe.backup.schedule.Schedule;
 import io.camunda.zeebe.backup.schedule.Schedule.NoneSchedule;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.client.api.BrokerErrorException;
@@ -794,11 +795,26 @@ public final class BackupEndpoint {
     return backups;
   }
 
+  /**
+   * Whether the cluster generates backup IDs itself (callers must omit them). Document-based
+   * secondary storages (Elasticsearch and OpenSearch) keep caller-chosen IDs, even with continuous
+   * backups enabled, because index snapshots are coordinated with the same ID by the operator.
+   */
+  public static boolean generatesBackupIds(final Camunda physicalTenantConfig) {
+    final var secondaryStorageType = physicalTenantConfig.getData().getSecondaryStorage().getType();
+    if (secondaryStorageType.isElasticSearch() || secondaryStorageType.isOpenSearch()) {
+      return false;
+    }
+    final var backup = physicalTenantConfig.getData().getPrimaryStorage().getBackup();
+    return backup.isContinuous()
+        || !(Schedule.parseSchedule(backup.getSchedule()) instanceof NoneSchedule)
+        || (backup.getCheckpointInterval() != null && !backup.getCheckpointInterval().isZero());
+  }
+
   private static PhysicalTenantBackup physicalTenantBackup(
       final BrokerClient client, final Camunda physicalTenantConfig) {
     final var backup = physicalTenantConfig.getData().getPrimaryStorage().getBackup();
-    final var generatesIds =
-        backup.generatesBackupIds(physicalTenantConfig.getData().getSecondaryStorage().getType());
+    final var generatesIds = generatesBackupIds(physicalTenantConfig);
     return new PhysicalTenantBackup(
         new BackupRequestHandler(client, new CheckpointIdGenerator(backup.getOffset())),
         generatesIds);
