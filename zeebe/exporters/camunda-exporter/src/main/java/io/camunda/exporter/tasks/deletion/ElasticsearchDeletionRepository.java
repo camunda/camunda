@@ -77,6 +77,7 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
             .requestCache(false)
             .allowNoIndices(true)
             .ignoreUnavailable(true)
+            .allowPartialSearchResults(false)
             .query(
                 finishedProcessInstancesQuery(
                     "now-" + retention.getMinimumAge(), partitionId, retentionMode))

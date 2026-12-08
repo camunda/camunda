@@ -75,6 +75,7 @@ public class OpensearchDeletionRepository extends OpensearchRepository
             .requestCache(false)
             .allowNoIndices(true)
             .ignoreUnavailable(true)
+            .allowPartialSearchResults(false)
             .query(
                 finishedProcessInstancesQuery(
                     "now-" + retention.getMinimumAge(), partitionId, retentionMode))
