@@ -1921,18 +1921,64 @@ jobs:
           minimus: true
       # Consume the shared distball instead of a ~15 min reactor build; GitHub-hosted,
       # so it stays on the GHA artifact API.
-      - name: Download distball
+      # An artifact download can stall without erroring until the job times out (INC-9674),
+      # while a fresh attempt on the same runner finishes in seconds. So each download gets a
+      # bounded second attempt. Healthy downloads take <15s; 3m leaves room for a slow runner.
+      # Attempts are literal copies (no retry for `uses:`, and `timeout-minutes` is ignored
+      # inside composite actions): keep them in sync.
+      - name: Download distball (attempt 1 of 2)
+        id: download-distball-1
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distball-${{ github.run_id }}
+          path: dist/target/
+      - name: Remove partial distball download
+        if: steps.download-distball-1.outcome == 'failure'
+        run: |
+          rm -rf dist/target
+      - name: Download distball (attempt 2 of 2)
+        id: download-distball-2
+        if: steps.download-distball-1.outcome == 'failure'
+        timeout-minutes: 3
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: distball-${{ github.run_id }}
           path: dist/target/
       # Restore the io.camunda SNAPSHOTs archived by build-distball for the `mvn -pl dist/
       # verify` step below (the GHA Maven cache doesn't carry locally-installed SNAPSHOTs).
-      - name: Download local Maven SNAPSHOT artifacts
+      - name: Download local Maven SNAPSHOT artifacts (attempt 1 of 2)
+        id: download-m2-installed-1
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: m2-installed-${{ github.run_id }}
           path: ${{ runner.temp }}
+      - name: Remove partial local Maven SNAPSHOT artifacts download
+        if: steps.download-m2-installed-1.outcome == 'failure'
+        run: |
+          rm -f "${RUNNER_TEMP}/m2-installed.tar"
+      - name: Download local Maven SNAPSHOT artifacts (attempt 2 of 2)
+        id: download-m2-installed-2
+        if: steps.download-m2-installed-1.outcome == 'failure'
+        timeout-minutes: 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m2-installed-${{ github.run_id }}
+          path: ${{ runner.temp }}
+      - name: Report artifact downloads recovered by a retry
+        if: steps.download-distball-2.outcome == 'success' || steps.download-m2-installed-2.outcome == 'success'
+        env:
+          DISTBALL_RETRY: ${{ steps.download-distball-2.outcome }}
+          M2_INSTALLED_RETRY: ${{ steps.download-m2-installed-2.outcome }}
+        run: |
+          for artifact in "distball:${DISTBALL_RETRY}" "m2-installed:${M2_INSTALLED_RETRY}"; do
+            if [[ "${artifact#*:}" == "success" ]]; then
+              echo "::warning::The ${artifact%%:*} download failed or stalled and recovered on attempt 2."
+            fi
+          done
       - name: Restore local Maven SNAPSHOT artifacts
         shell: bash
         run: |
