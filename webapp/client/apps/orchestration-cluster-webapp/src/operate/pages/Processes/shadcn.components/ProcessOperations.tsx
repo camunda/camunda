@@ -9,10 +9,13 @@
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useIsMutating, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useNavigate} from '@tanstack/react-router';
 import {Badge, Link, Spinner, Tooltip, TooltipContent, TooltipTrigger} from '@camunda/design-system';
+import {CirclePause} from '@camunda/design-system/icons';
 import type {ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {DrainingTag} from '#/operate/components/DrainingTag/shadcn.components/DrainingTag';
 import {DangerButton} from '#/operate/shared/OperationItem/shadcn.components/DangerButton';
+import {OperationItem} from '#/operate/shared/OperationItem/shadcn.components/OperationItem';
 import {OperationItems} from '#/operate/shared/OperationItems/shadcn.components/OperationItems';
 import {DeleteDefinitionModal} from '#/operate/shared/DeleteDefinitionModal/shadcn.components/DeleteDefinitionModal';
 import {StructuredList} from '#/operate/shared/StructuredList/shadcn.components/StructuredList';
@@ -21,8 +24,11 @@ import {drainingProcessDefinitionsQuery} from '#/operate/pages/Dashboard/Instanc
 import {request, type RequestError} from '#/shared/http/request';
 import {endpoints} from '#/shared/http/endpoints';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
+import {OPERATE_BASE} from '#/shared/operateBase';
 import {getProcessDefinitionName} from '../getProcessDefinitionName';
 import {useDefinitionRunningInstancesCount} from '../ProcessOperations/useDefinitionRunningInstancesCount';
+import {useDefinitionSuspension, type SuspensionAction} from '../ProcessOperations/useDefinitionSuspension';
+import {SuspensionModal} from './SuspensionModal';
 
 type Props = {
 	definition: ProcessDefinition;
@@ -31,8 +37,15 @@ type Props = {
 const ProcessOperations: React.FC<Props> = ({definition}) => {
 	const {t} = useTranslation();
 	const queryClient = useQueryClient();
+	const navigate = useNavigate();
 	const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
+	const [suspensionAction, setSuspensionAction] = useState<SuspensionAction | null>(null);
 	const name = getProcessDefinitionName(definition);
+	const {changeSuspension, isPending: isSuspensionPending} = useDefinitionSuspension(
+		definition,
+		(batchOperationKey) =>
+			void navigate({to: `${OPERATE_BASE}/batch-operations/$batchOperationKey` as const, params: {batchOperationKey}}),
+	);
 
 	const {data: runningInstancesCount} = useDefinitionRunningInstancesCount(definition.processDefinitionKey);
 
@@ -65,6 +78,7 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 
 	const {data: draining} = useQuery(drainingProcessDefinitionsQuery());
 	const isDeleted = definition.state === 'DELETED';
+	const isSuspended = definition.state === 'SUSPENDED';
 	const isDraining =
 		!isDeleted && (definition.state === 'DRAINING' || !!draining?.byKey.has(definition.processDefinitionKey));
 	const hasRunningInstances = (runningInstancesCount ?? 0) > 0;
@@ -73,6 +87,9 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 		<>
 			<div className="ml-auto flex shrink-0 items-center gap-2 pl-4">
 				{isOperationRunning && <Spinner accessibleLabel={t('operate.processes.definitionDeletion.loadingMessage')} />}
+				{isSuspensionPending && (
+					<Spinner accessibleLabel={t('operate.processes.definitionSuspension.loadingMessage')} />
+				)}
 				{isDraining ? (
 					<DrainingTag
 						label={t('operate.dashboard.draining')}
@@ -93,7 +110,33 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 								</TooltipContent>
 							</Tooltip>
 						)}
+						{isSuspended && (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Badge variant="warning" tabIndex={0}>
+										<CirclePause data-icon="inline-start" aria-hidden="true" />
+										{t('operate.processes.definitionSuspension.suspended')}
+									</Badge>
+								</TooltipTrigger>
+								<TooltipContent side="left" align="start">
+									{t('operate.processes.definitionSuspension.suspendedDescription')}
+								</TooltipContent>
+							</Tooltip>
+						)}
 						<OperationItems>
+							{!isDeleted && (
+								<OperationItem
+									type={isSuspended ? 'RESUME_PROCESS_INSTANCE' : 'SUSPEND_PROCESS_INSTANCE'}
+									title={t(
+										isSuspended
+											? 'operate.processes.definitionSuspension.resumeButtonTitle'
+											: 'operate.processes.definitionSuspension.suspendButtonTitle',
+										{name, version: definition.version},
+									)}
+									disabled={isSuspensionPending}
+									onClick={() => setSuspensionAction(isSuspended ? 'resume' : 'suspend')}
+								/>
+							)}
 							<DangerButton
 								type="DELETE"
 								hasResponsiveLabel
@@ -175,6 +218,18 @@ const ProcessOperations: React.FC<Props> = ({definition}) => {
 					deleteDefinition();
 				}}
 			/>
+			{suspensionAction !== null && (
+				<SuspensionModal
+					action={suspensionAction}
+					name={name}
+					version={definition.version}
+					onClose={() => setSuspensionAction(null)}
+					onConfirm={(includeProcessInstances) => {
+						setSuspensionAction(null);
+						changeSuspension({action: suspensionAction, includeProcessInstances});
+					}}
+				/>
+			)}
 		</>
 	);
 };

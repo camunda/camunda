@@ -8,14 +8,17 @@
 
 import {test, expect} from '#/pw-modules/test-extend';
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
 import {
 	mockCurrentUserEndpoint,
 	mockGetIncidentProcessInstanceStatisticsByErrorEndpoint,
 	mockGetProcessDefinitionInstanceStatisticsEndpoint,
+	mockGetProcessDefinitionEndpoint,
 	mockGetProcessDefinitionStatisticsEndpoint,
 	mockGetProcessDefinitionXmlEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
 	mockQueryProcessInstancesEndpoint,
+	mockResumeProcessDefinitionsEndpoint,
 	mockSystemConfigurationEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 import {createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
@@ -104,6 +107,60 @@ test.describe('Operate Processes DS preview (/operate-preview/processes)', () =>
 		await expect(panel.getByRole('button', {name: /Process ID/})).toBeVisible();
 		await expect(panel.getByRole('region', {name: 'Diagram', exact: true})).toBeVisible();
 		await expect(panel.getByRole('heading', {name: 'Select a process'})).toBeHidden();
+	});
+
+	test('should resume a suspended version and show it as active once Operate reports it', async ({
+		network,
+		page,
+		operatePreviewProcessesPage,
+	}) => {
+		const suspended = createProcessDefinition({
+			processDefinitionId: 'order',
+			name: 'Order process',
+			processDefinitionKey: '2251799813685279',
+			version: 1,
+			state: 'SUSPENDED',
+		});
+		const active = {...suspended, state: 'ACTIVE' as const};
+		network.use(
+			mockQueryProcessDefinitionsEndpoint({
+				schema: z.object({filter: z.object({processDefinitionId: z.object({$eq: z.literal('order')})})}),
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [suspended]})),
+				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+			}),
+			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text(BPMN_XML)}),
+			mockGetProcessDefinitionStatisticsEndpoint({
+				successResponse: HttpResponse.json(createGetProcessDefinitionStatisticsResponse([])),
+			}),
+			mockResumeProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json({
+					processDefinitions: [
+						{processDefinitionKey: suspended.processDefinitionKey, processDefinitionVersion: 1, outcome: 'RESUMED'},
+					],
+					batchOperationKey: null,
+				}),
+			}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(active)}),
+		);
+		await operatePreviewProcessesPage.goto('?active=true&process=order&version=1');
+		const panel = operatePreviewProcessesPage.diagramPanel;
+
+		await expect(panel.getByText('Suspended', {exact: true})).toBeVisible();
+		await panel.getByRole('button', {name: 'Resume Process Definition "Order process - Version 1"'}).click();
+		network.use(
+			mockQueryProcessDefinitionsEndpoint({
+				schema: z.object({filter: z.object({processDefinitionId: z.object({$eq: z.literal('order')})})}),
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [active]})),
+				failureResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+			}),
+		);
+		await page.getByRole('dialog').getByRole('button', {name: 'Resume', exact: true}).click();
+
+		await expect(page.getByText('Version 1 resumed', {exact: true})).toBeVisible();
+		await expect(panel.getByText('Suspended', {exact: true})).toBeHidden();
+		await expect(
+			panel.getByRole('button', {name: 'Suspend Process Definition "Order process - Version 1"'}),
+		).toBeEnabled();
 	});
 
 	test('should keep the Carbon Processes route working', async ({network, operateProcessesPage, page}) => {
