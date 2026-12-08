@@ -63,7 +63,7 @@ public class DbDistributionState implements MutableDistributionState {
       pendingCompletionColumnFamily;
 
   /**
-   * [reference id | distribution key] => [DbNil]: findDistributionByReference and completeCommand
+   * [reference id | distribution key] => [DbNil]: findDistributionByReference and completeDeferral
    * know only the reference, so they find its distributions by that prefix.
    */
   private final ColumnFamily<DbCompositeKey<DbString, DbLong>, DbNil>

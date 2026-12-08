@@ -371,11 +371,11 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * Acknowledges that a command was distributed to another partition successfully. A deferral first
    * defers this partition's completion of the work that the command starts here: the distributing
    * partition writes COMPLETED only after this partition completed it with {@link
-   * #completeCommand}. The acknowledgement tells the distributing partition whether this partition
+   * #completeDeferral}. The acknowledgement tells the distributing partition whether this partition
    * deferred. Deferring the same work again does nothing. The distributing partition defers with
    * {@link DistributionRequestBuilder#deferCompletion(long)} instead.
    *
-   * <p><b>A feature that defers MUST eventually call {@link #completeCommand} for the deferred
+   * <p><b>A feature that defers MUST eventually call {@link #completeDeferral} for the deferred
    * work.</b> Otherwise the distribution never completes, its onAllCompleted hook never runs, and
    * its state is never cleaned up.
    *
@@ -510,7 +510,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    * @param intent the intent of the distributed command
    * @param referenceKey the feature's identifier of the deferred work
    */
-  public void completeCommand(
+  public void completeDeferral(
       final ValueType valueType, final Intent intent, final long referenceKey) {
     final var reference = DistributionReference.of(valueType, intent, referenceKey);
     final var deferredDistributionKeys =
@@ -784,10 +784,10 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     /**
      * Defers completing this partition's own work that the distributed command starts: COMPLETED is
      * written only after this partition completed it with {@link
-     * CommandDistributionBehavior#completeCommand} and the reference key. If this partition has no
-     * work left, call completeCommand right after distributing, in the same processing step. <b>The
-     * feature MUST eventually call completeCommand for this work</b>, otherwise the distribution
-     * never completes and its state is never cleaned up.
+     * CommandDistributionBehavior#completeDeferral} and the reference key. If this partition has no
+     * work left, call completeDeferral right after distributing, in the same processing step.
+     * <b>The feature MUST eventually call completeDeferral for this work</b>, otherwise the
+     * distribution never completes and its state is never cleaned up.
      *
      * <p>Together with the distributed command's value type and intent, the reference key is the
      * distribution's reference: this partition can find the distribution by it until it completes,

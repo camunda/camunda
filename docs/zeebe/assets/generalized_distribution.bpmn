@@ -172,11 +172,11 @@ This keeps doubling until we reach a maximum of a 5 minute interval between retr
       <bpmn:text>Deletes the record metadata and the record value from the state</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:textAnnotation id="TextAnnotation_DistributingDefer">
-      <bpmn:text>To name its work, the processor calls deferCompletion(referenceKey) on the builder: COMPLETION_DEFERRED follows STARTED and makes this partition a pending completion. Without own work left, it calls completeCommand right after distributing. Without receivers, FINISH follows right away.</bpmn:text>
+      <bpmn:text>To name its work, the processor calls deferCompletion(referenceKey) on the builder: COMPLETION_DEFERRED follows STARTED and makes this partition a pending completion. Without own work left, it calls completeDeferral right after distributing. Without receivers, FINISH follows right away.</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="Association_DistributingDefer" sourceRef="Event_0cqiga2" targetRef="TextAnnotation_DistributingDefer" />
     <bpmn:textAnnotation id="TextAnnotation_OwnCompletion">
-      <bpmn:text>Includes this partition if it deferred its own work: its completeCommand(valueType, intent, referenceKey) completes its share inline, writing DEFERRAL_COMPLETED and PARTITION_COMPLETED, plus COMPLETED and the hook if finished. Receivers send COMPLETE_PARTITION</bpmn:text>
+      <bpmn:text>Includes this partition if it deferred its own work: its completeDeferral(valueType, intent, referenceKey) completes its share inline, writing DEFERRAL_COMPLETED and PARTITION_COMPLETED, plus COMPLETED and the hook if finished. Receivers send COMPLETE_PARTITION</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="Association_OwnCompletion" sourceRef="Activity_ForEachDeferring" targetRef="TextAnnotation_OwnCompletion" />
     <bpmn:association id="Association_0qhjuz0" sourceRef="Activity_1rt2724" targetRef="TextAnnotation_1jcsow8" />
@@ -241,7 +241,7 @@ The key of this command is generated on the distributing partition. As the parti
     <bpmn:association id="Association_1nnzpni" sourceRef="Event_15yqpir" targetRef="TextAnnotation_1majpbp" />
     <bpmn:association id="Association_1ub0jzy" sourceRef="Event_0bxvlp4" targetRef="TextAnnotation_0ofyx1u" />
     <bpmn:textAnnotation id="TextAnnotation_CompleteSent">
-      <bpmn:text>completeCommand(valueType, intent, referenceKey) distributes COMPLETE_PARTITION back to the distributing partition, retried until acknowledged</bpmn:text>
+      <bpmn:text>completeDeferral(valueType, intent, referenceKey) distributes COMPLETE_PARTITION back to the distributing partition, retried until acknowledged</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="Association_CompleteSent" sourceRef="Event_CompleteSent" targetRef="TextAnnotation_CompleteSent" />
   </bpmn:process>
