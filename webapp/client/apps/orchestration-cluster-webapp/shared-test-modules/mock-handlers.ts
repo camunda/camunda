@@ -242,6 +242,16 @@ const mockDeleteResourceEndpoint = createEndpointMock({
 	method: endpoints.deleteResource.method,
 });
 
+const mockSuspendProcessDefinitionsEndpoint = createEndpointMock({
+	endpoint: endpoints.suspendProcessDefinitions.getUrl(),
+	method: endpoints.suspendProcessDefinitions.method,
+});
+
+const mockResumeProcessDefinitionsEndpoint = createEndpointMock({
+	endpoint: endpoints.resumeProcessDefinitions.getUrl(),
+	method: endpoints.resumeProcessDefinitions.method,
+});
+
 const mockGetDecisionDefinitionXmlEndpoint = createEndpointMock({
 	endpoint: endpoints.getDecisionDefinitionXml.getUrl({decisionDefinitionKey: ':decisionDefinitionKey'}),
 	method: endpoints.getDecisionDefinitionXml.method,
@@ -865,6 +875,8 @@ export {
 	mockCreateDecisionInstancesDeletionBatchOperationEndpoint,
 	mockGetDecisionDefinitionXmlEndpoint,
 	mockDeleteResourceEndpoint,
+	mockSuspendProcessDefinitionsEndpoint,
+	mockResumeProcessDefinitionsEndpoint,
 	mockQueryAuditLogsEndpoint,
 	mockGetProcessInstanceCallHierarchyEndpoint,
 	mockGetProcessInstanceWaitStateStatisticsEndpoint,
