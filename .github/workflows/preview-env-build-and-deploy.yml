@@ -213,7 +213,7 @@ jobs:
     # Sanitize the branch name to remove dependabot/,renovate/ and transform the name
     - id: sanitize
       if: inputs.app-name == ''
-      uses: camunda/infra-global-github-actions/sanitize-branch-name@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # sanitize-branch-name-1.0.0
+      uses: camunda/infra-global-github-actions/sanitize-branch-name@9547751e1748d096c559639f012fd6c20315e8ab # sanitize-branch-name-1.0.1
       with:
         branch: ${{ github.head_ref }}
         max_length: '15'
