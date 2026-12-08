@@ -23,6 +23,7 @@ import {
 	mockQueryElementInstanceIncidentsEndpoint,
 	mockQueryElementInstanceInspectionEndpoint,
 	mockQueryVariablesEndpoint,
+	mockQueryAuditLogsEndpoint,
 	mockQueryAgentInstancesEndpoint,
 	mockQueryAgentInstanceHistoryEndpoint,
 	mockSystemConfigurationEndpoint,
@@ -33,6 +34,7 @@ import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
 import {createCallHierarchy} from '#/shared-test-modules/api-mocks/call-hierarchy';
 import {createIncident} from '#/shared-test-modules/api-mocks/incidents';
+import {createAuditLog, createQueryAuditLogsResponse} from '#/shared-test-modules/api-mocks/audit-logs';
 import {
 	createElementInstance,
 	createQueryElementInstancesResponse,
@@ -803,5 +805,102 @@ test.describe('Operate Process Instance DS preview (/operate-preview/processes/:
 		await page.getByRole('button', {name: 'Try again'}).click();
 
 		await expect(operatePreviewProcessInstancePage.header).toBeVisible();
+	});
+
+	test.describe('pinned columns and responsive filters', () => {
+		const incidents = HttpResponse.json(
+			createPaginatedResponse({
+				items: [
+					createIncident({incidentKey: '1', errorMessage: 'No more retries left.'}),
+					createIncident({incidentKey: '2', errorMessage: 'Payment failed'}),
+					createIncident({incidentKey: '3', errorMessage: 'Invoice rejected'}),
+				],
+				page: {totalItems: 3, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+			}),
+		);
+
+		test.beforeEach(({network}) => {
+			network.use(
+				mockGetProcessInstanceEndpoint({
+					successResponse: HttpResponse.json(
+						createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, hasIncident: true}),
+					),
+				}),
+				mockQueryProcessInstanceIncidentsEndpoint({successResponse: incidents}),
+				mockQueryElementInstanceIncidentsEndpoint({successResponse: incidents}),
+				mockQueryAuditLogsEndpoint({
+					successResponse: HttpResponse.json(createQueryAuditLogsResponse({items: [createAuditLog()]})),
+				}),
+			);
+		});
+
+		test('should place the Operations Log filter labels inline with their controls on a wide viewport', async ({
+			operatePreviewProcessInstancePage,
+			page,
+		}) => {
+			await page.setViewportSize({width: 1440, height: 900});
+			await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/operations-log');
+
+			await expect
+				.poll(async () => {
+					const label = await operatePreviewProcessInstancePage.tabPanel
+						.getByText('Operation type', {exact: true})
+						.boundingBox();
+					const control = await operatePreviewProcessInstancePage.tabPanel
+						.getByRole('combobox', {name: 'Operation type'})
+						.boundingBox();
+					return control!.y < label!.y + label!.height;
+				})
+				.toBe(true);
+		});
+
+		test('should stack the Operations Log filter labels above their controls', async ({
+			operatePreviewProcessInstancePage,
+			page,
+		}) => {
+			await page.setViewportSize({width: 480, height: 900});
+			await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/operations-log');
+
+			await expect
+				.poll(async () => {
+					const label = await operatePreviewProcessInstancePage.tabPanel
+						.getByText('Operation type', {exact: true})
+						.boundingBox();
+					const control = await operatePreviewProcessInstancePage.tabPanel
+						.getByRole('combobox', {name: 'Operation type'})
+						.boundingBox();
+					return control!.y >= label!.y + label!.height;
+				})
+				.toBe(true);
+		});
+
+		test.describe('on a narrow viewport', () => {
+			test.beforeEach(async ({page}) => {
+				await page.setViewportSize({width: 600, height: 900});
+			});
+
+			test('should keep the Incidents operations column pinned when the table overflows', async ({
+				operatePreviewProcessInstancePage,
+			}) => {
+				await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/incidents');
+				const row = operatePreviewProcessInstancePage.incidentsTable
+					.getByRole('row')
+					.filter({hasText: 'No more retries left.'});
+
+				await expect(row.getByRole('cell').last()).toBeInViewport({ratio: 1});
+			});
+
+			test('should keep the Operations Log details column pinned when the table overflows', async ({
+				operatePreviewProcessInstancePage,
+				page,
+			}) => {
+				await operatePreviewProcessInstancePage.goto(PROCESS_INSTANCE_ID, '/operations-log');
+				const row = operatePreviewProcessInstancePage.operationsLogTable
+					.getByRole('row')
+					.filter({has: page.getByRole('cell', {name: 'Create', exact: true})});
+
+				await expect(row.getByRole('cell').last()).toBeInViewport({ratio: 1});
+			});
+		});
 	});
 });
