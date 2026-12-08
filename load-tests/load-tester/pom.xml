@@ -28,7 +28,7 @@
     <version.java>21</version.java>
 
     <!-- maven plugin versions -->
-    <plugin.version.jib>3.5.2</plugin.version.jib>
+    <plugin.version.jib>3.5.3</plugin.version.jib>
     <docker.registry>registry.camunda.cloud/team-reliability-testing</docker.registry>
   </properties>
 
