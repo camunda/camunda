@@ -280,6 +280,16 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <groupId>io.camunda.fanout</groupId>
+      <artifactId>fanout-client-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.camunda.fanout</groupId>
+      <artifactId>fanout-protocol</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>com.nimbusds</groupId>
       <artifactId>nimbus-jose-jwt</artifactId>
       <scope>test</scope>
