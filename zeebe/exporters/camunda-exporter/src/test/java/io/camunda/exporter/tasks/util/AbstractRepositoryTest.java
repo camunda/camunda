@@ -165,6 +165,36 @@ public abstract class AbstractRepositoryTest {
                   }
                 } ]
               }
+            }"""),
+        Arguments.of(
+            FilterByKeysQuery.of("rpiKey", List.of("1", "2"))
+                .inclusion("joinRelation", "processInstance")
+                .excludingKeys("piKey", List.of("1", "2")),
+            """
+            {
+              "bool" : {
+                "filter" : [ {
+                  "bool" : {
+                    "minimum_should_match" : "1",
+                    "should" : [ {
+                      "terms" : {
+                        "rpiKey" : [ "1", "2" ]
+                      }
+                    } ]
+                  }
+                }, {
+                  "term" : {
+                    "joinRelation" : {
+                      "value" : "processInstance"
+                    }
+                  }
+                } ],
+                "must_not" : [ {
+                  "terms" : {
+                    "piKey" : [ "1", "2" ]
+                  }
+                } ]
+              }
             }"""));
   }
 }

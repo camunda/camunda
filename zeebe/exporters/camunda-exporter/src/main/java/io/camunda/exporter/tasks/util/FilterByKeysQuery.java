@@ -20,14 +20,16 @@ import java.util.Map;
  * @param keysByField a map of fields -> ids used to form the basic query
  * @param inclusionFilters extra filters that must be applied
  * @param exclusionFilters filter to exclude results
+ * @param excludedKeysByField a map of fields -> ids; results matching any of them are excluded
  */
 public record FilterByKeysQuery<T>(
     Map<String, List<T>> keysByField,
     Map<String, String> inclusionFilters,
-    Map<String, String> exclusionFilters) {
+    Map<String, String> exclusionFilters,
+    Map<String, List<T>> excludedKeysByField) {
 
   private FilterByKeysQuery(final Map<String, List<T>> keysByField) {
-    this(keysByField, Map.of(), Map.of());
+    this(keysByField, Map.of(), Map.of(), Map.of());
   }
 
   private FilterByKeysQuery(final String keyFieldName, final List<T> keyValues) {
@@ -56,7 +58,10 @@ public record FilterByKeysQuery<T>(
 
   public FilterByKeysQuery<T> inclusions(final Map<String, String> inclusionFilters) {
     return new FilterByKeysQuery<>(
-        keysByField, addToMap(this.inclusionFilters, inclusionFilters), exclusionFilters);
+        keysByField,
+        addToMap(this.inclusionFilters, inclusionFilters),
+        exclusionFilters,
+        excludedKeysByField);
   }
 
   public FilterByKeysQuery<T> exclusion(final String fieldName, final String fieldValue) {
@@ -65,11 +70,22 @@ public record FilterByKeysQuery<T>(
 
   public FilterByKeysQuery<T> exclusions(final Map<String, String> exclusionFilters) {
     return new FilterByKeysQuery<>(
-        keysByField, inclusionFilters, addToMap(this.exclusionFilters, exclusionFilters));
+        keysByField,
+        inclusionFilters,
+        addToMap(this.exclusionFilters, exclusionFilters),
+        excludedKeysByField);
   }
 
-  private Map<String, String> addToMap(
-      final Map<String, String> existing, final Map<String, String> extra) {
+  public FilterByKeysQuery<T> excludingKeys(final String fieldName, final List<T> keys) {
+    return new FilterByKeysQuery<>(
+        keysByField,
+        inclusionFilters,
+        exclusionFilters,
+        addToMap(excludedKeysByField, Map.of(fieldName, keys)));
+  }
+
+  private static <V> Map<String, V> addToMap(
+      final Map<String, V> existing, final Map<String, V> extra) {
     final var newMap = new HashMap<>(existing);
     newMap.putAll(extra);
     return newMap;
