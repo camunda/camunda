@@ -75,6 +75,7 @@ public final class BufferedCommandDrainProcessorTest {
     verify(stateWriter, never()).appendFollowUpEvent(anyLong(), any(), any());
     verify(commandWriter, never()).appendFollowUpCommand(anyLong(), any(), any());
     verify(commandWriter, never()).appendIsolatedCommand(anyLong(), any(), any());
+    verify(commandWriter, never()).appendIsolatedCommand(anyLong(), any(), any(), any());
   }
 
   @Test
@@ -123,7 +124,10 @@ public final class BufferedCommandDrainProcessorTest {
     final var nextDrainValue = ArgumentCaptor.forClass(BufferedCommandRecord.class);
     verify(commandWriter)
         .appendIsolatedCommand(
-            eq(PROCESS_INSTANCE_KEY), eq(BufferedCommandIntent.DRAIN), nextDrainValue.capture());
+            eq(PROCESS_INSTANCE_KEY),
+            eq(BufferedCommandIntent.DRAIN),
+            nextDrainValue.capture(),
+            any());
     assertThat(nextDrainValue.getValue().getCommandKey()).isEqualTo(BUFFERED_COMMAND_KEY);
 
     verify(commandWriter, never())

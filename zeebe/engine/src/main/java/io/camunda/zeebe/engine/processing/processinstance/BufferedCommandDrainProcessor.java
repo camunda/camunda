@@ -27,6 +27,7 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.BufferedCommandIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.stream.api.FollowUpCommandMetadata;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import java.util.ArrayDeque;
 import java.util.function.Consumer;
@@ -86,7 +87,7 @@ public final class BufferedCommandDrainProcessor
             buffered -> {
               appendBufferedCommand(buffered);
               appendDrainedEvent(buffered);
-              appendNextDrainCommand(buffered.key(), buffered.command());
+              appendNextDrainCommand(command, buffered.key(), buffered.command());
               suspensionMetrics.commandDrained();
             },
             () -> advanceOrWait(command, drainValue));
@@ -195,9 +196,15 @@ public final class BufferedCommandDrainProcessor
    * Isolated like the drained command, so it is processed only after the drained command: processed
    * within the current batch, it would run first, and the resume could reach {@code
    * RESUME_USER_TASKS} or {@code RESUME_JOBS} before the drained commands took effect.
+   *
+   * <p>Unlike the drained command, it keeps the claims of the current {@code DRAIN}: the remaining
+   * resume steps inherit them, so {@code RESUMED} is still attributed to whoever resumed the
+   * instance.
    */
   private void appendNextDrainCommand(
-      final long drainedCommandKey, final BufferedCommandRecord drainedCommandValue) {
+      final TypedRecord<BufferedCommandRecord> command,
+      final long drainedCommandKey,
+      final BufferedCommandRecord drainedCommandValue) {
     commandWriter.appendIsolatedCommand(
         drainedCommandValue.getProcessInstanceKey(),
         BufferedCommandIntent.DRAIN,
@@ -205,7 +212,8 @@ public final class BufferedCommandDrainProcessor
             .setProcessInstanceKey(drainedCommandValue.getProcessInstanceKey())
             .setProcessDefinitionKey(drainedCommandValue.getProcessDefinitionKey())
             .setTenantId(drainedCommandValue.getTenantId())
-            .setCommandKey(drainedCommandKey));
+            .setCommandKey(drainedCommandKey),
+        FollowUpCommandMetadata.of(builder -> builder.authInfo(command.getAuthInfo())));
   }
 
   private void appendResumeJobs(final BufferedCommandRecord drainValue) {

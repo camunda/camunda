@@ -60,6 +60,20 @@ public interface TypedCommandWriter {
   void appendIsolatedCommand(long key, Intent intent, RecordValue value);
 
   /**
+   * Append a command as if it came from outside the current processing batch, like {@link
+   * #appendIsolatedCommand(long, Intent, RecordValue)}, but with the given metadata instead of
+   * none.
+   *
+   * @param intent the intent of the command
+   * @param value the record of the command
+   * @param metadata the metadata for the command
+   * @throws ExceededBatchRecordSizeException if the appended command doesn't fit into the
+   *     RecordBatch
+   */
+  void appendIsolatedCommand(
+      long key, Intent intent, RecordValue value, FollowUpCommandMetadata metadata);
+
+  /**
    * @param commandLength the length of the command that will be written
    * @return true if a command of the given length can be written
    */
