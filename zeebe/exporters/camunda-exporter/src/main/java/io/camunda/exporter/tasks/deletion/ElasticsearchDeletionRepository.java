@@ -8,7 +8,6 @@
 package io.camunda.exporter.tasks.deletion;
 
 import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
-import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.SortOptions;
 import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
@@ -31,7 +30,6 @@ import io.camunda.exporter.tasks.util.SearchAfterES;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
-import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -73,10 +71,21 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
             .ignoreUnavailable(true)
             .allowPartialSearchResults(false)
             .query(
-                finishedProcessInstancesQuery(
-                    "now-" + config.getRetention().getMinimumAge(),
-                    partitionId,
-                    config.getProcessInstanceRetentionMode()))
+                Query.of(
+                    q ->
+                        q.bool(
+                            b ->
+                                b.filter(
+                                        finishedProcessInstancesQuery(
+                                            "now-" + config.getRetention().getMinimumAge(),
+                                            partitionId,
+                                            config.getProcessInstanceRetentionMode()))
+                                    // a document without an ordinal would be deleted from the
+                                    // wrong index and, sorting first, block every later batch
+                                    .filter(
+                                        f ->
+                                            f.exists(
+                                                e -> e.field(ListViewTemplate.STORAGE_ORDINAL))))))
             .size(config.getRetention().getDeleter().getEntityBatchSize())
             .source(
                 s ->
@@ -87,15 +96,11 @@ public class ElasticsearchDeletionRepository extends ElasticsearchRepository
                                 ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY,
                                 ListViewTemplate.STORAGE_ORDINAL)))
             .sort(
-                // a batch only covers one storage ordinal, so sort by it first to fill batches;
-                // documents without one are treated as being in the main index
+                // a batch only covers one storage ordinal, so sort by it first to fill batches
                 SortOptions.of(
                     s ->
                         s.field(
-                            f ->
-                                f.field(ListViewTemplate.STORAGE_ORDINAL)
-                                    .order(SortOrder.Asc)
-                                    .missing(FieldValue.of(StorageOrdinalRelated.MAIN_INDEX)))),
+                            f -> f.field(ListViewTemplate.STORAGE_ORDINAL).order(SortOrder.Asc))),
                 SortOptions.of(
                     s -> s.field(f -> f.field(ListViewTemplate.END_DATE).order(SortOrder.Asc))))
             .build();

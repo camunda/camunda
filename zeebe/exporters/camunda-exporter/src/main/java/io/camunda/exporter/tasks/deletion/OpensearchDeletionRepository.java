@@ -18,7 +18,6 @@ import io.camunda.exporter.tasks.util.SearchAfterOS;
 import io.camunda.webapps.schema.descriptors.IndexTemplateDescriptor;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
-import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -26,7 +25,6 @@ import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import javax.annotation.WillCloseWhenClosed;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
-import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.SortOptions;
 import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
@@ -72,10 +70,21 @@ public class OpensearchDeletionRepository extends OpensearchRepository
             .ignoreUnavailable(true)
             .allowPartialSearchResults(false)
             .query(
-                finishedProcessInstancesQuery(
-                    "now-" + config.getRetention().getMinimumAge(),
-                    partitionId,
-                    config.getProcessInstanceRetentionMode()))
+                Query.of(
+                    q ->
+                        q.bool(
+                            b ->
+                                b.filter(
+                                        finishedProcessInstancesQuery(
+                                            "now-" + config.getRetention().getMinimumAge(),
+                                            partitionId,
+                                            config.getProcessInstanceRetentionMode()))
+                                    // a document without an ordinal would be deleted from the
+                                    // wrong index and, sorting first, block every later batch
+                                    .filter(
+                                        f ->
+                                            f.exists(
+                                                e -> e.field(ListViewTemplate.STORAGE_ORDINAL))))))
             .size(config.getRetention().getDeleter().getEntityBatchSize())
             .source(
                 s ->
@@ -87,16 +96,14 @@ public class OpensearchDeletionRepository extends OpensearchRepository
                                     ListViewTemplate.ROOT_PROCESS_INSTANCE_KEY,
                                     ListViewTemplate.STORAGE_ORDINAL))))
             .sort(
-                // a batch only covers one storage ordinal, so sort by it first to fill batches;
-                // documents without one are treated as being in the main index
+                // a batch only covers one storage ordinal, so sort by it first to fill batches
                 SortOptions.of(
                     sort ->
                         sort.field(
                             field ->
                                 field
                                     .field(ListViewTemplate.STORAGE_ORDINAL)
-                                    .order(SortOrder.Asc)
-                                    .missing(FieldValue.of(StorageOrdinalRelated.MAIN_INDEX)))),
+                                    .order(SortOrder.Asc))),
                 SortOptions.of(
                     sort ->
                         sort.field(
