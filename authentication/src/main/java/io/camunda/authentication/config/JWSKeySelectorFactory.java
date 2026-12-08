@@ -50,7 +50,7 @@ public class JWSKeySelectorFactory {
 
   private static final String ERROR_MISSING_JWK_SET_URI = "Missing or empty 'jwkSetUri'";
   private static final String ERROR_INVALID_JWK_SET_URI =
-      "Invalid 'jwkSetUri' provided: '%s'. It could not be converted to a valid URL. Cause: %s";
+      "Invalid 'jwkSetUri' provided. It could not be converted to a valid URL. Cause: %s";
   private static final String ERROR_REFRESH_NOT_SCHEDULED =
       "The refresh-ahead time (%dms) plus the cache refresh timeout (%dms) must be less than the"
           + " cache time-to-live (%dms), or the background refresh is never scheduled";
@@ -168,15 +168,21 @@ public class JWSKeySelectorFactory {
    * @throws IllegalArgumentException if the URI is not a valid URL
    */
   protected URL toURL(final String jwkSetUri) {
+    final URL url;
     try {
-      return URI.create(jwkSetUri).toURL();
+      url = URI.create(jwkSetUri).toURL();
     } catch (final MalformedURLException | IllegalArgumentException ex) {
-      // Redacted and not chained: the URI may carry credentials, which the parser's message
-      // quotes.
+      // Neither the value nor the cause: the value may carry credentials, which the parser's
+      // message quotes.
       throw new IllegalArgumentException(
-          ERROR_INVALID_JWK_SET_URI.formatted(
-              UrlRedaction.redact(jwkSetUri), ex.getClass().getSimpleName()));
+          ERROR_INVALID_JWK_SET_URI.formatted(ex.getClass().getSimpleName()));
     }
+    // An authority with no host was not parsed at all, for example a password with an unencoded
+    // '@'. Fetching from it fails, and logging it would show nothing of the endpoint.
+    if (url.getAuthority() != null && !url.getAuthority().isEmpty() && url.getHost().isEmpty()) {
+      throw new IllegalArgumentException(ERROR_INVALID_JWK_SET_URI.formatted("no host"));
+    }
+    return url;
   }
 
   /**
@@ -244,7 +250,7 @@ public class JWSKeySelectorFactory {
    */
   private static EventListener<CachingJWKSetSource<SecurityContext>, SecurityContext>
       refreshFailureListener(final URL jwkSetUri) {
-    final var redactedUri = UrlRedaction.redact(jwkSetUri.toString());
+    final var redactedUri = UrlRedaction.redact(jwkSetUri);
     // Its own limit, so this WARN does not hide the request-path one when requests start failing.
     final var warnings = new WarnRateLimit();
     return event -> {

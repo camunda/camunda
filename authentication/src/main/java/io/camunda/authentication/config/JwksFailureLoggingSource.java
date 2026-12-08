@@ -47,7 +47,7 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
 
   JwksFailureLoggingSource(final JWKSource<C> delegate, final URL jwkSetUri) {
     this.delegate = delegate;
-    endpoint = UrlRedaction.redact(jwkSetUri.toString());
+    endpoint = UrlRedaction.redact(jwkSetUri);
   }
 
   @Override
