@@ -9,12 +9,14 @@
 import {afterEach, describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {http, HttpResponse} from 'msw';
-import {useRouterState} from '@tanstack/react-router';
+import type {SetupWorker} from 'msw/browser';
+import {useState} from 'react';
 import {z} from 'zod';
 import {
 	endpoints,
 	queryProcessDefinitionsRequestBodySchema,
 	queryProcessInstancesRequestBodySchema,
+	type BatchOperation,
 	type ProcessDefinition,
 	type QueryProcessDefinitionsResponseBody,
 } from '@camunda/camunda-api-zod-schemas/8.11';
@@ -106,7 +108,20 @@ function mockRunningInstancesCount(totalItems: number) {
 
 function mockBatchOperation(state: 'ACTIVE' | 'COMPLETED') {
 	return mockGetBatchOperationEndpoint({
-		successResponse: HttpResponse.json(createBatchOperation({batchOperationKey: BATCH_OPERATION_KEY, state})),
+		successResponse: HttpResponse.json(
+			createBatchOperation({
+				batchOperationKey: BATCH_OPERATION_KEY,
+				state,
+				...(state === 'ACTIVE' ? {endDate: null} : {}),
+			}),
+		),
+	});
+}
+
+function finishBatchWithRunningInstance(worker: SetupWorker, state: BatchOperation['state'] = 'COMPLETED') {
+	return http.get(endpoints.getBatchOperation.getUrl({batchOperationKey: BATCH_OPERATION_KEY}), () => {
+		worker.use(mockRunningInstancesCount(1));
+		return HttpResponse.json(createBatchOperation({batchOperationKey: BATCH_OPERATION_KEY, state}));
 	});
 }
 
@@ -128,10 +143,11 @@ function suspensionResponse(
 }
 
 const OperationsPage: React.FC<{definition: ProcessDefinition}> = ({definition}) => {
-	const isOnPage = useRouterState({select: (state) => state.location.hash !== 'left'});
+	const [isOnPage, setIsOnPage] = useState(true);
 	return (
 		<>
 			{isOnPage && <ProcessOperations definition={definition} />}
+			<button onClick={() => setIsOnPage(!isOnPage)}>{isOnPage ? 'Leave definition' : 'Return to definition'}</button>
 			<Notifications />
 		</>
 	);
@@ -281,9 +297,9 @@ describe('<ProcessOperations /> definition suspension', () => {
 		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Suspend', exact: true}));
 		await expect.element(screen.getByRole('button', {name: SUSPEND_ACTION_NAME})).toBeDisabled();
 
-		await screen.router.navigate({to: '/operate/processes', hash: 'left'});
+		await userEvent.click(screen.getByRole('button', {name: 'Leave definition'}));
 		await expect.element(screen.getByRole('button', {name: SUSPEND_ACTION_NAME})).not.toBeInTheDocument();
-		await screen.router.navigate({to: '/operate/processes', hash: ''});
+		await userEvent.click(screen.getByRole('button', {name: 'Return to definition'}));
 
 		await expect.element(screen.getByRole('button', {name: SUSPEND_ACTION_NAME})).toBeEnabled();
 		expect(screen.getByText(/Version 2 suspended|The change to version 2 is not visible yet/).query()).toBeNull();
@@ -382,7 +398,7 @@ describe('<ProcessOperations /> definition suspension', () => {
 			await userEvent.click(screen.getByRole('button', {name: actionName}));
 			const dialog = screen.getByRole('dialog');
 			await userEvent.click(dialog.getByText(includeInstances));
-			vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+			vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
 			await userEvent.click(dialog.getByRole('button', {name: action, exact: true}));
 
 			await expect.element(screen.getByText(`Version 2 ${outcome.toLowerCase()}`, {exact: true})).toBeVisible();
@@ -403,6 +419,93 @@ describe('<ProcessOperations /> definition suspension', () => {
 			expect(deleteAfterButton.element()).toHaveProperty('disabled', deleteAfter === RUNNING_INSTANCES_TITLE);
 		},
 	);
+
+	it.for([
+		{state: 'ACTIVE', finalState: 'COMPLETED', unfinishedReads: 62},
+		{state: 'COMPLETED', finalState: 'COMPLETED', unfinishedReads: 2},
+		{state: 'PARTIALLY_COMPLETED', finalState: 'PARTIALLY_COMPLETED', unfinishedReads: 2},
+		{state: 'FAILED', finalState: 'FAILED', unfinishedReads: 2},
+	] as const)(
+		'should refresh Delete eligibility after the last item is processed when the batch reports $state',
+		async ({state, finalState, unfinishedReads}, {worker}) => {
+			worker.use(
+				mockDefinitionVersions([SUSPENDED_DEFINITION]),
+				mockRunningInstancesCount(0),
+				mockResumeProcessDefinitionsEndpoint({successResponse: suspensionResponse('RESUMED', BATCH_OPERATION_KEY)}),
+				mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(DEFINITION)}),
+				...Array.from({length: unfinishedReads}, () => [
+					mockGetBatchOperationEndpoint({successResponse: new HttpResponse(null, {status: 503}), once: true}),
+					mockGetBatchOperationEndpoint({
+						successResponse: HttpResponse.json(
+							createBatchOperation({batchOperationKey: BATCH_OPERATION_KEY, state, endDate: null}),
+						),
+						once: true,
+					}),
+				]).flat(),
+				finishBatchWithRunningInstance(worker, finalState),
+			);
+			const screen = await renderOperations(SUSPENDED_DEFINITION);
+			await expect.element(screen.getByRole('button', {name: DELETE_ACTION_NAME})).toBeEnabled();
+			await userEvent.click(screen.getByRole('button', {name: RESUME_ACTION_NAME}));
+			const dialog = screen.getByRole('dialog');
+			await userEvent.click(dialog.getByText('Also resume the suspended process instances of this version'));
+			vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+			await userEvent.click(dialog.getByRole('button', {name: 'Resume', exact: true}));
+			vi.setTimerTickMode('nextTimerAsync');
+			await expect.element(screen.getByRole('button', {name: RUNNING_INSTANCES_TITLE})).toBeDisabled();
+		},
+	);
+
+	it('should warn with a link to the accepted batch when its status cannot be read', async ({worker}) => {
+		worker.use(
+			mockDefinitionVersions([SUSPENDED_DEFINITION]),
+			mockRunningInstancesCount(0),
+			mockResumeProcessDefinitionsEndpoint({successResponse: suspensionResponse('RESUMED', BATCH_OPERATION_KEY)}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(DEFINITION)}),
+			mockGetBatchOperationEndpoint({successResponse: new HttpResponse(null, {status: 503})}),
+		);
+		const screen = await renderOperations(SUSPENDED_DEFINITION);
+		await userEvent.click(screen.getByRole('button', {name: RESUME_ACTION_NAME}));
+		const dialog = screen.getByRole('dialog');
+		await userEvent.click(dialog.getByText('Also resume the suspended process instances of this version'));
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+		await userEvent.click(dialog.getByRole('button', {name: 'Resume', exact: true}));
+		vi.setTimerTickMode('nextTimerAsync');
+
+		const warning = screen.getByRole('alertdialog', {name: /confirm batch operation status/});
+		await expect.element(warning.getByRole('button', {name: 'Go to operation details'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: RESUME_ACTION_NAME})).toBeEnabled();
+	});
+
+	it('should keep Delete eligibility up to date after revisiting a definition with an unfinished batch', async ({
+		worker,
+	}) => {
+		worker.use(
+			mockDefinitionVersions([SUSPENDED_DEFINITION]),
+			mockRunningInstancesCount(0),
+			mockResumeProcessDefinitionsEndpoint({successResponse: suspensionResponse('RESUMED', BATCH_OPERATION_KEY)}),
+			mockGetProcessDefinitionEndpoint({successResponse: HttpResponse.json(DEFINITION)}),
+			mockBatchOperation('ACTIVE'),
+		);
+		const screen = await renderOperations(SUSPENDED_DEFINITION);
+		await userEvent.click(screen.getByRole('button', {name: RESUME_ACTION_NAME}));
+		const dialog = screen.getByRole('dialog');
+		await userEvent.click(dialog.getByText('Also resume the suspended process instances of this version'));
+		await userEvent.click(dialog.getByRole('button', {name: 'Resume', exact: true}));
+		await userEvent.click(
+			screen.getByRole('alertdialog', {name: 'Version 2 resumed'}).getByRole('button', {name: 'close notification'}),
+		);
+		await userEvent.click(screen.getByRole('button', {name: 'Leave definition'}));
+		const returnButton = screen.getByRole('button', {name: 'Return to definition'});
+		await expect.element(returnButton).toBeVisible();
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+		vi.setTimerTickMode('nextTimerAsync');
+		await userEvent.click(returnButton);
+		await expect.element(screen.getByRole('button', {name: DELETE_ACTION_NAME})).toBeEnabled();
+
+		worker.use(finishBatchWithRunningInstance(worker));
+		await expect.element(screen.getByRole('button', {name: RUNNING_INSTANCES_TITLE})).toBeDisabled();
+	});
 
 	it.for([
 		{
