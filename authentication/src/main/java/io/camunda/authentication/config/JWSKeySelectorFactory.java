@@ -185,9 +185,10 @@ public class JWSKeySelectorFactory implements AutoCloseable {
       throw new IllegalArgumentException(
           ERROR_INVALID_JWK_SET_URI.formatted(ex.getClass().getSimpleName()));
     }
-    // An authority with no host was not parsed at all, for example a password with an unencoded
-    // '@'. Fetching from it fails, and logging it would show nothing of the endpoint.
-    if (url.getAuthority() != null && !url.getAuthority().isEmpty() && url.getHost().isEmpty()) {
+    // A network URL without a host was not parsed as one, for example "https:/user:s3cret@idp/x"
+    // or a password with an unencoded '@'. Its credentials end up in the path, which is logged.
+    // Only file: URLs have no host.
+    if (url.getHost().isEmpty() && !"file".equals(url.getProtocol())) {
       throw new IllegalArgumentException(ERROR_INVALID_JWK_SET_URI.formatted("no host"));
     }
     return url;
