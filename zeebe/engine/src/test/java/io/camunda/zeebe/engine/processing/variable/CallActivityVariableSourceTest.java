@@ -14,7 +14,6 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.builder.CallActivityBuilder;
 import io.camunda.zeebe.protocol.record.Record;
-import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
@@ -49,30 +48,13 @@ public final class CallActivityVariableSourceTest {
   @Test
   public void shouldSourceLocalCopyOfCallActivityWithoutPropagationFromCallActivityOutput() {
     // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .callActivity(
-                    "call",
-                    c -> c.zeebeProcessId(childProcessId).zeebePropagateAllChildVariables(false))
-                .endEvent()
-                .done())
-        .withXmlResource(
-            Bpmn.createExecutableProcess(childProcessId)
-                .startEvent()
-                .serviceTask("childTask", t -> t.zeebeJobType(jobType))
-                .endEvent()
-                .done())
-        .deploy();
+    deployCallActivity(c -> c.zeebePropagateAllChildVariables(false));
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
     final long callKey = elementInstanceKey(processInstanceKey, "call");
-    final var childJob =
-        RecordingExporter.jobRecords(JobIntent.CREATED).withType(jobType).getFirst();
+    final long childKey = childInstanceKey(processInstanceKey);
 
     // when
-    ENGINE.job().withKey(childJob.getKey()).withVariable("z", 1).complete();
+    ENGINE.job().ofInstance(childKey).withType(jobType).withVariable("z", 1).complete();
 
     // then
     assertThat(variableRecords(processInstanceKey, "z"))
@@ -84,28 +66,13 @@ public final class CallActivityVariableSourceTest {
   @Test
   public void shouldSourcePropagatedVariableOfCallActivityFromCallActivityOutput() {
     // given
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            Bpmn.createExecutableProcess(processId)
-                .startEvent()
-                .callActivity("call", c -> c.zeebeProcessId(childProcessId))
-                .endEvent()
-                .done())
-        .withXmlResource(
-            Bpmn.createExecutableProcess(childProcessId)
-                .startEvent()
-                .serviceTask("childTask", t -> t.zeebeJobType(jobType))
-                .endEvent()
-                .done())
-        .deploy();
+    deployCallActivity(c -> {});
     final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
     final long callKey = elementInstanceKey(processInstanceKey, "call");
-    final var childJob =
-        RecordingExporter.jobRecords(JobIntent.CREATED).withType(jobType).getFirst();
+    final long childKey = childInstanceKey(processInstanceKey);
 
     // when
-    ENGINE.job().withKey(childJob.getKey()).withVariable("z", 1).complete();
+    ENGINE.job().ofInstance(childKey).withType(jobType).withVariable("z", 1).complete();
 
     // then
     assertThat(variableRecords(processInstanceKey, "z"))
