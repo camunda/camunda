@@ -38,11 +38,6 @@ export default function InfoMenu({docsUrl, enterpriseMode}: InfoMenuProps) {
         ? 'https://jira.camunda.com/projects/SUPPORT/queues'
         : 'https://forum.camunda.io/',
     },
-    {
-      key: 'slackCommunityChannel',
-      label: t('navigation.slackCommunityChannel').toString(),
-      href: 'https://camunda.com/slack',
-    },
   ];
 
   const title = t('navigation.info').toString();
