@@ -19,14 +19,7 @@ import io.camunda.zeebe.backup.segment.SnapshotManifest.FileEntry;
 import io.camunda.zeebe.backup.upload.SnapshotArchive.ArchivedSnapshot;
 import io.camunda.zeebe.backup.upload.SnapshotArchive.DownloadedSnapshot;
 import io.camunda.zeebe.backup.upload.SnapshotArchive.UploadResult;
-import io.camunda.zeebe.scheduler.future.ActorFuture;
-import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
-import io.camunda.zeebe.snapshots.ImmutableChecksumsSFV;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
-import io.camunda.zeebe.snapshots.SnapshotChunkReader;
-import io.camunda.zeebe.snapshots.SnapshotId;
-import io.camunda.zeebe.snapshots.SnapshotMetadata;
-import io.camunda.zeebe.snapshots.SnapshotReservation;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -570,113 +563,10 @@ final class SnapshotArchiveTest {
       final Map<String, String> files,
       final String checksumContent)
       throws IOException {
-    final Path dir = Files.createDirectories(tempDir.resolve("snap-" + id));
-    for (final var entry : files.entrySet()) {
-      Files.writeString(dir.resolve(entry.getKey()), entry.getValue(), StandardCharsets.UTF_8);
-    }
-    final Path checksumPath = tempDir.resolve(id + ".checksum");
-    Files.writeString(checksumPath, checksumContent, StandardCharsets.UTF_8);
-    return new StubPersistedSnapshot(
-        id,
-        index,
-        term,
-        dir,
-        checksumPath,
-        new StubMetadata(
-            1, processedPosition, minExportedPosition, maxExportedPosition, processedPosition));
-  }
-
-  private record StubMetadata(
-      int version,
-      long processedPosition,
-      long minExportedPosition,
-      long maxExportedPosition,
-      long lastFollowupEventPosition)
-      implements SnapshotMetadata {
-
-    @Override
-    public boolean isBootstrap() {
-      return false;
-    }
-
-    @Override
-    public long totalSizeBytes() {
-      return 0L;
-    }
-  }
-
-  private record StubPersistedSnapshot(
-      String id, long index, long term, Path path, Path checksumPath, SnapshotMetadata metadata)
-      implements PersistedSnapshot {
-
-    @Override
-    public int version() {
-      return metadata.version();
-    }
-
-    @Override
-    public SnapshotId snapshotId() {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public long getIndex() {
-      return index;
-    }
-
-    @Override
-    public long getTerm() {
-      return term;
-    }
-
-    @Override
-    public SnapshotChunkReader newChunkReader() {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public Path getPath() {
-      return path;
-    }
-
-    @Override
-    public Path getChecksumPath() {
-      return checksumPath;
-    }
-
-    @Override
-    public long getCompactionBound() {
-      return index;
-    }
-
-    @Override
-    public String getId() {
-      return id;
-    }
-
-    @Override
-    public ImmutableChecksumsSFV getChecksums() {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public SnapshotMetadata getMetadata() {
-      return metadata;
-    }
-
-    @Override
-    public long getTotalSizeInBytes() {
-      return 0L;
-    }
-
-    @Override
-    public ActorFuture<SnapshotReservation> reserve() {
-      return CompletableActorFuture.completed(() -> CompletableActorFuture.completed(null));
-    }
-
-    @Override
-    public boolean isReserved() {
-      return false;
-    }
+    return TestPersistedSnapshot.builder(tempDir, id, index, term)
+        .positions(processedPosition, minExportedPosition, maxExportedPosition)
+        .files(files)
+        .checksum(checksumContent)
+        .build();
   }
 }
