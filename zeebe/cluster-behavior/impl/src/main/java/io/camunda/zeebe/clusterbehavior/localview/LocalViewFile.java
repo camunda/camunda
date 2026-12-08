@@ -32,9 +32,10 @@ import org.slf4j.LoggerFactory;
  * [1 byte: format version][8 bytes: CRC32C of the body, little-endian][body]
  * </pre>
  *
- * <p>The file has at most {@value #MAX_FILE_LENGTH} bytes (4 MiB), so that reading a damaged file
- * cannot use up the memory. A newer version must keep its files within this limit, or change the
- * format version.
+ * <p>The file has at most {@value #MAX_FILE_LENGTH} bytes (1 MiB), so that reading a damaged file
+ * cannot use up the memory. Reading turns each word of the bitmask into an object, so a full file
+ * still takes about 70 MB of memory for a moment. A newer version must keep its files within this
+ * limit, or change the format version.
  *
  * <p>Not safe for concurrent writes: write from one thread only.
  */
@@ -43,7 +44,7 @@ public final class LocalViewFile {
   static final String FILE_NAME = ".cluster-behavior.meta";
   static final byte VERSION = 1;
   static final int HEADER_LENGTH = Byte.BYTES + Long.BYTES;
-  static final int MAX_FILE_LENGTH = 4 * 1024 * 1024;
+  static final int MAX_FILE_LENGTH = 1024 * 1024;
 
   private static final Logger LOG = LoggerFactory.getLogger(LocalViewFile.class);
   private static final String READ_FAILED_MESSAGE =

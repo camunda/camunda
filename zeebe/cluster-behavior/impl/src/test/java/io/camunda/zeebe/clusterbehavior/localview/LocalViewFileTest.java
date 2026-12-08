@@ -156,7 +156,7 @@ final class LocalViewFileTest {
 
     // then
     assertThat(read).isEqualTo(ClusterBehavior.empty());
-    assertLoggedError("the file is larger than the limit of 4194304 bytes");
+    assertLoggedError("the file is larger than the limit of 1048576 bytes");
   }
 
   @Test
@@ -187,7 +187,7 @@ final class LocalViewFileTest {
     assertThat(thrown)
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage(
-            "Expected a file of at most 4194304 bytes, but the view needs a file of 4194305 bytes");
+            "Expected a file of at most 1048576 bytes, but the view needs a file of 1048577 bytes");
     assertThat(file.read()).isEqualTo(ClusterBehavior.ofOrdinals(VERSION, 7));
   }
 
