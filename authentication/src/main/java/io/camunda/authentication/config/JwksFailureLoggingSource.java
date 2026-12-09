@@ -24,8 +24,9 @@ import org.slf4j.LoggerFactory;
 /**
  * Logs a failure to fetch or parse the JWK Set at WARN, naming the endpoint, which Nimbus does not.
  * A parse failure is reported too, because with additional JWK Set URIs another source can supply
- * the key and nothing else would show this endpoint is broken. Only the redacted endpoint and the
- * exception types are logged, at most once a minute per kind of failure; the failure is rethrown.
+ * the key and nothing else would show this endpoint is broken. Only the redacted endpoint, the
+ * exception types and any HTTP status are logged, at most once a minute per kind of failure; the
+ * failure is rethrown.
  *
  * @param <C> the security context type
  */
