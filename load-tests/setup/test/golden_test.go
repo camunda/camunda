@@ -2,8 +2,11 @@
 package golden
 
 import (
+	"bytes"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 )
 
 var update = flag.Bool("update-golden", false,
@@ -400,37 +404,67 @@ func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
 	}
 }
 
-// TestShouldRenderNodeSelectorsWithoutZoneIfTopologyZoneIsEmpty checks that the load-test-setup
-// chart renders no empty zone entry when `topologyZone` is not set, for example on a cluster
-// outside GKE. newLoadTest.sh always sets a zone, so the golden files do not cover this case.
-// A node selector with `topology.kubernetes.io/zone: ""` matches no node.
+// TestShouldRenderNodeSelectorsWithoutZoneIfTopologyZoneIsEmpty checks the node selectors of the
+// load-test-setup chart when `topologyZone` is not set, for example on a cluster outside GKE.
+// newLoadTest.sh always sets a zone, so the golden files do not cover this case. A node selector
+// with `topology.kubernetes.io/zone: ""` matches no node.
+//
+// With the default values, each selector keeps only its configured labels. With the selector
+// values unset, the selector is empty, so the pods can run on any node.
 func TestShouldRenderNodeSelectorsWithoutZoneIfTopologyZoneIsEmpty(t *testing.T) {
+	const noZone = "--set topologyZone="
+	unsetSelectors := noZone +
+		" --set elasticsearch.nodeSelector=null" +
+		" --set postgresql.nodeSelector=null" +
+		" --set keycloak.postgresql.nodeSelector=null"
+	defaultSelectors := map[string]map[string]any{
+		"templates/elasticsearch.yaml":                {"component": "benchmark-n2-standard-8"},
+		"templates/postgresql.yaml":                   {"component": "benchmark-n2-standard-4"},
+		"templates/keycloak/postgresql-keycloak.yaml": {"component": "benchmark-n2-standard-4"},
+	}
 	cases := []struct {
+		name     string
 		storage  string
+		config   string
 		expected []string
+		unset    bool
 	}{
-		{"elasticsearch", []string{"templates/elasticsearch.yaml", "templates/keycloak/postgresql-keycloak.yaml"}},
-		{"postgresql", []string{"templates/postgresql.yaml"}},
+		{"elasticsearch", "elasticsearch", noZone,
+			[]string{"templates/elasticsearch.yaml", "templates/keycloak/postgresql-keycloak.yaml"}, false},
+		{"postgresql", "postgresql", noZone, []string{"templates/postgresql.yaml"}, false},
+		{"elasticsearch-unset", "elasticsearch", unsetSelectors,
+			[]string{"templates/elasticsearch.yaml", "templates/keycloak/postgresql-keycloak.yaml"}, true},
+		{"postgresql-unset", "postgresql", unsetSelectors, []string{"templates/postgresql.yaml"}, true},
 	}
 	for _, c := range cases {
-		t.Run(c.storage, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
 			// given
-			ns := Scaffold(t, "main", "c8-golden-no-zone-"+c.storage, c.storage, "false")
+			ns := Scaffold(t, "main", "c8-golden-no-zone-"+c.name, c.storage, "false")
 			defer ns.Cleanup()
 
 			// when
 			root := ns.Render(t, "template-load-test-setup", "",
-				"additional_load_test_setup_configuration=--set topologyZone=")
+				"additional_load_test_setup_configuration="+c.config)
 
 			// then
 			for _, path := range c.expected {
 				content, err := os.ReadFile(filepath.Join(root, path))
 				require.NoError(t, err, "expected %s to be rendered", path)
-				require.Contains(t, string(content), "nodeSelector:", path)
+				selectors := nodeSelectors(t, content)
+				require.NotEmpty(t, selectors, "expected a nodeSelector in %s", path)
+				for _, selector := range selectors {
+					if c.unset {
+						require.Empty(t, selector, path)
+					} else {
+						require.Equal(t, defaultSelectors[path], selector, path)
+					}
+				}
 			}
-			err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			// The load-tester subchart takes its zone from its own values, so only the templates of
+			// this chart are checked.
+			err := filepath.WalkDir(filepath.Join(root, "templates"), func(path string, d os.DirEntry, err error) error {
 				if err != nil || d.IsDir() {
 					return err
 				}
@@ -438,12 +472,53 @@ func TestShouldRenderNodeSelectorsWithoutZoneIfTopologyZoneIsEmpty(t *testing.T)
 				if err != nil {
 					return err
 				}
-				require.NotRegexp(t, `(?m)topology\.kubernetes\.io/zone: ("")?\s*$`, string(content), path)
+				require.False(t, strings.Contains(string(content), "topology.kubernetes.io/zone"),
+					"%s must not select a zone", path)
 				return nil
 			})
 			require.NoError(t, err)
 		})
 	}
+}
+
+// nodeSelectors returns every `nodeSelector` value in the YAML documents of a rendered manifest.
+// A selector without entries (null or {}) is returned as an empty map.
+func nodeSelectors(t *testing.T, content []byte) []map[string]any {
+	t.Helper()
+	var selectors []map[string]any
+	var walk func(node any)
+	walk = func(node any) {
+		switch n := node.(type) {
+		case map[string]any:
+			for key, value := range n {
+				if key == "nodeSelector" {
+					selector, _ := value.(map[string]any)
+					if selector == nil {
+						require.Nil(t, value, "nodeSelector must be a map or empty, got %v", value)
+						selector = map[string]any{}
+					}
+					selectors = append(selectors, selector)
+					continue
+				}
+				walk(value)
+			}
+		case []any:
+			for _, item := range n {
+				walk(item)
+			}
+		}
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(content))
+	for {
+		var doc any
+		err := decoder.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err)
+		walk(doc)
+	}
+	return selectors
 }
 
 // TestShouldRejectUnsupportedDualRegionConfigurations checks that the Makefile refuses dual region
