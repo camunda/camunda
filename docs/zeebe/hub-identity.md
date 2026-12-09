@@ -64,7 +64,7 @@ events in the `HUB_EVENT` column family. The status is one of:
 - `CANCELED`: the event was canceled while buffering; it may be tried again.
 - `APPLIED`: the event is applied; the Hub sequence moves past it.
 - `REJECTED`: the content of the event cannot be applied, for a reason a retry would not change;
-  the Hub sequence moves past it. Nothing sets it yet.
+  the Hub sequence moves past it. `REJECT` sets it.
 
 While an update is open, the client does not poll the next change set; how the client learns that
 the update is applied is an open question of the ADR. The engine distributes each update to the
@@ -281,6 +281,8 @@ type and ID.
 | `CANCEL`            | Command | Cancels the open update while it still receives chunks, e.g. one a previous leader left.        |
 | `CANCELED`          | Event   | An open update was discarded; its buffered chunks are removed.                                  |
 | `FAILED`            | Event   | An update failed, for example because it is invalid; its buffered chunks are removed.           |
+| `REJECT`            | Command | Written by partition 1 for a change set it cannot write as an update; followed by `REJECTED`.   |
+| `REJECTED`          | Event   | A change set cannot be applied; its Hub event is finished as `REJECTED`.                        |
 
 The identity record values (`TenantRecordValue`, `RoleRecordValue`, `GroupRecordValue`,
 `MappingRuleRecordValue`, `AuthorizationRecordValue`) carry an optional `policyVersion`, default 0.
