@@ -48,6 +48,13 @@ const CONFLICT_PAUSE_MAX_SECONDS = 2;
 const GONE_TASKS_LIMIT = 1000;
 // A person tries a failed completion again a few times.
 const COMPLETE_ATTEMPTS = 3;
+// Assigned tasks that are still open after this time count as abandoned, e.g. because the user
+// gave up after rejections or k6 restarted. Each user checks for one abandoned task every
+// USER_TASK_USERS seconds, so all users together check about once per second.
+const ABANDONED_AFTER_SECONDS = parseInt(
+  __ENV.USER_TASK_ABANDONED_AFTER_SECONDS || "120",
+);
+const ABANDONED_CHECK_INTERVAL_MS = USER_TASK_USERS * 1000;
 // For requests where only the status counts: k6 does not keep the response body.
 const NO_BODY = { responseType: "none" };
 
@@ -60,6 +67,8 @@ const userTasksCompleted = new Counter("custom_model_user_tasks_completed");
 const userTasksConflicts = new Counter("custom_model_user_tasks_conflicts");
 // Other failures, e.g. backpressure (503). Tagged with `step` and `status`.
 const userTasksFailed = new Counter("custom_model_user_tasks_failed");
+// Abandoned tasks that a user took over.
+const userTasksTakenOver = new Counter("custom_model_user_tasks_taken_over");
 
 // A user works through the tasks of one search result before it searches again, like a person
 // with a task list. A result older than this is stale, so the user searches again.
@@ -80,6 +89,9 @@ export function resetUserTaskState() {
   candidatesExpireAt = 0;
   conflictsInARow = 0;
 }
+// Per VU: time of the next check for abandoned tasks. The first check is staggered by the VU
+// number, so that the users check one after the other from the start, about once per second.
+let nextAbandonedCheck = null;
 
 export const options = {
   setupTimeout: "20m",
@@ -112,7 +124,17 @@ export function setup() {
 
 /* One iteration: one user picks one task and works on it. */
 export function workOnUserTask() {
-  pickAndWorkOn(USER_TASK_ORDER, Date.now());
+  const now = Date.now();
+  if (nextAbandonedCheck === null) {
+    nextAbandonedCheck = now + ((__VU || 0) % USER_TASK_USERS) * 1000;
+  }
+  if (now >= nextAbandonedCheck) {
+    nextAbandonedCheck = now + ABANDONED_CHECK_INTERVAL_MS;
+    if (takeOverAbandonedTask()) {
+      return;
+    }
+  }
+  pickAndWorkOn(USER_TASK_ORDER, now);
 }
 
 function pickAndWorkOn(order, now) {
@@ -142,6 +164,49 @@ function pickAndWorkOn(order, now) {
 
   sleep(thinkTime());
   completeTask(key);
+}
+
+/* Takes over one of the oldest abandoned tasks, if one exists, and completes it. A random pick
+ * among the oldest keeps users from all taking the same task. */
+export function takeOverAbandonedTask() {
+  const cutoff = new Date(
+    Date.now() - ABANDONED_AFTER_SECONDS * 1000,
+  ).toISOString();
+  const search = client.post("/v2/user-tasks/search", {
+    filter: {
+      state: "CREATED",
+      processDefinitionId: PROCESS_ID,
+      assignee: { $exists: true },
+      creationDate: { $lt: cutoff },
+    },
+    sort: [{ field: "creationDate", order: "ASC" }],
+    page: { limit: 50 },
+  });
+  const items = (
+    (checkStatus(search, 200) && search.json("items")) ||
+    []
+  ).filter((task) => !goneTasks.has(task.userTaskKey));
+  if (items.length === 0) {
+    return false;
+  }
+  const key = ownCopy(
+    items[Math.floor(Math.random() * items.length)].userTaskKey,
+  );
+  const assignment = client.post(
+    `/v2/user-tasks/${key}/assignment`,
+    { assignee: `user-${__VU}`, allowOverride: true },
+    { ...NO_BODY, tags: { name: "/v2/user-tasks/{key}/assignment" } },
+  );
+  if (!checkStatus(assignment, 204)) {
+    if (assignment.status === 404) {
+      rememberGone(key);
+    }
+    onFailure("take-over", assignment);
+    return true;
+  }
+  userTasksTakenOver.add(1);
+  completeTask(key);
+  return true;
 }
 
 function completeTask(key) {

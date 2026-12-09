@@ -278,3 +278,37 @@ describe("search order", () => {
     assert.equal(script.searchOrder("DESC"), "DESC");
   });
 });
+
+describe("takeOverAbandonedTask", () => {
+  it("should take over and complete the oldest abandoned task", () => {
+    // given
+    globalThis.__VU = 3;
+    respondWith(tasks("700"), status(204), status(204));
+
+    // when
+    const tookOver = script.takeOverAbandonedTask();
+
+    // then
+    assert.equal(tookOver, true);
+    const [search, assign, complete] = requests();
+    assert.deepEqual(search[2].filter.assignee, { $exists: true });
+    assert.ok(search[2].filter.creationDate.$lt);
+    assert.deepEqual(assign, [
+      "POST",
+      "/v2/user-tasks/700/assignment",
+      { assignee: "user-3", allowOverride: true },
+    ]);
+    assert.equal(complete[1], "/v2/user-tasks/700/completion");
+    assert.equal(total("custom_model_user_tasks_taken_over"), 1);
+    assert.equal(total("custom_model_user_tasks_completed"), 1);
+  });
+
+  it("should do nothing if no task is abandoned", () => {
+    // given
+    respondWith(tasks());
+
+    // when / then
+    assert.equal(script.takeOverAbandonedTask(), false);
+    assert.equal(requests().length, 1);
+  });
+});
