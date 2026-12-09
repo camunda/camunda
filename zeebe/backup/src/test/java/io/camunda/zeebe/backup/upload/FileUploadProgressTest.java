@@ -166,11 +166,13 @@ final class FileUploadProgressTest {
     // when
     final boolean advanced = empty.advance(UploadedPosition.of(HISTORY_A, 1, 1, true));
     empty.reset(UploadedPosition.of(HISTORY_A, 2, 2, true));
-    empty.clear();
+    empty.clearAt(5L);
+    empty.applyReplicated(UploadedPosition.of(HISTORY_A, 3, 3, true), 7L);
 
     // then
     assertThat(advanced).isFalse();
     assertThat(empty.current()).isEmpty();
+    assertThat(empty.clearedAtPosition()).isEqualTo(UploadProgress.NO_CLEAR_POSITION);
   }
 
   @Test
@@ -189,18 +191,159 @@ final class FileUploadProgressTest {
   }
 
   @Test
-  void shouldClearInMemoryAndOnDiskState(@TempDir final Path dir) {
+  void shouldClearAtNewerPositionInMemoryAndOnDisk(@TempDir final Path dir) {
     // given
     final var progress = FileUploadProgress.open(dir);
+    assertThat(progress.clearedAtPosition()).isEqualTo(UploadProgress.NO_CLEAR_POSITION);
     assertThat(progress.advance(UploadedPosition.of(HISTORY_A, 10, 100, true))).isTrue();
 
     // when
-    progress.clear();
+    progress.clearAt(900L);
 
     // then
     assertThat(progress.current()).isEmpty();
-    assertThat(dir.resolve(FileUploadProgress.PROGRESS_FILE_NAME)).doesNotExist();
-    assertThat(FileUploadProgress.open(dir).current()).isEmpty();
+    assertThat(progress.clearedAtPosition()).isEqualTo(900L);
+    final var reopened = FileUploadProgress.open(dir);
+    assertThat(reopened.current()).isEmpty();
+    assertThat(reopened.clearedAtPosition()).isEqualTo(900L);
+  }
+
+  @Test
+  void shouldIgnoreClearAtNotNewerThanClearedAtPosition(@TempDir final Path dir) {
+    // given - post-clear segments re-uploaded from index 1 after the clear at 500
+    final var progress = FileUploadProgress.open(dir);
+    progress.clearAt(500L);
+    final var postClear = UploadedPosition.of(HISTORY_B, 1, 100, true);
+    assertThat(progress.advance(postClear)).isTrue();
+
+    // when - the same or an older clear is replayed
+    progress.clearAt(500L);
+    progress.clearAt(300L);
+
+    // then
+    assertThat(progress.current()).contains(postClear);
+    assertThat(progress.clearedAtPosition()).isEqualTo(500L);
+    final var reopened = FileUploadProgress.open(dir);
+    assertThat(reopened.current()).contains(postClear);
+    assertThat(reopened.clearedAtPosition()).isEqualTo(500L);
+  }
+
+  @Test
+  void shouldKeepClearedAtPositionAcrossAdvanceAndReset(@TempDir final Path dir) {
+    // given
+    final var progress = FileUploadProgress.open(dir);
+    progress.clearAt(500L);
+
+    // when
+    progress.advance(UploadedPosition.of(HISTORY_A, 1, 10, true));
+    final var forked = UploadedPosition.of(HISTORY_B, 2, 20, false);
+    progress.reset(forked);
+
+    // then
+    final var reopened = FileUploadProgress.open(dir);
+    assertThat(reopened.current()).contains(forked);
+    assertThat(reopened.clearedAtPosition()).isEqualTo(500L);
+  }
+
+  @Test
+  void shouldApplyReplicatedProgressByClearedAtPositionAndHistory(@TempDir final Path dir) {
+    // given
+    final var progress = FileUploadProgress.open(dir);
+    final var initial = UploadedPosition.of(HISTORY_A, 10, 100, true);
+    progress.applyReplicated(initial, UploadProgress.NO_CLEAR_POSITION);
+    assertThat(progress.current()).contains(initial);
+
+    // when / then - same clear and history advances monotonically
+    progress.applyReplicated(UploadedPosition.of(HISTORY_A, 5, 50, true), -1L);
+    assertThat(progress.current()).contains(initial);
+    final var advanced = UploadedPosition.of(HISTORY_A, 20, 200, true);
+    progress.applyReplicated(advanced, -1L);
+    assertThat(progress.current()).contains(advanced);
+
+    // when / then - new history with the same clear replaces progress
+    final var forked = UploadedPosition.of(HISTORY_B, 3, 30, false);
+    progress.applyReplicated(forked, -1L);
+    assertThat(progress.current()).contains(forked);
+
+    // when / then - newer clear replaces progress even with same history and lower index
+    final var afterClear = UploadedPosition.of(HISTORY_B, 1, 5, true);
+    progress.applyReplicated(afterClear, 500L);
+    assertThat(progress.current()).contains(afterClear);
+    assertThat(progress.clearedAtPosition()).isEqualTo(500L);
+
+    // when / then - older clear is ignored
+    progress.applyReplicated(UploadedPosition.of(HISTORY_A, 99, 999, true), 400L);
+    assertThat(progress.current()).contains(afterClear);
+    assertThat(progress.clearedAtPosition()).isEqualTo(500L);
+    final var reopened = FileUploadProgress.open(dir);
+    assertThat(reopened.current()).contains(afterClear);
+    assertThat(reopened.clearedAtPosition()).isEqualTo(500L);
+  }
+
+  @Test
+  void shouldNotResurrectPreClearProgressUnderConcurrentClearAndAdvance(@TempDir final Path dir)
+      throws Exception {
+    // given - a local writer advancing pre-clear history A while a clear and post-clear history B
+    // replication race against it
+    final var progress = FileUploadProgress.open(dir);
+    progress.advance(UploadedPosition.of(HISTORY_A, 1, 1, true));
+    final var start = new CountDownLatch(1);
+    final var error = new AtomicReference<Throwable>();
+
+    // when
+    try (final var executor = Executors.newFixedThreadPool(2)) {
+      executor.submit(
+          () -> {
+            try {
+              start.await();
+              for (long i = 2; i < 200; i++) {
+                progress.advance(UploadedPosition.of(HISTORY_A, i, i, true));
+              }
+            } catch (final Throwable t) {
+              error.compareAndSet(null, t);
+            }
+          });
+      executor.submit(
+          () -> {
+            try {
+              start.await();
+              progress.clearAt(500L);
+              for (long i = 1000; i < 1010; i++) {
+                progress.applyReplicated(UploadedPosition.of(HISTORY_B, i, i, true), 500L);
+              }
+            } catch (final Throwable t) {
+              error.compareAndSet(null, t);
+            }
+          });
+      start.countDown();
+      executor.shutdown();
+      assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+    }
+
+    // then - the clear is never lost and only post-clear history B progress survives on disk
+    assertThat(error.get()).isNull();
+    final var expected = UploadedPosition.of(HISTORY_B, 1009, 1009, true);
+    assertThat(progress.current()).contains(expected);
+    assertThat(progress.clearedAtPosition()).isEqualTo(500L);
+    final var reopened = FileUploadProgress.open(dir);
+    assertThat(reopened.current()).contains(expected);
+    assertThat(reopened.clearedAtPosition()).isEqualTo(500L);
+  }
+
+  @Test
+  void shouldReadFilesWithoutClearedAtPositionAsNeverCleared(@TempDir final Path dir)
+      throws IOException {
+    // given - a file written before clearedAtPosition existed
+    Files.writeString(
+        dir.resolve(FileUploadProgress.PROGRESS_FILE_NAME),
+        "{\"version\":1,\"historyId\":\"hist-a\",\"index\":7,\"position\":77,\"contiguous\":true}");
+
+    // when
+    final var progress = FileUploadProgress.open(dir);
+
+    // then
+    assertThat(progress.current()).contains(UploadedPosition.of(HISTORY_A, 7, 77, true));
+    assertThat(progress.clearedAtPosition()).isEqualTo(UploadProgress.NO_CLEAR_POSITION);
   }
 
   @Test
@@ -314,7 +457,9 @@ final class FileUploadProgressTest {
         "{not-valid-json",
         "{\"version\":99,\"historyId\":\"h\",\"index\":1,\"position\":1,\"contiguous\":true}",
         "{\"version\":1,\"historyId\":\" \",\"index\":1,\"position\":1,\"contiguous\":true}",
-        "{\"version\":1,\"historyId\":\"h\",\"index\":0,\"position\":1,\"contiguous\":true}"
+        "{\"version\":1,\"historyId\":\"h\",\"index\":0,\"position\":1,\"contiguous\":true}",
+        "{\"version\":1,\"index\":1,\"clearedAtPosition\":5}",
+        "{\"version\":1,\"clearedAtPosition\":-2}"
       })
   void shouldRecoverAsEmptyWhenProgressFileIsInvalid(final String content, @TempDir final Path dir)
       throws IOException {
@@ -434,6 +579,7 @@ final class FileUploadProgressTest {
     try {
       FileUploadProgress progress = FileUploadProgress.open(dir);
       Optional<UploadedPosition> expected = Optional.empty();
+      long expectedClearedAt = UploadProgress.NO_CLEAR_POSITION;
 
       // when / then
       for (final var op : operations) {
@@ -448,15 +594,21 @@ final class FileUploadProgressTest {
             progress.reset(replacement);
             expected = Optional.of(replacement);
           }
-          case Operation.Clear() -> {
-            progress.clear();
-            expected = Optional.empty();
+          case Operation.ClearAt(final long clearPosition) -> {
+            progress.clearAt(clearPosition);
+            if (clearPosition > expectedClearedAt) {
+              expected = Optional.empty();
+              expectedClearedAt = clearPosition;
+            }
           }
           case Operation.Reopen() -> progress = FileUploadProgress.open(dir);
         }
         assertThat(progress.current()).isEqualTo(expected);
+        assertThat(progress.clearedAtPosition()).isEqualTo(expectedClearedAt);
       }
-      assertThat(FileUploadProgress.open(dir).current()).isEqualTo(expected);
+      final var reopened = FileUploadProgress.open(dir);
+      assertThat(reopened.current()).isEqualTo(expected);
+      assertThat(reopened.clearedAtPosition()).isEqualTo(expectedClearedAt);
     } finally {
       FileUploadProgress.deleteFiles(dir);
       Files.deleteIfExists(dir);
@@ -502,7 +654,8 @@ final class FileUploadProgressTest {
 
     final Arbitrary<Operation> advanceOp = uploaded.map(Operation.Advance::new);
     final Arbitrary<Operation> resetOp = uploaded.map(Operation.Reset::new);
-    final Arbitrary<Operation> clearOp = Arbitraries.just(new Operation.Clear());
+    final Arbitrary<Operation> clearOp =
+        Arbitraries.longs().between(-1L, 500L).map(Operation.ClearAt::new);
     final Arbitrary<Operation> reopenOp = Arbitraries.just(new Operation.Reopen());
 
     return Arbitraries.frequencyOf(
@@ -520,7 +673,7 @@ final class FileUploadProgressTest {
 
     record Reset(UploadedPosition position) implements Operation {}
 
-    record Clear() implements Operation {}
+    record ClearAt(long clearPosition) implements Operation {}
 
     record Reopen() implements Operation {}
   }

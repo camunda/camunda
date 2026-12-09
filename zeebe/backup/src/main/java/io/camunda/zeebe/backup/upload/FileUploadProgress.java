@@ -66,17 +66,19 @@ public final class FileUploadProgress implements UploadProgress {
   private final Durability durability;
   private final Object lock = new Object();
 
+  // Writers publish cached before clearedAtPosition, so a reader calling clearedAtPosition() before
+  // current() never pairs a newer clear with progress recorded before it.
   private volatile @Nullable UploadedPosition cached;
+  private volatile long clearedAtPosition;
 
   private FileUploadProgress(
-      final Path partitionDirectory,
-      final @Nullable UploadedPosition initial,
-      final Durability durability) {
+      final Path partitionDirectory, final Persisted initial, final Durability durability) {
     this.partitionDirectory = partitionDirectory;
     progressFile = partitionDirectory.resolve(PROGRESS_FILE_NAME);
     tempFile = partitionDirectory.resolve(TEMP_FILE_NAME);
     this.durability = durability;
-    cached = initial;
+    cached = initial.progress();
+    clearedAtPosition = initial.clearedAtPosition();
   }
 
   /**
@@ -136,74 +138,120 @@ public final class FileUploadProgress implements UploadProgress {
   }
 
   @Override
+  public long clearedAtPosition() {
+    return clearedAtPosition;
+  }
+
+  @Override
   public boolean advance(final UploadedPosition progress) {
     Objects.requireNonNull(progress, "progress");
     synchronized (lock) {
-      final var current = cached;
-      final UploadedPosition effective;
-      if (current == null) {
-        effective = progress;
-      } else {
-        if (!current.historyId().equals(progress.historyId())) {
-          LOG.warn(
-              "Ignoring upload progress update for mismatched historyId '{}' (current '{}')",
-              progress.historyId(),
-              current.historyId());
-          return false;
-        }
-        if (progress.index() <= current.index()) {
-          return false;
-        }
-        final OptionalLong effectivePosition;
-        if (progress.position().isPresent()) {
-          if (current.position().isPresent()
-              && progress.position().getAsLong() < current.position().getAsLong()) {
-            LOG.warn(
-                "Ignoring upload progress with regressed position {} < {} at index {}",
-                progress.position().getAsLong(),
-                current.position().getAsLong(),
-                progress.index());
-            return false;
-          }
-          effectivePosition = progress.position();
-        } else {
-          effectivePosition = current.position();
-        }
-        effective =
-            new UploadedPosition(
-                progress.historyId(), progress.index(), effectivePosition, progress.contiguous());
-      }
-      persistLocked(effective);
-      cached = effective;
-      return true;
+      return advanceLocked(progress);
     }
+  }
+
+  private boolean advanceLocked(final UploadedPosition progress) {
+    final var current = cached;
+    final UploadedPosition effective;
+    if (current == null) {
+      effective = progress;
+    } else {
+      if (!current.historyId().equals(progress.historyId())) {
+        LOG.warn(
+            "Ignoring upload progress update for mismatched historyId '{}' (current '{}')",
+            progress.historyId(),
+            current.historyId());
+        return false;
+      }
+      if (progress.index() <= current.index()) {
+        return false;
+      }
+      final OptionalLong effectivePosition;
+      if (progress.position().isPresent()) {
+        if (current.position().isPresent()
+            && progress.position().getAsLong() < current.position().getAsLong()) {
+          LOG.warn(
+              "Ignoring upload progress with regressed position {} < {} at index {}",
+              progress.position().getAsLong(),
+              current.position().getAsLong(),
+              progress.index());
+          return false;
+        }
+        effectivePosition = progress.position();
+      } else {
+        effectivePosition = current.position();
+      }
+      effective =
+          new UploadedPosition(
+              progress.historyId(), progress.index(), effectivePosition, progress.contiguous());
+    }
+    persistLocked(effective, clearedAtPosition);
+    cached = effective;
+    return true;
   }
 
   @Override
   public void reset(final UploadedPosition progress) {
     Objects.requireNonNull(progress, "progress");
     synchronized (lock) {
-      persistLocked(progress);
+      persistLocked(progress, clearedAtPosition);
       cached = progress;
     }
   }
 
   @Override
-  public void clear() {
+  public void clearAt(final long clearPosition) {
     synchronized (lock) {
-      deleteFiles(partitionDirectory, durability);
+      if (clearedAtPosition >= clearPosition) {
+        return;
+      }
+      persistLocked(null, clearPosition);
       cached = null;
+      clearedAtPosition = clearPosition;
     }
   }
 
-  private void persistLocked(final UploadedPosition progress) {
+  @Override
+  public void applyReplicated(final UploadedPosition progress, final long clearedAtPosition) {
+    Objects.requireNonNull(progress, "progress");
+    synchronized (lock) {
+      if (clearedAtPosition < this.clearedAtPosition) {
+        LOG.debug(
+            "Ignoring replicated upload progress cleared at {} older than local clear at {}",
+            clearedAtPosition,
+            this.clearedAtPosition);
+        return;
+      }
+      final var current = cached;
+      if (clearedAtPosition > this.clearedAtPosition
+          || (current != null && !current.historyId().equals(progress.historyId()))) {
+        LOG.info(
+            "Replacing upload progress {} (cleared at {}) with replicated {} (cleared at {})",
+            current,
+            this.clearedAtPosition,
+            progress,
+            clearedAtPosition);
+        persistLocked(progress, clearedAtPosition);
+        cached = progress;
+        this.clearedAtPosition = clearedAtPosition;
+        return;
+      }
+      advanceLocked(progress);
+    }
+  }
+
+  private void persistLocked(
+      final @Nullable UploadedPosition progress, final long clearedAtPosition) {
     final var payload =
-        new PersistedPayload(
-            FORMAT_VERSION,
-            progress.historyId(),
-            progress.index(),
-            progress.position().isPresent() ? progress.position().getAsLong() : null,
-            progress.contiguous());
+        progress == null
+            ? new PersistedPayload(FORMAT_VERSION, null, null, null, null, clearedAtPosition)
+            : new PersistedPayload(
+                FORMAT_VERSION,
+                progress.historyId(),
+                progress.index(),
+                progress.position().isPresent() ? progress.position().getAsLong() : null,
+                progress.contiguous(),
+                clearedAtPosition);
     try {
       Files.createDirectories(partitionDirectory);
       final byte[] bytes = MAPPER.writeValueAsBytes(payload);
@@ -241,22 +289,35 @@ public final class FileUploadProgress implements UploadProgress {
     }
   }
 
-  private static @Nullable UploadedPosition loadIfPresent(final Path target) {
+  private static Persisted loadIfPresent(final Path target) {
     if (!Files.exists(target)) {
-      return null;
+      return Persisted.NONE;
     }
     try {
       final var payload = MAPPER.readValue(target.toFile(), PersistedPayload.class);
       if (payload == null) {
         LOG.error("Ignoring empty upload progress file '{}'", target);
-        return null;
+        return Persisted.NONE;
       }
       if (payload.version() != FORMAT_VERSION) {
         LOG.error(
             "Ignoring upload progress file '{}' with unsupported version {}",
             target,
             payload.version());
-        return null;
+        return Persisted.NONE;
+      }
+      // Files written before clearedAtPosition existed omit it
+      final long clearedAtPosition =
+          payload.clearedAtPosition() == null ? NO_CLEAR_POSITION : payload.clearedAtPosition();
+      if (clearedAtPosition < NO_CLEAR_POSITION) {
+        LOG.error("Ignoring malformed upload progress file '{}': {}", target, payload);
+        return Persisted.NONE;
+      }
+      if (payload.historyId() == null
+          && payload.index() == null
+          && payload.position() == null
+          && payload.contiguous() == null) {
+        return new Persisted(null, clearedAtPosition);
       }
       if (payload.historyId() == null
           || payload.historyId().isBlank()
@@ -265,18 +326,20 @@ public final class FileUploadProgress implements UploadProgress {
           || payload.contiguous() == null
           || (payload.position() != null && payload.position() < 1L)) {
         LOG.error("Ignoring malformed upload progress file '{}': {}", target, payload);
-        return null;
+        return Persisted.NONE;
       }
       final var position =
           payload.position() == null ? OptionalLong.empty() : OptionalLong.of(payload.position());
-      return new UploadedPosition(
-          payload.historyId(), payload.index(), position, payload.contiguous());
+      return new Persisted(
+          new UploadedPosition(
+              payload.historyId(), payload.index(), position, payload.contiguous()),
+          clearedAtPosition);
     } catch (final Exception e) {
       LOG.error(
           "Failed to read upload progress file '{}'; starting without persisted progress",
           target,
           e);
-      return null;
+      return Persisted.NONE;
     }
   }
 
@@ -286,11 +349,16 @@ public final class FileUploadProgress implements UploadProgress {
     void flushDirectory(Path directory) throws IOException;
   }
 
+  private record Persisted(@Nullable UploadedPosition progress, long clearedAtPosition) {
+    static final Persisted NONE = new Persisted(null, NO_CLEAR_POSITION);
+  }
+
   @JsonInclude(Include.NON_NULL)
   private record PersistedPayload(
       int version,
       @Nullable String historyId,
       @Nullable Long index,
       @Nullable Long position,
-      @Nullable Boolean contiguous) {}
+      @Nullable Boolean contiguous,
+      @Nullable Long clearedAtPosition) {}
 }

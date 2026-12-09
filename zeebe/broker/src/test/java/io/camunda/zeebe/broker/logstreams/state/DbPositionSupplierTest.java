@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.broker.exporter.stream.ExportersState;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
@@ -63,15 +64,12 @@ final class DbPositionSupplierTest {
   }
 
   @Test
-  void shouldUseLatestBackupPositionWhenContinuousOnlyWithoutLogUpload(
-      @TempDir final Path progressDir) {
-    // given
+  void shouldUseLatestBackupPositionWhenContinuousOnlyWithoutLogUpload() {
+    // given - without log-upload-interval the partition is wired with an empty UploadProgress
     final var cfg = new BackupCfg();
     cfg.setContinuous(true);
     cfg.setLogUploadInterval(null);
-    final var uploadProgress = FileUploadProgress.open(progressDir);
-    uploadProgress.advance(UploadedPosition.of("hist-1", 10, 999, true));
-    final var supplier = new DbPositionSupplier(zeebeDb, cfg, uploadProgress);
+    final var supplier = new DbPositionSupplier(zeebeDb, cfg, UploadProgress.empty());
 
     // when / then - no checkpoint yet -> NO_CHECKPOINT
     assertThat(supplier.getHighestBackupPosition()).isEqualTo(CheckpointState.NO_CHECKPOINT);
@@ -104,7 +102,32 @@ final class DbPositionSupplierTest {
     assertThat(supplier.getHighestBackupPosition()).isEqualTo(345L);
 
     // when / then - clearing returns to latestBackupPosition fallback
-    uploadProgress.clear();
+    uploadProgress.clearAt(500L);
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(120L);
+  }
+
+  @Test
+  void shouldIgnoreLocalProgressRecordedBeforeLastClearedPosition(@TempDir final Path progressDir) {
+    // given - local progress recorded before a clear, then a snapshot installed past the
+    // STATE_CLEARED event (the clear already wiped the confirmed backup)
+    final var cfg = new BackupCfg();
+    cfg.setContinuous(true);
+    cfg.setLogUploadInterval(Duration.ofSeconds(10));
+    final var uploadProgress = FileUploadProgress.open(progressDir);
+    uploadProgress.advance(UploadedPosition.of("hist-old", 50, 999L, true));
+    final var supplier = new DbPositionSupplier(zeebeDb, cfg, uploadProgress);
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(999L);
+
+    // when
+    checkpointState.updateLastClearedPosition(500L);
+
+    // then - stale local progress is ignored, compaction is pinned
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(CheckpointState.NO_CHECKPOINT);
+
+    // when - post-clear progress replicated from the leader reaches this replica
+    uploadProgress.applyReplicated(UploadedPosition.of("hist-new", 1, 120L, true), 500L);
+
+    // then - progress is trusted again
     assertThat(supplier.getHighestBackupPosition()).isEqualTo(120L);
   }
 

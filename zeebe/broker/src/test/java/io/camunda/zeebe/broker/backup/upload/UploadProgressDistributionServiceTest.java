@@ -87,7 +87,7 @@ final class UploadProgressDistributionServiceTest {
     // when - leader advances and broadcasts
     final var first = UploadedPosition.of("hist-1", 10, 100, true);
     leaderProgress.advance(first);
-    leader.broadcast(first);
+    leader.broadcastCurrent();
     scheduler.workUntilDone();
 
     // then - follower receives and persists to disk
@@ -126,7 +126,7 @@ final class UploadProgressDistributionServiceTest {
     final var follower = newService(3L, Role.FOLLOWER, followerProgress, bus);
     final var leader = newService(3L, Role.LEADER, leaderProgress, bus);
 
-    // when - start actors without advancing the clock or calling broadcast() explicitly
+    // when - start actors without advancing the clock or calling broadcastCurrent() explicitly
     scheduler.submitActor(follower);
     scheduler.submitActor(leader);
     scheduler.workUntilDone();
@@ -150,8 +150,7 @@ final class UploadProgressDistributionServiceTest {
   }
 
   @Test
-  void shouldIgnoreMalformedStaleTermAndMismatchedHistoryBroadcasts(
-      @TempDir final Path followerDir) {
+  void shouldIgnoreMalformedAndStaleTermBroadcasts(@TempDir final Path followerDir) {
     // given
     final var bus = new InMemoryMessagingBus();
     final var followerProgress = FileUploadProgress.open(followerDir);
@@ -162,29 +161,23 @@ final class UploadProgressDistributionServiceTest {
 
     // when / then - malformed payload and stale term (< 5) are ignored
     bus.broadcast(subject, ByteBuffer.wrap(new byte[] {1, 2, 3}));
-    bus.broadcast(
-        subject,
-        new UploadProgressMessage(4L, UploadedPosition.of("hist-1", 10, 100, true)).encode());
+    bus.broadcast(subject, message(4L, -1L, UploadedPosition.of("hist-1", 10, 100, true)));
     scheduler.workUntilDone();
     assertThat(followerProgress.current()).isEmpty();
 
     // when / then - term 5 and higher term 6 are accepted
     final var p1 = UploadedPosition.of("hist-1", 10, 100, true);
     final var p2 = UploadedPosition.of("hist-1", 20, 200, false);
-    bus.broadcast(subject, new UploadProgressMessage(5L, p1).encode());
+    bus.broadcast(subject, message(5L, -1L, p1));
     scheduler.workUntilDone();
     assertThat(followerProgress.current()).contains(p1);
-    bus.broadcast(subject, new UploadProgressMessage(6L, p2).encode());
+    bus.broadcast(subject, message(6L, -1L, p2));
     scheduler.workUntilDone();
     assertThat(followerProgress.current()).contains(p2);
 
-    // when / then - old term 5 and mismatched historyId are ignored
-    bus.broadcast(
-        subject,
-        new UploadProgressMessage(5L, UploadedPosition.of("hist-1", 30, 300, true)).encode());
-    bus.broadcast(
-        subject,
-        new UploadProgressMessage(6L, UploadedPosition.of("hist-other", 99, 999, true)).encode());
+    // when / then - old term 5 is ignored, even on a new history
+    bus.broadcast(subject, message(5L, -1L, UploadedPosition.of("hist-1", 30, 300, true)));
+    bus.broadcast(subject, message(5L, -1L, UploadedPosition.of("hist-other", 99, 999, true)));
     scheduler.workUntilDone();
     assertThat(followerProgress.current()).contains(p2);
 
@@ -194,15 +187,119 @@ final class UploadProgressDistributionServiceTest {
   }
 
   @Test
-  void shouldIgnoreBroadcastCallsOnFollower() {
+  void shouldSwitchFollowerToNewHistoryWithoutPinning(@TempDir final Path followerDir) {
     // given
     final var bus = new InMemoryMessagingBus();
-    final var follower = newService(1L, Role.FOLLOWER, UploadProgress.empty(), bus);
+    final var followerProgress = FileUploadProgress.open(followerDir);
+    final var follower = newService(5L, Role.FOLLOWER, followerProgress, bus);
+    scheduler.submitActor(follower);
+    scheduler.workUntilDone();
+    final var subject = UploadProgressDistributionService.subjectFor(PARTITION);
+    bus.broadcast(subject, message(5L, -1L, UploadedPosition.of("hist-1", 50, 500, true)));
+    scheduler.workUntilDone();
+
+    // when - the leader forked a new history which restarts at a lower index
+    final var forked = UploadedPosition.of("hist-2", 3, 30, false);
+    bus.broadcast(subject, message(5L, -1L, forked));
+    scheduler.workUntilDone();
+
+    // then - the follower switches and keeps advancing on the new history
+    assertThat(followerProgress.current()).contains(forked);
+    final var next = UploadedPosition.of("hist-2", 4, 40, true);
+    bus.broadcast(subject, message(6L, -1L, next));
+    scheduler.workUntilDone();
+    assertThat(followerProgress.current()).contains(next);
+    assertThat(FileUploadProgress.open(followerDir).current()).contains(next);
+
+    follower.closeAsync();
+    scheduler.workUntilDone();
+  }
+
+  @Test
+  void shouldResetFollowerOnHigherClearedAtPositionAndIgnoreLowerOne(
+      @TempDir final Path followerDir) {
+    // given
+    final var bus = new InMemoryMessagingBus();
+    final var followerProgress = FileUploadProgress.open(followerDir);
+    final var follower = newService(5L, Role.FOLLOWER, followerProgress, bus);
+    scheduler.submitActor(follower);
+    scheduler.workUntilDone();
+    final var subject = UploadProgressDistributionService.subjectFor(PARTITION);
+    bus.broadcast(subject, message(5L, -1L, UploadedPosition.of("hist-1", 50, 500, true)));
+    scheduler.workUntilDone();
+
+    // when - the leader cleared state at 600 and re-uploads with the same history from index 1
+    final var afterClear = UploadedPosition.of("hist-1", 1, 10, true);
+    bus.broadcast(subject, message(5L, 600L, afterClear));
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(followerProgress.current()).contains(afterClear);
+    assertThat(followerProgress.clearedAtPosition()).isEqualTo(600L);
+
+    // when - a delayed pre-clear broadcast arrives
+    bus.broadcast(subject, message(5L, -1L, UploadedPosition.of("hist-1", 60, 600, true)));
+    scheduler.workUntilDone();
+
+    // then - it is ignored
+    assertThat(followerProgress.current()).contains(afterClear);
+    final var reopened = FileUploadProgress.open(followerDir);
+    assertThat(reopened.current()).contains(afterClear);
+    assertThat(reopened.clearedAtPosition()).isEqualTo(600L);
+
+    follower.closeAsync();
+    scheduler.workUntilDone();
+  }
+
+  @Test
+  void shouldBroadcastPersistedProgressAndClearedAtPosition(
+      @TempDir final Path leaderDir, @TempDir final Path followerDir) {
+    // given - the leader cleared at 700 and persisted post-clear progress
+    final var bus = new InMemoryMessagingBus();
+    final var leaderProgress = FileUploadProgress.open(leaderDir);
+    final var followerProgress = FileUploadProgress.open(followerDir);
+    final var leader = newService(2L, Role.LEADER, leaderProgress, bus);
+    final var follower = newService(2L, Role.FOLLOWER, followerProgress, bus);
+    scheduler.submitActor(follower);
+    scheduler.submitActor(leader);
+    scheduler.workUntilDone();
+    leaderProgress.clearAt(700L);
+    final var persisted = UploadedPosition.of("hist-1", 8, 80, true);
+    leaderProgress.advance(persisted);
+    // a stale update the leader did not persist
+    leaderProgress.advance(UploadedPosition.of("hist-1", 7, 70, true));
+
+    // when
+    leader.broadcastCurrent();
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(bus.sentPayloads)
+        .last()
+        .satisfies(
+            payload ->
+                assertThat(UploadProgressMessage.decode(payload))
+                    .contains(new UploadProgressMessage(2L, 700L, persisted)));
+    assertThat(followerProgress.current()).contains(persisted);
+    assertThat(followerProgress.clearedAtPosition()).isEqualTo(700L);
+
+    leader.closeAsync();
+    follower.closeAsync();
+    scheduler.workUntilDone();
+  }
+
+  @Test
+  void shouldIgnoreBroadcastCallsOnFollower(@TempDir final Path followerDir) {
+    // given
+    final var bus = new InMemoryMessagingBus();
+    final var followerProgress = FileUploadProgress.open(followerDir);
+    followerProgress.advance(UploadedPosition.of("hist-1", 1, 1, true));
+    final var follower = newService(1L, Role.FOLLOWER, followerProgress, bus);
     scheduler.submitActor(follower);
     scheduler.workUntilDone();
 
     // when
-    follower.broadcast(UploadedPosition.of("hist-1", 1, 1, true));
+    follower.broadcastCurrent();
     scheduler.workUntilDone();
 
     // then
@@ -242,26 +339,29 @@ final class UploadProgressDistributionServiceTest {
     scheduler.workUntilDone();
     final var subject = UploadProgressDistributionService.subjectFor(PARTITION);
     final var p1 = UploadedPosition.of("hist-1", 10L, 100L, true);
-    bus.broadcast(subject, new UploadProgressMessage(5L, p1).encode());
+    bus.broadcast(subject, message(5L, -1L, p1));
     scheduler.workUntilDone();
     assertThat(followerProgress.current()).contains(p1);
 
     // when - live term advances to 6 without role transition, then stale term-5 message arrives
     liveTerm.set(6L);
-    bus.broadcast(
-        subject,
-        new UploadProgressMessage(5L, UploadedPosition.of("hist-1", 20L, 200L, true)).encode());
+    bus.broadcast(subject, message(5L, -1L, UploadedPosition.of("hist-1", 20L, 200L, true)));
     scheduler.workUntilDone();
 
     // then - stale term-5 message is rejected, while term-6 message is accepted
     assertThat(followerProgress.current()).contains(p1);
     final var p2 = UploadedPosition.of("hist-1", 20L, 200L, true);
-    bus.broadcast(subject, new UploadProgressMessage(6L, p2).encode());
+    bus.broadcast(subject, message(6L, -1L, p2));
     scheduler.workUntilDone();
     assertThat(followerProgress.current()).contains(p2);
 
     follower.closeAsync();
     scheduler.workUntilDone();
+  }
+
+  private static ByteBuffer message(
+      final long term, final long clearedAtPosition, final UploadedPosition progress) {
+    return new UploadProgressMessage(term, clearedAtPosition, progress).encode();
   }
 
   private static UploadProgressDistributionService newService(

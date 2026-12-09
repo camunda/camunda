@@ -17,7 +17,6 @@ import java.util.Objects;
 public final class DbPositionSupplier implements StatePositionSupplier {
 
   private final boolean continuousBackup;
-  private final boolean logUploadEnabled;
   private final UploadProgress uploadProgress;
   private final ExportersState exporterState;
   private final DbCheckpointState checkpointState;
@@ -25,7 +24,6 @@ public final class DbPositionSupplier implements StatePositionSupplier {
   public DbPositionSupplier(
       final ZeebeDb zeebeDb, final BackupCfg backupCfg, final UploadProgress uploadProgress) {
     continuousBackup = backupCfg.isContinuous();
-    logUploadEnabled = backupCfg.getLogUploadInterval() != null;
     this.uploadProgress = Objects.requireNonNull(uploadProgress, "uploadProgress");
     final var context = zeebeDb.createContext();
     exporterState = new ExportersState(zeebeDb, context);
@@ -48,16 +46,18 @@ public final class DbPositionSupplier implements StatePositionSupplier {
 
   @Override
   public long getHighestBackupPosition() {
-    if (logUploadEnabled) {
-      final var uploaded = uploadProgress.current();
-      if (uploaded.isPresent() && uploaded.get().position().isPresent()) {
-        return uploaded.get().position().getAsLong();
-      }
-      // Fall back to latestBackupPosition while UploadProgress is absent (startup before clusterId,
-      // new follower before first broadcast, or rolling restart while leader lacks log upload).
-      return checkpointState.getLatestBackupPosition();
-    }
     if (continuousBackup) {
+      // Local progress recorded before the last backup state clear (e.g. after installing a
+      // snapshot past STATE_CLEARED) is stale until the clear reaches it.
+      final long lastClearedPosition = checkpointState.getLastClearedPosition();
+      if (uploadProgress.clearedAtPosition() >= lastClearedPosition) {
+        final var uploaded = uploadProgress.current();
+        if (uploaded.isPresent() && uploaded.get().position().isPresent()) {
+          return uploaded.get().position().getAsLong();
+        }
+      }
+      // A backup is only confirmed once its log up to checkpointPosition is durably stored, so this
+      // is always a safe lower bound; it is -1 if no backup is confirmed.
       return checkpointState.getLatestBackupPosition();
     } else {
       // When continuous backups are disabled, act as if everything is backed up. Ensures
