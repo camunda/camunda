@@ -120,6 +120,8 @@ License: This repository contains files subject to a commercial license.
 
 On Operate we use Playwright for visual regression testing. These tests run on every push on every branch through Github Actions.
 
+**Note:** Visual regression tests are temporarily disabled in CI and screenshot baselines must not be updated until they move to external storage, see [#72857](https://github.com/camunda/camunda/issues/72857).
+
 To run these locally you can follow the steps below:
 
 1. Inside the client folder run `yarn build:visual-regression`
