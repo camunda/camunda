@@ -8,6 +8,7 @@
 package io.camunda.zeebe.starter;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.command.DeployResourceCommandStep1;
 import io.camunda.client.api.command.DeployResourceCommandStep1.DeployResourceCommandStep2;
 import io.camunda.client.api.response.Process;
 import io.camunda.zeebe.config.LoadTesterProperties;
@@ -91,16 +92,27 @@ public class ProcessDeployer {
         starterCfg.getBpmnXmlPath(),
         starterCfg.getExtraBpmnModels());
     final var deployCmd =
-        loaderClient
-            .newDeployResourceCommand()
-            .addResourceFromClasspath(starterCfg.getBpmnXmlPath());
+        addResource(loaderClient.newDeployResourceCommand(), starterCfg.getBpmnXmlPath());
 
     final var extraBpmnModels = starterCfg.getExtraBpmnModels();
     if (extraBpmnModels != null) {
       for (final var model : extraBpmnModels) {
-        deployCmd.addResourceFromClasspath(model);
+        addResource(deployCmd, model);
       }
     }
     return deployCmd;
+  }
+
+  /**
+   * Adds the resource from the classpath, or else from the file system, like {@link
+   * io.camunda.zeebe.util.PayloadReader} reads payloads. A generic image can then deploy models
+   * from a mounted folder, for example {@code /models/my-process.bpmn}.
+   */
+  private static DeployResourceCommandStep2 addResource(
+      final DeployResourceCommandStep1 command, final String path) {
+    if (ProcessDeployer.class.getClassLoader().getResource(path) != null) {
+      return command.addResourceFromClasspath(path);
+    }
+    return command.addResourceFile(path);
   }
 }
