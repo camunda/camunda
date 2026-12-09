@@ -54,6 +54,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -1286,6 +1287,81 @@ final class CheckpointRecordsProcessorTest {
 
     // then
     verify(backupManager, never()).syncMetadata();
+  }
+
+  @Test
+  void shouldSyncMetadataAfterCommitOnMarkerCreationWhenEnabled() {
+    // given
+    final var context = createContext(executor, zeebedb);
+    final var syncProcessor =
+        new CheckpointRecordsProcessor(
+            backupManager, context.getMeterRegistry(), true, UploadProgress.empty(), true);
+    syncProcessor.setScalingInProgressSupplier(scalingInProgress::get);
+    syncProcessor.setPartitionCountSupplier(dynamicPartitionCount::get);
+    syncProcessor.init(context);
+    backupRangeState.startNewRange(3L);
+
+    // when
+    final var result =
+        (MockProcessingResult)
+            syncProcessor.process(
+                createCommand(10L, CheckpointType.MARKER), new MockProcessingResultBuilder());
+
+    // then - only after the marker is committed is the metadata written, including the marker
+    verify(backupManager, never()).syncMetadata(any(), any());
+    assertThat(result.postCommitTasks()).hasSize(1);
+    result.postCommitTasks().forEach(PostCommitTask::flush);
+    verify(backupManager)
+        .syncMetadata(
+            argThat(
+                checkpoints ->
+                    checkpoints.stream()
+                        .anyMatch(
+                            checkpoint ->
+                                checkpoint.checkpointId() == 10L
+                                    && checkpoint.checkpointType() == CheckpointType.MARKER)),
+            eq(List.of(new BackupRange(3L, 3L))));
+  }
+
+  @Test
+  void shouldNotSyncMetadataOnMarkerCreationByDefault() {
+    // when
+    final var result =
+        (MockProcessingResult)
+            processor.process(createCommand(10L, CheckpointType.MARKER), resultBuilder);
+
+    // then
+    assertThat(result.postCommitTasks()).isEmpty();
+  }
+
+  @Test
+  void shouldNotSyncMetadataOnBackupCheckpointCreation() {
+    // given
+    final var context = createContext(executor, zeebedb);
+    final var syncProcessor =
+        new CheckpointRecordsProcessor(
+            backupManager, context.getMeterRegistry(), true, UploadProgress.empty(), true);
+    syncProcessor.setScalingInProgressSupplier(scalingInProgress::get);
+    syncProcessor.setPartitionCountSupplier(dynamicPartitionCount::get);
+    syncProcessor.init(context);
+
+    // when - the backup's confirmation writes the metadata instead
+    final var result =
+        (MockProcessingResult)
+            syncProcessor.process(
+                createCommand(10L, CheckpointType.MANUAL_BACKUP),
+                new MockProcessingResultBuilder());
+
+    // then
+    assertThat(result.postCommitTasks()).isEmpty();
+  }
+
+  private static MockTypedCheckpointRecord createCommand(
+      final long checkpointId, final CheckpointType checkpointType) {
+    final var value =
+        new CheckpointRecord().setCheckpointId(checkpointId).setCheckpointType(checkpointType);
+    return new MockTypedCheckpointRecord(
+        checkpointId * 10, 0, CheckpointIntent.CREATE, RecordType.COMMAND, value);
   }
 
   @Test
