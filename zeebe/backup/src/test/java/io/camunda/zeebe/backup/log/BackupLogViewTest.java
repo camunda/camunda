@@ -27,6 +27,7 @@ import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.log.BackupLogView.StreamStart;
 import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
@@ -1479,6 +1480,83 @@ final class BackupLogViewTest {
       assertThatThrownBy(() -> streamRange(view(), H0, 1, 41))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining(broker + " was deleted while it was read, and no rollup covers");
+    }
+  }
+
+  @Nested
+  final class StreamStartTowardPosition {
+
+    @Test
+    void shouldStartAtNewestSegmentStartingAtOrBeforePosition() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 70, 0);
+      put(memory, H0, log.subList(0, 20), BROKER);
+      put(memory, H0, log.subList(20, 40), BROKER);
+      put(memory, H0, log.subList(40, 70), BROKER);
+
+      // when / then
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 25, 50))
+          .isEqualTo(new StreamStart(21, false));
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 45, 50))
+          .isEqualTo(new StreamStart(41, false));
+      assertThat(view().streamStartTowardPosition(LOG_ID, H0, 5, 50))
+          .isEqualTo(new StreamStart(1, false));
+    }
+
+    @Test
+    void shouldFollowLineageIntoParentHistory() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 20);
+      final var parent = entries(1, 1, 30, 0);
+      put(memory, H0, parent.subList(0, 10), BROKER);
+      put(memory, H0, parent.subList(10, 30), BROKER);
+      put(memory, H1, entries(21, 21, 20, 1), BROKER);
+
+      // when
+      final var start = view().streamStartTowardPosition(LOG_ID, H1, 15, 35);
+
+      // then
+      assertThat(start).isEqualTo(new StreamStart(11, false));
+    }
+
+    @Test
+    void shouldStartAfterGapWhenLogWasNotUploadedBackToPosition() {
+      // given - uploads started at index 41
+      putRoot(memory, H0);
+      put(memory, H0, entries(41, 41, 30, 0), BROKER);
+
+      // when
+      final var start = view().streamStartTowardPosition(LOG_ID, H0, 25, 50);
+
+      // then
+      assertThat(start).isEqualTo(new StreamStart(41, true));
+    }
+
+    @Test
+    void shouldStartAtLogStartWhenItStartsAfterPosition() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 41, 30, 0), BROKER);
+
+      // when
+      final var start = view().streamStartTowardPosition(LOG_ID, H0, 25, 20);
+
+      // then
+      assertThat(start).isEqualTo(new StreamStart(1, false));
+    }
+
+    @Test
+    void shouldFailWhenLogDoesNotHoldMaxIndex() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(41, 41, 30, 0), BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> view().streamStartTowardPosition(LOG_ID, H0, 25, 30))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("to hold index 30, but it is missing");
     }
   }
 

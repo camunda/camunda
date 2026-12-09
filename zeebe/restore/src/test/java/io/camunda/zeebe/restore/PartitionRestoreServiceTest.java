@@ -19,6 +19,7 @@ import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.Backup;
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
@@ -56,6 +57,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -70,6 +72,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -96,6 +99,7 @@ class PartitionRestoreServiceTest {
   private static final String CLUSTER_ID = "cluster";
   private static final String TENANT_ID = "tenant";
   private static final UUID HISTORY_ID = UUID.fromString("01960000-0000-7000-8000-000000000001");
+  private static final UUID FORK_ID = UUID.fromString("01960000-0000-7000-8000-000000000002");
   private static final LogId LOG_ID = new LogId(CLUSTER_ID, TENANT_ID, 1);
   private static final Instant ROOT_HISTORY_CREATED_AT = Instant.parse("2026-01-01T00:00:00Z");
   @TempDir Path dataDirectory;
@@ -430,6 +434,11 @@ class PartitionRestoreServiceTest {
   }
 
   private void appendBatch(final long firstPosition, final int records) {
+    appendBatch(journal, firstPosition, records);
+  }
+
+  private static void appendBatch(
+      final SegmentedJournal journal, final long firstPosition, final int records) {
     journal.append(
         firstPosition,
         new DirectBufferWriter(
@@ -455,9 +464,15 @@ class PartitionRestoreServiceTest {
   /** Uploads the source journal's entries {@code [fromIndex, toIndex]} as one segment object. */
   private void uploadLog(final long fromIndex, final long toIndex) throws IOException {
     putRootHistory();
+    uploadLog(HISTORY_ID, fromIndex, toIndex);
+  }
+
+  /** Uploads the source journal's entries {@code [fromIndex, toIndex]} to {@code historyId}. */
+  private void uploadLog(final UUID historyId, final long fromIndex, final long toIndex)
+      throws IOException {
     final var out = new ByteArrayOutputStream();
     try (final var reader = journal.openReader();
-        final var writer = BackupSegmentWriter.open(out, LOG_ID, HISTORY_ID)) {
+        final var writer = BackupSegmentWriter.open(out, LOG_ID, historyId)) {
       reader.seek(fromIndex);
       for (long index = fromIndex; index <= toIndex; index++) {
         final var record = reader.next();
@@ -467,7 +482,21 @@ class PartitionRestoreServiceTest {
       }
       writer.finish();
     }
-    objectStore.put(BackupSegmentKey.random(LOG_ID, HISTORY_ID, toIndex).key(), out.toByteArray());
+    objectStore.put(BackupSegmentKey.random(LOG_ID, historyId, toIndex).key(), out.toByteArray());
+  }
+
+  private void putFork(
+      final UUID historyId, final UUID parentId, final long forkIndex, final long forkPosition) {
+    objectStore.put(
+        LOG_ID.historyManifestKey(historyId),
+        HistoryManifest.fork(
+                historyId,
+                partitionId,
+                parentId,
+                forkIndex,
+                forkPosition,
+                ROOT_HISTORY_CREATED_AT.plusSeconds(1))
+            .toJson());
   }
 
   private void putRootHistory() {
@@ -483,8 +512,23 @@ class PartitionRestoreServiceTest {
 
   private void saveStreamingBackup(
       final long backupId, final long checkpointPosition, final Optional<String> snapshotId) {
+    saveStreamingBackup(backupId, checkpointPosition, snapshotId, OptionalLong.empty(), HISTORY_ID);
+  }
+
+  private void saveStreamingBackup(
+      final long backupId,
+      final long checkpointPosition,
+      final Optional<String> snapshotId,
+      final OptionalLong firstLogPosition,
+      final UUID historyId) {
     saveStreamingBackup(
-        backupId, checkpointPosition, snapshotId, Optional.of(CLUSTER_ID), Optional.of(TENANT_ID));
+        backupId,
+        checkpointPosition,
+        snapshotId,
+        firstLogPosition,
+        historyId,
+        Optional.of(CLUSTER_ID),
+        Optional.of(TENANT_ID));
   }
 
   private void saveStreamingBackup(
@@ -493,16 +537,34 @@ class PartitionRestoreServiceTest {
       final Optional<String> snapshotId,
       final Optional<String> clusterId,
       final Optional<String> tenantId) {
+    saveStreamingBackup(
+        backupId,
+        checkpointPosition,
+        snapshotId,
+        OptionalLong.empty(),
+        HISTORY_ID,
+        clusterId,
+        tenantId);
+  }
+
+  private void saveStreamingBackup(
+      final long backupId,
+      final long checkpointPosition,
+      final Optional<String> snapshotId,
+      final OptionalLong firstLogPosition,
+      final UUID historyId,
+      final Optional<String> clusterId,
+      final Optional<String> tenantId) {
     final var descriptor =
         new BackupDescriptorImpl(
             snapshotId,
-            OptionalLong.of(1),
+            firstLogPosition,
             checkpointPosition,
             1,
             "test",
             Instant.now(),
             CheckpointType.MANUAL_BACKUP,
-            Optional.of(HISTORY_ID),
+            Optional.of(historyId),
             clusterId,
             tenantId);
     backupStore.save(
@@ -565,7 +627,18 @@ class PartitionRestoreServiceTest {
   }
 
   private PersistedSnapshot takeSnapshot(final long index, final long lastWrittenPosition) {
-    final var transientSnapshot = snapshotStore.newTransientSnapshot(index, 1, 1, 1, false).get();
+    return takeSnapshot(index, 1, 1, lastWrittenPosition);
+  }
+
+  private PersistedSnapshot takeSnapshot(
+      final long index,
+      final long processedPosition,
+      final long exportedPosition,
+      final long lastWrittenPosition) {
+    final var transientSnapshot =
+        snapshotStore
+            .newTransientSnapshot(index, 1, processedPosition, exportedPosition, false)
+            .get();
     transientSnapshot.take(
         path -> {
           try {
@@ -739,6 +812,219 @@ class PartitionRestoreServiceTest {
   }
 
   @Nested
+  final class FirstLogPosition {
+
+    @Test
+    void shouldKeepLogFromFirstLogPositionBeforeSnapshot() throws Exception {
+      // given - an exporter lagging at position 25 when the snapshot at index 49 was taken
+      appendRecords(1, 70);
+      final var snapshot = takeSnapshot(49, 49, 25, 49);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(1, 20);
+      uploadLog(21, 40);
+      uploadLog(41, 70);
+      saveStreamingBackup(1, 60, Optional.of(snapshot.getId()), OptionalLong.of(25), HISTORY_ID);
+
+      // when
+      restoreService.restore(1, BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords())
+          .describedAs("the records from the segment holding position 25 up to the checkpoint")
+          .containsExactlyElementsOf(sourceRecords(21, 60));
+    }
+
+    @Test
+    void shouldStartAfterGapWhenUploadedLogDoesNotReachFirstLogPosition() throws Exception {
+      // given - log uploads started at index 41, after the exporter position 25
+      appendRecords(1, 70);
+      final var snapshot = takeSnapshot(49, 49, 25, 49);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(41, 70);
+      saveStreamingBackup(1, 60, Optional.of(snapshot.getId()), OptionalLong.of(25), HISTORY_ID);
+
+      // when
+      restoreService.restore(1, BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords())
+          .describedAs("the records the uploaded log holds without a gap up to the checkpoint")
+          .containsExactlyElementsOf(sourceRecords(41, 60));
+    }
+
+    @Test
+    void shouldRejectUploadedLogNotHoldingTheEntryAfterTheSnapshot() throws Exception {
+      // given
+      appendRecords(1, 70);
+      final var snapshot = takeSnapshot(49, 49, 25, 49);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      uploadLog(51, 70);
+      saveStreamingBackup(1, 60, Optional.of(snapshot.getId()), OptionalLong.of(25), HISTORY_ID);
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("Failed to find the log of backup")
+          .hasMessageContaining("to hold index 50, but it is missing");
+    }
+
+    @Test
+    void shouldRejectStreamedLogNotHoldingFirstLogPosition() throws Exception {
+      // given - no snapshot, so the log is restored from index 1, which starts after position 2
+      appendRecords(3, 10);
+      uploadLog(1, 8);
+      saveStreamingBackup(1, 10, Optional.empty(), OptionalLong.of(2), HISTORY_ID);
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected consecutive record positions on partition 1, but entry 1 starts at position 3 after position 0");
+    }
+  }
+
+  @Nested
+  final class ArchivedSnapshotMetadata {
+
+    @Test
+    void shouldRejectManifestUnderstatingSnapshotPositions() throws Exception {
+      // given - the snapshot processed position 10, but its manifest claims position 1
+      appendRecords(1, 12);
+      final var snapshot = takeSnapshot(2, 10, 1, 10);
+      final var archived = archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      objectStore.put(
+          LOG_ID.snapshotManifestKey(snapshot.getId()),
+          new SnapshotManifest(
+                  archived.snapshotId(),
+                  archived.index(),
+                  archived.term(),
+                  1,
+                  1,
+                  1,
+                  1,
+                  archived.historyId(),
+                  archived.uploadedAt(),
+                  archived.files())
+              .toJson());
+      uploadLog(1, 12);
+      saveStreamingBackup(1, 5, Optional.of(snapshot.getId()));
+
+      // when - then
+      assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "to have the positions its manifest names, but the snapshot has processed position 10");
+    }
+  }
+
+  @Nested
+  final class Lineage {
+
+    @Test
+    void shouldRejectBackupOfForkReplacingRestoredEntries() throws Exception {
+      // given - backup 1 restores history H through index 4, but backup 2's fork F starts at 3
+      appendRecords(1, 8);
+      uploadLog(1, 4);
+      putFork(FORK_ID, HISTORY_ID, 2, 2);
+      uploadLog(FORK_ID, 3, 8);
+      saveStreamingBackup(1, 4, Optional.empty());
+      saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
+
+      // when - then
+      assertThatThrownBy(
+              () -> restoreService.restore(restoreUpTo(8, 1L, 2L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected backup %s of history %s to continue the journal restored through index 4 from history %s"
+                  .formatted(new BackupIdentifierImpl(nodeId, partitionId, 2), FORK_ID, HISTORY_ID))
+          .hasMessageContaining("replaces entries of the restored lineage");
+    }
+
+    @Test
+    void shouldContinueWithBackupOfForkAfterRestoredEntries() throws Exception {
+      // given
+      appendRecords(1, 8);
+      uploadLog(1, 4);
+      putFork(FORK_ID, HISTORY_ID, 4, 4);
+      uploadLog(FORK_ID, 5, 8);
+      saveStreamingBackup(1, 4, Optional.empty());
+      saveStreamingBackup(2, 8, Optional.empty(), OptionalLong.empty(), FORK_ID);
+
+      // when
+      restoreService.restore(restoreUpTo(8, 1L, 2L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords()).containsExactlyElementsOf(sourceRecords(1, 8));
+    }
+  }
+
+  @Nested
+  final class ConsecutiveStreamingBackups {
+
+    @Test
+    void shouldReadSegmentSharedByConsecutiveBackupsOnce() throws Exception {
+      // given
+      final var opened = new CopyOnWriteArrayList<String>();
+      backupStore.objectStore =
+          new ForwardingObjectStore(objectStore) {
+            @Override
+            public Optional<InputStream> openRange(
+                final String key, final long offset, final long length) {
+              opened.add(key);
+              return super.openRange(key, offset, length);
+            }
+          };
+      appendRecords(1, 12);
+      uploadLog(1, 12);
+      saveStreamingBackup(1, 4, Optional.empty());
+      saveStreamingBackup(2, 8, Optional.empty());
+      saveStreamingBackup(3, 12, Optional.empty());
+
+      // when
+      restoreService.restore(restoreUpTo(12, 1L, 2L, 3L), BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords()).containsExactlyElementsOf(sourceRecords(1, 12));
+      assertThat(opened).hasSize(1);
+    }
+
+    @Test
+    void shouldRejectCheckpointOfEarlierBackupInsideBatch() throws Exception {
+      // given
+      appendRecords(1, 3);
+      appendBatch(4, 2);
+      appendRecords(6, 8);
+      uploadLog(1, 7);
+      saveStreamingBackup(1, 4, Optional.empty());
+      saveStreamingBackup(2, 8, Optional.empty());
+
+      // when - then
+      assertThatThrownBy(
+              () -> restoreService.restore(restoreUpTo(8, 1L, 2L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected the checkpoint record at position 4 to end an entry, but entry 4 holds positions 4 to 5");
+    }
+
+    @Test
+    void shouldRejectSkippedCheckpointOfEarlierBackup() throws Exception {
+      // given
+      // given - the log starts after backup 1's checkpoint
+      appendRecords(5, 9);
+      uploadLog(1, 5);
+      saveStreamingBackup(1, 4, Optional.empty());
+      saveStreamingBackup(2, 9, Optional.empty());
+
+      // when - then
+      assertThatThrownBy(
+              () -> restoreService.restore(restoreUpTo(9, 1L, 2L), BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining(
+              "Expected consecutive record positions on partition 1, but entry 1 starts at position 5 after position 0");
+    }
+  }
+
+  @Nested
   final class MixedLayouts {
 
     @Test
@@ -854,8 +1140,10 @@ class PartitionRestoreServiceTest {
           .hasMessageContaining("Missing entry 1");
     }
 
-    @Test
-    void shouldRejectRestorePositionInsideBatch() throws Exception {
+    @ParameterizedTest
+    @ValueSource(longs = {1, 2})
+    void shouldRejectStreamedRestorePositionFollowedByRecordsOfItsBatch(final long position)
+        throws Exception {
       // given
       appendBatch(1, 3);
       appendRecords(4, 5);
@@ -863,10 +1151,12 @@ class PartitionRestoreServiceTest {
       saveStreamingBackup(1, 5, Optional.empty());
 
       // when - then
-      assertThatThrownBy(() -> restoreService.restore(restoreUpTo(2, 1L), BackupValidator.none()))
+      assertThatThrownBy(
+              () -> restoreService.restore(restoreUpTo(position, 1L), BackupValidator.none()))
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining(
-              "Expected the journal restored from backup 1 to end with the record at position 2, but its last entry 1 is at position 1");
+              "Expected a record at position %d on partition 1 to end an entry, but entry 1 holds positions 1 to 3"
+                  .formatted(position));
     }
   }
 
