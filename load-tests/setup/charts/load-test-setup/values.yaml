@@ -536,6 +536,11 @@ k6:
       enabled: true
       script: test.data-read.js
 
+  # -- k6 image for all tests. Empty uses the default in `templates/k6/statefulset.yaml`
+  # (the GAR pull-through cache of the benchmark cluster). Other clusters can use the
+  # upstream image, for example docker.io/grafana/k6.
+  image: ""
+
   prometheus:
     endpoint: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
 

@@ -38,7 +38,12 @@ spec:
     spec:
       containers:
         - name: k6
+          {{- if $root.Values.k6.image }}
+          image: {{ $root.Values.k6.image | quote }}
+          {{- else }}
+          # Renovate updates this default (see .github/renovate/team-reliability-testing.json5).
           image: europe-west1-docker.pkg.dev/camunda-benchmark/dockerhub/grafana/k6:2.4.0
+          {{- end }}
           imagePullPolicy: IfNotPresent
           command:
             - sh
