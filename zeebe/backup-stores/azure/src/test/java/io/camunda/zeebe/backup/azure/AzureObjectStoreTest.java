@@ -224,6 +224,8 @@ final class AzureObjectStoreTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> store.putFile(invalidKey, Path.of("unused")))
         .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> store.getToFile(invalidKey, Path.of("unused")))
+        .isInstanceOf(IllegalArgumentException.class);
     verifyNoInteractions(container);
   }
 
@@ -335,6 +337,10 @@ final class AzureObjectStoreTest {
 
     // then
     assertThat(listed).extracting(StoredObject::key).containsExactly("p/b", "p/c");
+    final var optionsCaptor = ArgumentCaptor.forClass(ListBlobsOptions.class);
+    verify(container).listBlobs(optionsCaptor.capture(), isNull());
+    // Request limit + 1 so an inclusive startAfter match can be dropped without a second page
+    assertThat(optionsCaptor.getValue().getMaxResultsPerPage()).isEqualTo(3);
   }
 
   @Test
