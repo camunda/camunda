@@ -29,6 +29,18 @@ class OperatePreviewOperationsLogPage extends BasePage {
 		return this.page.getByRole('heading', {name: 'Operations Log', level: 2}).locator('xpath=ancestor::section[1]');
 	}
 
+	get versionCombobox() {
+		return this.page.getByRole('combobox', {name: 'Version'});
+	}
+
+	get versionOptions() {
+		return this.page.getByRole('listbox');
+	}
+
+	versionOption(name: string) {
+		return this.versionOptions.getByRole('option', {name, exact: true});
+	}
+
 	get decisionNamesError() {
 		return this.page.getByText("Couldn't load decision names. Audit logs are still available.");
 	}

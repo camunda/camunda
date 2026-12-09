@@ -16,6 +16,7 @@ import type {ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {z} from 'zod';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
+import {createRouterContextWrapper} from '#/vitest-modules/render-router-context';
 import {
 	mockDeleteResourceEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
@@ -210,7 +211,7 @@ describe('<ProcessOperations /> (design system)', () => {
 					</QueryClientProvider>
 				</TooltipProvider>
 			);
-			const screen = await render(renderTree(DEFINITION));
+			const screen = await render(renderTree(DEFINITION), {wrapper: createRouterContextWrapper()});
 
 			await userEvent.click(screen.getByRole('button', {name: ACTION_NAME}));
 			await userEvent.click(screen.getByText(CONFIRMATION));
