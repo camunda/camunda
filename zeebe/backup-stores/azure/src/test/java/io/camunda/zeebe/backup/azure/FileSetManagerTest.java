@@ -7,23 +7,35 @@
  */
 package io.camunda.zeebe.backup.azure;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.azure.storage.blob.BlobClient;
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.batch.BlobBatch;
 import com.azure.storage.blob.batch.BlobBatchClient;
 import com.azure.storage.blob.batch.BlobBatchStorageException;
+import com.azure.storage.blob.options.BlobDownloadToFileOptions;
+import com.azure.storage.blob.specialized.BlockBlobClient;
+import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
+import io.camunda.zeebe.backup.common.FileSet;
+import io.camunda.zeebe.backup.common.FileSet.NamedFile;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -69,5 +81,31 @@ final class FileSetManagerTest {
     // when/then
     assertThatThrownBy(() -> manager.deleteBlobs(List.of(url)))
         .isInstanceOf(BlobBatchStorageException.class);
+  }
+
+  @Test
+  void shouldCapRestoreDownloadConcurrencyAndOverwriteExistingFiles(@TempDir final Path target) {
+    // given
+    final var blobClient = mock(BlobClient.class);
+    final var blockBlobClient = mock(BlockBlobClient.class);
+    when(containerClient.getBlobClient(any())).thenReturn(blobClient);
+    when(blobClient.getBlockBlobClient()).thenReturn(blockBlobClient);
+    final var fileSet = new FileSet(List.of(new NamedFile("segment-1")));
+
+    // when
+    manager.restore(new BackupIdentifierImpl(1, 2, 3), "segments", fileSet, target);
+
+    // then
+    final var optionsCaptor = ArgumentCaptor.forClass(BlobDownloadToFileOptions.class);
+    verify(blockBlobClient).downloadToFileWithResponse(optionsCaptor.capture(), isNull(), isNull());
+    final var options = optionsCaptor.getValue();
+    assertThat(options.getFilePath()).isEqualTo(target.resolve("segment-1").toString());
+    assertThat(options.getParallelTransferOptions().getMaxConcurrency()).isEqualTo(2);
+    assertThat(options.getOpenOptions())
+        .containsExactlyInAnyOrder(
+            StandardOpenOption.CREATE,
+            StandardOpenOption.TRUNCATE_EXISTING,
+            StandardOpenOption.READ,
+            StandardOpenOption.WRITE);
   }
 }

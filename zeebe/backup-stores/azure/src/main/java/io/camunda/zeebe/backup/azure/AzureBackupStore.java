@@ -30,11 +30,14 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.azure.AzureBackupStoreException.ConfigurationException;
 import io.camunda.zeebe.backup.azure.AzureBackupStoreException.ContainerDoesNotExist;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import io.camunda.zeebe.backup.common.Manifest;
 import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.backup.common.SemaphoreLeasedScheduler;
@@ -58,13 +61,24 @@ import org.slf4j.LoggerFactory;
  *
  * <p>All created object keys are prefixed by the {@link BackupIdentifier}, with the following
  * scheme: {@code basePath/partitionId/checkpointId/nodeId}.
+ *
+ * <p>The transfer permits ({@link #MAX_CONCURRENT_FILE_OPERATIONS}) belong to the store instance,
+ * so a {@code AzureBackupStore} shared per tenant shares them across all partitions of the physical
+ * tenant.
  */
 public final class AzureBackupStore implements BackupStore {
   public static final String ERROR_MSG_BACKUP_NOT_FOUND =
       "Expected to find backup with id '%s', but does not exist.";
   public static final String ERROR_MSG_BACKUP_NOT_COMPLETED =
       "Expected to find completed backup with id '%s', but was in state '%s'";
-  static final int MAX_CONCURRENT_FILE_OPERATIONS = 128;
+
+  /**
+   * Bounds concurrent file transfers by admission: each admitted transfer holds one permit. {@link
+   * AzureObjectStore} streaming transfers use one HTTP connection each and legacy {@link
+   * FileSetManager} transfers at most two, so at most {@code 50 × 2 = 100} connections are in use,
+   * well below the 500 of Reactor Netty's default pool. Matches the default of GCS and S3.
+   */
+  static final int MAX_CONCURRENT_FILE_OPERATIONS = 50;
 
   /**
    * Retention hands the leader a batch of up to a thousand deletions at once, only waiting for the
@@ -81,6 +95,9 @@ public final class AzureBackupStore implements BackupStore {
   private final ReentrantLock containerCreationLock = new ReentrantLock();
   private final FileSetManager fileSetManager;
   private final ManifestManager manifestManager;
+  private final Semaphore transferConcurrencyLimit;
+  private final ObjectStore rawObjectStore;
+  private final ObjectStore objectStore;
   private final BlobContainerClient blobContainerClient;
   private volatile boolean containerCreated;
 
@@ -110,14 +127,51 @@ public final class AzureBackupStore implements BackupStore {
     containerCreated = !createContainer;
 
     final var blobBatchClient = new BlobBatchClientBuilder(client).buildClient();
+    transferConcurrencyLimit = new Semaphore(MAX_CONCURRENT_FILE_OPERATIONS, true);
     fileSetManager =
         new FileSetManager(
             blobContainerClient,
             blobBatchClient,
             createContainer,
             executor,
-            MAX_CONCURRENT_FILE_OPERATIONS);
+            transferConcurrencyLimit);
     manifestManager = new ManifestManager(blobContainerClient, createContainer, executor);
+    rawObjectStore =
+        new AzureObjectStore(
+            blobContainerClient,
+            // container-scoped, so container (service or user delegation) SAS tokens work
+            new BlobBatchClientBuilder(blobContainerClient).buildClient(),
+            STREAMING_DIRECTORY_NAME + "/",
+            this::assureContainerCreated);
+    objectStore =
+        ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit).wrap(rawObjectStore);
+  }
+
+  /**
+   * Returns the {@link ObjectStore} of the streaming backup log.
+   *
+   * <p>It shares {@link #MAX_CONCURRENT_FILE_OPERATIONS} permits with {@link FileSetManager}, each
+   * admitting one transfer using at most one HTTP connection. A store shared per tenant shares the
+   * permits across all partitions of the physical tenant. {@code openStream} and {@code openRange}
+   * hold a permit until the returned stream is closed, so callers must close streams promptly and
+   * before issuing nested store operations; otherwise permits run out and regular backups block.
+   */
+  @Override
+  public ObjectStore objectStore() {
+    return objectStore;
+  }
+
+  /**
+   * Like {@link #objectStore()}, with {@code innerLayer} applied between the transfer limiter and
+   * the Azure store. The same permit rules apply: the transfer permits are shared with {@link
+   * FileSetManager}, and streams opened by {@code openStream} and {@code openRange} hold one until
+   * closed, so callers must close them promptly and before issuing nested store operations.
+   */
+  @Override
+  public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    Objects.requireNonNull(innerLayer, "innerLayer");
+    return ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit)
+        .wrap(innerLayer.wrap(rawObjectStore));
   }
 
   /**
