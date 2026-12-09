@@ -36,7 +36,9 @@ import io.camunda.zeebe.protocol.record.value.PermissionType;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public class AdHocSubProcessInstructionActivateProcessor
     implements TypedRecordProcessor<AdHocSubProcessInstructionRecord>,
         SuspensionAware<AdHocSubProcessInstructionRecord> {
