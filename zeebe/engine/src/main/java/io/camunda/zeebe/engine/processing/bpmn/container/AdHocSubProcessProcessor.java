@@ -28,7 +28,6 @@ import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableAdHocSubProcess;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAdHocImplementationType;
-import io.camunda.zeebe.msgpack.spec.MsgPackHelper;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.util.Either;
@@ -64,8 +63,7 @@ public class AdHocSubProcessProcessor
               Map.ofEntries(
                   Map.entry(ZeebeAdHocImplementationType.BPMN, new BpmnBehavior()),
                   Map.entry(ZeebeAdHocImplementationType.JOB_WORKER, new JobWorkerBehavior())));
-  private final AdHocSubProcessOutputCollectionBehavior adHocSubProcessOutputCollectionBehavior =
-      new AdHocSubProcessOutputCollectionBehavior();
+  private final AdHocSubProcessOutputCollectionBehavior adHocSubProcessOutputCollectionBehavior;
 
   public AdHocSubProcessProcessor(
       final BpmnBehaviors bpmnBehaviors,
@@ -79,6 +77,8 @@ public class AdHocSubProcessProcessor
     compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
     this.stateTransitionBehavior = stateTransitionBehavior;
     adHocSubProcessBehavior = bpmnBehaviors.adHocSubProcessBehavior();
+    adHocSubProcessOutputCollectionBehavior =
+        new AdHocSubProcessOutputCollectionBehavior(stateBehavior);
   }
 
   @Override
@@ -96,10 +96,8 @@ public class AdHocSubProcessProcessor
         .getOutputCollection()
         .ifPresent(
             outputCollectionVariableName ->
-                stateBehavior.setLocalVariable(
-                    context,
-                    outputCollectionVariableName,
-                    BufferUtil.wrapArray(MsgPackHelper.EMPTY_ARRAY)));
+                adHocSubProcessOutputCollectionBehavior.initializeOutputCollection(
+                    context, outputCollectionVariableName));
     return variableMappingBehavior.applyInputMappings(context, element);
   }
 
@@ -114,7 +112,10 @@ public class AdHocSubProcessProcessor
       final ExecutableAdHocSubProcess element, final BpmnElementContext context) {
     element
         .getOutputCollection()
-        .ifPresent(variableName -> stateBehavior.propagateVariable(context, variableName));
+        .ifPresent(
+            variableName ->
+                adHocSubProcessOutputCollectionBehavior.propagateOutputCollection(
+                    context, variableName));
 
     return variableMappingBehavior
         .applyOutputMappings(context, element)
@@ -306,18 +307,9 @@ public class AdHocSubProcessProcessor
             childContext.getTenantId(),
             ExpressionLabel.adHocOutputElementExpression(adHocSubProcess.getId()))
         .flatMap(
-            outputElementValue -> {
-              final DirectBuffer outputCollectionValue =
-                  stateBehavior.getLocalVariable(
-                      adHocSubProcessContext, outputCollectionVariableName);
-
-              return adHocSubProcessOutputCollectionBehavior.appendToOutputCollection(
-                  outputCollectionValue, outputElementValue);
-            })
-        .thenDo(
-            updatedCollection ->
-                stateBehavior.setLocalVariable(
-                    adHocSubProcessContext, outputCollectionVariableName, updatedCollection));
+            outputElementValue ->
+                adHocSubProcessOutputCollectionBehavior.appendToOutputCollection(
+                    adHocSubProcessContext, outputCollectionVariableName, outputElementValue));
   }
 
   private interface AdHocSubProcessBehavior {
