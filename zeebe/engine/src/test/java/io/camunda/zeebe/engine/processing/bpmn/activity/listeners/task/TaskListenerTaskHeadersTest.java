@@ -89,6 +89,32 @@ public class TaskListenerTaskHeadersTest {
   }
 
   @Test
+  public void shouldNotPassALinkedResourcesUserTaskHeaderToTheListenerJob() {
+    // given
+    final long processInstanceKey =
+        helper.createProcessInstance(
+            helper.createProcessWithZeebeUserTask(
+                taskBuilder ->
+                    taskBuilder
+                        .zeebeTaskHeader(
+                            Protocol.LINKED_RESOURCES_HEADER_NAME,
+                            "[{\"resourceKey\":\"1\",\"resourceType\":\"ManagedScript\",\"linkName\":\"forged\"}]")
+                        .zeebeTaskHeader("key", "value")
+                        .zeebeTaskListener(
+                            l ->
+                                l.eventType(ZeebeTaskListenerEventType.creating)
+                                    .type(listenerType))));
+
+    // when
+    final var activatedListenerJob = helper.activateJob(processInstanceKey, listenerType);
+
+    // then
+    assertThat(activatedListenerJob.getCustomHeaders())
+        .doesNotContainKey(Protocol.LINKED_RESOURCES_HEADER_NAME)
+        .containsEntry("key", "value");
+  }
+
+  @Test
   public void shouldTrackVariablesAsChangedAttributeWhenTaskUpdateIsTriggeredByVariableUpdate() {
     // given: a process instance with a user task that has multiple `updating` listeners
     final var listenerTypes = new String[] {listenerType, listenerType + "_2", listenerType + "_3"};
