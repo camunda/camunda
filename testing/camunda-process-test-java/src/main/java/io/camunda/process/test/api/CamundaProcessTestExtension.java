@@ -37,7 +37,6 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -256,7 +255,7 @@ public class CamundaProcessTestExtension
 
     testCase.end(
         CoverageTestIdentifier.of(
-            context.getRequiredTestClass(), getCoverageTestName(context), getDisplayName(context)),
+            context.getRequiredTestClass(), getCoverageTestName(context), context.getDisplayName()),
         isTestFailed(context));
   }
 
@@ -267,18 +266,6 @@ public class CamundaProcessTestExtension
       return testClass.getSimpleName() + "#" + testMethodName;
     }
     return testMethodName;
-  }
-
-  /**
-   * Returns the {@code @DisplayName} annotation value for the test method, or {@code null} if no
-   * explicit display name is set.
-   */
-  private static String getDisplayName(final ExtensionContext context) {
-    return context
-        .getTestMethod()
-        .flatMap(m -> AnnotationUtils.findAnnotation(m, DisplayName.class))
-        .map(DisplayName::value)
-        .orElse(null);
   }
 
   @Override

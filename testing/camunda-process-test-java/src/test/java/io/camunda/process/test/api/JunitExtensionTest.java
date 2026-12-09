@@ -30,6 +30,7 @@ import io.camunda.client.CamundaClientConfiguration;
 import io.camunda.client.api.JsonMapper;
 import io.camunda.process.test.api.coverage.CoverageCollector;
 import io.camunda.process.test.api.coverage.CoverageCollectorBuilder;
+import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.judge.JudgeConfig;
 import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
@@ -42,6 +43,7 @@ import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
 import io.camunda.process.test.impl.testresult.ProcessTestResult;
 import io.camunda.process.test.utils.FakeChatModelAdapterProvider;
+import java.lang.reflect.Method;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.Collections;
@@ -52,13 +54,18 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Store;
 import org.junit.jupiter.api.extension.TestInstances;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -574,6 +581,82 @@ public class JunitExtensionTest {
     private void setTestResultCollectorMock(final CamundaProcessTestExtension extension) {
       ((TestCaseLifecycleImpl) extension.testCaseForTesting())
           .useResultCollector(camundaProcessTestResultCollector);
+    }
+  }
+
+  @Nested
+  class CoverageDisplayNameTests {
+
+    @ParameterizedTest(name = "{index} Running test {0}")
+    @ValueSource(strings = {"test1", "test2"})
+    void shouldReportResolvedDisplayNameOfParameterizedTest(
+        final String parameter, final TestInfo testInfo) throws Exception {
+      // given
+      final String expectedDisplayName =
+          parameter.substring("test".length()) + " Running test \"" + parameter + "\"";
+
+      // when
+      final CoverageTestIdentifier testRun = runTestCaseAndCaptureCoverageIdentifier(testInfo);
+
+      // then
+      assertThat(testInfo.getDisplayName()).isEqualTo(expectedDisplayName);
+      assertThat(testRun.getDisplayName()).isEqualTo(expectedDisplayName);
+      assertThat(testRun.getRunName())
+          .endsWith("#shouldReportResolvedDisplayNameOfParameterizedTest");
+    }
+
+    @Test
+    @DisplayName("Custom name")
+    void shouldReportDisplayNameAnnotation(final TestInfo testInfo) throws Exception {
+      // given
+      // when
+      final CoverageTestIdentifier testRun = runTestCaseAndCaptureCoverageIdentifier(testInfo);
+
+      // then
+      assertThat(testRun.getDisplayName()).isEqualTo("Custom name");
+      assertThat(testRun.getRunName()).endsWith("#shouldReportDisplayNameAnnotation");
+    }
+
+    @Test
+    void shouldReportDisplayNameWhenJunitUsesItsDefault(final TestInfo testInfo) throws Exception {
+      // given
+      // when
+      final CoverageTestIdentifier testRun = runTestCaseAndCaptureCoverageIdentifier(testInfo);
+
+      // then
+      assertThat(testInfo.getDisplayName())
+          .isEqualTo("shouldReportDisplayNameWhenJunitUsesItsDefault(TestInfo)");
+      assertThat(testRun.getDisplayName()).isEqualTo(testInfo.getDisplayName());
+      assertThat(testRun.getRunName()).endsWith("#shouldReportDisplayNameWhenJunitUsesItsDefault");
+    }
+
+    /**
+     * Runs the extension lifecycle for the currently executing test method, with the display name
+     * that JUnit resolved for it, and returns the identifier that the extension handed to the
+     * coverage collector.
+     */
+    private CoverageTestIdentifier runTestCaseAndCaptureCoverageIdentifier(final TestInfo testInfo)
+        throws Exception {
+      final CamundaProcessTestExtension extension =
+          new CamundaProcessTestExtension(camundaRuntimeBuilder, processCoverageBuilder, NOOP)
+              .withDataDeletionMode(DataDeletionMode.NONE);
+      final Method testMethod = testInfo.getTestMethod().orElseThrow(IllegalStateException::new);
+
+      lenient().when(extensionContext.getRequiredTestMethod()).thenReturn(testMethod);
+      lenient().when(extensionContext.getTestMethod()).thenReturn(Optional.of(testMethod));
+      lenient().when(extensionContext.getDisplayName()).thenReturn(testInfo.getDisplayName());
+      when(extensionContext.getExecutionException()).thenReturn(Optional.empty());
+
+      extension.beforeAll(extensionContext);
+      extension.beforeEach(extensionContext);
+      setClockClientMock(extension);
+
+      extension.afterEach(extensionContext);
+
+      final ArgumentCaptor<CoverageTestIdentifier> identifier =
+          ArgumentCaptor.forClass(CoverageTestIdentifier.class);
+      verify(processCoverage).collectTestRunCoverage(identifier.capture(), any(), any());
+      return identifier.getValue();
     }
   }
 
