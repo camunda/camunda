@@ -12,6 +12,8 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -25,6 +27,7 @@ import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.backup.metrics.BackupMetadataSyncerMetricsDoc;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
+import io.camunda.zeebe.backup.upload.HistorySupplier;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.db.AccessMetricsConfiguration;
 import io.camunda.zeebe.db.AccessMetricsConfiguration.Kind;
@@ -34,16 +37,23 @@ import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration;
 import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
+import io.camunda.zeebe.scheduler.ConcurrencyControl;
+import io.camunda.zeebe.scheduler.ScheduledTimer;
+import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.LongStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,7 +74,7 @@ final class BackupMetadataSyncerTest {
 
   @BeforeEach
   void setUp() {
-    syncer = new BackupMetadataSyncer(backupStore, new SimpleMeterRegistry());
+    syncer = newSyncer(backupStore, new SimpleMeterRegistry(), new TestConcurrencyControl(true));
   }
 
   @Test
@@ -79,7 +89,7 @@ final class BackupMetadataSyncerTest {
         .thenReturn(CompletableFuture.completedFuture(null));
 
     // when
-    syncer.store(1, List.of(checkpointEntry), List.of(range)).join();
+    syncer.store(List.of(checkpointEntry), List.of(range)).join();
 
     // then - verify the content is valid JSON that deserializes correctly
     final var manifest =
@@ -104,7 +114,7 @@ final class BackupMetadataSyncerTest {
         .thenReturn(CompletableFuture.completedFuture(Optional.empty()));
 
     // when
-    final var result = syncer.load(1).join();
+    final var result = BackupMetadataSyncer.load(backupStore, 1, Runnable::run).join();
 
     // then
     assertThat(result).isEmpty();
@@ -136,7 +146,7 @@ final class BackupMetadataSyncerTest {
         .thenReturn(CompletableFuture.completedFuture(Optional.of(bytes)));
 
     // when
-    final var result = syncer.load(1).join();
+    final var result = BackupMetadataSyncer.load(backupStore, 1, Runnable::run).join();
 
     // then
     assertThat(result).isPresent();
@@ -160,7 +170,7 @@ final class BackupMetadataSyncerTest {
         .thenReturn(CompletableFuture.completedFuture(null));
 
     // when
-    syncer.store(1, List.of(checkpointEntry), List.of(range)).join();
+    syncer.store(List.of(checkpointEntry), List.of(range)).join();
 
     // then - verify the content is valid JSON that deserializes correctly
     final var manifest =
@@ -211,12 +221,11 @@ final class BackupMetadataSyncerTest {
         """;
 
     final BackupStore store = mock(BackupStore.class);
-    final BackupMetadataSyncer syncer = new BackupMetadataSyncer(store, new SimpleMeterRegistry());
     when(store.loadBackupMetadata(anyInt()))
         .thenReturn(CompletableFuture.completedFuture(Optional.of(metadata.getBytes())));
 
     // when
-    final var loadedMetadata = syncer.load(1).join();
+    final var loadedMetadata = BackupMetadataSyncer.load(store, 1, Runnable::run).join();
 
     // then
     assertThat(loadedMetadata.isPresent());
@@ -234,6 +243,13 @@ final class BackupMetadataSyncerTest {
             .findFirst();
     assertThat(marker).isPresent();
     assertThat(marker.get().firstLogPosition()).isEqualTo(OptionalLong.of(1L));
+  }
+
+  private static BackupMetadataSyncer newSyncer(
+      final BackupStore store,
+      final MeterRegistry registry,
+      final ConcurrencyControl concurrencyControl) {
+    return new BackupMetadataSyncer(1, store, registry, Optional::empty, concurrencyControl);
   }
 
   private static byte[] serializeManifest(final BackupMetadata manifest) {
@@ -295,11 +311,12 @@ final class BackupMetadataSyncerTest {
       checkpoints.addBackupCheckpoint(2L, 500L, 2000L, CheckpointType.SCHEDULED_BACKUP, 400L, true);
       ranges.startNewRange(1L);
       ranges.updateRangeEnd(1L, 2L);
-      final var syncer = new BackupMetadataSyncer(store, new SimpleMeterRegistry());
+      final var syncer = newRoundTripSyncer(Optional::empty);
 
       // when
-      syncer.store(PARTITION_ID, checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
-      final var loaded = syncer.load(PARTITION_ID).join().orElseThrow();
+      syncer.store(checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      final var loaded =
+          BackupMetadataSyncer.load(store, PARTITION_ID, Runnable::run).join().orElseThrow();
 
       // then - only the verified backup carries the flag; the legacy entry omits the field
       assertThat(loaded.checkpoints())
@@ -317,12 +334,12 @@ final class BackupMetadataSyncerTest {
       checkpoints.addBackupCheckpoint(1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L, true);
       final var history =
           new HistoryInfo("cluster-a", "tenant-b", UUID.randomUUID(), Instant.ofEpochMilli(1));
-      final var syncer =
-          new BackupMetadataSyncer(store, new SimpleMeterRegistry(), () -> Optional.of(history));
+      final var syncer = newRoundTripSyncer(() -> Optional.of(history));
 
       // when
-      syncer.store(PARTITION_ID, checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
-      final var loaded = syncer.load(PARTITION_ID).join().orElseThrow();
+      syncer.store(checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      final var loaded =
+          BackupMetadataSyncer.load(store, PARTITION_ID, Runnable::run).join().orElseThrow();
 
       // then
       assertThat(loaded.clusterId()).contains("cluster-a");
@@ -333,18 +350,27 @@ final class BackupMetadataSyncerTest {
     void shouldOmitUnknownHistoryIdentity() throws IOException {
       // given
       checkpoints.addBackupCheckpoint(1L, 100L, 1000L, CheckpointType.SCHEDULED_BACKUP, 50L, true);
-      final var syncer =
-          new BackupMetadataSyncer(store, new SimpleMeterRegistry(), Optional::empty);
+      final var syncer = newRoundTripSyncer(Optional::empty);
 
       // when
-      syncer.store(PARTITION_ID, checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
-      final var loaded = syncer.load(PARTITION_ID).join().orElseThrow();
+      syncer.store(checkpoints.getAllCheckpoints(), ranges.getAllRanges()).join();
+      final var loaded =
+          BackupMetadataSyncer.load(store, PARTITION_ID, Runnable::run).join().orElseThrow();
 
       // then
       assertThat(loaded.clusterId()).isEmpty();
       assertThat(loaded.tenantId()).isEmpty();
       assertThat(storedJson().has("clusterId")).isFalse();
       assertThat(storedJson().has("tenantId")).isFalse();
+    }
+
+    private BackupMetadataSyncer newRoundTripSyncer(final HistorySupplier historySupplier) {
+      return new BackupMetadataSyncer(
+          PARTITION_ID,
+          store,
+          new SimpleMeterRegistry(),
+          historySupplier,
+          new TestConcurrencyControl(true));
     }
 
     private JsonNode storedJson() throws IOException {
@@ -365,7 +391,7 @@ final class BackupMetadataSyncerTest {
     @BeforeEach
     void setUp() {
       registry = new SimpleMeterRegistry();
-      syncer = new BackupMetadataSyncer(backupStore, registry);
+      syncer = newSyncer(backupStore, registry, new TestConcurrencyControl(true));
     }
 
     @Test
@@ -375,7 +401,7 @@ final class BackupMetadataSyncerTest {
           .thenReturn(CompletableFuture.completedFuture(null));
 
       // when
-      syncer.store(PARTITION_ID, List.of(sampleCheckpoint()), List.of(sampleRange())).join();
+      syncer.store(List.of(sampleCheckpoint()), List.of(sampleRange())).join();
 
       // then
       final var counter =
@@ -395,7 +421,7 @@ final class BackupMetadataSyncerTest {
           .thenReturn(CompletableFuture.completedFuture(null));
 
       // when
-      syncer.store(PARTITION_ID, List.of(sampleCheckpoint()), List.of(sampleRange())).join();
+      syncer.store(List.of(sampleCheckpoint()), List.of(sampleRange())).join();
 
       // then
       final var timer =
@@ -414,7 +440,7 @@ final class BackupMetadataSyncerTest {
           .thenReturn(CompletableFuture.completedFuture(null));
 
       // when
-      syncer.store(PARTITION_ID, List.of(sampleCheckpoint()), List.of(sampleRange())).join();
+      syncer.store(List.of(sampleCheckpoint()), List.of(sampleRange())).join();
 
       // then
       final var gauge =
@@ -434,7 +460,7 @@ final class BackupMetadataSyncerTest {
 
       // when
       syncer
-          .store(PARTITION_ID, List.of(sampleCheckpoint()), List.of(sampleRange()))
+          .store(List.of(sampleCheckpoint()), List.of(sampleRange()))
           .exceptionally(e -> null)
           .join();
 
@@ -465,7 +491,7 @@ final class BackupMetadataSyncerTest {
 
       // when
       syncer
-          .store(PARTITION_ID, List.of(sampleCheckpoint()), List.of(sampleRange()))
+          .store(List.of(sampleCheckpoint()), List.of(sampleRange()))
           .exceptionally(e -> null)
           .join();
 
@@ -486,5 +512,251 @@ final class BackupMetadataSyncerTest {
     private BackupRange sampleRange() {
       return new BackupRange(10L, 20L);
     }
+  }
+
+  /**
+   * Drives the syncer against a store whose writes the test completes by hand, on a concurrency
+   * control whose retry timers only fire on {@link TestConcurrencyControl#runAll()}.
+   */
+  @Nested
+  final class DurabilityTest {
+
+    private final List<Write> writes = new ArrayList<>();
+    private final List<Long> retryDelays = new ArrayList<>();
+    private final TestConcurrencyControl concurrencyControl =
+        new TestConcurrencyControl(true) {
+          @Override
+          public ScheduledTimer schedule(final long delayMs, final Runnable runnable) {
+            retryDelays.add(delayMs);
+            return super.schedule(delayMs, runnable);
+          }
+        };
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private final BackupStore store = mock(BackupStore.class);
+    private BackupMetadataSyncer syncer;
+    private byte @Nullable [] storedContent;
+
+    @BeforeEach
+    void setUp() {
+      lenient()
+          .when(store.storeBackupMetadata(eq(1), any()))
+          .thenAnswer(
+              invocation -> {
+                final var write = new Write(invocation.getArgument(1), new CompletableFuture<>());
+                writes.add(write);
+                return write.result();
+              });
+      syncer = newSyncer(store, registry, concurrencyControl);
+    }
+
+    @Test
+    void shouldLeaveStoredMetadataBehindAndReportItWhenAWriteFails() {
+      // given
+      syncer.store(state(1), List.of());
+      succeed(writes.getFirst());
+      final var previouslyStored = storedContent;
+
+      // when
+      final var stored = syncer.store(state(2), List.of());
+      fail(writes.get(1));
+
+      // then
+      assertThat(stored).isCompletedExceptionally();
+      assertThat(storedContent).isSameAs(previouslyStored);
+      assertThat(behind()).isOne();
+    }
+
+    @Test
+    void shouldRetryAFailedWriteUntilItSucceeds() throws IOException {
+      // given
+      syncer.store(state(1), List.of());
+      fail(writes.getFirst());
+
+      // when
+      concurrencyControl.runAll();
+      fail(writes.get(1));
+      concurrencyControl.runAll();
+      succeed(writes.get(2));
+
+      // then
+      assertThat(writes).extracting(Write::content).containsOnly(writes.getFirst().content());
+      assertThat(checkpointIds(storedContent)).containsExactly(1L);
+      assertThat(retryDelays).containsExactly(500L, 1000L);
+      assertThat(behind()).isZero();
+      assertThat(concurrencyControl.scheduledTasks()).isZero();
+    }
+
+    @Test
+    void shouldFailTheCallerOfAFailedWriteWhileRetryingInTheBackground() throws IOException {
+      // given
+      final var stored = syncer.store(state(1), List.of());
+
+      // when
+      fail(writes.getFirst());
+
+      // then - the caller learns about the failure without waiting for the retry
+      assertThat(stored).isCompletedExceptionally();
+      assertThat(concurrencyControl.scheduledTasks()).isOne();
+
+      // when
+      concurrencyControl.runAll();
+      succeed(writes.get(1));
+
+      // then
+      assertThat(checkpointIds(storedContent)).containsExactly(1L);
+      assertThat(behind()).isZero();
+    }
+
+    @Test
+    void shouldCoalesceUpdatesWhileAWriteIsInFlight() throws IOException {
+      // given
+      final var first = syncer.store(state(1), List.of());
+
+      // when
+      final var second = syncer.store(state(1, 2), List.of());
+      final var third = syncer.store(state(1, 2, 3), List.of());
+
+      // then - one write at a time; the newest state replaces the one that never started
+      assertThat(writes).hasSize(1);
+      succeed(writes.getFirst());
+      assertThat(first).isCompleted();
+      assertThat(writes).hasSize(2);
+      assertThat(checkpointIds(writes.get(1).content())).containsExactly(1L, 2L, 3L);
+      assertThat(second).isNotDone();
+
+      // when
+      succeed(writes.get(1));
+
+      // then
+      assertThat(second).isCompleted();
+      assertThat(third).isCompleted();
+      assertThat(writes).hasSize(2);
+      assertThat(checkpointIds(storedContent)).containsExactly(1L, 2L, 3L);
+    }
+
+    @Test
+    void shouldNotResetTheBackoffWhenUpdatesArriveWhileBackingOff() throws IOException {
+      // given
+      syncer.store(state(1), List.of());
+      fail(writes.getFirst());
+
+      // when - an update arrives while backing off
+      final var second = syncer.store(state(1, 2), List.of());
+
+      // then - it waits for the scheduled retry instead of writing or rescheduling
+      assertThat(writes).hasSize(1);
+      assertThat(retryDelays).containsExactly(500L);
+
+      // when - the retry writes the newest state and fails again, and another update arrives
+      concurrencyControl.runAll();
+      assertThat(checkpointIds(writes.get(1).content())).containsExactly(1L, 2L);
+      fail(writes.get(1));
+      final var third = syncer.store(state(1, 2, 3), List.of());
+
+      // then
+      assertThat(second).isCompletedExceptionally();
+      assertThat(retryDelays).containsExactly(500L, 1000L);
+
+      // when
+      concurrencyControl.runAll();
+      succeed(writes.get(2));
+
+      // then
+      assertThat(third).isCompleted();
+      assertThat(checkpointIds(storedContent)).containsExactly(1L, 2L, 3L);
+      assertThat(behind()).isZero();
+    }
+
+    @Test
+    void shouldRetryAWriteThatThrowsImmediately() {
+      // given
+      doThrow(new IllegalStateException("store closed"))
+          .doReturn(CompletableFuture.completedFuture(null))
+          .when(store)
+          .storeBackupMetadata(eq(1), any());
+
+      // when
+      final var stored = syncer.store(state(1), List.of());
+
+      // then
+      assertThat(stored).isCompletedExceptionally();
+      assertThat(behind()).isOne();
+
+      // when
+      concurrencyControl.runAll();
+
+      // then
+      assertThat(behind()).isZero();
+    }
+
+    @Test
+    void shouldStopRetryingAndFailWaitingCallersOnClose() {
+      // given
+      syncer.store(state(1), List.of());
+      fail(writes.getFirst());
+      final var waiting = syncer.store(state(1, 2), List.of());
+
+      // when
+      syncer.close();
+
+      // then
+      assertThat(waiting)
+          .failsWithin(Duration.ZERO)
+          .withThrowableThat()
+          .withRootCauseInstanceOf(IllegalStateException.class)
+          .withMessageContaining("BackupMetadataSyncer is closed");
+      assertThat(concurrencyControl.scheduledTasks()).isZero();
+      concurrencyControl.runAll();
+      assertThat(writes).hasSize(1);
+    }
+
+    @Test
+    void shouldFailTheCallersOfAnInFlightWriteOnClose() {
+      // given
+      final var inFlight = syncer.store(state(1), List.of());
+
+      // when
+      syncer.close();
+      succeed(writes.getFirst());
+
+      // then
+      assertThat(inFlight).isCompletedExceptionally();
+      assertThat(syncer.store(state(1, 2), List.of())).isCompletedExceptionally();
+      assertThat(writes).hasSize(1);
+    }
+
+    private void succeed(final Write write) {
+      storedContent = write.content();
+      write.result().complete(null);
+    }
+
+    private static void fail(final Write write) {
+      write.result().completeExceptionally(new IOException("store unavailable"));
+    }
+
+    private double behind() {
+      return registry
+          .get(BackupMetadataSyncerMetricsDoc.METADATA_SYNC_BEHIND.getName())
+          .tag("partition", "1")
+          .gauge()
+          .value();
+    }
+
+    private static List<Checkpoint> state(final long... checkpointIds) {
+      return LongStream.of(checkpointIds)
+          .mapToObj(id -> new Checkpoint(CheckpointType.MARKER, id, id * 10, id * 1000, -1L))
+          .toList();
+    }
+
+    private static List<Long> checkpointIds(final byte @Nullable [] content) throws IOException {
+      return BackupMetadataSyncer.MAPPER
+          .readValue(content, BackupMetadata.class)
+          .checkpoints()
+          .stream()
+          .map(BackupMetadata.CheckpointEntry::checkpointId)
+          .toList();
+    }
+
+    private record Write(byte[] content, CompletableFuture<Void> result) {}
   }
 }

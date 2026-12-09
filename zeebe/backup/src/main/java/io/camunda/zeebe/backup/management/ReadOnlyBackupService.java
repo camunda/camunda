@@ -19,7 +19,6 @@ import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -42,23 +41,15 @@ public final class ReadOnlyBackupService extends Actor implements ReadOnlyBackup
   private final int nodeId;
   private final PartitionId partition;
   private final BackupStoreQueries storeQueries;
-  private final BackupMetadataSyncer metadataSyncer;
+  private final BackupStore backupStore;
 
   public ReadOnlyBackupService(
-      final int nodeId,
-      final PartitionId partition,
-      final BackupStore backupStore,
-      final MeterRegistry meterRegistry) {
+      final int nodeId, final PartitionId partition, final BackupStore backupStore) {
     super("ReadOnlyBackupService", partition);
     this.nodeId = nodeId;
     this.partition = partition;
     storeQueries = new BackupStoreQueries(backupStore);
-    metadataSyncer = new BackupMetadataSyncer(backupStore, meterRegistry);
-  }
-
-  @Override
-  protected void onActorClosing() {
-    metadataSyncer.close();
+    this.backupStore = backupStore;
   }
 
   /** Returns the latest known status of the backup with the given checkpoint id. */
@@ -92,8 +83,7 @@ public final class ReadOnlyBackupService extends Actor implements ReadOnlyBackup
     final ActorFuture<Collection<BackupRangeStatus>> result = actor.createFuture();
     actor.run(
         () ->
-            metadataSyncer
-                .load(partition.number())
+            BackupMetadataSyncer.load(backupStore, partition.number(), actor)
                 .whenCompleteAsync(
                     (metadata, error) -> {
                       if (error != null) {

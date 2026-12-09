@@ -95,6 +95,32 @@ public enum BackupMetadataSyncerMetricsDoc implements ExtendedMeterDocumentation
     public KeyName[] getKeyNames() {
       return new KeyName[] {MetricKeyName.PARTITION};
     }
+  },
+
+  /**
+   * Whether the stored backup metadata is behind the partition's state: 1 after a failed write
+   * until the latest known state is stored, 0 otherwise
+   */
+  METADATA_SYNC_BEHIND {
+    @Override
+    public String getDescription() {
+      return "Whether the stored backup metadata is behind the partition's state (1) or not (0)";
+    }
+
+    @Override
+    public String getName() {
+      return "zeebe.backup.metadata.sync.behind";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.GAUGE;
+    }
+
+    @Override
+    public KeyName[] getKeyNames() {
+      return new KeyName[] {MetricKeyName.PARTITION};
+    }
   };
 
   @SuppressWarnings("NullableProblems")

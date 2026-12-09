@@ -91,7 +91,8 @@ final class BackupServiceImpl {
       final DbBackupRangeState backupRangeState,
       final DbCheckpointMetadataState checkpointMetadataState,
       final int partitionId,
-      final MeterRegistry meterRegistry) {
+      final MeterRegistry meterRegistry,
+      final ConcurrencyControl actor) {
     this(
         backupStore,
         logStreamWriter,
@@ -99,6 +100,7 @@ final class BackupServiceImpl {
         checkpointMetadataState,
         partitionId,
         meterRegistry,
+        actor,
         StreamingBackupSupport.disabled());
   }
 
@@ -109,6 +111,7 @@ final class BackupServiceImpl {
       final DbCheckpointMetadataState checkpointMetadataState,
       final int partitionId,
       final MeterRegistry meterRegistry,
+      final ConcurrencyControl actor,
       final StreamingBackupSupport streamingSupport) {
     this.backupStore = backupStore;
     this.logStreamWriter = logStreamWriter;
@@ -117,7 +120,8 @@ final class BackupServiceImpl {
     this.partitionId = partitionId;
     this.streamingSupport = Objects.requireNonNull(streamingSupport, "streamingSupport");
     metadataSyncer =
-        new BackupMetadataSyncer(backupStore, meterRegistry, streamingSupport.historySupplier());
+        new BackupMetadataSyncer(
+            partitionId, backupStore, meterRegistry, streamingSupport.historySupplier(), actor);
     storeQueries = new BackupStoreQueries(backupStore);
   }
 
@@ -943,28 +947,48 @@ final class BackupServiceImpl {
         });
   }
 
+  /**
+   * Writes the given checkpoints and ranges, which must be a snapshot of the partition's state that
+   * no longer changes. Serializes them on the calling thread, so successive calls from one thread
+   * are written in call order.
+   */
   ActorFuture<Collection<BackupRangeStatus>> syncMetadata(
       final SequencedCollection<Checkpoint> checkpoints,
       final SequencedCollection<BackupRange> ranges,
       final ConcurrencyControl executor) {
     LOG.atDebug().setMessage("Syncing backup metadata").log();
     final var future = executor.<Collection<BackupRangeStatus>>createFuture();
+    metadataSyncer
+        .store(checkpoints, ranges)
+        .whenCompleteAsync(
+            (ignore, error) -> {
+              if (error != null) {
+                future.completeExceptionally(error);
+              } else {
+                buildRangeStatuses(future, ranges);
+              }
+            },
+            executor);
+    return future;
+  }
+
+  /**
+   * Writes the partition's current checkpoints and ranges, read on {@code executor}. Reading there,
+   * rather than on the caller's thread, makes the state at least as new as every snapshot already
+   * queued for writing, so this write never replaces newer metadata.
+   */
+  ActorFuture<Collection<BackupRangeStatus>> syncMetadata(final ConcurrencyControl executor) {
+    final var future = executor.<Collection<BackupRangeStatus>>createFuture();
     executor.run(
         () -> {
           try {
-            metadataSyncer
-                .store(partitionId, checkpoints, ranges)
-                .whenCompleteAsync(
-                    (ignore, error) -> {
-                      if (error != null) {
-                        future.completeExceptionally(error);
-                      } else {
-                        buildRangeStatuses(future, ranges);
-                      }
-                    },
-                    executor);
+            syncMetadata(
+                    checkpointMetadataState.getAllCheckpoints(),
+                    backupRangeState.getAllRanges(),
+                    executor)
+                .onComplete(future);
           } catch (final Exception e) {
-            LOG.atError().setCause(e).log("Failed to sync backup metadata");
+            LOG.atError().setCause(e).log("Failed to read backup metadata to sync");
             future.completeExceptionally(e);
           }
         });

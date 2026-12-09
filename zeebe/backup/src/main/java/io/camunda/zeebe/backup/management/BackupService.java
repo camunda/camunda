@@ -100,6 +100,7 @@ public final class BackupService extends Actor implements BackupManager {
             checkpointMetadataState,
             partitionId.number(),
             partitionRegistry,
+            actor,
             streamingSupport);
     journalInfoProvider = raftMetadataProvider;
   }
@@ -225,6 +226,11 @@ public final class BackupService extends Actor implements BackupManager {
       final SequencedCollection<Checkpoint> checkpoints,
       final SequencedCollection<BackupRange> ranges) {
     return internalBackupManager.syncMetadata(checkpoints, ranges, actor);
+  }
+
+  @Override
+  public ActorFuture<Collection<BackupRangeStatus>> syncMetadata() {
+    return internalBackupManager.syncMetadata(actor);
   }
 
   @Override

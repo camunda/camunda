@@ -28,8 +28,6 @@ import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
-import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
-import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter.WriteFailure;
@@ -93,8 +91,6 @@ class BackupApiRequestHandlerTest {
 
   @Mock BackupManager backupManager;
   @Mock CheckpointState checkpointState;
-  @Mock DbCheckpointMetadataState checkpointMetadataState;
-  @Mock DbBackupRangeState backupRangeState;
   @Mock PersistedSnapshotStore snapshotStore;
   @Mock PersistedSnapshot freshSnapshot;
   @Mock SnapshotTrigger snapshotTrigger;
@@ -116,8 +112,6 @@ class BackupApiRequestHandlerTest {
             logStreamWriter,
             backupManager,
             checkpointState,
-            checkpointMetadataState,
-            backupRangeState,
             snapshotStore,
             snapshotTrigger,
             new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, 1),
@@ -634,7 +628,7 @@ class BackupApiRequestHandlerTest {
     final var request =
         new BackupRequest().setType(BackupRequestType.SYNC_METADATA).setPartitionId(1);
 
-    when(backupManager.syncMetadata(any(), any()))
+    when(backupManager.syncMetadata())
         .thenReturn(CompletableActorFuture.completed(List.of(range1, range2)));
 
     // when
@@ -658,7 +652,7 @@ class BackupApiRequestHandlerTest {
     final var request =
         new BackupRequest().setType(BackupRequestType.SYNC_METADATA).setPartitionId(1);
 
-    when(backupManager.syncMetadata(any(), any()))
+    when(backupManager.syncMetadata())
         .thenReturn(
             CompletableActorFuture.completedExceptionally(new RuntimeException("sync failed")));
 

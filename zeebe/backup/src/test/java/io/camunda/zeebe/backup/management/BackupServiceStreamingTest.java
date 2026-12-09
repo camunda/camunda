@@ -646,6 +646,7 @@ final class BackupServiceStreamingTest {
         mock(DbCheckpointMetadataState.class),
         PARTITION_ID,
         new SimpleMeterRegistry(),
+        new TestConcurrencyControl(),
         new StreamingBackupSupport(
             BackupFormatGate.alwaysNewLayout(), HISTORY, coordinator, NOTHING_TO_CLOSE));
   }
