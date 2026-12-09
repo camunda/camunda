@@ -94,7 +94,7 @@ jobs:
 
     - name: "Read Java / Version Info"
       id: "pom-info"
-      uses: YunaBraska/java-info-action@main
+      uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # main
       with:
         work-dir: ./optimize
 
@@ -175,7 +175,7 @@ jobs:
 
       - name: "Read Java / Version Info"
         id: "pom-info"
-        uses: YunaBraska/java-info-action@main
+        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # main
         with:
           work-dir: ./optimize
 
@@ -258,7 +258,7 @@ jobs:
 
       - name: "Read Java / Version Info"
         id: "pom-info"
-        uses: YunaBraska/java-info-action@main
+        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # main
         with:
           work-dir: ./optimize
 
@@ -322,7 +322,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Retrigger job
-        uses: camunda/infra-global-github-actions/rerun-failed-run@main
+        uses: camunda/infra-global-github-actions/rerun-failed-run@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # rerun-failed-run-2.0.0
         with:
           error-messages: |
             lost communication with the server

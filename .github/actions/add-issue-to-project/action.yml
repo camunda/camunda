@@ -19,7 +19,7 @@ runs:
   using: "composite"
   steps:
     - id: get_project_count
-      uses: octokit/graphql-action@v2.3.2
+      uses: octokit/graphql-action@8ad880e4d437783ea2ab17010324de1075228110 # v2.3.2
       with:
         # API https://docs.github.com/en/graphql/reference/objects#issue
         query: |
@@ -45,7 +45,7 @@ runs:
 
     - id: add-to-project
       name: Add to project
-      uses: actions/add-to-project@v1.0.2
+      uses: actions/add-to-project@244f685bbc3b7adfa8466e08b698b5577571133e # v1.0.2
       if: ${{ steps.has-project.outputs.result == 'false' }}
       with:
         project-url: https://github.com/orgs/camunda/projects/${{ inputs.projectId }}

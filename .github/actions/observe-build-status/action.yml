@@ -38,7 +38,7 @@ runs:
   steps:
     - name: Import Secrets
       id: secrets
-      uses: hashicorp/vault-action@v3.0.0
+      uses: hashicorp/vault-action@d1720f055e0635fd932a1d2a48f87a666a57906c # v3.0.0
       if: |
         inputs.secret_vault_address != ''
         && inputs.secret_vault_jwtRole != ''
@@ -65,7 +65,7 @@ runs:
           echo "result=" >> $GITHUB_OUTPUT
         fi
 
-    - uses: camunda/infra-global-github-actions/submit-build-status@main
+    - uses: camunda/infra-global-github-actions/submit-build-status@9547751e1748d096c559639f012fd6c20315e8ab # submit-build-status-1.4.1
       if: ${{ always() && steps.secrets.outputs.gcloud_sa_key != '' }}
       with:
         job_name_override: "${{ inputs.job_name }}"

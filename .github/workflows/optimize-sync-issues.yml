@@ -38,7 +38,7 @@ jobs:
         app_id: ${{ steps.secrets.outputs.GITHUB_APP_ID }}
         private_key: ${{ steps.secrets.outputs.GITHUB_APP_PEM_FILE_CONTENT }}
     - name: Issue Sync Action
-      uses: camunda/issue-sync-action@main
+      uses: camunda/issue-sync-action@4c52ba35d54dff7d25a0d7fca9bef52324ddd2e5 # main
       id: issue_sync
       env:
         GITHUB_TOKEN: ${{ steps.generate_token.outputs.token }}

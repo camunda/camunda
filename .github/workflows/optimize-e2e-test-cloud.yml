@@ -71,7 +71,7 @@ jobs:
           distribution: zulu
     - name: "Read Java / Version Info"
       id: "pom-info"
-      uses: YunaBraska/java-info-action@main
+      uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # main
       with:
         work-dir: ./optimize
     - name: Start Elastic search
@@ -87,7 +87,7 @@ jobs:
       uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4
       with:
         node-version: ${{ steps.pom-info.outputs.x_version_node }}
-    - uses: camunda/infra-global-github-actions/setup-yarn-cache@main
+    - uses: camunda/infra-global-github-actions/setup-yarn-cache@9547751e1748d096c559639f012fd6c20315e8ab # setup-yarn-cache-1.0.4
       with:
         directory: optimize/client
     - name: Install node dependencies
