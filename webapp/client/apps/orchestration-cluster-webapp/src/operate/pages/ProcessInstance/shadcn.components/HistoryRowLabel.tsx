@@ -35,7 +35,8 @@ const STATE_LABEL_KEYS = {
 	UNKNOWN: 'operate.shared.stateIcon.unknown',
 } as const;
 
-const HISTORY_TREE_CLASS_NAME = '[&_[role=treeitem]]:relative [&_[role=treeitem]>button:first-child]:ml-6';
+const HISTORY_TREE_CLASS_NAME =
+	'[&_[role=treeitem]]:relative [&_[role=treeitem]]:rounded-none! [&_[role=treeitem]]:after:rounded-none! [&_[role=treeitem]>button:first-child]:ml-6';
 
 const HistoryRowLabel: React.FC<Props> = ({rowId, item, businessObject, suffix, showTimestamp = true}) => {
 	const {t} = useTranslation();
