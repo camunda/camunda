@@ -89,6 +89,12 @@ small and focused: reviewers see only the new code, not a giant diff
 of interleaved changes. The cleanup PR that removes the flag also
 deletes the old copy.
 
+Example: `dsMigration` switches Operate from the Carbon pages
+(`/operate`) to the design-system pages (`/operate-preview`). When
+enabled, the `/operate` route redirects to the matching
+`/operate-preview` path. When disabled, `/operate-preview` stays
+reachable by URL, but nothing links to it.
+
 ### Removing a flag
 
 Once the feature ships and is validated, remove the flag in a
