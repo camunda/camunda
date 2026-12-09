@@ -86,6 +86,56 @@ public final class PolicyUpdateRejectTest {
   }
 
   @Test
+  public void shouldRejectRejectingAnOlderHubEvent() {
+    // given
+    final var first = rejection(5, "cannot be split");
+    engine.writeRecords(rejectCommand(first));
+    rejected(first.getUpdateId());
+
+    // when
+    final var older = rejection(3, "cannot be split");
+    engine.writeRecords(rejectCommand(older));
+
+    // then
+    assertThat(rejectRejection(older.getUpdateId()).getRejectionType())
+        .isEqualTo(RejectionType.ALREADY_EXISTS);
+  }
+
+  @Test
+  public void shouldRejectRejectingAnAppliedHubEvent() {
+    // given
+    final var applied = chunk(5);
+    apply(engine, applied);
+    versionCommitted(applied.getUpdateId());
+
+    // when
+    final var reject = rejection(5, "cannot be split");
+    engine.writeRecords(rejectCommand(reject));
+
+    // then
+    assertThat(rejectRejection(reject.getUpdateId()).getRejectionType())
+        .isEqualTo(RejectionType.ALREADY_EXISTS);
+  }
+
+  @Test
+  public void shouldRejectARejectSentAsClientRequest() {
+    // given
+    final var reject = rejection(5, "cannot be split");
+
+    // when
+    engine.writeRecords(
+        RecordToWrite.commandFromRequest("user-" + uid())
+            .policyUpdate(PolicyUpdateIntent.REJECT, reject));
+
+    // then the Hub event is not finished, so its change set is still applied
+    assertThat(rejectRejection(reject.getUpdateId()).getRejectionType())
+        .isEqualTo(RejectionType.FORBIDDEN);
+    final var chunk = chunk(5);
+    apply(engine, chunk);
+    assertThat(versionCommitted(chunk.getUpdateId())).isNotNull();
+  }
+
+  @Test
   public void shouldRejectRejectingWhileAnUpdateIsOpen() {
     // given the first of two chunks of an update
     final var open = chunk(5).setChunkCount(2);
@@ -129,6 +179,12 @@ public final class PolicyUpdateRejectTest {
 
   private static Record<PolicyUpdateRecordValue> rejected(final String updateId) {
     return RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.REJECTED)
+        .filter(record -> record.getValue().getUpdateId().equals(updateId))
+        .getFirst();
+  }
+
+  private static Record<PolicyUpdateRecordValue> versionCommitted(final String updateId) {
+    return RecordingExporter.policyUpdateRecords(PolicyUpdateIntent.VERSION_COMMITTED)
         .filter(record -> record.getValue().getUpdateId().equals(updateId))
         .getFirst();
   }
