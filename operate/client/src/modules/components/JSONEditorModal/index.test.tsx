@@ -108,4 +108,40 @@ describe('<JSONEditorModal />', () => {
 
     expect(mockOnApply).toHaveBeenNthCalledWith(1, mockUpdatedValue);
   });
+
+  it('should show a validation message instead of applying empty or invalid JSON', async () => {
+    const mockOnApply = vi.fn();
+
+    const {user} = render(
+      <JSONEditorModal isVisible value="" onApply={mockOnApply} />,
+    );
+
+    await user.click(screen.getByRole('button', {name: /apply/i}));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter a valid JSON value.',
+    );
+    expect(mockOnApply).not.toHaveBeenCalled();
+
+    const editor = screen.getByRole('textbox');
+
+    await user.click(editor);
+    await user.paste('{a: 1}');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', {name: /apply/i}));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter a valid JSON value.',
+    );
+    expect(mockOnApply).not.toHaveBeenCalled();
+
+    await user.clear(editor);
+    await user.paste('{"a": 1}');
+    await user.click(screen.getByRole('button', {name: /apply/i}));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mockOnApply).toHaveBeenNthCalledWith(1, '{"a":1}');
+  });
 });
