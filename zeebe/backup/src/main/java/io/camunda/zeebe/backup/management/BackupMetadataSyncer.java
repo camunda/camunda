@@ -13,6 +13,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.Checkpoint;
@@ -46,16 +47,19 @@ import org.slf4j.LoggerFactory;
  * Writes a partition's checkpoint metadata and backup ranges as a JSON file to the backup store.
  *
  * <p>One instance serves one partition and belongs to that partition's {@link BackupService} actor.
- * {@link #store} may be called from any thread: it serializes the given state immediately and hands
- * the bytes to the actor, which owns all upload state.
+ * {@link #store}, {@link #record}, and {@link #storeLatest} may be called from any thread: they
+ * hand the committed {@link BackupMetadataSnapshot} to the actor, which owns all upload state and
+ * serializes a snapshot only when it starts writing it, so callers such as the stream processor
+ * never pay for serialization, and snapshots replaced before their write never are serialized.
  *
- * <p>At most one write is in flight. A payload stored while a write is in flight or backing off
- * replaces the pending payload, so intermediate states are coalesced and payloads are written in
- * the order they were stored, never one after a payload stored later. Each future returned by
- * {@link #store} settles with the first write that covers its payload: it completes when that write
- * succeeds and fails as soon as that write fails. A failed write keeps its payload pending, unless
- * a newer payload replaced it, and retries with backoff until a write succeeds or the syncer is
- * closed. New payloads wait for a running backoff instead of resetting it.
+ * <p>Snapshots are ordered by revision, not by arrival: the actor keeps the newest snapshot it
+ * received, and a snapshot older than that is never written, the newest one is written instead. At
+ * most one write is in flight. A snapshot stored while a write is in flight or backing off replaces
+ * the pending one, so intermediate states are coalesced. Each future returned by {@link #store}
+ * settles with the first write that covers its snapshot: it completes when that write succeeds and
+ * fails as soon as that write fails. A failed write keeps its snapshot pending, unless a newer one
+ * replaced it, and retries with backoff until a write succeeds or the syncer is closed. New
+ * snapshots wait for a running backoff instead of resetting it.
  *
  * <pre>
  *          store            succeeded, nothing pending
@@ -93,6 +97,7 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private final OutageBackoff backoff = new OutageBackoff(INITIAL_RETRY_DELAY, MAX_RETRY_DELAY);
 
   // Confined to concurrencyControl.
+  private @Nullable BackupMetadataSnapshot latest;
   private @Nullable Payload pending;
   private @Nullable Payload writing;
   private @Nullable ScheduledTimer retryTimer;
@@ -112,25 +117,45 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   }
 
   /**
-   * Serializes the given checkpoints and ranges on the calling thread and queues them to be
-   * written. The collections must not change afterwards.
+   * Queues {@code snapshot} to be written, or the newest snapshot received if that is newer.
    *
-   * @return a future that settles with the first write covering this state
+   * @return a future that settles with the first write covering the snapshot written
    */
-  public CompletableFuture<Void> store(
-      final SequencedCollection<Checkpoint> checkpoints,
-      final SequencedCollection<BackupRange> ranges) {
-    final byte[] content;
-    try {
-      content =
-          MAPPER.writeValueAsBytes(
-              createMetadata(partitionId, checkpoints, ranges, historySupplier));
-    } catch (final JsonProcessingException e) {
-      LOG.error("Failed to serialize backup metadata", e);
-      return CompletableFuture.failedFuture(e);
-    }
-    final var stored = new CompletableFuture<Void>();
-    concurrencyControl.run(() -> enqueue(content, stored));
+  public CompletableFuture<BackupMetadataSnapshot> store(final BackupMetadataSnapshot snapshot) {
+    Objects.requireNonNull(snapshot, "snapshot");
+    final var stored = new CompletableFuture<BackupMetadataSnapshot>();
+    concurrencyControl.run(
+        () -> {
+          accept(snapshot);
+          enqueue(Objects.requireNonNull(latest), stored);
+        });
+    return stored;
+  }
+
+  /** Keeps {@code snapshot} as the newest one received, if it is, without writing it. */
+  public void record(final BackupMetadataSnapshot snapshot) {
+    Objects.requireNonNull(snapshot, "snapshot");
+    concurrencyControl.run(() -> accept(snapshot));
+  }
+
+  /**
+   * Queues the newest snapshot received to be written again.
+   *
+   * @return a future that settles with the first write covering it, or fails if none was received
+   */
+  public CompletableFuture<BackupMetadataSnapshot> storeLatest() {
+    final var stored = new CompletableFuture<BackupMetadataSnapshot>();
+    concurrencyControl.run(
+        () -> {
+          if (latest == null) {
+            stored.completeExceptionally(
+                new IllegalStateException(
+                    "Expected backup metadata of partition %d to sync, but the stream processor has not recorded any yet"
+                        .formatted(partitionId)));
+          } else {
+            enqueue(latest, stored);
+          }
+        });
     return stored;
   }
 
@@ -176,16 +201,30 @@ public final class BackupMetadataSyncer implements AutoCloseable {
     }
   }
 
-  private void enqueue(final byte[] content, final CompletableFuture<Void> waiter) {
+  private void accept(final BackupMetadataSnapshot snapshot) {
+    if (latest == null || snapshot.revision() >= latest.revision()) {
+      latest = snapshot;
+    } else {
+      LOG.debug(
+          "Ignoring backup metadata revision {} of partition {}, older than revision {}",
+          snapshot.revision(),
+          partitionId,
+          latest.revision());
+    }
+  }
+
+  private void enqueue(
+      final BackupMetadataSnapshot snapshot,
+      final CompletableFuture<BackupMetadataSnapshot> waiter) {
     if (closed) {
       waiter.completeExceptionally(new IllegalStateException("BackupMetadataSyncer is closed"));
       return;
     }
     // A payload that never started writing hands its callers over to the newer one replacing it.
-    final List<CompletableFuture<Void>> waiters =
+    final List<CompletableFuture<BackupMetadataSnapshot>> waiters =
         pending != null ? pending.waiters() : new ArrayList<>();
     waiters.add(waiter);
-    pending = new Payload(content, waiters);
+    pending = new Payload(snapshot, waiters);
     if (writing == null && retryTimer == null) {
       writeNext();
     }
@@ -194,40 +233,54 @@ public final class BackupMetadataSyncer implements AutoCloseable {
   private void writeNext() {
     final var payload = Objects.requireNonNull(pending);
     pending = null;
+    final byte[] content;
+    try {
+      content = serialize(payload.snapshot());
+    } catch (final JsonProcessingException e) {
+      LOG.error("Failed to serialize backup metadata of partition {}", partitionId, e);
+      payload.waiters().forEach(waiter -> waiter.completeExceptionally(e));
+      return;
+    }
     writing = payload;
     final CloseableSilently timer = metrics.startSyncTimer(partitionId);
     CompletableFuture<Void> written;
     try {
-      written = backupStore.storeBackupMetadata(partitionId, payload.content());
+      written = backupStore.storeBackupMetadata(partitionId, content);
     } catch (final RuntimeException e) {
       written = CompletableFuture.failedFuture(e);
     }
     written.whenCompleteAsync(
         (ignored, error) -> {
           timer.close();
-          onWriteCompleted(payload, error);
+          onWriteCompleted(payload, content.length, error);
         },
         concurrencyControl);
   }
 
-  private void onWriteCompleted(final Payload payload, final @Nullable Throwable error) {
+  private byte[] serialize(final BackupMetadataSnapshot snapshot) throws JsonProcessingException {
+    return MAPPER.writeValueAsBytes(
+        createMetadata(partitionId, snapshot.checkpoints(), snapshot.ranges(), historySupplier));
+  }
+
+  private void onWriteCompleted(
+      final Payload payload, final int contentLength, final @Nullable Throwable error) {
     if (closed || writing != payload) {
       return;
     }
     writing = null;
     if (error == null) {
-      onWriteSucceeded(payload);
+      onWriteSucceeded(payload, contentLength);
     } else {
       onWriteFailed(payload, error);
     }
   }
 
-  private void onWriteSucceeded(final Payload payload) {
-    metrics.recordSuccessfulSync(partitionId, payload.content().length);
+  private void onWriteSucceeded(final Payload payload, final int contentLength) {
+    metrics.recordSuccessfulSync(partitionId, contentLength);
     if (backoff.onSuccess().recovered()) {
       LOG.info("Recovered writing backup metadata of partition {}", partitionId);
     }
-    payload.waiters().forEach(waiter -> waiter.complete(null));
+    payload.waiters().forEach(waiter -> waiter.complete(payload.snapshot()));
     if (pending != null) {
       writeNext();
     } else {
@@ -254,7 +307,7 @@ public final class BackupMetadataSyncer implements AutoCloseable {
     }
     payload.waiters().forEach(waiter -> waiter.completeExceptionally(error));
     if (pending == null) {
-      pending = new Payload(payload.content(), new ArrayList<>());
+      pending = new Payload(payload.snapshot(), new ArrayList<>());
     }
     retryTimer = concurrencyControl.schedule(outcome.retryDelay(), this::retry);
   }
@@ -303,6 +356,7 @@ public final class BackupMetadataSyncer implements AutoCloseable {
         history.map(HistoryInfo::tenantId));
   }
 
-  /** Serialized metadata and the callers whose state it covers. */
-  private record Payload(byte[] content, List<CompletableFuture<Void>> waiters) {}
+  /** A snapshot to write and the callers whose state it covers. */
+  private record Payload(
+      BackupMetadataSnapshot snapshot, List<CompletableFuture<BackupMetadataSnapshot>> waiters) {}
 }

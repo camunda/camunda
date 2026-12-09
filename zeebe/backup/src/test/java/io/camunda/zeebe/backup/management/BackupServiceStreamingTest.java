@@ -23,6 +23,7 @@ import io.atomix.raft.storage.serializer.MessageHeaderEncoder;
 import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.Backup;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.Checkpoint;
@@ -1366,7 +1367,7 @@ final class BackupServiceStreamingTest {
     final var cp2 = new Checkpoint(CheckpointType.SCHEDULED_BACKUP, 2L, 2_000L, 500L, 400L, true);
 
     // when
-    syncer.store(List.of(cp1, cp2), List.of()).join();
+    syncer.store(new BackupMetadataSnapshot(1, List.of(cp1, cp2), List.of())).join();
 
     // then
     final BackupMetadata metadata =

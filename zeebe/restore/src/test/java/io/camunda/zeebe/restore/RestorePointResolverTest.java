@@ -10,6 +10,7 @@ package io.camunda.zeebe.restore;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.common.BackupMetadata;
@@ -1457,7 +1458,7 @@ final class RestorePointResolverTest {
     final var syncer =
         new BackupMetadataSyncer(
             1, store, new SimpleMeterRegistry(), history, new TestConcurrencyControl(true));
-    syncer.store(checkpoints, ranges).join();
+    syncer.store(new BackupMetadataSnapshot(1, checkpoints, ranges)).join();
     return BackupMetadataSyncer.load(store, 1, Runnable::run).join().orElseThrow();
   }
 
