@@ -18,6 +18,7 @@ import com.azure.storage.blob.models.BlobRange;
 import com.azure.storage.blob.models.BlobStorageException;
 import com.azure.storage.blob.models.ListBlobsOptions;
 import com.azure.storage.blob.models.ParallelTransferOptions;
+import com.azure.storage.blob.options.BlobDownloadToFileOptions;
 import com.azure.storage.blob.options.BlobInputStreamOptions;
 import com.azure.storage.blob.options.BlobUploadFromFileOptions;
 import io.camunda.zeebe.backup.api.ObjectStore;
@@ -30,11 +31,13 @@ import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
@@ -66,7 +69,11 @@ final class AzureObjectStore implements ObjectStore {
   private static final long MAX_BLOCK_SIZE = 4000 * MIB;
   private static final int MAX_BLOCKS = 50_000;
   private static final long MAX_SINGLE_UPLOAD_SIZE = 8 * MIB;
-  private static final int MAX_UPLOAD_CONCURRENCY = 2;
+  // One concurrent block request per transfer, so each ConcurrencyLimitingObjectStore permit maps
+  // to at most one active HTTP connection, as for GCS and S3. This keeps the 128 permits well
+  // within the 500 connections of Reactor Netty's default pool; multi-file and multi-partition
+  // workloads parallelize across permits.
+  private static final int MAX_TRANSFER_CONCURRENCY = 1;
   private static final int MAX_CAUSE_DEPTH = 20;
 
   private final BlobContainerClient container;
@@ -135,7 +142,7 @@ final class AzureObjectStore implements ObjectStore {
                       new ParallelTransferOptions()
                           .setBlockSizeLong(blockSize(fileSize))
                           .setMaxSingleUploadSizeLong(MAX_SINGLE_UPLOAD_SIZE)
-                          .setMaxConcurrency(MAX_UPLOAD_CONCURRENCY))
+                          .setMaxConcurrency(MAX_TRANSFER_CONCURRENCY))
                   .setHeaders(new BlobHttpHeaders().setContentType("application/octet-stream"));
           container.getBlobClient(blobName(key)).uploadFromFileWithResponse(options, null, null);
         });
@@ -168,7 +175,18 @@ final class AzureObjectStore implements ObjectStore {
             if (parent != null) {
               Files.createDirectories(parent);
             }
-            container.getBlobClient(blobName(key)).downloadToFile(temp.toString(), true);
+            final var options =
+                new BlobDownloadToFileOptions(temp.toString())
+                    .setOpenOptions(
+                        Set.of(
+                            StandardOpenOption.CREATE,
+                            StandardOpenOption.TRUNCATE_EXISTING,
+                            StandardOpenOption.READ,
+                            StandardOpenOption.WRITE))
+                    .setParallelTransferOptions(
+                        new com.azure.storage.common.ParallelTransferOptions()
+                            .setMaxConcurrency(MAX_TRANSFER_CONCURRENCY));
+            container.getBlobClient(blobName(key)).downloadToFileWithResponse(options, null, null);
             BackupStoreFiles.moveAtomically(temp, normalizedTarget);
             moved = true;
             return true;
@@ -187,6 +205,9 @@ final class AzureObjectStore implements ObjectStore {
         });
   }
 
+  // Keeps the SDK's default 4 MiB chunk size: openInputStream() buffers 4 MiB per open stream,
+  // acceptable as streaming readers such as BackupLogView hold one stream open at a time, while
+  // smaller chunks would cost extra HTTP round-trips.
   @Override
   public Optional<InputStream> openStream(final String key) {
     ObjectStore.validateKey(key);
@@ -227,6 +248,7 @@ final class AzureObjectStore implements ObjectStore {
         });
   }
 
+  // See openStream: the SDK's default 4 MiB chunk size is kept for ranged streams as well.
   @Override
   public Optional<InputStream> openRange(final String key, final long offset, final long length) {
     ObjectStore.validateKey(key);

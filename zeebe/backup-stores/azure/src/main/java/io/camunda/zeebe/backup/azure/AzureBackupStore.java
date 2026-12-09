@@ -136,11 +136,25 @@ public final class AzureBackupStore implements BackupStore {
         ConcurrencyLimitingObjectStore.layer(transferConcurrencyLimit).wrap(rawObjectStore);
   }
 
+  /**
+   * Returns the {@link ObjectStore} of the streaming backup log.
+   *
+   * <p>It shares {@link #MAX_CONCURRENT_FILE_OPERATIONS} permits with {@link FileSetManager}, each
+   * allowing at most one HTTP connection. {@code openStream} and {@code openRange} hold a permit
+   * until the returned stream is closed, so callers must close streams promptly and before issuing
+   * nested store operations; otherwise permits run out and regular backups block.
+   */
   @Override
   public ObjectStore objectStore() {
     return objectStore;
   }
 
+  /**
+   * Like {@link #objectStore()}, with {@code innerLayer} applied between the transfer limiter and
+   * the Azure store. The same permit rules apply: the transfer permits are shared with {@link
+   * FileSetManager}, and streams opened by {@code openStream} and {@code openRange} hold one until
+   * closed, so callers must close them promptly and before issuing nested store operations.
+   */
   @Override
   public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
     Objects.requireNonNull(innerLayer, "innerLayer");

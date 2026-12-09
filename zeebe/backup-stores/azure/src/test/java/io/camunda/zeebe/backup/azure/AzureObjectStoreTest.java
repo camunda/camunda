@@ -31,6 +31,8 @@ import com.azure.storage.blob.models.BlobItem;
 import com.azure.storage.blob.models.BlobItemProperties;
 import com.azure.storage.blob.models.BlobStorageException;
 import com.azure.storage.blob.models.ListBlobsOptions;
+import com.azure.storage.blob.options.BlobDownloadToFileOptions;
+import com.azure.storage.blob.options.BlobUploadFromFileOptions;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
@@ -38,6 +40,7 @@ import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -285,10 +288,12 @@ final class AzureObjectStoreTest {
       throws Exception {
     // given
     final var target = dir.resolve("nested/dir/target");
-    when(container.getBlobClient("a/b").downloadToFile(anyString(), eq(true)))
+    when(container.getBlobClient("a/b").downloadToFileWithResponse(any(), isNull(), isNull()))
         .thenAnswer(
             invocation -> {
-              Files.writeString(Path.of(invocation.<String>getArgument(0)), "hello");
+              Files.writeString(
+                  Path.of(invocation.<BlobDownloadToFileOptions>getArgument(0).getFilePath()),
+                  "hello");
               return null;
             });
 
@@ -301,6 +306,51 @@ final class AzureObjectStoreTest {
     try (final var remaining = Files.list(target.getParent())) {
       assertThat(remaining).containsExactly(target);
     }
+  }
+
+  @Test
+  void shouldDownloadWithSingleRequestConcurrencyOnGetToFile(@TempDir final Path dir) {
+    // given
+    final var target = dir.resolve("target");
+    when(container.getBlobClient("a/b").downloadToFileWithResponse(any(), isNull(), isNull()))
+        .thenAnswer(
+            invocation -> {
+              Files.createFile(
+                  Path.of(invocation.<BlobDownloadToFileOptions>getArgument(0).getFilePath()));
+              return null;
+            });
+
+    // when
+    store.getToFile("a/b", target);
+
+    // then
+    final var optionsCaptor = ArgumentCaptor.forClass(BlobDownloadToFileOptions.class);
+    verify(container.getBlobClient("a/b"))
+        .downloadToFileWithResponse(optionsCaptor.capture(), isNull(), isNull());
+    final var options = optionsCaptor.getValue();
+    assertThat(options.getParallelTransferOptions().getMaxConcurrency()).isEqualTo(1);
+    assertThat(options.getOpenOptions())
+        .containsExactlyInAnyOrder(
+            StandardOpenOption.CREATE,
+            StandardOpenOption.TRUNCATE_EXISTING,
+            StandardOpenOption.READ,
+            StandardOpenOption.WRITE);
+  }
+
+  @Test
+  void shouldUploadWithSingleRequestConcurrencyOnPutFile(@TempDir final Path dir) throws Exception {
+    // given
+    final var file = Files.writeString(dir.resolve("source"), "hello");
+
+    // when
+    store.putFile("a/b", file);
+
+    // then
+    final var optionsCaptor = ArgumentCaptor.forClass(BlobUploadFromFileOptions.class);
+    verify(container.getBlobClient("a/b"))
+        .uploadFromFileWithResponse(optionsCaptor.capture(), isNull(), isNull());
+    assertThat(optionsCaptor.getValue().getParallelTransferOptions().getMaxConcurrency())
+        .isEqualTo(1);
   }
 
   @Test
@@ -377,10 +427,12 @@ final class AzureObjectStoreTest {
   }
 
   private void givenDownloadWritesTempFileThenFails(final BlobStorageException failure) {
-    when(container.getBlobClient("a/b").downloadToFile(anyString(), eq(true)))
+    when(container.getBlobClient("a/b").downloadToFileWithResponse(any(), isNull(), isNull()))
         .thenAnswer(
             invocation -> {
-              Files.writeString(Path.of(invocation.<String>getArgument(0)), "partial");
+              Files.writeString(
+                  Path.of(invocation.<BlobDownloadToFileOptions>getArgument(0).getFilePath()),
+                  "partial");
               throw failure;
             });
   }
