@@ -607,7 +607,7 @@ describe('Edit variable', () => {
 
     await within(variableRow).findByRole(
       'button',
-      {name: 'Edit'},
+      {name: /^edit( variable testVariable)?$/i},
       {timeout: 5000},
     );
     expect(
