@@ -70,7 +70,7 @@ final class AzureObjectStore implements ObjectStore {
   private static final int MAX_BLOCKS = 50_000;
   private static final long MAX_SINGLE_UPLOAD_SIZE = 8 * MIB;
   // One concurrent block request per transfer, so each ConcurrencyLimitingObjectStore permit maps
-  // to at most one active HTTP connection, as for GCS and S3. This keeps the 128 permits well
+  // to at most one active HTTP connection, as for GCS and S3. This keeps the transfer permits well
   // within the 500 connections of Reactor Netty's default pool; multi-file and multi-partition
   // workloads parallelize across permits.
   private static final int MAX_TRANSFER_CONCURRENCY = 1;

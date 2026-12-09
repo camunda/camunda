@@ -61,13 +61,24 @@ import org.slf4j.LoggerFactory;
  *
  * <p>All created object keys are prefixed by the {@link BackupIdentifier}, with the following
  * scheme: {@code basePath/partitionId/checkpointId/nodeId}.
+ *
+ * <p>The transfer permits ({@link #MAX_CONCURRENT_FILE_OPERATIONS}) belong to the store instance,
+ * so a {@code AzureBackupStore} shared per tenant shares them across all partitions of the physical
+ * tenant.
  */
 public final class AzureBackupStore implements BackupStore {
   public static final String ERROR_MSG_BACKUP_NOT_FOUND =
       "Expected to find backup with id '%s', but does not exist.";
   public static final String ERROR_MSG_BACKUP_NOT_COMPLETED =
       "Expected to find completed backup with id '%s', but was in state '%s'";
-  static final int MAX_CONCURRENT_FILE_OPERATIONS = 128;
+
+  /**
+   * Bounds concurrent file transfers by admission: each admitted transfer holds one permit. {@link
+   * AzureObjectStore} streaming transfers use one HTTP connection each and legacy {@link
+   * FileSetManager} transfers at most two, so at most {@code 50 × 2 = 100} connections are in use,
+   * well below the 500 of Reactor Netty's default pool. Matches the default of GCS and S3.
+   */
+  static final int MAX_CONCURRENT_FILE_OPERATIONS = 50;
 
   /**
    * Retention hands the leader a batch of up to a thousand deletions at once, only waiting for the
@@ -140,9 +151,10 @@ public final class AzureBackupStore implements BackupStore {
    * Returns the {@link ObjectStore} of the streaming backup log.
    *
    * <p>It shares {@link #MAX_CONCURRENT_FILE_OPERATIONS} permits with {@link FileSetManager}, each
-   * allowing at most one HTTP connection. {@code openStream} and {@code openRange} hold a permit
-   * until the returned stream is closed, so callers must close streams promptly and before issuing
-   * nested store operations; otherwise permits run out and regular backups block.
+   * admitting one transfer using at most one HTTP connection. A store shared per tenant shares the
+   * permits across all partitions of the physical tenant. {@code openStream} and {@code openRange}
+   * hold a permit until the returned stream is closed, so callers must close streams promptly and
+   * before issuing nested store operations; otherwise permits run out and regular backups block.
    */
   @Override
   public ObjectStore objectStore() {

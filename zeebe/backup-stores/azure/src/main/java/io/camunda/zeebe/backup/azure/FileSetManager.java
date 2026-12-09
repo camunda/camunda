@@ -17,6 +17,7 @@ import com.azure.storage.blob.models.BlobRequestConditions;
 import com.azure.storage.blob.models.BlobStorageException;
 import com.azure.storage.blob.models.ListBlobsOptions;
 import com.azure.storage.blob.models.ParallelTransferOptions;
+import com.azure.storage.blob.options.BlobDownloadToFileOptions;
 import com.azure.storage.blob.specialized.BlockBlobClient;
 import com.azure.storage.common.implementation.Constants;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
@@ -28,9 +29,11 @@ import io.camunda.zeebe.backup.common.FileSet.NamedFile;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.backup.common.SemaphoreLeasedScheduler;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
@@ -39,12 +42,15 @@ import java.util.stream.Collectors;
 
 final class FileSetManager {
   static final int MAX_DELETE_BATCH_SIZE = 256;
+  // Bounds each legacy transfer to two HTTP connections, for uploads and downloads alike, so the
+  // shared transfer permits keep the total within the HTTP connection pool.
+  private static final int MAX_FILE_TRANSFER_CONCURRENCY = 2;
   private static final long MB = 1024 * 1024;
   private static final ParallelTransferOptions CHUNKED_FILE_OPTS =
       new ParallelTransferOptions()
           .setBlockSizeLong(4 * MB)
           .setMaxSingleUploadSizeLong(8 * MB)
-          .setMaxConcurrency(2);
+          .setMaxConcurrency(MAX_FILE_TRANSFER_CONCURRENCY);
   private static final BlobRequestConditions NO_OVERWRITE_CONDITION =
       new BlobRequestConditions().setIfNoneMatch(Constants.HeaderConstants.ETAG_WILDCARD);
 
@@ -175,7 +181,19 @@ final class FileSetManager {
       final Path filePath) {
     final BlockBlobClient blobClient =
         containerClient.getBlobClient(fileSetPath(id, fileSetName) + fileName).getBlockBlobClient();
-    blobClient.downloadToFile(String.valueOf(filePath), true);
+    // Same open options as downloadToFile(path, true), which cannot cap the concurrency.
+    final var options =
+        new BlobDownloadToFileOptions(String.valueOf(filePath))
+            .setOpenOptions(
+                Set.of(
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.READ,
+                    StandardOpenOption.WRITE))
+            .setParallelTransferOptions(
+                new com.azure.storage.common.ParallelTransferOptions()
+                    .setMaxConcurrency(MAX_FILE_TRANSFER_CONCURRENCY));
+    blobClient.downloadToFileWithResponse(options, null, null);
   }
 
   void assureContainerCreated() {
