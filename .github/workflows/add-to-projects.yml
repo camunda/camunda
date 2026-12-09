@@ -101,7 +101,7 @@ jobs:
           labeled: component/clients, component/spring-sdk, component/camunda-process-test, component/c8-api
       - id: add-to-qualityboard
         name: Add Bugs to Quality Board project
-        uses: camunda/team-qa-engineering/automation/actions/add-to-quality-board@v1
+        uses: camunda/team-qa-engineering/automation/actions/add-to-quality-board@af2c69e79aba69c971c89205c01f68294ea2e66a # v1
         with:
           github-token: ${{ secrets.GH_PROJECT_AUTOMATION_TOKEN }}
         if: contains(github.event.issue.labels.*.name, 'kind/bug')
