@@ -201,17 +201,27 @@ final class BackupServiceImpl {
     final ActorFuture<Void> future = executor.createFuture();
     final var backup = inProgressBackup.createBackup();
     LOG.atDebug().addKeyValue("backup", inProgressBackup.id()).setMessage("Saving backup").log();
-    backupStore
-        .save(backup)
-        .whenCompleteAsync(
-            (ignore, error) -> {
-              if (error == null) {
-                future.complete(unit());
-              } else {
-                future.completeExceptionally("Failed to save backup", error);
+    inProgressBackup
+        .reserveSnapshotFiles()
+        .onComplete(
+            (reservation, reserveError) -> {
+              if (reserveError != null) {
+                future.completeExceptionally("Failed to reserve snapshot of backup", reserveError);
+                return;
               }
+              SnapshotReservations.holdWhile(reservation, () -> backupStore.save(backup))
+                  .whenCompleteAsync(
+                      (ignore, error) -> {
+                        if (error == null) {
+                          future.complete(unit());
+                        } else {
+                          future.completeExceptionally("Failed to save backup", error);
+                        }
+                      },
+                      executor);
             },
-            executor);
+            // not the actor: if it closes meanwhile, the reservation must still reach holdWhile
+            Runnable::run);
     return future;
   }
 
