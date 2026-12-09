@@ -183,6 +183,23 @@ final class MigrateExecutorTest {
     verify(deleter, never()).deleteDataStream("mystery");
   }
 
+  @Test
+  void shouldLookForStreamsOnlyThroughTheSystemIndices() throws IOException {
+    // given: a plain index to delete next to the backing index of a stream
+    final var classified =
+        List.of(
+            classification("optimize-process-instance_v8", 1, Action.DELETE, Group.OPTIMIZE),
+            classification(".ds-ilm-history-5-1", 1, Action.SYSTEM, Group.OPTIMIZE));
+    when(inspector.streamsWithPre8Backing(Set.of(".ds-ilm-history-5-1"))).thenReturn(Set.of());
+
+    // when
+    executor.cleanup(Group.OPTIMIZE, classified);
+
+    // then
+    verify(inspector).streamsWithPre8Backing(Set.of(".ds-ilm-history-5-1"));
+    verify(deleter).deleteIndex("optimize-process-instance_v8");
+  }
+
   /** Makes the inspector report these indices and the classifier classify them as given. */
   private void classified(final Classification... classifications) throws IOException {
     when(inspector.pre8Indices())
