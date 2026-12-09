@@ -14,11 +14,8 @@ import {isValidJSON} from '#/shared/json/isValidJSON';
 import {beautifyTruncatedJSON} from '#/operate/shared/Editors/beautifyTruncatedJSON';
 import {RichTextEditor} from './RichTextEditor';
 import {ReadOnlyEditor} from './ReadOnlyEditor';
-import {INVALID_RING} from './editorStyles';
-
-const LINE_HEIGHT_PX = 20;
-const VERTICAL_PADDING_PX = 6;
-const BORDER_WIDTH_PX = 1;
+import {LINE_HEIGHT_PX} from '../editorMetrics';
+import {BORDER_WIDTH_PX, INVALID_RING, VERTICAL_PADDING_PX} from './editorStyles';
 
 type Props = {
 	value: string;
@@ -68,6 +65,7 @@ const InlineJsonEditor = ({
 	}, [value, isReadOnly, isModified, isTruncatedValue]);
 	const height =
 		Math.min(Math.max(1, displayValue.split('\n').length), maxLines) * LINE_HEIGHT_PX + 2 * VERTICAL_PADDING_PX;
+	const innerHeight = height - 2 * BORDER_WIDTH_PX;
 
 	return (
 		<div
@@ -91,7 +89,7 @@ const InlineJsonEditor = ({
 					value={displayValue}
 					placeholder={placeholder ?? editorLabel}
 					label={label ?? t('operate.shared.editors.valueLabel')}
-					height={height - 2 * BORDER_WIDTH_PX}
+					height={innerHeight}
 					isInvalid={!!fieldError}
 					renderButton={renderButton}
 					onCopy={onCopy}
@@ -110,7 +108,7 @@ const InlineJsonEditor = ({
 						value={displayValue}
 						isInvalid={!!fieldError}
 						autoFocus={autoFocus}
-						height={`${height - 2 * BORDER_WIDTH_PX}px`}
+						height={`${innerHeight}px`}
 						onChange={(nextValue) => {
 							onChange?.(nextValue);
 							onValidate?.(isValidJSON(nextValue));

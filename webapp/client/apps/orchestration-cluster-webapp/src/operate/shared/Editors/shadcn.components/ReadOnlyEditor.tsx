@@ -7,11 +7,12 @@
  */
 
 import {useState, type ReactNode} from 'react';
-import {Spinner} from '@camunda/design-system';
+import {Spinner, Tooltip, TooltipContent, TooltipTrigger} from '@camunda/design-system';
 import {Copy} from '@camunda/design-system/icons';
 import {useTranslation} from 'react-i18next';
 import {cn} from '#/shared/cn';
-import {INVALID_RING} from './editorStyles';
+import {FONT_SIZE_PX, LINE_HEIGHT_PX} from '../editorMetrics';
+import {BORDER_WIDTH_PX, INVALID_RING, VERTICAL_PADDING_PX} from './editorStyles';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 
 type Props = {
@@ -60,41 +61,55 @@ const ReadOnlyEditor = ({value, placeholder, label, height, isInvalid, renderBut
 	return (
 		<div
 			className={cn(
-				'group relative -mx-px min-h-8 rounded-lg border border-transparent',
+				'group -mx-px min-h-8 rounded-lg border border-transparent',
 				value === '' && 'text-neutral-foreground-subtle',
 				isInvalid && INVALID_RING,
 			)}
 		>
-			<pre
-				style={{maxHeight: height}}
-				tabIndex={0}
-				role="button"
-				aria-label={t('operate.shared.editors.copyValue', {label, value: displayedValue})}
-				aria-disabled={isCopying}
-				onClick={handleCopy}
-				onKeyDown={(event) => {
-					if (event.key === 'Enter' || event.key === ' ') {
-						event.preventDefault();
-						void handleCopy();
-					}
-				}}
-				className="m-0 cursor-pointer overflow-y-auto py-[5px] font-mono text-[13px]/5 wrap-anywhere whitespace-pre-wrap [tab-size:2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-			>
-				{displayedValue}
-			</pre>
+			<div className="grid">
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<div>
+							<pre
+								style={{
+									maxHeight: height,
+									paddingBlock: VERTICAL_PADDING_PX - BORDER_WIDTH_PX,
+									fontSize: FONT_SIZE_PX,
+									lineHeight: `${LINE_HEIGHT_PX}px`,
+								}}
+								tabIndex={0}
+								role="button"
+								aria-label={t('operate.shared.editors.copyValue', {label, value: displayedValue})}
+								aria-disabled={isCopying}
+								onClick={handleCopy}
+								onKeyDown={(event) => {
+									if (event.key === 'Enter' || event.key === ' ') {
+										event.preventDefault();
+										void handleCopy();
+									}
+								}}
+								className="m-0 cursor-pointer overflow-y-auto pr-7 font-mono wrap-anywhere whitespace-pre-wrap [tab-size:2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+							>
+								{displayedValue}
+							</pre>
+						</div>
+					</TooltipTrigger>
+					<TooltipContent side="top" align="end">
+						{t('operate.shared.copyButton.copyToClipboard')}
+					</TooltipContent>
+				</Tooltip>
+				<div
+					style={{height: LINE_HEIGHT_PX, marginBlock: VERTICAL_PADDING_PX - BORDER_WIDTH_PX}}
+					className="pointer-events-none col-start-1 row-start-1 flex items-center justify-end pr-2"
+				>
+					{isCopying ? (
+						<Spinner size="default" accessibleLabel={t('operate.shared.editors.copying')} />
+					) : (
+						<Copy aria-hidden className="size-4 opacity-[0] group-focus-within:opacity-100 group-hover:opacity-100" />
+					)}
+				</div>
+			</div>
 			{renderButton?.()}
-			{isCopying ? (
-				<Spinner
-					size="default"
-					accessibleLabel={t('operate.shared.editors.copying')}
-					className="pointer-events-none absolute top-1 right-0"
-				/>
-			) : (
-				<Copy
-					aria-hidden
-					className="pointer-events-none absolute top-2 right-2 size-4 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-				/>
-			)}
 		</div>
 	);
 };
