@@ -25,10 +25,12 @@ import io.camunda.migration.es9.Es7MigratedClusterIT;
 import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -221,7 +223,15 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
             });
 
     // when
-    final var copied = copier(new ElasticsearchClient(waitingTransport)).copy(DATED);
+    final var waitingClient = new ElasticsearchClient(waitingTransport);
+    final var retrier = new Retrier();
+    // a slice of one second, so that the wait that runs out does not take the 20 seconds of a run
+    final var copier =
+        new IndexCopier(
+            new IndexOperations(waitingClient, retrier, "1s", Duration.ofHours(1)),
+            new ClusterInspector(waitingClient, retrier),
+            new IndexDeleter(waitingClient, retrier));
+    final var copied = copier.copy(DATED);
 
     // then
     assertThat(copied).isTrue();

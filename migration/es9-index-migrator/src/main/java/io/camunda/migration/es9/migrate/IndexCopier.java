@@ -70,7 +70,12 @@ public final class IndexCopier {
       final Retrier retrier,
       final ClusterInspector inspector,
       final IndexDeleter deleter) {
-    ops = new IndexOperations(client, retrier);
+    this(new IndexOperations(client, retrier), inspector, deleter);
+  }
+
+  IndexCopier(
+      final IndexOperations ops, final ClusterInspector inspector, final IndexDeleter deleter) {
+    this.ops = ops;
     this.inspector = inspector;
     this.deleter = deleter;
   }
