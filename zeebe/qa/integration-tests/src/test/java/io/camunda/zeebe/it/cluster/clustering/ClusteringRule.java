@@ -96,7 +96,6 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -251,8 +250,6 @@ public class ClusteringRule extends ExternalResource {
       getBroker(nodeId);
     }
 
-    // create the brokers
-    IntStream.range(0, clusterSize).forEach(this::createBroker);
     // start brokers
     final var brokersStarted = startBrokers();
 
@@ -397,6 +394,7 @@ public class ClusteringRule extends ExternalResource {
             null,
             null,
             NodeIdProvider.staticProvider(brokerCfg.getCluster().getNodeId()));
+    systemContexts.put(nodeId, systemContext);
 
     final Broker broker =
         new Broker(
@@ -709,9 +707,9 @@ public class ClusteringRule extends ExternalResource {
       try {
         final var systemContext = systemContexts.remove(nodeId);
         if (systemContext != null) {
-          systemContext.getScheduler().stop().get();
+          systemContext.getScheduler().close();
         }
-      } catch (final InterruptedException | ExecutionException e) {
+      } catch (final Exception e) {
         LangUtil.rethrowUnchecked(e);
       }
 
@@ -893,10 +891,8 @@ public class ClusteringRule extends ExternalResource {
   }
 
   Collection<Path> getSegments(final Broker broker) {
-    try {
-      return Files.list(getSegmentsDirectory(broker))
-          .filter(path -> path.toString().endsWith(".log"))
-          .collect(Collectors.toList());
+    try (final var files = Files.list(getSegmentsDirectory(broker))) {
+      return files.filter(path -> path.toString().endsWith(".log")).collect(Collectors.toList());
     } catch (final IOException e) {
       throw new UncheckedIOException(e);
     }
