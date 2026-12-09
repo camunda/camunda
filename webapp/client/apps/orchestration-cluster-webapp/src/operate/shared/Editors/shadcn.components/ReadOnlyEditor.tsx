@@ -60,9 +60,9 @@ const ReadOnlyEditor = ({value, placeholder, label, height, isInvalid, renderBut
 	return (
 		<div
 			className={cn(
-				'group relative min-h-8 w-full',
+				'group relative -mx-px min-h-8 rounded-lg border border-transparent',
 				value === '' && 'text-neutral-foreground-subtle',
-				isInvalid && `rounded-lg border ring-inset ${INVALID_RING}`,
+				isInvalid && INVALID_RING,
 			)}
 		>
 			<pre
@@ -78,7 +78,7 @@ const ReadOnlyEditor = ({value, placeholder, label, height, isInvalid, renderBut
 						void handleCopy();
 					}
 				}}
-				className="m-0 cursor-pointer overflow-y-auto py-1 font-mono text-[13px]/5 wrap-anywhere whitespace-pre-wrap [tab-size:2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+				className="m-0 cursor-pointer overflow-y-auto py-[5px] font-mono text-[13px]/5 wrap-anywhere whitespace-pre-wrap [tab-size:2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
 				{displayedValue}
 			</pre>
@@ -92,7 +92,7 @@ const ReadOnlyEditor = ({value, placeholder, label, height, isInvalid, renderBut
 			) : (
 				<Copy
 					aria-hidden
-					className="pointer-events-none absolute top-1 right-2 size-4 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+					className="pointer-events-none absolute top-2 right-2 size-4 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
 				/>
 			)}
 		</div>
