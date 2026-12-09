@@ -338,14 +338,18 @@ final class AzureObjectStoreTest {
   }
 
   @Test
-  void shouldUploadWithSingleRequestConcurrencyOnPutFile(@TempDir final Path dir) throws Exception {
+  void shouldEnsureContainerAndUploadWithSingleRequestConcurrencyOnPutFile(@TempDir final Path dir)
+      throws Exception {
     // given
+    final var ensureContainer = mock(Runnable.class);
+    final var storeWithHook = new AzureObjectStore(container, batchClient, ensureContainer);
     final var file = Files.writeString(dir.resolve("source"), "hello");
 
     // when
-    store.putFile("a/b", file);
+    storeWithHook.putFile("a/b", file);
 
     // then
+    verify(ensureContainer).run();
     final var optionsCaptor = ArgumentCaptor.forClass(BlobUploadFromFileOptions.class);
     verify(container.getBlobClient("a/b"))
         .uploadFromFileWithResponse(optionsCaptor.capture(), isNull(), isNull());
