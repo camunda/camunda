@@ -446,6 +446,8 @@ jobs:
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
   visual:
+    # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+    if: false
     name: "Visual Regression (${{ matrix.component }})"
     env:
       TEST_TYPE: Visual Regression
