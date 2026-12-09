@@ -13,11 +13,10 @@ import io.atomix.cluster.BrokerMemberId;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupManager;
-import io.camunda.zeebe.backup.api.BackupRange;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRangeStatus;
 import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStore;
-import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.metrics.BackupManagerMetrics;
@@ -32,7 +31,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Objects;
-import java.util.SequencedCollection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -223,9 +221,13 @@ public final class BackupService extends Actor implements BackupManager {
 
   @Override
   public ActorFuture<Collection<BackupRangeStatus>> syncMetadata(
-      final SequencedCollection<Checkpoint> checkpoints,
-      final SequencedCollection<BackupRange> ranges) {
-    return internalBackupManager.syncMetadata(checkpoints, ranges, actor);
+      final BackupMetadataSnapshot snapshot) {
+    return internalBackupManager.syncMetadata(snapshot, actor);
+  }
+
+  @Override
+  public void recordMetadata(final BackupMetadataSnapshot snapshot) {
+    internalBackupManager.recordMetadata(snapshot);
   }
 
   @Override

@@ -13,12 +13,12 @@ import static java.util.Objects.requireNonNull;
 import io.camunda.zeebe.backup.api.BackupDescriptor;
 import io.camunda.zeebe.backup.api.BackupIdentifier;
 import io.camunda.zeebe.backup.api.BackupIdentifierWildcard.CheckpointPattern;
+import io.camunda.zeebe.backup.api.BackupMetadataSnapshot;
 import io.camunda.zeebe.backup.api.BackupRange;
 import io.camunda.zeebe.backup.api.BackupRangeStatus;
 import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
-import io.camunda.zeebe.backup.api.Checkpoint;
 import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.api.ManifestAlreadyExistsException;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
@@ -948,50 +948,36 @@ final class BackupServiceImpl {
   }
 
   /**
-   * Writes the given checkpoints and ranges, which must be a snapshot of the partition's state that
-   * no longer changes. Serializes them on the calling thread, so successive calls from one thread
-   * are written in call order.
+   * Writes {@code snapshot}, committed by the stream processor, unless a newer one was recorded,
+   * which is then written instead; see {@link BackupMetadataSyncer#store}.
    */
   ActorFuture<Collection<BackupRangeStatus>> syncMetadata(
-      final SequencedCollection<Checkpoint> checkpoints,
-      final SequencedCollection<BackupRange> ranges,
-      final ConcurrencyControl executor) {
+      final BackupMetadataSnapshot snapshot, final ConcurrencyControl executor) {
     LOG.atDebug().setMessage("Syncing backup metadata").log();
-    final var future = executor.<Collection<BackupRangeStatus>>createFuture();
-    metadataSyncer
-        .store(checkpoints, ranges)
-        .whenCompleteAsync(
-            (ignore, error) -> {
-              if (error != null) {
-                future.completeExceptionally(error);
-              } else {
-                buildRangeStatuses(future, ranges);
-              }
-            },
-            executor);
-    return future;
+    return rangeStatusesOnceWritten(metadataSyncer.store(snapshot), executor);
   }
 
-  /**
-   * Writes the partition's current checkpoints and ranges, read on {@code executor}. Reading there,
-   * rather than on the caller's thread, makes the state at least as new as every snapshot already
-   * queued for writing, so this write never replaces newer metadata.
-   */
+  void recordMetadata(final BackupMetadataSnapshot snapshot) {
+    metadataSyncer.record(snapshot);
+  }
+
+  /** Writes the latest snapshot recorded from the stream processor. */
   ActorFuture<Collection<BackupRangeStatus>> syncMetadata(final ConcurrencyControl executor) {
+    return rangeStatusesOnceWritten(metadataSyncer.storeLatest(), executor);
+  }
+
+  private ActorFuture<Collection<BackupRangeStatus>> rangeStatusesOnceWritten(
+      final CompletableFuture<BackupMetadataSnapshot> written, final ConcurrencyControl executor) {
     final var future = executor.<Collection<BackupRangeStatus>>createFuture();
-    executor.run(
-        () -> {
-          try {
-            syncMetadata(
-                    checkpointMetadataState.getAllCheckpoints(),
-                    backupRangeState.getAllRanges(),
-                    executor)
-                .onComplete(future);
-          } catch (final Exception e) {
-            LOG.atError().setCause(e).log("Failed to read backup metadata to sync");
-            future.completeExceptionally(e);
+    written.whenCompleteAsync(
+        (snapshot, error) -> {
+          if (error != null) {
+            future.completeExceptionally(error);
+          } else {
+            buildRangeStatuses(future, snapshot.ranges());
           }
-        });
+        },
+        executor);
     return future;
   }
 

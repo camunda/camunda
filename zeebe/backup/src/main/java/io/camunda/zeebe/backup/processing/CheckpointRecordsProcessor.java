@@ -79,6 +79,8 @@ public final class CheckpointRecordsProcessor
   private @Nullable DbCheckpointState checkpointState;
   private @Nullable DbCheckpointMetadataState checkpointMetadataState;
   private @Nullable DbBackupRangeState backupRangeState;
+  private @Nullable BackupMetadataMirror metadataMirror;
+  private long metadataRevision;
   private @Nullable ProcessingScheduleService executor;
   private @Nullable ScalingStatusSupplier scalingInProgressSupplier;
   private @Nullable PartitionCountSupplier partitionCountSupplier;
@@ -162,36 +164,37 @@ public final class CheckpointRecordsProcessor
         new CheckpointStateClearedApplier(
             checkpointState, checkpointMetadataState, backupRangeState, uploadProgress);
 
+    metadataMirror =
+        new BackupMetadataMirror(
+            checkpointMetadataState, backupRangeState, () -> ++metadataRevision);
+
     checkpointCreateProcessor =
         new CheckpointCreateProcessor(
             checkpointState,
-            checkpointMetadataState,
-            backupRangeState,
+            metadataMirror,
             backupManager,
             scalingInProgressSupplier,
             partitionCountSupplier,
             metrics,
             checkpointCreatedEventApplier,
+            trackBackupMetadata,
             syncMetadataOnMarker);
 
     checkpointConfirmBackupProcessor =
         new CheckpointConfirmBackupProcessor(
-            checkpointState,
-            checkpointMetadataState,
-            backupRangeState,
-            backupManager,
-            checkpointBackupConfirmedApplier);
+            checkpointState, metadataMirror, backupManager, checkpointBackupConfirmedApplier);
 
     checkpointDeleteBackupProcessor =
         new CheckpointDeleteBackupProcessor(
-            checkpointMetadataState, backupRangeState, checkpointState, backupManager);
+            checkpointMetadataState,
+            backupRangeState,
+            checkpointState,
+            backupManager,
+            metadataMirror);
 
     checkpointClearStateProcessor =
         new CheckpointClearStateProcessor(
-            checkpointMetadataState,
-            backupRangeState,
-            backupManager,
-            checkpointStateClearedApplier);
+            metadataMirror, backupManager, checkpointStateClearedApplier);
 
     // Heal local upload progress left behind by a snapshot installed past a STATE_CLEARED event
     final long lastClearedPosition = checkpointState.getLastClearedPosition();
@@ -322,11 +325,14 @@ public final class CheckpointRecordsProcessor
     // completed.
     final var state = requireNonNull(checkpointState);
     backupManager.failInProgressBackup(state.getLatestCheckpointId());
+    // The recovered state is committed, so it is the first snapshot a manual sync can write.
+    final var metadata = requireNonNull(metadataMirror).reload();
     if (trackBackupMetadata) {
       // A previous leader may have failed to write the latest state, including an empty one after
-      // clearing it, so the new leader writes it once. The backup manager reads the state on its
-      // own thread, keeping this listener cheap and ordering the write after queued snapshots.
-      backupManager.syncMetadata();
+      // clearing it, so the new leader writes it once.
+      backupManager.syncMetadata(metadata);
+    } else {
+      backupManager.recordMetadata(metadata);
     }
   }
 }
