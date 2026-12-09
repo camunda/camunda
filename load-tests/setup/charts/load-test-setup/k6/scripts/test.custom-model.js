@@ -21,6 +21,16 @@ const USER_TASK_USERS = parseInt(__ENV.USER_TASK_USERS || "10");
 const USER_TASK_THINK_TIME = parseThinkTime(
   __ENV.USER_TASK_THINK_TIME || "2s-8s",
 );
+// Search order: "ASC" (oldest first, default), "DESC" (newest first), or "MIXED" (each search
+// picks ASC or DESC at random).
+// - ASC: a completion takes 1-2 s to show in the search, and all users take the oldest tasks. So
+//   most of the oldest tasks in the list are already completed, and the assigns get 404.
+// - DESC: tasks that nobody picks while they are among the newest can starve.
+// - MIXED: the DESC searches find tasks that nobody took yet, and the ASC searches drain the
+//   oldest tasks.
+const USER_TASK_ORDER = ["DESC", "MIXED"].includes(__ENV.USER_TASK_ORDER)
+  ? __ENV.USER_TASK_ORDER
+  : "ASC";
 // Number of open tasks that one search returns. A user picks one of them at random.
 const USER_TASK_PAGE_SIZE = parseInt(__ENV.USER_TASK_PAGE_SIZE || "20");
 // Wait time when the search finds no open task, or after a rejected request (503).
@@ -102,12 +112,12 @@ export function setup() {
 
 /* One iteration: one user picks one task and works on it. */
 export function workOnUserTask() {
-  pickAndWorkOn(Date.now());
+  pickAndWorkOn(USER_TASK_ORDER, Date.now());
 }
 
-function pickAndWorkOn(now) {
+function pickAndWorkOn(order, now) {
   if (candidates.length === 0 || now >= candidatesExpireAt) {
-    if (!searchOpenTasks(now)) {
+    if (!searchOpenTasks(now, order)) {
       return;
     }
   }
@@ -173,14 +183,14 @@ function onFailure(step, response) {
 
 /* Searches open, unassigned tasks and keeps them as candidates in random order. Returns false
  * if the search failed. */
-function searchOpenTasks(now) {
+function searchOpenTasks(now, order) {
   const search = client.post("/v2/user-tasks/search", {
     filter: {
       state: "CREATED",
       processDefinitionId: PROCESS_ID,
       assignee: { $exists: false },
     },
-    sort: [{ field: "creationDate", order: "ASC" }],
+    sort: [{ field: "creationDate", order: searchOrder(order) }],
     page: { limit: USER_TASK_PAGE_SIZE },
   });
   if (!checkStatus(search, 200)) {
@@ -206,6 +216,14 @@ function searchOpenTasks(now) {
  * new string. */
 export function ownCopy(value) {
   return ("_" + value).substring(1);
+}
+
+/* Returns the sort order of one search for the USER_TASK_ORDER setting. */
+export function searchOrder(setting) {
+  if (setting === "MIXED") {
+    return Math.random() < 0.5 ? "ASC" : "DESC";
+  }
+  return setting;
 }
 
 function nextCandidate() {

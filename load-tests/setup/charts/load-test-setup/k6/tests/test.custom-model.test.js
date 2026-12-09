@@ -262,3 +262,19 @@ describe("parseThinkTime", () => {
     );
   });
 });
+
+describe("search order", () => {
+  beforeEach(() => script.resetUserTaskState());
+
+  it("should pick the search order at random with MIXED", (t) => {
+    // given
+    const random = t.mock.method(Math, "random", () => 0.2);
+
+    // when, then
+    assert.equal(script.searchOrder("MIXED"), "ASC");
+    random.mock.mockImplementation(() => 0.7);
+    assert.equal(script.searchOrder("MIXED"), "DESC");
+    assert.equal(script.searchOrder("ASC"), "ASC");
+    assert.equal(script.searchOrder("DESC"), "DESC");
+  });
+});
