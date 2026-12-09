@@ -25,7 +25,9 @@ import io.camunda.zeebe.broker.clustering.ClusterServicesImpl;
 import io.camunda.zeebe.broker.jobstream.JobStreamService;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantCpuAccounting;
 import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg.BackupStoreFactory;
@@ -83,6 +85,8 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   private final Map<String, IntFunction<Long>> exportedPositionSuppliers;
   private final NodeIdProvider nodeIdProvider;
   private final PhysicalTenantIds physicalTenantIds;
+  private final CpuAllocationConfiguration cpuAllocationConfiguration;
+  private @Nullable PhysicalTenantCpuAccounting physicalTenantCpuAccounting;
 
   private ConcurrencyControl concurrencyControl;
   private DiskSpaceUsageMonitor diskSpaceUsageMonitor;
@@ -121,7 +125,8 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
       final SearchClientsProxy searchClientsProxy,
       final Map<String, IntFunction<Long>> exportedPositionSuppliers,
       final NodeIdProvider nodeIdProvider,
-      final PhysicalTenantIds physicalTenantIds) {
+      final PhysicalTenantIds physicalTenantIds,
+      final CpuAllocationConfiguration cpuAllocationConfiguration) {
 
     this.brokerInfo = requireNonNull(brokerInfo);
     this.configuration = requireNonNull(configuration);
@@ -143,6 +148,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
     this.exportedPositionSuppliers = Map.copyOf(exportedPositionSuppliers);
     this.nodeIdProvider = requireNonNull(nodeIdProvider);
     this.physicalTenantIds = requireNonNull(physicalTenantIds);
+    this.cpuAllocationConfiguration = requireNonNull(cpuAllocationConfiguration);
     partitionListeners.addAll(additionalPartitionListeners);
     backupReadRateLimiter =
         BackupStoreFactory.createReadRateLimiter(
@@ -436,6 +442,22 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   @Override
   public NodeIdProvider getNodeIdProvider() {
     return nodeIdProvider;
+  }
+
+  @Override
+  public CpuAllocationConfiguration getCpuAllocationConfiguration() {
+    return cpuAllocationConfiguration;
+  }
+
+  @Override
+  public @Nullable PhysicalTenantCpuAccounting getPhysicalTenantCpuAccounting() {
+    return physicalTenantCpuAccounting;
+  }
+
+  @Override
+  public void setPhysicalTenantCpuAccounting(
+      final @Nullable PhysicalTenantCpuAccounting accounting) {
+    physicalTenantCpuAccounting = accounting;
   }
 
   @Override

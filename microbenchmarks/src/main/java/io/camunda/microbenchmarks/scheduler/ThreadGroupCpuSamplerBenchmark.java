@@ -8,9 +8,12 @@
 package io.camunda.microbenchmarks.scheduler;
 
 import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler;
+import io.camunda.zeebe.scheduler.cpu.ThreadGroupCpuSampler.Registration;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -27,8 +30,8 @@ import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Warmup;
 
 /**
- * Measures the cost of one {@link ThreadGroupCpuSampler#sample()} pass over thread groups with idle
- * threads.
+ * Measures the cost of one {@link ThreadGroupCpuSampler#sampleAndApplyRegistrations()} pass over
+ * thread groups with idle threads.
  *
  * <p>Besides the group threads, the JVM runs {@code otherThreads} parked threads that belong to no
  * registered group: the cost of a pass depends on the number of all live threads, and a broker has
@@ -61,13 +64,17 @@ public class ThreadGroupCpuSamplerBenchmark {
     for (int i = 0; i < otherThreads; i++) {
       startParked(null);
     }
+    final Map<String, Registration> registrations = new HashMap<>();
     for (int t = 0; t < groups; t++) {
-      final var group = new ThreadGroup("group-" + t);
-      sampler.register("group-" + t, group, 1);
+      final var id = "group-" + t;
+      final var group = new ThreadGroup(id);
+      registrations.put(id, new Registration(group, 1, 1));
       for (int i = 0; i < threadsPerGroup; i++) {
         startParked(group);
       }
     }
+    sampler.publishRegistrations(registrations);
+    sampler.sampleAndApplyRegistrations();
   }
 
   private void startParked(final ThreadGroup group) {
@@ -96,6 +103,6 @@ public class ThreadGroupCpuSamplerBenchmark {
 
   @Benchmark
   public void samplePass() {
-    sampler.sample();
+    sampler.sampleAndApplyRegistrations();
   }
 }

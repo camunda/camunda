@@ -129,6 +129,7 @@ public final class SystemContext {
   private final Map<String, IntFunction<Long>> exportedPositionSuppliers;
   private final NodeIdProvider nodeIdProvider;
   private final PhysicalTenantIds physicalTenantIds;
+  private final CpuAllocationConfiguration cpuAllocationConfiguration;
 
   /**
    * Creates a {@code SystemContext} where each physical tenant carries its own {@link
@@ -151,7 +152,8 @@ public final class SystemContext {
       final SearchClientsProxy searchClientsProxy,
       final Map<String, IntFunction<Long>> exportedPositionSuppliers,
       final NodeIdProvider nodeIdProvider,
-      final PhysicalTenantIds physicalTenantIds) {
+      final PhysicalTenantIds physicalTenantIds,
+      final CpuAllocationConfiguration cpuAllocationConfiguration) {
     this.shutdownTimeout = shutdownTimeout;
     this.brokerCfg = brokerCfg;
     this.scheduler = scheduler;
@@ -172,6 +174,9 @@ public final class SystemContext {
     this.exportedPositionSuppliers = Map.copyOf(exportedPositionSuppliers);
     this.nodeIdProvider = nodeIdProvider;
     this.physicalTenantIds = physicalTenantIds;
+    this.cpuAllocationConfiguration =
+        Objects.requireNonNull(
+            cpuAllocationConfiguration, "cpuAllocationConfiguration must not be null");
     initSystemContext();
   }
 
@@ -876,6 +881,10 @@ public final class SystemContext {
 
   public NodeIdProvider getNodeIdProvider() {
     return nodeIdProvider;
+  }
+
+  public CpuAllocationConfiguration getCpuAllocationConfiguration() {
+    return cpuAllocationConfiguration;
   }
 
   public PhysicalTenantIds getPhysicalTenantIds() {

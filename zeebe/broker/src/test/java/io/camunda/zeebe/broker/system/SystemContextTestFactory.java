@@ -132,7 +132,8 @@ public final class SystemContextTestFactory {
                 brokerCfg,
                 exporterRepository,
                 new SecretStoreRegistry(Map.of()),
-                TestEngineFactory.create())),
+                TestEngineFactory.create(),
+                null)),
         tenantId -> userServices,
         passwordEncoder,
         authConfig -> jwtDecoder,
@@ -140,7 +141,8 @@ public final class SystemContextTestFactory {
         searchClientsProxy,
         Map.of(),
         nodeIdProvider,
-        physicalTenantIds);
+        physicalTenantIds,
+        CpuAllocationConfiguration.disabled());
   }
 
   /**
@@ -198,7 +200,8 @@ public final class SystemContextTestFactory {
                   tenantCfg,
                   exporterRepository,
                   new SecretStoreRegistry(Map.of()),
-                  TestEngineFactory.create()));
+                  TestEngineFactory.create(),
+                  null));
         });
 
     return new SystemContext(
@@ -218,7 +221,8 @@ public final class SystemContextTestFactory {
         searchClientsProxy,
         Map.of(),
         nodeIdProvider,
-        physicalTenantIds);
+        physicalTenantIds,
+        CpuAllocationConfiguration.disabled());
   }
 
   private static FeatureFlags featureFlagsFrom(final BrokerCfg brokerCfg) {

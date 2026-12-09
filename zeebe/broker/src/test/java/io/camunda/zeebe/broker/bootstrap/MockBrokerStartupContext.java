@@ -30,7 +30,9 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.jobstream.JobStreamService;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantCpuAccounting;
 import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.management.BrokerAdminServiceImpl;
@@ -404,7 +406,8 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
                 brokerConfiguration,
                 exporterRepository,
                 new SecretStoreRegistry(Map.of()),
-                TestEngineFactory.create()));
+                TestEngineFactory.create(),
+                null));
   }
 
   @Override
@@ -449,6 +452,21 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
 
   public void setNodeIdProvider(final NodeIdProvider nodeIdProvider) {
     this.nodeIdProvider = nodeIdProvider;
+  }
+
+  @Override
+  public CpuAllocationConfiguration getCpuAllocationConfiguration() {
+    return CpuAllocationConfiguration.disabled();
+  }
+
+  @Override
+  public PhysicalTenantCpuAccounting getPhysicalTenantCpuAccounting() {
+    return null;
+  }
+
+  @Override
+  public void setPhysicalTenantCpuAccounting(final PhysicalTenantCpuAccounting accounting) {
+    throw new UnsupportedOperationException("CPU accounting is disabled");
   }
 
   @Override

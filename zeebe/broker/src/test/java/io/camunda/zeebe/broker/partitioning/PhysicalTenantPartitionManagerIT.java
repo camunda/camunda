@@ -7,34 +7,54 @@
  */
 package io.camunda.zeebe.broker.partitioning;
 
+import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
 import static io.camunda.zeebe.broker.test.EmbeddedBrokerRule.assignSocketAddresses;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import io.atomix.cluster.AtomixCluster;
 import io.camunda.cluster.PhysicalTenantIds;
+import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
+import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.TenantScheduler;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
+import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.SystemContextTestFactory;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.test.TestActorSchedulerFactory;
 import io.camunda.zeebe.broker.test.TestBrokerClientFactory;
 import io.camunda.zeebe.broker.test.TestClusterFactory;
+import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.scheduler.Actor;
+import io.camunda.zeebe.scheduler.ActorScheduler;
+import io.camunda.zeebe.scheduler.ActorScheduler.DefaultActorThreadFactory;
+import io.camunda.zeebe.scheduler.SchedulingHints;
+import io.camunda.zeebe.util.FeatureFlags;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 
 final class PhysicalTenantPartitionManagerIT {
 
@@ -69,6 +89,122 @@ final class PhysicalTenantPartitionManagerIT {
       assertThat(broker.getBrokerContext().getPartitionManager())
           .as("default partition manager exposed on BrokerContext")
           .isNotNull();
+    }
+  }
+
+  @Test
+  void shouldSampleDedicatedTenantPoolsWithoutStoppingWork(@TempDir final Path tmp)
+      throws Exception {
+    final var cfg = new BrokerCfg();
+    assignSocketAddresses(cfg);
+    cfg.getCluster().setClusterSize(1);
+    cfg.getCluster().setPartitionsCount(1);
+    cfg.getCluster().setReplicationFactor(1);
+    cfg.init(tmp.toAbsolutePath().toString());
+
+    final var groupParent = new ThreadGroup("tenants");
+    final var tenants = Set.of(DEFAULT_PHYSICAL_TENANT_ID, "tenant2");
+    final var cluster = TestClusterFactory.createAtomixCluster(cfg, METER_REGISTRY);
+    try (final var scheduler = TestActorSchedulerFactory.ofBrokerConfig(cfg);
+        final var client = TestBrokerClientFactory.createBrokerClient(cluster, scheduler);
+        final var pools =
+            spy(
+                PhysicalTenantActorSchedulers.dedicated(
+                    id -> {
+                      final var group = new ThreadGroup(groupParent, id);
+                      final var pool =
+                          ActorScheduler.newActorScheduler()
+                              .setSchedulerName(id)
+                              .setActorThreadFactory(new DefaultActorThreadFactory(id + "-", group))
+                              .setCpuBoundActorThreadCount(1)
+                              .setIoBoundActorThreadCount(1)
+                              .build();
+                      return new TenantScheduler(pool, group);
+                    }))) {
+      final var tenantContext =
+          new PhysicalTenantContext(
+              EngineSecurityConfigurations.unauthenticatedAndUnauthorized(),
+              null,
+              FeatureFlags.createDefaultForTests(),
+              cfg,
+              new ExporterRepository(),
+              new SecretStoreRegistry(Map.of()),
+              TestEngineFactory.create(),
+              0.01);
+      final var context =
+          new SystemContext(
+              SystemContext.DEFAULT_SHUTDOWN_TIMEOUT,
+              cfg,
+              scheduler,
+              pools,
+              cluster,
+              client,
+              METER_REGISTRY,
+              OpenTelemetry.noop(),
+              Map.of(DEFAULT_PHYSICAL_TENANT_ID, tenantContext, "tenant2", tenantContext),
+              ignored -> null,
+              null,
+              ignored -> null,
+              ignored -> (jwtClaims, tokenValue) -> jwtClaims,
+              null,
+              Map.of(),
+              NodeIdProvider.staticProvider(cfg.getCluster().getNodeId()),
+              () -> tenants,
+              CpuAllocationConfiguration.enabled());
+
+      try (final var broker = new Broker(context, new SpringBrokerBridge(), List.of())) {
+        broker.start().get(30, TimeUnit.SECONDS);
+        final var listener = ArgumentCaptor.forClass(PhysicalTenantCpuAccounting.class);
+        verify(pools).setPoolListener(listener.capture());
+        final var accounting = listener.getValue();
+        await()
+            .untilAsserted(
+                () -> {
+                  for (final var tenant : tenants) {
+                    assertThat(accounting.usage(tenant)).isPresent();
+                  }
+                });
+
+        final var childGroup = new CompletableFuture<ThreadGroup>();
+        final var actor =
+            new Actor() {
+              @Override
+              protected void onActorStarted() {
+                Thread.ofPlatform()
+                    .start(
+                        () -> {
+                          burnCpu(Duration.ofMillis(200));
+                          childGroup.complete(Thread.currentThread().getThreadGroup());
+                        });
+                burnCpu(Duration.ofMillis(200));
+              }
+            };
+        pools.schedulingService("tenant2").submitActor(actor, SchedulingHints.cpuBound());
+        try {
+          await()
+              .atMost(Duration.ofSeconds(10))
+              .pollInterval(Duration.ofMillis(10))
+              .untilAsserted(
+                  () ->
+                      assertThat(accounting.usage("tenant2"))
+                          .hasValueSatisfying(usage -> assertThat(usage.debtNanos()).isPositive()));
+          assertThat(childGroup.get(10, TimeUnit.SECONDS))
+              .isSameAs(pools.threadGroupOf("tenant2").orElseThrow());
+          assertThat(accounting.usage("not-a-tenant")).isEmpty();
+        } finally {
+          actor.closeAsync().get(10, TimeUnit.SECONDS);
+        }
+      }
+    } finally {
+      cluster.stop().join();
+    }
+  }
+
+  private static void burnCpu(final Duration duration) {
+    final var bean = ManagementFactory.getThreadMXBean();
+    final long target = bean.getCurrentThreadCpuTime() + duration.toNanos();
+    while (bean.getCurrentThreadCpuTime() < target) {
+      Thread.onSpinWait();
     }
   }
 

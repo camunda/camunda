@@ -14,6 +14,7 @@ sbe {
 }
 
 dependencies {
+  compileOnly(libs.com.google.errorprone.error.prone.annotations)
   implementation(libs.org.jspecify.jspecify)
   implementation(project(":camunda-cluster"))
   implementation(libs.com.fasterxml.jackson.core.jackson.core)
