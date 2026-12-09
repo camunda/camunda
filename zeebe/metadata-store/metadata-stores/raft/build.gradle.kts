@@ -17,6 +17,7 @@ dependencies {
   implementation(libs.org.slf4j.slf4j.api)
 
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
+  testImplementation(project(":zeebe-metadata-store-in-memory"))
 }
 
 description = "Zeebe Cluster Metadata Store Raft"
