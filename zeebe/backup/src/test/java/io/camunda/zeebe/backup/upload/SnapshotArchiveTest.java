@@ -204,6 +204,33 @@ final class SnapshotArchiveTest {
   }
 
   @Test
+  void shouldFindNewestEligibleCompleteSnapshot() throws Exception {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var archive = new SnapshotArchive(store, InstantSource.fixed(FIXED_NOW));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("50-1-20-60-0", 50L, 1L, 20L, 10L, 15L, Map.of("a", "1"), "c"),
+        Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("1000-1-99-50-0", 1000L, 1L, 99L, 50L, 50L, Map.of("a", "2"), "c"),
+        Optional.of(HISTORY_ID));
+    archive.uploadIfAbsent(
+        LOG_ID,
+        createSnapshot("200-1-80-250-0", 200L, 1L, 80L, 70L, 75L, Map.of("a", "3"), "c"),
+        Optional.of(HISTORY_ID));
+
+    // when
+    final var newest = archive.newestComplete(LOG_ID, manifest -> manifest.index() < 1000);
+    final var none = archive.newestComplete(LOG_ID, manifest -> false);
+
+    // then
+    assertThat(newest).map(SnapshotManifest::snapshotId).hasValue("200-1-80-250-0");
+    assertThat(none).isEmpty();
+  }
+
+  @Test
   void shouldOrderSnapshotsByNumericPositionsAcrossDigitBoundaries() throws Exception {
     // given - same index and term; snapshot IDs sort differently as strings than numerically
     final var store = new InMemoryObjectStore();

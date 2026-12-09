@@ -16,6 +16,7 @@ import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.OutageBackoff;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,12 +35,20 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Transient failures are recognized without provider SDK types: any {@link IOException} in the
  * cause chain, or an error whose type name or message reports throttling or unavailability ({@code
- * 503}, {@code 429}, {@code SlowDown}, ...). Interruption is never retried.
+ * 503}, {@code 429}, {@code SlowDown}, ...). Interruption is never retried, but a socket read
+ * timeout is, even though it is an {@link InterruptedIOException}.
  */
 final class RetryingObjectReader {
 
   static final int MAX_ATTEMPTS = 5;
   static final int MAX_PARALLEL_FOOTER_FETCHES = 8;
+
+  /**
+   * The most bytes fetched for a segment's metadata block, 65,536 frame index entries; a 256 MiB
+   * rollup with the default 4 MiB frames has 64 frames, about 1 KiB of metadata.
+   */
+  static final int MAX_METADATA_BYTES = 1024 * 1024;
+
   private static final Duration INITIAL_RETRY_DELAY = Duration.ofMillis(100);
   private static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(5);
   private static final int MAX_CAUSE_DEPTH = 16;
@@ -108,10 +117,11 @@ final class RetryingObjectReader {
 
   /**
    * Reads the footers of {@code objects} in parallel, at most {@value MAX_PARALLEL_FOOTER_FETCHES}
-   * at a time, in the order given; an object that no longer exists yields an empty footer.
+   * at a time, in the order given. A failure to read one object's footer is kept as its outcome, so
+   * it surfaces only if that object is examined.
    */
-  List<Optional<BackupSegmentFooter>> footers(final List<StoredObject> objects) {
-    final List<Optional<BackupSegmentFooter>> footers = new ArrayList<>(objects.size());
+  List<FooterOutcome> footers(final List<StoredObject> objects) {
+    final List<FooterOutcome> footers = new ArrayList<>(objects.size());
     for (int from = 0; from < objects.size(); from += MAX_PARALLEL_FOOTER_FETCHES) {
       final var batch =
           objects.subList(from, Math.min(objects.size(), from + MAX_PARALLEL_FOOTER_FETCHES));
@@ -139,7 +149,8 @@ final class RetryingObjectReader {
               object.size(),
               (offset, length) ->
                   retrying(
-                          "read " + key, () -> store.getRange(key, offset, Math.toIntExact(length)))
+                          "read " + key,
+                          () -> store.getRange(key, offset, requireMetadataSized(key, length)))
                       .orElseThrow(ObjectVanished::new));
     } catch (final ObjectVanished e) {
       return Optional.empty();
@@ -152,6 +163,16 @@ final class RetryingObjectReader {
               .formatted(key, segment.logId(), logId));
     }
     return Optional.of(segment);
+  }
+
+  /** Rejects a range larger than any metadata block before it is fetched into memory. */
+  private static int requireMetadataSized(final String key, final long length) {
+    if (length > MAX_METADATA_BYTES) {
+      throw new BackupLogException(
+          "Segment %s has %d bytes of metadata, more than the %d bytes a segment may have"
+              .formatted(key, length, MAX_METADATA_BYTES));
+    }
+    return (int) length;
   }
 
   /** Sleeps for the next backoff delay after a failed attempt. */
@@ -181,7 +202,8 @@ final class RetryingObjectReader {
     Throwable current = error;
     for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
       if (current instanceof InterruptedException
-          || current instanceof InterruptedIOException
+          || (current instanceof InterruptedIOException
+              && !(current instanceof SocketTimeoutException))
           || current instanceof BackupSegmentException
           || current instanceof BackupLogException) {
         return false;
@@ -217,19 +239,53 @@ final class RetryingObjectReader {
         .anyMatch(marker -> type.contains(marker) || message.contains(marker));
   }
 
-  private static <T> T await(
-      final CompletableFuture<T> future, final List<? extends CompletableFuture<?>> batch) {
+  private static FooterOutcome await(
+      final CompletableFuture<Optional<BackupSegmentFooter>> future,
+      final List<? extends CompletableFuture<?>> batch) {
     try {
-      return future.get();
+      return future
+          .get()
+          .<FooterOutcome>map(FooterOutcome.Found::new)
+          .orElse(FooterOutcome.Vanished.INSTANCE);
     } catch (final InterruptedException e) {
       batch.forEach(pending -> pending.cancel(true));
       Thread.currentThread().interrupt();
       throw new BackupLogException("Interrupted while reading segment footers", e);
     } catch (final ExecutionException e) {
       if (e.getCause() instanceof final RuntimeException runtime) {
-        throw runtime;
+        return new FooterOutcome.Failed(runtime);
       }
       throw new BackupLogException("Failed to read segment footers", e);
+    }
+  }
+
+  /** The outcome of reading one object's footer as part of a batch. */
+  sealed interface FooterOutcome {
+
+    /** Returns the footer, or empty if the object no longer exists, or throws the read failure. */
+    Optional<BackupSegmentFooter> footer();
+
+    record Found(BackupSegmentFooter value) implements FooterOutcome {
+      @Override
+      public Optional<BackupSegmentFooter> footer() {
+        return Optional.of(value);
+      }
+    }
+
+    enum Vanished implements FooterOutcome {
+      INSTANCE;
+
+      @Override
+      public Optional<BackupSegmentFooter> footer() {
+        return Optional.empty();
+      }
+    }
+
+    record Failed(RuntimeException error) implements FooterOutcome {
+      @Override
+      public Optional<BackupSegmentFooter> footer() {
+        throw error;
+      }
     }
   }
 

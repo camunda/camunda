@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.log;
 
 import io.camunda.zeebe.backup.api.StoredObject;
+import io.camunda.zeebe.backup.log.RetryingObjectReader.FooterOutcome;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentLevel;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -41,9 +43,10 @@ final class SegmentListing {
   private final String prefix;
   private final int pageSize;
   private final ArrayDeque<Listed> listed = new ArrayDeque<>();
-  private final Map<String, Optional<BackupSegmentFooter>> probedFooters = new HashMap<>();
+  private final Map<String, FooterOutcome> probedFooters = new HashMap<>();
   private @Nullable String lastExaminedKey;
   private boolean exhausted;
+  private boolean candidateVanished;
 
   SegmentListing(
       final RetryingObjectReader reader,
@@ -80,18 +83,36 @@ final class SegmentListing {
   }
 
   /**
-   * Selects the object to read for {@code index}: among objects whose footer covers {@code index},
-   * those of the lowest last index that has any, preferring {@link BackupSegmentLevel#ROLLUP} and
-   * then the smallest key. Objects ending before {@code index} are skipped; objects listed after
-   * the selected last index are kept for the next selection.
+   * Selects the object to read for {@code index}: among {@code eligible} objects whose footer
+   * covers {@code index}, those of the lowest last index that has any, preferring {@link
+   * BackupSegmentLevel#ROLLUP} and then the smallest key. Objects ending before {@code index} are
+   * skipped; objects listed after the selected last index are kept for the next selection.
    *
    * <p>When the objects ending at the lowest last index do not cover {@code index}, for example
    * because a broker object was replaced by a wider rollup, later objects are examined until one
-   * covers it or the listing ends.
-   *
-   * @param rollupOnly whether only {@link BackupSegmentLevel#ROLLUP} objects may be selected
+   * covers it or the listing ends. If none does and a listed object was deleted before its footer
+   * was read, the objects from {@code index} on are listed once more, since the rollup that
+   * replaced it may have been published after it was listed.
    */
-  Selection select(final long index, final boolean rollupOnly) {
+  Selection select(final long index, final Predicate<Probed> eligible) {
+    final var selection = selectListed(index, eligible);
+    if (selection instanceof Selection.Missing && candidateVanished) {
+      listed.clear();
+      probedFooters.clear();
+      lastExaminedKey = startAfter(logId, historyId, index);
+      exhausted = false;
+      return selectListed(index, eligible);
+    }
+    return selection;
+  }
+
+  /** Selects the object to read for {@code index} among any objects; see {@link #select}. */
+  Selection select(final long index) {
+    return select(index, candidate -> true);
+  }
+
+  private Selection selectListed(final long index, final Predicate<Probed> eligible) {
+    candidateVanished = false;
     Probed selected = null;
     Probed nextAvailable = null;
     for (Listed next; (next = peek()) != null; ) {
@@ -106,6 +127,7 @@ final class SegmentListing {
       final var footer = probe(next);
       poll();
       if (footer.isEmpty()) {
+        candidateVanished = true;
         continue;
       }
       final var candidate =
@@ -115,7 +137,7 @@ final class SegmentListing {
         nextAvailable = candidate;
       }
       if (candidate.footer().indices().first() <= index
-          && (!rollupOnly || candidate.isRollup())
+          && eligible.test(candidate)
           && (selected == null || candidate.isPreferredOver(selected))) {
         selected = candidate;
       }
@@ -149,11 +171,14 @@ final class SegmentListing {
     }
   }
 
-  /** Returns the footer of {@code first}, probing it together with the following listed objects. */
+  /**
+   * Returns the footer of {@code first}, probing it together with the following listed objects;
+   * throws if reading {@code first}'s footer failed.
+   */
   private Optional<BackupSegmentFooter> probe(final Listed first) {
     final var known = probedFooters.get(first.object().key());
     if (known != null) {
-      return known;
+      return known.footer();
     }
     final List<StoredObject> batch = new ArrayList<>();
     for (final Listed next : listed) {
@@ -168,7 +193,8 @@ final class SegmentListing {
     for (int i = 0; i < batch.size(); i++) {
       probedFooters.put(batch.get(i).key(), footers.get(i));
     }
-    return probedFooters.getOrDefault(first.object().key(), Optional.empty());
+    // first heads the listed objects and was not probed yet, so it heads the batch
+    return footers.getFirst().footer();
   }
 
   private void loadPage() {
@@ -200,7 +226,7 @@ final class SegmentListing {
     }
   }
 
-  /** The outcome of {@link #select(long, boolean)}. */
+  /** The outcome of {@link #select(long, Predicate)}. */
   sealed interface Selection {
 
     /** The object to read for the requested index. */

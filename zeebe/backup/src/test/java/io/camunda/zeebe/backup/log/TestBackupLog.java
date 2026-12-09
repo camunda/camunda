@@ -53,6 +53,7 @@ final class TestBackupLog {
 
   private static final int FOOTER_LENGTH = 79;
   private static final int FOOTER_TIMESTAMP_OFFSET = 48;
+  private static final int FOOTER_BODY_LENGTH_OFFSET = 56;
   private static final int FOOTER_CRC_OFFSET = 70;
 
   private TestBackupLog() {}
@@ -82,6 +83,21 @@ final class TestBackupLog {
         index,
         firstPosition,
         applicationEntry(firstPosition, firstPosition + records - 1, applicationData));
+  }
+
+  /** Builds the entry at {@code index} holding one record at each of {@code positions}. */
+  static BackupSegmentEntry entryWithPositions(final long index, final long... positions) {
+    final var buffer = new ExpandableArrayBuffer();
+    int offset = 0;
+    for (final long position : positions) {
+      offset = writeRecord(buffer, offset, position, 0, 8);
+    }
+    final var applicationData = new byte[offset];
+    buffer.getBytes(0, applicationData);
+    return BackupSegmentEntry.create(
+        index,
+        positions[0],
+        applicationEntry(positions[0], positions[positions.length - 1], applicationData));
   }
 
   /** Builds entries {@code [fromIndex, fromIndex + count)} with one record each. */
@@ -190,11 +206,20 @@ final class TestBackupLog {
 
   /** Rewrites the latest record timestamp in a segment's footer, keeping the footer CRC valid. */
   static byte[] withFooterTimestamp(final byte[] segment, final long latestRecordTimestamp) {
+    return withFooterField(segment, FOOTER_TIMESTAMP_OFFSET, latestRecordTimestamp);
+  }
+
+  /** Rewrites the body length in a segment's footer, keeping the footer CRC valid. */
+  static byte[] withFooterBodyLength(final byte[] segment, final long bodyLength) {
+    return withFooterField(segment, FOOTER_BODY_LENGTH_OFFSET, bodyLength);
+  }
+
+  private static byte[] withFooterField(final byte[] segment, final int offset, final long value) {
     final var bytes = segment.clone();
     final int footerStart = bytes.length - FOOTER_LENGTH;
-    ByteBuffer.wrap(bytes, footerStart + FOOTER_TIMESTAMP_OFFSET, Long.BYTES)
+    ByteBuffer.wrap(bytes, footerStart + offset, Long.BYTES)
         .order(ByteOrder.LITTLE_ENDIAN)
-        .putLong(latestRecordTimestamp);
+        .putLong(value);
     final var crc = new CRC32C();
     crc.update(bytes, footerStart, FOOTER_CRC_OFFSET);
     ByteBuffer.wrap(bytes, footerStart + FOOTER_CRC_OFFSET, Integer.BYTES)
