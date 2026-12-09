@@ -9,6 +9,8 @@ package io.camunda.zeebe.it.cluster.backup;
 
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup;
+import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.s3.S3BackupConfig;
 import io.camunda.zeebe.backup.s3.S3BackupConfig.Builder;
 import io.camunda.zeebe.backup.s3.S3BackupStore;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
@@ -28,16 +30,7 @@ final class S3RestoreAcceptanceIT implements RestoreAcceptance {
 
   @BeforeAll
   static void setupBucket() {
-    final var config =
-        new Builder()
-            .withBucketName(BUCKET_NAME)
-            .withEndpoint(MINIO.externalEndpoint())
-            .withRegion(MINIO.region())
-            .withCredentials(MINIO.accessKey(), MINIO.secretKey())
-            .withApiCallTimeout(Duration.ofSeconds(25))
-            .forcePathStyleAccess(true)
-            .build();
-    try (final var client = S3BackupStore.buildClient(config)) {
+    try (final var client = S3BackupStore.buildClient(storeConfig())) {
       client.createBucket(cfg -> cfg.bucket(BUCKET_NAME)).join();
     }
   }
@@ -54,5 +47,21 @@ final class S3RestoreAcceptanceIT implements RestoreAcceptance {
     s3.setEndpoint(MINIO.externalEndpoint());
     s3.setAccessKey(MINIO.accessKey());
     s3.setForcePathStyleAccess(true);
+  }
+
+  @Override
+  public BackupStore createBackupStore() {
+    return S3BackupStore.of(storeConfig());
+  }
+
+  private static S3BackupConfig storeConfig() {
+    return new Builder()
+        .withBucketName(BUCKET_NAME)
+        .withEndpoint(MINIO.externalEndpoint())
+        .withRegion(MINIO.region())
+        .withCredentials(MINIO.accessKey(), MINIO.secretKey())
+        .withApiCallTimeout(Duration.ofSeconds(25))
+        .forcePathStyleAccess(true)
+        .build();
   }
 }
