@@ -26,6 +26,7 @@ import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.assertj.core.groups.Tuple;
 import org.junit.ClassRule;
@@ -119,6 +120,134 @@ public final class AdHocSubProcessInternalVariableSourceTest {
         .containsExactlyInAnyOrder(
             tuple(innerInstanceKeys.get(0), "null", outputElementSource),
             tuple(innerInstanceKeys.get(1), "null", outputElementSource));
+  }
+
+  @Test
+  public void shouldSourceOutputCollectionFromAdHocSubProcess() {
+    // given
+    deployWithThreeTasks();
+    final long processInstanceKey = createInstance(List.of("A", "B", "C"));
+
+    // when
+    // the item index follows the order of the appends, not the order of activation
+    completeJob(processInstanceKey, "B", 20);
+    completeJob(processInstanceKey, "A", 10);
+    completeJob(processInstanceKey, "C", 30);
+
+    // then
+    final long adHocSubProcessKey = adHocSubProcessKey(processInstanceKey);
+    assertThat(outputCollectionRecords(processInstanceKey))
+        .extracting(
+            Record::getIntent,
+            record -> record.getValue().getScopeKey(),
+            record -> record.getValue().getValue(),
+            AdHocSubProcessInternalVariableSourceTest::sourceOf)
+        .containsExactly(
+            tuple(
+                VariableIntent.CREATED,
+                adHocSubProcessKey,
+                "[]",
+                outputCollectionSource(adHocSubProcessKey, -1)),
+            tuple(
+                VariableIntent.UPDATED,
+                adHocSubProcessKey,
+                "[20]",
+                outputCollectionSource(adHocSubProcessKey, 0)),
+            tuple(
+                VariableIntent.UPDATED,
+                adHocSubProcessKey,
+                "[20,10]",
+                outputCollectionSource(adHocSubProcessKey, 1)),
+            tuple(
+                VariableIntent.UPDATED,
+                adHocSubProcessKey,
+                "[20,10,30]",
+                outputCollectionSource(adHocSubProcessKey, 2)),
+            tuple(
+                VariableIntent.CREATED,
+                processInstanceKey,
+                "[20,10,30]",
+                outputCollectionSource(adHocSubProcessKey, -1)));
+  }
+
+  @Test
+  public void shouldSourceOutputCollectionPropagatedToScopeThatHasIt() {
+    // given
+    deployWithThreeTasks();
+    final long processInstanceKey =
+        createInstance(Map.of("activateElements", List.of("A"), "results", List.of()));
+
+    // when
+    completeJob(processInstanceKey, "A", 10);
+
+    // then
+    final long adHocSubProcessKey = adHocSubProcessKey(processInstanceKey);
+    assertThat(outputCollectionRecords(processInstanceKey))
+        .extracting(
+            Record::getIntent,
+            record -> record.getValue().getScopeKey(),
+            record -> record.getValue().getValue(),
+            AdHocSubProcessInternalVariableSourceTest::sourceOf)
+        .last()
+        .isEqualTo(
+            tuple(
+                VariableIntent.UPDATED,
+                processInstanceKey,
+                "[10]",
+                outputCollectionSource(adHocSubProcessKey, -1)));
+  }
+
+  @Test
+  public void shouldSourceOutputCollectionPropagatedToEnclosingSubProcess() {
+    // given
+    // the sub-process has its own collection, which is the nearest scope that has it
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .subProcess("sub-process")
+                .zeebeInputExpression("[]", "results")
+                .embeddedSubProcess()
+                .startEvent()
+                .adHocSubProcess(
+                    AD_HOC_SUB_PROCESS_ID,
+                    ahsp ->
+                        ahsp.zeebeActiveElementsCollectionExpression("activateElements")
+                            .zeebeOutputCollection("results")
+                            .zeebeOutputElementExpression("result")
+                            .serviceTask("A", t -> t.zeebeJobType(jobType)))
+                .endEvent()
+                .subProcessDone()
+                .endEvent()
+                .done())
+        .deploy();
+    final long processInstanceKey = createInstance(List.of("A"));
+
+    // when
+    completeJob(processInstanceKey, "A", 10);
+
+    // then
+    final long adHocSubProcessKey = adHocSubProcessKey(processInstanceKey);
+    final long subProcessKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementType(BpmnElementType.SUB_PROCESS)
+            .getFirst()
+            .getKey();
+    assertThat(outputCollectionRecords(processInstanceKey))
+        .extracting(
+            Record::getIntent,
+            record -> record.getValue().getScopeKey(),
+            record -> record.getValue().getValue(),
+            AdHocSubProcessInternalVariableSourceTest::sourceOf)
+        .last()
+        .isEqualTo(
+            tuple(
+                VariableIntent.UPDATED,
+                subProcessKey,
+                "[10]",
+                outputCollectionSource(adHocSubProcessKey, -1)));
   }
 
   @Test
@@ -240,12 +369,56 @@ public final class AdHocSubProcessInternalVariableSourceTest {
         .migrate();
   }
 
+  private void deployWithThreeTasks() {
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            process(
+                ahsp -> {
+                  ahsp.serviceTask("A", t -> t.zeebeJobType(jobType));
+                  ahsp.serviceTask("B", t -> t.zeebeJobType(jobType));
+                  ahsp.serviceTask("C", t -> t.zeebeJobType(jobType));
+                },
+                true))
+        .deploy();
+  }
+
   private long createInstance(final List<String> elementsToActivate) {
-    return ENGINE
-        .processInstance()
-        .ofBpmnProcessId(processId)
-        .withVariable("activateElements", elementsToActivate)
-        .create();
+    return createInstance(Map.of("activateElements", elementsToActivate));
+  }
+
+  private long createInstance(final Map<String, Object> variables) {
+    return ENGINE.processInstance().ofBpmnProcessId(processId).withVariables(variables).create();
+  }
+
+  /** Completes the job of the given element with a result, which is its output element. */
+  private void completeJob(
+      final long processInstanceKey, final String elementId, final int result) {
+    final var job =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(jobType)
+            .filter(record -> record.getValue().getElementId().equals(elementId))
+            .getFirst();
+    ENGINE.job().withKey(job.getKey()).withVariable("result", result).complete();
+  }
+
+  /** The records of the output collection, until the process instance is completed. */
+  private static List<Record<VariableRecordValue>> outputCollectionRecords(
+      final long processInstanceKey) {
+    return RecordingExporter.records()
+        .betweenProcessInstance(processInstanceKey)
+        .variableRecords()
+        .withName("results")
+        .toList();
+  }
+
+  private static Tuple outputCollectionSource(final long adHocSubProcessKey, final int itemIndex) {
+    return tuple(
+        VariableOperationType.AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION,
+        adHocSubProcessKey,
+        AD_HOC_SUB_PROCESS_ID,
+        itemIndex);
   }
 
   private static long adHocSubProcessKey(final long processInstanceKey) {
