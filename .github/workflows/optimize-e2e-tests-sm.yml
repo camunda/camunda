@@ -52,7 +52,7 @@ jobs:
 
       - name: "Parse pom.xml for versions"
         id: "pom_info"
-        uses: YunaBraska/java-info-action@main
+        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # main
         with:
           work-dir: ./optimize
 

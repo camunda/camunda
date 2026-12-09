@@ -28,7 +28,7 @@ jobs:
     #########################################################################
     # Sanitize the branch name to remove dependabot/,renovate/ and transform the name
     - id: sanitize
-      uses: camunda/infra-global-github-actions/sanitize-branch-name@main
+      uses: camunda/infra-global-github-actions/sanitize-branch-name@9547751e1748d096c559639f012fd6c20315e8ab # sanitize-branch-name-1.0.1
       with:
         branch: ${{ env.BRANCH_NAME }}
         max_length: '15'
@@ -51,7 +51,7 @@ jobs:
     # Setup: Generate Github Token for the Github App
     - name: Generate a GitHub token
       id: github-token
-      uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+      uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
       with:
         github-app-id-vault-key: GITHUB_PREVIEW_ENVIRONMENTS_APP_ID
         github-app-id-vault-path: secret/data/products/camunda/ci/camunda
@@ -72,7 +72,7 @@ jobs:
     #########################################################################
     # Tear down preview environment
     - name: Tear down Preview Environment
-      uses: camunda/infra-global-github-actions/preview-env/destroy@main
+      uses: camunda/infra-global-github-actions/preview-env/destroy@9547751e1748d096c559639f012fd6c20315e8ab # preview-env-1.1.4
       with:
         revision: ${{ env.BRANCH_NAME }}
         argocd_token: ${{ steps.secrets.outputs.ARGOCD_TOKEN }}
@@ -97,4 +97,4 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [teardown-preview]
     steps:
-    - uses: camunda/infra-global-github-actions/preview-env/comment@main
+    - uses: camunda/infra-global-github-actions/preview-env/comment@9547751e1748d096c559639f012fd6c20315e8ab # preview-env-1.1.4

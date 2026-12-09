@@ -8,7 +8,7 @@ on:
 jobs:
   helm-deploy:
     name: Helm chart Integration Tests
-    uses: camunda/camunda-platform-helm/.github/workflows/test-integration-template.yaml@main
+    uses: camunda/camunda-platform-helm/.github/workflows/test-integration-template.yaml@ece677d549953c0550c77b96f0dd1ffe3e73945a # main
     secrets: inherit
     with:
       identifier: camunda-helm-int
@@ -44,7 +44,7 @@ jobs:
     steps:
       - id: slack-notify-failure
         name: Send failure slack notification
-        uses: slackapi/slack-github-action@v1.27.0
+        uses: slackapi/slack-github-action@37ebaef184d7626c5f204ab8d3baff4262dd30f0 # v1.27.0
         if: ${{ always() && needs.helm-deploy.result != 'success' }}
         with:
           # For posting a rich message using Block Kit

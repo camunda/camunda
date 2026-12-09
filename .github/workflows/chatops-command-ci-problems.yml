@@ -25,7 +25,7 @@ jobs:
 
     - name: Generate a GitHub token
       id: github-token
-      uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+      uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
       with:
         github-app-id-vault-key: GITHUB_OPTIMIZE_APP_ID
         github-app-id-vault-path: secret/data/products/optimize/ci/camunda-optimize
@@ -42,7 +42,7 @@ jobs:
         PAYLOAD_CONTEXT: ${{ toJson(github.event.client_payload) }}
       run: echo "$PAYLOAD_CONTEXT"
 
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
     - name: Run CI problems analysis script
       id: analyze
@@ -54,7 +54,7 @@ jobs:
         printf "result<<EOF\n%s\nEOF\n" "$(bash .ci/chatops-commands/ci-problems-analyze.sh ${{ github.event.client_payload.github.payload.issue.number }})" >> "$GITHUB_OUTPUT"
 
     - name: Print CI problems analysis results
-      uses: peter-evans/create-or-update-comment@v4
+      uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
       with:
         token: ${{ steps.github-token.outputs.token }}
         repository: ${{ github.event.client_payload.github.payload.repository.full_name }}
@@ -62,7 +62,7 @@ jobs:
         body: "${{ steps.analyze.outputs.result }}"
 
     - name: Add reaction
-      uses: peter-evans/create-or-update-comment@v4
+      uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
       with:
         token: ${{ steps.github-token.outputs.token }}
         repository: ${{ github.event.client_payload.github.payload.repository.full_name }}
@@ -72,7 +72,7 @@ jobs:
 
     - name: Update comment in case of failure
       if: failure()
-      uses: peter-evans/create-or-update-comment@v4
+      uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
       with:
         token: ${{ steps.github-token.outputs.token }}
         comment-id: ${{ github.event.client_payload.github.payload.comment.id }}
