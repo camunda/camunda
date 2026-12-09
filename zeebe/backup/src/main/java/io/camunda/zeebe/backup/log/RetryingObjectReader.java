@@ -179,12 +179,12 @@ final class RetryingObjectReader {
     } catch (final InterruptedException e) {
       started.forEach(pending -> pending.cancel(true));
       Thread.currentThread().interrupt();
-      throw new BackupLogException("Interrupted while reading segment footers", e);
+      throw BackupLogException.storeFailure("Interrupted while reading segment footers", e);
     } catch (final ExecutionException e) {
       if (e.getCause() instanceof final RuntimeException runtime) {
         return new FooterOutcome.Failed(runtime);
       }
-      throw new BackupLogException("Failed to read segment footers", e);
+      throw BackupLogException.storeFailure("Failed to read segment footers", e);
     }
   }
 
@@ -259,7 +259,7 @@ final class RetryingObjectReader {
       sleeper.sleep(backoff.onFailure().retryDelay());
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new BackupLogException("Interrupted while retrying to " + description, e);
+      throw BackupLogException.storeFailure("Interrupted while retrying to " + description, e);
     }
   }
 
@@ -302,7 +302,7 @@ final class RetryingObjectReader {
         throw e;
       } catch (final RuntimeException e) {
         if (attempt >= MAX_ATTEMPTS || !isTransient(e)) {
-          throw new BackupLogException(
+          throw BackupLogException.storeFailure(
               "Failed to %s after %d attempt(s)".formatted(description, attempt), e);
         }
         backOff(backoff, description);
