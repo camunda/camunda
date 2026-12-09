@@ -57,7 +57,7 @@ public final class IndexOperations {
     this(client, retrier, WAIT_SLICE, GREEN_BUDGET);
   }
 
-  IndexOperations(
+  public IndexOperations(
       final ElasticsearchClient client,
       final Retrier retrier,
       final String waitSlice,
