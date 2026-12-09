@@ -64,4 +64,36 @@ class FilterByKeysQueryTest {
     // then
     assertThat(newFilter.exclusionFilters()).isEqualTo(Map.of("joinRelation", "processInstance"));
   }
+
+  @Test
+  void shouldBeEmptyWhenThereAreNoKeyFields() {
+    // given
+    final var filter =
+        FilterByKeysQuery.<String>of(Map.of()).inclusion("joinRelation", "processInstance");
+
+    // when/then
+    assertThat(filter.isEmpty()).isTrue();
+  }
+
+  @Test
+  void shouldBeEmptyWhenAllKeyFieldsHaveNoValues() {
+    // given
+    final var filter =
+        FilterByKeysQuery.<String>of(
+            Map.of("processInstanceKey", List.of(), "rootProcessInstanceKey", List.of()));
+
+    // when/then
+    assertThat(filter.isEmpty()).isTrue();
+  }
+
+  @Test
+  void shouldNotBeEmptyWhenAnyKeyFieldHasValues() {
+    // given
+    final var filter =
+        FilterByKeysQuery.of(
+            Map.of("processInstanceKey", List.of(), "rootProcessInstanceKey", List.of("1")));
+
+    // when/then
+    assertThat(filter.isEmpty()).isFalse();
+  }
 }

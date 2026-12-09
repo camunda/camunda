@@ -9,10 +9,21 @@ package io.camunda.exporter.tasks.util;
 
 import com.google.common.collect.ImmutableMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.params.provider.Arguments;
 
 public abstract class AbstractRepositoryTest {
+
+  static Stream<Named<FilterByKeysQuery<String>>> filtersWithoutKeys() {
+    return Stream.of(
+        Named.of("no key fields", FilterByKeysQuery.of(Map.of())),
+        Named.of("key field without values", FilterByKeysQuery.of("key", List.of())),
+        Named.of(
+            "only an inclusion filter",
+            FilterByKeysQuery.<String>of(Map.of()).inclusion("joinRelation", "variable")));
+  }
 
   static Stream<Arguments> filtersAndQueries() {
     return Stream.of(

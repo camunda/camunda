@@ -1,0 +1,224 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.exporter.tasks.deletion;
+
+import static io.camunda.search.test.utils.SearchDBExtension.create;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.camunda.exporter.config.ExporterConfiguration;
+import io.camunda.exporter.metrics.CamundaExporterMetrics;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
+import io.camunda.search.schema.SearchEngineClient;
+import io.camunda.search.schema.config.DeleterConfiguration;
+import io.camunda.search.schema.config.IndexConfiguration;
+import io.camunda.search.schema.elasticsearch.ElasticsearchEngineClient;
+import io.camunda.search.schema.opensearch.OpensearchEngineClient;
+import io.camunda.search.test.utils.SearchClientAdapter;
+import io.camunda.search.test.utils.SearchDBExtension;
+import io.camunda.webapps.schema.descriptors.template.OperationTemplate;
+import io.camunda.webapps.schema.entities.operation.OperationEntity;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.apache.commons.lang3.RandomStringUtils;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+abstract class DeletionRepositoryIT {
+  @RegisterExtension protected static SearchDBExtension searchDB = create();
+  private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+
+  protected final ExporterConfiguration config;
+  protected final DeleterConfiguration deleterConfig = new DeleterConfiguration();
+  protected final CamundaExporterMetrics metrics =
+      new CamundaExporterMetrics(new SimpleMeterRegistry());
+  protected final SearchEngineClient engineClient;
+  protected final SearchClientAdapter searchClientAdapter;
+  protected final OperationTemplate operationTemplate;
+  private final String datedIndexName;
+
+  protected DeletionRepositoryIT(final String databaseUrl, final boolean isElastic) {
+    final var indexPrefix =
+        "deletion" + RandomStringUtils.insecure().nextAlphabetic(9).toLowerCase();
+    config = new ExporterConfiguration();
+    config.getConnect().setIndexPrefix(indexPrefix);
+    config.getConnect().setUrl(databaseUrl);
+    config.getConnect().setType(isElastic ? "elasticsearch" : "opensearch");
+    config.getConnect().setAwsEnabled(searchDB.isAws());
+
+    final var objectMapper = searchDB.objectMapper();
+    if (isElastic) {
+      engineClient = new ElasticsearchEngineClient(searchDB.esClient(), objectMapper);
+      searchClientAdapter = new SearchClientAdapter(searchDB.esClient(), objectMapper);
+    } else {
+      engineClient = new OpensearchEngineClient(searchDB.osClient(), objectMapper);
+      searchClientAdapter = new SearchClientAdapter(searchDB.osClient(), objectMapper);
+    }
+
+    operationTemplate = new OperationTemplate(indexPrefix, isElastic);
+    datedIndexName = operationTemplate.getFullQualifiedName() + "2024-01-01";
+  }
+
+  protected abstract DeletionRepository createRepository();
+
+  @BeforeEach
+  void beforeEach() throws IOException {
+    final var indexConfig = new IndexConfiguration();
+    indexConfig.setNumberOfShards(
+        3); // force more shards so we can verify routing used for deletes etc
+    engineClient.createIndexTemplate(operationTemplate, indexConfig, true);
+    engineClient.createIndex(operationTemplate, indexConfig);
+    searchClientAdapter.createIndex(datedIndexName, 0);
+  }
+
+  @AfterEach
+  void afterEach() throws IOException {
+    engineClient.deleteIndex(operationTemplate.getFullQualifiedName());
+    engineClient.deleteIndex(datedIndexName);
+    searchClientAdapter.deleteIndexTemplate(operationTemplate.getTemplateName());
+  }
+
+  @Test
+  void shouldDeleteOnlyDocumentsMatchingFilter() throws IOException {
+    // given
+    final var indexName = operationTemplate.getFullQualifiedName();
+    final var repository = createRepository();
+    indexOperation(indexName, 100L);
+    indexOperation(indexName, 100L);
+    final var toKeep = indexOperation(indexName, 200L);
+    indexOperation(indexName, 300L);
+    searchClientAdapter.refresh(indexName);
+
+    final var filter =
+        FilterByKeysQuery.of(OperationTemplate.PROCESS_INSTANCE_KEY, List.of("100", "300"));
+
+    // when
+    final var result = repository.deleteDocumentsById(indexName, filter, Runnable::run);
+
+    // then
+    assertThat(result).succeedsWithin(REQUEST_TIMEOUT);
+    searchClientAdapter.refresh(indexName);
+    assertThat(searchClientAdapter.searchAll(indexName, OperationEntity.class))
+        .extracting(OperationEntity::getId)
+        .containsExactly(toKeep.getId());
+  }
+
+  @Test
+  void shouldDeleteDocumentsWithSameIdInDifferentIndicesAcrossPageBoundary() throws IOException {
+    // given
+    // the minimum batch size is 50, so 49 unique ids sorting first put the two copies of the
+    // duplicated id on either side of the first page boundary
+    deleterConfig.setDocumentBatchSize(50);
+    final var runtimeIndexName = operationTemplate.getFullQualifiedName();
+    final var repository = createRepository();
+    for (int i = 0; i < 49; i++) {
+      indexOperation(runtimeIndexName, "a-%02d".formatted(i), 100L);
+    }
+    indexOperation(runtimeIndexName, "b-duplicate", 100L);
+    indexOperation(datedIndexName, "b-duplicate", 100L);
+    searchClientAdapter.refresh(runtimeIndexName);
+
+    final var filter = FilterByKeysQuery.of(OperationTemplate.PROCESS_INSTANCE_KEY, List.of("100"));
+
+    // when
+    final var result =
+        repository.deleteDocumentsById(operationTemplate.getIndexPattern(), filter, Runnable::run);
+
+    // then
+    assertThat(result).succeedsWithin(REQUEST_TIMEOUT);
+    searchClientAdapter.refresh(runtimeIndexName);
+    assertThat(
+            searchClientAdapter.searchAll(
+                operationTemplate.getIndexPattern(), OperationEntity.class))
+        .isEmpty();
+  }
+
+  @Test
+  void shouldNotDeleteDocumentChangedAfterItWasSearched() throws IOException {
+    // given
+    final var indexName = operationTemplate.getFullQualifiedName();
+    final var repository = createRepository();
+    final var operation = indexOperation(indexName, 100L);
+    searchClientAdapter.refresh(indexName);
+    final var filter = FilterByKeysQuery.of(OperationTemplate.PROCESS_INSTANCE_KEY, List.of("100"));
+    final var batch = repository.searchDocumentsToDelete(indexName, filter, null, 10).join();
+    // the document stops matching the filter before the delete is sent
+    indexOperation(indexName, operation.getId(), 200L);
+
+    // when
+    final var result = repository.deleteDocBatch(batch);
+
+    // then
+    assertThat(result)
+        .failsWithin(REQUEST_TIMEOUT)
+        .withThrowableThat()
+        .havingRootCause()
+        .isInstanceOf(IncompleteDocumentDeletionException.class);
+    searchClientAdapter.refresh(indexName);
+    assertThat(searchClientAdapter.searchAll(indexName, OperationEntity.class))
+        .extracting(OperationEntity::getProcessInstanceKey)
+        .containsExactly(200L);
+  }
+
+  @ParameterizedTest
+  @MethodSource("filtersWithoutKeys")
+  void shouldNotDeleteAnythingWhenFilterHasNoKeys(final FilterByKeysQuery<String> filter)
+      throws IOException {
+    // given
+    final var indexName = operationTemplate.getFullQualifiedName();
+    final var repository = createRepository();
+    final var first = indexOperation(indexName, 100L);
+    final var second = indexOperation(indexName, 200L);
+    searchClientAdapter.refresh(indexName);
+
+    // when
+    final var result = repository.deleteDocumentsById(indexName, filter, Runnable::run);
+
+    // then
+    assertThat(result).succeedsWithin(REQUEST_TIMEOUT);
+    searchClientAdapter.refresh(indexName);
+    assertThat(searchClientAdapter.searchAll(indexName, OperationEntity.class))
+        .extracting(OperationEntity::getId)
+        .containsExactlyInAnyOrder(first.getId(), second.getId());
+  }
+
+  static Stream<Named<FilterByKeysQuery<String>>> filtersWithoutKeys() {
+    return Stream.of(
+        Named.of("no key fields", FilterByKeysQuery.of(Map.of())),
+        Named.of(
+            "key field without values",
+            FilterByKeysQuery.of(OperationTemplate.PROCESS_INSTANCE_KEY, List.of())),
+        Named.of(
+            "only an inclusion filter",
+            FilterByKeysQuery.<String>of(Map.of())
+                .inclusion(OperationTemplate.PROCESS_INSTANCE_KEY, "100")));
+  }
+
+  private OperationEntity indexOperation(final String indexName, final long processInstanceKey)
+      throws IOException {
+    return indexOperation(indexName, UUID.randomUUID().toString(), processInstanceKey);
+  }
+
+  private OperationEntity indexOperation(
+      final String indexName, final String id, final long processInstanceKey) throws IOException {
+    final var entity = new OperationEntity().setId(id).setProcessInstanceKey(processInstanceKey);
+    // route by a value other than the id so documents can land on a different shard than the id
+    // alone would select; deletes only find them if the search hit's routing is passed through
+    searchClientAdapter.index(entity.getId(), "routing-" + id, indexName, entity);
+    return entity;
+  }
+}
