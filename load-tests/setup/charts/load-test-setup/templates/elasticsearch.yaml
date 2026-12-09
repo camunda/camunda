@@ -61,8 +61,12 @@ spec:
           {{- end }}
 
         nodeSelector:
+          {{- if .Values.topologyZone }}
           topology.kubernetes.io/zone: "{{ .Values.topologyZone }}"
-          {{- toYaml .Values.elasticsearch.nodeSelector | nindent 10 }}
+          {{- end }}
+          {{- with .Values.elasticsearch.nodeSelector }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
 
         {{- with .Values.elasticsearch.tolerations }}
         tolerations:

@@ -70,7 +70,7 @@ type scenario struct {
 	Workload            string // "" = default profile; e.g. "max", "realistic"
 	SetupTarget         string // named make target for template-load-test-setup variants
 	PhysicalTenantCount int
-	DualRegion          bool   // one half of a dual region cluster, named by the -ra/-rb suffix
+	DualRegion          bool // one half of a dual region cluster, named by the -ra/-rb suffix
 	PlatformOnly        bool
 	PathFilter          []string
 	ExtraArgs           []string // extra newLoadTest.sh flags, e.g. "--use-pgbouncer"
@@ -396,6 +396,52 @@ func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
 
 			// when / then: helm template succeeds without looking for optimize values files
 			ns.Render(t, "template", "", "secondary_storage=none", "enable_optimize=true")
+		})
+	}
+}
+
+// TestShouldRenderNodeSelectorsWithoutZoneIfTopologyZoneIsEmpty checks that the load-test-setup
+// chart renders no empty zone entry when `topologyZone` is not set, for example on a cluster
+// outside GKE. newLoadTest.sh always sets a zone, so the golden files do not cover this case.
+// A node selector with `topology.kubernetes.io/zone: ""` matches no node.
+func TestShouldRenderNodeSelectorsWithoutZoneIfTopologyZoneIsEmpty(t *testing.T) {
+	cases := []struct {
+		storage  string
+		expected []string
+	}{
+		{"elasticsearch", []string{"templates/elasticsearch.yaml", "templates/keycloak/postgresql-keycloak.yaml"}},
+		{"postgresql", []string{"templates/postgresql.yaml"}},
+	}
+	for _, c := range cases {
+		t.Run(c.storage, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			ns := Scaffold(t, "main", "c8-golden-no-zone-"+c.storage, c.storage, "false")
+			defer ns.Cleanup()
+
+			// when
+			root := ns.Render(t, "template-load-test-setup", "",
+				"additional_load_test_setup_configuration=--set topologyZone=")
+
+			// then
+			for _, path := range c.expected {
+				content, err := os.ReadFile(filepath.Join(root, path))
+				require.NoError(t, err, "expected %s to be rendered", path)
+				require.Contains(t, string(content), "nodeSelector:", path)
+			}
+			err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				content, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				require.NotRegexp(t, `(?m)topology\.kubernetes\.io/zone: ("")?\s*$`, string(content), path)
+				return nil
+			})
+			require.NoError(t, err)
 		})
 	}
 }
