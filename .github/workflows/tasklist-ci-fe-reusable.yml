@@ -144,8 +144,10 @@ jobs:
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
+  # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
   fe-visual-regression-tests:
     name: Visual regression tests
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
