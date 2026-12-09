@@ -6,7 +6,6 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useNavigate} from '@tanstack/react-router';
@@ -21,6 +20,7 @@ import {applyInstanceSelection, type DecisionInstancesFilter} from '../decisions
 
 type Props = {
 	selectedCount: number;
+	isCountTruncated: boolean;
 	includedIds: string[];
 	excludedIds: string[];
 	filter: DecisionInstancesFilter | undefined;
@@ -28,7 +28,15 @@ type Props = {
 	onDiscard: () => void;
 };
 
-function useBulkDelete({selectedCount, includedIds, excludedIds, filter, onDeleted, onDiscard}: Props) {
+function useBulkDelete({
+	selectedCount,
+	isCountTruncated,
+	includedIds,
+	excludedIds,
+	filter,
+	onDeleted,
+	onDiscard,
+}: Props) {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
 	const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -65,13 +73,13 @@ function useBulkDelete({selectedCount, includedIds, excludedIds, filter, onDelet
 		notificationsStore.displayNotification({
 			kind: 'success',
 			title: t('operate.decisions.toolbar.deleteSuccessTitle', {operationType: operationTypeLabel}),
-			subtitle: t('operate.decisions.ds.toolbar.deleteSuccessSubtitle'),
+			subtitle: t('operate.decisions.toolbar.deleteSuccessSubtitle'),
 			isDismissable: true,
 			isActionable: true,
 			actionButtonLabel: t('operate.decisions.toolbar.deleteSuccessActionLabel'),
 			onActionButtonClick: () => {
 				void navigate({
-					to: `${OPERATE_BASE}/batch-operations/$batchOperationKey` as const,
+					to: '/operate/batch-operations/$batchOperationKey',
 					params: {batchOperationKey},
 				});
 			},
@@ -89,14 +97,16 @@ function useBulkDelete({selectedCount, includedIds, excludedIds, filter, onDelet
 		},
 	];
 
-	const selectionCountLabel =
-		selectedCount === 1
-			? t('operate.decisions.toolbar.itemSelected', {count: selectedCount})
-			: t('operate.decisions.toolbar.itemsSelected', {count: selectedCount});
+	const selectionCountLabel = isCountTruncated
+		? t('operate.decisions.toolbar.instancesSelectedTruncated', {count: selectedCount})
+		: selectedCount === 1
+			? t('operate.decisions.toolbar.instanceSelected', {count: selectedCount})
+			: t('operate.decisions.toolbar.instancesSelected', {count: selectedCount});
 
 	const dialogProps: BulkDeleteDialogProps = {
 		open: showDeleteModal,
 		selectedCount,
+		isCountTruncated,
 		onOpenChange: setShowDeleteModal,
 		onCancel: onDiscard,
 		onConfirm: () => void handleDelete(),

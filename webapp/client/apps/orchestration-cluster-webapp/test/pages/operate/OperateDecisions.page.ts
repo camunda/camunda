@@ -9,12 +9,42 @@
 import {BasePage} from '#/pages/BasePage';
 
 class OperateDecisionsPage extends BasePage {
+	readonly decisionsUrl = '/operate/decisions';
+
 	async goto(search = '') {
-		return this.page.goto(`/operate/decisions${search}`);
+		return this.page.goto(`${this.decisionsUrl}${search}`);
+	}
+
+	get heading() {
+		return this.page.getByRole('heading', {name: 'Decisions'});
+	}
+
+	get moreFiltersButton() {
+		return this.page.getByRole('button', {name: 'More filters'});
+	}
+
+	get decisionPanel() {
+		return this.page.getByRole('region', {name: 'Decision panel'});
+	}
+
+	get decisionViewer() {
+		return this.page.getByTestId('decision-viewer');
+	}
+
+	get instancesTable() {
+		return this.page.getByRole('table', {name: 'Decision instances', exact: true});
+	}
+
+	get instancesTableScrollContainer() {
+		return this.page.locator('[data-slot="table-container"]').filter({has: this.instancesTable});
+	}
+
+	get panelResizeHandle() {
+		return this.page.locator('.__dbk__dragger');
 	}
 
 	get deleteDefinitionButton() {
-		return this.page.getByRole('button', {name: /Delete Decision Definition/});
+		return this.page.getByRole('button', {name: /Delete DRD/});
 	}
 
 	get deleteDefinitionDialog() {

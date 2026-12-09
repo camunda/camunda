@@ -145,13 +145,9 @@ test.describe.serial('Process Instance Migration', () => {
     });
 
     await test.step('Verify target process is preselected with auto-mapping and Complete Migration', async () => {
-      await operateProcessMigrationModePage.targetProcessCombobox.click();
-      await operateProcessMigrationModePage
-        .getOptionByName(targetBpmnProcessId)
-        .click();
       await expect(
         operateProcessMigrationModePage.targetProcessCombobox,
-      ).toHaveValue(targetBpmnProcessId);
+      ).toHaveText(targetBpmnProcessId);
 
       await expect(
         operateProcessMigrationModePage.targetVersionDropdown,
@@ -162,142 +158,142 @@ test.describe.serial('Process Instance Migration', () => {
       await operateProcessMigrationModePage.verifyFlowNodeMappings([
         {
           label: 'target element for check payment',
-          targetValue: 'checkPayment',
+          targetName: 'Check payment',
         },
         {
           label: 'target element for ship articles',
-          targetValue: 'shipArticles',
+          targetName: 'Ship Articles',
         },
         {
           label: 'target element for request for payment',
-          targetValue: 'requestForPayment',
+          targetName: 'Request for payment',
         },
-        {label: 'target element for task a', targetValue: 'TaskA'},
-        {label: 'target element for task b', targetValue: 'TaskB'},
-        {label: 'target element for task c', targetValue: 'TaskC'},
-        {label: 'target element for task d', targetValue: 'TaskD'},
+        {label: 'target element for task a', targetName: 'Task A'},
+        {label: 'target element for task b', targetName: 'Task B'},
+        {label: 'target element for task c', targetName: 'Task C'},
+        {label: 'target element for task d', targetName: 'Task D'},
         {
           label: 'target element for message interrupting',
-          targetValue: 'MessageInterrupting',
+          targetName: 'Message interrupting',
         },
         {
           label: 'target element for timer interrupting',
-          targetValue: 'TimerInterrupting',
+          targetName: 'Timer interrupting',
         },
         {
           label: 'target element for message non-interrupting',
-          targetValue: 'MessageNonInterrupting',
+          targetName: 'Message non-interrupting',
         },
         {
           label: 'target element for timer non-interrupting',
-          targetValue: 'TimerNonInterrupting',
+          targetName: 'Timer non-interrupting',
         },
         {
           label: /target element for message intermediate catch$/i,
-          targetValue: 'MessageIntermediateCatch',
+          targetName: 'Message intermediate catch',
         },
         {
           label: /target element for timer intermediate catch$/i,
-          targetValue: 'TimerIntermediateCatch',
+          targetName: 'Timer intermediate catch',
         },
         {
           label: 'target element for message event sub process',
-          targetValue: 'MessageEventSubProcess',
+          targetName: 'Message event sub process',
         },
         {
           label: 'target element for timer event sub process',
-          targetValue: 'TimerEventSubProcess',
+          targetName: 'Timer event sub process',
         },
-        {label: 'target element for task e', targetValue: 'TaskE'},
-        {label: 'target element for task f', targetValue: 'TaskF'},
+        {label: 'target element for task e', targetName: 'Task E'},
+        {label: 'target element for task f', targetName: 'Task F'},
         {
           label: 'target element for message receive task',
-          targetValue: 'MessageReceiveTask',
+          targetName: 'Message receive task',
         },
         {
           label: 'target element for business rule task',
-          targetValue: 'BusinessRuleTask',
+          targetName: 'Business rule task',
         },
-        {label: 'target element for script task', targetValue: 'ScriptTask'},
-        {label: 'target element for send task', targetValue: 'SendTask'},
+        {label: 'target element for script task', targetName: 'Script task'},
+        {label: 'target element for send task', targetName: 'Send Task'},
         {
           label: 'target element for timer start event',
-          targetValue: 'TimerStartEvent',
+          targetName: 'Timer start event',
         },
         {
           label: 'target element for signal start event',
-          targetValue: 'SignalStartEvent',
+          targetName: 'Signal start event',
         },
         {
           label: 'target element for signal boundary event',
-          targetValue: 'SignalBoundaryEvent',
+          targetName: 'Signal boundary event',
         },
         {
           label: 'target element for signal intermediate catch',
-          targetValue: 'SignalIntermediateCatch',
+          targetName: 'Signal intermediate catch',
         },
         {
           label: 'target element for signal event sub process',
-          targetValue: 'SignalEventSubProcess',
+          targetName: 'Signal event sub process',
         },
         {
           label: 'target element for error event sub process',
-          targetValue: 'ErrorEventSubProcess',
+          targetName: 'Error event sub process',
         },
         {
           label: 'target element for error start event',
-          targetValue: 'ErrorStartEvent',
+          targetName: 'Error start event',
         },
-        {label: 'target element for task g', targetValue: 'TaskG'},
-        {label: 'target element for sub process', targetValue: 'SubProcess'},
+        {label: 'target element for task g', targetName: 'Task G'},
+        {label: 'target element for sub process', targetName: 'Sub process'},
         {
           label: 'target element for multi instance sub process',
-          targetValue: 'MultiInstanceSubProcess',
+          targetName: 'Multi instance sub process',
         },
         {
           label: 'target element for multi instance task',
-          targetValue: 'MultiInstanceTask',
+          targetName: 'Multi instance task',
         },
         {
           label: 'target element for compensation task',
-          targetValue: 'CompensationTask',
+          targetName: 'Compensation task',
         },
         {
           label: 'target element for compensation boundary event',
-          targetValue: 'CompensationBoundaryEvent',
+          targetName: 'Compensation boundary event',
         },
         {
           label: 'target element for message start event',
-          targetValue: 'MessageStartEvent',
+          targetName: 'Message start event',
         },
         {
           label: 'target element for ad hoc sub process',
-          targetValue: 'AdHocSubProcess',
+          targetName: 'Ad hoc sub process',
         },
-        {label: 'target element for task i', targetValue: 'TaskI'},
+        {label: 'target element for task i', targetName: 'Task I'},
         {
           label:
             'target element for parallel multi instance ad hoc sub process',
-          targetValue: 'ParallelMultiInstanceAdHocSubProcess',
+          targetName: 'Parallel multi instance Ad hoc sub process',
         },
-        {label: 'target element for task j', targetValue: 'TaskJ'},
+        {label: 'target element for task j', targetName: 'Task J'},
         {
           label:
             'target element for sequential multi instance ad hoc sub process',
-          targetValue: 'SequentialMultiInstanceAdHocSubProcess',
+          targetName: 'Sequential multi instance Ad hoc sub process',
         },
-        {label: 'target element for task k', targetValue: 'TaskK'},
+        {label: 'target element for task k', targetName: 'Task K'},
         {
           label: 'target element for ai agent task',
-          targetValue: 'AIAgentTask',
+          targetName: 'AI agent Task',
         },
         {
           label: 'target element for agent tools',
-          targetValue: 'AgentTools',
+          targetName: 'Agent tools',
         },
         {
           label: 'target element for ai agent sub process',
-          targetValue: 'AIAgentsubprocess',
+          targetName: 'AI Agent sub process',
         },
       ]);
 
@@ -311,7 +307,7 @@ test.describe.serial('Process Instance Migration', () => {
 
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('6 results')).toBeVisible({
+          await expect(page.getByText(/\b6 results\b/)).toBeVisible({
             timeout: 3000,
           });
         },
@@ -350,7 +346,9 @@ test.describe.serial('Process Instance Migration', () => {
         `operate/processes?active=true&incidents=true&processDefinitionId=${targetBpmnProcessId}&processDefinitionVersion=${targetVersion}&elementId=TaskF`,
       );
 
-      await expect(page.getByText('6 results')).toBeVisible({timeout: 90000});
+      await expect(page.getByText(/\b6 results\b/)).toBeVisible({
+        timeout: 90000,
+      });
     });
   });
 
@@ -378,7 +376,9 @@ test.describe.serial('Process Instance Migration', () => {
           `operate/processes?active=true&incidents=true&processDefinitionId=${targetBpmnProcessId}&processDefinitionVersion=${targetVersion}&elementId=${taskId}`,
         );
 
-        await expect(page.getByText('6 results')).toBeVisible({timeout: 90000});
+        await expect(page.getByText(/\b6 results\b/)).toBeVisible({
+          timeout: 90000,
+        });
       });
     }
   });
@@ -407,7 +407,7 @@ test.describe.serial('Process Instance Migration', () => {
           `operate/processes?active=true&incidents=true&processDefinitionId=${targetBpmnProcessId}&processDefinitionVersion=${targetVersion}&elementId=${taskId}`,
         );
 
-        await expect(page.getByText('6 results')).toBeVisible({
+        await expect(page.getByText(/\b6 results\b/)).toBeVisible({
           timeout: 90000,
         });
       });
@@ -640,7 +640,7 @@ test.describe.serial('Process Instance Migration', () => {
       await operateFiltersPanelPage.selectVersion(sourceVersion);
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('3 results')).toBeVisible({
+          await expect(page.getByText(/\b3 results\b/)).toBeVisible({
             timeout: 30000,
           });
         },

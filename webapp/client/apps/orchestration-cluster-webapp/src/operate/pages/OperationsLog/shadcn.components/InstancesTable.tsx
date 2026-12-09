@@ -6,11 +6,11 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useQueries, useQuery, type UseQueryResult} from '@tanstack/react-query';
 import {useNavigate} from '@tanstack/react-router';
-import {Alert, Button, EmptyState} from '@camunda/design-system';
+import {Alert, Button, EmptyState, type DataTableColumn} from '@camunda/design-system';
 import {FunnelX, ScrollText} from '@camunda/design-system/icons';
 import {
 	auditLogSortFieldEnum,
@@ -127,10 +127,13 @@ const InstancesTable: React.FC<Props> = ({search, selectedTenantId, selectedDefi
 			logger.error(definitionError);
 		}
 	}, [definitionError]);
-	const processName = (row: AuditLog) =>
-		row.processDefinitionKey
-			? (processDefinitionNameMap[row.processDefinitionKey] ?? row.processDefinitionId ?? row.processDefinitionKey)
-			: undefined;
+	const processName = useCallback(
+		(row: AuditLog) =>
+			row.processDefinitionKey
+				? (processDefinitionNameMap[row.processDefinitionKey] ?? row.processDefinitionId ?? row.processDefinitionKey)
+				: undefined,
+		[processDefinitionNameMap],
+	);
 	const totalCount = data?.pages.at(0)?.page.totalItems ?? 0;
 	const hasMoreTotalItems = data?.pages.at(0)?.page.hasMoreTotalItems ?? false;
 
@@ -162,11 +165,11 @@ const InstancesTable: React.FC<Props> = ({search, selectedTenantId, selectedDefi
 				size="sm"
 				headingLevel={3}
 				icon={<FunnelX aria-hidden />}
-				heading={t('operate.operationsLog.ds.emptyState.noResultsTitle')}
-				description={t('operate.operationsLog.ds.emptyState.noResultsDescription')}
+				heading={t('operate.operationsLog.emptyState.noResultsTitle')}
+				description={t('operate.operationsLog.emptyState.noResultsDescription')}
 				action={
 					<Button size="sm" onClick={() => void navigate({to: '.', search: {}})}>
-						{t('operate.shared.ds.clearFilters')}
+						{t('operate.shared.clearFilters')}
 					</Button>
 				}
 			/>
@@ -180,68 +183,71 @@ const InstancesTable: React.FC<Props> = ({search, selectedTenantId, selectedDefi
 			/>
 		);
 
-	const columns = [
-		{
-			key: 'result',
-			label: t('operate.operationsLog.table.result'),
-			render: (row: AuditLog) => <CellResult item={row} />,
-		},
-		{
-			key: 'operationType',
-			label: t('operate.operationsLog.table.operationType'),
-			sortKey: 'operationType',
-			render: (row: AuditLog) => spaceAndCapitalize(row.operationType),
-		},
-		{
-			key: 'entityType',
-			label: t('operate.operationsLog.table.entityType'),
-			sortKey: 'entityType',
-			render: (row: AuditLog) => spaceAndCapitalize(row.entityType),
-		},
-		{
-			key: 'entityKey',
-			label: t('operate.operationsLog.table.entityKey'),
-			sortKey: 'entityKey',
-			render: (row: AuditLog) => (
-				<CellEntityKey
-					item={row}
-					processDefinitionName={processName(row)}
-					decisionDefinitionName={
-						row.decisionDefinitionKey ? decisionDefinitionNameMap[row.decisionDefinitionKey] : undefined
-					}
-				/>
-			),
-		},
-		{
-			key: 'parentEntity',
-			label: t('operate.operationsLog.table.parentEntity'),
-			render: (row: AuditLog) => <CellParentEntity item={row} processDefinitionName={processName(row)} />,
-		},
-		{
-			key: 'details',
-			label: t('operate.operationsLog.table.details'),
-			render: (row: AuditLog) => <CellDetails item={row} />,
-		},
-		{
-			key: 'user',
-			label: t('operate.operationsLog.table.actor'),
-			sortKey: 'actorId',
-			render: (row: AuditLog) => <CellActor item={row} />,
-		},
-		{
-			key: 'timestamp',
-			label: t('operate.operationsLog.table.date'),
-			sortKey: 'timestamp',
-			isDefault: true,
-			defaultOrder: 'DESC' as const,
-			render: (row: AuditLog) => formatTimestamp(row.timestamp),
-		},
-		{
-			key: 'comment',
-			label: t('operate.operationsLog.table.actions'),
-			render: (row: AuditLog) => <CellComment item={row} setDetailsModal={setDetailsModal} />,
-		},
-	];
+	const columns = useMemo<Array<DataTableColumn<AuditLog> & {id: string}>>(
+		() => [
+			{
+				id: 'result',
+				header: t('operate.operationsLog.table.result'),
+				cell: ({row}) => <CellResult item={row.original} />,
+			},
+			{
+				id: 'operationType',
+				header: t('operate.operationsLog.table.operationType'),
+				enableSorting: true,
+				cell: ({row}) => spaceAndCapitalize(row.original.operationType),
+			},
+			{
+				id: 'entityType',
+				header: t('operate.operationsLog.table.entityType'),
+				enableSorting: true,
+				cell: ({row}) => spaceAndCapitalize(row.original.entityType),
+			},
+			{
+				id: 'entityKey',
+				header: t('operate.operationsLog.table.entityKey'),
+				enableSorting: true,
+				cell: ({row}) => (
+					<CellEntityKey
+						item={row.original}
+						processDefinitionName={processName(row.original)}
+						decisionDefinitionName={
+							row.original.decisionDefinitionKey
+								? decisionDefinitionNameMap[row.original.decisionDefinitionKey]
+								: undefined
+						}
+					/>
+				),
+			},
+			{
+				id: 'parentEntity',
+				header: t('operate.operationsLog.table.parentEntity'),
+				cell: ({row}) => <CellParentEntity item={row.original} processDefinitionName={processName(row.original)} />,
+			},
+			{
+				id: 'details',
+				header: t('operate.operationsLog.table.details'),
+				cell: ({row}) => <CellDetails item={row.original} />,
+			},
+			{
+				id: 'actorId',
+				header: t('operate.operationsLog.table.actor'),
+				enableSorting: true,
+				cell: ({row}) => <CellActor item={row.original} />,
+			},
+			{
+				id: 'timestamp',
+				header: t('operate.operationsLog.table.date'),
+				enableSorting: true,
+				cell: ({row}) => formatTimestamp(row.original.timestamp),
+			},
+			{
+				id: 'comment',
+				header: t('operate.operationsLog.table.actions'),
+				cell: ({row}) => <CellComment item={row.original} setDetailsModal={setDetailsModal} />,
+			},
+		],
+		[t, processName, decisionDefinitionNameMap],
+	);
 
 	return (
 		<section className="flex h-full flex-col">
@@ -269,25 +275,27 @@ const InstancesTable: React.FC<Props> = ({search, selectedTenantId, selectedDefi
 					</Button>
 				</div>
 			)}
-			<PaginatedSortableTable<AuditLog>
-				columns={columns}
-				rows={status === 'error' ? [] : auditLogs}
-				rowKey={(row) => row.auditLogKey}
-				ariaLabel={t('operate.operationsLog.table.tableLabel')}
-				isFetching={isLoading}
-				loadingRowCount={5}
-				emptyState={isLoading ? undefined : emptyState}
-				hideHeaderWhenEmpty
-				pagination={{
-					hasPreviousPage: status === 'success' && !isPlaceholderData && hasPreviousPage,
-					hasNextPage: status === 'success' && !isPlaceholderData && hasNextPage,
-					isFetchingPreviousPage,
-					isFetchingNextPage,
-					fetchPreviousPage,
-					fetchNextPage,
-				}}
-				borderless
-			/>
+			<div className="min-h-0 flex-1 p-4">
+				<PaginatedSortableTable<AuditLog>
+					columns={columns}
+					rows={status === 'error' ? [] : auditLogs}
+					rowKey={(row) => row.auditLogKey}
+					ariaLabel={t('operate.operationsLog.table.tableLabel')}
+					defaultSort={DEFAULT_SORT}
+					isFetching={isLoading}
+					loadingRowCount={5}
+					emptyState={isLoading ? undefined : emptyState}
+					hideHeaderWhenEmpty
+					pagination={{
+						hasPreviousPage: status === 'success' && !isPlaceholderData && hasPreviousPage,
+						hasNextPage: status === 'success' && !isPlaceholderData && hasNextPage,
+						isFetchingPreviousPage,
+						isFetchingNextPage,
+						fetchPreviousPage,
+						fetchNextPage,
+					}}
+				/>
+			</div>
 			{detailsModal.auditLog && (
 				<OperationsLogDetailsModal
 					isOpen={detailsModal.isOpen}

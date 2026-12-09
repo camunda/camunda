@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {afterEach, describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
@@ -44,6 +44,10 @@ import {processInstanceOperationsLogSearchSchema} from '../processInstanceOperat
 
 const PROCESS_INSTANCE_ID = '2251799813685280';
 
+beforeEach(() => {
+	sessionStorage.setItem('clientConfig', JSON.stringify(createSystemConfiguration()));
+});
+
 afterEach(async () => {
 	await cleanup();
 	sessionStorage.clear();
@@ -70,8 +74,8 @@ function renderOperationsLog(search = '') {
 	}
 
 	return renderWithRouter(OperationsLog, {
-		path: '/operate-preview/processes/$processInstanceId/operations-log',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
+		path: '/operate/processes/$processInstanceId/operations-log',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
 	});
 }
 
@@ -96,8 +100,8 @@ function renderOperationsLogWithHistory(search: string) {
 	}
 
 	return renderWithRouter(OperationsLogWithHistory, {
-		path: '/operate-preview/processes/$processInstanceId/operations-log',
-		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
+		path: '/operate/processes/$processInstanceId/operations-log',
+		initialEntry: `/operate/processes/${PROCESS_INSTANCE_ID}/operations-log${search}`,
 	});
 }
 
@@ -151,10 +155,10 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 
 		await expect
 			.element(screen.getByRole('link', {name: 'View process instance 9001'}))
-			.toHaveAttribute('href', '/operate-preview/processes/9001?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/processes/9001?tenantId=tenant-a');
 		await expect
 			.element(screen.getByRole('link', {name: 'View decision instance 9002'}))
-			.toHaveAttribute('href', '/operate-preview/decisions/9002?tenantId=tenant-a');
+			.toHaveAttribute('href', '/operate/decisions/9002?tenantId=tenant-a');
 	});
 
 	it('should scope the operations to the selected element instance', async ({worker}) => {
@@ -189,6 +193,7 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 		worker.use(
 			mockGetProcessDefinitionXmlEndpoint({successResponse: HttpResponse.text('')}),
 			mockQueryBatchOperationItemsEndpoint({successResponse: HttpResponse.json(createPaginatedResponse())}),
+			mockQueryAgentInstancesEndpoint({successResponse: HttpResponse.json(createPaginatedResponse())}),
 			mockQueryElementInstancesEndpoint({
 				successResponse: HttpResponse.json(
 					createQueryElementInstancesResponse([selectedElementInstance, otherElementInstance]),
@@ -249,7 +254,7 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 				failureResponse: auditLogsResponse(createAuditLog()),
 			}),
 		);
-		await userEvent.click(screen.getByRole('button', {name: 'Entity Type'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Sort by Entity Type'}));
 
 		await expect.element(screen.getByRole('cell', {name: 'Resolve'})).toBeVisible();
 	});
@@ -287,6 +292,25 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 
 		await expect.element(screen.getByText('No operations yet')).toBeVisible();
 		await expect.element(screen.getByRole('combobox', {name: /Operation type/})).toBeVisible();
+	});
+
+	it('should hide the empty message while a changed filter is loading', async ({worker}) => {
+		worker.use(mockQueryAuditLogsEndpoint({successResponse: auditLogsResponse()}));
+		const screen = await renderOperationsLog();
+		await expect.element(screen.getByText('No operations yet')).toBeVisible();
+
+		worker.use(
+			mockQueryAuditLogsEndpoint({
+				schema: z.object({filter: z.object({operationType: z.object({$in: z.tuple([z.literal('SUSPEND')])})})}),
+				successResponse: auditLogsResponse(createAuditLog({operationType: 'SUSPEND'})),
+				failureResponse: auditLogsResponse(),
+				delay: 'infinite',
+			}),
+		);
+		await userEvent.click(screen.getByRole('combobox', {name: /Operation type/}));
+		await userEvent.click(screen.getByRole('option', {name: 'Suspend'}));
+
+		await expect.element(screen.getByText('No operations yet')).not.toBeInTheDocument();
 	});
 
 	it('should show an error message when the operations cannot be fetched', async ({worker}) => {
@@ -332,6 +356,62 @@ describe('<ProcessInstanceOperationsLog /> (design system)', () => {
 				screen.getByText('To view the Operations Log, select a single Element Instance in the Instance History.'),
 			)
 			.toBeVisible();
+		await expect.element(screen.getByRole('combobox', {name: /Operation type/})).not.toBeInTheDocument();
+	});
+
+	it('should show an error message when the selected element instance cannot be fetched', async ({worker}) => {
+		worker.use(
+			mockGetElementInstanceEndpoint({
+				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+			}),
+		);
+		const screen = await renderOperationsLog('?elementId=user-task&elementInstanceKey=2251799813685299');
+
+		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
+		await expect.element(screen.getByRole('combobox', {name: /Operation type/})).not.toBeInTheDocument();
+	});
+
+	it('should not ask for a single element instance while the selected instance is loading', async ({worker}) => {
+		const selectedElementInstance = createElementInstance({
+			elementId: 'user-task',
+			elementName: 'Review task',
+			elementInstanceKey: '2251799813685299',
+		});
+		worker.use(
+			mockGetElementInstanceEndpoint({
+				successResponse: HttpResponse.json(selectedElementInstance),
+				delay: 500,
+			}),
+			mockQueryAuditLogsEndpoint({successResponse: auditLogsResponse(createAuditLog())}),
+		);
+		const screen = await renderOperationsLog(
+			`?elementId=user-task&elementInstanceKey=${selectedElementInstance.elementInstanceKey}`,
+		);
+
+		await expect
+			.element(
+				screen.getByText('To view the Operations Log, select a single Element Instance in the Instance History.'),
+			)
+			.not.toBeInTheDocument();
+		await expect.element(screen.getByRole('cell', {name: 'Create'})).toBeVisible();
+	});
+
+	it('should show an empty message for an element that has no instances', async ({worker}) => {
+		worker.use(
+			mockQueryElementInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryElementInstancesResponse([], 0)),
+			}),
+		);
+		const screen = await renderOperationsLog('?elementId=user-task');
+
+		await expect.element(screen.getByText('This element has not run yet')).toBeVisible();
+		await expect.element(screen.getByRole('combobox', {name: /Operation type/})).not.toBeInTheDocument();
+	});
+
+	it('should show an empty message for a placeholder instance', async () => {
+		const screen = await renderOperationsLog('?elementId=user-task&elementInstanceKey=1&isPlaceholder=true');
+
+		await expect.element(screen.getByText('This element has not run yet')).toBeVisible();
 		await expect.element(screen.getByRole('combobox', {name: /Operation type/})).not.toBeInTheDocument();
 	});
 });

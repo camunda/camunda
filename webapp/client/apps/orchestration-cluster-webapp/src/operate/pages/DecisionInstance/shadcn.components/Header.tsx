@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {createLink} from '@tanstack/react-router';
 import {useSuspenseQuery} from '@tanstack/react-query';
 import {useTranslation} from 'react-i18next';
@@ -50,7 +50,7 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, isDr
 		const tenantId = decisionInstance.tenantId;
 		const tenantName = tenantsById[tenantId] ?? tenantId;
 		const processInstanceKey =
-			decisionInstance.processInstanceKey === null || decisionInstance.processInstanceKey === '-1'
+			!decisionInstance.processInstanceKey || decisionInstance.processInstanceKey === '-1'
 				? null
 				: decisionInstance.processInstanceKey;
 		const hasBusinessId = decisionInstance.businessId !== null;
@@ -78,7 +78,7 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, isDr
 				hideOverflowingContent: false,
 				content: (
 					<DecisionInstanceLink
-						to={`${OPERATE_BASE}/decisions` as const}
+						to="/operate/decisions"
 						search={{
 							decisionDefinitionId: decisionInstance.decisionDefinitionId,
 							decisionDefinitionVersion: decisionInstance.decisionDefinitionVersion,
@@ -113,7 +113,7 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, isDr
 				content:
 					processInstanceKey !== null ? (
 						<DecisionInstanceLink
-							to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+							to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 							params={{processInstanceId: processInstanceKey}}
 							title={processInstanceLinkTitle}
 							aria-label={processInstanceLinkTitle}
@@ -141,19 +141,19 @@ const Header: React.FC<Props> = ({decisionEvaluationInstanceKey, onOpenDrd, isDr
 									type="button"
 									variant="secondary"
 									size="sm"
-									aria-label={t('operate.decisionInstance.ds.header.openDrdButton')}
+									aria-label={t('operate.decisionInstance.header.openDrdButton')}
 									ref={openDrdButtonRef}
 									onClick={onOpenDrd}
 								>
 									<Workflow aria-hidden />
 									<span className="-ml-1.5 grid grid-cols-[0fr] transition-[grid-template-columns,margin] duration-150 ease-out lg:ml-0 lg:grid-cols-[1fr]">
 										<span className="overflow-hidden whitespace-nowrap">
-											{t('operate.decisionInstance.ds.header.openDrdButton')}
+											{t('operate.decisionInstance.header.openDrdButton')}
 										</span>
 									</span>
 								</Button>
 							</TooltipTrigger>
-							<TooltipContent side="bottom">{t('operate.decisionInstance.ds.header.openDrdButton')}</TooltipContent>
+							<TooltipContent side="bottom">{t('operate.decisionInstance.header.openDrdButton')}</TooltipContent>
 						</Tooltip>
 					)
 				}

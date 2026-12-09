@@ -6,19 +6,22 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useMemo} from 'react';
+import {useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@tanstack/react-router';
-import {Button, EmptyState, linkVariants, Text} from '@camunda/design-system';
+import {Button, EmptyState, linkVariants, Text, type DataTableColumn} from '@camunda/design-system';
 import {CircleCheck, FunnelX, Search} from '@camunda/design-system/icons';
 import {cn} from '#/shared/cn';
 import {SortableTable} from '#/operate/shared/SortableTable/shadcn.components/SortableTable';
 import {TruncatedText} from '#/operate/shared/TruncatedText/shadcn.components/TruncatedText';
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import type {ChildInstanceWithIncident, DecisionInstanceLookup, EnhancedIncident} from '../incidents.types';
+import {DEFAULT_SORT} from '../useIncidentsTab';
 import {useIncidentsFilter} from '../useIncidentsFilter';
 import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSelection';
 import {DataLoadErrorAlert} from '#/operate/shared/DataLoadErrorAlert/shadcn.components/DataLoadErrorAlert';
+import {RichTextEditorModal} from '#/operate/shared/Editors/shadcn.components/RichTextEditorModal';
+import {shouldOfferErrorMessageModal} from '../shouldOfferErrorMessageModal';
 import {IncidentOperation} from './IncidentOperation';
 
 type Props = {
@@ -52,6 +55,31 @@ const ExpansionField: React.FC<{label: string; children: React.ReactNode}> = ({l
 	</div>
 );
 
+const FullErrorMessage: React.FC<{incident: EnhancedIncident}> = ({incident}) => {
+	const {t} = useTranslation();
+	const [isOpen, setIsOpen] = useState(false);
+
+	return (
+		<>
+			<span className="min-w-0 flex-1 break-words whitespace-pre-wrap">{incident.errorMessage}</span>
+			{shouldOfferErrorMessageModal(incident.errorMessage) && (
+				<Button variant="ghost" size="sm" className="shrink-0" onClick={() => setIsOpen(true)}>
+					{t('operate.processInstance.incidents.more')}
+				</Button>
+			)}
+			<RichTextEditorModal
+				isVisible={isOpen}
+				readOnly
+				title={t('operate.processInstance.incidents.errorModalTitle', {name: incident.elementName})}
+				value={incident.errorMessage}
+				onClose={() => {
+					setIsOpen(false);
+				}}
+			/>
+		</>
+	);
+};
+
 const ElementName: React.FC<{
 	incident: EnhancedIncident;
 	processInstanceKey: string;
@@ -67,7 +95,7 @@ const ElementName: React.FC<{
 		const label = `${decisionInstance.decisionDefinitionName} - ${decisionInstance.decisionInstanceKey}`;
 		return (
 			<Link
-				to="/operate-preview/decisions/$decisionInstanceId"
+				to="/operate/decisions/$decisionInstanceId"
 				params={{decisionInstanceId: decisionInstance.decisionInstanceKey}}
 				search={{tenantId}}
 				className={cn(linkVariants(), 'block min-w-0')}
@@ -82,7 +110,7 @@ const ElementName: React.FC<{
 		const label = `${incident.elementId} - ${incident.processDefinitionName} - ${incident.processInstanceKey}`;
 		return (
 			<Link
-				to="/operate-preview/processes/$processInstanceId"
+				to="/operate/processes/$processInstanceId"
 				params={{processInstanceId: incident.processInstanceKey}}
 				search={{elementId: incident.elementId, tenantId}}
 				className={cn(linkVariants(), 'block min-w-0')}
@@ -117,37 +145,37 @@ const IncidentsTable: React.FC<Props> = ({
 	const {errorTypes, setErrorTypes} = useIncidentsFilter();
 	const {hasSelection} = useProcessInstanceElementSelection();
 
-	const columns = useMemo(
+	const columns = useMemo<Array<DataTableColumn<EnhancedIncident> & {id: string}>>(
 		() => [
 			{
-				key: 'errorMessage',
-				label: t('operate.processInstance.incidents.errorMessage'),
-				render: (incident: EnhancedIncident) => (
+				id: 'errorMessage',
+				header: t('operate.processInstance.incidents.errorMessage'),
+				cell: ({row}) => (
 					<span
 						data-error-message=""
-						data-selected-row={incident.isSelected ? '' : undefined}
+						data-selected-row={row.original.isSelected ? '' : undefined}
 						className="block min-w-0"
 					>
-						{incident.isSelected && (
+						{row.original.isSelected && (
 							<span className="sr-only">{t('operate.processInstance.incidents.selectedRow')}</span>
 						)}
-						<TruncatedText text={incident.errorMessage} />
+						<TruncatedText text={row.original.errorMessage} />
 					</span>
 				),
 			},
 			{
-				key: 'errorType',
-				label: t('operate.processInstance.incidents.type'),
-				sortKey: 'errorType',
-				render: (incident: EnhancedIncident) => t(`operate.processInstance.incidents.errorTypes.${incident.errorType}`),
+				id: 'errorType',
+				header: t('operate.processInstance.incidents.type'),
+				enableSorting: true,
+				cell: ({row}) => t(`operate.processInstance.incidents.errorTypes.${row.original.errorType}`),
 			},
 			{
-				key: 'elementName',
-				label: t('operate.processInstance.incidents.failingElement'),
-				render: (incident: EnhancedIncident) => (
+				id: 'elementName',
+				header: t('operate.processInstance.incidents.failingElement'),
+				cell: ({row}) => (
 					<span data-element-name="" className="block min-w-0">
 						<ElementName
-							incident={incident}
+							incident={row.original}
 							processInstanceKey={processInstanceKey}
 							tenantId={tenantId}
 							decisionInstancesByElementKey={decisionInstancesByElementKey}
@@ -156,21 +184,19 @@ const IncidentsTable: React.FC<Props> = ({
 				),
 			},
 			{
-				key: 'creationTime',
-				label: t('operate.processInstance.incidents.created'),
-				sortKey: 'creationTime',
-				isDefault: true,
-				defaultOrder: 'DESC' as const,
-				render: (incident: EnhancedIncident) => formatTimestamp(incident.creationTime),
+				id: 'creationTime',
+				header: t('operate.processInstance.incidents.created'),
+				enableSorting: true,
+				cell: ({row}) => formatTimestamp(row.original.creationTime),
 			},
 			{
-				key: 'operations',
-				label: t('operate.processInstance.incidents.operations'),
-				render: (incident: EnhancedIncident) =>
-					incident.processInstanceKey === processInstanceKey ? (
+				id: 'operations',
+				header: t('operate.processInstance.incidents.operations'),
+				cell: ({row}) =>
+					row.original.processInstanceKey === processInstanceKey ? (
 						<IncidentOperation
-							incidentKey={incident.incidentKey}
-							jobKey={incident.jobKey}
+							incidentKey={row.original.incidentKey}
+							jobKey={row.original.jobKey}
 							disabled={isProcessInstanceSuspended}
 						/>
 					) : null,
@@ -189,12 +215,12 @@ const IncidentsTable: React.FC<Props> = ({
 						size="sm"
 						headingLevel={3}
 						icon={<Search aria-hidden />}
-						heading={t('operate.processInstance.ds.incidents.noElementIncidentsHeading')}
+						heading={t('operate.processInstance.incidents.noElementIncidentsHeading')}
 						description={t('operate.processInstance.incidents.calledInstanceInfo')}
 					/>
 					{type === 'process' ? (
 						<Link
-							to="/operate-preview/processes/$processInstanceId"
+							to="/operate/processes/$processInstanceId"
 							params={{processInstanceId: key}}
 							search={{tenantId}}
 							title={label}
@@ -204,7 +230,7 @@ const IncidentsTable: React.FC<Props> = ({
 						</Link>
 					) : (
 						<Link
-							to="/operate-preview/decisions/$decisionInstanceId"
+							to="/operate/decisions/$decisionInstanceId"
 							params={{decisionInstanceId: key}}
 							search={{tenantId}}
 							title={label}
@@ -228,11 +254,11 @@ const IncidentsTable: React.FC<Props> = ({
 				size="sm"
 				headingLevel={3}
 				icon={<FunnelX aria-hidden />}
-				heading={t('operate.processInstance.ds.incidents.noMatchesHeading')}
-				description={t('operate.processInstance.ds.incidents.noMatchesDescription')}
+				heading={t('operate.processInstance.incidents.noMatchesHeading')}
+				description={t('operate.processInstance.incidents.noMatchesDescription')}
 				action={
 					<Button size="sm" onClick={() => setErrorTypes([])}>
-						{t('operate.shared.ds.clearFilters')}
+						{t('operate.shared.clearFilters')}
 					</Button>
 				}
 			/>
@@ -241,24 +267,25 @@ const IncidentsTable: React.FC<Props> = ({
 				size="sm"
 				headingLevel={3}
 				icon={<CircleCheck aria-hidden />}
-				heading={t('operate.processInstance.ds.incidents.noElementIncidentsHeading')}
-				description={t('operate.processInstance.ds.incidents.noElementIncidentsDescription')}
+				heading={t('operate.processInstance.incidents.noElementIncidentsHeading')}
+				description={t('operate.processInstance.incidents.noElementIncidentsDescription')}
 			/>
 		) : (
 			<EmptyState
 				size="sm"
 				headingLevel={3}
 				icon={<CircleCheck aria-hidden />}
-				heading={t('operate.processInstance.ds.incidents.emptyHeading')}
-				description={t('operate.processInstance.ds.incidents.emptyDescription')}
+				heading={t('operate.processInstance.incidents.emptyHeading')}
+				description={t('operate.processInstance.incidents.emptyDescription')}
 			/>
 		);
 
 	return (
 		<SortableTable
 			ariaLabel={t('operate.processInstance.incidents.list')}
-			className="[&_tbody_tr:has([data-selected-row])]:bg-[var(--neutral-background-medium)] [&_td:has([data-error-message])]:w-full [&_td:has([data-error-message])]:max-w-0 [&_td:has([data-error-message])]:min-w-64 [&_td:has([data-element-name])]:max-w-48 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child]:shadow-[inset_1px_0_0_var(--border)] [&_td:last-child]:cursor-default [&_td:last-child_button]:cursor-pointer [&_td:last-child]:sticky [&_td:last-child]:right-0 [&_td:last-child]:z-[1] [&_td:last-child]:bg-[var(--neutral-background-subtle)] [&_tr:hover_td:last-child]:bg-[var(--neutral-background-medium)] [&_tr:has([data-selected-row])_td:last-child]:bg-[var(--neutral-background-medium)] [&_th:last-child]:shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]! [&_th:last-child]:sticky [&_th:last-child]:right-0 [&_th:last-child]:z-10 [&_th:last-child]:bg-[var(--neutral-background-medium)]"
+			className="@container [&_tbody_tr:has([data-selected-row])]:bg-[var(--neutral-background-medium)] [&_td:has([data-error-message])]:w-full [&_td:has([data-error-message])]:max-w-0 [&_td:has([data-error-message])]:min-w-64 [&_td:has([data-element-name])]:max-w-48 [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child]:shadow-[inset_1px_0_0_var(--border)] [&_td:last-child]:cursor-default [&_td:last-child_button]:cursor-pointer [&_td:last-child]:sticky [&_td:last-child]:right-0 [&_td:last-child]:z-[1] [&_td:last-child]:bg-[var(--neutral-background-subtle)] [&_tr:hover_td:last-child]:bg-[var(--neutral-background-medium)] [&_tr:has([data-selected-row])_td:last-child]:bg-[var(--neutral-background-medium)] [&_th:last-child]:shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]! [&_th:last-child]:sticky [&_th:last-child]:right-0 [&_th:last-child]:z-10 [&_th:last-child]:bg-[var(--neutral-background-medium)]"
 			columns={columns}
+			defaultSort={DEFAULT_SORT[0]}
 			rows={state === 'empty' ? [] : incidents}
 			rowKey={(incident) => incident.incidentKey}
 			emptyState={emptyState}
@@ -272,13 +299,13 @@ const IncidentsTable: React.FC<Props> = ({
 			expandRowLabel={t('operate.processInstance.incidents.expandRow')}
 			collapseRowLabel={t('operate.processInstance.incidents.collapseRow')}
 			expansion={(incident) => (
-				<dl className="m-0 flex flex-col gap-3">
+				<dl className="sticky left-4 m-0 flex w-[calc(100cqw-2rem)] flex-col gap-3">
 					<ExpansionField label={t('operate.processInstance.incidents.jobId')}>
 						<dd className="m-0 text-sm">{incident.jobKey ?? t('operate.processInstance.header.none')}</dd>
 					</ExpansionField>
 					<ExpansionField label={t('operate.processInstance.incidents.errorMessage')}>
-						<dd className="m-0 flex items-start gap-2 text-sm">
-							<span className="min-w-0 break-words whitespace-pre-wrap">{incident.errorMessage}</span>
+						<dd className="m-0 flex items-center gap-2 text-sm">
+							<FullErrorMessage incident={incident} />
 						</dd>
 					</ExpansionField>
 				</dl>

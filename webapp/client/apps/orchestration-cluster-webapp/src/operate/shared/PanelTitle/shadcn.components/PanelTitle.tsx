@@ -17,9 +17,7 @@ type Props = {
 	children?: React.ReactNode;
 };
 
-// Carbon's headingCompact01 (14px/18px, font-weight 600) maps exactly to the
-// DS's heading-xs variant, so no weight override is needed here (unlike
-// EmptyMessage/MetricPanel, whose Carbon tokens have a different weight).
+// heading-xs already matches this title styling, so no weight override is needed.
 const PanelTitle: React.FC<Props> = ({icon: Icon, isCollapsed = false, className, titleAttribute, children}) => {
 	return (
 		<Heading

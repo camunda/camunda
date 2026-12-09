@@ -109,7 +109,7 @@ describe('<Operations />', () => {
 			{wrapper: getWrapper()},
 		);
 
-		await userEvent.click(screen.getByRole('button', {name: /retry instance/i}));
+		await userEvent.click(screen.getByRole('button', {name: `Retry instance ${PROCESS_INSTANCE_KEY}`, exact: true}));
 
 		expect(onExecute).toHaveBeenCalled();
 	});
@@ -126,7 +126,7 @@ describe('<Operations />', () => {
 			{wrapper: getWrapper()},
 		);
 
-		await userEvent.click(screen.getByRole('button', {name: /cancel instance/i}));
+		await userEvent.click(screen.getByRole('button', {name: `Cancel instance ${PROCESS_INSTANCE_KEY}`, exact: true}));
 		const applyButton = screen.getByRole('button', {name: 'Apply', exact: true});
 		await expect.element(applyButton).toBeEnabled();
 		await userEvent.click(applyButton);
@@ -146,7 +146,7 @@ describe('<Operations />', () => {
 			{wrapper: getWrapper()},
 		);
 
-		await userEvent.click(screen.getByRole('button', {name: /delete instance/i}));
+		await userEvent.click(screen.getByRole('button', {name: `Delete instance ${PROCESS_INSTANCE_KEY}`, exact: true}));
 		await userEvent.click(screen.getByRole('button', {name: /^delete$/i}));
 
 		expect(onExecute).toHaveBeenCalledOnce();
@@ -164,7 +164,7 @@ describe('<Operations />', () => {
 			{wrapper: getWrapper()},
 		);
 
-		await userEvent.click(screen.getByRole('button', {name: /modify instance/i}));
+		await userEvent.click(screen.getByRole('button', {name: `Modify instance ${PROCESS_INSTANCE_KEY}`, exact: true}));
 
 		expect(onExecute).toHaveBeenCalled();
 	});
@@ -180,7 +180,7 @@ describe('<Operations />', () => {
 			{wrapper: getWrapper()},
 		);
 
-		await userEvent.click(screen.getByRole('button', {name: /suspend instance/i}));
+		await userEvent.click(screen.getByRole('button', {name: `Suspend instance ${PROCESS_INSTANCE_KEY}`, exact: true}));
 
 		expect(onExecute).toHaveBeenCalled();
 	});
@@ -196,7 +196,7 @@ describe('<Operations />', () => {
 			{wrapper: getWrapper()},
 		);
 
-		await userEvent.click(screen.getByRole('button', {name: /resume instance/i}));
+		await userEvent.click(screen.getByRole('button', {name: `Resume instance ${PROCESS_INSTANCE_KEY}`, exact: true}));
 
 		expect(onExecute).toHaveBeenCalled();
 	});
@@ -330,7 +330,7 @@ describe('<Operations />', () => {
 					processInstanceKey={PROCESS_INSTANCE_KEY}
 				/>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await userEvent.click(screen.getByRole('button', {name: /cancel instance/i}));
@@ -360,13 +360,13 @@ describe('<Operations />', () => {
 					processInstanceKey={PROCESS_INSTANCE_KEY}
 				/>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await userEvent.click(screen.getByRole('button', {name: /cancel instance/i}));
 		await userEvent.click(screen.getByRole('link', {name: '3'}));
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/processes/3');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/3');
 	});
 
 	it('should move focus into the root instance warning modal once the call hierarchy check resolves', async ({
@@ -387,7 +387,7 @@ describe('<Operations />', () => {
 					processInstanceKey={PROCESS_INSTANCE_KEY}
 				/>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await userEvent.click(screen.getByRole('button', {name: /cancel instance/i}));
@@ -413,7 +413,7 @@ describe('<Operations />', () => {
 					processInstanceKey={PROCESS_INSTANCE_KEY}
 				/>
 			),
-			{path: '/operate-preview/processes'},
+			{path: '/operate/processes'},
 		);
 
 		await userEvent.click(screen.getByRole('button', {name: /cancel instance/i}));

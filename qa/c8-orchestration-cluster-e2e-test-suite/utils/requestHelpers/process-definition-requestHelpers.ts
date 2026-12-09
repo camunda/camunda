@@ -213,12 +213,14 @@ export async function deployCallActivityPair(prefix: string) {
   const childJobType = `${prefix}-child-job`;
   await deployWithSubstitutions('./resources/childProcess_v_1.bpmn', {
     'id="childProcess"': `id="${childId}"`,
+    'name="childProcess"': `name="${childId}"`,
     'type="Task"': `type="${childJobType}"`,
   });
   const parent = await deployWithSubstitutions(
     './resources/callActivityParentProcess.bpmn',
     {
       'id="callActivityParentProcess"': `id="${parentId}"`,
+      'name="callActivityParentProcess"': `name="${parentId}"`,
       'processId="childProcess"': `processId="${childId}"`,
     },
   );

@@ -40,7 +40,7 @@ const ProcessInstanceError: React.FC<Props> = ({error, processInstanceId, onRetr
 			autoRemove: false,
 		});
 		void navigate({
-			to: '/operate-preview/processes',
+			to: '/operate/processes',
 			search: {active: true, incidents: true, suspended: true, completed: false, canceled: false},
 			replace: true,
 		});
@@ -55,7 +55,7 @@ const ProcessInstanceError: React.FC<Props> = ({error, processInstanceId, onRetr
 			{errorKind === 'forbidden' ? (
 				<PageEmptyState
 					icon={<ShieldAlert aria-hidden />}
-					heading={t('operate.processInstance.ds.forbidden.heading')}
+					heading={t('operate.processInstance.forbidden.heading')}
 					description={t('operate.processInstance.forbidden.description')}
 					secondaryAction={
 						<Button variant="link" asChild>

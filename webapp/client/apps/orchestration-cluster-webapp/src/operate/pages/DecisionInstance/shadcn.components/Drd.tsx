@@ -6,7 +6,6 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
 import {useState} from 'react';
 import {useNavigate} from '@tanstack/react-router';
 import {EmptyState, IconButton, Text} from '@camunda/design-system';
@@ -56,14 +55,14 @@ const Drd: React.FC<Props> = ({
 	const isLoading = !isError && (drdData.data === undefined || definitionXml.data === undefined);
 	const modeLabel =
 		drdPanelState === 'minimized'
-			? t('operate.decisionInstance.ds.drd.maximize')
-			: t('operate.decisionInstance.ds.drd.minimize');
+			? t('operate.decisionInstance.drd.maximize')
+			: t('operate.decisionInstance.drd.minimize');
 
 	return (
 		<div
 			data-testid="drd"
 			role={drdPanelState === 'maximized' ? 'region' : undefined}
-			aria-label={drdPanelState === 'maximized' ? t('operate.decisionInstance.ds.drd.title') : undefined}
+			aria-label={drdPanelState === 'maximized' ? t('operate.decisionInstance.drd.title') : undefined}
 			className="grid h-full w-full grid-rows-[3rem_minmax(0,1fr)] bg-[var(--neutral-background-subtle)]"
 			onKeyDown={(event) => {
 				if (event.key === 'Escape' && drdPanelState === 'maximized') {
@@ -71,7 +70,7 @@ const Drd: React.FC<Props> = ({
 				}
 			}}
 		>
-			<PanelHeader title={definitionsName || t('operate.decisionInstance.ds.drd.title')} size="md">
+			<PanelHeader title={definitionsName || t('operate.decisionInstance.drd.title')} size="md">
 				{drdPanelState === 'maximized' && (
 					<Text as="span" variant="body-sm" className="ml-4 min-w-0 text-neutral-foreground-subtle">
 						<TruncatedText
@@ -94,7 +93,7 @@ const Drd: React.FC<Props> = ({
 						variant="ghost"
 						size="lg"
 						icon={X}
-						label={t('operate.decisionInstance.ds.drd.close')}
+						label={t('operate.decisionInstance.drd.close')}
 						tooltipSide="left"
 						onClick={() => onChangeDrdPanelState('closed')}
 					/>
@@ -103,7 +102,7 @@ const Drd: React.FC<Props> = ({
 			<div className="relative min-h-0 overflow-hidden">
 				<DiagramShell
 					status={isForbidden ? 'forbidden' : isLoading ? 'loading' : 'content'}
-					contentLabel={t('operate.decisionInstance.ds.drd.content')}
+					contentLabel={t('operate.decisionInstance.drd.content')}
 				>
 					{!isForbidden && renderError === null && drdData.data !== undefined && definitionXml.data !== undefined && (
 						<DrdViewer
@@ -113,7 +112,7 @@ const Drd: React.FC<Props> = ({
 							selectedDecisionDefinitionId={decisionDefinitionId}
 							onDecisionSelection={(selectedKey) => {
 								void navigate({
-									to: `${OPERATE_BASE}/decisions/$decisionInstanceId` as const,
+									to: '/operate/decisions/$decisionInstanceId',
 									params: {decisionInstanceId: selectedKey},
 									state: (state) => ({
 										...state,
@@ -132,8 +131,8 @@ const Drd: React.FC<Props> = ({
 						headingLevel={3}
 						icon={<Workflow aria-hidden />}
 						className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
-						heading={t('operate.decisionInstance.ds.drd.unavailableTitle')}
-						description={t('operate.decisionInstance.ds.drd.unavailableInfo')}
+						heading={t('operate.decisionInstance.drd.unavailableTitle')}
+						description={t('operate.decisionInstance.drd.unavailableInfo')}
 					/>
 				)}
 				{isError && !isForbidden && (

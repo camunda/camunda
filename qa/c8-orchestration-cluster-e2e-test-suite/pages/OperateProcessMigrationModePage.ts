@@ -23,11 +23,11 @@ export class OperateProcessMigrationModePage {
     this.page = page;
     this.nextButton = this.page.getByRole('button', {name: 'Next'});
     this.confirmButton = this.page.getByRole('button', {name: 'Confirm'});
-    this.migrationConfirmationInput = this.page
-      .getByRole('dialog')
-      .locator('input');
+    this.migrationConfirmationInput = page.getByLabel(
+      'Type MIGRATE to confirm',
+    );
     this.migrationConfirmationButton = page
-      .getByLabel('Migration confirmation')
+      .getByRole('dialog', {name: 'Migration confirmation'})
       .getByRole('button', {name: 'Confirm'});
     this.targetProcessCombobox = page.getByRole('combobox', {
       name: 'Target',
@@ -91,15 +91,19 @@ export class OperateProcessMigrationModePage {
     targetFlowNodeName: string,
   ): Promise<void> {
     await this.page
-      .getByLabel(`Target element for ${sourceFlowNodeName}`, {exact: true})
-      .selectOption(targetFlowNodeName);
+      .getByRole('combobox', {
+        name: `Target element for ${sourceFlowNodeName}`,
+        exact: true,
+      })
+      .click();
+    await this.getOptionByName(targetFlowNodeName).click();
   }
 
   async verifyFlowNodeMappings(
-    mappings: Array<{label: string | RegExp; targetValue: string}>,
+    mappings: Array<{label: string | RegExp; targetName: string}>,
   ): Promise<void> {
-    for (const {label, targetValue} of mappings) {
-      await expect(this.page.getByLabel(label)).toHaveValue(targetValue);
+    for (const {label, targetName} of mappings) {
+      await expect(this.page.getByLabel(label)).toHaveText(targetName);
     }
   }
 

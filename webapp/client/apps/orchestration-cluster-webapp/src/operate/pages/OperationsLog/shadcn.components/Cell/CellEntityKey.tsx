@@ -6,11 +6,12 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_DECISIONS_BASE, OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {createLink} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
 import {Link} from '@camunda/design-system';
 import type {AuditLog} from '@camunda/camunda-api-zod-schemas/8.11/audit-log';
+import {getClientConfig} from '#/shared/config/getClientConfig';
 import {mapToCellEntityKeyData} from '#/operate/shared/OperationsLogDetailsModal/operationsLogUtils';
 
 type Props = {
@@ -27,7 +28,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 	const {linkLabel, label, name} = mapToCellEntityKeyData(t, item, processDefinitionName, decisionDefinitionName);
 
 	const renderKey = () => {
-		if (item.entityType === 'USER_TASK') {
+		if (item.entityType === 'USER_TASK' && getClientConfig().components.active.includes('tasklist')) {
 			return (
 				<EntityLink
 					to="/tasklist/$userTaskKey"
@@ -42,7 +43,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 		if (item.entityType === 'PROCESS_INSTANCE') {
 			return (
 				<EntityLink
-					to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+					to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 					params={{processInstanceId: item.entityKey}}
 					search={{tenantId}}
 					title={linkLabel}
@@ -55,7 +56,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 		if (item.entityType === 'BATCH' && item.batchOperationKey) {
 			return (
 				<EntityLink
-					to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
+					to={'/operate/batch-operations/$batchOperationKey'}
 					params={{batchOperationKey: String(item.batchOperationKey)}}
 					title={linkLabel}
 					aria-label={linkLabel}
@@ -67,7 +68,7 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 		if (item.entityType === 'DECISION' && item.operationType === 'EVALUATE') {
 			return (
 				<EntityLink
-					to={`${OPERATE_BASE}/decisions/$decisionInstanceId` as const}
+					to={`${OPERATE_DECISIONS_BASE}/$decisionInstanceId` as const}
 					params={{decisionInstanceId: item.entityKey}}
 					search={{tenantId}}
 					title={linkLabel}

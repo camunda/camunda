@@ -115,7 +115,7 @@ test.describe('Process Instance History', () => {
       );
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible();
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible();
           expect(
             await operateProcessesPage.tableHasInstanceKey(
               incidentProcessInstanceKey.toString(),
@@ -364,7 +364,9 @@ test.describe('Process Instance History', () => {
       );
       await waitForAssertion({
         assertion: async () => {
-          await expect(page.getByText('1 result')).toBeVisible({timeout: 5000});
+          await expect(page.getByText(/\b1 result\b/)).toBeVisible({
+            timeout: 5000,
+          });
         },
         onFailure: async () => {
           await page.reload();
@@ -428,11 +430,11 @@ test.describe('Process Instance History', () => {
         );
       await expect(nestedParentGroupLocator).toBeVisible({timeout: 30000});
       await expect(
-        operateProcessInstancePage.historyNode(
-          activityCollectMoney,
-          true,
-          nestedParentGroupLocator,
-        ),
+        nestedParentGroupLocator.getByRole('treeitem', {
+          name: operateProcessInstancePage.historyItemName(
+            activityCollectMoney,
+          ),
+        }),
       ).toHaveCount(2);
     });
 
@@ -478,11 +480,9 @@ test.describe('Process Instance History', () => {
         );
       await expect(nestedParentGroupLocator).toBeVisible({timeout: 30000});
       await expect(
-        operateProcessInstancePage.historyNode(
-          activitySendItems,
-          true,
-          nestedParentGroupLocator,
-        ),
+        nestedParentGroupLocator.getByRole('treeitem', {
+          name: operateProcessInstancePage.historyItemName(activitySendItems),
+        }),
       ).toHaveCount(1);
     });
 

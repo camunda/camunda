@@ -6,12 +6,20 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
 import {useEffect, useMemo} from 'react';
 import {keepPreviousData, useQuery} from '@tanstack/react-query';
 import {createLink, useNavigate} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
-import {Alert, Button, EmptyState, Heading, Link, PageLayout, Pagination} from '@camunda/design-system';
+import {
+	Alert,
+	Button,
+	EmptyState,
+	Heading,
+	Link,
+	PageLayout,
+	Pagination,
+	type DataTableColumn,
+} from '@camunda/design-system';
 import {Layers} from '@camunda/design-system/icons';
 import type {BatchOperation} from '@camunda/camunda-api-zod-schemas/8.11';
 import {SortableTable} from '#/operate/shared/SortableTable/shadcn.components/SortableTable';
@@ -20,7 +28,7 @@ import {BatchStateIndicator} from '#/operate/shared/BatchStateIndicator/shadcn.c
 import {ForbiddenError} from '#/shared/errors';
 import {ForbiddenPage} from '#/shared/pages/shadcn.components/ForbiddenPage';
 import {GenericErrorPage} from '#/shared/pages/shadcn.components/GenericErrorPage';
-import {batchOperationsOptions} from '../batchOperations.queries';
+import {batchOperationsOptions, PAGE_SIZES} from '../batchOperations.queries';
 import {formatOperationType, formatStartDate} from '../utils';
 
 type Props = {
@@ -28,9 +36,6 @@ type Props = {
 	pageSize: number;
 	sort: string;
 };
-
-const PAGE_SIZES = [20, 50, 100];
-const DEFAULT_PAGE_SIZE = 20;
 
 const TableLink: React.FC<React.ComponentProps<'a'>> = (props) => <Link {...props} />;
 const BatchOperationLink = createLink(TableLink);
@@ -52,53 +57,49 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 		};
 	}, [i18n]);
 
-	const columns = useMemo(
+	const columns = useMemo<Array<DataTableColumn<BatchOperation> & {id: string}>>(
 		() => [
 			{
-				key: 'operationType',
-				label: t('operate.batchOperations.operation'),
-				sortKey: 'operationType',
-				defaultOrder: 'DESC' as const,
-				render: (row: BatchOperation) => (
+				id: 'operationType',
+				header: t('operate.batchOperations.operation'),
+				enableSorting: true,
+				cell: ({row}) => (
 					<BatchOperationLink
-						to={`${OPERATE_BASE}/batch-operations/$batchOperationKey` as const}
-						params={{batchOperationKey: row.batchOperationKey}}
+						to={'/operate/batch-operations/$batchOperationKey'}
+						params={{batchOperationKey: row.original.batchOperationKey}}
 					>
-						{formatOperationType(row.batchOperationType)}
+						{formatOperationType(row.original.batchOperationType)}
 					</BatchOperationLink>
 				),
 			},
 			{
-				key: 'state',
-				label: t('operate.batchOperations.state'),
-				sortKey: 'state',
-				defaultOrder: 'DESC' as const,
-				render: (row: BatchOperation) => <BatchStateIndicator state={row.state} />,
+				id: 'state',
+				header: t('operate.batchOperations.state'),
+				enableSorting: true,
+				cell: ({row}) => <BatchStateIndicator state={row.original.state} />,
 			},
 			{
-				key: 'items',
-				label: t('operate.batchOperations.items'),
-				render: (row: BatchOperation) => (
+				id: 'items',
+				header: t('operate.batchOperations.items'),
+				cell: ({row}) => (
 					<BatchItemsCount
-						totalCount={row.operationsTotalCount}
-						completedCount={row.operationsCompletedCount}
-						failedCount={row.operationsFailedCount}
+						totalCount={row.original.operationsTotalCount}
+						completedCount={row.original.operationsCompletedCount}
+						failedCount={row.original.operationsFailedCount}
 					/>
 				),
 			},
 			{
-				key: 'actor',
-				label: t('operate.batchOperations.actor'),
-				sortKey: 'actorId',
-				defaultOrder: 'DESC' as const,
-				render: (row: BatchOperation) => row.actorId ?? '--',
+				id: 'actorId',
+				header: t('operate.batchOperations.actor'),
+				enableSorting: true,
+				cell: ({row}) => row.original.actorId ?? '--',
 			},
 			{
-				key: 'startDate',
-				label: t('operate.batchOperations.startDate'),
-				sortKey: 'startDate',
-				defaultOrder: 'DESC' as const,
-				render: (row: BatchOperation) => formatStartDate(row.startDate),
+				id: 'startDate',
+				header: t('operate.batchOperations.startDate'),
+				enableSorting: true,
+				cell: ({row}) => formatStartDate(row.original.startDate),
 			},
 		],
 		[t],
@@ -123,10 +124,9 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 	const rows = query.data?.items ?? [];
 	const isLoading = query.isFetching || query.isPending;
 	const totalItems = query.data?.page.totalItems ?? 0;
-	const displayPageSize = PAGE_SIZES.includes(pageSize) ? pageSize : DEFAULT_PAGE_SIZE;
-	const pageCount = Math.ceil(totalItems / displayPageSize);
-	const rangeStart = Math.min((page - 1) * displayPageSize + 1, totalItems);
-	const rangeEnd = Math.min(page * displayPageSize, totalItems);
+	const pageCount = Math.ceil(totalItems / pageSize);
+	const rangeStart = Math.min((page - 1) * pageSize + 1, totalItems);
+	const rangeEnd = Math.min(page * pageSize, totalItems);
 	const pageOfLabel = [
 		t('operate.batchOperations.itemRange', {min: rangeStart, max: rangeEnd, count: totalItems}),
 		page <= pageCount ? t('operate.batchOperations.pageOf', {page, count: pageCount}) : null,
@@ -139,8 +139,8 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 	) : (
 		<EmptyState
 			icon={<Layers aria-hidden />}
-			heading={t('operate.batchOperations.ds.emptyHeading')}
-			description={t('operate.batchOperations.ds.emptyDescription')}
+			heading={t('operate.batchOperations.emptyHeading')}
+			description={t('operate.batchOperations.emptyDescription')}
 		/>
 	);
 
@@ -181,13 +181,13 @@ const BatchOperations: React.FC<Props> = ({page, pageSize, sort}) => {
 						page={page}
 						pageCount={pageCount}
 						pageOfLabel={pageOfLabel}
-						pageSize={displayPageSize}
+						pageSize={pageSize}
 						pageSizes={PAGE_SIZES}
 						rowsPerPageLabel={t('operate.batchOperations.itemsPerPage')}
 						previousPageLabel={t('operate.batchOperations.previousPage')}
 						nextPageLabel={t('operate.batchOperations.nextPage')}
 						onPageChange={(newPage) => {
-							void navigate({to: '.', search: (prev) => ({...prev, page: newPage, pageSize: displayPageSize})});
+							void navigate({to: '.', search: (prev) => ({...prev, page: newPage, pageSize})});
 						}}
 						onPageSizeChange={(newPageSize) => {
 							void navigate({to: '.', search: (prev) => ({...prev, page: 1, pageSize: newPageSize})});

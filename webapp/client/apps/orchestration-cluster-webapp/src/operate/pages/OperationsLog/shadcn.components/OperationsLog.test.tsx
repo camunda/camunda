@@ -44,10 +44,9 @@ const PROCESS_DEFINITIONS = HttpResponse.json(
 );
 
 const NO_DECISION_DEFINITIONS = HttpResponse.json(createQueryDecisionDefinitionsResponse());
-const OPERATIONS_LOG_PATH = '/operate-preview/operations-log';
+const OPERATIONS_LOG_PATH = '/operate/operations-log';
 const AUDIT_LOG_ERROR = new HttpResponse(null, {status: 500});
 const DECISION_LOOKUP_ERROR = new HttpResponse(null, {status: 503});
-// The table loads the next page as soon as its last row is in view, so later pages must come back empty with a terminal total
 function mockAuditLogsFirstPageOnly(items: ReturnType<typeof createAuditLog>[], totalItems: number) {
 	return mockQueryAuditLogsEndpoint({
 		schema: z.object({page: z.object({from: z.literal(0)})}),
@@ -232,7 +231,7 @@ describe('<OperationsLog />', () => {
 			const screen = await renderPage();
 
 			await expect.element(screen.getByRole('table', {name: 'Operations log'})).toBeVisible();
-			await expect.element(screen.getByRole('button', {name: 'Operation type'})).not.toBeInTheDocument();
+			await expect.element(screen.getByRole('button', {name: 'Sort by Operation type'})).not.toBeInTheDocument();
 		});
 
 		it('should offer sorting once the first audit response has arrived', async ({worker}) => {
@@ -246,7 +245,7 @@ describe('<OperationsLog />', () => {
 
 			const screen = await renderPage();
 
-			await expect.element(screen.getByRole('button', {name: 'Operation type'})).toBeVisible();
+			await expect.element(screen.getByRole('button', {name: 'Sort by Operation type'})).toBeVisible();
 		});
 
 		it('should show the filtered empty message only after a successful empty response', async ({worker}) => {
@@ -400,6 +399,24 @@ describe('<OperationsLog />', () => {
 		});
 	});
 
+	it('should apply a lowercase sort order from a legacy URL', async ({worker}) => {
+		worker.use(
+			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
+			mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
+			mockQueryAuditLogsEndpoint({
+				schema: z.looseObject({
+					sort: z.tuple([z.strictObject({field: z.literal('operationType'), order: z.literal('ASC')})]),
+				}),
+				successResponse: HttpResponse.json(createQueryAuditLogsResponse({items: [DECISION_LOG]})),
+				failureResponse: HttpResponse.json(createQueryAuditLogsResponse()),
+			}),
+		);
+
+		const screen = await renderPage({search: {sort: 'operationType+asc'}});
+
+		await expect.element(screen.getByRole('link', {name: 'View decision instance 888'})).toBeVisible();
+	});
+
 	it('should render the filters panel and the instances table header', async ({worker}) => {
 		worker.use(
 			mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
@@ -426,13 +443,13 @@ describe('<OperationsLog />', () => {
 
 		const screen = await renderPage();
 
-		await expect.element(screen.getByRole('cell', {name: 'Operation type', exact: true})).toBeVisible();
-		await expect.element(screen.getByRole('cell', {name: 'Entity type', exact: true})).toBeVisible();
-		await expect.element(screen.getByRole('cell', {name: 'Entity key', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Operation type', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Entity type', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Entity key', exact: true})).toBeVisible();
 		await expect.element(screen.getByRole('cell', {name: 'Parent entity', exact: true})).toBeVisible();
 		await expect.element(screen.getByRole('cell', {name: 'Details', exact: true})).toBeVisible();
-		await expect.element(screen.getByRole('cell', {name: 'Actor', exact: true})).toBeVisible();
-		await expect.element(screen.getByRole('cell', {name: 'Date', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Actor', exact: true})).toBeVisible();
+		await expect.element(screen.getByRole('cell', {name: 'Sort by Date', exact: true})).toBeVisible();
 	});
 
 	it('should render the empty state without filters', async ({worker}) => {

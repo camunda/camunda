@@ -102,13 +102,13 @@ test.beforeEach(async ({network, page}) => {
 });
 
 test.describe('operate-introduction', () => {
-	test('operate-introduction', async ({operateIndexPage, page}) => {
-		await operateIndexPage.goto();
-		await expect(operateIndexPage.heading).toBeVisible();
+	test('operate-introduction', async ({operateDashboardPage, page}) => {
+		await operateDashboardPage.goto();
+		await expect(operateDashboardPage.heading).toBeVisible();
 		await expect(
-			operateIndexPage.instancesByProcessLink(/Order process – 185 instances in 2\+ versions/),
+			operateDashboardPage.instancesByProcessLink(/Order process – 185 instances in 2\+ versions/),
 		).toBeVisible();
-		await expect(operateIndexPage.incidentsByErrorLink('Cannot connect to server delivery05')).toBeVisible();
+		await expect(operateDashboardPage.incidentsByErrorLink('Cannot connect to server delivery05')).toBeVisible();
 
 		await waitForAnimations(page);
 		await page.screenshot({

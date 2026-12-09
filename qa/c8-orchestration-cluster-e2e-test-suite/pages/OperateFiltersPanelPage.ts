@@ -24,6 +24,9 @@ type OptionalFilter =
 // ($eq / $like / $in) — keep this type in sync with that configuration.
 export type AdvancedStringFilterOperator = 'equals' | 'contains' | 'is one of';
 
+const escapeRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export class OperateFiltersPanelPage {
   private page: Page;
   readonly activeInstancesCheckbox: Locator;
@@ -35,7 +38,6 @@ export class OperateFiltersPanelPage {
   readonly finishedInstancesCheckbox: Locator;
   readonly processNameFilter: Locator;
   readonly processVersionFilter: Locator;
-  readonly processNameClearButton: Locator;
   readonly processInstanceKeysFilter: Locator;
   readonly processInstanceKeysFilterOption: Locator;
   readonly parentProcessInstanceKeyFilter: Locator;
@@ -52,73 +54,75 @@ export class OperateFiltersPanelPage {
   readonly singleConditionNameInput: Locator;
   readonly singleConditionValueInput: Locator;
   readonly moreFiltersButton: Locator;
-  readonly dateFilterDialog: Locator;
-  readonly fromTimeInput: Locator;
-  readonly toTimeInput: Locator;
-  readonly fromDateInput: Locator;
-  readonly toDateInput: Locator;
-  readonly applyButton: Locator;
   readonly getOptionByName: (name: string, exact?: boolean) => Locator;
   readonly getConditionRowNameInput: (index: number) => Locator;
   readonly getConditionRowValueInput: (index: number) => Locator;
 
   constructor(page: Page) {
     this.page = page;
-    this.activeInstancesCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Active'});
-    this.suspendedInstancesCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Suspended'});
-    this.completedInstancesCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Completed'});
-    this.canceledInstancesCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Canceled'});
-    this.runningInstancesCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Running Instances'});
-    this.incidentsInstancesCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Incidents'});
-    this.finishedInstancesCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Finished Instances'});
+    this.activeInstancesCheckbox = page.getByRole('checkbox', {
+      name: 'Active',
+      exact: true,
+    });
+    this.suspendedInstancesCheckbox = page.getByRole('checkbox', {
+      name: 'Suspended',
+      exact: true,
+    });
+    this.completedInstancesCheckbox = page.getByRole('checkbox', {
+      name: 'Completed',
+      exact: true,
+    });
+    this.canceledInstancesCheckbox = page.getByRole('checkbox', {
+      name: 'Canceled',
+      exact: true,
+    });
+    this.runningInstancesCheckbox = page.getByRole('checkbox', {
+      name: 'Running instances',
+      exact: true,
+    });
+    this.incidentsInstancesCheckbox = page.getByRole('checkbox', {
+      name: 'Incidents',
+      exact: true,
+    });
+    this.finishedInstancesCheckbox = page.getByRole('checkbox', {
+      name: 'Finished instances',
+      exact: true,
+    });
     this.processNameFilter = this.page.getByRole('combobox', {
       name: 'Name',
+      exact: true,
     });
     this.processVersionFilter = this.page.getByRole('combobox', {
       name: 'Version',
+      exact: true,
     });
-    this.processNameClearButton = this.processNameFilter
-      .locator('..')
-      .getByRole('button', {
-        name: 'Clear selected item',
-      });
     this.processInstanceKeysFilterOption = this.page.getByRole('menuitem', {
-      name: 'Process Instance Key(s)',
+      name: 'Process instance key(s)',
+      exact: true,
     });
     this.processInstanceKeysFilter = page.getByRole('textbox', {
-      name: 'process instance key',
+      name: 'Process instance key(s)',
+      exact: true,
     });
     this.parentProcessInstanceKeyFilter = page.getByRole('textbox', {
-      name: 'parent process instance key',
+      name: 'Parent process instance key',
+      exact: true,
     });
-    this.processInstanceKey = page.getByRole('textbox', {
-      name: 'process instance key',
-    });
+    this.processInstanceKey = this.processInstanceKeysFilter;
     this.flowNodeFilter = this.page.getByRole('combobox', {
-      name: 'element',
+      name: 'Element',
+      exact: true,
     });
     this.batchOperationKeyFilter = this.page.getByRole('textbox', {
-      name: 'batch operation key',
+      name: 'Batch operation key',
+      exact: true,
     });
     this.resetFiltersButton = this.page.getByRole('button', {
-      name: 'reset filters',
+      name: 'Reset filters',
     });
     this.errorMessageFilter = this.page.getByRole('textbox', {
-      name: 'error message',
+      name: 'Error message',
+      exact: true,
     });
     this.businessIdFilter = this.page.getByRole('textbox', {
       name: 'Business ID',
@@ -127,8 +131,9 @@ export class OperateFiltersPanelPage {
     this.businessIdFilterType = this.page.getByRole('combobox', {
       name: 'Business ID filter type',
     });
-    this.startDateFilter = this.page.getByRole('textbox', {
-      name: 'start date range',
+    this.startDateFilter = this.page.getByRole('group', {
+      name: 'Start date range',
+      exact: true,
     });
     const filterRegion = page.getByRole('region', {
       name: 'Filter',
@@ -157,20 +162,9 @@ export class OperateFiltersPanelPage {
         .locator("xpath=ancestor::*[.//*[@role='combobox']][1]")
         .getByRole('textbox', {name: 'Value', exact: true});
     this.moreFiltersButton = this.page.getByRole('button', {
-      name: 'More Filters',
-    });
-    this.dateFilterDialog = this.page.getByRole('dialog');
-    this.fromTimeInput = this.dateFilterDialog.getByRole('textbox', {
-      name: 'From time',
+      name: 'More filters',
       exact: true,
     });
-    this.toTimeInput = this.dateFilterDialog.getByRole('textbox', {
-      name: 'To time',
-      exact: true,
-    });
-    this.fromDateInput = this.page.getByText('From date');
-    this.toDateInput = this.page.getByText('To date');
-    this.applyButton = this.page.getByText('Apply');
     this.getOptionByName = (name: string, exact = true) =>
       this.page.getByRole('option', {name, exact});
   }
@@ -195,6 +189,7 @@ export class OperateFiltersPanelPage {
     await expect(this.moreFiltersButton).toBeVisible({timeout: 10000});
     const menuItem = this.page.getByRole('menuitem', {
       name: filterName,
+      exact: false,
     });
     // The item exists only while the menu is open, so retry opening it rather
     // than waiting longer. Checked before each click: clicking the trigger on
@@ -208,36 +203,42 @@ export class OperateFiltersPanelPage {
     await menuItem.click();
   }
 
+  async clickResetFilters() {
+    await this.resetFiltersButton.click();
+  }
+
   async removeOptionalFilter(filterName: OptionalFilter) {
-    await this.page.getByLabel(filterName, {exact: true}).hover();
-    await this.page.getByLabel(`Remove ${filterName} Filter`).click();
+    await this.page
+      .getByRole('button', {name: `Remove filter: ${filterName}`})
+      .click();
   }
 
   async isOptionalFilterDisplayed(
     filterName: OptionalFilter,
   ): Promise<boolean> {
-    return await this.page.getByLabel(filterName, {exact: true}).isVisible();
+    return await this.page
+      .getByLabel(new RegExp(`^${escapeRegExp(filterName)}$`, 'i'))
+      .isVisible();
   }
 
   async selectProcess(option: string) {
-    if (await this.processNameClearButton.isVisible()) {
-      await this.processNameClearButton.click();
-      await expect(this.processVersionFilter).toBeDisabled({timeout: 30000});
-      await expect
-        .poll(() => this.page.url())
-        .not.toContain('processDefinitionId');
-      await expect
-        .poll(() => this.page.url())
-        .not.toContain('processDefinitionVersion');
+    // The DS combobox deselects when the already-selected option is clicked,
+    // e.g. after a migration preselects the target process filter.
+    if ((await this.processNameFilter.innerText()).trim() !== option) {
+      await this.processNameFilter.click();
+      await this.getProcessNameSearch().fill(option);
+      await this.getOptionByName(option).click({timeout: 30000});
     }
-    await this.processNameFilter.click();
-    await this.getOptionByName(option).click({timeout: 30000});
     await expect(this.processVersionFilter).toBeEnabled({timeout: 3000});
+  }
+
+  private getProcessNameSearch(): Locator {
+    return this.page.getByPlaceholder('Search by process name', {exact: true});
   }
 
   async assertProcessNameOptionVisible(option: string) {
     await this.processNameFilter.click();
-    await this.processNameFilter.fill(option);
+    await this.getProcessNameSearch().fill(option);
     await expect(this.getOptionByName(option)).toBeVisible({timeout: 10_000});
     await this.page.keyboard.press('Escape');
   }
@@ -333,6 +334,13 @@ export class OperateFiltersPanelPage {
       .click();
   }
 
+  async cancelJsonEditorModal() {
+    await this.page
+      .getByRole('dialog', {name: /^Edit value:/})
+      .getByRole('button', {name: 'Cancel'})
+      .click();
+  }
+
   async fillProcessInstanceKeyFilter(processInstanceKey: string) {
     await expect(this.processInstanceKeysFilter).toBeVisible();
     await expect(this.processInstanceKeysFilter).toBeEnabled();
@@ -361,57 +369,40 @@ export class OperateFiltersPanelPage {
     );
   }
 
-  async fillFromTimeInput(fromTime: string) {
-    await this.fromTimeInput.clear();
-    await this.fromTimeInput.fill(fromTime);
-  }
-
-  async fillToTimeInput(toTime: string) {
-    await this.toTimeInput.clear();
-    await this.toTimeInput.fill(toTime);
-  }
-
   async pickDateTimeRange({
+    filter,
     fromDay,
     toDay,
-    fromTime,
-    toTime,
+    fromTime = '00:00:00',
+    toTime = '23:59:59',
   }: {
+    filter: 'Start Date Range' | 'End Date Range';
     fromDay: string;
     toDay: string;
     fromTime?: string;
     toTime?: string;
   }) {
-    await expect(this.dateFilterDialog).toBeVisible();
+    const group = this.page.getByRole('group', {name: filter});
+    await expect(group).toBeVisible();
 
-    const date = new Date();
-    const monthName = date.toLocaleString('default', {month: 'long'});
-    const year = date.getFullYear();
+    const now = new Date();
+    const monthName = now.toLocaleString('en-US', {month: 'long'});
+    const dayButton = (day: string) =>
+      new RegExp(
+        `${monthName} ${Number(day)}(?:st|nd|rd|th), ${now.getFullYear()}`,
+      );
 
-    // The modal's From/To fields share one Carbon range DatePicker. Selecting
-    // the start date re-syncs the controlled value and closes the calendar, so
-    // the To-date input must be reopened before the end day can be clicked —
-    // mirroring how the frontend's own DateRangeField test drives this modal.
-    await this.fromDateInput.click();
-    await this.page.getByLabel(`${monthName} ${fromDay}, ${year}`).click();
-    await this.toDateInput.click();
-    await this.page.getByLabel(`${monthName} ${toDay}, ${year}`).click();
-
-    if (fromTime !== undefined) {
-      await this.fillFromTimeInput(fromTime);
-    }
-
-    if (toTime !== undefined) {
-      await this.fillToTimeInput(toTime);
-    }
-  }
-
-  async clickApply() {
-    await this.applyButton.click();
-  }
-
-  async clickResetFilters() {
-    await this.resetFiltersButton.click();
+    await group
+      .getByRole('button', {name: new RegExp(`^${filter}`, 'i')})
+      .click();
+    const dialog = this.page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', {name: dayButton(fromDay)}).click();
+    await dialog.getByRole('button', {name: dayButton(toDay)}).click();
+    await dialog.getByLabel('From time', {exact: true}).fill(fromTime);
+    await dialog.getByLabel('To time', {exact: true}).fill(toTime);
+    await dialog.getByRole('button', {name: 'Apply'}).click();
+    await expect(dialog).toBeHidden();
   }
 
   async fillErrorMessageFilter(errorMessage: string) {

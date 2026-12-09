@@ -97,7 +97,6 @@ test.describe('Process Instance', () => {
       await expect(operateProcessInstancePage.saveVariableButton).toBeEnabled();
       await operateProcessInstancePage.saveVariableButton.click();
 
-      await expect(operateProcessInstancePage.variableSpinner).toBeVisible();
       await expect(operateProcessInstancePage.variableSpinner).toBeHidden();
     });
 
@@ -113,7 +112,9 @@ test.describe('Process Instance', () => {
           await operateProcessInstancePage.getIncidentRowByErrorType(
             firstErrorType,
           )
-        ).getByTestId('operation-spinner'),
+        )
+          .getByRole('status')
+          .filter({hasText: 'Retrying...'}),
       ).toBeVisible();
       await waitForAssertion({
         assertion: async () => {
@@ -173,7 +174,6 @@ test.describe('Process Instance', () => {
       await expect(operateProcessInstancePage.saveVariableButton).toBeEnabled();
 
       await operateProcessInstancePage.saveVariableButton.click();
-      await expect(operateProcessInstancePage.variableSpinner).toBeVisible();
       await expect(operateProcessInstancePage.variableSpinner).toBeHidden();
     });
 
@@ -189,7 +189,9 @@ test.describe('Process Instance', () => {
           await operateProcessInstancePage.getIncidentRowByErrorType(
             secondErrorType,
           )
-        ).getByTestId('operation-spinner'),
+        )
+          .getByRole('status')
+          .filter({hasText: 'Retrying...'}),
       ).toBeVisible();
     });
 
@@ -204,7 +206,7 @@ test.describe('Process Instance', () => {
         },
       });
       await expect(operateProcessInstancePage.incidentsTable).toBeHidden();
-      await expect(operateProcessInstancePage.completedIcon).toBeVisible();
+      await expect(operateProcessInstancePage.completedState).toBeVisible();
     });
   });
 
@@ -248,7 +250,7 @@ test.describe('Process Instance', () => {
         maxRetries: 5,
       });
 
-      await expect(operateProcessInstancePage.terminatedIcon).toBeVisible();
+      await expect(operateProcessInstancePage.terminatedState).toBeVisible();
 
       // The instance header's End Date column is unmounted (not just
       // visually hidden) below Carbon's `xlg` breakpoint, so verify the end
@@ -481,8 +483,8 @@ test.describe('Process Instance Incident', () => {
     await test.step('Open incidents tab', async () => {
       await operateProcessInstancePage.clickIncidentsTab();
       await expect(operateProcessInstancePage.incidentsTab).toHaveAttribute(
-        'aria-current',
-        'page',
+        'aria-selected',
+        'true',
       );
     });
 

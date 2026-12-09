@@ -16,22 +16,14 @@ const ROW_ACTION_TIMEOUT = 15_000;
 const TABLE_SETTLE_TIMEOUT = 15_000;
 
 const getProcessInstancesTable = (page: Page): Locator =>
-  page.getByRole('table').filter({
-    has: page.getByRole('columnheader', {
-      name: /^(Sort by )?Process Instance Key$/,
-    }),
-  });
+  page.getByRole('table', {name: 'Process instances', exact: true});
 
 const getDataList = (page: Page): Locator =>
-  getProcessInstancesTable(page)
-    .getByRole('rowgroup')
-    .filter({hasNot: page.getByRole('columnheader')});
+  getProcessInstancesTable(page).locator('tbody');
 
 class OperateProcessesPage {
   private page: Page;
-  readonly processResultCount: Locator;
   readonly resultsText: Locator;
-  readonly processPageHeading: Locator;
   readonly noMatchingInstancesMessage: Locator;
   readonly processNameFilter: Locator;
   readonly processInstanceLink: Locator;
@@ -41,7 +33,6 @@ class OperateProcessesPage {
   readonly processNameSortButton: Locator;
   readonly processInstancesTable: Locator;
   readonly parentProcessInstanceKeyCell: Locator;
-  readonly versionCell: Locator;
   readonly processInstanceKeyCell: Locator;
   readonly migrateBatchOperationButton: Locator;
   readonly cancelBatchOperationButton: Locator;
@@ -72,7 +63,6 @@ class OperateProcessesPage {
   readonly processInstanceLinkByKey: (processInstanceKey: string) => Locator;
   readonly parentInstanceCell: (parentInstanceKey: string) => Locator;
   readonly versionCells: (version: string) => Locator;
-  readonly expandedPanel: Locator;
   readonly calledInstanceCell: (
     rowIndex?: number,
     cellIndex?: number,
@@ -95,32 +85,34 @@ class OperateProcessesPage {
   constructor(page: Page) {
     this.page = page;
     this.diagram = new OperateDiagramPage(page);
-    this.processResultCount = page.getByTestId('result-count');
-    this.resultsText = page.getByText('results');
-    this.expandedPanel = page.getByTestId('expanded-panel');
-    this.processPageHeading = this.expandedPanel.getByRole('heading', {
-      name: 'Process',
-    });
+    this.resultsText = page.getByText(/\d+\+? results?$/);
     this.noMatchingInstancesMessage = page.getByText(
-      'There are no Instances matching this filter set',
+      'No instances match these filters',
     );
-    this.processNameFilter = page.getByRole('combobox', {name: 'name'});
+    this.processNameFilter = page.getByRole('combobox', {
+      name: 'Name',
+      exact: true,
+    });
     this.processInstanceLink = page
       .getByRole('link', {
         name: 'view instance',
       })
       .first();
     this.startDateSortButton = page.getByRole('button', {
-      name: 'sort by start date',
+      name: 'Sort by Start date',
+      exact: true,
     });
     this.processInstanceKeySortButton = page.getByRole('button', {
-      name: 'sort by process instance key',
+      name: 'Sort by Process instance key',
+      exact: true,
     });
     this.versionSortButton = page.getByRole('button', {
-      name: 'sort by version',
+      name: 'Sort by Version',
+      exact: true,
     });
     this.processNameSortButton = page.getByRole('button', {
-      name: 'sort by name',
+      name: 'Sort by Name',
+      exact: true,
     });
     this.processInstancesTable = getDataList(page).getByRole('row');
     this.processInstanceKeyCell = getDataList(page)
@@ -130,56 +122,62 @@ class OperateProcessesPage {
       .getByRole('row')
       .first()
       .getByRole('link', {name: /^View parent instance \d+$/});
-    this.versionCell = page.getByTestId('cell-processVersion');
     this.migrateBatchOperationButton = page.getByRole('button', {
       name: 'Migrate',
     });
     this.cancelBatchOperationButton = page
-      .getByRole('group', {name: 'data table toolbar'})
+      .getByRole('toolbar', {name: 'Bulk actions'})
       .getByRole('button', {name: 'Cancel', exact: true});
     this.applyCancelBatchOperationDialogButton = page
-      .getByRole('dialog')
+      .getByRole('alertdialog')
       .getByRole('button', {name: 'Apply'});
     this.continueMigrationDialogButton = page
       .getByRole('dialog')
       .getByRole('button', {name: 'Continue'});
     this.cancelProcessInstanceButton = page
-      .getByRole('button', {name: 'Cancel Instance'})
+      .getByRole('button', {name: /^Cancel instance \d+$/i})
       .first();
     this.cancelProcessInstanceDialogButton = page
-      .getByRole('dialog')
+      .getByRole('alertdialog')
       .getByRole('button', {name: 'Apply'});
-    this.processActiveCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Active'});
-    this.processCompletedCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Completed'});
-    this.processCanceledCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Canceled'});
-    this.processRunningInstancesCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Running Instances'});
-    this.processIncidentsCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Incidents'});
-    this.processFinishedInstancesCheckbox = page
-      .locator('label')
-      .filter({hasText: 'Finished Instances'});
+    this.processActiveCheckbox = page.getByRole('checkbox', {
+      name: 'Active',
+      exact: true,
+    });
+    this.processCompletedCheckbox = page.getByRole('checkbox', {
+      name: 'Completed',
+      exact: true,
+    });
+    this.processCanceledCheckbox = page.getByRole('checkbox', {
+      name: 'Canceled',
+      exact: true,
+    });
+    this.processRunningInstancesCheckbox = page.getByRole('checkbox', {
+      name: 'Running instances',
+      exact: true,
+    });
+    this.processIncidentsCheckbox = page.getByRole('checkbox', {
+      name: 'Incidents',
+      exact: true,
+    });
+    this.processFinishedInstancesCheckbox = page.getByRole('checkbox', {
+      name: 'Finished instances',
+      exact: true,
+    });
     this.dataList = getDataList(page);
-    this.continueButton = page.getByRole('button', {name: 'continue'});
+    this.continueButton = page.getByRole('button', {name: 'Continue'});
     this.processInstancesPanel = page.getByRole('region', {
-      name: 'process instances panel',
+      name: 'Process instances panel',
     });
     this.migrateButton = this.processInstancesPanel.getByRole('button', {
       name: /^migrate$/i,
     });
-    this.selectAllRowsCheckbox = getProcessInstancesTable(page)
-      .getByRole('columnheader')
-      .filter({has: page.getByRole('checkbox')});
+    this.selectAllRowsCheckbox = getProcessInstancesTable(page).getByRole(
+      'checkbox',
+      {name: 'Select all instances'},
+    );
     this.retryButton = page.getByRole('button', {name: 'Retry', exact: true});
-    // Exact: row actions are named "Suspend Instance <key>", which a substring
+    // Exact: row actions are named "Suspend instance <key>", which a substring
     // match would hit instead of the toolbar.
     this.suspendButton = page.getByRole('button', {
       name: 'Suspend',
@@ -188,7 +186,7 @@ class OperateProcessesPage {
     this.resumeButton = page.getByRole('button', {name: 'Resume', exact: true});
     this.cancelButton = page.getByRole('button', {name: 'Cancel', exact: true});
     this.applyButton = page.getByRole('button', {name: 'Apply'});
-    this.resultsCount = page.getByText(/\d+ results/);
+    this.resultsCount = page.getByText(/\d+\+? results?/);
     this.scheduledOperationsIcons = page.getByTitle(
       /has scheduled operations/i,
     );
@@ -210,11 +208,11 @@ class OperateProcessesPage {
         .getByRole('cell')
         .nth(cellIndex);
     this.deleteButton = page
-      .getByRole('group', {name: 'data table toolbar'})
+      .getByRole('toolbar', {name: 'Bulk actions'})
       .getByRole('button', {name: 'Delete', exact: true});
     this.drainingTag = page.getByTestId('draining-tag');
     this.deleteBatchOperationConfirmButton = page
-      .getByRole('dialog')
+      .getByRole('alertdialog')
       .getByRole('button', {name: 'Delete'});
     this.batchOperationStartedMessage = (
       batchOperationType:
@@ -228,9 +226,9 @@ class OperateProcessesPage {
       page.getByText(
         `Batch operation \"${batchOperationType}\" has been started`,
       );
-    this.processCouldNotBeFoundMessage = this.page
-      .getByRole('status')
-      .getByText('Process could not be found');
+    this.processCouldNotBeFoundMessage = this.page.getByText(
+      'Process could not be found',
+    );
     this.goToOperationDetailsButton = this.page.getByText(
       'Go to operation details',
     );
@@ -238,10 +236,11 @@ class OperateProcessesPage {
 
   async filterByProcessName(name: string): Promise<void> {
     await this.processNameFilter.click();
-    await this.processNameFilter.fill(name);
-    await expect(this.expandedPanel.getByText(name).first()).toBeVisible();
-    await this.page.keyboard.press('Enter');
-    await expect(this.processNameFilter).toHaveValue(name);
+    await this.page
+      .getByPlaceholder('Search by process name', {exact: true})
+      .fill(name);
+    await this.page.getByRole('option', {name, exact: true}).click();
+    await expect(this.processNameFilter).toHaveText(name);
     await waitForAssertion({
       assertion: async () => {
         await this.page
@@ -306,23 +305,19 @@ class OperateProcessesPage {
     await this.processInstanceKeySortButton.click();
   }
 
-  static getProcessVersion(row: Locator): Locator {
-    return row.getByTestId('cell-processVersion');
-  }
-
   static async getCellInColumn(
-    page: Page,
+    _page: Page,
     row: Locator,
     columnHeader: string,
   ): Promise<Locator> {
     await expect(row).toBeVisible();
-    const headers = await getProcessInstancesTable(page)
-      .getByRole('columnheader')
-      .allInnerTexts();
-    const columnIndex = headers
-      .map((header) => header.trim())
-      .indexOf(columnHeader);
-    expect(columnIndex).toBeGreaterThanOrEqual(0);
+    const escapedHeader = columnHeader.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const columnIndex = await row
+      .locator('xpath=ancestor::table[1]')
+      .getByRole('columnheader', {
+        name: new RegExp(`^(Sort by )?${escapedHeader}$`, 'i'),
+      })
+      .evaluate((header) => (header as HTMLTableCellElement).cellIndex);
     return row.getByRole('cell').nth(columnIndex);
   }
 
@@ -342,34 +337,33 @@ class OperateProcessesPage {
     return OperateProcessesPage.getRowByProcessInstanceKey(
       this.page,
       processInstanceKey,
-    ).getByRole('img', {name: 'terminated state', exact: true});
+    ).getByText('Canceled', {exact: true});
   }
 
   getRetryInstanceButton(processInstanceKey: string): Locator {
     return OperateProcessesPage.getRowByProcessInstanceKey(
       this.page,
       processInstanceKey,
-    ).getByTestId('retry-operation');
+    ).getByRole('button', {name: `Retry instance ${processInstanceKey}`});
   }
 
   getCancelInstanceButton(processInstanceKey: string): Locator {
     return OperateProcessesPage.getRowByProcessInstanceKey(
       this.page,
       processInstanceKey,
-    ).getByTestId('cancel-operation');
+    ).getByRole('button', {name: `Cancel instance ${processInstanceKey}`});
   }
 
-  // The per-row operation spinner is a Carbon InlineLoading (no data-testid)
-  // rendered while an operation on that instance is in progress. Each scheduled
-  // operation also leaves an `aria-live` announcer with the same
-  // `.cds--inline-loading` class in the data-list, so a list-wide selector
-  // matches every instance that ever had an operation and trips strict mode.
-  // Scope to the target instance's row so exactly one element is matched.
+  // The per-row operation spinner is a status element rendered while an
+  // operation on that instance is in progress. Scope it to the target
+  // instance's row so exactly one element is matched.
   getSingleOperationSpinner(processInstanceKey: string): Locator {
     return OperateProcessesPage.getRowByProcessInstanceKey(
       this.page,
       processInstanceKey,
-    ).locator('.cds--inline-loading');
+    )
+      .getByRole('status')
+      .filter({hasText: /has scheduled operations/i});
   }
 
   async clickRetryInstanceButton(processInstanceKey: string): Promise<void> {
@@ -408,7 +402,9 @@ class OperateProcessesPage {
 
   async selectProcessCheckboxByPIK(...PIK: string[]): Promise<void> {
     for (const key of PIK) {
-      await this.page.locator(`label[for$="${key}"]`).click();
+      await this.page
+        .getByRole('checkbox', {name: `Select instance ${key}`})
+        .click();
     }
   }
 
@@ -416,7 +412,7 @@ class OperateProcessesPage {
     // Scope to the dialog: the toolbar carries buttons with the same accessible
     // names, so an unscoped lookup can resolve to the wrong one.
     return this.page
-      .getByRole('dialog')
+      .getByRole('alertdialog')
       .getByRole('button', {name, exact: true});
   }
 
@@ -426,7 +422,7 @@ class OperateProcessesPage {
     startedMessage: Locator;
   }): Promise<void> {
     const {toolbarButton, confirmButton, startedMessage} = options;
-    const selectAll = this.selectAllRowsCheckbox.locator('label');
+    const selectAll = this.selectAllRowsCheckbox;
 
     await expect(async () => {
       if (!(await confirmButton.isVisible())) {
@@ -458,7 +454,7 @@ class OperateProcessesPage {
   async cancelAllProcessInstancesInBatch(): Promise<void> {
     await this.applyBatchOperationToAllInstances({
       // The toolbar's Cancel shares its accessible name with the dialog's own
-      // Cancel, so address it by test id.
+      // Cancel, so it is scoped to the bulk actions toolbar.
       toolbarButton: this.cancelBatchOperationButton,
       confirmButton: this.batchOperationDialogButton('Apply'),
       startedMessage: this.batchOperationStartedMessage(
@@ -502,7 +498,7 @@ class OperateProcessesPage {
     processInstanceKeys: string[],
   ): Promise<void> {
     await expect(this.resultsCount).toHaveText(
-      new RegExp(`\\b${processInstanceKeys.length} results$`),
+      new RegExp(`\\b${processInstanceKeys.length} results?$`),
       {timeout: TABLE_SETTLE_TIMEOUT},
     );
     await expect(getDataList(this.page).getByRole('row')).toHaveCount(
@@ -517,19 +513,21 @@ class OperateProcessesPage {
   }
 
   async clickSuspendRowAction(processInstanceKey: string): Promise<void> {
-    await this.clickRowAction(processInstanceKey, 'suspend-operation');
+    await this.clickRowAction(processInstanceKey, 'Suspend');
   }
 
   async clickResumeRowAction(processInstanceKey: string): Promise<void> {
-    await this.clickRowAction(processInstanceKey, 'resume-operation');
+    await this.clickRowAction(processInstanceKey, 'Resume');
   }
 
   private async clickRowAction(
     processInstanceKey: string,
-    testId: 'suspend-operation' | 'resume-operation',
+    operation: 'Suspend' | 'Resume',
   ): Promise<void> {
-    const action =
-      this.processInstanceRow(processInstanceKey).getByTestId(testId);
+    const action = this.processInstanceRow(processInstanceKey).getByRole(
+      'button',
+      {name: `${operation} instance ${processInstanceKey}`},
+    );
     await waitForAssertion({
       assertion: async () => {
         await expect(action).toBeVisible({timeout: ROW_ACTION_TIMEOUT});
@@ -562,7 +560,7 @@ class OperateProcessesPage {
     // toolbar even though the row checkboxes can still read as checked — so
     // waiting for the button alone never recovers. Re-select inside the retry
     // when the toolbar is gone, mirroring applyBatchOperationToAllInstances.
-    const selectAll = this.selectAllRowsCheckbox.locator('label');
+    const selectAll = this.selectAllRowsCheckbox;
     await expect(async () => {
       if (!(await this.cancelProcessInstanceDialogButton.isVisible())) {
         if (!(await this.cancelBatchOperationButton.isVisible())) {
@@ -593,7 +591,7 @@ class OperateProcessesPage {
     // A single header-checkbox click can be lost under load, leaving no rows
     // selected so the batch-operation toolbar (and its cancel button) never
     // appears. Retry until the toolbar is shown.
-    const selectAll = this.selectAllRowsCheckbox.locator('label');
+    const selectAll = this.selectAllRowsCheckbox;
     await expect(async () => {
       if (!(await this.cancelBatchOperationButton.isVisible())) {
         // Gate on the toolbar, not on the header checkbox: the header can still
@@ -677,9 +675,8 @@ class OperateProcessesPage {
         }
       }
     }
-    const itemText = count === 1 ? 'item' : 'items';
     await expect(
-      this.page.getByText(`${count} ${itemText} selected`).first(),
+      this.page.getByText(new RegExp(`^${count} instances? selected`)).first(),
     ).toBeVisible();
   }
 

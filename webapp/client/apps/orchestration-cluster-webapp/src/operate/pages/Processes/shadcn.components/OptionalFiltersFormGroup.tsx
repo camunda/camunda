@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useMemo} from 'react';
 import {useMatchRoute} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
@@ -66,7 +66,7 @@ const FilterGroup: React.FC<FilterGroupProps> = ({id, label, removeButton, child
 const OptionalFiltersFormGroup: React.FC<Props> = ({filters, visibleFilters, onVisibleFilterChange, onFilterClear}) => {
 	const {t} = useTranslation();
 	const hasActiveVariableFilters = useVariableConditions().length > 0;
-	const isOnVariablesRoute = Boolean(useMatchRoute()({to: `${OPERATE_BASE}/processes/filters/variables` as const}));
+	const isOnVariablesRoute = Boolean(useMatchRoute()({to: `${OPERATE_PROCESSES_BASE}/filters/variables` as const}));
 
 	const definitions = useMemo<OptionalFilterDefinition<OptionalFilter>[]>(() => {
 		const dateRangeDefinition = (
@@ -90,7 +90,7 @@ const OptionalFiltersFormGroup: React.FC<Props> = ({filters, visibleFilters, onV
 			{
 				id: 'processInstanceKey',
 				keys: ['processInstanceKey'],
-				label: t('operate.processes.ds.filters.processInstanceKey'),
+				label: t('operate.processes.filters.processInstanceKey'),
 				type: 'multiline',
 				placeholder: t('operate.processes.filters.processInstanceKeyPlaceholder'),
 				rows: 1,
@@ -106,14 +106,14 @@ const OptionalFiltersFormGroup: React.FC<Props> = ({filters, visibleFilters, onV
 			{
 				id: 'batchOperationKey',
 				keys: ['batchOperationKey'],
-				label: t('operate.processes.ds.filters.batchOperationKey'),
+				label: t('operate.processes.filters.batchOperationKey'),
 				type: 'text',
 				validate: mergeValidators(validateBatchOperationKeyCharacters, validateBatchOperationKeyComplete),
 			},
 			{
 				id: 'parentProcessInstanceKey',
 				keys: ['parentProcessInstanceKey'],
-				label: t('operate.processes.ds.filters.parentProcessInstanceKey'),
+				label: t('operate.processes.filters.parentProcessInstanceKey'),
 				type: 'text',
 				validate: mergeValidators(
 					validateParentInstanceIdComplete,
@@ -124,7 +124,7 @@ const OptionalFiltersFormGroup: React.FC<Props> = ({filters, visibleFilters, onV
 			{
 				id: 'errorMessage',
 				keys: ['errorMessage', 'incidentErrorHashCode'],
-				label: t('operate.processes.ds.filters.errorMessage'),
+				label: t('operate.processes.filters.errorMessage'),
 				type: 'text',
 			},
 			{
@@ -147,11 +147,11 @@ const OptionalFiltersFormGroup: React.FC<Props> = ({filters, visibleFilters, onV
 			},
 			dateRangeDefinition(
 				'startDateRange',
-				t('operate.processes.ds.filters.startDateRange'),
+				t('operate.processes.filters.startDateRange'),
 				'startDateFrom',
 				'startDateTo',
 			),
-			dateRangeDefinition('endDateRange', t('operate.processes.ds.filters.endDateRange'), 'endDateFrom', 'endDateTo'),
+			dateRangeDefinition('endDateRange', t('operate.processes.filters.endDateRange'), 'endDateFrom', 'endDateTo'),
 		];
 	}, [t]);
 
@@ -183,7 +183,7 @@ const OptionalFiltersFormGroup: React.FC<Props> = ({filters, visibleFilters, onV
 			visibleFilters={visibleFilters}
 			onVisibleFilterChange={onVisibleFilterChange}
 			onFilterClear={onFilterClear}
-			getRemoveFilterLabel={(label) => t('operate.processes.ds.filters.removeFilter', {label})}
+			getRemoveFilterLabel={(label) => t('operate.processes.filters.removeFilter', {label})}
 		/>
 	);
 };

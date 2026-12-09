@@ -13,16 +13,32 @@ class OperateOperationsLogPage extends BasePage {
 		return this.page.goto(`/operate/operations-log${search}`);
 	}
 
+	get heading() {
+		return this.page.getByRole('heading', {name: 'Operations Log', level: 1});
+	}
+
 	get table() {
-		return this.page.getByTestId('operations-log-table');
+		return this.page.getByRole('table', {name: 'Operations log', exact: true});
+	}
+
+	get contentPanel() {
+		return this.page.getByRole('heading', {name: 'Operations Log', level: 2}).locator('xpath=ancestor::section[1]');
+	}
+
+	get filtersPanel() {
+		return this.page.getByRole('region', {name: 'Filter', exact: true});
 	}
 
 	get versionCombobox() {
 		return this.page.getByRole('combobox', {name: 'Version'});
 	}
 
+	get versionOptions() {
+		return this.page.getByRole('listbox');
+	}
+
 	versionOption(name: string) {
-		return this.page.getByRole('option', {name, exact: true});
+		return this.versionOptions.getByRole('option', {name, exact: true});
 	}
 
 	get decisionNamesError() {
@@ -31,6 +47,22 @@ class OperateOperationsLogPage extends BasePage {
 
 	get retryButton() {
 		return this.page.getByRole('button', {name: 'Retry decision names'});
+	}
+
+	get actorFilter() {
+		return this.page.getByRole('textbox', {name: 'Actor'});
+	}
+
+	get processFilter() {
+		return this.page.getByRole('combobox', {name: 'Name'});
+	}
+
+	get versionFilter() {
+		return this.page.getByRole('combobox', {name: 'Version'});
+	}
+
+	get tenantFilter() {
+		return this.page.getByRole('combobox', {name: 'Select a tenant'});
 	}
 }
 

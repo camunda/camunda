@@ -12,14 +12,13 @@ import {useIsMutating, useMutation, useQueryClient} from '@tanstack/react-query'
 import {useRouter} from '@tanstack/react-router';
 import {DataTable, Link} from '@camunda/design-system';
 import {LoaderCircle} from '@camunda/design-system/icons';
-import type {DecisionDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
+import {deleteResourceResponseBodySchema, type DecisionDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {DangerButton} from '#/operate/shared/OperationItem/shadcn.components/DangerButton';
 import {OperationItems} from '#/operate/shared/OperationItems/shadcn.components/OperationItems';
 import {DeleteDefinitionModal} from '#/operate/shared/DeleteDefinitionModal/shadcn.components/DeleteDefinitionModal';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
 import {request, type RequestError} from '#/shared/http/request';
 import {endpoints} from '#/shared/http/endpoints';
-import {getDecisionDefinitionName} from '../../getDecisionDefinitionName';
 import {handleOperationError} from '#/operate/shared/utils/handleOperationError';
 
 type Props = {
@@ -34,28 +33,48 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 
 	const mutationKey = ['deleteDecisionRequirements', definition.decisionRequirementsKey];
 	const isOperationRunning = useIsMutating({mutationKey}) > 0;
+	const drdName = definition.decisionRequirementsName || definition.decisionRequirementsId;
 
 	const {mutate: deleteDefinition} = useMutation<
-		void,
+		string | undefined,
 		RequestError,
 		{decisionDefinitionId: string; version: number; tenantId: string | undefined}
 	>({
 		mutationKey,
 		mutationFn: async () => {
-			const {error} = await request(
+			const {response, error} = await request(
 				endpoints.deleteResource(definition.decisionRequirementsKey, {deleteHistory: true}),
 			);
 
 			if (error !== null) {
 				throw error;
 			}
+
+			const body = deleteResourceResponseBodySchema.safeParse(await response.json().catch(() => null));
+			return body.success ? body.data.batchOperation?.batchOperationKey : undefined;
 		},
-		onSuccess: (_, {decisionDefinitionId, version, tenantId}) => {
-			notificationsStore.displayNotification({
-				kind: 'success',
-				title: t('operate.decisions.definitionDeletion.successTitle'),
-				isDismissable: true,
-			});
+		onSuccess: (batchOperationKey, {decisionDefinitionId, version, tenantId}) => {
+			notificationsStore.displayNotification(
+				batchOperationKey === undefined
+					? {
+							kind: 'success',
+							title: t('operate.decisions.definitionDeletion.successTitle'),
+							isDismissable: true,
+						}
+					: {
+							kind: 'success',
+							title: t('operate.decisions.definitionDeletion.successTitle'),
+							isDismissable: true,
+							isActionable: true,
+							actionButtonLabel: t('operate.decisions.toolbar.deleteSuccessActionLabel'),
+							onActionButtonClick: () => {
+								void router.navigate({
+									to: '/operate/batch-operations/$batchOperationKey',
+									params: {batchOperationKey},
+								});
+							},
+						},
+			);
 			const {search} = router.state.location;
 			if (
 				search.decisionDefinitionId === decisionDefinitionId &&
@@ -86,7 +105,7 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 
 	return (
 		<>
-			<div className="ml-auto flex items-center">
+			<div className="ml-auto flex items-center gap-2 pr-4">
 				{isOperationRunning && (
 					<span role="status" aria-live="polite" className="flex items-center">
 						<LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -96,9 +115,9 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 				<OperationItems>
 					<DangerButton
 						type="DELETE"
-						title={t('operate.decisions.ds.definitionDeletion.buttonTitle', {
-							name: getDecisionDefinitionName(definition),
-							version: definition.version,
+						label={t('operate.decisions.definitionDeletion.buttonLabel')}
+						title={t('operate.decisions.definitionDeletion.buttonTitle', {
+							name: drdName,
 						})}
 						disabled={isOperationRunning}
 						onClick={() => setIsDeleteModalVisible(true)}
@@ -129,7 +148,7 @@ const DecisionOperations: React.FC<Props> = ({definition}) => {
 				}
 				bodyContent={
 					<DataTable
-						aria-label={t('operate.decisions.ds.definitionDeletion.details')}
+						aria-label={t('operate.decisions.definitionDeletion.details')}
 						columns={[{id: 'drdName', header: t('operate.decisions.definitionDeletion.drdName'), accessorKey: 'name'}]}
 						data={[{name: definition.decisionRequirementsName || definition.decisionRequirementsId}]}
 					/>

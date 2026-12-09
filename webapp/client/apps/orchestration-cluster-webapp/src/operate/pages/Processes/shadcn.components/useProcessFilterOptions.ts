@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {useEffect, useMemo} from 'react';
+import {useEffect, useMemo, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
 import {keepPreviousData, useQuery, useSuspenseQuery} from '@tanstack/react-query';
 import {useNavigate} from '@tanstack/react-router';
@@ -162,7 +162,7 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		return tenantItem ?? {...first, id: first.processDefinitionId, tenantId: undefined, label: first.name};
 	}, [matchingDefinitions, process, processItems, specificTenantId, version]);
 
-	// A process or version in the URL that matches no definition is dropped, like on the Carbon page.
+	// A process or version in the URL that matches no definition is dropped.
 	const hasMatch =
 		matchingDefinitions.length > 0 &&
 		(version === undefined || matchingDefinitions.some((definition) => definition.version === version));
@@ -205,6 +205,30 @@ function useProcessFilterOptions({process, version, elementId, tenantId}: Params
 		}
 		return {kind: 'single-version', definition};
 	}, [matchingDefinitions, specificTenantId, version]);
+
+	const soleVersion =
+		version === undefined &&
+		processDefinitionSelection.kind === 'all-versions' &&
+		new Set(matchingDefinitions.map((definition) => definition.version)).size === 1
+			? matchingDefinitions[0]?.version
+			: undefined;
+	const handledSelections = useRef(new Set<string>());
+	const selectionKey = `${specificTenantId ?? ''}:${process ?? ''}`;
+	useEffect(() => {
+		if (version !== undefined) {
+			handledSelections.current.add(selectionKey);
+		}
+		if (
+			soleVersion === undefined ||
+			areDefinitionsFetching ||
+			areDefinitionsPlaceholder ||
+			handledSelections.current.has(selectionKey)
+		) {
+			return;
+		}
+		handledSelections.current.add(selectionKey);
+		void navigate({to: '.', search: (prev) => ({...prev, version: soleVersion}), replace: true});
+	}, [soleVersion, selectionKey, version, areDefinitionsFetching, areDefinitionsPlaceholder, navigate]);
 
 	// Elements are only selectable once a single, unambiguous definition version is chosen.
 	const selectedDefinitionKey =

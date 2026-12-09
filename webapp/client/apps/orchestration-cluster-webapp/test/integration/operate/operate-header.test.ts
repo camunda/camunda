@@ -44,16 +44,16 @@ test.beforeEach(({network}) => {
 });
 
 test.describe('user menu', () => {
-	test('should show the user menu as the last header control with the user name and email', async ({
-		operateIndexPage,
+	test('should show the settings menu as the last header control with the user name and email', async ({
+		operateDashboardPage,
 		page,
 	}) => {
-		await operateIndexPage.goto();
+		await operateDashboardPage.goto();
 
-		const {userMenuButton, infoSidebarToggle} = operateIndexPage.header;
+		const {userMenuButton, infoSidebarToggle} = operateDashboardPage.header;
 
 		await test.step('render the user menu as the last header control', async () => {
-			await expect(userMenuButton).toHaveAccessibleName(`User menu, ${currentUserMock.displayName}`);
+			await expect(userMenuButton).toHaveAccessibleName('Settings');
 
 			await infoSidebarToggle.focus();
 			await page.keyboard.press('Tab');
@@ -61,43 +61,39 @@ test.describe('user menu', () => {
 		});
 
 		await test.step('open the menu and show the user details', async () => {
-			await operateIndexPage.header.openUserMenu();
+			await operateDashboardPage.header.openUserMenu();
 
-			await expect(operateIndexPage.header.menu).toBeVisible();
-			await expect(operateIndexPage.header.getMenuText(currentUserMock.displayName ?? '')).toBeVisible();
-			await expect(operateIndexPage.header.getMenuText(currentUserMock.email ?? '')).toBeVisible();
+			await expect(operateDashboardPage.header.menu).toBeVisible();
+			await expect(operateDashboardPage.header.getMenuText(currentUserMock.displayName ?? '')).toBeVisible();
+			await expect(operateDashboardPage.header.getMenuText(currentUserMock.email ?? '')).toBeVisible();
 		});
 	});
 
 	test('should return focus to the user menu button when the menu opened with the mouse is closed with Escape', async ({
-		operateIndexPage,
+		operateDashboardPage,
 		page,
 	}) => {
-		await operateIndexPage.goto();
-		await operateIndexPage.header.openUserMenu();
-		await expect(operateIndexPage.header.menu).toBeVisible();
+		await operateDashboardPage.goto();
+		await operateDashboardPage.header.openUserMenu();
+		await expect(operateDashboardPage.header.menu).toBeVisible();
 
 		await page.keyboard.press('Escape');
 
-		await expect(operateIndexPage.header.menu).toBeHidden();
-		await expect(operateIndexPage.header.userMenuButton).toBeFocused();
+		await expect(operateDashboardPage.header.menu).toBeHidden();
+		await expect(operateDashboardPage.header.userMenuButton).toBeFocused();
 	});
 });
 
 test.describe('logout', () => {
-	test('should show a notification and redirect to the Operate login after clicking log out', async ({
-		network,
-		operateIndexPage,
-		page,
-	}) => {
+	test('should redirect to the Operate login after clicking log out', async ({network, operateDashboardPage, page}) => {
 		network.use(
 			mockLogoutEndpoint({
 				successResponse: new HttpResponse(null, {status: 204}),
 			}),
 		);
 
-		await operateIndexPage.goto();
-		await operateIndexPage.header.openUserMenu();
+		await operateDashboardPage.goto();
+		await operateDashboardPage.header.openUserMenu();
 
 		network.use(
 			mockCurrentUserEndpoint({
@@ -105,16 +101,20 @@ test.describe('logout', () => {
 			}),
 		);
 
-		await operateIndexPage.header.logoutMenuItem.click();
+		await operateDashboardPage.header.logoutMenuItem.click();
 
-		const logoutNotification = operateIndexPage.header.notifications.getByNotificationTitle('Log Out');
+		const logoutNotification = operateDashboardPage.header.notifications.getByToastTitle('Log Out');
 		await expect(logoutNotification).toBeVisible();
 		await expect(logoutNotification).toContainText('You are being logged out...');
+		await expect(logoutNotification).toContainText('Just now');
 
 		await expect(page).toHaveURL('/operate/login');
 	});
 
-	test('should not offer log out when the authentication does not support it', async ({network, operateIndexPage}) => {
+	test('should not offer log out when the authentication does not support it', async ({
+		network,
+		operateDashboardPage,
+	}) => {
 		network.use(
 			mockSystemConfigurationEndpoint({
 				successResponse: HttpResponse.json(
@@ -126,10 +126,45 @@ test.describe('logout', () => {
 			}),
 		);
 
-		await operateIndexPage.goto();
-		await operateIndexPage.header.openUserMenu();
+		await operateDashboardPage.goto();
+		await operateDashboardPage.header.openUserMenu();
 
-		await expect(operateIndexPage.header.menu).toBeVisible();
-		await expect(operateIndexPage.header.logoutMenuItem).toBeHidden();
+		await expect(operateDashboardPage.header.menu).toBeVisible();
+		await expect(operateDashboardPage.header.logoutMenuItem).toBeHidden();
+	});
+});
+
+test.describe('skip link', () => {
+	test('should move focus to the main content without leaving the page', async ({operateDashboardPage, page}) => {
+		await operateDashboardPage.goto();
+		await expect(page.getByRole('main')).toBeVisible();
+
+		await page.keyboard.press('Tab');
+		await expect(page.getByRole('link', {name: 'Skip to main content'})).toBeFocused();
+		await page.keyboard.press('Enter');
+
+		await expect(page.getByRole('main')).toBeFocused();
+		await expect(page).toHaveURL(/\/operate$/);
+	});
+
+	test('should move focus to the not found page content', async ({page}) => {
+		await page.goto('/operate/unknown-page');
+		await expect(page.getByRole('main')).toBeVisible();
+
+		await page.keyboard.press('Tab');
+		await expect(page.getByRole('link', {name: 'Skip to main content'})).toBeFocused();
+		await page.keyboard.press('Enter');
+
+		await expect(page.getByRole('main')).toBeFocused();
+		await expect(page).toHaveURL(/\/operate\/unknown-page$/);
+	});
+});
+
+test.describe('unknown route', () => {
+	test('should keep the Operate tab title on the not found page', async ({page}) => {
+		await page.goto('/operate/unknown-page');
+
+		await expect(page.getByRole('heading', {name: '404 - Page not found'})).toBeVisible();
+		await expect(page).toHaveTitle('Operate - Camunda');
 	});
 });

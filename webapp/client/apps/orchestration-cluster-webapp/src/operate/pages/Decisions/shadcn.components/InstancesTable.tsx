@@ -6,11 +6,11 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
-import {useState} from 'react';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
+import {useMemo, useState} from 'react';
 import {createLink} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
-import {Link} from '@camunda/design-system';
+import {Link, type DataTableColumn} from '@camunda/design-system';
 import type {DecisionInstance} from '@camunda/camunda-api-zod-schemas/8.11';
 import {PanelHeader} from '#/operate/shared/PanelHeader/shadcn.components/PanelHeader';
 import {PaginatedSortableTable} from '#/operate/shared/PaginatedSortableTable/shadcn.components/PaginatedSortableTable';
@@ -28,6 +28,8 @@ import {useBulkDelete} from './useBulkDelete';
 type Props = {
 	search: DecisionsSearch;
 };
+
+const EMPTY_VALUE = '--';
 
 const TableLink: React.FC<React.ComponentProps<'a'>> = (props) => <Link {...props} />;
 const ProcessInstanceLink = createLink(TableLink);
@@ -56,6 +58,7 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 
 	const bulkDelete = useBulkDelete({
 		selectedCount: selection.selectedCount,
+		isCountTruncated: hasMoreTotalItems && (selection.isAllSelected || selection.excludedIds.length > 0),
 		includedIds: selection.includedIds,
 		excludedIds: selection.excludedIds,
 		filter,
@@ -74,106 +77,115 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 		getClientConfig().deployment.isMultiTenancyEnabled && !isSpecificTenant(search.tenantId);
 	const hasBusinessIds = decisionInstances.some(({businessId}) => Boolean(businessId));
 
-	const columns = [
-		{
-			key: 'decisionDefinitionName',
-			label: t('operate.decisions.instancesTable.name'),
-			render: (row: DecisionInstance) => (
-				<div className="flex items-center gap-2">
-					<StateIcon
-						state={row.state}
-						data-testid={`${row.state}-icon-${row.decisionEvaluationInstanceKey}`}
-						size={20}
-					/>
-					<span className="sr-only">
-						{row.state === 'FAILED'
-							? t('operate.decisions.instancesTable.stateFailed')
-							: t('operate.decisions.instancesTable.stateEvaluated')}
-					</span>
-					<span>{row.decisionDefinitionName}</span>
-				</div>
-			),
-		},
-		{
-			key: 'decisionEvaluationInstanceKey',
-			label: t('operate.decisions.ds.instancesTable.decisionInstanceKey'),
-			render: (row: DecisionInstance) => (
-				<DecisionInstanceLink
-					to={`${OPERATE_BASE}/decisions/$decisionInstanceId` as const}
-					params={{decisionInstanceId: row.decisionEvaluationInstanceKey}}
-					title={t('operate.decisions.instancesTable.viewDecisionInstance', {
-						key: row.decisionEvaluationInstanceKey,
-					})}
-				>
-					{row.decisionEvaluationInstanceKey}
-				</DecisionInstanceLink>
-			),
-		},
-		{
-			key: 'decisionDefinitionVersion',
-			label: t('operate.decisions.instancesTable.version'),
-			render: (row: DecisionInstance) => row.decisionDefinitionVersion,
-		},
-		...(hasBusinessIds
-			? [
-					{
-						key: 'businessId',
-						sortKey: 'businessId',
-						label: t('operate.decisions.instancesTable.businessId'),
-						render: (row: DecisionInstance) => row.businessId ?? '--',
-					},
-				]
-			: []),
-		...(isTenantColumnVisible
-			? [
-					{
-						key: 'tenantId',
-						label: t('operate.decisions.instancesTable.tenant'),
-						render: (row: DecisionInstance) => row.tenantId,
-					},
-				]
-			: []),
-		{
-			key: 'evaluationDate',
-			sortKey: 'evaluationDate',
-			isDefault: true,
-			defaultOrder: 'DESC' as const,
-			label: t('operate.decisions.ds.instancesTable.evaluationDate'),
-			render: (row: DecisionInstance) => formatEvaluationDate(row.evaluationDate),
-		},
-		{
-			key: 'processInstanceKey',
-			label: t('operate.decisions.ds.instancesTable.processInstanceKey'),
-			render: (row: DecisionInstance) =>
-				row.processInstanceKey && row.processInstanceKey !== '-1' ? (
-					<ProcessInstanceLink
-						to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
-						params={{processInstanceId: row.processInstanceKey}}
-						title={t('operate.decisions.instancesTable.viewProcessInstance', {key: row.processInstanceKey})}
-						aria-label={t('operate.decisions.instancesTable.viewProcessInstance', {key: row.processInstanceKey})}
-					>
-						{row.processInstanceKey}
-					</ProcessInstanceLink>
-				) : (
-					t('operate.decisions.instancesTable.none')
+	const columns = useMemo<Array<DataTableColumn<DecisionInstance> & {id: string}>>(
+		() => [
+			{
+				id: 'decisionDefinitionName',
+				enableSorting: true,
+				header: t('operate.decisions.instancesTable.name'),
+				cell: ({row}) => (
+					<div className="flex items-center gap-2">
+						<StateIcon state={row.original.state} size={20} />
+						<span className="sr-only">
+							{row.original.state === 'FAILED'
+								? t('operate.decisions.instancesTable.stateFailed')
+								: t('operate.decisions.instancesTable.stateEvaluated')}
+						</span>
+						<span>{row.original.decisionDefinitionName}</span>
+					</div>
 				),
-		},
-	];
+			},
+			{
+				id: 'decisionEvaluationInstanceKey',
+				enableSorting: true,
+				header: t('operate.decisions.instancesTable.decisionInstanceKey'),
+				cell: ({row}) => (
+					<DecisionInstanceLink
+						to="/operate/decisions/$decisionInstanceId"
+						params={{decisionInstanceId: row.original.decisionEvaluationInstanceKey}}
+						title={t('operate.decisions.instancesTable.viewDecisionInstance', {
+							key: row.original.decisionEvaluationInstanceKey,
+						})}
+						aria-label={t('operate.decisions.instancesTable.viewDecisionInstance', {
+							key: row.original.decisionEvaluationInstanceKey,
+						})}
+					>
+						{row.original.decisionEvaluationInstanceKey}
+					</DecisionInstanceLink>
+				),
+			},
+			{
+				id: 'decisionDefinitionVersion',
+				enableSorting: true,
+				header: t('operate.decisions.instancesTable.version'),
+				cell: ({row}) => row.original.decisionDefinitionVersion,
+			},
+			...(hasBusinessIds
+				? [
+						{
+							id: 'businessId',
+							enableSorting: true,
+							header: t('operate.decisions.instancesTable.businessId'),
+							cell: ({row}) => row.original.businessId ?? EMPTY_VALUE,
+						} satisfies DataTableColumn<DecisionInstance>,
+					]
+				: []),
+			...(isTenantColumnVisible
+				? [
+						{
+							id: 'tenantId',
+							enableSorting: true,
+							header: t('operate.decisions.instancesTable.tenant'),
+							cell: ({row}) => row.original.tenantId,
+						} satisfies DataTableColumn<DecisionInstance>,
+					]
+				: []),
+			{
+				id: 'evaluationDate',
+				enableSorting: true,
+				header: t('operate.decisions.instancesTable.evaluationDate'),
+				cell: ({row}) => formatEvaluationDate(row.original.evaluationDate),
+			},
+			{
+				id: 'processInstanceKey',
+				enableSorting: true,
+				header: t('operate.decisions.instancesTable.processInstanceKey'),
+				cell: ({row}) =>
+					row.original.processInstanceKey && row.original.processInstanceKey !== '-1' ? (
+						<ProcessInstanceLink
+							to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
+							params={{processInstanceId: row.original.processInstanceKey}}
+							title={t('operate.decisions.instancesTable.viewProcessInstance', {
+								key: row.original.processInstanceKey,
+							})}
+							aria-label={t('operate.decisions.instancesTable.viewProcessInstance', {
+								key: row.original.processInstanceKey,
+							})}
+						>
+							{row.original.processInstanceKey}
+						</ProcessInstanceLink>
+					) : (
+						EMPTY_VALUE
+					),
+			},
+		],
+		[hasBusinessIds, isTenantColumnVisible, t],
+	);
 
 	const emptyState =
 		status === 'error' ? (
 			<DataLoadErrorAlert onRetry={() => void refetch()} />
 		) : (
 			<>
-				<p>{t('operate.decisions.ds.instancesTable.emptyMessage')}</p>
-				{filter === undefined && <p>{t('operate.decisions.ds.instancesTable.emptyAdditionalInfo')}</p>}
+				<p>{t('operate.decisions.instancesTable.emptyMessage')}</p>
+				{filter === undefined && <p>{t('operate.decisions.instancesTable.emptyAdditionalInfo')}</p>}
 			</>
 		);
 
 	return (
 		<section className="flex h-full flex-col">
 			<PanelHeader
-				title={t('operate.decisions.ds.instancesTable.title')}
+				title={t('operate.decisions.instancesTable.title')}
 				count={totalCount}
 				hasMoreTotalItems={hasMoreTotalItems}
 			/>
@@ -182,6 +194,8 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 				rows={decisionInstances}
 				rowKey={(row) => row.decisionEvaluationInstanceKey}
 				ariaLabel={t('operate.decisions.instancesTable.tableLabel')}
+				defaultSort={{field: 'evaluationDate', order: 'DESC'}}
+				className="[&_[data-slot=table-container]]:overflow-x-auto [&_[data-slot=table]]:min-w-[48rem]"
 				isFetching={isRefreshing}
 				emptyState={emptyState}
 				selectionType={filter === undefined ? undefined : 'checkbox'}

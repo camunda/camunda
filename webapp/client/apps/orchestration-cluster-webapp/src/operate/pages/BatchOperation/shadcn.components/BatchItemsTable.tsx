@@ -6,12 +6,12 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {cn} from '#/shared/cn';
 import {useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
 import {createLink} from '@tanstack/react-router';
-import {Alert, Button, EmptyState, Link} from '@camunda/design-system';
+import {Alert, Button, EmptyState, Link, type DataTableColumn} from '@camunda/design-system';
 import {ListChecks} from '@camunda/design-system/icons';
 import type {BatchOperationItem, BatchOperationType} from '@camunda/camunda-api-zod-schemas/8.11';
 import {PaginatedSortableTable} from '#/operate/shared/PaginatedSortableTable/shadcn.components/PaginatedSortableTable';
@@ -25,6 +25,7 @@ type Props = {
 	batchOperationKey: string;
 	batchOperationType: BatchOperationType | null | undefined;
 };
+type TableColumn = DataTableColumn<BatchOperationItem> & {id: string};
 
 const TABLE_CONTAINER_CLASSES = [
 	'[&_tr:has([data-item-outcome=failed])>td:first-child]:[box-shadow:inset_3px_0_0_var(--danger-border-strong)]',
@@ -55,7 +56,7 @@ const ProcessInstanceKeyCell: React.FC<ProcessInstanceKeyCellProps> = ({
 		<ItemKeyCell itemKey={processInstanceKey} fallbackText={fallbackText}>
 			{disableLink ? undefined : (
 				<ProcessInstanceLink
-					to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+					to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 					params={{processInstanceId: processInstanceKey}}
 					title={label}
 					aria-label={label}
@@ -85,25 +86,25 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 		refetch,
 	} = useBatchOperationItems(batchOperationKey);
 
-	const columns = useMemo(() => {
-		const state = {
-			key: 'state',
-			label: t('operate.batchOperation.itemsTable.state'),
-			render: (row: BatchOperationItem) => <StateCell item={row} />,
+	const columns = useMemo<TableColumn[]>(() => {
+		const state: TableColumn = {
+			id: 'state',
+			header: t('operate.batchOperation.itemsTable.state'),
+			cell: ({row}) => <StateCell item={row.original} />,
 		};
-		const processedDate = {
-			key: 'processedDate',
-			label: t('operate.batchOperation.itemsTable.date'),
-			render: (row: BatchOperationItem) => formatDate(row.processedDate),
+		const processedDate: TableColumn = {
+			id: 'processedDate',
+			header: t('operate.batchOperation.itemsTable.date'),
+			cell: ({row}) => formatDate(row.original.processedDate),
 		};
-		const processInstanceKey = {
-			key: 'processInstanceKey',
-			label: t('operate.batchOperation.itemsTable.processInstanceKey'),
-			render: (row: BatchOperationItem) => (
+		const processInstanceKey: TableColumn = {
+			id: 'processInstanceKey',
+			header: t('operate.batchOperation.itemsTable.processInstanceKey'),
+			cell: ({row}) => (
 				<ProcessInstanceKeyCell
-					processInstanceKey={row.processInstanceKey}
+					processInstanceKey={row.original.processInstanceKey}
 					fallbackText={t('operate.batchOperation.itemsTable.noProcessInstance')}
-					label={t('operate.batchOperation.itemsTable.viewProcessInstance', {key: row.processInstanceKey})}
+					label={t('operate.batchOperation.itemsTable.viewProcessInstance', {key: row.original.processInstanceKey})}
 				/>
 			),
 		};
@@ -111,11 +112,11 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 		if (batchOperationType === 'DELETE_DECISION_INSTANCE') {
 			return [
 				{
-					key: 'decisionInstanceKey',
-					label: t('operate.batchOperation.itemsTable.decisionInstanceKey'),
-					render: (row: BatchOperationItem) => (
+					id: 'decisionInstanceKey',
+					header: t('operate.batchOperation.itemsTable.decisionInstanceKey'),
+					cell: ({row}) => (
 						<ItemKeyCell
-							itemKey={row.itemKey}
+							itemKey={row.original.itemKey}
 							fallbackText={t('operate.batchOperation.itemsTable.noDecisionInstance')}
 						/>
 					),
@@ -128,14 +129,16 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 		if (batchOperationType === 'DELETE_PROCESS_INSTANCE') {
 			return [
 				{
-					key: 'processInstanceKey',
-					label: t('operate.batchOperation.itemsTable.processInstanceKey'),
-					render: (row: BatchOperationItem) => (
+					id: 'processInstanceKey',
+					header: t('operate.batchOperation.itemsTable.processInstanceKey'),
+					cell: ({row}) => (
 						<ProcessInstanceKeyCell
-							processInstanceKey={row.processInstanceKey}
+							processInstanceKey={row.original.processInstanceKey}
 							fallbackText={t('operate.batchOperation.itemsTable.noProcessInstance')}
-							label={t('operate.batchOperation.itemsTable.viewProcessInstance', {key: row.processInstanceKey})}
-							disableLink={row.state === 'COMPLETED'}
+							label={t('operate.batchOperation.itemsTable.viewProcessInstance', {
+								key: row.original.processInstanceKey,
+							})}
+							disableLink={row.original.state === 'COMPLETED'}
 						/>
 					),
 				},
@@ -148,10 +151,13 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 			return [
 				processInstanceKey,
 				{
-					key: 'incidentKey',
-					label: t('operate.batchOperation.itemsTable.incidentKey'),
-					render: (row: BatchOperationItem) => (
-						<ItemKeyCell itemKey={row.itemKey} fallbackText={t('operate.batchOperation.itemsTable.noIncident')} />
+					id: 'incidentKey',
+					header: t('operate.batchOperation.itemsTable.incidentKey'),
+					cell: ({row}) => (
+						<ItemKeyCell
+							itemKey={row.original.itemKey}
+							fallbackText={t('operate.batchOperation.itemsTable.noIncident')}
+						/>
 					),
 				},
 				state,
@@ -213,9 +219,9 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 						columns={columns}
 						rows={items}
 						rowKey={(row) => row.itemKey}
-						ariaLabel={t('operate.batchOperation.ds.itemsTable.tableLabel')}
-						expandRowLabel={t('operate.batchOperation.ds.itemsTable.expandFailure')}
-						collapseRowLabel={t('operate.batchOperation.ds.itemsTable.collapseFailure')}
+						ariaLabel={t('operate.batchOperation.itemsTable.tableLabel')}
+						expandRowLabel={t('operate.batchOperation.itemsTable.expandFailure')}
+						collapseRowLabel={t('operate.batchOperation.itemsTable.collapseFailure')}
 						expansion={(row) =>
 							row.errorMessage ? (
 								<p className="m-0 text-sm break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -236,8 +242,8 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 									size="sm"
 									headingLevel={3}
 									icon={<ListChecks aria-hidden />}
-									heading={t('operate.batchOperation.ds.itemsTable.emptyHeading')}
-									description={t('operate.batchOperation.ds.itemsTable.emptyDescription')}
+									heading={t('operate.batchOperation.itemsTable.emptyHeading')}
+									description={t('operate.batchOperation.itemsTable.emptyDescription')}
 								/>
 							)
 						}

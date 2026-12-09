@@ -10,6 +10,8 @@ import {useState} from 'react';
 import {afterEach, beforeEach, describe, expect} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {HttpResponse} from 'msw';
+import {useSearch} from '@tanstack/react-router';
+import {z} from 'zod';
 import {Toaster, toast} from '@camunda/design-system';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
@@ -86,12 +88,10 @@ describe('<InstancesTable /> (shadcn)', () => {
 
 		await expect.element(screen.getByText('Invoice Approval')).toBeVisible();
 		await expect.element(screen.getByText('Discount Rate')).toBeVisible();
-		await expect.element(screen.getByTestId('EVALUATED-icon-1')).toBeInTheDocument();
-		await expect.element(screen.getByTestId('FAILED-icon-2')).toBeInTheDocument();
 		await expect.element(screen.getByText('Evaluated', {exact: true})).toBeInTheDocument();
 		await expect.element(screen.getByText('Failed', {exact: true})).toBeInTheDocument();
 		await expect
-			.element(screen.getByRole('link', {name: '1'}))
+			.element(screen.getByRole('link', {name: 'View decision instance 1'}))
 			.toHaveAttribute('href', expect.stringMatching(/\/decisions\/1$/));
 	});
 
@@ -108,8 +108,8 @@ describe('<InstancesTable /> (shadcn)', () => {
 
 		const screen = await renderInstancesTable();
 
-		await expect.element(screen.getByRole('button', {name: 'Evaluation date'})).toBeVisible();
-		await expect.element(screen.getByRole('button', {name: 'Business ID'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Evaluation date'})).toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Sort by Business ID'})).not.toBeInTheDocument();
 	});
 
 	it('should show the tenant column only when multi-tenancy is enabled without a specific tenant', async ({worker}) => {
@@ -181,7 +181,7 @@ describe('<InstancesTable /> (shadcn)', () => {
 			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
 
 			await expect.element(screen.getByRole('button', {name: 'Delete'})).toBeVisible();
-			await expect.element(screen.getByText('1 item selected')).toBeVisible();
+			await expect.element(screen.getByText('1 instance selected')).toBeVisible();
 
 			await userEvent.click(screen.getByRole('button', {name: 'Discard'}));
 
@@ -201,7 +201,7 @@ describe('<InstancesTable /> (shadcn)', () => {
 			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeVisible();
 			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}));
 
-			await expect.element(screen.getByText('2 items selected')).toBeVisible();
+			await expect.element(screen.getByText('2 instances selected')).toBeVisible();
 			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).toBeChecked();
 			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
 		});
@@ -226,11 +226,11 @@ describe('<InstancesTable /> (shadcn)', () => {
 			});
 
 			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}));
-			await expect.element(screen.getByText('1 item selected')).toBeVisible();
+			await expect.element(screen.getByText('1 instance selected')).toBeVisible();
 
 			await userEvent.click(screen.getByRole('button', {name: 'Change filter'}));
 
-			await expect.element(screen.getByText('1 item selected')).not.toBeInTheDocument();
+			await expect.element(screen.getByText('1 instance selected')).not.toBeInTheDocument();
 		});
 
 		it('should delete the selected instance and show a success notification', async ({worker}) => {
@@ -274,7 +274,7 @@ describe('<InstancesTable /> (shadcn)', () => {
 		});
 	});
 
-	it('should render "None" instead of a process instance link when the process instance key is missing', async ({
+	it('should render "--" instead of a process instance link when the process instance key is missing', async ({
 		worker,
 	}) => {
 		worker.use(
@@ -283,18 +283,77 @@ describe('<InstancesTable /> (shadcn)', () => {
 
 		const screen = await renderInstancesTable();
 
-		await expect.element(screen.getByText('None')).toBeVisible();
+		await expect.element(screen.getByText('--')).toBeVisible();
 		await expect.element(screen.getByRole('link', {name: /view process instance/i})).not.toBeInTheDocument();
 	});
 
-	it('should render "None" instead of a process instance link when the process instance key is -1', async ({
-		worker,
-	}) => {
+	it('should render "--" instead of a process instance link when the process instance key is -1', async ({worker}) => {
 		worker.use(mockInstances([createDecisionInstance({decisionEvaluationInstanceKey: '1', processInstanceKey: '-1'})]));
 
 		const screen = await renderInstancesTable();
 
-		await expect.element(screen.getByText('None')).toBeVisible();
+		await expect.element(screen.getByText('--')).toBeVisible();
 		await expect.element(screen.getByRole('link', {name: /view process instance/i})).not.toBeInTheDocument();
+	});
+
+	describe('sorting', () => {
+		const UrlSyncedInstancesTable: React.FC = () => {
+			const sort = useSearch({strict: false, select: (search) => search.sort});
+			return (
+				<SizedContainer>
+					<InstancesTable search={{...BASE_SEARCH, sort}} />
+				</SizedContainer>
+			);
+		};
+
+		beforeEach(() => {
+			sessionStorage.setItem(
+				'clientConfig',
+				JSON.stringify(
+					createSystemConfiguration({
+						deployment: {
+							isMultiTenancyEnabled: true,
+							isTenantsApiEnabled: false,
+							isWaitStatesEnabled: true,
+							maxRequestSize: 0,
+						},
+					}),
+				),
+			);
+		});
+
+		it.for([
+			{header: 'Name', field: 'decisionDefinitionName'},
+			{header: 'Decision instance key', field: 'decisionEvaluationInstanceKey'},
+			{header: 'Version', field: 'decisionDefinitionVersion'},
+			{header: 'Tenant', field: 'tenantId'},
+			{header: 'Process instance key', field: 'processInstanceKey'},
+		])('should sort by $header when its header is clicked', async ({header, field}, {worker}) => {
+			worker.use(mockInstances([createDecisionInstance({decisionEvaluationInstanceKey: '1'})]));
+			const screen = await renderWithRouter(UrlSyncedInstancesTable, {path: DECISIONS_LIST_PATH});
+			await expect.element(screen.getByRole('link', {name: 'View decision instance 1'})).toBeVisible();
+
+			worker.use(
+				mockQueryDecisionInstancesEndpoint({
+					schema: z.object({sort: z.tuple([z.object({field: z.literal(field), order: z.literal('DESC')})])}),
+					successResponse: HttpResponse.json(
+						createQueryDecisionInstancesResponse({
+							items: [createDecisionInstance({decisionEvaluationInstanceKey: '2'})],
+						}),
+					),
+					failureResponse: HttpResponse.json(
+						createQueryDecisionInstancesResponse({
+							items: [createDecisionInstance({decisionEvaluationInstanceKey: '3'})],
+						}),
+					),
+				}),
+			);
+			await userEvent.click(screen.getByRole('button', {name: `Sort by ${header}`}));
+
+			await expect
+				.element(screen.getByRole('cell', {name: `Sort by ${header}`}))
+				.toHaveAttribute('aria-sort', 'descending');
+			await expect.element(screen.getByRole('link', {name: 'View decision instance 2'})).toBeVisible();
+		});
 	});
 });

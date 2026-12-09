@@ -6,14 +6,22 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {useEffect, useMemo, useState, type Dispatch, type SetStateAction} from 'react';
 import {createPortal} from 'react-dom';
 import {createLink, useNavigate} from '@tanstack/react-router';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {useMachine} from '@xstate/react';
 import {useTranslation} from 'react-i18next';
-import {Alert, Button, EmptyState as DSEmptyState, Link, Skeleton} from '@camunda/design-system';
+import {
+	Alert,
+	Button,
+	EmptyState as DSEmptyState,
+	Link,
+	Skeleton,
+	Text,
+	type DataTableColumn,
+} from '@camunda/design-system';
 import {FunnelX, ShieldAlert, Workflow} from '@camunda/design-system/icons';
 import type {
 	BatchOperationItem,
@@ -35,7 +43,7 @@ import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {useProcessInstancesSearch} from '../useProcessInstancesSearch';
 import {useProcessInstancesSelection} from '../useProcessInstancesSelection';
 import {batchOperationItemsForInstancesQueryOptions} from '../batchOperationItems.queries';
-import type {ProcessesSearch} from '../processesFilter';
+import {DEFAULT_SORT, type ProcessesSearch} from '../processesFilter';
 import {processBulkOperationMachine} from '../processBulkOperationMachine';
 import {useDiagramXml} from '../useDiagramXml';
 import {getElementName} from '../getElementName';
@@ -68,6 +76,9 @@ type Props = {
 const TABLE_CONTAINER_CLASSES = [
 	// Row hover and the ghost icon button hover share a background, so the button needs a stronger one.
 	'[&_[data-slot=icon-button]:hover:not(:disabled)]:bg-[var(--neutral-background-strong)]!',
+	'[&_td:last-child:not(:first-child)]:sticky [&_td:last-child:not(:first-child)]:right-0 [&_td:last-child:not(:first-child)]:z-[1] [&_td:last-child:not(:first-child)]:bg-[var(--neutral-background-subtle)] [&_td:last-child:not(:first-child)]:shadow-[inset_1px_0_0_var(--border)]',
+	'[&_tr:hover:not(:has([role=checkbox][aria-checked=true]))_td:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)] [&_tr:has([role=checkbox][aria-checked=true])_td:last-child:not(:first-child)]:bg-[linear-gradient(var(--accent-background-subtle),var(--accent-background-subtle))]',
+	'[&_th:last-child:not(:first-child)]:sticky [&_th:last-child:not(:first-child)]:right-0 [&_th:last-child:not(:first-child)]:z-10 [&_th:last-child:not(:first-child)]:bg-[var(--neutral-background-medium)] [&_th:last-child:not(:first-child)]:shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]!',
 ].join(' ');
 
 const OPERATION_STATE_ORDER: BatchOperationItemState[] = ['FAILED', 'ACTIVE', 'CANCELED', 'SKIPPED', 'COMPLETED'];
@@ -89,6 +100,19 @@ function getDisplayState(instance: ProcessInstance): ProcessInstanceState | 'INC
 		return 'SUSPENDED';
 	}
 	return instance.hasIncident ? 'INCIDENT' : instance.state;
+}
+
+function getFailuresByInstance(items: BatchOperationItem[]) {
+	return items
+		.filter((item) => item.state === 'FAILED')
+		.reduce((failuresByInstance, item) => {
+			if (item.processInstanceKey === null) {
+				return failuresByInstance;
+			}
+			const errors = failuresByInstance.get(item.processInstanceKey) ?? [];
+			failuresByInstance.set(item.processInstanceKey, [...errors, item.errorMessage]);
+			return failuresByInstance;
+		}, new Map<string, (string | null)[]>());
 }
 
 function getOperationStatesByInstance(items: BatchOperationItem[]) {
@@ -122,6 +146,10 @@ function getActiveOperationsByInstance(items: BatchOperationItem[]) {
 }
 
 const NO_INSTANCES: ProcessInstance[] = [];
+
+function selectOperationItems({items}: {items: BatchOperationItem[]}) {
+	return {states: getOperationStatesByInstance(items), failures: getFailuresByInstance(items)};
+}
 
 const InstancesTable: React.FC<Props> = ({
 	search,
@@ -168,10 +196,10 @@ const InstancesTable: React.FC<Props> = ({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const [operation, send] = useMachine(processBulkOperationMachine, {
-		input: {queryClient, navigate, batchOperationRoute: `${OPERATE_BASE}/batch-operations/$batchOperationKey`},
+		input: {queryClient, navigate, batchOperationRoute: '/operate/batch-operations/$batchOperationKey'},
 	});
 	const [modification, sendModification] = useMachine(processBulkOperationMachine, {
-		input: {queryClient, navigate, batchOperationRoute: `${OPERATE_BASE}/batch-operations/$batchOperationKey`},
+		input: {queryClient, navigate, batchOperationRoute: '/operate/batch-operations/$batchOperationKey'},
 	});
 	const isSubmitting = operation.matches('submitting') || modification.matches('submitting');
 	const {acceptedKey, acceptedIdentity} = operation.context;
@@ -245,13 +273,13 @@ const InstancesTable: React.FC<Props> = ({
 		page: {limit: processInstanceKeys.length},
 	} satisfies QueryBatchOperationItemsRequestBody;
 	const {
-		data: operationStates,
+		data: operationItems,
 		isLoading: areOperationItemsLoading,
 		isError: isOperationItemsError,
 	} = useQuery({
 		...batchOperationItemsForInstancesQueryOptions(operationItemsRequestBody),
 		enabled: isOperationStateColumnVisible && processInstanceKeys.length > 0,
-		select: ({items}) => getOperationStatesByInstance(items),
+		select: selectOperationItems,
 		refetchInterval: (query) =>
 			query.state.data?.items.some(({state}) => state === 'ACTIVE') ? ACTIVE_ITEMS_REFETCH_INTERVAL_MS : false,
 	});
@@ -275,127 +303,127 @@ const InstancesTable: React.FC<Props> = ({
 	// End date is only meaningful once the list can contain finished instances.
 	const listHasFinishedInstances = search.canceled || search.completed;
 
-	const columns = useMemo(
+	const columns = useMemo<Array<DataTableColumn<ProcessInstance> & {id: string}>>(
 		() => [
 			{
-				key: 'processName',
-				sortKey: 'processDefinitionName',
-				label: t('operate.processes.instancesTable.name'),
-				render: (row: ProcessInstance) => (
+				id: 'processDefinitionName',
+				enableSorting: true,
+				header: t('operate.processes.instancesTable.name'),
+				cell: ({row}) => (
 					<div className="flex items-center gap-2">
-						<StateIcon state={getDisplayState(row)} size={20} />
-						<span className="sr-only">{t(STATE_LABEL_KEYS[getDisplayState(row)])}</span>
-						<span>{row.processDefinitionName ?? row.processDefinitionId}</span>
+						<StateIcon state={getDisplayState(row.original)} size={20} />
+						<span className="sr-only">{t(STATE_LABEL_KEYS[getDisplayState(row.original)])}</span>
+						<span>{row.original.processDefinitionName ?? row.original.processDefinitionId}</span>
 					</div>
 				),
 			},
 			...(isOperationStateColumnVisible
 				? [
 						{
-							key: 'instanceOperationState',
-							label: t('operate.processes.ds.instancesTable.operationState'),
-							render: (row: ProcessInstance) =>
+							id: 'instanceOperationState',
+							header: t('operate.processes.instancesTable.operationState'),
+							cell: ({row}) =>
 								areOperationItemsLoading ? (
 									<Skeleton className="h-4 w-24" />
 								) : isOperationItemsError ? (
 									t('operate.shared.errorMessage.message')
 								) : (
-									(operationStates?.get(row.processInstanceKey) ?? '--')
+									(operationItems?.states.get(row.original.processInstanceKey) ?? '--')
 								),
-						},
+						} satisfies DataTableColumn<ProcessInstance>,
 					]
 				: []),
 			{
-				key: 'processInstanceKey',
-				sortKey: 'processInstanceKey',
-				label: t('operate.processes.ds.instancesTable.processInstanceKey'),
-				render: (row: ProcessInstance) => (
+				id: 'processInstanceKey',
+				enableSorting: true,
+				header: t('operate.processes.instancesTable.processInstanceKey'),
+				cell: ({row}) => (
 					<InstanceLink
-						to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
-						params={{processInstanceId: row.processInstanceKey}}
-						title={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
-						aria-label={t('operate.processes.instancesTable.viewInstance', {key: row.processInstanceKey})}
+						to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
+						params={{processInstanceId: row.original.processInstanceKey}}
+						title={t('operate.processes.instancesTable.viewInstance', {key: row.original.processInstanceKey})}
+						aria-label={t('operate.processes.instancesTable.viewInstance', {key: row.original.processInstanceKey})}
 					>
-						{row.processInstanceKey}
+						{row.original.processInstanceKey}
 					</InstanceLink>
 				),
 			},
 			{
-				key: 'processVersion',
-				sortKey: 'processDefinitionVersion',
-				label: t('operate.processes.instancesTable.version'),
-				render: (row: ProcessInstance) => row.processDefinitionVersion,
+				id: 'processDefinitionVersion',
+				enableSorting: true,
+				header: t('operate.processes.instancesTable.version'),
+				cell: ({row}) => row.original.processDefinitionVersion,
 			},
 			...(hasVersionTags
 				? [
 						{
-							key: 'versionTag',
-							label: t('operate.processes.ds.instancesTable.versionTag'),
-							render: (row: ProcessInstance) => row.processDefinitionVersionTag ?? '--',
-						},
+							id: 'versionTag',
+							header: t('operate.processes.instancesTable.versionTag'),
+							cell: ({row}) => row.original.processDefinitionVersionTag ?? '--',
+						} satisfies DataTableColumn<ProcessInstance>,
 					]
 				: []),
 			...(hasBusinessIds
 				? [
 						{
-							key: 'businessId',
-							sortKey: 'businessId',
-							label: t('operate.processes.instancesTable.businessId'),
-							render: (row: ProcessInstance) => row.businessId ?? '--',
-						},
+							id: 'businessId',
+							enableSorting: true,
+							header: t('operate.processes.instancesTable.businessId'),
+							cell: ({row}) => row.original.businessId ?? '--',
+						} satisfies DataTableColumn<ProcessInstance>,
 					]
 				: []),
 			...(isTenantColumnVisible
 				? [
 						{
-							key: 'tenant',
-							sortKey: 'tenantId',
-							label: t('operate.processes.instancesTable.tenant'),
-							render: (row: ProcessInstance) => row.tenantId,
-						},
+							id: 'tenantId',
+							enableSorting: true,
+							header: t('operate.processes.instancesTable.tenant'),
+							cell: ({row}) => row.original.tenantId,
+						} satisfies DataTableColumn<ProcessInstance>,
 					]
 				: []),
 			{
-				key: 'startDate',
-				sortKey: 'startDate',
-				isDefault: true,
-				defaultOrder: 'DESC' as const,
-				label: t('operate.processes.ds.instancesTable.startDate'),
-				render: (row: ProcessInstance) => formatTimestamp(row.startDate),
+				id: 'startDate',
+				enableSorting: true,
+				header: t('operate.processes.instancesTable.startDate'),
+				cell: ({row}) => formatTimestamp(row.original.startDate),
 			},
 			{
-				key: 'endDate',
-				...(listHasFinishedInstances ? {sortKey: 'endDate'} : {}),
-				label: t('operate.processes.ds.instancesTable.endDate'),
-				render: (row: ProcessInstance) => formatTimestamp(row.endDate),
+				id: 'endDate',
+				enableSorting: listHasFinishedInstances,
+				header: t('operate.processes.instancesTable.endDate'),
+				cell: ({row}) => formatTimestamp(row.original.endDate),
 			},
 			{
-				key: 'parentInstanceId',
-				sortKey: 'parentProcessInstanceKey',
-				label: t('operate.processes.ds.instancesTable.parentProcessInstanceKey'),
-				render: (row: ProcessInstance) =>
-					row.parentProcessInstanceKey ? (
+				id: 'parentProcessInstanceKey',
+				enableSorting: true,
+				header: t('operate.processes.instancesTable.parentProcessInstanceKey'),
+				cell: ({row}) =>
+					row.original.parentProcessInstanceKey ? (
 						<InstanceLink
-							to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
-							params={{processInstanceId: row.parentProcessInstanceKey}}
-							title={t('operate.processes.instancesTable.viewParentInstance', {key: row.parentProcessInstanceKey})}
+							to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
+							params={{processInstanceId: row.original.parentProcessInstanceKey}}
+							title={t('operate.processes.instancesTable.viewParentInstance', {
+								key: row.original.parentProcessInstanceKey,
+							})}
 							aria-label={t('operate.processes.instancesTable.viewParentInstance', {
-								key: row.parentProcessInstanceKey,
+								key: row.original.parentProcessInstanceKey,
 							})}
 						>
-							{row.parentProcessInstanceKey}
+							{row.original.parentProcessInstanceKey}
 						</InstanceLink>
 					) : (
 						t('operate.processes.instancesTable.none')
 					),
 			},
 			{
-				key: 'operations',
-				label: t('operate.processes.instancesTable.operations.header'),
-				render: (row: ProcessInstance) => (
+				id: 'operations',
+				header: t('operate.processes.instancesTable.operations.header'),
+				cell: ({row}) => (
 					<InstanceOperations
-						processInstance={row}
-						activeOperations={activeOperationsByInstance?.get(row.processInstanceKey) ?? []}
+						processInstance={row.original}
+						activeOperations={activeOperationsByInstance?.get(row.original.processInstanceKey) ?? []}
 					/>
 				),
 			},
@@ -405,7 +433,7 @@ const InstancesTable: React.FC<Props> = ({
 			isOperationStateColumnVisible,
 			areOperationItemsLoading,
 			isOperationItemsError,
-			operationStates,
+			operationItems,
 			hasVersionTags,
 			hasBusinessIds,
 			isTenantColumnVisible,
@@ -418,7 +446,7 @@ const InstancesTable: React.FC<Props> = ({
 	const clearFiltersButton =
 		onClearFilters === undefined ? undefined : (
 			<Button size="sm" onClick={onClearFilters}>
-				{t('operate.shared.ds.clearFilters')}
+				{t('operate.shared.clearFilters')}
 			</Button>
 		);
 	const emptyState = isError ? (
@@ -446,8 +474,8 @@ const InstancesTable: React.FC<Props> = ({
 			size="sm"
 			headingLevel={3}
 			icon={<FunnelX aria-hidden />}
-			heading={t('operate.processes.ds.instancesTable.emptyNoStateHeading')}
-			description={t('operate.processes.ds.instancesTable.emptyAdditionalInfo')}
+			heading={t('operate.processes.instancesTable.emptyNoStateHeading')}
+			description={t('operate.processes.instancesTable.emptyAdditionalInfo')}
 			action={clearFiltersButton}
 		/>
 	) : onClearFilters === undefined && mode === 'list' ? (
@@ -455,29 +483,29 @@ const InstancesTable: React.FC<Props> = ({
 			size="sm"
 			headingLevel={3}
 			icon={<Workflow aria-hidden />}
-			heading={t('operate.processes.ds.instancesTable.emptyDefaultHeading')}
-			description={t('operate.processes.ds.instancesTable.emptyDefaultDescription')}
+			heading={t('operate.processes.instancesTable.emptyDefaultHeading')}
+			description={t('operate.processes.instancesTable.emptyDefaultDescription')}
 		/>
 	) : (
 		<DSEmptyState
 			size="sm"
 			headingLevel={3}
 			icon={<FunnelX aria-hidden />}
-			heading={t('operate.processes.ds.instancesTable.emptyMessage')}
-			description={t('operate.processes.ds.instancesTable.emptyFilteredDescription')}
+			heading={t('operate.processes.instancesTable.emptyMessage')}
+			description={t('operate.processes.instancesTable.emptyFilteredDescription')}
 			action={clearFiltersButton}
 		/>
 	);
 
 	return (
-		<section className="flex h-full flex-col" aria-label={t('operate.processes.ds.instancesTable.panelLabel')}>
+		<section className="flex h-full flex-col" aria-label={t('operate.processes.instancesTable.panelLabel')}>
 			{areOperationItemsLoading && (
 				<span className="sr-only" role="status" aria-live="polite">
-					{t('operate.processes.ds.instancesTable.operationStateLoading')}
+					{t('operate.processes.instancesTable.operationStateLoading')}
 				</span>
 			)}
 			<PanelHeader
-				title={t('operate.processes.ds.instancesTable.title')}
+				title={t('operate.processes.instancesTable.title')}
 				count={totalCount}
 				hasMoreTotalItems={hasMoreTotalItems}
 			/>
@@ -486,10 +514,26 @@ const InstancesTable: React.FC<Props> = ({
 				rows={processInstances}
 				rowKey={(row) => row.processInstanceKey}
 				ariaLabel={t('operate.processes.instancesTable.tableLabel')}
+				defaultSort={DEFAULT_SORT[0]}
+				expansion={
+					isOperationStateColumnVisible
+						? (row) => {
+								const failures = operationItems?.failures.get(row.processInstanceKey);
+								return failures === undefined ? null : (
+									<Text as="p" variant="body-sm" className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+										<strong>{t('operate.processes.instancesTable.failureDetails')}</strong>{' '}
+										{failures.map((error) => error ?? t('operate.processes.instancesTable.operationFailed')).join('\n')}
+									</Text>
+								);
+							}
+						: undefined
+				}
+				expandRowLabel={t('operate.processes.instancesTable.expandFailure')}
+				collapseRowLabel={t('operate.processes.instancesTable.collapseFailure')}
 				isFetching={isRefreshing}
 				emptyState={emptyState}
 				selectionType="checkbox"
-				selectAllLabel={t('operate.processes.ds.toolbar.selectAll')}
+				selectAllLabel={t('operate.processes.toolbar.selectAll')}
 				selectRowLabel={(key) => t('operate.processes.toolbar.selectRow', {key})}
 				checkIsAllSelected={() => selection.isAllSelected}
 				checkIsIndeterminate={() => !selection.isAllSelected && selection.selectedCount > 0}

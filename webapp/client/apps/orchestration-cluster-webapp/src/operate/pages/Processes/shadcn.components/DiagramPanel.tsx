@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import kebabCase from 'lodash/kebabCase';
 import {useContext, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {BusinessObjects} from 'bpmn-js/lib/NavigatedViewer';
@@ -190,29 +191,29 @@ const DiagramPanel: React.FC<Props> = ({
 		switch (processDefinitionSelection.kind) {
 			case 'all-versions':
 				return {
-					heading: t('operate.processes.ds.diagramPanel.multipleVersionsSelected', {name: selectedDefinitionName}),
-					description: t('operate.processes.ds.diagramPanel.selectSingleVersion'),
+					heading: t('operate.processes.diagramPanel.multipleVersionsSelected', {name: selectedDefinitionName}),
+					description: t('operate.processes.diagramPanel.selectSingleVersion'),
 				};
 			case 'multiple-tenants':
 				return {
-					heading: t('operate.processes.ds.diagramPanel.multipleTenantsSelected', {name: selectedDefinitionName}),
-					description: t('operate.processes.ds.diagramPanel.selectSingleTenant'),
+					heading: t('operate.processes.diagramPanel.multipleTenantsSelected', {name: selectedDefinitionName}),
+					description: t('operate.processes.diagramPanel.selectSingleTenant'),
 				};
 			case 'single-version':
 				return {
 					heading: t('operate.processInstance.diagram.noDiagram'),
-					description: t('operate.processInstance.ds.diagram.noDiagramDescription'),
+					description: t('operate.processInstance.diagram.noDiagramDescription'),
 				};
 			default:
 				return {
-					heading: t('operate.processes.ds.diagramPanel.noProcessSelected'),
-					description: t('operate.processes.ds.diagramPanel.selectProcessInFilters'),
+					heading: t('operate.processes.diagramPanel.noProcessSelected'),
+					description: t('operate.processes.diagramPanel.selectProcessInFilters'),
 				};
 		}
 	};
 
 	return (
-		<section aria-label={t('operate.processes.ds.diagramPanel.ariaLabel')} className="flex h-full flex-col">
+		<section aria-label={t('operate.processes.diagramPanel.ariaLabel')} className="flex h-full flex-col">
 			<DiagramHeader processDefinitionSelection={processDefinitionSelection} />
 			<DiagramShell
 				status={getStatus()}
@@ -223,6 +224,14 @@ const DiagramPanel: React.FC<Props> = ({
 					<Diagram
 						key={selectedDefinitionKey}
 						xml={diagramData.xml}
+						download={
+							processDefinitionSelection.kind === 'single-version'
+								? {
+										xml: diagramData.xml,
+										filename: `${kebabCase(processDefinitionSelection.definition.name || processDefinitionSelection.definition.processDefinitionId)}_v${processDefinitionSelection.definition.version}.bpmn`,
+									}
+								: undefined
+						}
 						selectedElementIds={
 							isModificationMode
 								? [elementId, selectedTargetElementId].filter((id): id is string => id !== undefined)

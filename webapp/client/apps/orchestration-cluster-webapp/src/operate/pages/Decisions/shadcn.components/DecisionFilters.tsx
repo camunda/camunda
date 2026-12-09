@@ -41,7 +41,8 @@ const DecisionFilters: React.FC<Props> = ({
 }) => {
 	const {t} = useTranslation();
 	const navigate = useNavigate();
-	const {decisionOptions, versions} = useDecisionFilterOptions({
+	const isMultiTenancyEnabled = getClientConfig().deployment.isMultiTenancyEnabled;
+	const {comboboxOptions, decisionOptions, selectedValue, fallbackSelection, versions} = useDecisionFilterOptions({
 		decisionDefinitionId,
 		decisionDefinitionVersion,
 		tenantId,
@@ -52,11 +53,12 @@ const DecisionFilters: React.FC<Props> = ({
 			: decisionDefinitionVersion === undefined
 				? ALL_VERSIONS
 				: String(decisionDefinitionVersion);
+	const versionHelpId = 'decision-version-filter-help';
 
 	return (
 		<div className="flex flex-col gap-8">
 			<div className="flex flex-col gap-5">
-				{getClientConfig().deployment.isMultiTenancyEnabled && (
+				{isMultiTenancyEnabled && (
 					<section className="flex flex-col gap-3">
 						<Heading as="h3" variant="heading-xs">
 							{t('operate.decisions.filters.tenant')}
@@ -74,17 +76,20 @@ const DecisionFilters: React.FC<Props> = ({
 							id="decision-name-filter"
 							className="w-full"
 							size="sm"
-							options={decisionOptions}
-							value={decisionDefinitionId ?? ''}
-							placeholder={t('operate.decisions.ds.filters.searchByName')}
-							searchPlaceholder={t('operate.decisions.ds.filters.searchByName')}
+							options={comboboxOptions}
+							value={fallbackSelection === undefined ? selectedValue : ''}
+							disabled={isMultiTenancyEnabled && tenantId === undefined}
+							placeholder={fallbackSelection?.label ?? t('operate.decisions.filters.searchByName')}
+							searchPlaceholder={t('operate.decisions.filters.searchByName')}
 							onValueChange={(value) => {
+								const option = decisionOptions.find((candidate) => candidate.value === value);
 								void navigate({
 									to: '.',
 									search: (prev) => ({
 										...prev,
-										decisionDefinitionId: value,
-										decisionDefinitionVersion: value === decisionDefinitionId ? decisionDefinitionVersion : undefined,
+										...(option?.tenantId === undefined ? {} : {tenantId: option.tenantId}),
+										decisionDefinitionId: option?.decisionDefinitionId,
+										decisionDefinitionVersion: option?.version,
 									}),
 								});
 							}}
@@ -105,8 +110,13 @@ const DecisionFilters: React.FC<Props> = ({
 								});
 							}}
 						>
-							<SelectTrigger id="decision-version-filter" size="sm" className="w-full">
-								<SelectValue placeholder={t('operate.decisions.ds.filters.selectVersion')} />
+							<SelectTrigger
+								id="decision-version-filter"
+								size="sm"
+								className="w-full"
+								aria-describedby={decisionDefinitionId === undefined ? versionHelpId : undefined}
+							>
+								<SelectValue placeholder={t('operate.decisions.filters.selectVersion')} />
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value={ALL_VERSIONS}>{t('operate.decisions.filters.allVersions')}</SelectItem>
@@ -117,12 +127,17 @@ const DecisionFilters: React.FC<Props> = ({
 								))}
 							</SelectContent>
 						</Select>
+						{decisionDefinitionId === undefined && (
+							<p id={versionHelpId} className="text-sm text-muted-foreground">
+								{t('operate.decisions.filters.versionDisabledReason')}
+							</p>
+						)}
 					</div>
 				</section>
 			</div>
 			<section className="flex flex-col gap-3">
 				<Heading as="h3" variant="heading-xs">
-					{t('operate.decisions.ds.filters.instancesStates')}
+					{t('operate.decisions.filters.instancesStates')}
 				</Heading>
 				<div className="flex flex-col gap-2">
 					<Label htmlFor="filter-evaluated" className="cursor-pointer font-normal">

@@ -8,7 +8,7 @@
 
 import {useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {EmptyState} from '@camunda/design-system';
+import {EmptyState, type DataTableColumn} from '@camunda/design-system';
 import {FunnelX, MousePointerClick, ScrollText} from '@camunda/design-system/icons';
 import {
 	auditLogSortFieldEnum,
@@ -93,6 +93,52 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 	});
 	useAuditLogsErrorNotification(error, dataUpdatedAt);
 
+	const columns = useMemo<Array<DataTableColumn<AuditLog> & {id: string}>>(
+		() => [
+			{
+				id: 'result',
+				header: t('operate.processInstance.operationsLog.table.result'),
+				cell: ({row}) => <CellResult item={row.original} />,
+			},
+			{
+				id: 'operationType',
+				header: t('operate.processInstance.operationsLog.table.operationType'),
+				enableSorting: true,
+				cell: ({row}) => spaceAndCapitalize(row.original.operationType),
+			},
+			{
+				id: 'entityType',
+				header: t('operate.processInstance.operationsLog.table.entityType'),
+				enableSorting: true,
+				cell: ({row}) => spaceAndCapitalize(row.original.entityType),
+			},
+			{
+				id: 'entityKey',
+				header: t('operate.processInstance.operationsLog.table.entityKey'),
+				enableSorting: true,
+				cell: ({row}) => <CellEntityKey item={row.original} tenantId={pageSearch.tenantId} />,
+			},
+			{
+				id: 'actorId',
+				header: t('operate.operationsLog.table.actor'),
+				enableSorting: true,
+				cell: ({row}) => <CellActor item={row.original} />,
+			},
+			{
+				id: 'timestamp',
+				header: t('operate.operationsLog.table.date'),
+				enableSorting: true,
+				cell: ({row}) => formatTimestamp(row.original.timestamp),
+			},
+			{
+				id: 'comment',
+				header: t('operate.operationsLog.table.details'),
+				cell: ({row}) => <CellComment item={row.original} setDetailsModal={setDetailsModal} />,
+			},
+		],
+		[pageSearch.tenantId, t],
+	);
+
 	if (isFetchingElementError) {
 		return <DataLoadErrorAlert onRetry={() => void refetchElement()} />;
 	}
@@ -106,13 +152,13 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 					icon={<MousePointerClick aria-hidden />}
 					heading={t(
 						hasMultipleInstances
-							? 'operate.processInstance.ds.operationsLog.multiInstanceHeading'
-							: 'operate.processInstance.ds.operationsLog.noInstancesHeading',
+							? 'operate.processInstance.operationsLog.multiInstanceHeading'
+							: 'operate.processInstance.operationsLog.noInstancesHeading',
 					)}
 					description={t(
 						hasMultipleInstances
 							? 'operate.processInstance.operationsLog.multiInstance'
-							: 'operate.processInstance.ds.operationsLog.noInstancesDescription',
+							: 'operate.processInstance.operationsLog.noInstancesDescription',
 					)}
 				/>
 			</CenteredContent>
@@ -124,51 +170,6 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 	const auditLogs = data?.pages.flatMap((page) => page.items) ?? [];
 	const isLoadingScope = !isScopeResolved || isPending || (isPlaceholderData && isFetching && auditLogs.length === 0);
 
-	const columns = [
-		{
-			key: 'result',
-			label: t('operate.processInstance.operationsLog.table.result'),
-			render: (row: AuditLog) => <CellResult item={row} />,
-		},
-		{
-			key: 'operationType',
-			label: t('operate.processInstance.operationsLog.table.operationType'),
-			sortKey: 'operationType',
-			render: (row: AuditLog) => spaceAndCapitalize(row.operationType),
-		},
-		{
-			key: 'entityType',
-			label: t('operate.processInstance.operationsLog.table.entityType'),
-			sortKey: 'entityType',
-			render: (row: AuditLog) => spaceAndCapitalize(row.entityType),
-		},
-		{
-			key: 'entityKey',
-			label: t('operate.processInstance.operationsLog.table.entityKey'),
-			sortKey: 'entityKey',
-			render: (row: AuditLog) => <CellEntityKey item={row} tenantId={pageSearch.tenantId} />,
-		},
-		{
-			key: 'user',
-			label: t('operate.operationsLog.table.actor'),
-			sortKey: 'actorId',
-			render: (row: AuditLog) => <CellActor item={row} />,
-		},
-		{
-			key: 'timestamp',
-			label: t('operate.operationsLog.table.date'),
-			sortKey: 'timestamp',
-			isDefault: true,
-			defaultOrder: 'DESC' as const,
-			render: (row: AuditLog) => formatTimestamp(row.timestamp),
-		},
-		{
-			key: 'comment',
-			label: t('operate.operationsLog.table.details'),
-			render: (row: AuditLog) => <CellComment item={row} setDetailsModal={setDetailsModal} />,
-		},
-	];
-
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<ProcessInstanceOperationsLogFilters search={search} />
@@ -177,6 +178,7 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 					ariaLabel={t('operate.processInstance.operationsLog.list')}
 					className="[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td:last-child]:shadow-[inset_1px_0_0_var(--border)] [&_td:last-child]:sticky [&_td:last-child]:right-0 [&_td:last-child]:z-[1] [&_td:last-child]:bg-[var(--neutral-background-subtle)] [&_tr:hover_td:last-child]:bg-[var(--neutral-background-medium)] [&_th:last-child]:shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]! [&_th:last-child]:sticky [&_th:last-child]:right-0 [&_th:last-child]:z-10 [&_th:last-child]:bg-[var(--neutral-background-medium)]"
 					columns={columns}
+					defaultSort={DEFAULT_SORT}
 					rows={error === null && isScopeResolved ? auditLogs : []}
 					rowKey={(row) => row.auditLogKey}
 					emptyState={
@@ -186,16 +188,16 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 									size="sm"
 									headingLevel={3}
 									icon={<FunnelX aria-hidden />}
-									heading={t('operate.processInstance.ds.operationsLog.noMatchesHeading')}
-									description={t('operate.processInstance.ds.operationsLog.noMatchesDescription')}
+									heading={t('operate.processInstance.operationsLog.noMatchesHeading')}
+									description={t('operate.processInstance.operationsLog.noMatchesDescription')}
 								/>
 							) : (
 								<EmptyState
 									size="sm"
 									headingLevel={3}
 									icon={<ScrollText aria-hidden />}
-									heading={t('operate.processInstance.ds.operationsLog.emptyHeading')}
-									description={t('operate.processInstance.ds.operationsLog.emptyDescription')}
+									heading={t('operate.processInstance.operationsLog.emptyHeading')}
+									description={t('operate.processInstance.operationsLog.emptyDescription')}
 								/>
 							)
 						) : (

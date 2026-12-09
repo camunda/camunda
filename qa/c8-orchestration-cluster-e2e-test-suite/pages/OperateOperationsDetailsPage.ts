@@ -26,7 +26,6 @@ const CANCEL_ACCEPTANCE_TIMEOUT_MS = 240_000;
 
 export class OperateOperationsDetailsPage {
   private page: Page;
-  private tileElement: Locator;
   readonly state: Locator;
   readonly summaryOfItems: Locator;
   readonly forbiddenMessage: Locator;
@@ -43,16 +42,18 @@ export class OperateOperationsDetailsPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.tileElement = this.page.locator('.cds--tile');
-    this.state = this.tileElement
-      .filter({hasText: 'State'})
-      .getByRole('status', {name: /Batch operation status:/});
-    this.summaryOfItems = this.tileElement
-      .filter({hasText: 'Summary of items'})
-      .getByRole('status');
-    this.summaryTile = this.tileElement.filter({hasText: 'Summary of items'});
-    this.actorTile = this.tileElement.filter({hasText: 'Actor'});
-    this.startDateTile = this.tileElement.filter({hasText: 'Start date'});
+    // DS tiles are plain containers whose first child is the label, so each
+    // tile is the parent of its label. The tiles precede the items table,
+    // whose "Batch state" column header would otherwise also match.
+    const tile = (label: string) =>
+      page.getByText(label, {exact: true}).first().locator('xpath=..');
+    this.state = tile('Batch state').getByRole('status', {
+      name: /Batch operation status:/,
+    });
+    this.summaryTile = tile('Summary of items');
+    this.summaryOfItems = this.summaryTile.getByRole('status');
+    this.actorTile = tile('Actor');
+    this.startDateTile = tile('Start date');
     this.forbiddenMessage = page.getByText(/403 - You do not have permission/);
     this.backButton = page.getByRole('button', {
       name: 'Back to batch operations',

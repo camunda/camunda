@@ -13,21 +13,25 @@ import {
 	isProcessInstanceWaitStateStatisticsEnabled,
 	useProcessInstanceWaitStateStatistics,
 } from '../processInstance.queries';
+import {useDiagramXml} from '#/operate/pages/Processes/useDiagramXml';
 import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSelection';
+import {useProcessInstanceModification} from '../useProcessInstanceModification';
 import {useProcessInstancePage} from '../useProcessInstancePage';
 import {useSelectionIncidentsCount} from '../useSelectionIncidentsCount';
 import {getHiddenTabRedirect, getVisibleProcessInstanceTabs, type ProcessInstanceTab} from './processInstanceTabs';
 
 const REDIRECT_PATHS = {
-	incidents: '/operate-preview/processes/$processInstanceId/incidents',
-	details: '/operate-preview/processes/$processInstanceId/details',
-	variables: '/operate-preview/processes/$processInstanceId/variables',
+	incidents: '/operate/processes/$processInstanceId/incidents',
+	details: '/operate/processes/$processInstanceId/details',
+	variables: '/operate/processes/$processInstanceId/variables',
 } as const;
 
 function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop: boolean) {
 	const navigate = useNavigate();
 	const {processInstanceId, processInstance} = useProcessInstancePage();
-	const {hasSelection, resolvedElementInstance} = useProcessInstanceElementSelection();
+	const {hasSelection, resolvedElementInstance, selectedElementId} = useProcessInstanceElementSelection();
+	const {isModificationModeEnabled} = useProcessInstanceModification();
+	const {data: diagram, isPending: isDiagramPending} = useDiagramXml(processInstance.processDefinitionKey);
 	const {data: waitStateStatistics, isError: isWaitStateError} = useProcessInstanceWaitStateStatistics(processInstance);
 	const incidentsCount = useSelectionIncidentsCount(processInstance);
 	const isProcessLevelWaiting = hasProcessLevelWaitState(waitStateStatistics, processInstance.processDefinitionId);
@@ -64,11 +68,24 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 		}
 	}, [redirectTarget, navigate, processInstanceId]);
 
-	const hadSelection = useRef(hasSelection);
+	const previousSelection = useRef({processInstanceId, hasSelection, elementId: selectedElementId});
 	useEffect(() => {
-		const selectionStarted = hasSelection && !hadSelection.current;
-		hadSelection.current = hasSelection;
-		if (selectionStarted && activeTab === 'history' && !isDesktop) {
+		const previous = previousSelection.current;
+		if (previous.processInstanceId !== processInstanceId) {
+			previousSelection.current = {processInstanceId, hasSelection, elementId: selectedElementId};
+			return;
+		}
+		const isFirstSelection = hasSelection && !previous.hasSelection;
+		const hasSwitchedElement =
+			previous.elementId !== null && selectedElementId !== null && previous.elementId !== selectedElementId;
+		if (hasSwitchedElement && !isFirstSelection && isDiagramPending) {
+			return;
+		}
+		const isSwitchingToCallActivity =
+			hasSwitchedElement && diagram?.businessObjects[selectedElementId]?.$type === 'bpmn:CallActivity';
+		previousSelection.current = {processInstanceId, hasSelection, elementId: selectedElementId};
+		const shouldOpenTab = isFirstSelection || isSwitchingToCallActivity;
+		if (shouldOpenTab && !isModificationModeEnabled) {
 			void navigate({
 				to: REDIRECT_PATHS[hasIncidentsTab ? 'incidents' : 'details'],
 				params: {processInstanceId},
@@ -77,7 +94,16 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 				replace: true,
 			});
 		}
-	}, [hasSelection, activeTab, isDesktop, hasIncidentsTab, navigate, processInstanceId]);
+	}, [
+		hasSelection,
+		selectedElementId,
+		hasIncidentsTab,
+		diagram,
+		isDiagramPending,
+		isModificationModeEnabled,
+		navigate,
+		processInstanceId,
+	]);
 
 	return {visibleTabs, incidentsCount, isActiveTabHidden: !visibleTabs.includes(activeTab)};
 }

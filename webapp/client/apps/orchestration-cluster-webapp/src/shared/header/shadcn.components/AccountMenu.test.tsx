@@ -17,6 +17,7 @@ import {AccountMenu} from './AccountMenu';
 describe('User info', () => {
 	afterEach(async () => {
 		themeStore.reset();
+		vi.unstubAllEnvs();
 		await i18n.changeLanguage('en');
 		localStorage.clear();
 	});
@@ -27,6 +28,26 @@ describe('User info', () => {
 		await userEvent.click(screen.getByRole('button', {name: 'Settings'}));
 
 		await expect.element(screen.getByText('Demo User')).toBeVisible();
+	});
+
+	it('should render user email', async () => {
+		const screen = await render(
+			<AccountMenu displayName="Demo User" email="demo@example.com" canLogout onLogout={() => {}} />,
+		);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Settings'}));
+
+		await expect.element(screen.getByText('demo@example.com')).toBeVisible();
+	});
+
+	it('should show the app version and copyright', async () => {
+		vi.stubEnv('VITE_VERSION', '8.10.1');
+		const screen = await render(<AccountMenu displayName="Demo User" canLogout onLogout={() => {}} />);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Settings'}));
+
+		await expect.element(screen.getByText('Version 8.10.1')).toBeVisible();
+		await expect.element(screen.getByText(/© Camunda Services GmbH \d{4}\. All rights reserved\./)).toBeVisible();
 	});
 
 	it('should render language selection dropdown', async () => {

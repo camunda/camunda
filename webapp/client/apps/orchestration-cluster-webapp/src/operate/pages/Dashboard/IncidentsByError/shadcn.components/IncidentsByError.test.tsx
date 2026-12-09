@@ -8,7 +8,7 @@
 
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
-import {afterEach, describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {HttpResponse} from 'msw';
 import {z} from 'zod';
 import {userEvent} from 'vitest/browser';
@@ -32,6 +32,8 @@ const REQUEST_SCHEMA = z.object({
 		from: z.number().optional(),
 	}),
 });
+const LONG_ERROR_MESSAGE = `${'word '.repeat(25)}tail that exceeds the limit`;
+const TRUNCATED_ERROR_MESSAGE = 'word+'.repeat(19) + 'word';
 const FAILURE_RESPONSE = new HttpResponse(null, {status: 400});
 const ERROR_RESPONSE = new HttpResponse(null, {status: 500});
 
@@ -87,8 +89,13 @@ const PAGE_2_RESPONSE = HttpResponse.json(
 );
 
 describe('<IncidentsByError />', () => {
+	beforeEach(() => {
+		sessionStorage.setItem('clientConfig', JSON.stringify(createSystemConfiguration()));
+	});
+
 	afterEach(() => {
 		sessionStorage.clear();
+		vi.useRealTimers();
 	});
 
 	it('should render the list of incidents by error', async ({worker}) => {
@@ -100,7 +107,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect.element(screen.getByText('Alpha Connection Timeout')).toBeVisible();
 		await expect.element(screen.getByText('Beta Null Pointer')).toBeVisible();
@@ -122,7 +129,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect.element(screen.getByText('Page Two Only Error')).toBeVisible();
 		await expect.element(screen.getByText('Alpha Connection Timeout')).toBeVisible();
@@ -143,7 +150,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect
 			.element(screen.getByTestId('incident-byError').getByRole('link').nth(0))
@@ -151,6 +158,53 @@ describe('<IncidentsByError />', () => {
 		await expect
 			.element(screen.getByTestId('incident-byError').getByRole('link').nth(1))
 			.toHaveAttribute('href', expect.stringContaining('errorMessage=Connection+timeout&incidentErrorHashCode=0'));
+	});
+
+	it('should truncate long error messages in row and expanded process drill-down links', async ({worker}) => {
+		worker.use(
+			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [
+							createIncidentProcessInstanceStatisticsByError({errorMessage: LONG_ERROR_MESSAGE, errorHashCode: 7}),
+						],
+						page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [
+							createIncidentProcessInstanceStatisticsByDefinition({
+								processDefinitionId: 'orders',
+								processDefinitionName: 'Orders',
+								processDefinitionVersion: 2,
+							}),
+						],
+						page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+		);
+
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+
+		await expect
+			.element(screen.getByRole('link', {name: /tail that exceeds the limit/}))
+			.toHaveAttribute(
+				'href',
+				expect.stringContaining(`errorMessage=${TRUNCATED_ERROR_MESSAGE}&incidentErrorHashCode=7`),
+			);
+
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+
+		await expect
+			.element(screen.getByRole('link', {name: /Orders/}))
+			.toHaveAttribute(
+				'href',
+				expect.stringContaining(`errorMessage=${TRUNCATED_ERROR_MESSAGE}&incidentErrorHashCode=7`),
+			);
 	});
 
 	it('should preserve incident hash and tenant for expanded process links', async ({worker}) => {
@@ -211,7 +265,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
 		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
 
@@ -233,6 +287,122 @@ describe('<IncidentsByError />', () => {
 			);
 	});
 
+	const ALPHA_ERROR_RESPONSE = HttpResponse.json(
+		createPaginatedResponse({
+			items: [createIncidentProcessInstanceStatisticsByError({errorHashCode: 1, errorMessage: 'Alpha'})],
+			page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+		}),
+	);
+	const ORDERS_V2_RESPONSE = HttpResponse.json(
+		createPaginatedResponse({
+			items: [
+				createIncidentProcessInstanceStatisticsByDefinition({
+					processDefinitionId: 'orders',
+					processDefinitionName: 'Orders',
+					processDefinitionVersion: 2,
+					processDefinitionKey: 'orders-v2',
+				}),
+			],
+			page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+		}),
+	);
+	const ORDERS_V3_RESPONSE = HttpResponse.json(
+		createPaginatedResponse({
+			items: [
+				createIncidentProcessInstanceStatisticsByDefinition({
+					processDefinitionId: 'orders',
+					processDefinitionName: 'Orders',
+					processDefinitionVersion: 3,
+					processDefinitionKey: 'orders-v3',
+				}),
+			],
+			page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+		}),
+	);
+
+	it('should show refreshed incident details when the parent refreshes while expanded', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+		worker.use(
+			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({successResponse: ALPHA_ERROR_RESPONSE}),
+			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V2_RESPONSE}),
+		);
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 2/})).toBeVisible();
+
+		worker.use(mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V3_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 3/})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 2/})).not.toBeInTheDocument();
+	});
+
+	it('should show incident details once a parent refresh recovers from an initial detail failure', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+		worker.use(
+			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({successResponse: ALPHA_ERROR_RESPONSE}),
+			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ERROR_RESPONSE}),
+		);
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+		await expect.element(screen.getByRole('alert')).toHaveTextContent('Failed to load incident details');
+
+		worker.use(mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V3_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 3/})).toBeVisible();
+		await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('should show fresh incident details when reopening a row after the parent refreshed while collapsed', async ({
+		worker,
+	}) => {
+		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+		worker.use(
+			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({successResponse: ALPHA_ERROR_RESPONSE}),
+			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V2_RESPONSE}),
+		);
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 2/})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Collapse row'}));
+
+		worker.use(mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V3_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 3/})).toBeVisible();
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 2/})).not.toBeInTheDocument();
+	});
+
+	it('should show an error and keep focus in the row when a refresh fails', async ({worker}) => {
+		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+		worker.use(
+			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({successResponse: ALPHA_ERROR_RESPONSE}),
+			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V2_RESPONSE}),
+		);
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
+		await expect.element(screen.getByRole('button', {name: 'Expand row'})).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Expand row'}));
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 2/})).toBeVisible();
+		await userEvent.tab();
+		await userEvent.tab();
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 2/})).toHaveFocus();
+
+		worker.use(mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ERROR_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+		await expect.element(screen.getByRole('alert')).toHaveTextContent('Failed to load incident details');
+		await expect.element(screen.getByRole('button', {name: 'Collapse row'})).toHaveFocus();
+
+		worker.use(mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({successResponse: ORDERS_V3_RESPONSE}));
+		await vi.advanceTimersByTimeAsync(5000);
+		await expect.element(screen.getByRole('link', {name: /Orders.*version 3/})).toBeVisible();
+		await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+	});
+
 	it('should show an error state when the request fails', async ({worker}) => {
 		worker.use(
 			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
@@ -240,7 +410,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect.element(screen.getByRole('table', {name: 'Process incidents by error message'})).toBeVisible();
 		await expect.element(screen.getByText("Couldn't fetch data")).toBeVisible();
@@ -255,7 +425,7 @@ describe('<IncidentsByError />', () => {
 			}),
 		);
 
-		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate-preview'});
+		const screen = await renderWithRouter(() => <IncidentsByError />, {path: '/operate'});
 
 		await expect.element(screen.getByRole('heading', {name: 'Process incidents by error message'})).toBeVisible();
 		await expect.element(screen.getByText('Your processes are healthy')).toBeVisible();

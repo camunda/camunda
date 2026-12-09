@@ -19,7 +19,7 @@ import type {
 import {getBootConfig} from '#/shared/config/getBootConfig';
 import {getClientConfig} from '#/shared/config/getClientConfig';
 import {mergePathname} from '#/shared/http/mergePathname';
-import {OPERATE_BASE} from '#/shared/operateBase';
+import {OPERATE_PROCESSES_BASE} from '#/shared/operateBase';
 import {CenteredContent} from '#/operate/shared/CenteredContent/shadcn.components/CenteredContent';
 import {StructuredList} from '#/operate/shared/StructuredList/shadcn.components/StructuredList';
 import {useDiagramXml} from '#/operate/pages/Processes/useDiagramXml';
@@ -58,7 +58,7 @@ const CalledProcessInstanceValue: React.FC<{
 	if (count > 1) {
 		return (
 			<RouterLink
-				to={`${OPERATE_BASE}/processes` as const}
+				to={OPERATE_PROCESSES_BASE}
 				search={{
 					parentProcessInstanceKey: processInstance.processInstanceKey,
 					active: true,
@@ -85,7 +85,7 @@ const CalledProcessInstanceValue: React.FC<{
 		});
 		return (
 			<RouterLink
-				to={`${OPERATE_BASE}/processes/$processInstanceId` as const}
+				to={`${OPERATE_PROCESSES_BASE}/$processInstanceId` as const}
 				params={{processInstanceId: calledProcessInstance.processInstanceKey}}
 				title={label}
 				aria-label={label}
@@ -114,7 +114,7 @@ const CalledDecisionInstanceValue: React.FC<{
 	});
 	return (
 		<RouterLink
-			to={`${OPERATE_BASE}/decisions/$decisionInstanceId` as const}
+			to={'/operate/decisions/$decisionInstanceId'}
 			params={{decisionInstanceId: calledDecisionInstance.decisionEvaluationInstanceKey}}
 			title={label}
 			aria-label={label}
@@ -246,13 +246,13 @@ const ProcessInstanceDetails: React.FC = () => {
 						icon={<MousePointerClick aria-hidden />}
 						heading={t(
 							hasMultipleInstances
-								? 'operate.processInstance.ds.operationsLog.multiInstanceHeading'
-								: 'operate.processInstance.ds.details.noElementHeading',
+								? 'operate.processInstance.operationsLog.multiInstanceHeading'
+								: 'operate.processInstance.details.noElementHeading',
 						)}
 						description={t(
 							hasMultipleInstances
-								? 'operate.processInstance.ds.details.multiInstanceDescription'
-								: 'operate.processInstance.ds.details.noElementDescription',
+								? 'operate.processInstance.details.multiInstanceDescription'
+								: 'operate.processInstance.details.noElementDescription',
 						)}
 					/>
 				</CenteredContent>
@@ -394,13 +394,13 @@ const ProcessInstanceDetails: React.FC = () => {
 
 	const noElementHeading = t(
 		hasMultipleInstances
-			? 'operate.processInstance.ds.operationsLog.multiInstanceHeading'
-			: 'operate.processInstance.ds.details.noElementHeading',
+			? 'operate.processInstance.operationsLog.multiInstanceHeading'
+			: 'operate.processInstance.details.noElementHeading',
 	);
 	const noElementDescription = t(
 		hasMultipleInstances
-			? 'operate.processInstance.ds.details.multiInstanceDescription'
-			: 'operate.processInstance.ds.details.noElementDescription',
+			? 'operate.processInstance.details.multiInstanceDescription'
+			: 'operate.processInstance.details.noElementDescription',
 	);
 
 	const renderElementInstance = () => {

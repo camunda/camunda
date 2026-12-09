@@ -9,7 +9,7 @@
 import type {KnipConfig} from 'knip';
 
 const config: KnipConfig = {
-	entry: ['src/vitest-modules/vitest-carbon.setup.ts', 'src/vitest-modules/vitest-shadcn.setup.ts'],
+	entry: ['src/vitest-modules/vitest-shadcn.setup.ts'],
 	ignore: [
 		'public/mockServiceWorker.js',
 		'src/shared/feature-flags.ts',
@@ -18,8 +18,6 @@ const config: KnipConfig = {
 		'shared-test-modules/api-mocks/incident-statistics.ts',
 		// TODO(#55735): remove when consumer migration is complete
 		'src/operate/shared/utils/**',
-		'src/operate/shared/FiltersPanel/**',
-		'src/operate/shared/StructuredList/**',
 		// TODO(#63423, #63424): remove when InstancesByProcess/IncidentsByError consume ExpandableListRow
 		'src/operate/pages/Dashboard/shadcn.components/ExpandableList.tsx',
 		// TODO(#64456): remove when InstancesList/ProcessInstanceHeader/DecisionInstance
