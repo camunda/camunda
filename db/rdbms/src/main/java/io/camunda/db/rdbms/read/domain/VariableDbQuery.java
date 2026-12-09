@@ -20,7 +20,8 @@ public record VariableDbQuery(
     List<String> authorizedResourceIds,
     List<String> authorizedTenantIds,
     DbQuerySorting<VariableEntity> sort,
-    DbQueryPage page) {
+    DbQueryPage page,
+    boolean skipFullValue) {
 
   public static VariableDbQuery of(
       final Function<VariableDbQuery.Builder, ObjectBuilder<VariableDbQuery>> fn) {
@@ -36,6 +37,12 @@ public record VariableDbQuery(
     private List<String> authorizedTenantIds = List.of();
     private DbQuerySorting<VariableEntity> sort;
     private DbQueryPage page;
+    private boolean skipFullValue;
+
+    public Builder skipFullValue(final boolean value) {
+      skipFullValue = value;
+      return this;
+    }
 
     public Builder filter(final VariableFilter value) {
       filter = value;
@@ -81,7 +88,8 @@ public record VariableDbQuery(
       sort = Objects.requireNonNullElse(sort, new DbQuerySorting<>(List.of()));
       authorizedResourceIds = Objects.requireNonNullElse(authorizedResourceIds, List.of());
       authorizedTenantIds = Objects.requireNonNullElse(authorizedTenantIds, List.of());
-      return new VariableDbQuery(filter, authorizedResourceIds, authorizedTenantIds, sort, page);
+      return new VariableDbQuery(
+          filter, authorizedResourceIds, authorizedTenantIds, sort, page, skipFullValue);
     }
   }
 }

@@ -17,6 +17,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.db.rdbms.read.domain.VariableDbQuery;
 import io.camunda.db.rdbms.read.domain.VariableNameDbQuery;
 import io.camunda.db.rdbms.sql.VariableMapper;
 import io.camunda.search.exception.CamundaSearchException;
@@ -31,6 +32,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 class VariableDbReaderTest {
   private final VariableMapper variableMapper = mock(VariableMapper.class);
@@ -73,6 +75,40 @@ class VariableDbReaderTest {
     assertThat(result.total()).isEqualTo(21L);
     assertThat(result.items()).isEmpty();
     verify(variableMapper, times(0)).search(any());
+  }
+
+  @Test
+  void shouldReadTheFullValueByDefault() {
+    // given
+    when(variableMapper.count(any())).thenReturn(1L);
+    final ResourceAccessChecks resourceAccessChecks =
+        ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
+
+    // when
+    variableDbReader.search(VariableQuery.of(b -> b), resourceAccessChecks);
+
+    // then
+    final var dbQuery = ArgumentCaptor.forClass(VariableDbQuery.class);
+    verify(variableMapper).search(dbQuery.capture());
+    assertThat(dbQuery.getValue().skipFullValue()).isFalse();
+  }
+
+  @Test
+  void shouldSkipTheFullValueWhenOnlyThePreviewIsRequested() {
+    // given
+    when(variableMapper.count(any())).thenReturn(1L);
+    final ResourceAccessChecks resourceAccessChecks =
+        ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
+
+    // when
+    variableDbReader.search(
+        VariableQuery.of(b -> b.resultConfig(r -> r.includeFullValue(false))),
+        resourceAccessChecks);
+
+    // then
+    final var dbQuery = ArgumentCaptor.forClass(VariableDbQuery.class);
+    verify(variableMapper).search(dbQuery.capture());
+    assertThat(dbQuery.getValue().skipFullValue()).isTrue();
   }
 
   // ===== searchVariableNames =====
