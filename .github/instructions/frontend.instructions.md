@@ -65,13 +65,14 @@ npm run typecheck         # TypeScript across all tsconfigs (always use this scr
 npm run test:unit         # Vitest browser mode (headless Chromium)
 npm run test:integration  # Playwright integration tests (MSW-mocked)
 npm run test:a11y         # Playwright accessibility (light + dark)
-npm run test:visual       # Playwright visual regression (needs Docker)
+npm run test:visual       # Playwright visual regression (needs Docker; paused in CI, see below)
 npm run test:docs-screenshots  # Playwright docs.camunda.io images (needs Docker, manual only)
 ```
 
 - Tech stack: React 19, TypeScript, Vite, TanStack Router, TanStack Query, Carbon, MSW
 - Unit tests use Vitest Browser Mode (real Chromium), not jsdom. See `.agents/skills/frontend-unit-test/`.
 - Playwright tests (integration, visual, a11y) use MSW via `@msw/playwright`. See `.agents/skills/frontend-integration-test/`.
+- Visual regression tests (here and in Optimize's `e2e/visual/`) are temporarily disabled in CI because committed baseline PNGs bloat the Git history. Do not add new `toHaveScreenshot()` tests, and do not regenerate or commit baseline PNGs. See https://github.com/camunda/camunda/issues/72857.
 - For the docs.camunda.io image tests in `test/docs-screenshots/`, see `.agents/skills/frontend-docs-screenshots/`.
 - Follow the pod areas + shared + routes architecture. See `.agents/skills/frontend-feature/`.
 - For Tasklist pod work in `src/tasklist/`, see `.agents/skills/tasklist-frontend/`.

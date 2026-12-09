@@ -83,7 +83,7 @@ test('should show the Feedback and Support link for paid plan users', async ({ne
 - Import `test` and `expect` from `#/pw-modules/test-extend`, not from `@playwright/test`. The custom `test` fixture auto-starts MSW network interception per test and provides the `makeAxeBuilder` fixture for accessibility checks.
 - Use endpoint mocks from `#/shared-test-modules/mock-handlers` with `network.use()`. Each mock is an individually named export (e.g., `mockCurrentUserEndpoint`, `mockLoginEndpoint`) created with `createEndpointMock` — both unit and Playwright tests use the same definitions. All endpoint mocks must be defined in `apps/orchestration-cluster-webapp/shared-test-modules/mock-handlers.ts` — never create `createEndpointMock` calls inline in test files.
 - Prefer testing library selectors: `page.getByRole()`, `page.getByLabel()`, `page.getByText()`. Playwright includes these out of the box. They enforce accessible markup and survive structural changes. Avoid `page.locator('.css-class')` and `page.getByTestId()`.
-- Place tests in the correct category directory: `test/integration/` for MSW-mocked user flows, `test/visual/` for screenshot comparisons, `test/a11y/` for accessibility checks.
+- Place tests in the correct category directory: `test/integration/` for MSW-mocked user flows, `test/visual/` for screenshot comparisons (paused, see [Visual regression tests](#visual-regression-tests-testvisual)), `test/a11y/` for accessibility checks.
 - Inside each category (and in `test/pages/`), put pod-specific files in the pod subdirectory — `admin/`, `operate/` or `tasklist/` (e.g. `test/visual/operate/operate-processes.test.ts`, `test/pages/tasklist/TasklistIndex.page.ts`). Tests for pages shared across pods (login, error pages) go in `shared/` (e.g. `test/visual/shared/login.test.ts`). Never put a test file at the category root: CI runs one job per subdirectory, so a test outside `admin/`, `operate/`, `tasklist/` and `shared/` doesn't run in CI. Shared page objects (`BasePage`, `Header`) stay at the `test/pages/` root. Each pod subdirectory is owned by that pod in `CODEOWNERS`/`.codeowners`. Import page objects through the `#/pages/...` alias, including shared ones from inside a pod folder (`#/pages/BasePage`).
 - Use Page Object Model for page interactions — one class per page under `test/pages/`. Encapsulate navigation, locators, and composite actions (e.g., `fillCredentials(username, password)`) so tests read as user stories, not DOM queries. Page objects are registered as Playwright fixtures in `test/pw-modules/test-extend.ts` and destructured from the test parameters — **NEVER import page object classes in test files**. Test files must not contain any `import {LoginPage}` or `import {SomePage}` statements.
 
@@ -130,6 +130,8 @@ test('should redirect to the initial page on success', async ({network, page, lo
 ```
 
 ### Visual regression tests (`test/visual/`)
+
+> **Paused:** Visual regression tests are temporarily disabled in CI because committed baseline PNGs bloat the Git history. Do not add new `toHaveScreenshot()` tests, and do not regenerate or commit baseline PNGs. See [#72857](https://github.com/camunda/camunda/issues/72857).
 
 Screenshot comparison via `expect(page).toHaveScreenshot()`. Four projects cover light/dark themes and desktop/tablet viewports. Always use the containerized browser for deterministic rendering.
 
@@ -305,7 +307,7 @@ Run from `webapp/client/apps/orchestration-cluster-webapp/`:
 
 ```bash
 npm run test:integration    # Integration tests (MSW-mocked flows)
-npm run test:visual         # Visual regression (requires Docker for containerized browser)
+npm run test:visual         # Visual regression (requires Docker; paused in CI, see #72857)
 npm run test:a11y           # Accessibility (light + dark themes)
 ```
 

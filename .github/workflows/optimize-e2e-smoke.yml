@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       update-snapshots:
-        description: Re-render the visual baselines and upload them as an artifact instead of running the tests
+        description: Temporarily disabled, fails the run (see https://github.com/camunda/camunda/issues/72857). Re-render the visual baselines and upload them as an artifact instead of running the tests
         type: boolean
         default: false
 
@@ -72,6 +72,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Temporary guard: committed visual baselines bloat the Git history, so re-rendering them is
+      # paused. Remove once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+      - name: Reject visual baseline update
+        if: ${{ inputs.update-snapshots }}
+        run: |
+          echo "::error::Updating the Optimize visual baselines is temporarily disabled, see https://github.com/camunda/camunda/issues/72857"
+          exit 1
 
       - name: Print metadata
         uses: ./.github/actions/print-metadata
@@ -160,22 +168,29 @@ jobs:
         run: ./.github/optimize/scripts/wait-for.sh http://localhost:8090/api/readyz
 
       # Playwright serves the frontend build, seeds the data and waits for the import itself.
+      # Temporarily runs only the `e2e` project, the `visual` one is skipped: committed visual
+      # baselines bloat the Git history. Restore `yarn e2e` once baselines move to external
+      # storage, see https://github.com/camunda/camunda/issues/72857
       - name: Run E2E tests
         if: ${{ !inputs.update-snapshots }}
         working-directory: ./optimize/client
         env:
           FORCE_COLOR: '1'
-        run: yarn e2e
+        run: npx playwright test --project=e2e
 
+      # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+      # Original condition: if: ${{ inputs.update-snapshots }}
       - name: Update visual baselines
-        if: ${{ inputs.update-snapshots }}
+        if: false
         working-directory: ./optimize/client
         env:
           FORCE_COLOR: '1'
         run: yarn e2e:visual:update
 
+      # Temporarily disabled: committed visual baselines bloat the Git history. Re-enable once baselines move to external storage, see https://github.com/camunda/camunda/issues/72857
+      # Original condition: if: ${{ inputs.update-snapshots }}
       - name: Upload visual baselines
-        if: ${{ inputs.update-snapshots }}
+        if: false
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: optimize-e2e-visual-baselines
