@@ -178,10 +178,11 @@ public final class IndexCopier {
         () ->
             client
                 .indices()
-                .create(c ->
-                    c.index(tmp)
-                        .settings(s -> s.withJson(new StringReader(settings)))
-                        .mappings(original.mappings())));
+                .create(
+                    c ->
+                        c.index(tmp)
+                            .settings(s -> s.withJson(new StringReader(settings)))
+                            .mappings(original.mappings())));
     writeMarker(tmp, original.meta, baselines, Progress.CREATED, Map.of());
   }
 
@@ -196,11 +197,12 @@ public final class IndexCopier {
                 Objects.requireNonNull(
                     client
                         .withTransportOptions(options)
-                        .reindex(r ->
-                            r.source(s -> s.index(source))
-                                .dest(d -> d.index(tmp))
-                                .slices(Slices.of(s -> s.computed(SlicesCalculation.Auto)))
-                                .waitForCompletion(false))
+                        .reindex(
+                            r ->
+                                r.source(s -> s.index(source))
+                                    .dest(d -> d.index(tmp))
+                                    .slices(Slices.of(s -> s.computed(SlicesCalculation.Auto)))
+                                    .waitForCompletion(false))
                         .task(),
                     "Elasticsearch returned no task for the reindex of " + source));
 
@@ -234,10 +236,11 @@ public final class IndexCopier {
           () ->
               client
                   .tasks()
-                  .get(g ->
-                      g.taskId(taskId)
-                          .waitForCompletion(true)
-                          .timeout(Time.of(t -> t.time(WAIT_SLICE)))));
+                  .get(
+                      g ->
+                          g.taskId(taskId)
+                              .waitForCompletion(true)
+                              .timeout(Time.of(t -> t.time(WAIT_SLICE)))));
     } catch (final ElasticsearchException e) {
       if (e.error() != null && "timeout_exception".equals(e.error().type())) {
         return null;
@@ -304,10 +307,11 @@ public final class IndexCopier {
               () ->
                   client
                       .cluster()
-                      .health(h ->
-                          h.index(index)
-                              .waitForStatus(HealthStatus.Green)
-                              .timeout(Time.of(t -> t.time(WAIT_SLICE)))));
+                      .health(
+                          h ->
+                              h.index(index)
+                                  .waitForStatus(HealthStatus.Green)
+                                  .timeout(Time.of(t -> t.time(WAIT_SLICE)))));
       if (!health.timedOut()) {
         return;
       }
@@ -363,22 +367,24 @@ public final class IndexCopier {
     settings.put("index.number_of_replicas", JsonData.of(original.replicas()));
     // the clone copies the temp copy's write block; the source gets back the blocks it had before
     settings.put("index.blocks.write", JsonData.of(false));
-    original.settings.forEach((key, value) -> {
-      if (key.startsWith("index.blocks.") || key.startsWith("index.lifecycle.")) {
-        settings.put(key, JsonData.of(value));
-      }
-    });
+    original.settings.forEach(
+        (key, value) -> {
+          if (key.startsWith("index.blocks.") || key.startsWith("index.lifecycle.")) {
+            settings.put(key, JsonData.of(value));
+          }
+        });
     settings.putIfAbsent("index.lifecycle.origination_date", JsonData.of(original.creationDate));
     retrier.call(
         "clone " + tmp,
         () ->
             client
                 .indices()
-                .clone(c ->
-                    c.index(tmp)
-                        .target(original.name)
-                        .settings(settings)
-                        .aliases(original.aliases())));
+                .clone(
+                    c ->
+                        c.index(tmp)
+                            .target(original.name)
+                            .settings(settings)
+                            .aliases(original.aliases())));
   }
 
   /** What the source looked like before the copy, which the clone must give back. */
@@ -408,16 +414,17 @@ public final class IndexCopier {
 
     private void flatten(final String prefix, final ObjectNode node) {
       node.properties()
-          .forEach(e -> {
-            final var key = prefix + "." + e.getKey();
-            if (e.getValue() instanceof final ObjectNode child) {
-              flatten(key, child);
-            } else {
-              settings.put(
-                  key,
-                  e.getValue().isValueNode() ? e.getValue().asText() : e.getValue().toString());
-            }
-          });
+          .forEach(
+              e -> {
+                final var key = prefix + "." + e.getKey();
+                if (e.getValue() instanceof final ObjectNode child) {
+                  flatten(key, child);
+                } else {
+                  settings.put(
+                      key,
+                      e.getValue().isValueNode() ? e.getValue().asText() : e.getValue().toString());
+                }
+              });
     }
 
     /**
@@ -428,13 +435,14 @@ public final class IndexCopier {
       final var aliasNodes = new HashMap<String, Object>();
       state
           .aliases()
-          .forEach((alias, definition) -> {
-            try {
-              aliasNodes.put(alias, JSON.readTree(JsonpUtils.toJsonString(definition, MAPPER)));
-            } catch (final IOException e) {
-              throw new IllegalStateException("cannot read the alias " + alias, e);
-            }
-          });
+          .forEach(
+              (alias, definition) -> {
+                try {
+                  aliasNodes.put(alias, JSON.readTree(JsonpUtils.toJsonString(definition, MAPPER)));
+                } catch (final IOException e) {
+                  throw new IllegalStateException("cannot read the alias " + alias, e);
+                }
+              });
       final var recorded = new HashMap<String, Object>();
       recorded.put(TmpCopy.Marker.DOC_COUNT, docCount);
       recorded.put(TmpCopy.Marker.ALIASES, aliasNodes);
@@ -445,11 +453,12 @@ public final class IndexCopier {
 
     private Map<String, String> withPrefix(final String prefix) {
       final var matching = new HashMap<String, String>();
-      settings.forEach((key, value) -> {
-        if (key.startsWith(prefix)) {
-          matching.put(key, value);
-        }
-      });
+      settings.forEach(
+          (key, value) -> {
+            if (key.startsWith(prefix)) {
+              matching.put(key, value);
+            }
+          });
       return matching;
     }
 
