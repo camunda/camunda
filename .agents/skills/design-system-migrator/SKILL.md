@@ -55,6 +55,9 @@ src/routes/_shadcn/_auth/operate-preview/route.tsx
 
 - Keep existing Carbon components in their current `components/` folder.
 - Put migrated components in a sibling `shadcn.components/` folder.
+- Exception: Operate has completed cutover and flattened these folders. For
+  Operate follow `operate-frontend` and place components directly in the feature
+  folder.
 - Keep equivalent names so ownership and comparison remain obvious.
 - Import files directly; do not add barrel files.
 - Shadcn components use `@camunda/design-system`. Do not import `@carbon/react`, Carbon

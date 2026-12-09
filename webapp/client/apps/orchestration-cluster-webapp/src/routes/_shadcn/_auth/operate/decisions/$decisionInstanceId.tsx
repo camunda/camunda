@@ -10,14 +10,11 @@ import {createFileRoute, useRouter, type ErrorComponentProps} from '@tanstack/re
 import {useQueryClient} from '@tanstack/react-query';
 import {t} from 'i18next';
 import {getClientConfig} from '#/shared/config/getClientConfig';
-import {
-	DecisionInstance,
-	DecisionInstanceShell,
-} from '#/operate/pages/DecisionInstance/shadcn.components/DecisionInstance';
-import {DecisionInstanceError} from '#/operate/pages/DecisionInstance/shadcn.components/DecisionInstanceError';
-import {getHeaderColumns} from '#/operate/pages/DecisionInstance/shadcn.components/headerColumns';
+import {DecisionInstance, DecisionInstanceShell} from '#/operate/pages/DecisionInstance/DecisionInstance';
+import {DecisionInstanceError} from '#/operate/pages/DecisionInstance/DecisionInstanceError';
+import {getHeaderColumns} from '#/operate/pages/DecisionInstance/headerColumns';
 import {decisionInstanceQuery} from '#/operate/pages/DecisionInstance/decisionInstance.queries';
-import {InstanceHeaderSkeleton} from '#/operate/shared/InstanceHeader/shadcn.components/InstanceHeaderSkeleton';
+import {InstanceHeaderSkeleton} from '#/operate/shared/InstanceHeader/InstanceHeaderSkeleton';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate/decisions/$decisionInstanceId')({
 	loader: ({context: {queryClient}, params: {decisionInstanceId}}) =>

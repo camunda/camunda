@@ -7,7 +7,7 @@
  */
 
 import {createFileRoute} from '@tanstack/react-router';
-import {ProcessInstanceVariables} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceVariables';
+import {ProcessInstanceVariables} from '#/operate/pages/ProcessInstance/ProcessInstanceVariables';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processInstanceId/variables')({
 	component: ProcessInstanceVariables,

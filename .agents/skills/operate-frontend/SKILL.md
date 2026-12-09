@@ -22,7 +22,7 @@ Do what the task asks and nothing next to it. Report other problems you find; do
 
 ## Project structure
 
-Routes in `src/routes/_carbon/_auth/operate/`, pages and their query/search contracts in
+Routes in `src/routes/_shadcn/_auth/operate/`, pages and their query/search contracts in
 `src/operate/`, cross-pod primitives in `src/shared/`. Dependencies flow **routes → operate →
 shared**: feature code must not import route files, shared code must not import feature code. Define
 shared route/feature schemas in the feature.
@@ -32,7 +32,7 @@ Pages are directories named after their primary export — `Dashboard/Dashboard.
 
 ## Routing
 
-TanStack file-based routes. Route IDs include `/_carbon/_auth`; browser URLs stay `/operate/...`.
+TanStack file-based routes. Route IDs include `/_shadcn/_auth`; browser URLs stay `/operate/...`.
 Do not introduce `/_auth/operate/...` IDs. Inspect the existing routes before adding or splitting
 one. `beforeLoad` is for auth/guards only; `loader` prefetches data. Route files are thin: they wire
 a page component and own `loader`, `pendingComponent`, `errorComponent`.
@@ -98,13 +98,10 @@ pending state may use a local reducer or MobX when simpler state is insufficient
 
 ## Styling
 
-Operate is moving from Carbon and `styled-components` to the Camunda design system through
-[design-system-migrator](../design-system-migrator/SKILL.md). The design-system variant of a
-component lives in a `shadcn.components/` folder next to the Carbon one, and is served from
-`src/routes/_shadcn/_auth/operate/`.
+Operate renders with the Camunda design system. Components live directly in their feature folder
+and are served from `src/routes/_shadcn/_auth/operate/`.
 
-- In design-system components use design-system tokens and `Text`. In Carbon components keep Carbon
-  primitives and tokens. Never use raw colors.
+- Use design-system tokens and `Text`. Never use raw colors.
 - Reuse an existing component before writing custom JSX.
 
 ## Component structure

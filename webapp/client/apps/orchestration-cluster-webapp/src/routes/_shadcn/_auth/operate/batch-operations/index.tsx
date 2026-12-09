@@ -8,7 +8,7 @@
 
 import {createFileRoute, stripSearchParams, type SearchMiddleware} from '@tanstack/react-router';
 import {t} from 'i18next';
-import {BatchOperations} from '#/operate/pages/BatchOperations/shadcn.components/BatchOperations';
+import {BatchOperations} from '#/operate/pages/BatchOperations/BatchOperations';
 import {
 	batchOperationsOptions,
 	batchOperationsSearchSchema,

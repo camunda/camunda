@@ -7,7 +7,7 @@
  */
 
 import {createFileRoute} from '@tanstack/react-router';
-import {ListenersTab} from '#/operate/pages/ProcessInstance/shadcn.components/ListenersTab';
+import {ListenersTab} from '#/operate/pages/ProcessInstance/ListenersTab';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processInstanceId/listeners')({
 	component: ListenersTab,

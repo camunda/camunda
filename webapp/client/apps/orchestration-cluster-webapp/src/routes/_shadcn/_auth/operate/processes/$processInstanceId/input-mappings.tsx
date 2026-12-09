@@ -7,7 +7,7 @@
  */
 
 import {createFileRoute} from '@tanstack/react-router';
-import {InputMappingsTab} from '#/operate/pages/ProcessInstance/shadcn.components/InputOutputMappings';
+import {InputMappingsTab} from '#/operate/pages/ProcessInstance/InputOutputMappings';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processInstanceId/input-mappings')({
 	component: InputMappingsTab,

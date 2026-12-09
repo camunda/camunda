@@ -8,7 +8,7 @@
 
 import {createFileRoute, Outlet, stripSearchParams} from '@tanstack/react-router';
 import {t} from 'i18next';
-import {Processes} from '#/operate/pages/Processes/shadcn.components/Processes';
+import {Processes} from '#/operate/pages/Processes/Processes';
 import {latestDefinitionsQuery} from '#/operate/shared/queries/processDefinitions.queries';
 import {isSpecificTenant} from '#/operate/shared/utils/isSpecificTenant';
 import {

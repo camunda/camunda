@@ -250,7 +250,10 @@ export default defineConfig({
 			},
 		},
 		{
-			files: [`${oc}/src/{admin,tasklist}/**/*.{js,jsx,ts,tsx}`, `${oc}/src/**/shadcn.components/**/*.{js,jsx,ts,tsx}`],
+			files: [
+				`${oc}/src/{admin,operate,tasklist}/**/*.{js,jsx,ts,tsx}`,
+				`${oc}/src/shared/**/shadcn.components/**/*.{js,jsx,ts,tsx}`,
+			],
 			excludeFiles: ocTestFiles,
 			rules: camundaDsPlugin.configs.tailwind.rules,
 		},

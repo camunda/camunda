@@ -420,7 +420,7 @@ assert_owner \
 
 assert_owner \
   "webapp src/operate/ → operate-admin-pod" \
-  "${OCW}/src/operate/pages/Dashboard/shadcn.components/variants/NativeExpansionCell.tsx" \
+  "${OCW}/src/operate/pages/Dashboard/variants/NativeExpansionCell.tsx" \
   "@camunda/operate-admin-pod"
 
 assert_owner \

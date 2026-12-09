@@ -7,7 +7,7 @@
  */
 
 import {createFileRoute} from '@tanstack/react-router';
-import {ProcessInstanceOperationsLog} from '#/operate/pages/ProcessInstance/shadcn.components/ProcessInstanceOperationsLog';
+import {ProcessInstanceOperationsLog} from '#/operate/pages/ProcessInstance/ProcessInstanceOperationsLog';
 import {processInstanceOperationsLogSearchSchema} from '#/operate/pages/ProcessInstance/processInstanceOperationsLog.schema';
 
 export const Route = createFileRoute('/_shadcn/_auth/operate/processes/$processInstanceId/operations-log')({

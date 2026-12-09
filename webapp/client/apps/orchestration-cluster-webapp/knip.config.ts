@@ -19,11 +19,11 @@ const config: KnipConfig = {
 		// TODO(#55735): remove when consumer migration is complete
 		'src/operate/shared/utils/**',
 		// TODO(#63423, #63424): remove when InstancesByProcess/IncidentsByError consume ExpandableListRow
-		'src/operate/pages/Dashboard/shadcn.components/ExpandableList.tsx',
+		'src/operate/pages/Dashboard/ExpandableList.tsx',
 		// TODO(#64456): remove when InstancesList/ProcessInstanceHeader/DecisionInstance
 		// consumers migrate to the shadcn Frame/InstanceHeader siblings
-		'src/operate/shared/Frame/shadcn.components/Frame.tsx',
-		'src/operate/shared/InstanceHeader/shadcn.components/InstanceHeader.tsx',
+		'src/operate/shared/Frame/Frame.tsx',
+		'src/operate/shared/InstanceHeader/InstanceHeader.tsx',
 	],
 	ignoreDependencies: ['@vitest/browser'],
 	typescript: {

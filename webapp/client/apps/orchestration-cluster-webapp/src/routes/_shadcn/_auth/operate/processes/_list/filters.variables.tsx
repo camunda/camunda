@@ -7,7 +7,7 @@
  */
 
 import {createFileRoute} from '@tanstack/react-router';
-import {VariableFilterModal} from '#/operate/pages/Processes/shadcn.components/VariablesFilter/VariableFilterModal';
+import {VariableFilterModal} from '#/operate/pages/Processes/VariablesFilter/VariableFilterModal';
 
 const Route = createFileRoute('/_shadcn/_auth/operate/processes/_list/filters/variables')({
 	component: VariableFilterModal,
