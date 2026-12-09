@@ -20,6 +20,7 @@ import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
+import io.camunda.security.api.model.authz.PermissionType;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -212,11 +213,26 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public List<AuthorizationDto> getByOwnersAndResourceIds(
+        final AuthorizationResourceType resourceType,
+        final Map<AuthorizationOwnerType, Set<String>> owners,
+        final Collection<String> resourceIds,
+        final PermissionType permissionType) {
+      return getByOwners(resourceType, owners).stream()
+          .filter(grant -> resourceIds.contains(grant.resourceId()))
+          .filter(grant -> grant.permissionTypes().contains(permissionType))
+          .toList();
+    }
+
+    @Override
     public List<AuthorizationDto> getByResourceIds(
-        final AuthorizationResourceType resourceType, final Collection<String> resourceIds) {
+        final AuthorizationResourceType resourceType,
+        final Collection<String> resourceIds,
+        final PermissionType permissionType) {
       return authorizations.values().stream()
           .filter(grant -> grant.resourceType() == resourceType)
           .filter(grant -> resourceIds.contains(grant.resourceId()))
+          .filter(grant -> grant.permissionTypes().contains(permissionType))
           .toList();
     }
 

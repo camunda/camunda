@@ -128,6 +128,28 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReadOnlyTheOwnersGrantsOnTheGivenResourceIds() {
+    // given
+    final AuthorizationDto optimize = componentAccess(uniqueId(), "optimize");
+    final AuthorizationDto wildcard = componentAccess(uniqueId(), "*");
+    final AuthorizationDto admin = componentAccess(uniqueId(), "optimize-admin");
+    for (final AuthorizationDto authorization : Set.of(optimize, wildcard, admin)) {
+      authorizationRepository.upsert(authorization);
+    }
+
+    // when
+    final var grants =
+        authorizationRepository.getByOwnersAndResourceIds(
+            AuthorizationResourceType.COMPONENT,
+            Map.of(AuthorizationOwnerType.USER, Set.of("demo")),
+            List.of("optimize", "*"),
+            PermissionType.ACCESS);
+
+    // then
+    assertThat(grants).containsExactlyInAnyOrder(optimize, wildcard);
+  }
+
+  @Test
   void shouldReadNoGrantsWithoutOwners() {
     // given
     authorizationRepository.upsert(componentAccess(uniqueId(), "optimize"));
@@ -152,7 +174,9 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // when
     final var grants =
         authorizationRepository.getByResourceIds(
-            AuthorizationResourceType.COMPONENT, List.of("optimize-admin", "*"));
+            AuthorizationResourceType.COMPONENT,
+            List.of("optimize-admin", "*"),
+            PermissionType.ACCESS);
 
     // then
     assertThat(grants).containsExactlyInAnyOrder(admin, everything);
@@ -166,7 +190,7 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // when / then
     assertThat(
             authorizationRepository.getByResourceIds(
-                AuthorizationResourceType.COMPONENT, List.of()))
+                AuthorizationResourceType.COMPONENT, List.of(), PermissionType.ACCESS))
         .isEmpty();
   }
 
