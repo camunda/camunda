@@ -120,6 +120,8 @@ Load extra context on demand — only when relevant, only if the files exist.
 - CI/release MCP configuration (`.vscode/mcp.json`) →
   `.github/instructions/ci-mcp-tooling.instructions.md`
 - Frontend code (`client/` directories) → `.github/instructions/frontend.instructions.md`
+- GitHub Actions workflows and composite actions (`.github/workflows/`, `.github/actions/`) →
+  `.github/instructions/github-actions.instructions.md`
 - MCP gateway (`gateways/gateway-mcp/`) → `gateways/gateway-mcp/AGENTS.md`
 - Load tests (`load-tests/`, load test workflows) →
   `.github/instructions/load-tests.instructions.md`
