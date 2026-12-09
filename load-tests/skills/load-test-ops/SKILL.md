@@ -203,7 +203,10 @@ client fix ran the build without it, and the result was worthless). Do not use t
 
 Build one image per arm with the make targets from the build section, each with its own tag, for
 example `IMAGE=REGISTRY/worker:ab-baseline` on the baseline ref and `IMAGE=REGISTRY/worker:ab-fix` on
-the fix ref. Point each cluster at its own tag with `kubectl set image`. Before measuring, run
+the fix ref. Both refs need the `IMAGE` targets: the tip of `main` and of `stable/8.8` and newer have them,
+older commits and `stable/8.7` do not, and there `IMAGE` is silently ignored and the push lands on the
+shared `SNAPSHOT`. Use the tip of the stable branch for the baseline, not an older release commit.
+Point each cluster at its own tag with `kubectl set image`. Before measuring, run
 `sha256sum /app/libs/camunda-client-java-*.jar` in one pod per arm and expect different hashes.
 
 ### Via manual setup (kubectl, existing image only)
