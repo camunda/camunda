@@ -18,6 +18,7 @@ import io.camunda.zeebe.backup.api.NamedFileSet;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupStatusImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
+import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -116,7 +117,15 @@ final class TestRestorableBackupStore implements BackupStore {
 
   @Override
   public CompletableFuture<Void> delete(final BackupIdentifier id) {
-    return null;
+    final var deleted = backups.remove(id);
+    if (deleted != null && copyDirectory != null) {
+      try {
+        FileUtil.deleteFolderIfExists(copyDirectory.resolve(directoryName(id)));
+      } catch (final IOException e) {
+        return CompletableFuture.failedFuture(e);
+      }
+    }
+    return CompletableFuture.completedFuture(null);
   }
 
   @Override
@@ -170,9 +179,12 @@ final class TestRestorableBackupStore implements BackupStore {
     return CompletableFuture.completedFuture(null);
   }
 
+  private static String directoryName(final BackupIdentifier id) {
+    return "%d-%d".formatted(id.partitionId(), id.checkpointId());
+  }
+
   private Backup copy(final Backup backup, final Path directory) {
-    final var target =
-        directory.resolve("%d-%d".formatted(backup.id().partitionId(), backup.id().checkpointId()));
+    final var target = directory.resolve(directoryName(backup.id()));
     try {
       final var snapshot =
           copyNamedFileSet(

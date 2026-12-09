@@ -45,6 +45,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
@@ -87,19 +88,20 @@ final class BackupRestoreRoundTripPropertyTest {
   void shouldRestoreTheJournalUpToTheRestorePoint(
       @ForAll("operations") final List<Operation> operations) throws Exception {
     try (final var partition = new BackedUpPartition()) {
-      // given
-      operations.forEach(partition::apply);
-      final var restores = partition.restorableChains();
-      Statistics.label("backups").collect(partition.backups().size());
-      Statistics.label("restores").collect(restores.size());
+      final var verified = new HashSet<RestoreChain>();
+      for (final var operation : operations) {
+        // given
+        partition.apply(operation);
 
-      for (final var restore : restores) {
-        // when
-        final var restored = partition.restore(restore);
-
-        // then
-        assertRestoredUpToTheRestorePoint(partition, restore, restored);
+        // when - then, once for every chain, as a deletion can take a backup of a chain
+        for (final var restore : partition.restorableChains()) {
+          if (verified.add(restore)) {
+            assertRestoredUpToTheRestorePoint(partition, restore, partition.restore(restore));
+          }
+        }
       }
+      Statistics.label("backups").collect(partition.backups().size());
+      Statistics.label("restores").collect(verified.size());
     }
   }
 
@@ -183,9 +185,9 @@ final class BackupRestoreRoundTripPropertyTest {
         .describedAs("first restored index of %s", restore)
         .isLessThanOrEqualTo(snapshotIndex == null ? 1 : snapshotIndex);
     final var snapshotId = restore.first().snapshotId();
-    assertThat(restored.snapshotIds())
+    assertThat(restored.snapshotStates())
         .describedAs("restored snapshots of %s", restore)
-        .containsExactlyElementsOf(snapshotId == null ? Set.of() : Set.of(snapshotId));
+        .isEqualTo(snapshotId == null ? Map.of() : Map.of(snapshotId, "state at " + snapshotIndex));
   }
 
   @Provide
@@ -198,20 +200,23 @@ final class BackupRestoreRoundTripPropertyTest {
             .as(Entry::new);
     final var append = entry.list().ofMinSize(1).ofMaxSize(8).map(Append::new);
     final var checkpoint =
-        Arbitraries.frequency(Tuple.of(2, true), Tuple.of(1, false)).map(Checkpoint::new);
+        Arbitraries.frequency(Tuple.of(3, true), Tuple.of(1, false)).map(Checkpoint::new);
     final var snapshot = Arbitraries.integers().between(0, 10).map(TakeSnapshot::new);
     final var compact = Arbitraries.just(new Compact());
+    final var deletion = Arbitraries.integers().between(0, 10).map(DeleteBackup::new);
     return Arbitraries.frequencyOf(
-            Tuple.of(5, append.map(Operation.class::cast)),
-            Tuple.of(3, checkpoint.map(Operation.class::cast)),
+            Tuple.of(3, append.map(Operation.class::cast)),
+            Tuple.of(4, checkpoint.map(Operation.class::cast)),
             Tuple.of(2, snapshot.map(Operation.class::cast)),
-            Tuple.of(1, compact.map(Operation.class::cast)))
+            Tuple.of(1, compact.map(Operation.class::cast)),
+            Tuple.of(1, deletion.map(Operation.class::cast)))
         .list()
-        .ofMaxSize(50)
+        .ofMinSize(10)
+        .ofMaxSize(40)
         .withSizeDistribution(RandomDistribution.uniform());
   }
 
-  sealed interface Operation permits Append, Checkpoint, TakeSnapshot, Compact {}
+  sealed interface Operation permits Append, Checkpoint, TakeSnapshot, Compact, DeleteBackup {}
 
   /** Appends entries to the journal. */
   record Append(List<Entry> entries) implements Operation {}
@@ -230,6 +235,8 @@ final class BackupRestoreRoundTripPropertyTest {
 
   /** Deletes the segments before the latest snapshot. */
   record Compact() implements Operation {}
+
+  record DeleteBackup(int backupSelector) implements Operation {}
 
   /** An entry of a journal. */
   record JournalEntry(long index, long asqn, String data) {}
@@ -278,7 +285,8 @@ final class BackupRestoreRoundTripPropertyTest {
     }
   }
 
-  record Restored(List<JournalEntry> entries, Set<String> snapshotIds) {}
+  /** The restored journal, and the state file of each restored snapshot by its id. */
+  record Restored(List<JournalEntry> entries, Map<String, String> snapshotStates) {}
 
   /** A partition's journal, snapshot store and backup service, and the backups taken of it. */
   private static final class BackedUpPartition implements AutoCloseable {
@@ -294,6 +302,7 @@ final class BackupRestoreRoundTripPropertyTest {
     private final TreeMap<Long, JournalEntry> written = new TreeMap<>();
     private final List<CheckpointRecord> checkpoints = new ArrayList<>();
     private final Map<String, Long> snapshotIndexes = new HashMap<>();
+    private final Set<Long> afterDeletedBackup = new HashSet<>();
     private long lastPosition;
     private long lastSnapshotIndex;
     private long checkpointId;
@@ -346,6 +355,7 @@ final class BackupRestoreRoundTripPropertyTest {
         case final Checkpoint checkpoint -> checkpoint(checkpoint.backup());
         case final TakeSnapshot snapshot -> takeSnapshot(snapshot.entriesBeforeEnd());
         case final Compact ignored -> journal.deleteUntil(lastSnapshotIndex);
+        case final DeleteBackup deletion -> deleteBackup(deletion.backupSelector());
       }
     }
 
@@ -355,8 +365,9 @@ final class BackupRestoreRoundTripPropertyTest {
 
     /**
      * Every chain of backups that restores a checkpoint, by the rules of the backup metadata: a
-     * backup continues the previous one if its log starts at most one position after it, and a
-     * restore point lies after the second to last backup, or is the only backup itself.
+     * backup continues the previous one if its log starts at most one position after it, unless the
+     * previous one was deleted, which splits the range, and a restore point lies after the second
+     * to last backup, or is the only backup itself.
      */
     List<RestoreChain> restorableChains() {
       final var backups = backups();
@@ -372,7 +383,9 @@ final class BackupRestoreRoundTripPropertyTest {
         final var lastIndex = backups.indexOf(last.get());
         for (int first = lastIndex; first >= 0; first--) {
           if (first < lastIndex
-              && backups.get(first + 1).firstLogPosition() > backups.get(first).position() + 1) {
+              && (afterDeletedBackup.contains(backups.get(first + 1).checkpointId())
+                  || backups.get(first + 1).firstLogPosition()
+                      > backups.get(first).position() + 1)) {
             break;
           }
           final var chain = backups.subList(first, lastIndex + 1);
@@ -420,17 +433,18 @@ final class BackupRestoreRoundTripPropertyTest {
                   record.index(), record.asqn(), new String(data, StandardCharsets.UTF_8)));
         }
       }
-      final var snapshotIds = new TreeSet<String>();
+      final var snapshotStates = new TreeMap<String, String>();
       final var snapshots = directory.resolve("snapshots");
       if (Files.exists(snapshots)) {
         try (final var files = Files.list(snapshots)) {
-          files
-              .filter(Files::isDirectory)
-              .forEach(snapshot -> snapshotIds.add(snapshot.getFileName().toString()));
+          for (final var snapshot : files.filter(Files::isDirectory).toList()) {
+            snapshotStates.put(
+                snapshot.getFileName().toString(), Files.readString(snapshot.resolve("state")));
+          }
         }
       }
       FileUtil.deleteFolder(directory);
-      return new Restored(entries, snapshotIds);
+      return new Restored(entries, snapshotStates);
     }
 
     List<JournalEntry> written(final long fromIndex, final long toIndex) {
@@ -484,6 +498,19 @@ final class BackupRestoreRoundTripPropertyTest {
               savedBackup.descriptor().firstLogPosition().orElseThrow(),
               snapshotId,
               snapshotId == null ? null : snapshotIndexes.get(snapshotId)));
+    }
+
+    private void deleteBackup(final int backupSelector) {
+      final var backups = backups();
+      if (backups.isEmpty()) {
+        return;
+      }
+      final var index = backupSelector % backups.size();
+      await(backupService.deleteBackup(backups.get(index).checkpointId()));
+      checkpoints.remove(backups.get(index));
+      if (index + 1 < backups.size()) {
+        afterDeletedBackup.add(backups.get(index + 1).checkpointId());
+      }
     }
 
     /**
