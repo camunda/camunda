@@ -7,23 +7,39 @@
  */
 package io.camunda.zeebe.it.cluster.backup;
 
+import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.assertOnlyInstancesRestored;
+import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.awaitUploadedMarkerAfter;
+import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.checkpointTimestamp;
+import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.createInstances;
+import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.deployProcess;
+import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.latestCheckpointId;
+import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.restoreWithRestoreApp;
+import static io.camunda.zeebe.it.cluster.backup.MarkerRestoreSupport.takeAndAwaitBackup;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
 import io.camunda.configuration.Camunda;
+import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.management.backups.BackupInfo;
 import io.camunda.management.backups.StateCode;
 import io.camunda.management.backups.TakeBackupRuntimeResponse;
+import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.actuator.PartitionsActuator;
 import io.camunda.zeebe.qa.util.cluster.TestRestoreApp;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 public interface RestoreAcceptance {
   @Test
@@ -44,6 +60,104 @@ public interface RestoreAcceptance {
     assertThatCode(() -> restoreBackup(1234))
         .hasMessageContaining("No completed backup found with backup id 1234")
         .isInstanceOf(NoSuchElementException.class);
+  }
+
+  /**
+   * Restores a backup of a broker uploading its log continuously: the backup only refers to the
+   * uploaded log and archived snapshot, and the restore brings back the state up to it.
+   */
+  @Test
+  default void shouldRestoreStreamingBackupById(@TempDir final Path workingDirectory)
+      throws Exception {
+    final var store = createBackupStore();
+    try (final var broker = startStreamingBroker(workingDirectory);
+        final var client = broker.newClientBuilder().build()) {
+      // given
+      deployProcess(client);
+      final var createdBeforeBackup = createInstances(client, 1);
+      final long backupId = takeAndAwaitBackup(BackupActuator.of(broker));
+      createInstances(client, 1);
+      assertStreamingBackup(store, backupId, workingDirectory.resolve("downloaded-backup"));
+
+      // when
+      restoreWithRestoreApp(
+          broker, 1, this::configureStreamingBackups, app -> app.withBackupId(backupId));
+
+      // then
+      assertOnlyInstancesRestored(broker, createdBeforeBackup, List.of());
+    } finally {
+      store.closeAsync().join();
+    }
+  }
+
+  /**
+   * Restores a time range up to a marker taken after the last backup of a broker uploading its log
+   * continuously, which only the uploaded log holds.
+   */
+  @Test
+  default void shouldRestoreStreamingBackupByTimeRangeUpToAMarker(
+      @TempDir final Path workingDirectory) throws Exception {
+    final var store = createBackupStore();
+    try (final var broker = startStreamingBroker(workingDirectory);
+        final var client = broker.newClientBuilder().build()) {
+      // given
+      final var backupActuator = BackupActuator.of(broker);
+      deployProcess(client);
+      final var createdUntilMarker = new ArrayList<>(createInstances(client, 1));
+      final long backupId = takeAndAwaitBackup(backupActuator);
+      assertStreamingBackup(store, backupId, workingDirectory.resolve("downloaded-backup"));
+      createdUntilMarker.addAll(createInstances(client, 1));
+      final var marker = awaitUploadedMarkerAfter(store, 1, latestCheckpointId(backupActuator));
+      createInstances(client, 1);
+      assertThat(backupActuator.list()).describedAs("no backup after the first one").hasSize(1);
+
+      // when
+      restoreWithRestoreApp(
+          broker,
+          1,
+          this::configureStreamingBackups,
+          app ->
+              app.withTimeRange(
+                  checkpointTimestamp(store, backupId), marker.checkpointTimestamp()));
+
+      // then
+      assertOnlyInstancesRestored(broker, createdUntilMarker, List.of());
+    } finally {
+      store.closeAsync().join();
+    }
+  }
+
+  private TestStandaloneBroker startStreamingBroker(final Path workingDirectory) {
+    return new TestStandaloneBroker()
+        .withSecondaryStorageType(SecondaryStorageType.none)
+        .withUnifiedConfig(this::configureStreamingBackups)
+        .withWorkingDirectory(workingDirectory)
+        .start()
+        .awaitCompleteTopology();
+  }
+
+  /** Continuous backups taking a marker every few seconds, uploading the log in between. */
+  private void configureStreamingBackups(final Camunda cfg) {
+    configureBackupStore(cfg);
+    cfg.getCluster().setPartitionCount(1);
+    final var backup = cfg.getData().getPrimaryStorage().getBackup();
+    backup.setContinuous(true);
+    backup.setCheckpointInterval(MarkerRestoreSupport.CHECKPOINT_INTERVAL);
+    backup.setLogUploadInterval(MarkerRestoreSupport.LOG_UPLOAD_INTERVAL);
+  }
+
+  /**
+   * Asserts that the backup is in the streaming layout: its manifest names the uploaded log and
+   * holds no files of its own.
+   */
+  private static void assertStreamingBackup(
+      final BackupStore store, final long backupId, final Path downloadDirectory) throws Exception {
+    final var id = new BackupIdentifierImpl(0, 1, backupId);
+    assertThat(store.getStatus(id).join().descriptor())
+        .hasValueSatisfying(descriptor -> assertThat(descriptor.historyId()).isPresent());
+    final var downloaded = store.restore(id, Files.createDirectories(downloadDirectory)).join();
+    assertThat(downloaded.snapshot().names()).isEmpty();
+    assertThat(downloaded.segments().names()).isEmpty();
   }
 
   private void takeBackup(final long backupId) {
@@ -90,4 +204,7 @@ public interface RestoreAcceptance {
 
   /** RestoreApp can only be configured via UnifiedConfiguration */
   void configureBackupStore(final Camunda cfg);
+
+  /** A client of the backup store {@link #configureBackupStore(Camunda)} configures. */
+  BackupStore createBackupStore();
 }
