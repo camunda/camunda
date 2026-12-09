@@ -52,3 +52,6 @@ zeebe:
         storageOrdinals:
           enableArchiverless: true
           fixedStorageOrdinals: 1001,1002
+        hub:
+          managed: true
+          target: hub-target-a

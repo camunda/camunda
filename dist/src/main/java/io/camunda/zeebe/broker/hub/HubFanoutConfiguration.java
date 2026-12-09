@@ -13,6 +13,7 @@ import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.fanout.client.http.HttpFanoutFactory;
 import io.camunda.fanout.client.port.RequestAuthenticator;
 import io.camunda.fanout.protocol.FanoutProtocol;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import java.net.URI;
 import java.util.Objects;
 import java.util.Set;
@@ -46,6 +47,14 @@ public class HubFanoutConfiguration {
             hub.getFanout().getBackoff(),
             Set.of(FanoutProtocol.POLICY_CHANGE_SET_V1, FanoutProtocol.MANAGEMENT_STATUS_V1));
     return HttpFanoutFactory.create(config, requestAuthenticator(requestAuthenticators));
+  }
+
+  /**
+   * The fan-out factory bean, if there is one. Without {@code camunda.hub.base-url} there is none,
+   * and every physical tenant gets {@link FanoutFactories#NOT_CONNECTED}.
+   */
+  public static FanoutFactory fanoutFactory(final ObjectProvider<FanoutFactory> fanoutFactories) {
+    return fanoutFactories.getIfAvailable(() -> FanoutFactories.NOT_CONNECTED);
   }
 
   /**

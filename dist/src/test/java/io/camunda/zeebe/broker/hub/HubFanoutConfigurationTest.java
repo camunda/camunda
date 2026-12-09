@@ -8,7 +8,6 @@
 package io.camunda.zeebe.broker.hub;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.UnifiedConfiguration;
@@ -79,12 +78,28 @@ final class HubFanoutConfigurationTest {
   }
 
   @Test
-  void shouldRefuseToOpenAnInboxWithoutHub() {
+  void shouldHandEveryTenantTheNotConnectedFactoryWithoutABaseUrl() {
     // when - then
-    assertThatThrownBy(() -> FanoutFactories.NOT_CONNECTED.inbox("tenant-a"))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("tenant-a")
-        .hasMessageContaining("camunda.hub.base-url");
+    contextRunner
+        .withBean(Camunda.class, () -> camundaWithBaseUrl(null))
+        .run(
+            context ->
+                assertThat(
+                        HubFanoutConfiguration.fanoutFactory(
+                            context.getBeanProvider(FanoutFactory.class)))
+                    .isSameAs(FanoutFactories.NOT_CONNECTED));
+  }
+
+  @Test
+  void shouldHandEveryTenantTheFactoryOfTheBaseUrl() {
+    // when - then
+    withBaseUrl(BASE_URL)
+        .run(
+            context ->
+                assertThat(
+                        HubFanoutConfiguration.fanoutFactory(
+                            context.getBeanProvider(FanoutFactory.class)))
+                    .isSameAs(context.getBean(FanoutFactory.class)));
   }
 
   /** The condition reads the property and the bean reads the unified configuration: set both. */
