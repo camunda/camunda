@@ -7,6 +7,8 @@
  */
 package io.camunda.optimize.rest.security.csl;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
@@ -18,8 +20,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -33,9 +34,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * write:*} permission.
  *
  * <p>An M2M client token always passes, authorized by the audience check of the chain, as with
- * Management Identity. During the warning period a client without ACCESS is logged once, so its
- * operator can grant it before access to the API is enforced. A token that cannot be classified is
- * treated as a user's.
+ * Management Identity. During the warning period a client without ACCESS is logged once a day, so
+ * its operator can grant it before access to the API is enforced. A token that cannot be classified
+ * is treated as a user's.
  */
 public final class OptimizeStoreBearerAccessFilter extends OncePerRequestFilter {
 
@@ -52,7 +53,8 @@ public final class OptimizeStoreBearerAccessFilter extends OncePerRequestFilter 
 
   private final CamundaAuthenticationProvider authenticationProvider;
   private final AuthorizationCheckPort authorizationCheckPort;
-  private final Set<String> warnedClients = ConcurrentHashMap.newKeySet();
+  private final Cache<String, Boolean> clientAccess =
+      Caffeine.newBuilder().expireAfterWrite(Duration.ofHours(24)).maximumSize(10_000).build();
 
   public OptimizeStoreBearerAccessFilter(
       final CamundaAuthenticationProvider authenticationProvider,
@@ -85,7 +87,7 @@ public final class OptimizeStoreBearerAccessFilter extends OncePerRequestFilter 
       return;
     }
     if (authentication.authenticatedClientId() != null) {
-      warnOnceWhenWithoutAccess(authentication);
+      warnWhenWithoutAccess(authentication);
       filterChain.doFilter(request, response);
       return;
     }
@@ -98,15 +100,22 @@ public final class OptimizeStoreBearerAccessFilter extends OncePerRequestFilter 
     filterChain.doFilter(request, response);
   }
 
-  private void warnOnceWhenWithoutAccess(final CamundaAuthentication client) {
+
+  @SuppressWarnings("CheckReturnValue")
+  private void warnWhenWithoutAccess(final CamundaAuthentication client) {
     final String clientId = client.authenticatedClientId();
-    if (authorizationCheckPort.check(client, OPTIMIZE_ACCESS).isLeft()
-        && warnedClients.add(clientId)) {
-      LOG.warn(
-          "Client '{}' has no ACCESS on the Optimize component. It is allowed during the warning"
-              + " period; grant it ACCESS before access to the API is enforced.",
-          clientId);
-    }
+    clientAccess.get(
+        clientId,
+        id -> {
+          final boolean hasAccess = authorizationCheckPort.check(client, OPTIMIZE_ACCESS).isRight();
+          if (!hasAccess) {
+            LOG.warn(
+                "Client '{}' has no ACCESS on the Optimize component. It is allowed during the"
+                    + " warning period; grant it ACCESS before access to the API is enforced.",
+                id);
+          }
+          return hasAccess;
+        });
   }
 
   private static void deny(
