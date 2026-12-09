@@ -412,6 +412,41 @@ public final class VariableBehavior {
       final DirectBuffer value,
       final int valueOffset,
       final int valueLength) {
+    setLocalVariable(
+        scopeKey,
+        processDefinitionKey,
+        processInstanceKey,
+        rootProcessInstanceKey,
+        storageOrdinal,
+        bpmnProcessId,
+        tenantId,
+        name,
+        value,
+        valueOffset,
+        valueLength,
+        variableSourceRecord);
+  }
+
+  /**
+   * Sets the variable as in {@link #setLocalVariable(long, long, long, long, int, DirectBuffer,
+   * String, DirectBuffer, DirectBuffer, int, int)}, but records the given source instead of the
+   * source of this behavior.
+   *
+   * @param source the source of the written variable, read before this method returns
+   */
+  public void setLocalVariable(
+      final long scopeKey,
+      final long processDefinitionKey,
+      final long processInstanceKey,
+      final long rootProcessInstanceKey,
+      final int storageOrdinal,
+      final DirectBuffer bpmnProcessId,
+      final String tenantId,
+      final DirectBuffer name,
+      final DirectBuffer value,
+      final int valueOffset,
+      final int valueLength,
+      final VariableSourceRecord source) {
 
     variableRecord
         .setScopeKey(scopeKey)
@@ -421,7 +456,7 @@ public final class VariableBehavior {
         .setStorageOrdinal(storageOrdinal)
         .setBpmnProcessId(bpmnProcessId)
         .setTenantId(tenantId)
-        .setSource(variableSourceRecord)
+        .setSource(source)
         .setName(name)
         .setValue(value, valueOffset, valueLength);
 
