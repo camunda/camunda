@@ -314,7 +314,10 @@ unvalidated.
    any single local config file. If a real suite exists, run it locally before opening the PR (even
    without CI's exact container, e.g. `npm run build:test && npm run test:visual` in the
    orchestration cluster webapp) as a smoke check — catching a stale snapshot pre-push is cheaper than
-   discovering it from a failed CI run after the PR is already open.
+   discovering it from a failed CI run after the PR is already open. Exception: Playwright visual
+   regression (`toHaveScreenshot`) is temporarily disabled in CI because committed baseline PNGs
+   bloat the Git history — skip that suite, don't add new screenshot tests, and don't regenerate or
+   commit baseline PNGs (see https://github.com/camunda/camunda/issues/72857).
 5. **Compatibility check (Hard rule 7)** — does the fix change a REST/gRPC API's request/response
    shape or status codes, rename/remove an exported type/field/CLI flag, or change an on-disk/wire
    format that existing callers depend on? Check the module's `docs/adr/` for any documented

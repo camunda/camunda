@@ -77,6 +77,8 @@ Run lint from `webapp/client/`. Run the remaining commands from `webapp/client/a
 | `npm run test:visual`      | Playwright visual regression (needs Docker)   |
 | `npm run generate:svg`     | Convert SVGs to React components              |
 
+Visual regression tests are temporarily disabled in CI because committed baseline PNGs bloat the Git history. Do not add new `toHaveScreenshot()` tests, and do not regenerate or commit baseline PNGs. See https://github.com/camunda/camunda/issues/72857.
+
 ## Progressive Disclosure
 
 For detailed guidance, consult the frontend docs:
