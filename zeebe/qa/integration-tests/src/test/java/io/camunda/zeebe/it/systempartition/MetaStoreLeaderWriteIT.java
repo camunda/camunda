@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import org.agrona.CloseHelper;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -91,11 +92,13 @@ final class MetaStoreLeaderWriteIT {
 
   @AfterEach
   void stopStores() throws Exception {
-    receivers.forEach(WriteRequestReceiver::close);
-    senders.values().forEach(sender -> sender.closeAsync().join());
-    writers.values().forEach(writer -> writer.closeAsync().join());
-    machines.values().forEach(machine -> machine.closeAsync().join());
-    scheduler.stop().get(30, TimeUnit.SECONDS);
+    // every resource is closed, also when closing another one fails
+    CloseHelper.closeAll(
+        () -> receivers.forEach(WriteRequestReceiver::close),
+        () -> senders.values().forEach(sender -> sender.closeAsync().join()),
+        () -> writers.values().forEach(writer -> writer.closeAsync().join()),
+        () -> machines.values().forEach(machine -> machine.closeAsync().join()),
+        () -> scheduler.stop().get(30, TimeUnit.SECONDS));
   }
 
   @Test
@@ -140,6 +143,91 @@ final class MetaStoreLeaderWriteIT {
           assertThat(machine.state().get(StoreKey.of(CONFIG, "a"))).isPresent();
           assertThat(machine.state().get(StoreKey.of(CONFIG, "b"))).isPresent();
         });
+  }
+
+  @Test
+  void shouldEvaluateAConditionalWriteAgainstTheStateOfTheOldLeaderOnTheNewLeader() {
+    // given a write that the old leader acknowledged
+    senders.get(PASSIVE).send(Batch.of(new Write.CreateNamespace(CONFIG))).join(30, SECONDS);
+    senders.get(PASSIVE).send(put("a", ONE, Condition.absent())).join(30, SECONDS);
+
+    // when the leader is stopped and another voter takes over
+    stopLeader();
+
+    // then the new leader, which rebuilt its state from the log, knows the key is taken
+    final var taken = senders.get(PASSIVE).send(put("a", TWO, Condition.absent()));
+    assertThatThrownBy(() -> taken.join(60, SECONDS))
+        .hasRootCauseInstanceOf(ConditionFailedException.class);
+
+    // and it applies a condition on the value that the old leader wrote
+    senders.get(PASSIVE).send(put("a", TWO, Condition.valueEquals(ONE))).join(60, SECONDS);
+    awaitEveryReplica(
+        machine ->
+            assertThat(machine.state().get(StoreKey.of(CONFIG, "a")))
+                .hasValueSatisfying(v -> assertThat(v.current()).isEqualTo(TWO)));
+  }
+
+  @Test
+  void shouldKeepEveryAcknowledgedWriteWhenTheLeaderIsStoppedWhileWritesAreInFlight() {
+    // given a namespace, and many writes sent at once, each of a key of its own
+    senders.get(PASSIVE).send(Batch.of(new Write.CreateNamespace(CONFIG))).join(30, SECONDS);
+    final var sender = senders.get(PASSIVE);
+    final var futures =
+        new java.util.TreeMap<String, io.camunda.zeebe.scheduler.future.ActorFuture<Void>>();
+    for (int i = 0; i < 300; i++) {
+      final var key = "k%03d".formatted(i);
+      futures.put(key, sender.send(put(key, ONE, Condition.absent())));
+    }
+
+    // when the leader is stopped after the first write is acknowledged
+    futures.firstEntry().getValue().join(30, SECONDS);
+    stopLeader();
+
+    // then every write that was acknowledged is on every replica that is left
+    final var acknowledged = new ArrayList<String>();
+    futures.forEach(
+        (key, future) -> {
+          try {
+            future.join(60, SECONDS);
+            acknowledged.add(key);
+          } catch (final Exception e) {
+            // not acknowledged: the write may or may not have been applied
+          }
+        });
+    assertThat(acknowledged).as("writes acknowledged after the leader was stopped").isNotEmpty();
+    awaitEveryReplica(
+        machine ->
+            assertThat(acknowledged)
+                .allSatisfy(
+                    key -> assertThat(machine.state().get(StoreKey.of(CONFIG, key))).isPresent()));
+
+    // and the replicas that are left hold the same keys
+    Awaitility.await("the replicas that are left apply the same entries")
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(
+            () ->
+                assertThat(
+                        machines.values().stream()
+                            .map(machine -> machine.state().list(StoreKey.of(CONFIG, "")))
+                            .distinct())
+                    .hasSize(1));
+  }
+
+  /**
+   * Stops the broker of the leader without closing what runs on it first, and waits for another.
+   */
+  private void stopLeader() {
+    final var oldLeader = leader();
+    cluster.brokers().get(oldLeader).stop();
+    final var machine = machines.remove(oldLeader);
+    final var writer = writers.remove(oldLeader);
+    senders.remove(oldLeader);
+    Awaitility.await("another voter leads the system partition")
+        .atMost(Duration.ofSeconds(60))
+        .until(() -> leader() != null && !oldLeader.equals(leader()));
+    // what ran on the stopped broker is closed after the fact, it cannot reach its log any more
+    writer.closeAsync();
+    machine.closeAsync();
   }
 
   private String outcome(final io.camunda.zeebe.scheduler.future.ActorFuture<Void> future) {
