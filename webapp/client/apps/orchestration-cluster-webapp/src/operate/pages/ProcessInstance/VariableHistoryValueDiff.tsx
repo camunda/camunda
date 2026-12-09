@@ -35,20 +35,22 @@ const ColumnHeader: React.FC<{label: string; children: React.ReactNode}> = ({lab
 
 const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue}) => {
 	const {t} = useTranslation();
+	const previousValueLabel = t('operate.processInstance.variableHistory.previousValue');
+	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
 	const previousText = previousValue.kind === 'value' ? beautifyJSONPreservingNumbers(previousValue.value) : '';
 	const newText = beautifyJSONPreservingNumbers(newValue);
 
 	return (
 		<DiffContainer>
 			<DiffColumns>
-				<ColumnHeader label={t('operate.processInstance.variableHistory.previousValue')}>
+				<ColumnHeader label={previousValueLabel}>
 					{previousValue.kind === 'value' ? (
 						<CopyButton value={previousValue.value} hasIconOnly tooltipAlignment="end" />
 					) : (
 						<Placeholder>{getPreviousValueLabel(t, previousValue)}</Placeholder>
 					)}
 				</ColumnHeader>
-				<ColumnHeader label={t('operate.processInstance.variableHistory.newValue')}>
+				<ColumnHeader label={newValueLabel}>
 					<CopyButton value={newValue} hasIconOnly tooltipAlignment="end" />
 				</ColumnHeader>
 			</DiffColumns>
@@ -56,6 +58,8 @@ const VariableHistoryValueDiff: React.FC<Props> = ({previousValue, newValue}) =>
 				<DiffEditor
 					originalValue={previousText}
 					modifiedValue={newText}
+					originalAriaLabel={previousValueLabel}
+					modifiedAriaLabel={newValueLabel}
 					height={getDiffEditorHeight(previousText, newText)}
 					isInlineViewAllowed={false}
 					focusesChanges

@@ -34,6 +34,8 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({
 	onClose,
 }) => {
 	const {t} = useTranslation();
+	const previousValueLabel = t('operate.processInstance.variableHistory.previousValue');
+	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
 
 	return createPortal(
 		<Modal
@@ -47,11 +49,11 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({
 			<FullDiffContent data-modal-primary-focus tabIndex={-1}>
 				<DiffColumns>
 					<DiffColumnHeader>
-						<span>{t('operate.processInstance.variableHistory.previousValue')}</span>
+						<span>{previousValueLabel}</span>
 						{previousValue.kind !== 'value' && <Placeholder>{getPreviousValueLabel(t, previousValue)}</Placeholder>}
 					</DiffColumnHeader>
 					<DiffColumnHeader>
-						<span>{t('operate.processInstance.variableHistory.newValue')}</span>
+						<span>{newValueLabel}</span>
 					</DiffColumnHeader>
 				</DiffColumns>
 				{isOpen &&
@@ -59,6 +61,8 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({
 						<DiffEditor
 							originalValue={beautifyJSONPreservingNumbers(previousValue.value)}
 							modifiedValue={beautifyJSONPreservingNumbers(newValue)}
+							originalAriaLabel={previousValueLabel}
+							modifiedAriaLabel={newValueLabel}
 							height="60vh"
 							isInlineViewAllowed={false}
 							focusesChanges

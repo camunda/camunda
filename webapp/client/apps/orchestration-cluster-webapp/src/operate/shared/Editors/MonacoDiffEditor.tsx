@@ -17,6 +17,8 @@ import {applyDsTheme, defineDsTheme, getMonacoThemeName, type EditorTheme} from 
 type Props = {
 	originalValue: string;
 	modifiedValue: string;
+	originalAriaLabel?: string;
+	modifiedAriaLabel?: string;
 	height?: string;
 	width?: string;
 	theme?: EditorTheme;
@@ -28,6 +30,8 @@ const MonacoDiffEditor = observer(
 	({
 		originalValue,
 		modifiedValue,
+		originalAriaLabel,
+		modifiedAriaLabel,
 		height = '90vh',
 		width = '100%',
 		theme = 'stock',
@@ -91,6 +95,8 @@ const MonacoDiffEditor = observer(
 					readOnly: true,
 					renderOverviewRuler: focusesChanges,
 					useInlineViewWhenSpaceIsLimited: isInlineViewAllowed,
+					originalAriaLabel,
+					modifiedAriaLabel,
 					...(focusesChanges ? {hideUnchangedRegions: {enabled: true}} : {}),
 				}}
 				keepCurrentOriginalModel

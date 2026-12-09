@@ -327,17 +327,28 @@ for (const [view, documentsRole, selectedAttribute] of [
 					.getByRole('row')
 					.filter({has: page.getByRole('button', {name: 'Open full diff'})})
 					.first();
+				const openFullDiffButton = detailsRow.getByRole('button', {name: 'Open full diff'});
 				await expect(detailsRow).toContainText(created.value);
 				await expect(detailsRow).toContainText('"paid in full"');
+				await expect(detailsRow.getByRole('textbox', {name: 'Previous value'})).toBeVisible();
+				await expect(detailsRow.getByRole('textbox', {name: 'New value'})).toBeVisible();
 				await expect(table.getByRole('button', {name: 'Copy to clipboard'})).toHaveCount(2);
 				await previous.getByRole('button', {name: 'Copy to clipboard'}).click();
 				await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(created.value);
 				await next.getByRole('button', {name: 'Copy to clipboard'}).click();
 				await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('"paid in full"');
-				await table.getByRole('button', {name: 'Open full diff'}).click();
-				await expect(page.getByRole('dialog', {name: /Change of order by demo/})).toBeVisible();
+				await openFullDiffButton.focus();
+				await page.keyboard.press('Enter');
+				const fullDiff = page.getByRole('dialog', {name: /Change of order by demo/});
+				await expect(fullDiff).toBeVisible();
+				await expect(fullDiff.getByRole('textbox', {name: 'Previous value'})).toBeVisible();
+				await expect(fullDiff.getByRole('textbox', {name: 'New value'})).toBeVisible();
 				await page.keyboard.press('Escape');
-				await expect(page.getByRole('button', {name: 'Open full diff'})).toBeFocused();
+				await expect(openFullDiffButton).toBeFocused();
+				await page.keyboard.press('Enter');
+				await expect(fullDiff).toBeVisible();
+				await fullDiff.getByRole('button', {name: 'Close'}).first().click();
+				await expect(openFullDiffButton).toBeFocused();
 				await table
 					.getByRole('row')
 					.filter({hasText: 'Variables set'})

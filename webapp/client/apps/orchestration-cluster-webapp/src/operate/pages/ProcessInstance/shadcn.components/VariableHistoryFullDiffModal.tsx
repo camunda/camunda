@@ -32,6 +32,8 @@ type Props = {
 
 const VariableHistoryFullDiffModal: React.FC<Props> = ({title, previousValue, newValue, onClose}) => {
 	const {t} = useTranslation();
+	const previousValueLabel = t('operate.processInstance.variableHistory.previousValue');
+	const newValueLabel = t('operate.processInstance.variableHistory.newValue');
 
 	return (
 		<Dialog
@@ -50,7 +52,7 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({title, previousValue, ne
 					<div className="grid grid-cols-2 gap-4">
 						<div className="flex min-h-8 items-center justify-between gap-2">
 							<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle">
-								{t('operate.processInstance.variableHistory.previousValue')}
+								{previousValueLabel}
 							</Text>
 							{previousValue.kind !== 'value' && (
 								<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle italic">
@@ -60,7 +62,7 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({title, previousValue, ne
 						</div>
 						<div className="flex min-h-8 items-center">
 							<Text as="span" variant="label-sm" className="text-neutral-foreground-subtle">
-								{t('operate.processInstance.variableHistory.newValue')}
+								{newValueLabel}
 							</Text>
 						</div>
 					</div>
@@ -68,6 +70,8 @@ const VariableHistoryFullDiffModal: React.FC<Props> = ({title, previousValue, ne
 						<DiffEditor
 							originalValue={beautifyJSONPreservingNumbers(previousValue.value)}
 							modifiedValue={beautifyJSONPreservingNumbers(newValue)}
+							originalAriaLabel={previousValueLabel}
+							modifiedAriaLabel={newValueLabel}
 							height="60vh"
 							isInlineViewAllowed={false}
 							focusesChanges
