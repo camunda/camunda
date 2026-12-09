@@ -17,6 +17,8 @@ dependencies {
   testImplementation(libs.org.apache.logging.log4j.log4j.api)
   testImplementation(libs.org.awaitility.awaitility)
   testImplementation(libs.org.wiremock.wiremock.standalone)
+  testImplementation(libs.org.testcontainers.testcontainers)
+  testImplementation(libs.org.testcontainers.testcontainers.junit.jupiter)
 }
 
 description = "Camunda Secret Store Azure Key Vault Implementation"
