@@ -120,6 +120,8 @@ public final class IndexCopier {
     create(tmp, original, baselines);
     LOG.info("created {} without replicas", tmp);
 
+    // the baselines count unrefreshed writes, which the reindex cannot read
+    refresh(source);
     reindex(source, tmp);
 
     if (verificationFailed(source, tmp, baselines)) {
@@ -184,6 +186,10 @@ public final class IndexCopier {
                             .settings(s -> s.withJson(new StringReader(settings)))
                             .mappings(original.mappings())));
     writeMarker(tmp, original.meta, baselines, Progress.CREATED, Map.of());
+  }
+
+  private void refresh(final String index) throws IOException {
+    retrier.call("refresh " + index, () -> client.indices().refresh(r -> r.index(index)));
   }
 
   private void reindex(final String source, final String tmp) throws IOException {
@@ -447,7 +453,9 @@ public final class IndexCopier {
       recorded.put(TmpCopy.Marker.DOC_COUNT, docCount);
       recorded.put(TmpCopy.Marker.ALIASES, aliasNodes);
       recorded.put(TmpCopy.Marker.BLOCKS, withPrefix("index.blocks."));
-      recorded.put(TmpCopy.Marker.LIFECYCLE, withPrefix("index.lifecycle."));
+      final var lifecycle = withPrefix("index.lifecycle.");
+      lifecycle.putIfAbsent("index.lifecycle.origination_date", creationDate);
+      recorded.put(TmpCopy.Marker.LIFECYCLE, lifecycle);
       return recorded;
     }
 

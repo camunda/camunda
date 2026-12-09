@@ -69,7 +69,7 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
 
   @AfterEach
   void removeEverythingTheTestAdded() throws Exception {
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     for (final var stream : STREAMS) {
       http("DELETE", url + "/_data_stream/" + stream, null, 404);
     }
@@ -104,7 +104,7 @@ final class Es9MigrateCleanupIT extends Es7MigratedClusterIT {
   @Test
   void shouldLeavePost8IndicesAloneEvenOnTheCleanupList() throws Exception {
     // given
-    final var url = "http://" + elasticsearch.getHttpHostAddress();
+    final var url = elasticsearchUrl();
     http("PUT", url + "/" + POST8_LISTED, "{}");
     http("PUT", url + "/" + POST8_OUT_OF_DATE_EMPTY, "{}");
 
