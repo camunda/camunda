@@ -217,7 +217,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -300,7 +300,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -385,7 +385,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -620,7 +620,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -736,7 +736,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -827,7 +827,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -951,7 +951,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -1043,7 +1043,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -1166,7 +1166,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -1287,7 +1287,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -1407,7 +1407,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -1527,7 +1527,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -1676,7 +1676,7 @@
                 }
               }
             },
-            "version": "13.2.1"
+            "version": "13.3.1"
           }
         }
       },
@@ -1889,7 +1889,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -2099,7 +2099,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -2316,7 +2316,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.50,sum by (le) (rate(starter_data_availability_latency_seconds_bucket{namespace=~\"$namespace\",partition=~\"$partition\",pod=~\"$pod\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.99,sum by (le) (rate(starter_data_availability_latency_seconds_bucket{namespace=~\"$namespace\",partition=~\"$partition\",pod=~\"$pod\"}[$__rate_interval])))",
                         "format": "heatmap",
                         "interval": "30s",
                         "intervalFactor": 1,
@@ -2340,7 +2340,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.50, sum(rate(zeebe_stream_processor_latency_seconds_bucket{ namespace=~\"$namespace\",partition=~\"$partition\",pod=~\"$pod\"}[$__rate_interval])) by (le))",
+                        "expr": "histogram_quantile(0.99, sum(rate(zeebe_stream_processor_latency_seconds_bucket{ namespace=~\"$namespace\",partition=~\"$partition\",pod=~\"$pod\"}[$__rate_interval])) by (le))",
                         "instant": false,
                         "legendFormat": "Processing latency",
                         "range": true
@@ -2362,7 +2362,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.50, sum(rate(zeebe_exporting_latency_seconds_bucket{ namespace=~\"$namespace\",pod=~\"$pod\", partition=~\"$partition\"}[$__rate_interval])) by (le))",
+                        "expr": "histogram_quantile(0.99, sum(rate(zeebe_exporting_latency_seconds_bucket{ namespace=~\"$namespace\",pod=~\"$pod\", partition=~\"$partition\"}[$__rate_interval])) by (le))",
                         "instant": false,
                         "legendFormat": "Exporting latency",
                         "range": true
@@ -2384,7 +2384,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.5, sum(rate(zeebe_camunda_exporter_flush_latency_seconds_bucket{namespace=~\"$namespace\", partition=~\"$partition\"}[$__rate_interval])) by (le))",
+                        "expr": "histogram_quantile(0.99, sum(rate(zeebe_camunda_exporter_flush_latency_seconds_bucket{namespace=~\"$namespace\", partition=~\"$partition\"}[$__rate_interval])) by (le))",
                         "instant": false,
                         "legendFormat": "Camunda Exporter flush latency",
                         "range": true
@@ -2406,7 +2406,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.5,sum by (le) (rate(starter_response_latency_seconds_bucket{ namespace=~\"$namespace\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.99,sum by (le) (rate(starter_response_latency_seconds_bucket{ namespace=~\"$namespace\"}[$__rate_interval])))",
                         "instant": false,
                         "legendFormat": "Client response latency",
                         "range": true
@@ -2428,7 +2428,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.50, sum(rate(zeebe_process_instance_execution_time_seconds_bucket{namespace=~\"$namespace\"}[$__rate_interval])) by (le))",
+                        "expr": "histogram_quantile(0.99, sum(rate(zeebe_process_instance_execution_time_seconds_bucket{namespace=~\"$namespace\"}[$__rate_interval])) by (le))",
                         "instant": false,
                         "legendFormat": "PI execution time",
                         "range": true
@@ -2450,7 +2450,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.50, sum(rate(zeebe_job_life_time_seconds_bucket{namespace=~\"$namespace\"}[$__rate_interval])) by (le))",
+                        "expr": "histogram_quantile(0.99, sum(rate(zeebe_job_life_time_seconds_bucket{namespace=~\"$namespace\"}[$__rate_interval])) by (le))",
                         "instant": false,
                         "legendFormat": "Job lifetime",
                         "range": true
@@ -2472,7 +2472,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.50, sum by (le) (rate(optimize_import_overallImportTime_seconds_bucket{namespace=~\"$namespace\", PARTITION_ID=~\"$partition\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.99, sum by (le) (rate(optimize_import_overallImportTime_seconds_bucket{namespace=~\"$namespace\", PARTITION_ID=~\"$partition\"}[$__rate_interval])))",
                         "instant": false,
                         "legendFormat": "Optimize import",
                         "range": true
@@ -2480,6 +2480,28 @@
                       "version": "v0"
                     },
                     "refId": "H"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "$DS_PROMETHEUS"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "histogram_quantile(0.99, sum(rate(zeebe_job_activation_time_seconds_bucket{namespace=~\"$namespace\"}[$__rate_interval])) by (le))",
+                        "instant": false,
+                        "legendFormat": "Job activiation latency",
+                        "range": true
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "I"
                   }
                 }
               ],
@@ -2490,7 +2512,7 @@
           "description": " Measures the time from writing a user command to the append-only log until the processing engine reads and starts processing.\n\nCombines all latency measurements in one panel to get a better overview.",
           "id": 22,
           "links": [],
-          "title": "Latency overview (p50)",
+          "title": "Latency overview (p99)",
           "vizConfig": {
             "group": "timeseries",
             "kind": "VizConfig",
@@ -2578,7 +2600,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -2872,7 +2894,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -2972,7 +2994,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -3200,7 +3222,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -3396,7 +3418,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -3668,7 +3690,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -3789,7 +3811,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -3978,7 +4000,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -4411,7 +4433,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -4512,7 +4534,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -4720,7 +4742,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -4844,7 +4866,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -5441,7 +5463,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -5631,7 +5653,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -5825,7 +5847,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -5925,7 +5947,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -6771,7 +6793,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -7203,7 +7225,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -7376,7 +7398,7 @@
                 }
               }
             },
-            "version": "13.2.0"
+            "version": "13.3.1"
           }
         }
       },
@@ -7503,7 +7525,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -7842,7 +7864,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -7973,7 +7995,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -8105,7 +8127,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -8191,7 +8213,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -8390,7 +8412,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -8474,7 +8496,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -8643,7 +8665,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -8725,7 +8747,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -8807,7 +8829,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -8889,7 +8911,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -9095,7 +9117,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -9469,7 +9491,7 @@
                 }
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       },
@@ -9589,7 +9611,7 @@
                 "wideLayout": true
               }
             },
-            "version": "13.2.3"
+            "version": "13.3.1"
           }
         }
       }
