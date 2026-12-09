@@ -20,6 +20,7 @@ import io.camunda.zeebe.backup.upload.HistorySupplier;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.RestoreFailure.Reason;
+import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -1452,11 +1453,12 @@ final class RestorePointResolverTest {
       final HistorySupplier history,
       final List<Checkpoint> checkpoints,
       final List<BackupRange> ranges) {
+    final var store = new TestRestorableBackupStore();
     final var syncer =
         new BackupMetadataSyncer(
-            new TestRestorableBackupStore(), new SimpleMeterRegistry(), history);
-    syncer.store(1, checkpoints, ranges).join();
-    return syncer.load(1).join().orElseThrow();
+            1, store, new SimpleMeterRegistry(), history, new TestConcurrencyControl(true));
+    syncer.store(checkpoints, ranges).join();
+    return BackupMetadataSyncer.load(store, 1, Runnable::run).join().orElseThrow();
   }
 
   private static BackupMetadata metadata(

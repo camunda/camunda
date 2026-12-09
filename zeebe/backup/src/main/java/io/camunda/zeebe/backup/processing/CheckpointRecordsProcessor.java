@@ -304,5 +304,11 @@ public final class CheckpointRecordsProcessor
     // completed.
     final var state = requireNonNull(checkpointState);
     backupManager.failInProgressBackup(state.getLatestCheckpointId());
+    if (trackBackupMetadata) {
+      // A previous leader may have failed to write the latest state, including an empty one after
+      // clearing it, so the new leader writes it once. The backup manager reads the state on its
+      // own thread, keeping this listener cheap and ordering the write after queued snapshots.
+      backupManager.syncMetadata();
+    }
   }
 }

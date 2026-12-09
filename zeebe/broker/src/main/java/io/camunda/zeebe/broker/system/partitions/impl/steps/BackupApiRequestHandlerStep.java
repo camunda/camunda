@@ -8,8 +8,6 @@
 package io.camunda.zeebe.broker.system.partitions.impl.steps;
 
 import io.atomix.raft.RaftServer.Role;
-import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
-import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg.BackupStoreType;
 import io.camunda.zeebe.broker.system.partitions.PartitionTransitionContext;
@@ -64,10 +62,6 @@ public final class BackupApiRequestHandlerStep implements PartitionTransitionSte
     final var isBackupEnabled = !backupCfg.getStore().equals(BackupStoreType.NONE);
     final var checkpointState =
         new DbCheckpointState(context.getZeebeDb(), context.getZeebeDb().createContext());
-    final var checkpointMetadataState =
-        new DbCheckpointMetadataState(context.getZeebeDb(), context.getZeebeDb().createContext());
-    final var backupRangeState =
-        new DbBackupRangeState(context.getZeebeDb(), context.getZeebeDb().createContext());
     final var snapshotDirector = context.getSnapshotDirector();
     final var requestHandler =
         new BackupApiRequestHandler(
@@ -75,8 +69,6 @@ public final class BackupApiRequestHandlerStep implements PartitionTransitionSte
             logStreamWriter,
             context.getBackupManager(),
             checkpointState,
-            checkpointMetadataState,
-            backupRangeState,
             context.getPersistedSnapshotStore(),
             () -> snapshotDirector.forceSnapshot(),
             context.partitionId(),

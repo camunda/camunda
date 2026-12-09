@@ -1259,16 +1259,33 @@ final class CheckpointRecordsProcessorTest {
   }
 
   @Test
-  void shouldNotSyncOnRecoveryWhenNoBackupStore() {
-    // given — no backup store (the default processor in setup)
+  void shouldSyncMetadataOnRecoveryEvenWithoutCheckpoints() {
+    // given - a partition without checkpoints, e.g. after its backup state was cleared
     final var readonlyContext = mock(ReadonlyStreamProcessorContext.class);
-    when(readonlyContext.getPartitionId()).thenReturn(1);
 
-    // when — should not throw
+    // when
     processor.onRecovered(readonlyContext);
 
-    // then — no exception, backup manager still called for fail in-progress
+    // then - the new leader writes the empty state a previous leader may have failed to write
     verify(backupManager).failInProgressBackup(anyLong());
+    verify(backupManager).syncMetadata();
+  }
+
+  @Test
+  void shouldNotSyncMetadataOnRecoveryWhenRuntimeTrackingDisabled() {
+    // given
+    final var context = createContext(executor, zeebedb);
+    final var processorWithoutRuntimeTracking =
+        new CheckpointRecordsProcessor(backupManager, context.getMeterRegistry(), false);
+    processorWithoutRuntimeTracking.setScalingInProgressSupplier(scalingInProgress::get);
+    processorWithoutRuntimeTracking.setPartitionCountSupplier(dynamicPartitionCount::get);
+    processorWithoutRuntimeTracking.init(context);
+
+    // when
+    processorWithoutRuntimeTracking.onRecovered(mock(ReadonlyStreamProcessorContext.class));
+
+    // then
+    verify(backupManager, never()).syncMetadata();
   }
 
   @Test
