@@ -7,14 +7,15 @@ individual jobs don't repeat the same bootstrap. In one step it:
 
 - detects fork PRs (via [`is-fork`](../is-fork)) and disables all credential-dependent
   features when secrets aren't available;
-- imports CI secrets from Vault (Nexus, DockerHub, Minimus);
+- imports CI secrets from Vault in one step, including `GRADLE_ENCRYPTION_KEY` when
+  `build-tool` is `gradle`;
 - installs the JDK (`actions/setup-java`);
 - registers the Maven problem matcher and configures the Maven cache
   (via [`setup-maven-cache`](../setup-maven-cache));
 - when `build-tool` is `gradle`, sets up Gradle (`gradle/actions/setup-gradle`) instead of the
-  Maven cache; imports `GRADLE_ENCRYPTION_KEY` from Vault to persist the Gradle configuration
-  cache. Fork PRs skip the import and run without configuration-cache persistence. Only pushes
-  to `main` and `stable/*` write the Gradle cache; other runs read it;
+  Maven cache; uses `GRADLE_ENCRYPTION_KEY` to persist the Gradle configuration cache. Fork PRs
+  run without configuration-cache persistence. Only pushes to `main` and `stable/*` write the
+  Gradle cache; other runs read it;
 - merges Camunda Nexus + Google Central mirrors with any extra mirrors/servers and
   writes `settings.xml`;
 - optionally sets the build time zone;
