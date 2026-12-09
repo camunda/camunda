@@ -192,6 +192,17 @@ class OptimizeAdminHoldersTest {
   }
 
   @Test
+  void shouldNotFindAGroupWhoseOnlyMemberIsAMissingMappingRule() {
+    // given
+    groups.upsert(new GroupDto("admins", "Admins", null));
+    groups.addMember("admins", new GroupMemberDto(EntityType.MAPPING_RULE, "deleted"));
+    grantBoth(AuthorizationOwnerType.GROUP, "admins");
+
+    // when / then
+    assertThat(holders.existAtLeastOneAdmin()).isFalse();
+  }
+
+  @Test
   void shouldNotFindAMappingRuleThatWasDeleted() {
     // given
     grantBoth(AuthorizationOwnerType.MAPPING_RULE, "finance");

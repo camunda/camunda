@@ -195,7 +195,7 @@ public class OptimizeAdminHolders {
           if (isGroupsClaimConfigured()) {
             reached.add(owner);
           } else {
-            membersOfGroup(owner.id(), removedNode).forEach(reached::add);
+            membersOfGroup(owner.id(), removedNode).forEach(pending::push);
           }
         }
         case ROLE -> membersOfRole(owner.id(), removedNode).forEach(pending::push);
