@@ -1,0 +1,623 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.backup.log;
+
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.log.RetryingObjectReader.Sleeper;
+import io.camunda.zeebe.backup.log.SegmentListing.Listed;
+import io.camunda.zeebe.backup.log.SegmentListing.Probed;
+import io.camunda.zeebe.backup.log.SegmentListing.Selection;
+import io.camunda.zeebe.backup.segment.BackupSegment;
+import io.camunda.zeebe.backup.segment.BackupSegmentEntryView;
+import io.camunda.zeebe.backup.segment.BackupSegmentException;
+import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
+import io.camunda.zeebe.backup.segment.BackupSegmentVerifier;
+import io.camunda.zeebe.backup.segment.HistoryLineage;
+import io.camunda.zeebe.backup.segment.HistoryLineage.Stretch;
+import io.camunda.zeebe.backup.segment.HistoryManifest;
+import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.segment.SnapshotManifest;
+import io.camunda.zeebe.backup.upload.SnapshotArchive;
+import io.camunda.zeebe.backup.upload.SnapshotArchive.ArchivedSnapshot;
+import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Read-only view of the streaming backup log of a partition stored in an {@link ObjectStore}:
+ * resolves history lineages, selects the snapshot to restore, and streams verified journal entries
+ * across history forks.
+ *
+ * <p>Every object whose entries are streamed is first opened with its footer, metadata, and
+ * embedded {@link LogId} verified, then read to its end and checked entry by entry with {@link
+ * BackupSegmentVerifier}, even after the last requested entry was passed on. Entries are passed on
+ * before their object has been read to the end, so callers must discard everything they received
+ * when a stream method throws. If a broker-level object is deleted while it is read, for example
+ * because it was rolled up, reading continues from a rollup object only after the rollup has been
+ * shown to hold the same bytes for every entry already passed on.
+ *
+ * <p>All methods block on store I/O and must not run on actor threads. Transient store failures are
+ * retried with backoff; every other failure throws {@link BackupLogException}. Instances are
+ * stateless and thread-safe.
+ */
+public final class BackupLogView {
+
+  static final int DEFAULT_LIST_PAGE_SIZE = 1_000;
+
+  /** Reads of a selected object, or of its replacements, before its entries are given up on. */
+  static final int MAX_ATTEMPTS_PER_OBJECT = 4;
+
+  private static final long NO_TARGET_POSITION = -1;
+  private static final int DIGEST_CHUNK_LENGTH = 64 * 1024;
+
+  private final RetryingObjectReader reader;
+  private final SnapshotArchive snapshotArchive;
+  private final int listPageSize;
+
+  public BackupLogView(final ObjectStore objectStore) {
+    this(objectStore, DEFAULT_LIST_PAGE_SIZE, Thread::startVirtualThread, Thread::sleep);
+  }
+
+  BackupLogView(
+      final ObjectStore objectStore,
+      final int listPageSize,
+      final Executor footerExecutor,
+      final Sleeper sleeper) {
+    if (listPageSize <= 0) {
+      throw new IllegalArgumentException("Expected a positive page size, but got " + listPageSize);
+    }
+    reader = new RetryingObjectReader(objectStore, footerExecutor, sleeper);
+    snapshotArchive = new SnapshotArchive(objectStore);
+    this.listPageSize = listPageSize;
+  }
+
+  /**
+   * Resolves the histories, oldest first, that the journal of {@code historyId} on {@code logId}'s
+   * partition consists of up to {@code throughIndex}, reading each ancestor's manifest directly.
+   * See {@link HistoryLineage#resolve} for how fork boundaries are included.
+   *
+   * @throws BackupLogException if a manifest is missing, corrupt, or describes another history or
+   *     partition, or the histories form a cycle
+   */
+  public HistoryLineage resolveLineage(
+      final LogId logId, final UUID historyId, final long throughIndex) {
+    Objects.requireNonNull(logId, "logId");
+    Objects.requireNonNull(historyId, "historyId");
+    if (throughIndex < 0) {
+      throw new IllegalArgumentException("Expected a non-negative index, but got " + throughIndex);
+    }
+    try {
+      return HistoryLineage.resolve(
+          historyId,
+          logId.partitionId(),
+          throughIndex,
+          (id, partitionId) -> loadHistoryManifest(logId, id));
+    } catch (final IOException | IllegalStateException e) {
+      throw new BackupLogException(
+          "Cannot resolve the lineage of history %s on partition %d: %s"
+              .formatted(historyId, logId.partitionId(), e.getMessage()),
+          e);
+    }
+  }
+
+  /**
+   * Selects the newest complete archived snapshot from which the journal of {@code historyId} can
+   * be replayed up to {@code checkpointPosition}: its processed, last follow-up event, and maximum
+   * exported positions all precede {@code checkpointPosition}, and its index lies on the lineage.
+   *
+   * <p>A snapshot tagged with a history must have its index within that history's stretch of the
+   * lineage, both fork boundaries included. A snapshot without a history tag cannot prove which
+   * fork it was taken on, so it is only eligible within the lineage's root history stretch.
+   */
+  public Optional<SnapshotManifest> selectSnapshot(
+      final LogId logId, final UUID historyId, final long checkpointPosition) {
+    final var lineage = resolveLineage(logId, historyId, Long.MAX_VALUE);
+    final List<ArchivedSnapshot> archived =
+        reader.retrying(
+            "list the archived snapshots of partition " + logId.partitionId(),
+            () -> snapshotArchive.listComplete(logId));
+    return archived.stream()
+        .map(ArchivedSnapshot::manifest)
+        .filter(manifest -> manifest.isBefore(checkpointPosition))
+        .filter(manifest -> isOnLineage(manifest, lineage))
+        .findFirst();
+  }
+
+  /**
+   * Streams the entries of the journal of {@code historyId} from {@code fromIndex} up to and
+   * including the entry holding the record at {@code untilPosition}, following the lineage across
+   * forks. Only entries on the lineage count: records in the part of an ancestor's object beyond
+   * its fork index are never passed on.
+   *
+   * <p>The view passed to {@code consumer} is only valid during the call.
+   *
+   * @throws BackupLogException if the log is corrupt, has a gap, skips {@code untilPosition}, or
+   *     ends before it; entries already passed to {@code consumer} must then be discarded
+   */
+  public void streamUntilPosition(
+      final LogId logId,
+      final UUID historyId,
+      final long fromIndex,
+      final long untilPosition,
+      final Consumer<BackupSegmentEntryView> consumer) {
+    if (untilPosition < 0) {
+      throw new IllegalArgumentException(
+          "Expected a non-negative position, but got " + untilPosition);
+    }
+    stream(logId, historyId, fromIndex, Long.MAX_VALUE, untilPosition, consumer);
+  }
+
+  /**
+   * Streams the entries {@code [fromIndex, toIndex]} of the journal of {@code historyId}, following
+   * the lineage across forks.
+   *
+   * <p>The view passed to {@code consumer} is only valid during the call.
+   *
+   * @throws BackupLogException if the log is corrupt or does not hold every requested entry;
+   *     entries already passed to {@code consumer} must then be discarded
+   */
+  public void streamIndexRange(
+      final LogId logId,
+      final UUID historyId,
+      final long fromIndex,
+      final long toIndex,
+      final Consumer<BackupSegmentEntryView> consumer) {
+    if (toIndex < fromIndex) {
+      throw new IllegalArgumentException(
+          "Expected toIndex >= fromIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
+    }
+    stream(logId, historyId, fromIndex, toIndex, NO_TARGET_POSITION, consumer);
+  }
+
+  /**
+   * Returns the last record position held by the uploaded objects of {@code historyId} alone, or
+   * empty if they hold no records. This is an upper bound of what can be streamed: it does not
+   * prove that the objects before it are free of gaps.
+   *
+   * <p>Listing starts at the first object that can hold {@code startAfterIndexHint}, an index known
+   * to be uploaded, such as a snapshot index; if no object at or after the hint holds records, the
+   * whole history is listed. Pass {@code 0} to list the whole history.
+   *
+   * @throws BackupLogException if the object holding the returned position does not belong to
+   *     {@code logId} or {@code historyId}, or a footer is corrupt
+   */
+  public OptionalLong latestCoveredPosition(
+      final LogId logId, final UUID historyId, final long startAfterIndexHint) {
+    Objects.requireNonNull(logId, "logId");
+    Objects.requireNonNull(historyId, "historyId");
+    if (startAfterIndexHint < 0) {
+      throw new IllegalArgumentException(
+          "Expected a non-negative index hint, but got " + startAfterIndexHint);
+    }
+    final String hintCursor = SegmentListing.startAfter(logId, historyId, startAfterIndexHint);
+    if (hintCursor != null) {
+      final var fromHint = latestCoveredPosition(logId, historyId, hintCursor);
+      if (fromHint.isPresent()) {
+        return fromHint;
+      }
+    }
+    return latestCoveredPosition(logId, historyId, null);
+  }
+
+  private OptionalLong latestCoveredPosition(
+      final LogId logId, final UUID historyId, final @Nullable String startAfter) {
+    final String prefix = logId.segmentsPrefix(historyId);
+    // One cursor per page holding segments, and the segments of the last such page only.
+    final List<@Nullable String> pageCursors = new ArrayList<>();
+    List<Listed> lastPage = List.of();
+    String cursor = startAfter;
+    while (true) {
+      final var page = reader.list(prefix, cursor, listPageSize);
+      if (page.isEmpty()) {
+        break;
+      }
+      final var matching = SegmentListing.matching(page, logId, historyId);
+      if (!matching.isEmpty()) {
+        pageCursors.add(cursor);
+        lastPage = matching;
+      }
+      if (page.size() < listPageSize) {
+        break;
+      }
+      cursor = page.getLast().key();
+    }
+
+    for (int pageIndex = pageCursors.size() - 1; pageIndex >= 0; pageIndex--) {
+      final var segments =
+          pageIndex == pageCursors.size() - 1
+              ? lastPage
+              : SegmentListing.matching(
+                  reader.list(prefix, pageCursors.get(pageIndex), listPageSize), logId, historyId);
+      for (final Listed segment : segments.reversed()) {
+        final var footer = reader.footer(segment.object());
+        if (footer.isEmpty()
+            || SegmentListing.requireMatchingFooter(segment, footer.get(), historyId)
+                .positions()
+                .isEmpty()) {
+          continue;
+        }
+        final var opened = reader.open(segment.object(), logId);
+        if (opened.isPresent()) {
+          final var verified =
+              SegmentListing.requireMatchingFooter(segment, opened.get().footer(), historyId);
+          return OptionalLong.of(verified.positions().orElseThrow().last());
+        }
+      }
+    }
+    return OptionalLong.empty();
+  }
+
+  private void stream(
+      final LogId logId,
+      final UUID historyId,
+      final long fromIndex,
+      final long toIndex,
+      final long untilPosition,
+      final Consumer<BackupSegmentEntryView> consumer) {
+    Objects.requireNonNull(consumer, "consumer");
+    if (fromIndex < 1) {
+      throw new IllegalArgumentException("Expected fromIndex >= 1, but got " + fromIndex);
+    }
+    final var lineage = resolveLineage(logId, historyId, toIndex);
+    new LogStream(logId, fromIndex, untilPosition, consumer).run(lineage, toIndex);
+  }
+
+  private static boolean isOnLineage(
+      final SnapshotManifest manifest, final HistoryLineage lineage) {
+    final long index = manifest.index();
+    if (manifest.historyId().isEmpty()) {
+      return index <= lineage.stretches().getFirst().throughIndex();
+    }
+    final UUID snapshotHistory = manifest.historyId().get();
+    return lineage.stretches().stream()
+        .anyMatch(
+            stretch ->
+                stretch.historyId().equals(snapshotHistory)
+                    && stretch.afterIndex() <= index
+                    && index <= stretch.throughIndex());
+  }
+
+  private @Nullable HistoryManifest loadHistoryManifest(final LogId logId, final UUID historyId)
+      throws IOException {
+    final String key = logId.historyManifestKey(historyId);
+    final var json = reader.get(key);
+    if (json.isEmpty()) {
+      return null;
+    }
+    try {
+      return HistoryManifest.fromJson(json.get());
+    } catch (final IOException | RuntimeException e) {
+      throw new IOException("Corrupt history manifest " + key, e);
+    }
+  }
+
+  private static MessageDigest newDigest() {
+    try {
+      return MessageDigest.getInstance("SHA-256");
+    } catch (final NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 is required by every Java platform", e);
+    }
+  }
+
+  private static byte[] currentDigest(final MessageDigest digest) {
+    try {
+      return ((MessageDigest) digest.clone()).digest();
+    } catch (final CloneNotSupportedException e) {
+      throw new IllegalStateException("SHA-256 digests are cloneable on every Java platform", e);
+    }
+  }
+
+  /**
+   * One stream request: walks the lineage stretch by stretch and object by object, passing on each
+   * requested entry once, in index order. Used once and discarded.
+   */
+  private final class LogStream {
+
+    private final LogId logId;
+    private final long untilPosition;
+    private final Consumer<BackupSegmentEntryView> consumer;
+    private final byte[] digestChunk = new byte[DIGEST_CHUNK_LENGTH];
+    private long nextIndex;
+    private long lastPassedPosition = -1;
+    private boolean targetReached;
+
+    private LogStream(
+        final LogId logId,
+        final long fromIndex,
+        final long untilPosition,
+        final Consumer<BackupSegmentEntryView> consumer) {
+      this.logId = logId;
+      this.untilPosition = untilPosition;
+      this.consumer = consumer;
+      nextIndex = fromIndex;
+    }
+
+    private void run(final HistoryLineage lineage, final long toIndex) {
+      for (final Stretch stretch : lineage.stretches()) {
+        final long lastIndex = Math.min(stretch.throughIndex(), toIndex);
+        if (nextIndex > lastIndex) {
+          continue;
+        }
+        var listing = newListing(stretch.historyId());
+        while (nextIndex <= lastIndex && !targetReached) {
+          switch (listing.select(nextIndex, false)) {
+            case Selection.Found found -> {
+              if (streamObject(stretch.historyId(), found.segment(), lastIndex)) {
+                listing = newListing(stretch.historyId());
+              }
+            }
+            case Selection.Missing missing ->
+                throw missingEntry(stretch.historyId(), missing.nextAvailable());
+          }
+        }
+        if (targetReached) {
+          return;
+        }
+      }
+      if (untilPosition != NO_TARGET_POSITION) {
+        throw new BackupLogException(
+            "Expected a record at position %d on partition %d, but the log ends before index %d"
+                .formatted(untilPosition, logId.partitionId(), nextIndex));
+      }
+    }
+
+    private SegmentListing newListing(final UUID historyId) {
+      return new SegmentListing(reader, logId, historyId, nextIndex, listPageSize);
+    }
+
+    /**
+     * Passes on the entries {@code [nextIndex, min(object end, lastIndex)]} of {@code planned},
+     * reading a replacement if the object is deleted while it is read, or reading the object again
+     * after a transient failure. Returns whether a replacement was read.
+     */
+    private boolean streamObject(final UUID historyId, final Probed planned, final long lastIndex) {
+      final long passFrom = nextIndex;
+      final var passedDigest = newDigest();
+      Probed current = planned;
+      boolean replaced = false;
+      final var backoff = RetryingObjectReader.newBackoff();
+      for (int attempt = 1; ; attempt++) {
+        final var outcome = readObject(current, passFrom, lastIndex, passedDigest);
+        switch (outcome) {
+          case ReadOutcome.Complete ignored -> {
+            return replaced;
+          }
+          case ReadOutcome.Vanished ignored -> {
+            requireAttemptLeft(attempt, current, "it was deleted");
+            current = replacementFor(historyId, current, passFrom);
+            replaced = true;
+          }
+          case ReadOutcome.Failed failed -> {
+            requireAttemptLeft(attempt, current, failed.cause().toString());
+            reader.backOff(backoff, "read " + current.object().key());
+          }
+        }
+      }
+    }
+
+    private void requireAttemptLeft(final int attempt, final Probed object, final String reason) {
+      if (attempt >= MAX_ATTEMPTS_PER_OBJECT) {
+        throw new BackupLogException(
+            "Failed to read entries from index %d of partition %d after %d attempts; last object %s could not be read because %s"
+                .formatted(nextIndex, logId.partitionId(), attempt, object.object().key(), reason));
+      }
+    }
+
+    private Probed replacementFor(
+        final UUID historyId, final Probed vanished, final long passFrom) {
+      final var listing = new SegmentListing(reader, logId, historyId, passFrom, listPageSize);
+      if (!(listing.select(passFrom, true) instanceof final Selection.Found found)) {
+        throw new BackupLogException(
+            "Segment %s was deleted while it was read, and no rollup covers index %d of history %s on partition %d"
+                .formatted(vanished.object().key(), passFrom, historyId, logId.partitionId()));
+      }
+      final var replacement = found.segment();
+      if (replacement.footer().indices().last() < nextIndex - 1) {
+        throw new BackupLogException(
+            "Segment %s was deleted while it was read, and rollup %s does not cover the entries [%d, %d] already passed on"
+                .formatted(
+                    vanished.object().key(), replacement.object().key(), passFrom, nextIndex - 1));
+      }
+      return replacement;
+    }
+
+    /**
+     * Reads {@code object} to its end, verifying every entry, and passes on the entries from {@code
+     * nextIndex} up to {@code min(object end, lastIndex)} until the target position is reached.
+     * Entries {@code [passFrom, nextIndex)} were passed on by an earlier read; they are compared
+     * against {@code passedDigest} before anything else is passed on.
+     */
+    private ReadOutcome readObject(
+        final Probed object,
+        final long passFrom,
+        final long lastIndex,
+        final MessageDigest passedDigest) {
+      final String key = object.object().key();
+      final var opened = reader.open(object.object(), logId);
+      if (opened.isEmpty()) {
+        return ReadOutcome.Vanished.INSTANCE;
+      }
+      final BackupSegment segment = opened.get();
+      final BackupSegmentFooter footer = segment.footer();
+      if (!footer.equals(object.footer())) {
+        throw new BackupLogException(
+            "Segment %s changed while it was read: footer %s, then %s"
+                .formatted(key, object.footer(), footer));
+      }
+      final long passThrough = Math.min(footer.indices().last(), lastIndex);
+      // entries [passFrom, nextIndex) were passed on from an earlier read and must be replayed
+      Replay replay =
+          nextIndex > passFrom
+              ? new Replay(passFrom, nextIndex, currentDigest(passedDigest), newDigest())
+              : null;
+      final var verifier = new BackupSegmentVerifier(footer);
+      try {
+        final var body = reader.store().openRange(key, 0, footer.bodyLength());
+        if (body.isEmpty()) {
+          return ReadOutcome.Vanished.INSTANCE;
+        }
+        try (final var stream = body.get();
+            final var entries = BackupSegment.openEntries(stream, footer)) {
+          for (BackupSegmentEntryView entry; (entry = entries.next()) != null; ) {
+            verifier.verify(entry);
+            final long index = entry.index();
+            if (index < passFrom) {
+              continue;
+            }
+            if (replay != null) {
+              if (index < replay.untilIndex()) {
+                update(replay.digest(), entry);
+                continue;
+              }
+              replay.requireSame(key);
+              replay = null;
+            }
+            if (!targetReached && index <= passThrough) {
+              pass(entry, verifier, passedDigest);
+            }
+          }
+        }
+        if (replay != null) {
+          replay.requireSame(key);
+        }
+        verifier.verifyComplete();
+        return ReadOutcome.Complete.INSTANCE;
+      } catch (final ConsumerFailure e) {
+        throw e.consumerError;
+      } catch (final BackupLogException e) {
+        throw e;
+      } catch (final IOException | RuntimeException e) {
+        if (Thread.currentThread().isInterrupted()) {
+          throw new BackupLogException("Interrupted while reading segment " + key, e);
+        }
+        // the body stream is closed here, so looking the object up cannot wait for its permit
+        if (!reader.exists(key)) {
+          return ReadOutcome.Vanished.INSTANCE;
+        }
+        if (e instanceof BackupSegmentException || !RetryingObjectReader.isTransient(e)) {
+          throw new BackupLogException("Segment %s is corrupt or unreadable".formatted(key), e);
+        }
+        return new ReadOutcome.Failed(e);
+      }
+    }
+
+    private void pass(
+        final BackupSegmentEntryView entry,
+        final BackupSegmentVerifier verifier,
+        final MessageDigest passedDigest) {
+      final boolean hasRecords = entry.asqn() >= 0;
+      if (hasRecords && entry.asqn() <= lastPassedPosition) {
+        throw new BackupLogException(
+            "Expected the record positions of partition %d to increase, but entry %d starts at position %d after position %d"
+                .formatted(logId.partitionId(), entry.index(), entry.asqn(), lastPassedPosition));
+      }
+      if (hasRecords && untilPosition != NO_TARGET_POSITION && entry.asqn() > untilPosition) {
+        throw new BackupLogException(
+            "Expected a record at position %d on partition %d, but entry %d starts at position %d after position %d"
+                .formatted(
+                    untilPosition,
+                    logId.partitionId(),
+                    entry.index(),
+                    entry.asqn(),
+                    lastPassedPosition));
+      }
+      try {
+        consumer.accept(entry);
+      } catch (final RuntimeException e) {
+        throw new ConsumerFailure(e);
+      }
+      update(passedDigest, entry);
+      nextIndex = entry.index() + 1;
+      if (hasRecords) {
+        lastPassedPosition = verifier.lastPosition();
+        targetReached = untilPosition != NO_TARGET_POSITION && lastPassedPosition >= untilPosition;
+      }
+    }
+
+    /** Digests the entry's serialized record, which encodes its index, ASQN, and data. */
+    private void update(final MessageDigest digest, final BackupSegmentEntryView entry) {
+      final DirectBuffer bytes = entry.serializedRecord();
+      final int length = bytes.capacity();
+      for (int offset = 0; offset < length; offset += digestChunk.length) {
+        final int chunk = Math.min(digestChunk.length, length - offset);
+        bytes.getBytes(offset, digestChunk, 0, chunk);
+        digest.update(digestChunk, 0, chunk);
+      }
+    }
+
+    private BackupLogException missingEntry(
+        final UUID historyId, final @Nullable Probed nextAvailable) {
+      if (nextAvailable == null && untilPosition != NO_TARGET_POSITION) {
+        return new BackupLogException(
+            "Expected a record at position %d in history %s on partition %d, but the log ends before index %d"
+                .formatted(untilPosition, historyId, logId.partitionId(), nextIndex));
+      }
+      final String next =
+          nextAvailable == null
+              ? "no later segment exists"
+              : "the next segment %s starts at index %d"
+                  .formatted(
+                      nextAvailable.object().key(), nextAvailable.footer().indices().first());
+      return new BackupLogException(
+          "Missing entry %d of history %s on partition %d: %s"
+              .formatted(nextIndex, historyId, logId.partitionId(), next));
+    }
+  }
+
+  /**
+   * Entries {@code [fromIndex, untilIndex)} read again from another object, which must digest to
+   * {@code expected}, the digest of the same entries as they were passed on.
+   */
+  private record Replay(long fromIndex, long untilIndex, byte[] expected, MessageDigest digest) {
+
+    private void requireSame(final String key) {
+      if (!MessageDigest.isEqual(expected, digest.digest())) {
+        throw new BackupLogException(
+            "Segment %s holds different entries [%d, %d] than the deleted segment they were already passed on from"
+                .formatted(key, fromIndex, untilIndex - 1));
+      }
+    }
+  }
+
+  /** The outcome of reading one object. */
+  private sealed interface ReadOutcome {
+
+    /** Read to the end and verified. */
+    enum Complete implements ReadOutcome {
+      INSTANCE
+    }
+
+    /** Deleted before or while it was read. */
+    enum Vanished implements ReadOutcome {
+      INSTANCE
+    }
+
+    /** Failed transiently; reading it again may succeed. */
+    record Failed(Exception cause) implements ReadOutcome {}
+  }
+
+  /** Carries an exception thrown by the caller's consumer past the store failure handling. */
+  private static final class ConsumerFailure extends RuntimeException {
+    private final RuntimeException consumerError;
+
+    private ConsumerFailure(final RuntimeException consumerError) {
+      super(consumerError);
+      this.consumerError = consumerError;
+    }
+  }
+}

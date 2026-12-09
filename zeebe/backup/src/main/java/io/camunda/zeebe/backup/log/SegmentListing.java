@@ -1,0 +1,215 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.backup.log;
+
+import io.camunda.zeebe.backup.api.StoredObject;
+import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
+import io.camunda.zeebe.backup.segment.BackupSegmentKey;
+import io.camunda.zeebe.backup.segment.BackupSegmentLevel;
+import io.camunda.zeebe.backup.segment.LogId;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Forward-only listing of one history's {@code .seg} objects of one log, starting at the first
+ * object that can hold a given index, which selects the object to read for each next index.
+ *
+ * <p>Holds at most one listed page plus up to {@value
+ * RetryingObjectReader#MAX_PARALLEL_FOOTER_FETCHES} probed footers ahead of the current object, so
+ * memory does not grow with the length of the history. Keys that are not canonical segment keys of
+ * this log and history are ignored. Selection does not depend on how keys are split into pages.
+ */
+final class SegmentListing {
+
+  /** The greatest random suffix, so a key built with it sorts after every key of its index. */
+  private static final String MAX_RAND = "ffffffffffff";
+
+  private final RetryingObjectReader reader;
+  private final LogId logId;
+  private final UUID historyId;
+  private final String prefix;
+  private final int pageSize;
+  private final ArrayDeque<Listed> listed = new ArrayDeque<>();
+  private final Map<String, Optional<BackupSegmentFooter>> probedFooters = new HashMap<>();
+  private @Nullable String lastExaminedKey;
+  private boolean exhausted;
+
+  SegmentListing(
+      final RetryingObjectReader reader,
+      final LogId logId,
+      final UUID historyId,
+      final long fromIndex,
+      final int pageSize) {
+    this.reader = reader;
+    this.logId = logId;
+    this.historyId = historyId;
+    this.pageSize = pageSize;
+    prefix = logId.segmentsPrefix(historyId);
+    lastExaminedKey = startAfter(logId, historyId, fromIndex);
+  }
+
+  /**
+   * The exclusive listing cursor right before the first object that can hold {@code index}: the
+   * greatest possible key of an object ending at {@code index - 1}, or {@code null} for index 1.
+   */
+  static @Nullable String startAfter(final LogId logId, final UUID historyId, final long index) {
+    return index > 1 ? new BackupSegmentKey(logId, historyId, index - 1, MAX_RAND).key() : null;
+  }
+
+  /** Returns the canonical segment keys of this log and history on {@code page}, in order. */
+  static List<Listed> matching(
+      final List<StoredObject> page, final LogId logId, final UUID historyId) {
+    final List<Listed> matching = new ArrayList<>(page.size());
+    for (final StoredObject object : page) {
+      BackupSegmentKey.tryParse(object.key())
+          .filter(key -> key.logId().equals(logId) && key.historyId().equals(historyId))
+          .ifPresent(key -> matching.add(new Listed(key, object)));
+    }
+    return matching;
+  }
+
+  /**
+   * Selects the object to read for {@code index}: among objects whose footer covers {@code index},
+   * those of the lowest last index that has any, preferring {@link BackupSegmentLevel#ROLLUP} and
+   * then the smallest key. Objects ending before {@code index} are skipped; objects listed after
+   * the selected last index are kept for the next selection.
+   *
+   * <p>When the objects ending at the lowest last index do not cover {@code index}, for example
+   * because a broker object was replaced by a wider rollup, later objects are examined until one
+   * covers it or the listing ends.
+   *
+   * @param rollupOnly whether only {@link BackupSegmentLevel#ROLLUP} objects may be selected
+   */
+  Selection select(final long index, final boolean rollupOnly) {
+    Probed selected = null;
+    Probed nextAvailable = null;
+    for (Listed next; (next = peek()) != null; ) {
+      final long lastIndex = next.key().lastIndex();
+      if (lastIndex < index) {
+        poll();
+        continue;
+      }
+      if (selected != null && lastIndex != selected.key().lastIndex()) {
+        break;
+      }
+      final var footer = probe(next);
+      poll();
+      if (footer.isEmpty()) {
+        continue;
+      }
+      final var candidate =
+          new Probed(
+              next.key(), next.object(), requireMatchingFooter(next, footer.get(), historyId));
+      if (nextAvailable == null) {
+        nextAvailable = candidate;
+      }
+      if (candidate.footer().indices().first() <= index
+          && (!rollupOnly || candidate.isRollup())
+          && (selected == null || candidate.isPreferredOver(selected))) {
+        selected = candidate;
+      }
+    }
+    return selected != null ? new Selection.Found(selected) : new Selection.Missing(nextAvailable);
+  }
+
+  /** Returns {@code footer} if it matches the history and last index of {@code listed}'s key. */
+  static BackupSegmentFooter requireMatchingFooter(
+      final Listed listed, final BackupSegmentFooter footer, final UUID historyId) {
+    if (!footer.historyId().equals(historyId)
+        || footer.indices().last() != listed.key().lastIndex()) {
+      throw new BackupLogException(
+          "Segment %s has a footer for history %s ending at index %d, which does not match its key"
+              .formatted(listed.object().key(), footer.historyId(), footer.indices().last()));
+    }
+    return footer;
+  }
+
+  private @Nullable Listed peek() {
+    while (listed.isEmpty() && !exhausted) {
+      loadPage();
+    }
+    return listed.peekFirst();
+  }
+
+  private void poll() {
+    final var removed = listed.pollFirst();
+    if (removed != null) {
+      probedFooters.remove(removed.object().key());
+    }
+  }
+
+  /** Returns the footer of {@code first}, probing it together with the following listed objects. */
+  private Optional<BackupSegmentFooter> probe(final Listed first) {
+    final var known = probedFooters.get(first.object().key());
+    if (known != null) {
+      return known;
+    }
+    final List<StoredObject> batch = new ArrayList<>();
+    for (final Listed next : listed) {
+      if (batch.size() == RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES) {
+        break;
+      }
+      if (!probedFooters.containsKey(next.object().key())) {
+        batch.add(next.object());
+      }
+    }
+    final var footers = reader.footers(batch);
+    for (int i = 0; i < batch.size(); i++) {
+      probedFooters.put(batch.get(i).key(), footers.get(i));
+    }
+    return probedFooters.getOrDefault(first.object().key(), Optional.empty());
+  }
+
+  private void loadPage() {
+    final var page = reader.list(prefix, lastExaminedKey, pageSize);
+    if (page.isEmpty()) {
+      exhausted = true;
+      return;
+    }
+    listed.addAll(matching(page, logId, historyId));
+    lastExaminedKey = page.getLast().key();
+    exhausted = page.size() < pageSize;
+  }
+
+  /** A listed canonical segment key of this log and history. */
+  record Listed(BackupSegmentKey key, StoredObject object) {}
+
+  /** A listed segment whose footer was read and matches its key. */
+  record Probed(BackupSegmentKey key, StoredObject object, BackupSegmentFooter footer) {
+
+    boolean isRollup() {
+      return BackupSegmentLevel.ROLLUP.equals(footer.level());
+    }
+
+    boolean isPreferredOver(final Probed other) {
+      if (isRollup() != other.isRollup()) {
+        return isRollup();
+      }
+      return object.key().compareTo(other.object().key()) < 0;
+    }
+  }
+
+  /** The outcome of {@link #select(long, boolean)}. */
+  sealed interface Selection {
+
+    /** The object to read for the requested index. */
+    record Found(Probed segment) implements Selection {}
+
+    /**
+     * No listed object covers the requested index; {@code nextAvailable} is the first later object,
+     * if any.
+     */
+    record Missing(@Nullable Probed nextAvailable) implements Selection {}
+  }
+}
