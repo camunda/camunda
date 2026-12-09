@@ -67,6 +67,11 @@ final class InMemoryAccessStore {
     }
 
     @Override
+    public List<RoleMemberDto> getMembersIfExists(final String roleId) {
+      return roles.containsKey(roleId) ? getMembers(roleId) : List.of();
+    }
+
+    @Override
     public void addMember(final String roleId, final RoleMemberDto member) {
       final List<RoleMemberDto> roleMembers =
           members.computeIfAbsent(roleId, ignored -> new ArrayList<>());
@@ -125,6 +130,11 @@ final class InMemoryAccessStore {
     @Override
     public List<GroupMemberDto> getMembers(final String groupId) {
       return List.copyOf(members.getOrDefault(groupId, List.of()));
+    }
+
+    @Override
+    public List<GroupMemberDto> getMembersIfExists(final String groupId) {
+      return groups.containsKey(groupId) ? getMembers(groupId) : List.of();
     }
 
     @Override

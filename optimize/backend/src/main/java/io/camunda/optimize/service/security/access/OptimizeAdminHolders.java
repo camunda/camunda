@@ -20,6 +20,8 @@ import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -90,7 +92,7 @@ public class OptimizeAdminHolders {
   /** {@code removedNode} is the group or role being removed, or null when only grants are. */
   private boolean existAtLeastOneAdminAfterNodeRemoval(
       final Predicate<AuthorizationDto> removed, final Principal removedNode) {
-    final Set<Principal> principals =
+    final Set<Principal> owners =
         authorizationRepository
             .getByResourceIds(
                 AuthorizationResourceType.COMPONENT,
@@ -98,14 +100,13 @@ public class OptimizeAdminHolders {
                 PermissionType.ACCESS)
             .stream()
             .filter(grant -> !removed.test(grant))
-            .flatMap(
+            .map(
                 grant ->
-                    principalsReachedBy(
-                        new Principal(
-                            StoreAuthorizationScopeAdapter.entityType(grant.ownerType()),
-                            grant.ownerId()),
-                        removedNode))
+                    new Principal(
+                        StoreAuthorizationScopeAdapter.entityType(grant.ownerType()),
+                        grant.ownerId()))
             .collect(Collectors.toSet());
+    final Set<Principal> principals = principalsReachedBy(owners, removedNode);
     // a client needs no optimize grant until Authorization is enforced for clients
     return principals.stream().anyMatch(principal -> principal.type() == EntityType.CLIENT)
         || anyHoldsOptimize(principals, removed, removedNode);
@@ -169,38 +170,51 @@ public class OptimizeAdminHolders {
   }
 
   /**
-   * The principals an owner reaches: users, clients and mapping rules, or a group itself when a
-   * groups claim decides its members. A missing role, group or mapping rule reaches nobody.
+   * The principals the owners reach: users, clients and mapping rules, or a group itself when a
+   * groups claim decides its members. A missing role, group or mapping rule reaches nobody. Each
+   * owner is expanded once, however many grants or roles lead to it.
    */
-  private Stream<Principal> principalsReachedBy(
-      final Principal owner, final Principal removedNode) {
-    final String id = owner.id();
-    return switch (owner.type()) {
-      case USER, CLIENT -> Stream.of(owner);
-      case MAPPING_RULE ->
-          mappingRuleRepository.get(id).isPresent() ? Stream.of(owner) : Stream.empty();
-      case GROUP -> isGroupsClaimConfigured() ? Stream.of(owner) : membersOfGroup(id, removedNode);
-      case ROLE ->
-          membersOfRole(id, removedNode)
-              .flatMap(member -> principalsReachedBy(member, removedNode));
-      default -> Stream.empty();
-    };
+  private Set<Principal> principalsReachedBy(
+      final Set<Principal> owners, final Principal removedNode) {
+    final Set<Principal> reached = new HashSet<>();
+    final Set<Principal> visited = new HashSet<>();
+    final Deque<Principal> pending = new ArrayDeque<>(owners);
+    while (!pending.isEmpty()) {
+      final Principal owner = pending.pop();
+      if (!visited.add(owner)) {
+        continue;
+      }
+      switch (owner.type()) {
+        case USER, CLIENT -> reached.add(owner);
+        case MAPPING_RULE -> {
+          if (mappingRuleRepository.get(owner.id()).isPresent()) {
+            reached.add(owner);
+          }
+        }
+        case GROUP -> {
+          if (isGroupsClaimConfigured()) {
+            reached.add(owner);
+          } else {
+            membersOfGroup(owner.id(), removedNode).forEach(reached::add);
+          }
+        }
+        case ROLE -> membersOfRole(owner.id(), removedNode).forEach(pending::push);
+        default -> {}
+      }
+    }
+    return reached;
   }
 
   private Stream<Principal> membersOfRole(final String roleId, final Principal removedNode) {
-    return roleRepository.get(roleId).isEmpty()
-        ? Stream.empty()
-        : roleRepository.getMembers(roleId).stream()
-            .map(member -> new Principal(member.memberType(), member.memberId()))
-            .filter(member -> !member.equals(removedNode));
+    return roleRepository.getMembersIfExists(roleId).stream()
+        .map(member -> new Principal(member.memberType(), member.memberId()))
+        .filter(member -> !member.equals(removedNode));
   }
 
   private Stream<Principal> membersOfGroup(final String groupId, final Principal removedNode) {
-    return groupRepository.get(groupId).isEmpty()
-        ? Stream.empty()
-        : groupRepository.getMembers(groupId).stream()
-            .map(member -> new Principal(member.memberType(), member.memberId()))
-            .filter(member -> !member.equals(removedNode));
+    return groupRepository.getMembersIfExists(groupId).stream()
+        .map(member -> new Principal(member.memberType(), member.memberId()))
+        .filter(member -> !member.equals(removedNode));
   }
 
   private boolean isGroupsClaimConfigured() {

@@ -36,6 +36,12 @@ public interface RoleRepository {
 
   List<RoleMemberDto> getMembers(String roleId);
 
+  /**
+   * The members of the role, or none when the role does not exist, so members left without their
+   * role are not returned. One search, where {@link #get} and {@link #getMembers} are two.
+   */
+  List<RoleMemberDto> getMembersIfExists(String roleId);
+
   /** Adds the member to the role; a no-op when it is already a member. */
   void addMember(String roleId, RoleMemberDto member);
 

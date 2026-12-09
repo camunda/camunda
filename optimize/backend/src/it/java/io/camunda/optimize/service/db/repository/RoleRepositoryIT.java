@@ -59,6 +59,21 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReadMembersOnlyOfAnExistingRole() {
+    // given one role with a member, and a member left without its role
+    final String existing = uniqueId("role");
+    final String missing = uniqueId("role");
+    final RoleMemberDto member = new RoleMemberDto(EntityType.USER, uniqueId("user"));
+    roleRepository.upsert(new RoleDto(existing, "Analysts", null));
+    roleRepository.addMember(existing, member);
+    roleRepository.addMember(missing, new RoleMemberDto(EntityType.USER, uniqueId("user")));
+
+    // when / then
+    assertThat(roleRepository.getMembersIfExists(existing)).containsExactly(member);
+    assertThat(roleRepository.getMembersIfExists(missing)).isEmpty();
+  }
+
+  @Test
   void shouldNotLetANewRoleInheritMembersLeftBehindByADeletedRole() {
     // given a member left without its role, as an addMember racing a delete leaves it
     final String roleId = uniqueId("role");

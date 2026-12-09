@@ -12,6 +12,7 @@ import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.and;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.stringTerms;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.term;
+import static io.camunda.optimize.service.db.schema.index.GroupIndex.GROUP_ID;
 import static io.camunda.optimize.service.db.schema.index.GroupIndex.JOIN;
 import static io.camunda.optimize.service.db.schema.index.GroupIndex.JOIN_CHILD;
 import static io.camunda.optimize.service.db.schema.index.GroupIndex.JOIN_PARENT;
@@ -97,6 +98,13 @@ public class GroupRepositoryOS implements GroupRepository {
   @Override
   public List<GroupMemberDto> getMembers(final String groupId) {
     return searchAll(membersOf(groupId)).stream().map(GroupMemberDto::fromDocument).toList();
+  }
+
+  @Override
+  public List<GroupMemberDto> getMembersIfExists(final String groupId) {
+    final Query query =
+        Query.of(q -> q.hasParent(h -> h.parentType(JOIN_PARENT).query(term(GROUP_ID, groupId))));
+    return searchAll(query).stream().map(GroupMemberDto::fromDocument).toList();
   }
 
   @Override
