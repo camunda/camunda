@@ -8,6 +8,7 @@
 package io.camunda.exporter.tasks.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.json.JsonpUtils;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
@@ -35,6 +36,14 @@ class ElasticsearchRepositoryTest extends AbstractRepositoryTest {
     // then
     final String json = toNormalisedJson(JsonpUtils.toJsonString(query, jacksonJsonpMapper));
     assertThat(json).isEqualTo(expectedJsonQuery);
+  }
+
+  @ParameterizedTest
+  @MethodSource("filtersWithoutKeys")
+  void shouldRejectFilterWithoutKeys(final FilterByKeysQuery<?> filter) {
+    // when/then
+    assertThatThrownBy(() -> ElasticsearchRepository.toQuery(filter))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   private String toNormalisedJson(final String json) throws JsonProcessingException {

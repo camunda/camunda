@@ -96,6 +96,11 @@ public class OpensearchRepository implements AutoCloseable {
   }
 
   protected static <T> Query toQuery(final FilterByKeysQuery<T> filterByKeys) {
+    if (filterByKeys.isEmpty()) {
+      // without the key clause the query would match every document passing the other filters
+      throw new IllegalArgumentException(
+          "Expected filter to have at least one key to match, but got %s".formatted(filterByKeys));
+    }
     final Map<String, List<T>> keysByField = filterByKeys.keysByField();
     final Map<String, String> inclusionFilters = filterByKeys.inclusionFilters();
     final Map<String, String> exclusionFilters = filterByKeys.exclusionFilters();

@@ -8,6 +8,7 @@
 package io.camunda.exporter.tasks.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,6 +34,14 @@ class OpensearchRepositoryTest extends AbstractRepositoryTest {
     // then
     final String json = toNormalisedJson(query.toJsonString());
     assertThat(json).isEqualTo(expectedJsonQuery);
+  }
+
+  @ParameterizedTest
+  @MethodSource("filtersWithoutKeys")
+  void shouldRejectFilterWithoutKeys(final FilterByKeysQuery<?> filter) {
+    // when/then
+    assertThatThrownBy(() -> OpenSearchArchiverRepository.toQuery(filter))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   private String toNormalisedJson(final String json) throws JsonProcessingException {
