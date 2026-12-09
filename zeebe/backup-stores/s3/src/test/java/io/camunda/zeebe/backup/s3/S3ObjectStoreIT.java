@@ -141,8 +141,7 @@ final class S3ObjectStoreIT {
               rateLimited ? BackupReadRateLimiter.of(1L << 40) : BackupReadRateLimiter.unlimited(),
               Optional.of(Duration.ofMinutes(1)),
               fiveMiB,
-              fiveMiB,
-              2);
+              fiveMiB);
       final var payload = new byte[(int) (fiveMiB + 512 * 1024 + 73)];
       new Random(42L).nextBytes(payload);
       final var source = tempDir.resolve("multipart.bin");
