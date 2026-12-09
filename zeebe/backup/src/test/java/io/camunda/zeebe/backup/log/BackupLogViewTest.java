@@ -1,0 +1,956 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.backup.log;
+
+import static io.camunda.zeebe.backup.log.TestBackupLog.LOG_ID;
+import static io.camunda.zeebe.backup.log.TestBackupLog.collectInto;
+import static io.camunda.zeebe.backup.log.TestBackupLog.entries;
+import static io.camunda.zeebe.backup.log.TestBackupLog.entry;
+import static io.camunda.zeebe.backup.log.TestBackupLog.put;
+import static io.camunda.zeebe.backup.log.TestBackupLog.putFork;
+import static io.camunda.zeebe.backup.log.TestBackupLog.putRoot;
+import static io.camunda.zeebe.backup.log.TestBackupLog.putSnapshot;
+import static io.camunda.zeebe.backup.log.TestBackupLog.segment;
+import static io.camunda.zeebe.backup.segment.BackupSegmentLevel.BROKER;
+import static io.camunda.zeebe.backup.segment.BackupSegmentLevel.ROLLUP;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
+import io.camunda.zeebe.backup.api.InMemoryObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.StoredObject;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
+import io.camunda.zeebe.backup.segment.BackupSegment;
+import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
+import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
+import io.camunda.zeebe.backup.segment.BackupSegmentKey;
+import io.camunda.zeebe.backup.segment.HistoryLineage.Stretch;
+import io.camunda.zeebe.backup.segment.HistoryManifest;
+import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.backup.segment.SnapshotManifest;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.LongStream;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Timeout.ThreadMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+final class BackupLogViewTest {
+
+  private static final UUID H0 = UUID.fromString("01960000-0000-7000-8000-000000000000");
+  private static final UUID H1 = UUID.fromString("01960000-0000-7000-8000-000000000001");
+  private static final UUID H2 = UUID.fromString("01960000-0000-7000-8000-000000000002");
+
+  private final InMemoryObjectStore memory = new InMemoryObjectStore();
+  private final RecordingStore store = new RecordingStore(memory);
+  private final List<Duration> sleeps = new CopyOnWriteArrayList<>();
+
+  private BackupLogView view(final ObjectStore objectStore, final int pageSize) {
+    return new BackupLogView(objectStore, pageSize, Thread::startVirtualThread, sleeps::add);
+  }
+
+  private BackupLogView view() {
+    return view(store, 1_000);
+  }
+
+  private List<BackupSegmentEntry> streamRange(
+      final BackupLogView view, final UUID historyId, final long fromIndex, final long toIndex) {
+    final List<BackupSegmentEntry> streamed = new ArrayList<>();
+    view.streamIndexRange(LOG_ID, historyId, fromIndex, toIndex, collectInto(streamed));
+    return streamed;
+  }
+
+  private static List<Long> indices(final List<BackupSegmentEntry> entries) {
+    return entries.stream().map(BackupSegmentEntry::index).toList();
+  }
+
+  @Nested
+  final class Lineage {
+
+    @Test
+    void shouldResolveLineageAcrossRepeatedEmptyForks() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100);
+      putFork(memory, H2, H1, 100);
+
+      // when
+      final var lineage = view().resolveLineage(LOG_ID, H2, 150);
+
+      // then
+      assertThat(lineage.stretches())
+          .containsExactly(
+              new Stretch(H0, 0, 100), new Stretch(H1, 100, 100), new Stretch(H2, 100, 150));
+      assertThat(store.listCalls()).isZero();
+    }
+
+    @Test
+    void shouldFailOnMissingManifest() {
+      // given
+      putFork(memory, H1, H0, 100);
+
+      // when / then
+      assertThatThrownBy(() -> view().resolveLineage(LOG_ID, H1, 150))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(H1.toString())
+          .hasMessageContaining("Missing history manifest for history " + H0);
+    }
+
+    @Test
+    void shouldFailOnManifestOfAnotherPartition() {
+      // given
+      memory.put(
+          LOG_ID.historyManifestKey(H0),
+          HistoryManifest.root(H0, 2, TestBackupLog.HISTORY_CREATED_AT).toJson());
+
+      // when / then
+      assertThatThrownBy(() -> view().resolveLineage(LOG_ID, H0, 150))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("partition 2");
+    }
+
+    @Test
+    void shouldFailOnCorruptManifest() {
+      // given
+      memory.put(LOG_ID.historyManifestKey(H0), "{not json".getBytes());
+
+      // when / then
+      assertThatThrownBy(() -> view().resolveLineage(LOG_ID, H0, 150))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("Corrupt history manifest");
+    }
+  }
+
+  @Nested
+  final class SnapshotSelection {
+
+    @Test
+    void shouldRejectChildSnapshotBeforeItsForkIndex() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100);
+      putSnapshot(memory, "99-1-99-99", 99, 99, Optional.of(H1));
+
+      // when
+      final var selected = view().selectSnapshot(LOG_ID, H1, 1_000);
+
+      // then
+      assertThat(selected).isEmpty();
+    }
+
+    @Test
+    void shouldAcceptSnapshotsAtForkIndexAcrossRepeatedEmptyForks() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100);
+      putFork(memory, H2, H1, 100);
+      putSnapshot(memory, "100-1-100-100", 100, 100, Optional.of(H1));
+
+      // when
+      final var selected = view().selectSnapshot(LOG_ID, H2, 1_000);
+
+      // then
+      assertThat(selected).map(SnapshotManifest::snapshotId).contains("100-1-100-100");
+    }
+
+    @Test
+    void shouldRejectParentSnapshotPastForkIndex() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100);
+      putSnapshot(memory, "101-1-101-101", 101, 101, Optional.of(H0));
+      putSnapshot(memory, "100-1-100-100", 100, 100, Optional.of(H0));
+
+      // when
+      final var selected = view().selectSnapshot(LOG_ID, H1, 1_000);
+
+      // then
+      assertThat(selected).map(SnapshotManifest::snapshotId).contains("100-1-100-100");
+    }
+
+    @Test
+    void shouldAcceptUntaggedSnapshotOnlyWithinRootStretch() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100);
+      putSnapshot(memory, "150-1-150-150", 150, 150, Optional.empty());
+      putSnapshot(memory, "90-1-90-90", 90, 90, Optional.empty());
+
+      // when
+      final var onFork = view().selectSnapshot(LOG_ID, H1, 1_000);
+      final var onRoot = view().selectSnapshot(LOG_ID, H0, 1_000);
+
+      // then
+      assertThat(onFork).map(SnapshotManifest::snapshotId).contains("90-1-90-90");
+      assertThat(onRoot).map(SnapshotManifest::snapshotId).contains("150-1-150-150");
+    }
+
+    @Test
+    void shouldRejectSnapshotNotBeforeCheckpointPosition() {
+      // given
+      putRoot(memory, H0);
+      putSnapshot(memory, "20-1-20-20", 20, 20, Optional.of(H0));
+      putSnapshot(memory, "10-1-10-10", 10, 10, Optional.of(H0));
+
+      // when
+      final var selected = view().selectSnapshot(LOG_ID, H0, 20);
+
+      // then
+      assertThat(selected).map(SnapshotManifest::snapshotId).contains("10-1-10-10");
+    }
+  }
+
+  @Nested
+  final class Streaming {
+
+    @Test
+    void shouldNotStopOnTargetInParentSuffixDiscardedByFork() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 5);
+      final var parent = entries(1, 1, 10, 0);
+      final var child = entries(6, 6, 5, 1);
+      put(memory, H0, parent, BROKER);
+      put(memory, H1, child, BROKER);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when
+      view().streamUntilPosition(LOG_ID, H1, 1, 8, collectInto(streamed));
+
+      // then
+      final var expected = new ArrayList<>(parent.subList(0, 5));
+      expected.addAll(child.subList(0, 3));
+      assertThat(streamed).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void shouldStreamIndexRangeAcrossRepeatedEmptyForks() {
+      // given
+      putRoot(memory, H0);
+      putFork(memory, H1, H0, 100);
+      putFork(memory, H2, H1, 100);
+      final var root = entries(1, 1, 110, 0);
+      final var abandoned = entries(101, 101, 5, 1);
+      final var child = entries(101, 101, 50, 2);
+      put(memory, H0, root, BROKER);
+      put(memory, H1, abandoned, BROKER);
+      put(memory, H2, child, BROKER);
+
+      // when
+      final var streamed = streamRange(view(), H2, 90, 120);
+
+      // then
+      final var expected = new ArrayList<>(root.subList(89, 100));
+      expected.addAll(child.subList(0, 20));
+      assertThat(streamed).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void shouldFailWhenTargetPositionIsNeverReached() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when / then
+      assertThatThrownBy(() -> view().streamUntilPosition(LOG_ID, H0, 1, 11, collectInto(streamed)))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("position 11")
+          .hasMessageContaining("ends before index 11");
+    }
+
+    @Test
+    void shouldFailWhenTargetPositionIsSkipped() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, List.of(entry(1, 1, 2, 0, 8), entry(2, 5, 1, 0, 8)), BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> view().streamUntilPosition(LOG_ID, H0, 1, 3, entry -> {}))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("Expected a record at position 3")
+          .hasMessageContaining("starts at position 5");
+    }
+
+    @Test
+    void shouldIgnoreStrayFilesUnderHistoryPrefix() {
+      // given
+      putRoot(memory, H0);
+      final var prefix = LOG_ID.segmentsPrefix(H0);
+      memory.put(prefix + "notes.seg", new byte[] {1, 2, 3});
+      memory.put(prefix + "00000000000000000005-zzzzzzzzzzzz.seg", new byte[] {1});
+      memory.put(prefix + "00000000000000000005-000000000000.seg.tmp", new byte[] {1});
+      memory.put(
+          new BackupSegmentKey(new LogId("cluster", "tenant", 2), H0, 5, "000000000000").key(),
+          new byte[] {1});
+      final var log = entries(1, 1, 10, 0);
+      put(memory, H0, log, BROKER);
+
+      // when
+      final var streamed = streamRange(view(), H0, 1, 10);
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+    }
+
+    @Test
+    void shouldStreamMultiFrameSegmentEntryByEntry() throws IOException {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 500, 0);
+      final var key = new BackupSegmentKey(LOG_ID, H0, 500, "000000000000").key();
+      final var bytes = segment(LOG_ID, H0, log, BROKER, 1024);
+      memory.put(key, bytes);
+      final var frames =
+          BackupSegment.open(
+                  bytes.length,
+                  (offset, length) -> memory.getRange(key, offset, (int) length).get())
+              .metadata()
+              .frameIndex()
+              .size();
+      final AtomicInteger count = new AtomicInteger();
+
+      // when
+      view()
+          .streamIndexRange(
+              LOG_ID,
+              H0,
+              1,
+              500,
+              entry -> assertThat(entry.index()).isEqualTo(count.incrementAndGet()));
+
+      // then
+      assertThat(frames).isGreaterThan(10);
+      assertThat(count).hasValue(500);
+    }
+  }
+
+  @Nested
+  final class Pagination {
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldPreferRollupAmongSameLastIndexAcrossPages(final int pageSize) {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 10, 0);
+      put(memory, H0, log, BROKER, "000000000000");
+      put(memory, H0, log, BROKER, "000000000001");
+      final var rollup = put(memory, H0, log, ROLLUP, "ffffffffffff");
+
+      // when
+      final var streamed = streamRange(view(store, pageSize), H0, 1, 10);
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(store.openedRanges()).containsExactly(rollup);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldFindReplacementBeyondNonCoveringSegments(final int pageSize) {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 30, 0);
+      put(memory, H0, log.subList(10, 20), BROKER);
+      put(memory, H0, log.subList(20, 30), BROKER, "000000000000");
+      final var rollup = put(memory, H0, log, ROLLUP, "ffffffffffff");
+
+      // when
+      final var streamed = streamRange(view(store, pageSize), H0, 1, 30);
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(store.openedRanges()).containsExactly(rollup);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldStopReadingOnceTargetIsReached(final int pageSize) {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 50, 0);
+      final List<String> keys = new ArrayList<>();
+      for (int from = 0; from < 50; from += 10) {
+        keys.add(put(memory, H0, log.subList(from, from + 10), BROKER));
+      }
+      final var view = view(store, pageSize);
+
+      // when
+      final var range = streamRange(view, H0, 1, 15);
+      final var rangeOpened = store.openedRanges();
+      store.reset();
+      final List<BackupSegmentEntry> untilPosition = new ArrayList<>();
+      view.streamUntilPosition(LOG_ID, H0, 1, 25, collectInto(untilPosition));
+
+      // then
+      assertThat(range).containsExactlyElementsOf(log.subList(0, 15));
+      assertThat(rangeOpened).containsExactly(keys.get(0), keys.get(1));
+      assertThat(untilPosition).containsExactlyElementsOf(log.subList(0, 25));
+      assertThat(store.openedRanges()).containsExactly(keys.get(0), keys.get(1), keys.get(2));
+      // with full pages, listing stops at the page holding the target's segment plus ties
+      assertThat(store.listCalls()).isLessThanOrEqualTo(pageSize == 1_000 ? 1 : 4);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldReportFarTailGap(final int pageSize) {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 40, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      put(memory, H0, log.subList(10, 20), BROKER);
+      final var next = put(memory, H0, log.subList(30, 40), BROKER);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when / then
+      assertThatThrownBy(
+              () ->
+                  view(store, pageSize).streamIndexRange(LOG_ID, H0, 1, 40, collectInto(streamed)))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("Missing entry 21 of history " + H0 + " on partition 1")
+          .hasMessageContaining(next + " starts at index 31");
+      assertThat(streamed).containsExactlyElementsOf(log.subList(0, 20));
+    }
+
+    @Test
+    void shouldReportMissingTailWithoutLaterSegments() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 11))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("Missing entry 11")
+          .hasMessageContaining("no later segment exists");
+    }
+  }
+
+  @Nested
+  final class StoreFailures {
+
+    @Test
+    void shouldFetchFootersInBoundedParallelBatches() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 16, 0);
+      for (final var entry : log) {
+        put(memory, H0, List.of(entry), BROKER);
+      }
+      final var barrier = new CyclicBarrier(RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES);
+      final var inFlight = new AtomicInteger();
+      final var maxInFlight = new AtomicInteger();
+      store.onFooterRead(
+          () -> {
+            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            try {
+              barrier.await(10, TimeUnit.SECONDS);
+            } catch (final Exception e) {
+              throw new IllegalStateException(e);
+            } finally {
+              inFlight.decrementAndGet();
+            }
+          });
+
+      // when
+      final var streamed = streamRange(view(), H0, 1, 16);
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(maxInFlight).hasValue(RetryingObjectReader.MAX_PARALLEL_FOOTER_FETCHES);
+    }
+
+    @Test
+    void shouldRetryThrottledReads() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 10, 0);
+      put(memory, H0, log, BROKER);
+      final var failures = new AtomicInteger(2);
+      store.onList(
+          () -> {
+            if (failures.getAndDecrement() > 0) {
+              throw new IllegalStateException("Service: S3, Status Code: 503, SlowDown");
+            }
+          });
+      final var footerFailures = new AtomicInteger(1);
+      store.onFooterRead(
+          () -> {
+            if (footerFailures.getAndDecrement() > 0) {
+              throw new UncheckedIOException(new IOException("connection reset"));
+            }
+          });
+
+      // when
+      final var streamed = streamRange(view(), H0, 1, 10);
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(sleeps).hasSize(3);
+    }
+
+    @Test
+    void shouldGiveUpAfterRepeatedThrottling() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+      store.onList(
+          () -> {
+            throw new IllegalStateException("429 Too Many Requests");
+          });
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("after 5 attempt(s)");
+      assertThat(store.listCalls()).isEqualTo(RetryingObjectReader.MAX_ATTEMPTS);
+    }
+
+    @Test
+    void shouldNotRetryInterruptedReads() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+      store.onList(
+          () -> {
+            Thread.currentThread().interrupt();
+            throw new UncheckedIOException(new InterruptedIOException("interrupted"));
+          });
+
+      // when / then
+      try {
+        assertThatThrownBy(() -> streamRange(view(), H0, 1, 10))
+            .isInstanceOf(BackupLogException.class)
+            .hasMessageContaining("after 1 attempt(s)");
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+      assertThat(store.listCalls()).isOne();
+      assertThat(sleeps).isEmpty();
+    }
+
+    @Test
+    void shouldNotRetryNonTransientFailures() {
+      // given
+      putRoot(memory, H0);
+      store.onList(
+          () -> {
+            throw new IllegalArgumentException("access denied");
+          });
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasRootCauseMessage("access denied");
+      assertThat(sleeps).isEmpty();
+    }
+  }
+
+  @Nested
+  final class Integrity {
+
+    @Test
+    void shouldVerifyWholeSegmentAfterEarlyTarget() throws IOException {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 200, 0);
+      final var key = new BackupSegmentKey(LOG_ID, H0, 200, "000000000000").key();
+      final var bytes = segment(LOG_ID, H0, log, BROKER, 1024);
+      final long bodyLength = BackupSegmentFooter.decode(bytes).bodyLength();
+      bytes[(int) bodyLength - 10] ^= 0x5A;
+      memory.put(key, bytes);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when / then
+      assertThatThrownBy(() -> view().streamUntilPosition(LOG_ID, H0, 1, 2, collectInto(streamed)))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(key);
+      assertThat(streamed).containsExactlyElementsOf(log.subList(0, 2));
+    }
+
+    @Test
+    void shouldRejectChangedMetadataWithIntactFooter() throws IOException {
+      // given
+      putRoot(memory, H0);
+      final var key = new BackupSegmentKey(LOG_ID, H0, 10, "000000000000").key();
+      final var bytes = segment(LOG_ID, H0, entries(1, 1, 10, 0), BROKER, 1024);
+      final long bodyLength = BackupSegmentFooter.decode(bytes).bodyLength();
+      bytes[(int) bodyLength + 2] ^= 0x01;
+      memory.put(key, bytes);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(key)
+          .rootCause()
+          .hasMessageContaining("Metadata CRC32C mismatch");
+      assertThat(store.openedRanges()).isEmpty();
+    }
+
+    @Test
+    void shouldRejectSegmentOfAnotherPartitionUnderExpectedKey() {
+      // given
+      putRoot(memory, H0);
+      final var key = new BackupSegmentKey(LOG_ID, H0, 10, "000000000000").key();
+      final var otherPartition = new LogId("cluster", "tenant", 2);
+      memory.put(key, segment(otherPartition, H0, entries(1, 1, 10, 0), BROKER, 1024));
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("belongs to " + otherPartition);
+      assertThat(store.openedRanges()).isEmpty();
+    }
+
+    @Test
+    void shouldRejectFooterDisagreeingWithBody() throws IOException {
+      // given
+      putRoot(memory, H0);
+      final var key = new BackupSegmentKey(LOG_ID, H0, 10, "000000000000").key();
+      final var bytes = segment(LOG_ID, H0, entries(1, 1, 10, 0), BROKER, 1024);
+      final var footer = BackupSegmentFooter.decode(bytes);
+      memory.put(
+          key,
+          TestBackupLog.withFooterTimestamp(
+              bytes, footer.latestRecordTimestamp().orElseThrow() + 1));
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(key)
+          .rootCause()
+          .hasMessageContaining("as its footer declares");
+    }
+
+    @Test
+    void shouldRejectAsqnOtherThanFirstRecordPosition() {
+      // given
+      putRoot(memory, H0);
+      final var valid = entry(1, 1, 2, 0, 8);
+      final var data = new byte[valid.data().capacity()];
+      valid.data().getBytes(0, data);
+      put(memory, H0, List.of(BackupSegmentEntry.create(1, 2, data)), BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 1))
+          .isInstanceOf(BackupLogException.class)
+          .rootCause()
+          .hasMessageContaining("Expected ASQN 1");
+    }
+
+    @Test
+    void shouldRejectPositionsDecreasingAcrossSegments() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 5, 0), BROKER);
+      put(memory, H0, entries(6, 3, 5, 0), BROKER);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("entry 6 starts at position 3 after position 5");
+    }
+  }
+
+  @Nested
+  final class RollupFallback {
+
+    private static final int VALUE_LENGTH = 8 * 1024;
+
+    /** 41 entries; broker segments hold the first 40, so the wider rollup is not preferred. */
+    private List<BackupSegmentEntry> largeEntries(final long seed) {
+      return LongStream.rangeClosed(1, 41)
+          .mapToObj(index -> entry(index, index, 1, seed, VALUE_LENGTH))
+          .toList();
+    }
+
+    @Test
+    @Timeout(value = 30, threadMode = ThreadMode.SEPARATE_THREAD)
+    void shouldFallBackToRollupWhenBrokerSegmentIsGoneWithOnePermit() {
+      // given
+      putRoot(memory, H0);
+      final var log = largeEntries(0);
+      final var broker = put(memory, H0, log.subList(0, 40), BROKER, "000000000000");
+      final var rollup = put(memory, H0, log, ROLLUP, "000000000001");
+      store.deleteOnOpen(broker);
+      final var limited = new ConcurrencyLimitingObjectStore(store, new Semaphore(1));
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when
+      view(limited, 1_000).streamIndexRange(LOG_ID, H0, 1, 41, collectInto(streamed));
+
+      // then
+      assertThat(streamed).containsExactlyElementsOf(log);
+      assertThat(store.openedRanges()).containsExactly(broker, rollup);
+    }
+
+    @Test
+    @Timeout(value = 30, threadMode = ThreadMode.SEPARATE_THREAD)
+    void shouldContinueFromRollupMatchingEntriesPassedBeforeMidStreamDeletion() {
+      // given
+      putRoot(memory, H0);
+      final var log = largeEntries(0);
+      final var broker = put(memory, H0, log.subList(0, 40), BROKER, "000000000000");
+      put(memory, H0, log, ROLLUP, "000000000001");
+      store.deleteAfterBytes(broker, 120 * 1024);
+      final var limited = new ConcurrencyLimitingObjectStore(store, new Semaphore(1));
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+      final AtomicInteger passedBeforeDeletion = new AtomicInteger(-1);
+      store.onDeletion(() -> passedBeforeDeletion.set(streamed.size()));
+
+      // when
+      view(limited, 1_000).streamIndexRange(LOG_ID, H0, 1, 41, collectInto(streamed));
+
+      // then
+      assertThat(passedBeforeDeletion.get()).isPositive().isLessThan(40);
+      assertThat(streamed).containsExactlyElementsOf(log);
+    }
+
+    @Test
+    void shouldRejectRollupDisagreeingWithEntriesPassedBeforeDeletion() {
+      // given
+      putRoot(memory, H0);
+      final var log = largeEntries(0);
+      final var broker = put(memory, H0, log.subList(0, 40), BROKER, "000000000000");
+      put(memory, H0, largeEntries(1), ROLLUP, "000000000001");
+      store.deleteAfterBytes(broker, 120 * 1024);
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+
+      // when / then
+      assertThatThrownBy(() -> view().streamIndexRange(LOG_ID, H0, 1, 41, collectInto(streamed)))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("holds different entries [1, ");
+      assertThat(streamed).isNotEmpty().allSatisfy(entry -> assertThat(log).contains(entry));
+    }
+
+    @Test
+    void shouldFailWhenNoRollupReplacesDeletedSegment() {
+      // given
+      putRoot(memory, H0);
+      final var log = largeEntries(0);
+      final var broker = put(memory, H0, log.subList(0, 40), BROKER, "000000000000");
+      put(memory, H0, log.subList(0, 40), BROKER, "000000000001");
+      store.deleteOnOpen(broker);
+
+      // when / then
+      assertThatThrownBy(() -> streamRange(view(), H0, 1, 41))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(broker + " was deleted while it was read, and no rollup covers");
+    }
+  }
+
+  @Nested
+  final class LatestCoveredPosition {
+
+    @Test
+    void shouldStartListingAtIndexHint() {
+      // given
+      putRoot(memory, H0);
+      final var log = entries(1, 1, 30, 0);
+      put(memory, H0, log.subList(0, 10), BROKER);
+      put(memory, H0, log.subList(10, 20), BROKER);
+      put(memory, H0, log.subList(20, 30), BROKER);
+
+      // when
+      final var latest = view().latestCoveredPosition(LOG_ID, H0, 25);
+
+      // then
+      assertThat(latest).hasValue(30);
+      assertThat(store.listCursors())
+          .containsExactly(new BackupSegmentKey(LOG_ID, H0, 24, "ffffffffffff").key());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 1_000})
+    void shouldSkipRecordlessTailSpanningPages(final int pageSize) {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+      for (long index = 11; index <= 15; index++) {
+        put(memory, H0, List.of(entry(index, -1, 0, 0, 8)), BROKER);
+      }
+
+      // when
+      final var latest = view(store, pageSize).latestCoveredPosition(LOG_ID, H0, 12);
+
+      // then
+      assertThat(latest).hasValue(10);
+    }
+
+    @Test
+    void shouldFallBackToFullListingWhenHintOvershoots() {
+      // given
+      putRoot(memory, H0);
+      put(memory, H0, entries(1, 1, 30, 0), BROKER);
+
+      // when
+      final var latest = view().latestCoveredPosition(LOG_ID, H0, 100);
+
+      // then
+      assertThat(latest).hasValue(30);
+    }
+
+    @Test
+    void shouldReturnEmptyWithoutSegments() {
+      // when
+      final var latest = view().latestCoveredPosition(LOG_ID, H0, 0);
+
+      // then
+      assertThat(latest).isEmpty();
+    }
+
+    @Test
+    void shouldRejectTailSegmentOfAnotherPartition() {
+      // given
+      put(memory, H0, entries(1, 1, 10, 0), BROKER);
+      final var key = new BackupSegmentKey(LOG_ID, H0, 20, "000000000000").key();
+      memory.put(
+          key,
+          segment(new LogId("cluster", "tenant", 2), H0, entries(11, 11, 10, 0), BROKER, 1024));
+
+      // when / then
+      assertThatThrownBy(() -> view().latestCoveredPosition(LOG_ID, H0, 0))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(key)
+          .hasMessageContaining("belongs to");
+    }
+  }
+
+  /** Records and intercepts calls to the wrapped store. */
+  private static final class RecordingStore extends ForwardingObjectStore {
+
+    private final InMemoryObjectStore memory;
+    private final List<String> openedRanges = new CopyOnWriteArrayList<>();
+    private final List<@Nullable String> listCursors = new CopyOnWriteArrayList<>();
+    private final Set<String> deleteOnOpen = ConcurrentHashMap.newKeySet();
+    private final List<String> deleteAfterBytes = new CopyOnWriteArrayList<>();
+    private volatile long deleteAfterByteCount;
+    private volatile Runnable onList = () -> {};
+    private volatile Runnable onFooterRead = () -> {};
+    private volatile Runnable onDeletion = () -> {};
+
+    private RecordingStore(final InMemoryObjectStore memory) {
+      super(memory);
+      this.memory = memory;
+    }
+
+    List<String> openedRanges() {
+      return List.copyOf(openedRanges);
+    }
+
+    List<@Nullable String> listCursors() {
+      return Collections.unmodifiableList(new ArrayList<>(listCursors));
+    }
+
+    int listCalls() {
+      return listCursors.size();
+    }
+
+    void reset() {
+      openedRanges.clear();
+      listCursors.clear();
+    }
+
+    void onList(final Runnable hook) {
+      onList = hook;
+    }
+
+    void onFooterRead(final Runnable hook) {
+      onFooterRead = hook;
+    }
+
+    void onDeletion(final Runnable hook) {
+      onDeletion = hook;
+    }
+
+    void deleteOnOpen(final String key) {
+      deleteOnOpen.add(key);
+    }
+
+    void deleteAfterBytes(final String key, final long bytes) {
+      deleteAfterBytes.add(key);
+      deleteAfterByteCount = bytes;
+    }
+
+    @Override
+    public List<StoredObject> list(
+        final String prefix, final @Nullable String startAfter, final int limit) {
+      listCursors.add(startAfter);
+      onList.run();
+      return super.list(prefix, startAfter, limit);
+    }
+
+    @Override
+    public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+      if (length == 79) {
+        onFooterRead.run();
+      }
+      return super.getRange(key, offset, length);
+    }
+
+    @Override
+    public Optional<InputStream> openRange(final String key, final long offset, final long length) {
+      openedRanges.add(key);
+      if (deleteOnOpen.remove(key)) {
+        delete(key);
+      }
+      final var stream = super.openRange(key, offset, length);
+      if (stream.isEmpty() || !deleteAfterBytes.remove(key)) {
+        return stream;
+      }
+      return Optional.of(deletingAfter(stream.get(), key, deleteAfterByteCount));
+    }
+
+    @Override
+    public void delete(final String key) {
+      onDeletion.run();
+      memory.delete(key);
+    }
+
+    private InputStream deletingAfter(final InputStream in, final String key, final long limit) {
+      return new FilterInputStream(in) {
+        private long delivered;
+
+        @Override
+        public int read(final byte[] buffer, final int offset, final int length)
+            throws IOException {
+          if (delivered >= limit) {
+            delete(key);
+            throw new IOException("The specified key does not exist: " + key);
+          }
+          final int read = super.read(buffer, offset, (int) Math.min(length, limit - delivered));
+          delivered += Math.max(0, read);
+          return read;
+        }
+      };
+    }
+  }
+}
