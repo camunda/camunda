@@ -554,42 +554,50 @@ carbonRemountTest.describe('Carbon variable history remount', () => {
 		async ({network, openHistory, page}) => {
 			await page.clock.install();
 			network.use(http.post('/session/heartbeat', () => new HttpResponse(null, {status: 204})));
+			const largeValueLines = 200;
 			const rowBeforeRemount: VariableHistoryItem = {
 				...updated,
 				variableHistoryItemKey: '16',
 				timestamp: '2026-01-16T10:00:00Z',
-				value: JSON.stringify({lines: Array.from({length: 20}, (_, line) => `line-${line}`)}),
+				value: JSON.stringify({lines: Array.from({length: largeValueLines}, (_, line) => `new-line-${line}`)}),
 				isTruncated: false,
 			};
 			const rowAfterRemount: VariableHistoryItem = {
 				...rowBeforeRemount,
-				value: '{"lines":[0…',
+				value: '{"lines":["new-line-0…',
 				isTruncated: true,
 			};
-			const paddingRows = Array.from({length: 49}, (_, index) => ({
+			const paddingRows = Array.from({length: 21}, (_, index) => ({
 				...updated,
-				variableHistoryItemKey: `${65 - index}`,
-				value: `"value-${65 - index}"`,
+				variableHistoryItemKey: `${37 - index}`,
+				value: `"value-${37 - index}"`,
 				isTruncated: false,
 			}));
-			network.use(historyPage([...paddingRows, rowBeforeRemount], 50, null));
+			network.use(historyPage([...paddingRows, rowBeforeRemount], 22, null));
 			await openHistory();
 			const table = page.getByRole('table', {name: 'Changes of order'});
-			const row = table.getByRole('row').filter({hasText: '"line-0"'}).first();
+			const row = table.getByRole('row').filter({hasText: '"new-line-0"'}).first();
 			await row.getByRole('button', {name: 'Expand change'}).click();
-			const fullDiffButton = table.getByRole('button', {name: 'Open full diff'});
-			await fullDiffButton.scrollIntoViewIfNeeded();
-			await expect(fullDiffButton).toBeVisible();
+			const detailsRow = table
+				.getByRole('row')
+				.filter({has: page.getByRole('button', {name: 'Open full diff'})})
+				.last();
+			const fullDiffButton = detailsRow.getByRole('button', {name: 'Open full diff'});
+			await table.hover();
+			await page.mouse.wheel(0, 10000);
+			await expect(fullDiffButton).toBeInViewport({ratio: 1});
 
 			await page.getByRole('link', {name: 'Listeners'}).click();
 			await page.clock.fastForward('00:06:00');
 			const fullValue = mockGetVariableHistoryItemEndpoint(rowAfterRemount.variableHistoryItemKey);
 			network.use(
-				historyPage([...paddingRows, rowAfterRemount], 50, null),
+				historyPage([...paddingRows, rowAfterRemount], 22, null),
 				fullValue({
 					successResponse: HttpResponse.json({
 						...rowAfterRemount,
-						value: JSON.stringify({lines: Array.from({length: 20}, (_, line) => `line-${line}`)}),
+						value: JSON.stringify({
+							lines: Array.from({length: largeValueLines}, (_, line) => `new-line-${line}`),
+						}),
 					}),
 					delay: 2000,
 				}),
@@ -597,12 +605,15 @@ carbonRemountTest.describe('Carbon variable history remount', () => {
 			await page.getByRole('link', {name: 'Variables'}).click();
 
 			const remountedTable = page.getByRole('table', {name: 'Changes of order'});
-			const remountedRow = remountedTable.getByRole('row').filter({hasText: '{"lines":[0…'}).first();
+			const remountedRow = remountedTable.getByRole('row').filter({hasText: '{"lines":["new-line-0…'}).first();
 			await expect(remountedRow.getByRole('button', {name: 'Collapse change'})).toBeVisible();
 			await expect(remountedTable.getByText('Loading change')).toBeVisible();
-			await page.clock.fastForward('00:00:02');
 			await expect(remountedTable.getByText('Loading change')).not.toBeVisible();
-			await expect(remountedTable.getByRole('button', {name: 'Open full diff'})).toBeVisible();
+			const remountedDetailsRow = remountedTable
+				.getByRole('row')
+				.filter({has: page.getByRole('button', {name: 'Open full diff'})})
+				.last();
+			await expect(remountedDetailsRow.getByRole('button', {name: 'Open full diff'})).toBeInViewport({ratio: 1});
 		},
 	);
 });
