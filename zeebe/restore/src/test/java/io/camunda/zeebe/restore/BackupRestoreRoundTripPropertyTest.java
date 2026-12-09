@@ -8,7 +8,6 @@
 package io.camunda.zeebe.restore;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.BrokerMemberId;
 import io.atomix.cluster.MemberId;
@@ -104,16 +103,16 @@ final class BackupRestoreRoundTripPropertyTest {
   }
 
   /**
-   * Pins a state the property does not generate: a snapshot past the latest backup, which the
-   * compaction cap of continuous backups prevents (seed -6622629924197784659 found it before the
-   * generator followed the cap). Backup 1 is the last entry of a segment, and the snapshot of
-   * backup 2 is in the next segment, so the log of backup 2 starts one position after backup 1. The
-   * checkpoint appliers count this as gap free and the restore point resolver restores both
-   * together, but the restore needs backup 1's checkpoint record in the log of backup 2 and fails.
-   * When the range rule and the restore agree, this test changes with them.
+   * A state the property does not generate: a snapshot past the latest backup, which the compaction
+   * cap of continuous backups prevents (seed -6622629924197784659 found it before the generator
+   * followed the cap). Backup 1 is the last entry of a segment, and the snapshot of backup 2 is in
+   * the next segment, so the log of backup 2 starts one position after backup 1. The checkpoint
+   * appliers count this as gap free and the restore point resolver restores both together, so the
+   * restore must continue backup 1 with the log of backup 2 although it lacks backup 1's checkpoint
+   * record.
    */
   @Example
-  void shouldFailToRestoreABackupWhoseLogStartsRightAfterThePreviousBackup() throws Exception {
+  void shouldRestoreABackupWhoseLogStartsRightAfterThePreviousBackup() throws Exception {
     try (final var partition = new BackedUpPartition()) {
       // given
       List.of(
@@ -160,10 +159,11 @@ final class BackupRestoreRoundTripPropertyTest {
                   .partitions())
           .containsExactly(Map.entry(PARTITION_ID, restore.partitionRestore()));
 
-      // when - then
-      assertThatThrownBy(() -> partition.restore(restore))
-          .rootCause()
-          .hasMessageContaining("Cannot find a record at checkpoint position");
+      // when
+      final var restored = partition.restore(restore);
+
+      // then
+      assertRestoredUpToTheRestorePoint(partition, restore, restored);
     }
   }
 

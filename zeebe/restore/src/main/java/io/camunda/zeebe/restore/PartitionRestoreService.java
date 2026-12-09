@@ -217,7 +217,10 @@ public class PartitionRestoreService {
                 .build();
         final var sourceReader = sourceJournal.openReader()) {
       if (previousBackup != null) {
-        skipOverCheckpoint(sourceReader, previousBackup.descriptor().checkpointPosition());
+        skipOverCheckpoint(
+            sourceReader,
+            previousBackup.descriptor().checkpointPosition(),
+            targetJournal.getLastIndex() + 1);
       }
 
       if (previousBackup == null) {
@@ -231,17 +234,55 @@ public class PartitionRestoreService {
     }
   }
 
+  /**
+   * Positions {@code reader} after the previous backup's checkpoint record, with which the restored
+   * journal ends, so that the next source entry is at {@code expectedNextIndex}.
+   *
+   * <p>The log of a backup does not hold the previous checkpoint record if that record was the last
+   * entry of a segment compacted before the backup was taken. Such a log continues the restored
+   * journal only if it starts exactly at {@code expectedNextIndex} and its first record, after any
+   * leading entries without records, is at the position right after the checkpoint; it is then
+   * copied from its first entry.
+   */
   private static void skipOverCheckpoint(
-      final JournalReader reader, final long checkpointPosition) {
+      final JournalReader reader, final long checkpointPosition, final long expectedNextIndex) {
     reader.seekToAsqn(checkpointPosition);
+    if (reader.hasNext()) {
+      final var record = reader.next();
+      if (record.asqn() == checkpointPosition) {
+        requireJoinAtIndex(record.index() + 1, expectedNextIndex, checkpointPosition);
+        LOG.debug("Skipped over checkpoint record {} from source journal", record);
+        return;
+      }
+    }
+
+    reader.seekToFirst();
     if (!reader.hasNext()) {
       failedToFindCheckpointRecord(checkpointPosition, reader);
     }
-    final var record = reader.next();
-    if (record.asqn() != checkpointPosition) {
+    final long firstIndex = reader.getNextIndex();
+    var record = reader.next();
+    while (record.asqn() == SegmentedJournal.ASQN_IGNORE && reader.hasNext()) {
+      record = reader.next();
+    }
+    if (record.asqn() != checkpointPosition + 1) {
       failedToFindCheckpointRecord(checkpointPosition, reader);
     }
-    LOG.debug("Skipped over checkpoint record {} from source journal", record);
+    requireJoinAtIndex(firstIndex, expectedNextIndex, checkpointPosition);
+    reader.seekToFirst();
+    LOG.debug(
+        "Source journal starts at index {} right after checkpoint position {}",
+        firstIndex,
+        checkpointPosition);
+  }
+
+  private static void requireJoinAtIndex(
+      final long nextSourceIndex, final long expectedNextIndex, final long checkpointPosition) {
+    if (nextSourceIndex != expectedNextIndex) {
+      throw new IllegalStateException(
+          "Failed to restore from backup. Expected the log after checkpoint position %d to continue at index %d, but it continues at index %d."
+              .formatted(checkpointPosition, expectedNextIndex, nextSourceIndex));
+    }
   }
 
   private static void copyUntilCheckpoint(
