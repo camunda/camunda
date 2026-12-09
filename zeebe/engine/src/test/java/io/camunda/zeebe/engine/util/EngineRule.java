@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.util;
 import static io.camunda.zeebe.test.util.record.RecordingExporter.jobRecords;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
@@ -143,6 +144,7 @@ public final class EngineRule extends ExternalResource {
   private JobStreamer jobStreamer = JobStreamer.noop();
   private ProbeNotifier probeNotifier = ProbeNotifier.noop();
   private SecretStoreRegistry secretStoreRegistry = new SecretStoreRegistry(Map.of());
+  private FanoutFactory hubFanoutFactory = FanoutFactories.NOT_CONNECTED;
 
   private final FeatureFlags featureFlags = FeatureFlags.createDefaultForTests();
   private ArrayList<TestInterPartitionCommandSender> interPartitionCommandSenders;
@@ -310,6 +312,12 @@ public final class EngineRule extends ExternalResource {
     return this;
   }
 
+  /** The fan-out client that a hub-managed partition 1 reads the feed of Hub with. */
+  public EngineRule withHubFanoutFactory(final FanoutFactory hubFanoutFactory) {
+    this.hubFanoutFactory = hubFanoutFactory;
+    return this;
+  }
+
   public EngineRule withEngineConfig(final Consumer<EngineConfiguration> modifier) {
     engineConfigModifier = engineConfigModifier.andThen(modifier);
     return this;
@@ -416,7 +424,7 @@ public final class EngineRule extends ExternalResource {
                         searchClientsProxy,
                         brokerRequestAuthorizationConverter,
                         secretStoreRegistry,
-                        FanoutFactories.NOT_CONNECTED)
+                        hubFanoutFactory)
                     .withListener(
                         new ProcessingExporterTransistor(
                             environmentRule.getLogStream(partitionId)));
