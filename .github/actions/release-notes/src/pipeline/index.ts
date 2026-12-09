@@ -82,21 +82,60 @@ async function attributeDirectly(
   return decideAttribution({ optOut, sectionRefs, closingIssuesReferences, legacyRefs });
 }
 
+/**
+ * The backport's OWN closing refs, decided by the same chain as a direct PR
+ * but restricted to closing keywords: a human adds `closes #N` to a backport
+ * for a branch-specific issue, whereas backport-action copies the original's
+ * refs in as `relates to`, template noise included — so `relates to` and bare
+ * `#N` here stay ignored. Section first, so a manual backport's
+ * `## Related issues` reads as `section`; a bot body has no section, so its
+ * hand-added keywords read as `legacyBodyScan`.
+ */
+async function attributeOwnClosing(resolver: PipelineResolver, body: string): Promise<AttributionDecision> {
+  const closing = (refs: readonly ParsedRef[]) => refs.filter((ref) => ref.kind === 'closing');
+  const section = extractSection(body);
+  const sectionRefs = section ? await resolver.resolveRefs(closing(parseRefs(section))) : [];
+  const legacyRefs = hasEligibleRefs(sectionRefs) ? [] : await resolver.resolveRefs(closing(parseRefs(body)));
+  return decideAttribution({ optOut: false, sectionRefs, closingIssuesReferences: [], legacyRefs });
+}
+
+/** The original's decision plus the issues the backport closes itself. When
+ *  the original yields no issue (unlinked, dead refs, or opted out) but the
+ *  backport closes one, the backport's own decision stands in for it, and
+ *  `fromBackport` says so. A dead closing ref on the backport is reported
+ *  either way. */
+function combineHop(original: AttributionDecision, own: AttributionDecision): { decision: AttributionDecision; fromBackport: boolean } {
+  const reasons = [...original.reasons, ...own.reasons];
+  if (own.issueNumbers.length === 0) return { decision: { ...original, deliveryPath: 'backportHop', reasons }, fromBackport: false };
+  if (original.issueNumbers.length === 0) return { decision: { ...own, deliveryPath: 'backportHop', reasons }, fromBackport: true };
+  return {
+    decision: {
+      ...original,
+      issueNumbers: [...new Set([...original.issueNumbers, ...own.issueNumbers])],
+      deliveryPath: 'backportHop',
+      reasons,
+    },
+    fromBackport: false,
+  };
+}
+
 /** The trigger for the bot-link exemption. Mirrors the gate's own
  *  failing-link outcomes, not just "nothing found". */
 const UNRESOLVED_SOURCES: ReadonlySet<AttributionSource> = new Set(['unattributed', 'resolutionFailed']);
 
 interface Attributed {
   readonly decision: AttributionDecision;
-  /** The ORIGINAL's merge timestamp when the decision came from a backport
-   *  hop — a post-gate backport of a pre-gate original is not a gate
-   *  violation. Falls back to the backport's own timestamp otherwise. */
+  /** The ORIGINAL's merge timestamp when the decision came from the
+   *  original via a backport hop — a post-gate backport of a pre-gate
+   *  original is not a gate violation. The backport's own timestamp
+   *  otherwise, including when its own closing refs decided. */
   readonly mergedAt: string;
 }
 
 /** Direct scan, then the backport hop, then bot link exemption last — an
  *  exempt bot that did link a real issue keeps it. See GENERATOR.md § 3 for
- *  why the hop always trusts the original over the backport's own body. */
+ *  why the hop trusts the original over the backport's own body, save for
+ *  the backport's own closing keywords. */
 async function attributePr(
   resolver: PipelineResolver,
   pr: PipelinePrInput,
@@ -109,8 +148,10 @@ async function attributePr(
     const originalPull = await original(); // null for an ordinary PR — costs nothing
     if (originalPull) {
       const originalDecision = await attributeDirectly(resolver, originalPull.body, [], originalPull.authorLogin);
-      decision = { ...originalDecision, deliveryPath: 'backportHop' };
-      mergedAt = originalPull.mergedAt ?? pr.mergedAt;
+      const hop = combineHop(originalDecision, await attributeOwnClosing(resolver, pr.body));
+      decision = hop.decision;
+      // The anomaly keys on the PR the decision came FROM.
+      if (!hop.fromBackport) mergedAt = originalPull.mergedAt ?? pr.mergedAt;
     }
   }
 
