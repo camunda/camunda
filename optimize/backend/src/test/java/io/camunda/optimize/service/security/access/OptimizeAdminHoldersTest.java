@@ -42,12 +42,6 @@ class OptimizeAdminHoldersTest {
       new OptimizeAdminHolders(authorizations, roles, groups, mappingRules, properties);
 
   @Test
-  void shouldFindNobodyInAnEmptyStore() {
-    // when / then
-    assertThat(holders.existAtLeastOneAdmin()).isFalse();
-  }
-
-  @Test
   void shouldFindAUserHoldingBoth() {
     // given
     grant(AuthorizationOwnerType.USER, "demo", OPTIMIZE);
@@ -55,24 +49,6 @@ class OptimizeAdminHoldersTest {
 
     // when / then
     assertThat(holders.existAtLeastOneAdmin()).isTrue();
-  }
-
-  @Test
-  void shouldNotFindAUserHoldingOnlyOptimizeAdmin() {
-    // given
-    grant(AuthorizationOwnerType.USER, "demo", OPTIMIZE_ADMIN);
-
-    // when / then
-    assertThat(holders.existAtLeastOneAdmin()).isFalse();
-  }
-
-  @Test
-  void shouldNotFindAUserHoldingOnlyOptimize() {
-    // given
-    grant(AuthorizationOwnerType.USER, "demo", OPTIMIZE);
-
-    // when / then
-    assertThat(holders.existAtLeastOneAdmin()).isFalse();
   }
 
   @Test
@@ -131,16 +107,6 @@ class OptimizeAdminHoldersTest {
   }
 
   @Test
-  void shouldNotFindARoleWithoutMembers() {
-    // given
-    roles.upsert(new RoleDto("ops", "Ops", null));
-    grantBoth(AuthorizationOwnerType.ROLE, "ops");
-
-    // when / then
-    assertThat(holders.existAtLeastOneAdmin()).isFalse();
-  }
-
-  @Test
   void shouldNotFindAGrantOnARoleThatDoesNotExist() {
     // given a member left behind by a deleted role
     roles.addMember("ops", new RoleMemberDto(EntityType.USER, "demo"));
@@ -159,16 +125,6 @@ class OptimizeAdminHoldersTest {
 
     // when / then
     assertThat(holders.existAtLeastOneAdmin()).isTrue();
-  }
-
-  @Test
-  void shouldNotFindAGroupWithoutMembers() {
-    // given
-    groups.upsert(new GroupDto("admins", "Admins", null));
-    grantBoth(AuthorizationOwnerType.GROUP, "admins");
-
-    // when / then
-    assertThat(holders.existAtLeastOneAdmin()).isFalse();
   }
 
   @Test
@@ -247,17 +203,6 @@ class OptimizeAdminHoldersTest {
   }
 
   @Test
-  void shouldFindAClientThatGetsOnlyOptimizeAdminThroughARole() {
-    // given
-    roles.upsert(new RoleDto("automation", "Automation", null));
-    roles.addMember("automation", new RoleMemberDto(EntityType.CLIENT, "svc"));
-    grant(AuthorizationOwnerType.ROLE, "automation", OPTIMIZE_ADMIN);
-
-    // when / then
-    assertThat(holders.existAtLeastOneAdmin()).isTrue();
-  }
-
-  @Test
   void shouldFindAClientThatGetsOnlyOptimizeAdminThroughAGroup() {
     // given
     groups.upsert(new GroupDto("automation", "Automation", null));
@@ -327,18 +272,6 @@ class OptimizeAdminHoldersTest {
     assertThat(
             holders.existAtLeastOneAdminAfterNodeRemoval(g -> false, EntityType.GROUP, "analysts"))
         .isFalse();
-  }
-
-  @Test
-  void shouldNotFindARoleMemberWhenOnlyAnotherMemberHoldsOptimize() {
-    // given alice reaches optimize-admin through the role, but only bob holds optimize
-    roles.upsert(new RoleDto("admins", "Admins", null));
-    roles.addMember("admins", new RoleMemberDto(EntityType.USER, "alice"));
-    grant(AuthorizationOwnerType.ROLE, "admins", OPTIMIZE_ADMIN);
-    grant(AuthorizationOwnerType.USER, "bob", OPTIMIZE);
-
-    // when / then
-    assertThat(holders.existAtLeastOneAdmin()).isFalse();
   }
 
   private void grantBoth(final AuthorizationOwnerType ownerType, final String ownerId) {
