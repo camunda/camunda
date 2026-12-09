@@ -11,8 +11,10 @@ import static io.camunda.operate.schema.indices.IndexDescriptor.DEFAULT_TENANT_I
 import static io.camunda.operate.schema.indices.ProcessIndex.BPMN_PROCESS_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.camunda.operate.entities.ProcessDefinitionState;
 import io.camunda.operate.entities.ProcessEntity;
 import io.camunda.operate.schema.indices.ProcessIndex;
 import io.camunda.operate.util.j5templates.OperateSearchAbstractIT;
@@ -53,7 +55,8 @@ public class ProcessDefinitionDaoIT extends OperateSearchAbstractIT {
             .setVersion(1)
             .setVersionTag("v1")
             .setBpmnProcessId("demoProcess")
-            .setBpmnXml(resourceXml1);
+            .setBpmnXml(resourceXml1)
+            .setState(ProcessDefinitionState.DRAINING);
     testSearchRepository.createOrUpdateDocumentFromObject(processIndex.getFullQualifiedName(), pe1);
 
     final String resourceXml2 =
@@ -66,7 +69,8 @@ public class ProcessDefinitionDaoIT extends OperateSearchAbstractIT {
             .setVersion(1)
             .setVersionTag("version1")
             .setBpmnProcessId("errorProcess")
-            .setBpmnXml(resourceXml2);
+            .setBpmnXml(resourceXml2)
+            .setState(ProcessDefinitionState.ACTIVE);
     testSearchRepository.createOrUpdateDocumentFromObject(processIndex.getFullQualifiedName(), pe2);
 
     final String resourceXml3 =
@@ -141,6 +145,47 @@ public class ProcessDefinitionDaoIT extends OperateSearchAbstractIT {
 
     assertThat(processDefinitionResults.getItems().get(0).getBpmnProcessId())
         .isEqualTo(pe1.getBpmnProcessId());
+  }
+
+  @Test
+  public void shouldReturnStateAndTreatMissingStateAsActive() {
+    final Results<ProcessDefinition> processDefinitionResults = dao.search(new Query<>());
+
+    assertThat(processDefinitionResults.getItems())
+        .extracting(ProcessDefinition::getKey, ProcessDefinition::getState)
+        .containsExactlyInAnyOrder(
+            tuple(pe1.getKey(), "DRAINING"),
+            tuple(pe2.getKey(), "ACTIVE"),
+            tuple(pe3.getKey(), "ACTIVE"));
+  }
+
+  @Test
+  public void shouldReturnActiveStateByKeyWhenStateIsMissing() {
+    final ProcessDefinition processDefinition = dao.byKey(pe3.getKey());
+
+    assertThat(processDefinition.getState()).isEqualTo("ACTIVE");
+  }
+
+  @Test
+  public void shouldFilterProcessDefinitionsByState() {
+    final Results<ProcessDefinition> processDefinitionResults =
+        dao.search(
+            new Query<ProcessDefinition>().setFilter(new ProcessDefinition().setState("DRAINING")));
+
+    assertThat(processDefinitionResults.getItems())
+        .extracting(ProcessDefinition::getKey)
+        .containsExactly(pe1.getKey());
+  }
+
+  @Test
+  public void shouldFilterActiveProcessDefinitionsIncludingMissingState() {
+    final Results<ProcessDefinition> processDefinitionResults =
+        dao.search(
+            new Query<ProcessDefinition>().setFilter(new ProcessDefinition().setState("ACTIVE")));
+
+    assertThat(processDefinitionResults.getItems())
+        .extracting(ProcessDefinition::getKey)
+        .containsExactlyInAnyOrder(pe2.getKey(), pe3.getKey());
   }
 
   @Test
