@@ -198,6 +198,34 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(existing()).containsExactly(DATED);
   }
 
+  @Test
+  void shouldGiveUpAndLeaveTheIndexAloneWhenItChangesAfterTheFirstVerificationOnBothAttempts()
+      throws Exception {
+    // given: the source takes a write every time the copy blocks the temp copy, once per attempt
+    restore(DATED);
+    final var blockCalls = new AtomicInteger();
+    final var writingTransport =
+        new HookedTransport(
+            client._transport(),
+            "es/indices.put_settings",
+            () -> {
+              // the odd calls set the replicas of the temp copy, the even ones block it
+              final var call = blockCalls.incrementAndGet();
+              if (call % 2 == 0) {
+                client.index(i -> i.index(DATED).document(Map.of("a", call)));
+              }
+            });
+
+    // when
+    final var copied = copier(new ElasticsearchClient(writingTransport)).copy(DATED);
+
+    // then
+    assertThat(copied).isFalse();
+    assertThat(blockCalls).hasValue(4);
+    assertThat(createdVersion(state(DATED))).isLessThan(FIRST_ES8_VERSION);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
   private static IndexCopier copier() {
     return copier(client);
   }

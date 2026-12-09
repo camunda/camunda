@@ -143,4 +143,26 @@ final class IndexCopierTest {
     reader.transferTo(writer);
     return writer.toString();
   }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "{\"failures\": [{\"cause\": {}}]} | true",
+        "{\"failures\": []} | false",
+        "{\"total\": 1} | false"
+      })
+  void shouldSeeFailuresOfAReindexResponse(final String response, final boolean expected) {
+    // given
+    final var data = JsonData.fromJson(response);
+
+    // when / then
+    assertThat(IndexCopier.hasFailures(data)).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldSeeNoFailuresWithoutAReindexResponse() {
+    // when / then
+    assertThat(IndexCopier.hasFailures(null)).isFalse();
+  }
 }
