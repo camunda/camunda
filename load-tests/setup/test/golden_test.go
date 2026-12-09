@@ -436,12 +436,14 @@ func TestShouldRenderNodeSelectorsWithoutZoneIfTopologyZoneIsEmpty(t *testing.T)
 			[]string{"templates/elasticsearch.yaml", "templates/keycloak/postgresql-keycloak.yaml"}, true},
 		{"postgresql-unset", "postgresql", unsetSelectors, []string{"templates/postgresql.yaml"}, true},
 	}
+	// The subtest names contain the version, so that `make test PATTERN=main` selects them.
+	const version = "main"
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(version+"-"+c.name, func(t *testing.T) {
 			t.Parallel()
 
 			// given
-			ns := Scaffold(t, "main", "c8-golden-no-zone-"+c.name, c.storage, "false")
+			ns := Scaffold(t, version, "c8-golden-no-zone-"+c.name, c.storage, "false")
 			defer ns.Cleanup()
 
 			// when
