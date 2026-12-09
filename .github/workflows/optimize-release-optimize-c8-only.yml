@@ -65,7 +65,7 @@ jobs:
         # the known GitHub issue described in https://github.com/camunda/camunda/issues/28522
       - name: Generate GitHub token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
         with:
           github-app-id-vault-key: MONOREPO_RELEASE_APP_ID
           github-app-id-vault-path: secret/data/products/camunda/ci/camunda
@@ -130,7 +130,7 @@ jobs:
           echo "is_alpha=$is_alpha" >> "$GITHUB_OUTPUT"
 
       - name: Install common tooling (buildx) # required on self-hosted runners
-        uses: camunda/infra-global-github-actions/common-tooling@main
+        uses: camunda/infra-global-github-actions/common-tooling@9547751e1748d096c559639f012fd6c20315e8ab # common-tooling-1.0.11
         with:
           buildx-enabled: true
           java-enabled: false
@@ -173,7 +173,7 @@ jobs:
 
       - id: "auth"
         name: "Authenticate to Google Cloud"
-        uses: "google-github-actions/auth@v2"
+        uses: "google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed" # v2.1.13
         with:
           token_format: "access_token"
           workload_identity_provider: "projects/271764561088/locations/global/workloadIdentityPools/github/providers/camunda"
@@ -201,13 +201,13 @@ jobs:
 
       - name: "Read Java / Version Info"
         id: "pom-info"
-        uses: YunaBraska/java-info-action@main
+        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # main
         with:
           work-dir: ./optimize
 
       - name: "Read Parent Pom Info"
         id: "parent-pom-info"
-        uses: YunaBraska/java-info-action@main
+        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # main
         with:
           work-dir: .
 
@@ -359,7 +359,7 @@ jobs:
         if: ${{ env.IS_RC == 'false' && env.IS_DRY_RUN == 'false' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        uses: octokit/request-action@v2.3.1
+        uses: octokit/request-action@872c5c97b3c85c23516a572f02b31401ef82415d # v2.3.1
         with:
           route: POST /repos/camunda/camunda/releases
           make_latest: "false"

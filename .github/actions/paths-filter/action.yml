@@ -98,7 +98,7 @@ runs:
   using: composite
   steps:
 
-  - uses: dorny/paths-filter@v3
+  - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
     id: filter-common
     with:
       base: ${{ github.event.merge_group.base_ref || '' }}
@@ -146,7 +146,7 @@ runs:
           - '**/*.proto'
           - 'buf.yaml'
 
-  - uses: dorny/paths-filter@v3
+  - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
     id: filter-identity
     with:
       base: ${{ github.event.merge_group.base_ref || '' }}
@@ -155,7 +155,7 @@ runs:
         identity-frontend-change:
           - 'identity/client/**'
 
-  - uses: dorny/paths-filter@v3
+  - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
     id: filter-zeebe
     with:
       base: ${{ github.event.merge_group.base_ref || '' }}
@@ -166,7 +166,7 @@ runs:
           - 'clients/**'
           - 'Dockerfile'
 
-  - uses: dorny/paths-filter@v3
+  - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
     id: filter-optimize
     with:
       base: ${{ github.event.merge_group.base_ref || '' }}

@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         id: checkout
         with:
           ref: ${{ inputs.targetBranch }}
@@ -39,7 +39,7 @@ jobs:
           git config --global user.name "github-actions[update-identity]@users.noreply.github.com"
       - name: Get current identity version from `./parent/pom.xml`
         id: get-current-identity-version
-        uses: mavrosxristoforos/get-xml-info@1.2.1
+        uses: mavrosxristoforos/get-xml-info@f945e950427252182bd05355d5b9ea7a39dba72e # 1.2.1
         with:
           xml-file: './parent/pom.xml'
           xpath: '//*[local-name()="version.identity"]'
@@ -73,7 +73,7 @@ jobs:
     steps:
       - id: slack-notify-failure
         name: Send failure slack notification
-        uses: slackapi/slack-github-action@v1.27.0
+        uses: slackapi/slack-github-action@37ebaef184d7626c5f204ab8d3baff4262dd30f0 # v1.27.0
         with:
           # For posting a rich message using Block Kit
           payload: |

@@ -14,7 +14,7 @@ jobs:
     steps:
     - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
     - name: Install common tooling (buildx)  # required on self-hosted runners
-      uses: camunda/infra-global-github-actions/common-tooling@main
+      uses: camunda/infra-global-github-actions/common-tooling@9547751e1748d096c559639f012fd6c20315e8ab # common-tooling-1.0.11
       with:
         buildx-enabled: true
         java-enabled: false
@@ -26,12 +26,12 @@ jobs:
       uses: ./.github/actions/git-environment
     - name: "Read Java / Version Info"
       id: "pom-info"
-      uses: YunaBraska/java-info-action@main
+      uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # main
       with:
         work-dir: ./optimize
     - name: "Read Parent Pom Info"
       id: "parent-pom-info"
-      uses: YunaBraska/java-info-action@main
+      uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # main
       with:
         work-dir: .
     - name: Expose common variables as Env
