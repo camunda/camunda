@@ -13,6 +13,9 @@ import { loadData } from "./lib.data.js";
  *   USER_TASK_DRAIN_RATE tries per second. Use it with USER_TASK_ORDER=DESC.
  * - `apiMix` sends one request per read endpoint per iteration, at API_RATE iterations per
  *   second. Keys for the GET requests come from the search responses.
+ * - `startInstances` (only if START_RATE > 0) starts START_RATE instances per second through
+ *   the REST API, with START_PAYLOAD (a JSON object) as variables. Use it instead of the Java
+ *   starter if the instances need specific start variables.
  */
 
 const MODEL_FILE = __ENV.MODEL_FILE || "benchmark-process.bpmn";
@@ -66,6 +69,8 @@ const ABANDONED_AFTER_SECONDS = parseInt(
 );
 const ABANDONED_CHECK_INTERVAL_MS = USER_TASK_USERS * 1000;
 const API_RATE = parseInt(__ENV.API_RATE || "1");
+const START_RATE = parseInt(__ENV.START_RATE || "0");
+const START_PAYLOAD = JSON.parse(__ENV.START_PAYLOAD || "{}");
 // For requests where only the status counts: k6 does not keep the response body.
 const NO_BODY = { responseType: "none" };
 
@@ -115,6 +120,7 @@ export const options = {
     },
     ...drainScenario(USER_TASK_DRAIN_RATE),
     ...apiMixScenario(API_RATE),
+    ...startScenario(START_RATE),
   },
 };
 
@@ -155,6 +161,27 @@ export function apiMixScenario(rate) {
   };
 }
 
+/* No scenario if the rate is 0. One VU handles about 10 starts per second (~100 ms each).
+ * k6 never removes a VU that it added, and each VU uses memory. So maxVUs is only enough for
+ * starts of up to 500 ms. If the starts get slower, k6 drops starts (`dropped_iterations`) and
+ * does not add more VUs. */
+export function startScenario(rate) {
+  if (rate <= 0) {
+    return {};
+  }
+  return {
+    startInstances: {
+      exec: "startInstance",
+      executor: "constant-arrival-rate",
+      duration: "60d",
+      rate,
+      timeUnit: "1s",
+      preAllocatedVUs: Math.max(10, Math.ceil(rate / 5)),
+      maxVUs: Math.max(20, Math.ceil(rate / 2)),
+    },
+  };
+}
+
 export function setup() {
   client.waitUntilReady();
 
@@ -170,6 +197,16 @@ export function setup() {
     sleep(waitTime);
   }
   console.log(`Deployed ${MODEL_FILE}, process ID ${PROCESS_ID}.`);
+}
+
+/* Starts one instance. A rejection (503 backpressure) is not retried: it shows as a failed
+ * start in the k6 request metrics, and the arrival rate continues. */
+export function startInstance() {
+  const body = { processDefinitionId: PROCESS_ID, variables: START_PAYLOAD };
+  if (TENANT_ID) {
+    body.tenantId = TENANT_ID;
+  }
+  checkStatus(client.post("/v2/process-instances", body, NO_BODY), 200);
 }
 
 /* One iteration: one user picks one task and works on it. */

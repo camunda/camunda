@@ -445,3 +445,37 @@ describe("apiMix", () => {
     ]);
   });
 });
+
+describe("startInstance", () => {
+  it("should create an instance of the process with the start variables", () => {
+    // given
+    respondWith(status(200));
+
+    // when
+    script.startInstance();
+
+    // then
+    assert.deepEqual(requests(), [
+      [
+        "POST",
+        "/v2/process-instances",
+        { processDefinitionId: "benchmark-process", variables: {} },
+      ],
+    ]);
+    assert.deepEqual(responseTypes(), ["none"]);
+  });
+
+  it("should add a scenario only if the rate is above 0", () => {
+    assert.equal(script.options.scenarios.startInstances, undefined);
+    assert.deepEqual(script.startScenario(0), {});
+    assert.deepEqual(script.startScenario(75).startInstances, {
+      exec: "startInstance",
+      executor: "constant-arrival-rate",
+      duration: "60d",
+      rate: 75,
+      timeUnit: "1s",
+      preAllocatedVUs: 15,
+      maxVUs: 38,
+    });
+  });
+});
