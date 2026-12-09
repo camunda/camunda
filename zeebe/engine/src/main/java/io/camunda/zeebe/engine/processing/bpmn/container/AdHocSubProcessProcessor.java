@@ -28,8 +28,10 @@ import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableAdHocSubProcess;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAdHocImplementationType;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Collections;
@@ -46,6 +48,9 @@ public class AdHocSubProcessProcessor
 
   private static final DirectBuffer AD_HOC_SUB_PROCESS_ELEMENTS_VARIABLE_NAME =
       BufferUtil.wrapString(AD_HOC_SUB_PROCESS_ELEMENTS);
+
+  private final VariableSourceRecord metadataSource =
+      new VariableSourceRecord().setType(VariableOperationType.AD_HOC_SUB_PROCESS_METADATA);
 
   private final BpmnStateBehavior stateBehavior;
   private final BpmnStateTransitionBehavior stateTransitionBehavior;
@@ -90,7 +95,10 @@ public class AdHocSubProcessProcessor
   public Either<Failure, ?> onActivate(
       final ExecutableAdHocSubProcess element, final BpmnElementContext context) {
     stateBehavior.setLocalVariable(
-        context, AD_HOC_SUB_PROCESS_ELEMENTS_VARIABLE_NAME, element.getAdHocActivitiesMetadata());
+        context,
+        AD_HOC_SUB_PROCESS_ELEMENTS_VARIABLE_NAME,
+        element.getAdHocActivitiesMetadata(),
+        metadataSource(element, context));
 
     element
         .getOutputCollection()
@@ -99,6 +107,17 @@ public class AdHocSubProcessProcessor
                 adHocSubProcessOutputCollectionBehavior.initializeOutputCollection(
                     context, outputCollectionVariableName));
     return variableMappingBehavior.applyInputMappings(context, element);
+  }
+
+  /**
+   * The causing element of the metadata is the ad-hoc sub-process instance. The returned record is
+   * reused by the next call, so write the variable before you call again.
+   */
+  private VariableSourceRecord metadataSource(
+      final ExecutableAdHocSubProcess element, final BpmnElementContext context) {
+    return metadataSource
+        .setElementInstanceKey(context.getElementInstanceKey())
+        .setElementId(element.getId());
   }
 
   @Override
