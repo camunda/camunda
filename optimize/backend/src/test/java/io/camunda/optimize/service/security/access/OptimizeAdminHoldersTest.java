@@ -235,6 +235,66 @@ class OptimizeAdminHoldersTest {
         .isTrue();
   }
 
+  @Test
+  void shouldFindAClientThatGetsOnlyOptimizeAdminThroughARole() {
+    // given
+    roles.upsert(new RoleDto("automation", "Automation", null));
+    roles.addMember("automation", new RoleMemberDto(EntityType.CLIENT, "svc"));
+    grant(AuthorizationOwnerType.ROLE, "automation", OPTIMIZE_ADMIN);
+
+    // when / then
+    assertThat(holders.existAtLeastOneAdmin()).isTrue();
+  }
+
+  @Test
+  void shouldFindAClientThatGetsOnlyOptimizeAdminThroughAGroup() {
+    // given
+    groups.upsert(new GroupDto("automation", "Automation", null));
+    groups.addMember("automation", new GroupMemberDto(EntityType.CLIENT, "svc"));
+    grant(AuthorizationOwnerType.GROUP, "automation", OPTIMIZE_ADMIN);
+
+    // when / then
+    assertThat(holders.existAtLeastOneAdmin()).isTrue();
+  }
+
+  @Test
+  void shouldFindAUserHoldingOptimizeAdminDirectlyAndOptimizeThroughARole() {
+    // given
+    grant(AuthorizationOwnerType.USER, "alice", OPTIMIZE_ADMIN);
+    roles.upsert(new RoleDto("analysts", "Analysts", null));
+    roles.addMember("analysts", new RoleMemberDto(EntityType.USER, "alice"));
+    grant(AuthorizationOwnerType.ROLE, "analysts", OPTIMIZE);
+
+    // when / then
+    assertThat(holders.existAtLeastOneAdmin()).isTrue();
+  }
+
+  @Test
+  void shouldFindARoleMemberHoldingOptimizeThroughAGroup() {
+    // given
+    roles.upsert(new RoleDto("admins", "Admins", null));
+    roles.addMember("admins", new RoleMemberDto(EntityType.USER, "alice"));
+    grant(AuthorizationOwnerType.ROLE, "admins", OPTIMIZE_ADMIN);
+    groups.upsert(new GroupDto("analysts", "Analysts", null));
+    groups.addMember("analysts", new GroupMemberDto(EntityType.USER, "alice"));
+    grant(AuthorizationOwnerType.GROUP, "analysts", OPTIMIZE);
+
+    // when / then
+    assertThat(holders.existAtLeastOneAdmin()).isTrue();
+  }
+
+  @Test
+  void shouldNotFindARoleMemberWhenOnlyAnotherMemberHoldsOptimize() {
+    // given alice reaches optimize-admin through the role, but only bob holds optimize
+    roles.upsert(new RoleDto("admins", "Admins", null));
+    roles.addMember("admins", new RoleMemberDto(EntityType.USER, "alice"));
+    grant(AuthorizationOwnerType.ROLE, "admins", OPTIMIZE_ADMIN);
+    grant(AuthorizationOwnerType.USER, "bob", OPTIMIZE);
+
+    // when / then
+    assertThat(holders.existAtLeastOneAdmin()).isFalse();
+  }
+
   private void grantBoth(final AuthorizationOwnerType ownerType, final String ownerId) {
     grant(ownerType, ownerId, OPTIMIZE);
     grant(ownerType, ownerId, OPTIMIZE_ADMIN);
