@@ -417,7 +417,9 @@ public final class IndexCopier {
                 if (e.getValue() instanceof final ObjectNode child) {
                   flatten(key, child);
                 } else {
-                  settings.put(key, e.getValue().asText());
+                  settings.put(
+                      key,
+                      e.getValue().isValueNode() ? e.getValue().asText() : e.getValue().toString());
                 }
               });
     }

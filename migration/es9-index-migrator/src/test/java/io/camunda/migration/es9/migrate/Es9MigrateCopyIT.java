@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -166,6 +167,34 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     assertThat(sliceRunsOut).isFalse();
     assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
     assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
+    assertThat(existing()).containsExactly(DATED);
+  }
+
+  @Test
+  void shouldRedoTheCopyWhenTheSourceChangesAfterTheFirstVerification() throws Exception {
+    // given: the source takes one write when the copy blocks the temp copy, which is after the
+    // first verification passed and before the second one; the second attempt starts clean
+    restore(DATED);
+    final var blockCalls = new AtomicInteger();
+    final var writingTransport =
+        new HookedTransport(
+            client._transport(),
+            "es/indices.put_settings",
+            () -> {
+              // the first call sets the replicas of the temp copy, the second one blocks it
+              if (blockCalls.incrementAndGet() == 2) {
+                client.index(i -> i.index(DATED).document(Map.of("a", 2)));
+              }
+            });
+
+    // when
+    final var copied = copier(new ElasticsearchClient(writingTransport)).copy(DATED);
+
+    // then
+    assertThat(copied).isTrue();
+    assertThat(blockCalls).hasValueGreaterThan(2);
+    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
+    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(2);
     assertThat(existing()).containsExactly(DATED);
   }
 

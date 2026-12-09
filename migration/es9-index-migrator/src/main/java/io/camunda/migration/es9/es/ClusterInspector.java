@@ -341,11 +341,14 @@ public final class ClusterInspector {
     if (stats == null) {
       throw new IllegalStateException("Elasticsearch returned no stats for index " + index);
     }
+    return baselines(stats.shards(), index);
+  }
+
+  static Map<String, Long> baselines(
+      final Map<String, List<ShardStats>> shards, final String index) {
     final var baselines = new HashMap<String, Long>();
-    stats
-        .shards()
-        .forEach((shard, copies) -> primarySeqNo(copies).ifPresent(n -> baselines.put(shard, n)));
-    if (baselines.size() != stats.shards().size()) {
+    shards.forEach((shard, copies) -> primarySeqNo(copies).ifPresent(n -> baselines.put(shard, n)));
+    if (baselines.size() != shards.size()) {
       throw new IllegalStateException(
           "Elasticsearch returned no sequence number for a shard of " + index);
     }
@@ -359,9 +362,13 @@ public final class ClusterInspector {
   public boolean changedSince(final String index, final Map<String, Long> baselines)
       throws IOException {
     final var stats = shardStats(index);
-    return stats == null
-        || !stats.shards().keySet().equals(baselines.keySet())
-        || stats.shards().entrySet().stream()
+    return stats == null || differs(stats.shards(), baselines);
+  }
+
+  static boolean differs(
+      final Map<String, List<ShardStats>> shards, final Map<String, Long> baselines) {
+    return !shards.keySet().equals(baselines.keySet())
+        || shards.entrySet().stream()
             .anyMatch(
                 shard ->
                     !primarySeqNo(shard.getValue())
