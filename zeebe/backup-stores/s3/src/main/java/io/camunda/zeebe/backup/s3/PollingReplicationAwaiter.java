@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ReplicationStatus;
 
 /**
@@ -76,24 +78,15 @@ final class PollingReplicationAwaiter implements ReplicationAwaiter {
       final Collection<String> keys, final Instant deadline) {
     final var startedAt = Instant.now();
     LOG.debug("Waiting for replication of {} objects in bucket {}", keys.size(), bucketName);
-    final var wait = new ReplicationWait(Set.copyOf(keys));
-    return wait.start(deadline)
-        .whenComplete(
-            (ignored, error) -> {
-              if (error == null) {
-                LOG.debug(
-                    "Replication of {} objects completed after {}",
-                    keys.size(),
-                    Duration.between(startedAt, Instant.now()));
-              }
-            });
-  }
-
-  /** Empty if the object has no replication status, because no replication rule covers it. */
-  private CompletableFuture<Optional<ReplicationStatus>> replicationStatus(final String key) {
-    return client
-        .headObject(req -> req.bucket(bucketName).key(key))
-        .thenApply(response -> Optional.ofNullable(response.replicationStatus()));
+    final var wait = new ReplicationWait(Set.copyOf(keys)).start(deadline);
+    // log from a side stage, so that cancelling the returned future reaches the wait itself
+    wait.thenRun(
+        () ->
+            LOG.debug(
+                "Replication of {} objects completed after {}",
+                keys.size(),
+                Duration.between(startedAt, Instant.now())));
+    return wait;
   }
 
   /**
@@ -160,13 +153,16 @@ final class PollingReplicationAwaiter implements ReplicationAwaiter {
    * most {@link #maxInFlight} requests at a time so the checks share the connection pool with
    * uploads instead of queuing behind it. Every response is inspected as it arrives, so a failed
    * replication or request ends the wait right away. The deadline is enforced by its own timer,
-   * independently of requests that are still outstanding.
+   * independently of requests that are still outstanding. Once the wait ends, including when the
+   * caller cancels it, no further round starts and outstanding requests are cancelled.
    */
   private final class ReplicationWait {
     private final CompletableFuture<Void> result = new CompletableFuture<>();
     private final Set<String> keys;
     // Objects not reported as replicated yet, updated as each response arrives
     private final Set<String> notReplicated = ConcurrentHashMap.newKeySet();
+    private final Set<CompletableFuture<HeadObjectResponse>> outstandingRequests =
+        ConcurrentHashMap.newKeySet();
 
     private ReplicationWait(final Set<String> keys) {
       this.keys = keys;
@@ -179,19 +175,40 @@ final class PollingReplicationAwaiter implements ReplicationAwaiter {
       // the manifest's wait shares the deadline of the contents and may start right at it.
       final var enforcedDeadline =
           deadline.isAfter(now) ? deadline : now.plus(max(pollInterval, FINAL_CHECK_GRACE));
+      result.whenComplete((ignored, error) -> outstandingRequests.forEach(r -> r.cancel(true)));
       round(keys);
       final var untilDeadline =
           max(Duration.between(Instant.now(), enforcedDeadline), Duration.ZERO);
       // The timer starts after the first round's checks are sent, so checks that answer at once
       // are counted before it can fire. It is cancelled when the wait completes.
-      return result
-          .orTimeout(untilDeadline.toNanos(), TimeUnit.NANOSECONDS)
-          .exceptionallyCompose(
-              error ->
-                  CompletableFuture.failedFuture(
-                      error instanceof TimeoutException
-                          ? timedOut(Set.copyOf(notReplicated))
-                          : error));
+      final var wait =
+          result
+              .orTimeout(untilDeadline.toNanos(), TimeUnit.NANOSECONDS)
+              .exceptionallyCompose(
+                  error ->
+                      CompletableFuture.failedFuture(
+                          error instanceof TimeoutException
+                              ? timedOut(Set.copyOf(notReplicated))
+                              : error));
+      // a dependent stage does not cancel its source, so end the wait when the caller cancels
+      wait.whenComplete(
+          (ignored, error) -> {
+            if (error instanceof CancellationException) {
+              result.cancel(false);
+            }
+          });
+      return wait;
+    }
+
+    /** Empty if the object has no replication status, because no replication rule covers it. */
+    private CompletableFuture<Optional<ReplicationStatus>> replicationStatus(final String key) {
+      final var request = client.headObject(req -> req.bucket(bucketName).key(key));
+      outstandingRequests.add(request);
+      request.whenComplete((ignored, error) -> outstandingRequests.remove(request));
+      if (result.isDone()) {
+        request.cancel(true);
+      }
+      return request.thenApply(response -> Optional.ofNullable(response.replicationStatus()));
     }
 
     private void round(final Set<String> keys) {

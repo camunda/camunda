@@ -33,9 +33,12 @@ import io.camunda.zeebe.backup.api.BackupStatus;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ListOptions;
+import io.camunda.zeebe.backup.api.ObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStoreLayer;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.common.ConcurrencyLimitingObjectStore;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupDeletionIncomplete;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupInInvalidStateException;
 import io.camunda.zeebe.backup.s3.S3BackupStoreException.BackupReadException;
@@ -57,11 +60,14 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -129,6 +135,10 @@ public final class S3BackupStore implements BackupStore {
   private final S3AsyncClient client;
   private final FileSetManager fileSetManager;
   private final ReplicationAwaiter replicationAwaiter;
+  private final Semaphore transferPermits;
+  private final S3ObjectStore rawObjectStore;
+  private final ObjectStore objectStore;
+  private final AtomicBoolean streamingCompressionNoticeLogged = new AtomicBoolean();
   private final String basePath;
 
   S3BackupStore(final S3BackupConfig config) {
@@ -145,9 +155,21 @@ public final class S3BackupStore implements BackupStore {
       final BackupReadRateLimiter readRateLimiter) {
     this.config = config;
     this.client = client;
-    fileSetManager = new FileSetManager(client, config, readRateLimiter);
+    // the object store and the file set manager transfer through the same client and connection
+    // pool, so they share one bound on concurrent transfers
+    transferPermits = FileSetManager.uploadPermits(config);
+    fileSetManager = new FileSetManager(client, config, readRateLimiter, transferPermits);
     replicationAwaiter = ReplicationAwaiter.of(client, config);
     basePath = formatBasePath(config.basePath());
+    rawObjectStore =
+        new S3ObjectStore(
+            client,
+            config.bucketName(),
+            basePath + STREAMING_DIRECTORY_NAME + "/",
+            replicationAwaiter,
+            readRateLimiter,
+            config.apiCallTimeout());
+    objectStore = ConcurrencyLimitingObjectStore.layer(transferPermits).wrap(rawObjectStore);
     final var quotedBasePath = Pattern.quote(basePath);
     final var identifierSuffix =
         "(?:manifests/)?(?<partitionId>\\d+)/(?<checkpointId>\\d+)/(?<memberId>(%s)).*"
@@ -168,6 +190,30 @@ public final class S3BackupStore implements BackupStore {
   public static BackupStore of(
       final S3BackupConfig config, final BackupReadRateLimiter readRateLimiter) {
     return new S3BackupStore(config, buildClient(config), readRateLimiter);
+  }
+
+  @Override
+  public ObjectStore objectStore() {
+    logStreamingCompressionNoticeOnce();
+    return objectStore;
+  }
+
+  @Override
+  public ObjectStore objectStore(final ObjectStoreLayer innerLayer) {
+    Objects.requireNonNull(innerLayer, "innerLayer");
+    logStreamingCompressionNoticeOnce();
+    return ConcurrencyLimitingObjectStore.layer(transferPermits)
+        .wrap(innerLayer.wrap(rawObjectStore));
+  }
+
+  private void logStreamingCompressionNoticeOnce() {
+    if (config.compressionAlgorithm().isPresent()
+        && streamingCompressionNoticeLogged.compareAndSet(false, true)) {
+      LOG.info(
+          "S3 backup compression '{}' does not apply to streaming backup objects; they are stored"
+              + " verbatim so that ranged reads see exact byte offsets",
+          config.compressionAlgorithm().get());
+    }
   }
 
   private Optional<BackupIdentifier> tryParseKeyAsId(final String key) {
@@ -452,6 +498,7 @@ public final class S3BackupStore implements BackupStore {
     return CompletableFuture.runAsync(
         () -> {
           fileSetManager.close();
+          rawObjectStore.close();
           client.close();
         });
   }

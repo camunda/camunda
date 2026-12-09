@@ -19,6 +19,7 @@ import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.ListPartsRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.UploadPartCopyRequest;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
@@ -30,17 +31,18 @@ import software.amazon.awssdk.services.s3.model.UploadPartRequest;
  * <p>The same key must be configured for both writing backups and restoring them: S3 does not store
  * the key and cannot return an object without it.
  *
- * <p>Only {@link PutObjectRequest} (create/overwrite) and {@link GetObjectRequest} (read) carry the
- * key. The store does not use copy or multipart uploads, and bucket-level operations
- * (head-bucket/list/delete) do not accept SSE-C parameters, so they are intentionally left
- * untouched.
+ * <p>Object writes ({@link PutObjectRequest} and the {@link CreateMultipartUploadRequest}, {@link
+ * UploadPartRequest}, {@link CompleteMultipartUploadRequest}, and {@link ListPartsRequest} of
+ * multipart uploads) and object reads ({@link GetObjectRequest}, {@link HeadObjectRequest}) carry
+ * the key; multipart uploads must repeat it on every part. Bucket-level operations
+ * (head-bucket/list/delete) and aborting multipart uploads do not accept SSE-C parameters, so they
+ * are intentionally left untouched.
  *
- * <p>Copy and multipart requests need a different set of SSE-C parameters (multipart uploads must
- * repeat the key on every part and on the create/complete calls; copies additionally need the
- * source key). Because this interceptor does not populate those, encountering such a request while
- * SSE-C is configured means the store started issuing operations this interceptor cannot secure. To
- * avoid silently writing unencrypted or unreadable objects, those requests fail fast rather than
- * being passed through unmodified.
+ * <p>Copy requests need a different set of SSE-C parameters (they additionally need the source
+ * key). Because this interceptor does not populate those, encountering such a request while SSE-C
+ * is configured means the store started issuing operations this interceptor cannot secure. To avoid
+ * silently writing unencrypted or unreadable objects, those requests fail fast rather than being
+ * passed through unmodified.
  */
 public final class SseCKeyInterceptor implements ExecutionInterceptor {
 
@@ -86,17 +88,40 @@ public final class SseCKeyInterceptor implements ExecutionInterceptor {
           .sseCustomerKeyMD5(keyMd5Base64)
           .build();
     }
-    if (request instanceof CreateMultipartUploadRequest
-        || request instanceof UploadPartRequest
-        || request instanceof CompleteMultipartUploadRequest
-        || request instanceof CopyObjectRequest
-        || request instanceof UploadPartCopyRequest) {
+    if (request instanceof final CreateMultipartUploadRequest create) {
+      return create.toBuilder()
+          .sseCustomerAlgorithm(ALGORITHM)
+          .sseCustomerKey(keyBase64)
+          .sseCustomerKeyMD5(keyMd5Base64)
+          .build();
+    }
+    if (request instanceof final UploadPartRequest part) {
+      return part.toBuilder()
+          .sseCustomerAlgorithm(ALGORITHM)
+          .sseCustomerKey(keyBase64)
+          .sseCustomerKeyMD5(keyMd5Base64)
+          .build();
+    }
+    if (request instanceof final CompleteMultipartUploadRequest complete) {
+      return complete.toBuilder()
+          .sseCustomerAlgorithm(ALGORITHM)
+          .sseCustomerKey(keyBase64)
+          .sseCustomerKeyMD5(keyMd5Base64)
+          .build();
+    }
+    if (request instanceof final ListPartsRequest listParts) {
+      return listParts.toBuilder()
+          .sseCustomerAlgorithm(ALGORITHM)
+          .sseCustomerKey(keyBase64)
+          .sseCustomerKeyMD5(keyMd5Base64)
+          .build();
+    }
+    if (request instanceof CopyObjectRequest || request instanceof UploadPartCopyRequest) {
       throw new UnsupportedOperationException(
           ("SSE-C is configured but the S3 backup store attempted a %s. This interceptor only "
-                  + "attaches customer-provided encryption keys to PutObject, GetObject and "
-                  + "HeadObject requests; copy and multipart uploads require additional SSE-C "
-                  + "parameters that are not implemented. Add SSE-C support for these operations "
-                  + "before enabling them on the S3 backup store.")
+                  + "attaches customer-provided encryption keys to object reads and writes; copies "
+                  + "require additional SSE-C parameters that are not implemented. Add SSE-C "
+                  + "support for copies before enabling them on the S3 backup store.")
               .formatted(request.getClass().getSimpleName()));
     }
     return request;
