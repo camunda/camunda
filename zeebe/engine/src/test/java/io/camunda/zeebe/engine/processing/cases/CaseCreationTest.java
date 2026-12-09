@@ -15,10 +15,13 @@ import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.builder.ProcessBuilder;
 import io.camunda.zeebe.model.bpmn.builder.StartEventBuilder;
+import io.camunda.zeebe.protocol.record.Assertions;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
 import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
+import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
@@ -33,6 +36,7 @@ import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
@@ -48,10 +52,13 @@ public final class CaseCreationTest {
   private static final String TITLE_VARIABLE = "loanTitle";
   private static final String PROCESS_NAME = "Loan application";
 
-  /** The stages of the process that is built by {@link #caseProcess}. */
+  /**
+   * The stages of the process that is built by {@link #caseProcess}, with their graph: stage-a
+   * starts the case and has no next stage, stage-b is an event sub-process stage.
+   */
   private static final Tuple[] STAGES = {
-    tuple("stage-a", "Stage A", CaseStageState.NOT_STARTED),
-    tuple("stage-b", "Stage B", CaseStageState.NOT_STARTED)
+    tuple("stage-a", "Stage A", CaseStageState.NOT_STARTED, true, Collections.emptyList(), false),
+    tuple("stage-b", "Stage B", CaseStageState.NOT_STARTED, false, Collections.emptyList(), true)
   };
 
   private static final Tuple[] NO_STAGES = {};
@@ -132,6 +139,72 @@ public final class CaseCreationTest {
         .extracting(
             record -> record.getValue().getElementId(), record -> record.getValue().isAlternative())
         .containsExactly(tuple("stage-a", false), tuple("stage-b", true));
+  }
+
+  @Test
+  public void shouldCreateStagesWithGraphOfLoanCase() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    deploy(loanCaseProcess(processId));
+
+    // when
+    final var processInstanceKey =
+        ENGINE
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVariable("outcome", "underwriter")
+            .create();
+
+    // then
+    assertThat(awaitCaseStagesCreated(processInstanceKey))
+        .extracting(
+            record -> record.getValue().getElementId(),
+            record -> record.getValue().isAlternative(),
+            record -> record.getValue().isStart(),
+            record -> record.getValue().getNextStageIds())
+        .containsExactly(
+            tuple("application-received", false, true, List.of("documents-checked")),
+            tuple("documents-checked", false, false, List.of("credit-assessment")),
+            tuple(
+                "credit-assessment",
+                false,
+                false,
+                List.of("underwriter-review", "manual-verification", "documents-checked")),
+            tuple("underwriter-review", false, false, List.of("decision")),
+            tuple("manual-verification", true, false, List.of("decision")),
+            tuple("decision", false, false, List.of()),
+            tuple("application-withdrawn", true, false, List.of()));
+  }
+
+  @Test
+  public void shouldDeployCaseWithNonLinearStageGraph() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+
+    // when
+    final var deployment =
+        ENGINE.deployment().withXmlResource(nonLinearCaseProcess(processId)).deploy();
+
+    // then
+    Assertions.assertThat(deployment)
+        .hasRecordType(RecordType.EVENT)
+        .hasIntent(DeploymentIntent.CREATED);
+
+    // when
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+
+    // then
+    assertThat(awaitCaseStagesCreated(processInstanceKey))
+        .extracting(
+            record -> record.getValue().getElementId(),
+            record -> record.getValue().isStart(),
+            record -> record.getValue().getNextStageIds())
+        .containsExactlyInAnyOrder(
+            tuple("x", true, List.of("p", "q")),
+            tuple("p", false, List.of("z")),
+            tuple("q", false, List.of("z")),
+            tuple("y", true, List.of("z")),
+            tuple("z", false, List.of()));
   }
 
   @Test
@@ -694,6 +767,88 @@ public final class CaseCreationTest {
     return flow.endEvent().done();
   }
 
+  /**
+   * The loan example of the case design. A credit assessment that finds missing documents loops
+   * back to the documents check. The alternative stage manual verification rejoins the main flow
+   * before the decision, and the application can be withdrawn at any time. Underwriter review is
+   * the non-alternative path from the start to the end.
+   */
+  private static BpmnModelInstance loanCaseProcess(final String processId) {
+    final ProcessBuilder process =
+        Bpmn.createExecutableProcess(processId).zeebeCase(TITLE_VARIABLE);
+    final var underwriter =
+        process
+            .startEvent()
+            .subProcess(
+                "application-received",
+                stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .subProcess(
+                "documents-checked",
+                stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .subProcess(
+                "credit-assessment",
+                stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .exclusiveGateway("assessment-outcome")
+            .condition("=outcome = \"underwriter\"")
+            .subProcess(
+                "underwriter-review",
+                stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent());
+    final var manual =
+        underwriter
+            .moveToNode("assessment-outcome")
+            .condition("=outcome = \"manual\"")
+            .subProcess(
+                "manual-verification",
+                stage -> stage.zeebeStage(true).embeddedSubProcess().startEvent().endEvent());
+    final var join = manual.exclusiveGateway("join");
+    underwriter.connectTo("join");
+    final var decision =
+        join.subProcess(
+            "decision", stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent());
+    underwriter
+        .moveToNode("assessment-outcome")
+        .condition("=outcome = \"missing\"")
+        .connectTo("documents-checked");
+    final var end = decision.endEvent();
+    process.eventSubProcess(
+        "application-withdrawn",
+        stage ->
+            stage.zeebeStage(true).startEvent().signal(Strings.newRandomValidBpmnId()).endEvent());
+    return end.done();
+  }
+
+  /**
+   * A process with two start events. Each starts its own stage, the first one forks into two stages
+   * that merge into a third stage, and the second one leads into that third stage.
+   */
+  private static BpmnModelInstance nonLinearCaseProcess(final String processId) {
+    final ProcessBuilder process =
+        Bpmn.createExecutableProcess(processId).zeebeCase(TITLE_VARIABLE);
+    final var fork =
+        process
+            .startEvent()
+            .subProcess(
+                "x", stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .parallelGateway("fork");
+    final var p =
+        fork.subProcess(
+            "p", stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent());
+    final var q =
+        fork.subProcess(
+            "q", stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent());
+    final var merge = p.parallelGateway("merge");
+    q.connectTo("merge");
+    merge.subProcess("z", stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent());
+    final var y =
+        process
+            .startEvent("message-start")
+            .message(Strings.newRandomValidBpmnId())
+            .subProcess(
+                "y", stage -> stage.zeebeStage().embeddedSubProcess().startEvent().endEvent());
+    y.connectTo("z");
+    return y.done();
+  }
+
   private static long awaitProcessInstanceKey(final String processId) {
     return RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATING)
         .withBpmnProcessId(processId)
@@ -791,7 +946,10 @@ public final class CaseCreationTest {
         .extracting(
             record -> record.getValue().getElementId(),
             record -> record.getValue().getName(),
-            record -> record.getValue().getState())
+            record -> record.getValue().getState(),
+            record -> record.getValue().isStart(),
+            record -> record.getValue().getNextStageIds(),
+            record -> record.getValue().isAlternative())
         .containsExactly(stages);
     assertThat(stageRecords)
         .allSatisfy(
@@ -805,9 +963,7 @@ public final class CaseCreationTest {
                       CaseStageRecordValue::getBpmnProcessId,
                       CaseStageRecordValue::getTenantId,
                       CaseStageRecordValue::getStorageOrdinal,
-                      CaseStageRecordValue::isStart,
-                      CaseStageRecordValue::isAlternative,
-                      CaseStageRecordValue::getNextStageIds)
+                      CaseStageRecordValue::isAlternative)
                   .containsExactly(
                       caseKey,
                       processInstanceKey,
@@ -815,10 +971,8 @@ public final class CaseCreationTest {
                       processId,
                       tenantId,
                       processInstance.getStorageOrdinal(),
-                      false,
                       // stage-b is the event sub-process stage, which must be alternative
-                      "stage-b".equals(record.getValue().getElementId()),
-                      List.of());
+                      "stage-b".equals(record.getValue().getElementId()));
             });
   }
 

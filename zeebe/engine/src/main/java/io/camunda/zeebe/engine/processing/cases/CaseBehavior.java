@@ -101,6 +101,8 @@ public final class CaseBehavior {
                   .setElementId(stage.elementId())
                   .setName(stage.name())
                   .setAlternative(stage.alternative())
+                  .setStart(stage.start())
+                  .setNextStageIds(stage.nextStageIds())
                   .setState(CaseStageState.NOT_STARTED)
                   .setProcessInstanceKey(processInstance.getProcessInstanceKey())
                   .setProcessDefinitionKey(processInstance.getProcessDefinitionKey())

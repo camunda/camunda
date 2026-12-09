@@ -20,10 +20,10 @@ import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
-import org.camunda.bpm.model.xml.impl.ModelInstanceImpl;
-import org.camunda.bpm.model.xml.impl.util.ModelUtil;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
@@ -62,25 +62,44 @@ public final class ProcessTransformerV2 implements ModelElementTransformer<Proce
                         BufferUtil.wrapString(zeebeCase.getTitle()), stages(element))));
   }
 
+  private static boolean isStage(final SubProcess subProcess) {
+    return subProcess.getSingleExtensionElement(ZeebeStage.class) != null;
+  }
+
+  /**
+   * The stages in document order, each with its place in the stage graph. The graph is built once
+   * per case from the top-level flow, and the stage ids are known before the walk starts.
+   */
   private List<ExecutableStage> stages(final Process element) {
-    // getChildElementsByType groups the children by their concrete type; the DOM keeps the order
-    // of the document
-    return ModelUtil.getModelElementCollection(
-            element.getDomElement().getChildElements(),
-            (ModelInstanceImpl) element.getModelInstance())
-        .stream()
-        .filter(SubProcess.class::isInstance)
-        .map(SubProcess.class::cast)
-        .map(
-            subProcess ->
-                Optional.ofNullable(subProcess.getSingleExtensionElement(ZeebeStage.class))
-                    .map(
-                        zeebeStage ->
-                            new ExecutableStage(
-                                subProcess.getId(),
-                                Objects.requireNonNullElse(subProcess.getName(), ""),
-                                zeebeStage.isAlternative())))
-        .flatMap(Optional::stream)
+    final List<SubProcess> stageElements =
+        CaseStageGraph.directChildren(element).stream()
+            .filter(SubProcess.class::isInstance)
+            .map(SubProcess.class::cast)
+            .filter(ProcessTransformerV2::isStage)
+            .toList();
+    final Set<String> stageIds =
+        stageElements.stream().map(SubProcess::getId).collect(Collectors.toSet());
+    final CaseStageGraph graph = new CaseStageGraph(stageIds);
+    graph.indexTopLevelFlow(element);
+    final List<String> startStageIds = graph.startStageIds();
+    return stageElements.stream()
+        .map(subProcess -> toExecutableStage(subProcess, graph, startStageIds))
         .toList();
+  }
+
+  /**
+   * Builds the entry of one stage. The stage is a start stage only if it is not triggered by an
+   * event and its id is in {@code startStageIds}. Its next stages come from the stage graph.
+   */
+  private static ExecutableStage toExecutableStage(
+      final SubProcess subProcess, final CaseStageGraph graph, final List<String> startStageIds) {
+    final String name = Objects.requireNonNullElse(subProcess.getName(), "");
+    final boolean alternative =
+        Objects.requireNonNull(subProcess.getSingleExtensionElement(ZeebeStage.class))
+            .isAlternative();
+    final boolean start =
+        !subProcess.triggeredByEvent() && startStageIds.contains(subProcess.getId());
+    return new ExecutableStage(
+        subProcess.getId(), name, alternative, start, graph.nextStageIds(subProcess));
   }
 }
