@@ -7,7 +7,7 @@
  */
 
 import type {VariableHistoryItem} from '@camunda/camunda-api-zod-schemas/8.11';
-import {HttpResponse} from 'msw';
+import {HttpResponse, http} from 'msw';
 import {z} from 'zod';
 import {test, expect} from '#/pw-modules/test-extend';
 import {createDocumentReference} from '#/shared-test-modules/api-mocks/documents';
@@ -424,8 +424,12 @@ for (const [view, documentsRole, selectedAttribute] of [
 					.click();
 				const previousValue = table.getByRole('group', {name: 'Previous value'}).last();
 				const newValue = table.getByRole('group', {name: 'New value'}).last();
+				const detailsRow = table
+					.getByRole('row')
+					.filter({has: page.getByRole('group', {name: 'Previous value'})})
+					.first();
 				await expect(previousValue.getByText('Not recorded')).toBeVisible();
-				await expect(table.getByText('9007199254740993')).toBeVisible();
+				await expect(detailsRow).toContainText('9007199254740993');
 				await newValue.getByRole('button', {name: 'Copy to clipboard'}).click();
 				await expect
 					.poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -542,6 +546,63 @@ carbonRemountTest.describe('Carbon variable history remount', () => {
 			await page.getByRole('button', {name: 'Back to variables'}).click();
 			await page.getByRole('button', {name: 'View history of order'}).click();
 			await expect(remountedRow.getByRole('button', {name: 'Expand change'})).toBeVisible();
+		},
+	);
+
+	carbonRemountTest(
+		'should restore the previous reading position after remount once delayed expanded content is ready',
+		async ({network, openHistory, page}) => {
+			await page.clock.install();
+			network.use(http.post('/session/heartbeat', () => new HttpResponse(null, {status: 204})));
+			const rowBeforeRemount: VariableHistoryItem = {
+				...updated,
+				variableHistoryItemKey: '16',
+				timestamp: '2026-01-16T10:00:00Z',
+				value: JSON.stringify({lines: Array.from({length: 20}, (_, line) => `line-${line}`)}),
+				isTruncated: false,
+			};
+			const rowAfterRemount: VariableHistoryItem = {
+				...rowBeforeRemount,
+				value: '{"lines":[0…',
+				isTruncated: true,
+			};
+			const paddingRows = Array.from({length: 49}, (_, index) => ({
+				...updated,
+				variableHistoryItemKey: `${65 - index}`,
+				value: `"value-${65 - index}"`,
+				isTruncated: false,
+			}));
+			network.use(historyPage([...paddingRows, rowBeforeRemount], 50, null));
+			await openHistory();
+			const table = page.getByRole('table', {name: 'Changes of order'});
+			const row = table.getByRole('row').filter({hasText: '"line-0"'}).first();
+			await row.getByRole('button', {name: 'Expand change'}).click();
+			const fullDiffButton = table.getByRole('button', {name: 'Open full diff'});
+			await fullDiffButton.scrollIntoViewIfNeeded();
+			await expect(fullDiffButton).toBeVisible();
+
+			await page.getByRole('link', {name: 'Listeners'}).click();
+			await page.clock.fastForward('00:06:00');
+			const fullValue = mockGetVariableHistoryItemEndpoint(rowAfterRemount.variableHistoryItemKey);
+			network.use(
+				historyPage([...paddingRows, rowAfterRemount], 50, null),
+				fullValue({
+					successResponse: HttpResponse.json({
+						...rowAfterRemount,
+						value: JSON.stringify({lines: Array.from({length: 20}, (_, line) => `line-${line}`)}),
+					}),
+					delay: 2000,
+				}),
+			);
+			await page.getByRole('link', {name: 'Variables'}).click();
+
+			const remountedTable = page.getByRole('table', {name: 'Changes of order'});
+			const remountedRow = remountedTable.getByRole('row').filter({hasText: '{"lines":[0…'}).first();
+			await expect(remountedRow.getByRole('button', {name: 'Collapse change'})).toBeVisible();
+			await expect(remountedTable.getByText('Loading change')).toBeVisible();
+			await page.clock.fastForward('00:00:02');
+			await expect(remountedTable.getByText('Loading change')).not.toBeVisible();
+			await expect(remountedTable.getByRole('button', {name: 'Open full diff'})).toBeVisible();
 		},
 	);
 });
