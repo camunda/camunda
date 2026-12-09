@@ -9,7 +9,8 @@ package; its first two entrypoints import **one** reference parser:
   files a blocking review and syncs a `no-issue` label. Live now, **enforcing** (fails the job).
 - `generate/` — the **release-notes generator**
   ([#57713](https://github.com/camunda/camunda/issues/57713)): builds the changelog
-  from the PRs shipped in a release range. Documented in full in
+  from the PRs shipped in a release range. Live for 8.10 patch releases, a shadow
+  run beside zcl for every other release. Documented in full in
   **[GENERATOR.md](GENERATOR.md)** — read that one when a release job fails, or when
   a release's notes are missing something or carry something they should not.
 - `apply/` — reads the generator's `labels.json`. As a dry run it compares the
