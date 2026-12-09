@@ -63,7 +63,8 @@ final class ThreadGroupCpuSamplerTest {
       final var group = new ThreadGroup(GROUP_ID);
       final var burn = Duration.ofMillis(200);
       final var burned = new CountDownLatch(2);
-      realSampler.register(GROUP_ID, group, 1);
+      realSampler.publishRegistrations(registration(group, 1, 1));
+      realSampler.sampleAndApplyRegistrations();
       for (int i = 0; i < 2; i++) {
         startThread(
             group,
@@ -98,7 +99,8 @@ final class ThreadGroupCpuSamplerTest {
       final var group = new ThreadGroup(GROUP_ID);
       final var first = startParkedThread(group);
       final var second = startParkedThread(group);
-      tiny.register(GROUP_ID, group, 1);
+      tiny.publishRegistrations(registration(group, 1, 1));
+      tiny.sampleAndApplyRegistrations();
 
       // when
       setCpu(first, millis(10));
@@ -119,7 +121,8 @@ final class ThreadGroupCpuSamplerTest {
     final var idle = startParkedThread(group);
     setCpu(busy, millis(500));
     nowNanos = millis(50);
-    sampler.register(GROUP_ID, group, 1);
+    sampler.publishRegistrations(registration(group, 1, 1));
+    sampler.sampleAndApplyRegistrations();
     assertThat(sampler.usage(GROUP_ID)).isEmpty();
 
     // when
@@ -146,8 +149,13 @@ final class ThreadGroupCpuSamplerTest {
     final var inSubgroup = startParkedThread(new ThreadGroup(group, "subgroup"));
     final var inOtherGroup = startParkedThread(otherGroup);
     final var outside = startParkedThread(null);
-    sampler.register(GROUP_ID, group, 1);
-    sampler.register("group-b", otherGroup, 1);
+    sampler.publishRegistrations(
+        Map.of(
+            GROUP_ID,
+            new Registration(group, 1, 1),
+            "group-b",
+            new Registration(otherGroup, 1, 1)));
+    sampler.sampleAndApplyRegistrations();
 
     // when
     setCpu(inSubgroup, millis(10));
@@ -166,7 +174,8 @@ final class ThreadGroupCpuSamplerTest {
     final var group = new ThreadGroup(GROUP_ID);
     final var readable = startParkedThread(group);
     final var unreadable = startParkedThread(group);
-    sampler.register(GROUP_ID, group, 1);
+    sampler.publishRegistrations(registration(group, 1, 1));
+    sampler.sampleAndApplyRegistrations();
 
     // when - e.g. thread CPU time measurement is disabled, then enabled again
     setCpu(readable, millis(10));
@@ -191,7 +200,8 @@ final class ThreadGroupCpuSamplerTest {
     // given
     final var group = new ThreadGroup(GROUP_ID);
     final var thread = startParkedThread(group);
-    sampler.register(GROUP_ID, group, 1);
+    sampler.publishRegistrations(registration(group, 1, 1));
+    sampler.sampleAndApplyRegistrations();
     sampleAfter(PERIOD);
     final var afterIdle = sampler.usage(GROUP_ID).orElseThrow();
 
@@ -218,7 +228,8 @@ final class ThreadGroupCpuSamplerTest {
     // given
     final var group = new ThreadGroup(GROUP_ID);
     final var thread = startParkedThread(group);
-    sampler.register(GROUP_ID, group, 0.5);
+    sampler.publishRegistrations(registration(group, 0.5, 1));
+    sampler.sampleAndApplyRegistrations();
 
     // when
     setCpu(thread, millis(5_000));
@@ -237,7 +248,8 @@ final class ThreadGroupCpuSamplerTest {
     // given
     final var group = new ThreadGroup(GROUP_ID);
     final var thread = startParkedThread(group);
-    sampler.register(GROUP_ID, group, 1.5);
+    sampler.publishRegistrations(registration(group, 1.5, 1));
+    sampler.sampleAndApplyRegistrations();
     sampleAfter(PERIOD);
 
     // when
@@ -250,66 +262,27 @@ final class ThreadGroupCpuSamplerTest {
   }
 
   @Test
-  void shouldApplyANewQuotaWithoutResettingCpuTimeOrDebt() {
+  void shouldRegisterAGroupAgainAfterApplyingItsRemoval() {
     // given
     final var group = new ThreadGroup(GROUP_ID);
     final var thread = startParkedThread(group);
-    sampler.register(GROUP_ID, group, 1);
+    sampler.publishRegistrations(registration(group, 1, 1));
+    sampler.sampleAndApplyRegistrations();
     setCpu(thread, millis(150));
     sampleAfter(PERIOD);
 
     // when
-    setCpu(thread, millis(200));
-    sampler.register(GROUP_ID, group, 2);
-    setCpu(thread, millis(320));
-    sampleAfter(PERIOD);
-
-    // then - 50 ms debt + 170 ms used - 200 ms budget
-    assertThat(sampler.usage(GROUP_ID).orElseThrow())
-        .isEqualTo(new CpuUsage(millis(170), millis(200), millis(20)));
-  }
-
-  @Test
-  void shouldRegisterFromScratchWhenTheBaselineReadFails() {
-    // given
-    final var group = new ThreadGroup(GROUP_ID);
-    final var thread = startParkedThread(group);
-    setCpu(thread, millis(500));
-    failReads = true;
-    assertThatThrownBy(() -> sampler.register(GROUP_ID, group, 1))
-        .isInstanceOf(IllegalStateException.class);
-
-    // when
-    failReads = false;
-    sampler.register(GROUP_ID, group, 1);
-    setCpu(thread, millis(530));
-    sampleAfter(PERIOD);
-
-    // then
-    assertThat(sampler.usage(GROUP_ID).orElseThrow())
-        .isEqualTo(new CpuUsage(millis(30), millis(100), 0));
-  }
-
-  @Test
-  void shouldRegisterAGroupAgainAfterUnregisteringIt() {
-    // given
-    final var group = new ThreadGroup(GROUP_ID);
-    final var thread = startParkedThread(group);
-    sampler.register(GROUP_ID, group, 1);
-    setCpu(thread, millis(150));
-    sampleAfter(PERIOD);
-
-    // when
-    sampler.unregister(GROUP_ID);
-    final var afterUnregister = sampler.usage(GROUP_ID);
-    sampler.register(GROUP_ID, group, 1);
+    sampler.publishRegistrations(Map.of());
+    sampler.sampleAndApplyRegistrations();
+    final var afterRemoval = sampler.usage(GROUP_ID);
+    sampler.publishRegistrations(registration(group, 1, 2));
+    sampler.sampleAndApplyRegistrations();
     setCpu(thread, millis(160));
     sampleAfter(PERIOD);
 
     // then
-    assertThat(afterUnregister).isEmpty();
-    assertThat(sampler.usage(GROUP_ID).orElseThrow())
-        .isEqualTo(new CpuUsage(millis(10), millis(100), 0));
+    assertThat(afterRemoval).isEmpty();
+    assertThat(sampler.usage(GROUP_ID)).contains(new CpuUsage(millis(10), millis(100), 0));
   }
 
   @Test
@@ -528,19 +501,6 @@ final class ThreadGroupCpuSamplerTest {
   }
 
   @Test
-  void shouldRejectRegisteringAnIdOrAGroupTwice() {
-    // given
-    final var group = new ThreadGroup(GROUP_ID);
-    sampler.register(GROUP_ID, group, 1);
-
-    // when - then
-    assertThatThrownBy(() -> sampler.register(GROUP_ID, new ThreadGroup("group-b"), 1))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> sampler.register("group-b", group, 1))
-        .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
   void shouldRejectPublishingTheSameGroupUnderDifferentIds() {
     // given
     final var group = new ThreadGroup("duplicate-published-group");
@@ -551,18 +511,6 @@ final class ThreadGroupCpuSamplerTest {
     assertThatThrownBy(() -> sampler.publishRegistrations(desired))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("A thread group cannot be registered under multiple ids");
-  }
-
-  @ParameterizedTest
-  @ValueSource(doubles = {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
-  void shouldRejectAnInvalidQuota(final double quota) {
-    // given
-    final var group = new ThreadGroup(GROUP_ID);
-
-    // when - then
-    assertThatThrownBy(() -> sampler.register(GROUP_ID, group, quota))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("the quota must be a positive number of CPUs");
   }
 
   @ParameterizedTest
@@ -606,7 +554,7 @@ final class ThreadGroupCpuSamplerTest {
       assertThat(starter.join(Duration.ofSeconds(10))).isTrue();
 
       // when
-      started.register(GROUP_ID, group, 1);
+      started.publishRegistrations(registration(group, 1, 1));
 
       // then
       Awaitility.await()
@@ -635,7 +583,7 @@ final class ThreadGroupCpuSamplerTest {
             })) {
       final var group = new ThreadGroup(GROUP_ID);
       startParkedThread(group);
-      flaky.register(GROUP_ID, group, 1);
+      flaky.publishRegistrations(registration(group, 1, 1));
 
       // when
       flaky.start();

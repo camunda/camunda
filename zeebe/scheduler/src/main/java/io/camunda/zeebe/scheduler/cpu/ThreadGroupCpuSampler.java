@@ -117,32 +117,6 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
   }
 
   /**
-   * Registers the group under the id, or changes the quota of a registered id. A new quota applies
-   * from the last sample on and keeps the debt.
-   *
-   * @param cpus the CPU quota of the group, for example 1.5
-   * @throws IllegalArgumentException if the quota is not positive, if the id is registered with
-   *     another group, or if the group is registered under another id
-   */
-  public synchronized void register(final String id, final ThreadGroup group, final double cpus) {
-    validateQuota(group, cpus);
-    if (closed) {
-      return;
-    }
-    final var registered = accounts.get(id);
-    if (registered != null && registered.group == group) {
-      registered.updateCpus(cpus);
-      return;
-    }
-    if (registered != null || accountsByGroup.containsKey(group)) {
-      throw new IllegalArgumentException(
-          "Cannot register thread group '%s' under id '%s': the id or the group is already registered"
-              .formatted(group.getName(), id));
-    }
-    initialize(Map.of(id, new Account(group, cpus, 0)));
-  }
-
-  /**
    * Publishes the complete desired registration set for the sampler to apply after attribution. A
    * single logical producer must serialize publications and stop publishing before closing the
    * sampler. Only the latest snapshot is kept: snapshots are not merged, and omitted IDs are
@@ -174,7 +148,8 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
     accounts.forEach(
         (id, account) -> {
           if (!account.matchesRegistration(desired.get(id))) {
-            unregister(id);
+            accounts.remove(id);
+            accountsByGroup.remove(account.group);
           }
         });
 
@@ -220,13 +195,6 @@ public final class ThreadGroupCpuSampler implements AutoCloseable {
       account.startFrom(readNanos);
       accountsByGroup.put(account.group, account);
       accounts.put(entry.getKey(), account);
-    }
-  }
-
-  public synchronized void unregister(final String id) {
-    final var account = accounts.remove(id);
-    if (account != null) {
-      accountsByGroup.remove(account.group);
     }
   }
 
