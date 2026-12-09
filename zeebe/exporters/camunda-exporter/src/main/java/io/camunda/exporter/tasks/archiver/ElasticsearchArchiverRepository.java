@@ -298,6 +298,10 @@ public final class ElasticsearchArchiverRepository extends ElasticsearchReposito
       final String destinationIndexName,
       final FilterByKeysQuery<String> filter,
       final Executor executor) {
+    // a query without keys would match every document passing the remaining filters
+    if (filter.isEmpty()) {
+      return CompletableFuture.completedFuture(null);
+    }
     return archiveByIdPipeline.moveBetweenIndexes(
         (searchAfter, size) -> getArchiveDocIdsBatch(sourceIndexName, filter, searchAfter, size),
         sourceIndexName,

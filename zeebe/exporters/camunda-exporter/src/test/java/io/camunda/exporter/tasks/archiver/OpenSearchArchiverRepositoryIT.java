@@ -1374,6 +1374,28 @@ final class OpenSearchArchiverRepositoryIT {
   }
 
   @Test
+  void shouldNotMoveAnyDocumentsWhenFilterHasNoKeys() throws IOException {
+    // given
+    final var repository = createRepository();
+    createProcessInstanceIndex();
+    List.of(new TestProcessDocument("100", 111L), new TestProcessDocument("200", 222L))
+        .forEach(doc -> index(processInstanceIndex, doc, String.valueOf(doc.processInstanceKey())));
+    testClient.indices().refresh(r -> r.index(processInstanceIndex));
+    final var filter =
+        FilterByKeysQuery.<String>of(Map.of()).inclusion("processInstanceKey", "111");
+
+    // when
+    final var result =
+        repository.moveDocumentsById(
+            processInstanceIndex, processInstanceIndex + "_dest", filter, executor);
+
+    // then
+    assertThat(result).succeedsWithin(Duration.ofSeconds(30));
+    testClient.indices().refresh(r -> r.index(processInstanceIndex));
+    assertThat(testClient.count(r -> r.index(processInstanceIndex)).count()).isEqualTo(2);
+  }
+
+  @Test
   void shouldMoveDocumentsById() throws IOException {
     final var repository = createRepository();
     final List<TestProcessDocument> documents = new ArrayList<>();
