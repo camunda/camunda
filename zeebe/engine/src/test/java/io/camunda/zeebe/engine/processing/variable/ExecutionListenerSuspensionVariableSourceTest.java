@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.variable;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import io.camunda.zeebe.auth.Authorization;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.model.bpmn.Bpmn;
@@ -34,7 +35,8 @@ import org.junit.Test;
  * Checks that the source of the variables of an execution listener completion survives a suspend
  * request that follows the completion. The engine processes the follow-up command of the completion
  * in the same batch, so a batch of one command writes it to the log, behind the suspend request.
- * The suspended instance then buffers it until the instance resumes.
+ * The suspended instance then buffers it until the instance resumes. The engine writes the buffered
+ * command back without an identity, so its variables have none either.
  */
 public final class ExecutionListenerSuspensionVariableSourceTest {
 
@@ -83,6 +85,23 @@ public final class ExecutionListenerSuspensionVariableSourceTest {
     final var source = variable.getValue().getSource();
     assertThat(tuple(source.getType(), source.getElementInstanceKey(), source.getElementId()))
         .isEqualTo(tuple(VariableOperationType.EXECUTION_LISTENER_COMPLETION, taskKey, "task"));
+  }
+
+  @Test
+  public void shouldWriteVariableWithoutIdentityWhenListenerCompletionIsBufferedBySuspension() {
+    // given a listener completion that a suspension buffered
+    final long processInstanceKey = suspendBehindListenerCompletion();
+
+    // when another user resumes the instance
+    ENGINE.processInstance().withInstanceKey(processInstanceKey).resume("resumer");
+
+    // then the history cannot name the resumer, because the drained command has no identity
+    final var variable =
+        RecordingExporter.variableRecords(VariableIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withName("x")
+            .getFirst();
+    assertThat(variable.getAuthorizations()).doesNotContainKey(Authorization.AUTHORIZED_USERNAME);
   }
 
   /**
