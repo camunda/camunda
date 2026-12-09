@@ -42,9 +42,11 @@ public class UserTaskDbModelTest {
             .processDefinitionVersion(1)
             .customHeaders(Map.of("key", "value"))
             .priority(10)
+            .displayName("Review order 42")
             .build();
 
     assertThat(model).isNotNull();
+    assertThat(model.displayName()).isEqualTo("Review order 42");
     assertThat(model.userTaskKey()).isEqualTo(1L);
     assertThat(model.elementId()).isEqualTo("flowNodeBpmnId");
     assertThat(model.name()).isEqualTo("name");
@@ -95,12 +97,14 @@ public class UserTaskDbModelTest {
             .processDefinitionVersion(1)
             .customHeaders(Map.of("key", "value"))
             .priority(10)
+            .displayName("Review order 42")
             .build();
 
     final UserTaskDbModel.Builder builder = model.toBuilder();
     final UserTaskDbModel newModel = builder.priority(20).build();
 
     assertThat(newModel).isNotNull();
+    assertThat(newModel.displayName()).isEqualTo("Review order 42");
     assertThat(newModel.userTaskKey()).isEqualTo(1L);
     assertThat(newModel.elementId()).isEqualTo("flowNodeBpmnId");
     assertThat(newModel.name()).isEqualTo("name");
@@ -123,5 +127,12 @@ public class UserTaskDbModelTest {
     assertThat(newModel.serializedCustomHeaders()).isEqualTo("{\"key\":\"value\"}");
     assertThat(newModel.customHeaders()).containsEntry("key", "value");
     assertThat(newModel.priority()).isEqualTo(20);
+  }
+
+  @Test
+  public void testDisplayNameIsNullWhenUnset() {
+    final UserTaskDbModel model = new UserTaskDbModel.Builder().userTaskKey(1L).build();
+
+    assertThat(model.displayName()).isNull();
   }
 }

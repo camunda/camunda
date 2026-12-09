@@ -103,6 +103,7 @@ public class UserTaskFilterTransformer extends IndexFilterTransformer<UserTaskFi
     queries.addAll(getProcessDefinitionIdsQuery(filter.processDefinitionIdOperations()));
     ofNullable(getElementIdQuery(filter.elementIds())).ifPresent(queries::add);
     queries.addAll(getNameQuery(filter.nameOperations()));
+    queries.addAll(getDisplayNameQuery(filter.displayNameOperations()));
     queries.addAll(getCandidateUsersQuery(filter.candidateUserOperations()));
     queries.addAll(getCandidateGroupsQuery(filter.candidateGroupOperations()));
     queries.addAll(getAssigneesQuery(filter.assigneeOperations()));
@@ -301,6 +302,10 @@ public class UserTaskFilterTransformer extends IndexFilterTransformer<UserTaskFi
 
   private List<SearchQuery> getNameQuery(final List<Operation<String>> nameOperations) {
     return stringOperations(NAME, nameOperations);
+  }
+
+  private List<SearchQuery> getDisplayNameQuery(final List<Operation<String>> displayNameOperations) {
+    return stringOperations(DISPLAY_NAME, displayNameOperations);
   }
 
   private SearchQuery getProcessInstanceVariablesQuery(

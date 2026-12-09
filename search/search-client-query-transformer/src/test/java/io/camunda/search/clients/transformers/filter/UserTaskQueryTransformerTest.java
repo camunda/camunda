@@ -184,6 +184,52 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
             boolQuery -> queryAssertion.accept(boolQuery.must().getFirst().queryOption()));
   }
 
+  static Stream<Arguments> provideDisplayNameOperations() {
+    return Stream.of(
+        nameOperationCase(
+            Operation.like("Review*"),
+            query ->
+                assertThat(query)
+                    .isInstanceOfSatisfying(
+                        SearchWildcardQuery.class,
+                        wildcardQuery -> {
+                          assertThat(wildcardQuery.field()).isEqualTo("displayName");
+                          assertThat(wildcardQuery.value()).isEqualTo("Review*");
+                        })),
+        nameOperationCase(
+            Operation.exists(false),
+            query ->
+                assertThat(query)
+                    .isInstanceOfSatisfying(
+                        SearchBoolQuery.class,
+                        boolQuery ->
+                            assertThat(boolQuery.mustNot())
+                                .singleElement()
+                                .extracting(SearchQuery::queryOption)
+                                .satisfies(
+                                    mustNotQuery ->
+                                        assertExistsQuery(mustNotQuery, "displayName")))));
+  }
+
+  @ParameterizedTest(name = "[{index}] should map {0}")
+  @MethodSource("provideDisplayNameOperations")
+  @DisplayName("Should transform display name operations into correct search query")
+  void shouldTransformDisplayNameOperationsToSearchQuery(
+      final Operation<String> operation, final Consumer<SearchQueryOption> queryAssertion) {
+
+    // given
+    final var filter = FilterBuilders.userTask(f -> f.displayNameOperations(operation));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            boolQuery -> queryAssertion.accept(boolQuery.must().getFirst().queryOption()));
+  }
+
   static Stream<Arguments> provideStateOperations() {
     return Stream.of(
         stateOperationCase(
@@ -924,6 +970,43 @@ public class UserTaskQueryTransformerTest extends AbstractTransformerTest {
             SearchBoolQuery.class,
             (t) -> {
               assertSearchTermQuery(t.must().get(0).queryOption(), "businessId", "businessId1");
+            });
+  }
+
+  @Test
+  public void shouldQueryByDisplayName() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.displayNames("Review order 42"));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    final var queryVariant = searchRequest.queryOption();
+
+    assertThat(queryVariant)
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            (t) -> {
+              assertSearchTermQuery(t.must().get(0).queryOption(), "displayName", "Review order 42");
+            });
+  }
+
+  @Test
+  public void shouldNotAddDisplayNameClauseWhenUnset() {
+    // given
+    final var filter = FilterBuilders.userTask((f) -> f.states("CREATED"));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then - only the state clause and the two always-on clauses, no displayName clause
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchBoolQuery.class,
+            t -> {
+              assertThat(t.must()).hasSize(3);
+              assertSearchTermQuery(t.must().get(0).queryOption(), "state", "CREATED");
             });
   }
 

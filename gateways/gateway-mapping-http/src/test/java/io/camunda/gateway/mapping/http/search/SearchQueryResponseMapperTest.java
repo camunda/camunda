@@ -445,7 +445,8 @@ class SearchQueryResponseMapperTest {
             null, // customHeaders
             50, // priority
             null, // tags
-            false); // suspended
+            false, // suspended
+            null); // displayName
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -1162,7 +1163,8 @@ class SearchQueryResponseMapperTest {
             null, // customHeaders
             50, // priority
             null, // tags
-            false); // suspended
+            false, // suspended
+            null); // displayName
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -1201,7 +1203,8 @@ class SearchQueryResponseMapperTest {
             null, // customHeaders
             50, // priority
             null, // tags
-            true); // suspended
+            true, // suspended
+            null); // displayName
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
@@ -1240,7 +1243,8 @@ class SearchQueryResponseMapperTest {
             null, // customHeaders
             50, // priority
             null, // tags
-            false); // suspended
+            false, // suspended
+            null); // displayName
 
     // when
     final var response = SearchQueryResponseMapper.toUserTask(entity);
