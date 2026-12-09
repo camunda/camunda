@@ -16,7 +16,9 @@ import io.camunda.zeebe.util.Either;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public class AdHocSubProcessOutputCollectionBehavior {
   private final MsgPackReader outputCollectionReader = new MsgPackReader();
   private final MsgPackWriter outputCollectionWriter = new MsgPackWriter();
