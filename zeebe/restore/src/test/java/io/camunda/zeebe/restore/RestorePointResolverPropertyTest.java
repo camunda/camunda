@@ -12,7 +12,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
-import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.restore.RestoreFailure.InvalidState;
 import io.camunda.zeebe.restore.RestorePointModel.Rejected;
@@ -307,20 +306,18 @@ final class RestorePointResolverPropertyTest {
   }
 
   /**
-   * One partition's checkpoint and backup range state, maintained as the checkpoint appliers do: a
-   * backup extends the range of the latest backup if its log starts at most one position after it,
-   * and starts a new range otherwise; a deleted backup shrinks or splits the range containing it
-   * and drops the checkpoints before the first remaining range.
+   * One partition as the cluster drives it: it writes records, compacts its log and records the
+   * checkpoints it takes in its {@link BackupMetadataModel}.
    */
   static final class SimulatedPartition {
     private final int partitionId;
-    private final TreeMap<Long, CheckpointEntry> checkpoints = new TreeMap<>();
-    private final TreeMap<Long, Long> ranges = new TreeMap<>();
+    private final BackupMetadataModel metadata;
     private long position;
     private long firstLogPosition = 1;
 
     SimulatedPartition(final int partitionId) {
       this.partitionId = partitionId;
+      metadata = new BackupMetadataModel(partitionId);
     }
 
     void takeCheckpoint(
@@ -334,101 +331,23 @@ final class RestorePointResolverPropertyTest {
       if (!event.recorded()) {
         return;
       }
-      final var timestamp = time.plusSeconds(event.secondsLate());
-      if (!type.shouldCreateBackup()) {
-        checkpoints.put(
-            checkpointId,
-            new CheckpointEntry(checkpointId, position, timestamp, type, OptionalLong.empty()));
-        return;
-      }
-      final var latest = latestBackup();
-      final var range = latest == null ? null : rangeContaining(latest.checkpointId());
-      if (latest != null && range != null && firstLogPosition <= latest.checkpointPosition() + 1) {
-        ranges.put(range.start(), checkpointId);
-      } else {
-        ranges.put(checkpointId, checkpointId);
-      }
-      checkpoints.put(
-          checkpointId,
+      metadata.record(
           new CheckpointEntry(
-              checkpointId, position, timestamp, type, OptionalLong.of(firstLogPosition)));
+              checkpointId,
+              position,
+              time.plusSeconds(event.secondsLate()),
+              type,
+              type.shouldCreateBackup()
+                  ? OptionalLong.of(firstLogPosition)
+                  : OptionalLong.empty()));
     }
 
     void deleteBackup(final long checkpointId) {
-      checkpoints.remove(checkpointId);
-      final var range = rangeContaining(checkpointId);
-      if (range == null) {
-        return;
-      }
-      final var predecessor = backupBefore(checkpointId);
-      final var successor = backupAfter(checkpointId);
-      final var isStart = range.start() == checkpointId;
-      final var isEnd = range.end() == checkpointId;
-      if (isStart && isEnd) {
-        ranges.remove(range.start());
-      } else if (isStart) {
-        ranges.remove(range.start());
-        if (successor != null) {
-          ranges.put(successor, range.end());
-        }
-      } else if (isEnd) {
-        if (predecessor != null) {
-          ranges.put(range.start(), predecessor);
-        } else {
-          ranges.remove(range.start());
-        }
-      } else if (predecessor != null && successor != null) {
-        ranges.put(range.start(), predecessor);
-        ranges.put(successor, range.end());
-      }
-      if (!ranges.isEmpty()) {
-        final var firstLog = checkpoints.get(ranges.firstKey()).getFirstLogPositionOrDefault();
-        while (!checkpoints.isEmpty()
-            && checkpoints.firstEntry().getValue().getFirstLogPositionOrDefault() < firstLog) {
-          checkpoints.pollFirstEntry();
-        }
-      }
+      metadata.deleteBackup(checkpointId);
     }
 
     BackupMetadata metadata() {
-      return new BackupMetadata(
-          BackupMetadata.VERSION,
-          partitionId,
-          START,
-          List.copyOf(checkpoints.values()),
-          ranges.entrySet().stream()
-              .map(range -> new RangeEntry(range.getKey(), range.getValue()))
-              .toList());
-    }
-
-    private @Nullable CheckpointEntry latestBackup() {
-      return checkpoints.descendingMap().values().stream()
-          .filter(checkpoint -> checkpoint.checkpointType().shouldCreateBackup())
-          .findFirst()
-          .orElse(null);
-    }
-
-    private @Nullable RangeEntry rangeContaining(final long checkpointId) {
-      final var range = ranges.floorEntry(checkpointId);
-      return range != null && range.getValue() >= checkpointId
-          ? new RangeEntry(range.getKey(), range.getValue())
-          : null;
-    }
-
-    private @Nullable Long backupBefore(final long checkpointId) {
-      return checkpoints.headMap(checkpointId, false).descendingMap().values().stream()
-          .filter(checkpoint -> checkpoint.checkpointType().shouldCreateBackup())
-          .map(CheckpointEntry::checkpointId)
-          .findFirst()
-          .orElse(null);
-    }
-
-    private @Nullable Long backupAfter(final long checkpointId) {
-      return checkpoints.tailMap(checkpointId, false).values().stream()
-          .filter(checkpoint -> checkpoint.checkpointType().shouldCreateBackup())
-          .map(CheckpointEntry::checkpointId)
-          .findFirst()
-          .orElse(null);
+      return metadata.metadata();
     }
   }
 
