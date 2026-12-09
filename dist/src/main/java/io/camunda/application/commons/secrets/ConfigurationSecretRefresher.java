@@ -57,9 +57,10 @@ public final class ConfigurationSecretRefresher implements AutoCloseable {
       final PhysicalTenantResolver resolver,
       final ConfigurationSecretStores stores,
       final ConfigurationReferences references,
-      final RefreshableClients clients) {
+      final RefreshableClients clients,
+      final ConfigurationSecretRefreshReport report) {
     this(
-        refreshes(resolver, stores, references, clients),
+        refreshes(resolver, stores, references, clients, report),
         TenantSecretRefresh.INITIAL_BACKOFF,
         MONOTONIC);
   }
@@ -82,7 +83,8 @@ public final class ConfigurationSecretRefresher implements AutoCloseable {
       final PhysicalTenantResolver resolver,
       final ConfigurationSecretStores stores,
       final ConfigurationReferences references,
-      final RefreshableClients clients) {
+      final RefreshableClients clients,
+      final ConfigurationSecretRefreshReport report) {
     final Map<String, TenantRefresh> refreshes = new LinkedHashMap<>();
     SecretStoreConfiguration.secretsDefaultFirst(resolver)
         .forEach(
@@ -103,7 +105,8 @@ public final class ConfigurationSecretRefresher implements AutoCloseable {
                       interval,
                       stores,
                       references,
-                      clients);
+                      clients,
+                      report);
               refreshes.put(tenantId, new TenantRefresh(interval, refresh::run));
             });
     return refreshes;
@@ -116,7 +119,8 @@ public final class ConfigurationSecretRefresher implements AutoCloseable {
       final Duration interval,
       final ConfigurationSecretStores stores,
       final ConfigurationReferences references,
-      final RefreshableClients clients) {
+      final RefreshableClients clients,
+      final ConfigurationSecretRefreshReport report) {
     return new TenantSecretRefresh(
         tenantId,
         interval,
@@ -131,7 +135,8 @@ public final class ConfigurationSecretRefresher implements AutoCloseable {
                 () -> stores.forPhysicalTenant(DEFAULT_PHYSICAL_TENANT_ID),
                 references.readFromRoot(tenantId))),
         camunda,
-        () -> clients.forPhysicalTenant(tenantId));
+        () -> clients.forPhysicalTenant(tenantId),
+        report);
   }
 
   private void schedule(final String tenantId, final TenantRefresh refresh, final Duration delay) {

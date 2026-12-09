@@ -8,7 +8,10 @@
 package io.camunda.application.commons.secrets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
+import io.camunda.application.commons.secrets.ConfigurationSecretRefreshReport.Failure;
+import io.camunda.application.commons.secrets.ConfigurationSecretRefreshReport.Reason;
 import io.camunda.application.commons.secrets.TenantSecretRefresh.Source;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.ConfigurationSecretReference;
@@ -21,11 +24,13 @@ import io.camunda.secretstore.SecretStoreUnavailableException;
 import io.camunda.secretstore.refresh.ClientRefreshException;
 import io.camunda.secretstore.refresh.RefreshableClient;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -38,6 +43,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 class TenantSecretRefreshTest {
@@ -54,6 +60,10 @@ class TenantSecretRefreshTest {
   private final AutoCloseable registration = clients.register("tenanta", client);
   private final Camunda configuration = configuration("old-password", "camunda");
   private final AtomicReference<Instant> now = new AtomicReference<>(Instant.ofEpochSecond(1_000));
+  private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+  private final ConfigurationSecretRefreshReport report =
+      new ConfigurationSecretRefreshReport(
+          meterRegistry, InstantSource.fixed(Instant.ofEpochSecond(1_000)));
 
   @Test
   void shouldPassAChangedValueToTheClientThatUsesIt() {
@@ -111,7 +121,8 @@ class TenantSecretRefreshTest {
                     () -> Optional.of(defaultStore),
                     Map.of(LICENSE, new ConfigurationSecretReference("license")))),
             licensed("old-license"),
-            () -> clients.forPhysicalTenant("tenanta"));
+            () -> clients.forPhysicalTenant("tenanta"),
+            report);
     defaultStore.values.put("license", new Resolved("new-license"));
 
     // when
@@ -366,7 +377,8 @@ class TenantSecretRefreshTest {
                         USERNAME, new ConfigurationSecretReference("es-username"),
                         PASSWORD, new ConfigurationSecretReference("es-password")))),
             configuration("old-password", "old-user"),
-            () -> clients.forPhysicalTenant("tenanta"));
+            () -> clients.forPhysicalTenant("tenanta"),
+            report);
     store.values.put("es-username", new Resolved("new-user"));
     client.failures = 1;
     refresh.run(now.get());
@@ -621,6 +633,259 @@ class TenantSecretRefreshTest {
   }
 
   @Test
+  void shouldReportAReferenceThatCantBeReadForEachClientThatUsesIt() {
+    // given
+    final var other = new FakeClient(Set.of(PASSWORD), Set.of());
+    other.name = "other";
+    clients.register("tenanta", other);
+    final var refresh = refresh();
+    store.values.put("es-password", new Failed(SecretErrorCode.NOT_FOUND, "missing", null));
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(
+            meterRegistry
+                .get(ConfigurationSecretRefreshMetricsDoc.FAILING.getName())
+                .tag("physicalTenant", "tenanta")
+                .tag("reference", "secret:es-password")
+                .tag("reason", "not_found")
+                .gauges())
+        .extracting(gauge -> gauge.getId().getTag("client"), gauge -> gauge.value())
+        .containsExactlyInAnyOrder(tuple("fake", 1.0), tuple("other", 1.0));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "NOT_FOUND, NOT_FOUND",
+    "ACCESS_DENIED, ACCESS_DENIED",
+    "INVALID_REF, UNREADABLE",
+    "UNREADABLE, UNREADABLE"
+  })
+  void shouldReportWhyAReferenceCantBeRead(final SecretErrorCode code, final Reason reason) {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Failed(code, "failed", null));
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:es-password", "fake", reason));
+  }
+
+  @Test
+  void shouldReportAReferenceTheStoreReturnsNoValueFor() {
+    // given
+    final var refresh = refresh();
+    store.values.remove("es-password");
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:es-password", "fake", Reason.UNREADABLE));
+  }
+
+  @Test
+  void shouldReportTheReferencesOfAStoreThatIsntAvailable() {
+    // given
+    final var refresh =
+        new TenantSecretRefresh(
+            "tenanta",
+            INTERVAL,
+            List.of(
+                new Source(
+                    "its configuration secrets store",
+                    Optional::empty,
+                    Map.of(PASSWORD, new ConfigurationSecretReference("es-password")))),
+            configuration,
+            () -> clients.forPhysicalTenant("tenanta"),
+            report);
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:es-password", "fake", Reason.STORE_UNREACHABLE));
+  }
+
+  @Test
+  void shouldListAReferenceThatCantBeReadInTheHealthDetails() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Failed(SecretErrorCode.NOT_FOUND, "missing", null));
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing())
+        .containsExactly(
+            Map.entry(
+                "tenanta", Set.of(new Failure("secret:es-password", "fake", Reason.NOT_FOUND))));
+  }
+
+  @Test
+  void shouldReportABlankValue() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Resolved(" "));
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:es-password", "fake", Reason.BLANK));
+  }
+
+  @Test
+  void shouldReportAFileAClientReadsThatCantBeRead(@TempDir final Path directory)
+      throws IOException {
+    // given
+    final var keyStore = Files.writeString(directory.resolve("keystore.p12"), "old");
+    clients.register("tenanta", new FakeClient(Set.of(USERNAME), Set.of(keyStore)));
+    final var refresh = refresh();
+    Files.delete(keyStore);
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure(keyStore.toString(), "fake", Reason.UNREADABLE));
+  }
+
+  @Test
+  void shouldReportOnlyTheClientsOfAStoreThatCantBeRead() {
+    // given
+    final var defaultStore = new FakeStore();
+    defaultStore.values.put("license", new Resolved("old-license"));
+    defaultStore.unavailable = true;
+    final var licensed = new FakeClient(Set.of(LICENSE), Set.of());
+    licensed.name = "licensed";
+    clients.register("tenanta", licensed);
+    store.values.put("es-password", new Resolved("old-password"));
+    configuration.getLicense().setKey("old-license");
+    final var refresh =
+        new TenantSecretRefresh(
+            "tenanta",
+            INTERVAL,
+            List.of(
+                new Source(
+                    "its configuration secrets store",
+                    () -> Optional.of(store),
+                    Map.of(PASSWORD, new ConfigurationSecretReference("es-password"))),
+                new Source(
+                    "the configuration secrets store of physical tenant 'default'",
+                    () -> Optional.of(defaultStore),
+                    Map.of(LICENSE, new ConfigurationSecretReference("license")))),
+            configuration,
+            () -> clients.forPhysicalTenant("tenanta"),
+            report);
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:license", "licensed", Reason.STORE_UNREACHABLE));
+  }
+
+  @Test
+  void shouldClearAFailureOnceTheReferenceCanBeReadAgain() {
+    // given
+    final var refresh = refresh();
+    store.unavailable = true;
+    refresh.run(now.get());
+
+    // when
+    store.unavailable = false;
+    refresh.run(now.get());
+
+    // then
+    assertThat(meterRegistry.find(ConfigurationSecretRefreshMetricsDoc.FAILING.getName()).gauges())
+        .isEmpty();
+  }
+
+  @Test
+  void shouldReportAReferenceThatNoClientTakesWhenItCantBeRead() throws Exception {
+    // given
+    registration.close();
+    final var refresh = refresh();
+    store.unavailable = true;
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(
+            new Failure(
+                "secret:es-password", TenantSecretRefresh.STARTUP, Reason.STORE_UNREACHABLE));
+  }
+
+  @Test
+  void shouldReportAClientThatRejectsTheNewValues() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Resolved("new-password"));
+    client.failures = 1;
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:es-password", "fake", Reason.REJECTED_BY_CHECK));
+  }
+
+  @Test
+  void shouldKeepReportingARejectedValueWhileBackingOff() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Resolved("new-password"));
+    client.failures = Integer.MAX_VALUE;
+    refresh.run(now.get());
+    waitFor(INTERVAL);
+    refresh.run(now.get());
+
+    // when
+    waitFor(INTERVAL);
+    refresh.run(now.get());
+
+    // then
+    assertThat(client.refreshes).hasSize(2);
+    assertThat(report.failing().get("tenanta"))
+        .containsExactly(new Failure("secret:es-password", "fake", Reason.REJECTED_BY_CHECK));
+  }
+
+  @Test
+  void shouldRecordWhenAChangeWasApplied() {
+    // given
+    final var refresh = refresh();
+    store.values.put("es-password", new Resolved("new-password"));
+
+    // when
+    refresh.run(now.get());
+
+    // then
+    assertThat(
+            meterRegistry
+                .get(ConfigurationSecretRefreshMetricsDoc.LAST_APPLIED.getName())
+                .tag("physicalTenant", "tenanta")
+                .tag("reference", "secret:es-password")
+                .gauge()
+                .value())
+        .isEqualTo(1_000);
+  }
+
+  @Test
   void shouldBackOffWhenAFileAClientReadsCantBeRead(@TempDir final Path directory)
       throws IOException {
     // given
@@ -687,7 +952,8 @@ class TenantSecretRefreshTest {
                 () -> Optional.of(store),
                 Map.of(PASSWORD, new ConfigurationSecretReference("es-password")))),
         configuration,
-        () -> clients.forPhysicalTenant("tenanta"));
+        () -> clients.forPhysicalTenant("tenanta"),
+        report);
   }
 
   private TenantSecretRefresh refreshWithAPropertyThatNoClientTakes() {
@@ -703,7 +969,8 @@ class TenantSecretRefreshTest {
                     PASSWORD, new ConfigurationSecretReference("es-password"),
                     OPENSEARCH_PASSWORD, new ConfigurationSecretReference("es-password")))),
         withOpensearchPassword(configuration, "old-password"),
-        () -> clients.forPhysicalTenant("tenanta"));
+        () -> clients.forPhysicalTenant("tenanta"),
+        report);
   }
 
   private static Camunda configuration(final String password, final String username) {
@@ -777,6 +1044,7 @@ class TenantSecretRefreshTest {
     private final Set<String> properties;
     private final Set<Path> files;
     private final List<Map<String, String>> refreshes = new ArrayList<>();
+    private String name = "fake";
     private int failures;
     private boolean unexpected;
     private boolean interrupts;
@@ -791,7 +1059,7 @@ class TenantSecretRefreshTest {
 
     @Override
     public String name() {
-      return "fake";
+      return name;
     }
 
     @Override

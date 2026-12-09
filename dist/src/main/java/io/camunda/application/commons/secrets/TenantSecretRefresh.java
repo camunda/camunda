@@ -7,8 +7,11 @@
  */
 package io.camunda.application.commons.secrets;
 
+import io.camunda.application.commons.secrets.ConfigurationSecretRefreshReport.Failure;
+import io.camunda.application.commons.secrets.ConfigurationSecretRefreshReport.Reason;
 import io.camunda.configuration.ConfigurationSecretReference;
 import io.camunda.configuration.ConfigurationValues;
+import io.camunda.secretstore.SecretErrorCode;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretResolutionResult.Resolved;
 import io.camunda.secretstore.SecretStore;
@@ -41,6 +44,7 @@ final class TenantSecretRefresh {
 
   static final Duration INITIAL_BACKOFF = Duration.ofSeconds(10);
   static final Duration MAX_REJECTED_BACKOFF = Duration.ofHours(1);
+  static final String STARTUP = "startup";
 
   private static final Logger LOG = LoggerFactory.getLogger(TenantSecretRefresh.class);
 
@@ -49,6 +53,7 @@ final class TenantSecretRefresh {
   private final List<Source> sources;
   private final Map<String, ConfigurationSecretReference> references = new HashMap<>();
   private final Supplier<Map<RefreshableClient, Map<Path, String>>> clients;
+  private final ConfigurationSecretRefreshReport report;
 
   private final Map<String, String> onStartup = new HashMap<>();
   private final Map<String, String> latest = new HashMap<>();
@@ -69,11 +74,13 @@ final class TenantSecretRefresh {
       final Duration interval,
       final List<Source> sources,
       final Object configuration,
-      final Supplier<Map<RefreshableClient, Map<Path, String>>> clients) {
+      final Supplier<Map<RefreshableClient, Map<Path, String>>> clients,
+      final ConfigurationSecretRefreshReport report) {
     this.physicalTenantId = physicalTenantId;
     this.interval = interval;
     this.sources = List.copyOf(sources);
     this.clients = clients;
+    this.report = report;
     sources.forEach(source -> references.putAll(source.references()));
     ConfigurationValues.walk(
         configuration,
@@ -95,19 +102,22 @@ final class TenantSecretRefresh {
    */
   Duration run(final Instant started) {
     fileReadFailed = false;
-    final var readFailed = read();
+    final var unread = read();
     final var registered = clients.get();
     applied.keySet().retainAll(registered.keySet());
     rejected.keySet().retainAll(registered.keySet());
     final Set<String> clientProperties = new HashSet<>();
+    final Set<Failure> failures = new HashSet<>();
     for (final var entry : registered.entrySet()) {
       if (Thread.currentThread().isInterrupted()) {
         return interval;
       }
       final var client = entry.getKey();
       try {
-        clientProperties.addAll(client.properties());
-        refresh(client, entry.getValue(), started);
+        final var properties = client.properties();
+        clientProperties.addAll(properties);
+        properties.forEach(property -> addUnread(unread, property, client.name(), failures));
+        refresh(client, entry.getValue(), started, failures);
       } catch (final VirtualMachineError e) {
         throw e;
       } catch (final Throwable e) {
@@ -118,9 +128,13 @@ final class TenantSecretRefresh {
             e);
       }
     }
+    unread.keySet().stream()
+        .filter(property -> !clientProperties.contains(property))
+        .forEach(property -> addUnread(unread, property, STARTUP, failures));
     reportChangesNoClientTakes(clientProperties);
+    report.failing(physicalTenantId, failures);
 
-    if (!readFailed && !fileReadFailed) {
+    if (unread.isEmpty() && !fileReadFailed) {
       backoff = Duration.ZERO;
       return interval;
     }
@@ -131,16 +145,29 @@ final class TenantSecretRefresh {
     return backoff;
   }
 
-  /** Returns whether any reference couldn't be read. */
-  private boolean read() {
-    var failed = false;
-    for (final var source : sources) {
-      failed |= read(source);
+  private void addUnread(
+      final Map<String, Reason> unread,
+      final String property,
+      final String client,
+      final Set<Failure> failures) {
+    final var reason = unread.get(property);
+    final var reference = references.get(property);
+    if (reason != null && reference != null) {
+      failures.add(new Failure(reference.toString(), client, reason));
     }
-    return failed;
   }
 
-  private boolean read(final Source source) {
+  /**
+   * Reads every reference, and returns the reason for each property whose reference couldn't be
+   * read.
+   */
+  private Map<String, Reason> read() {
+    final Map<String, Reason> unread = new HashMap<>();
+    sources.forEach(source -> read(source, unread));
+    return unread;
+  }
+
+  private void read(final Source source, final Map<String, Reason> unread) {
     final Map<String, Set<String>> propertiesByName = new TreeMap<>();
     source
         .references()
@@ -151,7 +178,7 @@ final class TenantSecretRefresh {
                     .add(property));
     final Set<String> names = propertiesByName.keySet();
     if (names.isEmpty()) {
-      return false;
+      return;
     }
     final var store = source.store().get();
     if (store.isEmpty()) {
@@ -160,7 +187,11 @@ final class TenantSecretRefresh {
           physicalTenantId,
           describe(propertiesByName),
           source.description());
-      return true;
+      source
+          .references()
+          .keySet()
+          .forEach(property -> unread.put(property, Reason.STORE_UNREACHABLE));
+      return;
     }
     final Map<String, ?> results;
     try {
@@ -169,7 +200,7 @@ final class TenantSecretRefresh {
       throw e;
     } catch (final Throwable e) {
       if (Thread.currentThread().isInterrupted()) {
-        return true;
+        return;
       }
       LOG.warn(
           "Physical tenant '{}' failed to read {} from {}; keeping their current values",
@@ -177,15 +208,18 @@ final class TenantSecretRefresh {
           describe(propertiesByName),
           source.description(),
           e);
-      return true;
+      source
+          .references()
+          .keySet()
+          .forEach(property -> unread.put(property, Reason.STORE_UNREACHABLE));
+      return;
     }
     final Map<String, String> values = new HashMap<>();
-    var failed = false;
     for (final var entry : propertiesByName.entrySet()) {
       final var name = entry.getKey();
       switch (results.get(name)) {
         case final Resolved resolved when resolved.value().isBlank() -> {
-          failed = true;
+          entry.getValue().forEach(property -> unread.put(property, Reason.BLANK));
           LOG.warn(
               "Physical tenant '{}' read a blank value for {} from {}; keeping its current value",
               physicalTenantId,
@@ -194,7 +228,7 @@ final class TenantSecretRefresh {
         }
         case final Resolved resolved -> values.put(name, resolved.value());
         case final Failed failure -> {
-          failed = true;
+          entry.getValue().forEach(property -> unread.put(property, reasonOf(failure.code())));
           LOG.warn(
               "Physical tenant '{}' failed to read {} from {} ({}); keeping its current value",
               physicalTenantId,
@@ -203,7 +237,7 @@ final class TenantSecretRefresh {
               failure.code());
         }
         case null, default -> {
-          failed = true;
+          entry.getValue().forEach(property -> unread.put(property, Reason.UNREADABLE));
           LOG.warn(
               "Physical tenant '{}' got no value for {} from {}; keeping its current value",
               physicalTenantId,
@@ -219,7 +253,14 @@ final class TenantSecretRefresh {
             properties.forEach(property -> latest.put(property, value));
           }
         });
-    return failed;
+  }
+
+  private static Reason reasonOf(final SecretErrorCode code) {
+    return switch (code) {
+      case NOT_FOUND -> Reason.NOT_FOUND;
+      case ACCESS_DENIED -> Reason.ACCESS_DENIED;
+      case INVALID_REF, UNREADABLE -> Reason.UNREADABLE;
+    };
   }
 
   private static List<String> describe(final Map<String, Set<String>> propertiesByName) {
@@ -236,10 +277,11 @@ final class TenantSecretRefresh {
   private void refresh(
       final RefreshableClient client,
       final Map<Path, String> filesOnRegistration,
-      final Instant started) {
+      final Instant started,
+      final Set<Failure> failures) {
     final var current =
         applied.computeIfAbsent(client, c -> new Applied(builtWith(c), filesOnRegistration));
-    final var wanted = new Applied(values(client), hashes(client, current.files()));
+    final var wanted = new Applied(values(client), hashes(client, current.files(), failures));
     if (current.equals(wanted)) {
       rejected.remove(client);
       return;
@@ -248,16 +290,20 @@ final class TenantSecretRefresh {
     final var previous = rejected.get(client);
     final var repeated = previous != null && previous.values().equals(wanted) ? previous : null;
     if (repeated != null && started.isBefore(repeated.retryAt())) {
+      changed
+          .values()
+          .forEach(subject -> failures.add(new Failure(subject, client.name(), repeated.reason())));
       return;
     }
     try {
       client.refresh(wanted.values());
       applied.put(client, wanted);
       rejected.remove(client);
+      changed.values().forEach(subject -> report.applied(physicalTenantId, subject));
       LOG.info(
           "Physical tenant '{}' applied a change of {} to its {} client",
           physicalTenantId,
-          changed,
+          changed.keySet(),
           client.name());
     } catch (final VirtualMachineError e) {
       throw e;
@@ -268,11 +314,15 @@ final class TenantSecretRefresh {
       LOG.warn(
           "Physical tenant '{}' failed to apply a change of {} to its {} client; keeping the current one",
           physicalTenantId,
-          changed,
+          changed.keySet(),
           client.name(),
           e);
+      final var reason = Reason.REJECTED_BY_CHECK;
+      changed
+          .values()
+          .forEach(subject -> failures.add(new Failure(subject, client.name(), reason)));
       final var delay = repeated != null ? nextRejectedDelay(repeated.delay()) : interval;
-      rejected.put(client, new Rejected(wanted, delay, started.plus(delay)));
+      rejected.put(client, new Rejected(wanted, reason, delay, started.plus(delay)));
     }
   }
 
@@ -305,16 +355,23 @@ final class TenantSecretRefresh {
     return values;
   }
 
-  private Set<String> changes(final Applied current, final Applied wanted) {
-    final Set<String> changed = new TreeSet<>();
+  /**
+   * Maps a description of each changed value for logs, such as {@code secret:x for a.b}, to the
+   * reference or the file that changed.
+   */
+  private Map<String, String> changes(final Applied current, final Applied wanted) {
+    final Map<String, String> changed = new TreeMap<>();
     wanted
         .values()
         .forEach(
             (property, value) -> {
               if (!value.equals(current.values().get(property))) {
                 final var reference = references.get(property);
-                changed.add(
-                    reference != null ? "%s for %s".formatted(reference, property) : property);
+                if (reference != null) {
+                  changed.put("%s for %s".formatted(reference, property), reference.toString());
+                } else {
+                  changed.put(property, property);
+                }
               }
             });
     wanted
@@ -322,7 +379,7 @@ final class TenantSecretRefresh {
         .forEach(
             (file, hash) -> {
               if (!hash.equals(current.files().get(file))) {
-                changed.add(file.toString());
+                changed.put(file.toString(), file.toString());
               }
             });
     return changed;
@@ -356,12 +413,15 @@ final class TenantSecretRefresh {
   }
 
   private Map<Path, String> hashes(
-      final RefreshableClient client, final Map<Path, String> previous) {
+      final RefreshableClient client,
+      final Map<Path, String> previous,
+      final Set<Failure> failures) {
     return FileHashes.of(
         client.files(),
         previous,
         (file, e) -> {
           fileReadFailed = true;
+          failures.add(new Failure(file.toString(), client.name(), Reason.UNREADABLE));
           LOG.warn(
               "Physical tenant '{}' failed to read {} for its {} client; keeping its current content",
               physicalTenantId,
@@ -384,5 +444,5 @@ final class TenantSecretRefresh {
 
   private record Applied(Map<String, String> values, Map<Path, String> files) {}
 
-  private record Rejected(Applied values, Duration delay, Instant retryAt) {}
+  private record Rejected(Applied values, Reason reason, Duration delay, Instant retryAt) {}
 }
