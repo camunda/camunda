@@ -116,7 +116,7 @@ final class SystemContextLoaderTest {
     assertThat(tenantHub.getTarget()).isEqualTo("hub-target-a");
     final var defaultHub = hubCfg(systemContext, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
     assertThat(defaultHub.isManaged()).isFalse();
-    assertThat(defaultHub.getTarget()).isEqualTo(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    assertThat(defaultHub.getTarget()).isNull();
   }
 
   @Test

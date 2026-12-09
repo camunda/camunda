@@ -33,8 +33,9 @@ public class Hub {
   private boolean managed = false;
 
   /**
-   * The name of the physical tenant in the feed of Hub. If not set, the physical tenant ID. Every
-   * hub-managed physical tenant needs its own target.
+   * The name of the physical tenant in the feed of Hub. Required for every hub-managed physical
+   * tenant, with no default, and no two of them may share one. Set at the root, it applies to every
+   * physical tenant that does not set its own value.
    */
   private @Nullable String target;
 
@@ -68,11 +69,6 @@ public class Hub {
 
   public void setTarget(final @Nullable String target) {
     this.target = target;
-  }
-
-  /** The target of the given physical tenant: the configured one, or else its ID. */
-  public String targetOf(final String physicalTenantId) {
-    return target == null || target.isBlank() ? physicalTenantId : target;
   }
 
   @Override

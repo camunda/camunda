@@ -313,12 +313,6 @@ public final class SystemContextLoader {
       brokerConfig.getData().setDirectory(resolvedDataDirectory.directory());
     }
 
-    // the engine only knows its partition, not the physical tenant ID the target defaults to
-    final var hubCfg = brokerConfig.getExperimental().getEngine().getHub();
-    if (hubCfg.getTarget() == null) {
-      hubCfg.setTarget(physicalTenantId);
-    }
-
     final var featureFlags = brokerConfig.getExperimental().getFeatures().toFeatureFlags();
 
     final var exporterRepository =

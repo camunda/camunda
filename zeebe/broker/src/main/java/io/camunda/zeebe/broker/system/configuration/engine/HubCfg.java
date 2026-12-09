@@ -30,8 +30,8 @@ public class HubCfg implements ConfigurationEntry {
   }
 
   /**
-   * The name of the physical tenant in the feed of Hub; {@code null} if not configured, until the
-   * broker defaults it to the physical tenant ID when it builds the physical tenant.
+   * The name of the physical tenant in the feed of Hub. Set for every hub-managed physical tenant,
+   * as the configuration validation requires it; {@code null} if not configured.
    */
   public @Nullable String getTarget() {
     return target;
