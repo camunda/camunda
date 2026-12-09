@@ -26,9 +26,12 @@ import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.startup.StartupProcess;
 import io.camunda.zeebe.util.FileUtil;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -145,8 +148,14 @@ final class Partition {
     return result;
   }
 
-  /** Requests to leave the partition and shuts down on success. Partition data is not deleted. */
-  ActorFuture<Partition> leave() {
+  /**
+   * Requests to leave the partition, shuts down on success, then deletes the partition's data once
+   * {@code beforeDataDeleted} completed.
+   *
+   * @param beforeDataDeleted started after shutdown; completes once nothing reads the partition's
+   *     files anymore
+   */
+  ActorFuture<Partition> leave(final Supplier<CompletableFuture<Void>> beforeDataDeleted) {
     final var concurrencyControl = context.concurrencyControl();
     final var result = concurrencyControl.<Partition>createFuture();
     concurrencyControl.run(
@@ -160,14 +169,17 @@ final class Partition {
               .leave()
               .whenComplete(
                   (leaveOk, leaveError) ->
-                      concurrencyControl.run(() -> onPartitionLeaveCompleted(leaveError, result)));
+                      concurrencyControl.run(
+                          () -> onPartitionLeaveCompleted(leaveError, beforeDataDeleted, result)));
         });
 
     return result;
   }
 
   private void onPartitionLeaveCompleted(
-      final Throwable leaveError, final ActorFuture<Partition> result) {
+      final Throwable leaveError,
+      final Supplier<CompletableFuture<Void>> beforeDataDeleted,
+      final ActorFuture<Partition> result) {
     if (leaveError != null) {
       result.completeExceptionally(leaveError);
       return;
@@ -182,16 +194,26 @@ final class Partition {
             result.completeExceptionally(shutdownError);
             return;
           }
-          try {
-            FileUtil.deleteFolderIfExists(partitionDirectory);
-          } catch (final Exception e) {
-            LOGGER.warn(
-                "Failed to delete partition directory {} after leaving. Data will remain until manually removed.",
-                partitionDirectory,
-                e);
-          }
-          result.complete(this);
+          beforeDataDeleted
+              .get()
+              .whenCompleteAsync(
+                  (ignored, error) -> {
+                    deletePartitionDirectory(partitionDirectory);
+                    result.complete(this);
+                  },
+                  concurrencyControl);
         });
+  }
+
+  private static void deletePartitionDirectory(final Path partitionDirectory) {
+    try {
+      FileUtil.deleteFolderIfExists(partitionDirectory);
+    } catch (final Exception e) {
+      LOGGER.warn(
+          "Failed to delete partition directory {} after leaving. Data will remain until manually removed.",
+          partitionDirectory,
+          e);
+    }
   }
 
   /**

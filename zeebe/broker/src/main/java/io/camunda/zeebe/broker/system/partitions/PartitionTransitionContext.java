@@ -13,6 +13,7 @@ import io.atomix.raft.RaftServer.Role;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -151,6 +152,11 @@ public interface PartitionTransitionContext extends PartitionContext {
   @Nullable BackupStore getBackupStore();
 
   void setBackupStore(@Nullable BackupStore backupStore);
+
+  /** Runs CPU-intensive backup compression for all partitions of the physical tenant. */
+  @Nullable BackupCompressor getBackupCompressor();
+
+  void setBackupCompressor(@Nullable BackupCompressor backupCompressor);
 
   /**
    * Returns a meter registry which already has some common tags for the partition (so you can omit
