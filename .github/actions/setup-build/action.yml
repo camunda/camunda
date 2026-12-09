@@ -180,7 +180,8 @@ runs:
         ${{ steps.checks.outputs.dockerhub-vault-path }} REGISTRY_HUB_DOCKER_COM_USR | dockerhub-username;
         secret/data/products/camunda/ci/github-actions REGISTRY_MINIMUS_PSW | minimus-token;
         secret/data/products/camunda/ci/harbor username | harbor-username;
-        secret/data/products/camunda/ci/harbor password | harbor-password
+        secret/data/products/camunda/ci/harbor password | harbor-password;
+        ${{ inputs.build-tool == 'gradle' && 'secret/data/products/camunda/ci/github-actions GRADLE_ENCRYPTION_KEY | gradle-encryption-key' || '' }}
   - name: Setup Java
     # Retries setup-java through transient network/setup failures (INC-7417). The pin for
     # setup-java itself lives in that action, not here.
@@ -202,6 +203,7 @@ runs:
     if: inputs.build-tool == 'gradle'
     uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
     with:
+      cache-encryption-key: ${{ fromJSON(steps.secrets.outputs.secrets || '{}').gradle-encryption-key }}
       # Only main and stable pushes warm the shared cache; all other runs only read it.
       cache-read-only: >-
         ${{
