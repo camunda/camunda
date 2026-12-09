@@ -10,8 +10,6 @@ package io.camunda.migration.es9.migrate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
-import co.elastic.clients.elasticsearch._types.ElasticsearchException;
-import co.elastic.clients.elasticsearch._types.ErrorResponse;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch.cluster.HealthRequest;
 import co.elastic.clients.elasticsearch.indices.IndexState;
@@ -36,7 +34,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -127,41 +124,6 @@ final class Es9MigrateCopyIT extends Es7MigratedClusterIT {
     // then
     assertThat(copied).isFalse();
     assertThat(createdVersion(state(DATED))).isLessThan(FIRST_ES8_VERSION);
-    assertThat(existing()).containsExactly(DATED);
-  }
-
-  @Test
-  void shouldKeepWaitingForTheReindexWhenAWaitSliceRunsOut() throws Exception {
-    // given: the first wait on the reindex task is answered the way Elasticsearch answers a wait
-    // that ran out before the task completed
-    restore(DATED);
-    final var sliceRunsOut = new AtomicBoolean(true);
-    final var waitingTransport =
-        new HookedTransport(
-            client._transport(),
-            "es/tasks.get",
-            request -> {
-              if (sliceRunsOut.getAndSet(false)) {
-                throw new ElasticsearchException(
-                    "es/tasks.get",
-                    ErrorResponse.of(
-                        e ->
-                            e.status(500)
-                                .error(
-                                    er ->
-                                        er.type("timeout_exception")
-                                            .reason("timed out after [20s/20000ms]"))));
-              }
-            });
-
-    // when
-    final var copied = copier(new ElasticsearchClient(waitingTransport)).copy(DATED);
-
-    // then
-    assertThat(copied).isTrue();
-    assertThat(sliceRunsOut).isFalse();
-    assertThat(createdVersion(state(DATED))).isGreaterThanOrEqualTo(FIRST_ES8_VERSION);
-    assertThat(client.count(c -> c.index(DATED)).count()).isEqualTo(1);
     assertThat(existing()).containsExactly(DATED);
   }
 

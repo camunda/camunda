@@ -8,15 +8,9 @@
 package io.camunda.migration.es9.migrate;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
-import co.elastic.clients.elasticsearch._types.ElasticsearchException;
-import co.elastic.clients.elasticsearch._types.HealthStatus;
-import co.elastic.clients.elasticsearch._types.Slices;
-import co.elastic.clients.elasticsearch._types.SlicesCalculation;
-import co.elastic.clients.elasticsearch._types.Time;
 import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
 import co.elastic.clients.elasticsearch.indices.Alias;
 import co.elastic.clients.elasticsearch.indices.IndexState;
-import co.elastic.clients.elasticsearch.tasks.GetTasksResponse;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.JsonpUtils;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
@@ -25,19 +19,15 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.es.Retrier;
 import io.camunda.migration.es9.model.TmpCopy;
-import io.camunda.zeebe.util.logging.ThrottledLogger;
-import jakarta.json.JsonArray;
 import java.io.IOException;
-import java.io.StringReader;
-import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -56,12 +46,6 @@ public final class IndexCopier {
   private static final Logger LOG = LoggerFactory.getLogger(IndexCopier.class);
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final JacksonJsonpMapper MAPPER = new JacksonJsonpMapper();
-  // For the current largest index of 218 GB at the default recovery throttle of 40 MB/s is about 90
-  // minutes per replica. Set it to 4 times that to account for slower recoveries and multiple
-  // replicas.
-  private static final Duration GREEN_BUDGET = Duration.ofHours(6);
-  // shorter than the HTTP client socket timeout, so one call never outlives the connection
-  private static final String WAIT_SLICE = "20s";
 
   /**
    * Settings that ES derives or that belong to the old index, so the temporary copy must not
@@ -77,9 +61,7 @@ public final class IndexCopier {
           "blocks",
           "lifecycle");
 
-  private final ThrottledLogger throttledLog = new ThrottledLogger(LOG, Duration.ofMinutes(1));
-  private final ElasticsearchClient client;
-  private final Retrier retrier;
+  private final IndexOperations ops;
   private final ClusterInspector inspector;
   private final IndexDeleter deleter;
 
@@ -88,8 +70,7 @@ public final class IndexCopier {
       final Retrier retrier,
       final ClusterInspector inspector,
       final IndexDeleter deleter) {
-    this.client = client;
-    this.retrier = retrier;
+    ops = new IndexOperations(client, retrier);
     this.inspector = inspector;
     this.deleter = deleter;
   }
@@ -112,17 +93,18 @@ public final class IndexCopier {
 
   private boolean copyOnce(final String source) throws IOException {
     final var tmp = PreflightChecks.TMP_PREFIX + source;
-    final var state = read(source);
+    final var state = ops.read(source);
     final var original = new Original(source, state);
 
     LOG.info("copying {} through {}", source, tmp);
     final var baselines = inspector.seqNoBaselines(source);
-    create(tmp, original, baselines);
+    ops.create(tmp, original.settingsForTmp(), original.mappings());
+    writeMarker(tmp, original.meta, baselines, Progress.CREATED, Map.of());
     LOG.info("created {} without replicas", tmp);
 
     // the baselines count unrefreshed writes, which the reindex cannot read
-    refresh(source);
-    reindex(source, tmp);
+    ops.refresh(source);
+    ops.reindex(source, tmp);
 
     if (verificationFailed(source, tmp, baselines)) {
       LOG.warn("deleting {}, the copy of {} did not verify after the reindex", tmp, source);
@@ -130,13 +112,13 @@ public final class IndexCopier {
       return false;
     }
 
-    setReplicas(tmp, original.replicas());
+    ops.putSetting(tmp, "index.number_of_replicas", String.valueOf(original.replicas()));
     LOG.info("waiting for {} to be green with {} replicas", tmp, original.replicas());
-    awaitGreen(tmp);
+    ops.awaitGreen(tmp);
 
     final var recorded = original.recorded(inspector.exactDocCount(tmp));
     writeMarker(tmp, original.meta, baselines, Progress.COPY_COMPLETE, recorded);
-    put(tmp, "block " + tmp, "index.blocks.write", "true");
+    ops.putSetting(tmp, "index.blocks.write", "true");
     LOG.info("write-blocked {}, verifying it against {} again", tmp, source);
     // the source kept taking writes while the copy waited for its replicas, and the copy is all
     // that is left once the source is gone
@@ -153,114 +135,14 @@ public final class IndexCopier {
     LOG.info("cloning {} to {}", tmp, source);
     clone(tmp, original);
     LOG.info("cloned {} to {}, waiting for it to be green", tmp, source);
-    awaitGreen(source);
+    ops.awaitGreen(source);
 
     deleter.deleteIndex(tmp);
     LOG.info("deleted {}", tmp);
 
-    writeMeta(source, original.meta);
+    ops.writeMeta(source, original.meta);
     LOG.info("rewrote {} as an ES 8 index", source);
     return true;
-  }
-
-  private IndexState read(final String index) throws IOException {
-    final var state =
-        retrier.call("read " + index, () -> client.indices().get(g -> g.index(index))).get(index);
-    if (state == null) {
-      throw new IllegalStateException("Elasticsearch returned no state for index " + index);
-    }
-    return state;
-  }
-
-  private void create(final String tmp, final Original original, final Map<String, Long> baselines)
-      throws IOException {
-    final var settings = original.settingsForTmp();
-    retrier.call(
-        "create " + tmp,
-        () ->
-            client
-                .indices()
-                .create(
-                    c ->
-                        c.index(tmp)
-                            .settings(s -> s.withJson(new StringReader(settings)))
-                            .mappings(original.mappings())));
-    writeMarker(tmp, original.meta, baselines, Progress.CREATED, Map.of());
-  }
-
-  private void refresh(final String index) throws IOException {
-    retrier.call("refresh " + index, () -> client.indices().refresh(r -> r.index(index)));
-  }
-
-  private void reindex(final String source, final String tmp) throws IOException {
-    final var opaqueId = "es9-migration-" + source;
-    final var options =
-        client._transportOptions().toBuilder().setHeader("X-Opaque-Id", opaqueId).build();
-    final var taskId =
-        retrier.call(
-            "start the reindex of " + source,
-            () ->
-                Objects.requireNonNull(
-                    client
-                        .withTransportOptions(options)
-                        .reindex(
-                            r ->
-                                r.source(s -> s.index(source))
-                                    .dest(d -> d.index(tmp))
-                                    .slices(Slices.of(s -> s.computed(SlicesCalculation.Auto)))
-                                    .waitForCompletion(false))
-                        .task(),
-                    "Elasticsearch returned no task for the reindex of " + source));
-
-    LOG.info("reindexing {} into {} as task {}", source, tmp, taskId);
-
-    while (true) {
-      final var task = awaitTask(taskId);
-      if (task != null && task.completed()) {
-        LOG.info("reindex task {} completed", taskId);
-        if (task.error() != null || hasFailures(task.response())) {
-          throw new IllegalStateException(
-              "the reindex of " + source + " failed: " + task.error() + " " + task.response());
-        }
-        return;
-      }
-      throttledLog.info("the reindex of {} is still running", source);
-    }
-  }
-
-  /**
-   * Waits on Elasticsearch for the task to complete, so that it is seen the moment it is done. The
-   * wait is one slice long, shorter than the HTTP client's socket timeout; Elasticsearch answers a
-   * slice that ran out with a 500 {@code timeout_exception}, which only means not yet.
-   *
-   * @return the task, or null if the slice ran out
-   */
-  private @Nullable GetTasksResponse awaitTask(final String taskId) throws IOException {
-    try {
-      return retrier.call(
-          "wait for task " + taskId,
-          () ->
-              client
-                  .tasks()
-                  .get(
-                      g ->
-                          g.taskId(taskId)
-                              .waitForCompletion(true)
-                              .timeout(Time.of(t -> t.time(WAIT_SLICE)))));
-    } catch (final ElasticsearchException e) {
-      if (e.error() != null && "timeout_exception".equals(e.error().type())) {
-        return null;
-      }
-      throw e;
-    }
-  }
-
-  static boolean hasFailures(final @Nullable JsonData response) {
-    if (response == null) {
-      return false;
-    }
-    final JsonArray failures = response.toJson().asJsonObject().getJsonArray("failures");
-    return failures != null && !failures.isEmpty();
   }
 
   private boolean verificationFailed(
@@ -282,52 +164,6 @@ public final class IndexCopier {
     return changed || sourceCount != tmpCount;
   }
 
-  private void setReplicas(final String index, final int replicas) throws IOException {
-    put(
-        index,
-        "set the replicas of " + index,
-        "index.number_of_replicas",
-        String.valueOf(replicas));
-  }
-
-  private void put(final String index, final String operation, final String key, final String value)
-      throws IOException {
-    retrier.call(
-        operation,
-        () ->
-            client
-                .indices()
-                .putSettings(p -> p.index(index).settings(s -> s.withJson(nested(key, value)))));
-  }
-
-  private static StringReader nested(final String key, final String value) {
-    return new StringReader("{\"" + key + "\":\"" + value + "\"}");
-  }
-
-  private void awaitGreen(final String index) throws IOException {
-    final var deadline = System.nanoTime() + GREEN_BUDGET.toNanos();
-    while (true) {
-      final var health =
-          retrier.call(
-              "wait for " + index,
-              () ->
-                  client
-                      .cluster()
-                      .health(
-                          h ->
-                              h.index(index)
-                                  .waitForStatus(HealthStatus.Green)
-                                  .timeout(Time.of(t -> t.time(WAIT_SLICE)))));
-      if (!health.timedOut()) {
-        return;
-      }
-      throttledLog.info("{} is not green yet", index);
-      if (System.nanoTime() - deadline > 0) {
-        throw new IllegalStateException(index + " is not green after " + GREEN_BUDGET);
-      }
-    }
-  }
-
   private void writeMarker(
       final String tmp,
       final Map<String, JsonData> sourceMeta,
@@ -343,28 +179,7 @@ public final class IndexCopier {
     marker.put(TmpCopy.Marker.SWAP_STARTED, progress == Progress.SWAP_STARTED);
     marker.putAll(recorded);
     meta.put(TmpCopy.Marker.KEY, JsonData.of(marker, MAPPER));
-    writeMeta(tmp, meta);
-  }
-
-  /** {@code _meta} is replaced as a whole, so the caller passes every entry that must stay. */
-  private void writeMeta(final String index, final Map<String, JsonData> meta) throws IOException {
-    retrier.call(
-        "write the marker of " + index,
-        () -> client.indices().putMapping(m -> m.index(index).withJson(metaBody(meta))));
-  }
-
-  /** Built as JSON because the typed request leaves out an empty {@code _meta}, which clears it. */
-  static StringReader metaBody(final Map<String, JsonData> meta) {
-    final var body = JSON.createObjectNode();
-    final var entries = body.putObject("_meta");
-    try {
-      for (final var entry : meta.entrySet()) {
-        entries.set(entry.getKey(), JSON.readTree(entry.getValue().toJson().toString()));
-      }
-    } catch (final IOException e) {
-      throw new IllegalStateException("cannot write the marker", e);
-    }
-    return new StringReader(body.toString());
+    ops.writeMeta(tmp, meta);
   }
 
   private void clone(final String tmp, final Original original) throws IOException {
@@ -380,17 +195,7 @@ public final class IndexCopier {
           }
         });
     settings.putIfAbsent("index.lifecycle.origination_date", JsonData.of(original.creationDate));
-    retrier.call(
-        "clone " + tmp,
-        () ->
-            client
-                .indices()
-                .clone(
-                    c ->
-                        c.index(tmp)
-                            .target(original.name)
-                            .settings(settings)
-                            .aliases(original.aliases())));
+    ops.clone(tmp, original.name, settings, original.aliases());
   }
 
   /** What the source looked like before the copy, which the clone must give back. */
