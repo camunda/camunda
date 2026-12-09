@@ -119,11 +119,11 @@ class LoggingAuthenticationFailureHandlerTest {
             .accept(MediaType.APPLICATION_JSON)
             .header("Authorization", "Bearer " + accessToken)
             .exchange();
-    // Then:
-    assertThat(apiResult).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
-    assertThat(capturedOutput.getOut())
-        .contains("A technical authentication problem occurred")
-        .doesNotContain("ERROR");
+    // Then: a JWKS endpoint that answers with a server error is answered as an unavailable
+    // identity provider
+    assertThat(apiResult).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(apiResult).headers().hasValue("Retry-After", "5");
+    assertThat(capturedOutput.getOut()).doesNotContain("ERROR");
   }
 
   private static String wellKnownResponse() {

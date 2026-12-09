@@ -50,6 +50,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -987,8 +988,8 @@ public class JwtDecoderTest extends AbstractWebSecurityConfigTest {
                   .build());
       jwt.sign(new RSASSASigner(unknownKey));
 
-      // when // then
-      assertThatThrownBy(() -> decoder.decode(jwt.serialize())).isInstanceOf(JwtException.class);
+      // when // then: a BadJwtException, which the bearer chain answers with 401
+      assertThatThrownBy(() -> decoder.decode(jwt.serialize())).isInstanceOf(BadJwtException.class);
     }
 
     private void mockJwksEndpoint(final String path, final JWK key) {
