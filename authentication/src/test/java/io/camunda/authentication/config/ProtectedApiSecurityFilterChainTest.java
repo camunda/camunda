@@ -14,6 +14,8 @@ import io.camunda.authentication.config.controllers.WebSecurityConfigTestContext
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -76,45 +78,115 @@ public class ProtectedApiSecurityFilterChainTest extends AbstractWebSecurityConf
     assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
   }
 
-  @Test
-  public void shouldReturn404ForUnhandledApiEndpointWithoutAuthentication() {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        TestApiController.DUMMY_UNHANDLED_ENDPOINT,
+        TestApiController.UNHANDLED_V1_ENDPOINT
+      })
+  public void shouldReturn404ForUnhandledApiEndpointWithoutAuthentication(final String endpoint) {
     // when
-    final MvcTestResult result =
-        mockMvcTester
-            .get()
-            .uri("https://localhost" + TestApiController.DUMMY_UNHANDLED_ENDPOINT)
-            .exchange();
+    final MvcTestResult result = mockMvcTester.get().uri("https://localhost" + endpoint).exchange();
 
     // then
     assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
   }
 
-  @Test
-  public void shouldReturn404ForUnhandledApiEndpointWithValidAuthentication() {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        TestApiController.DUMMY_UNHANDLED_ENDPOINT,
+        TestApiController.UNHANDLED_V1_ENDPOINT
+      })
+  public void shouldReturn404ForUnhandledApiEndpointWithValidAuthentication(final String endpoint) {
     // when
     final MvcTestResult result =
-        mockMvcTester
-            .get()
-            .headers(basicAuthDemo())
-            .uri("https://localhost" + TestApiController.DUMMY_UNHANDLED_ENDPOINT)
-            .exchange();
+        mockMvcTester.get().headers(basicAuthDemo()).uri("https://localhost" + endpoint).exchange();
 
     // then
     assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
   }
 
-  @Test
-  public void shouldReturn404ForUnhandledApiEndpointWithInvalidAuthentication() {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        TestApiController.DUMMY_UNHANDLED_ENDPOINT,
+        TestApiController.UNHANDLED_V1_ENDPOINT
+      })
+  public void shouldReturn404ForUnhandledApiEndpointWithInvalidAuthentication(
+      final String endpoint) {
     // when
     final MvcTestResult result =
         mockMvcTester
             .get()
             .headers(basicAuthInvalid())
-            .uri("https://localhost" + TestApiController.DUMMY_UNHANDLED_ENDPOINT)
+            .uri("https://localhost" + endpoint)
             .exchange();
 
     // then
     assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        TestApiController.V1_REDIRECT_TOPOLOGY_ENDPOINT,
+        TestApiController.V1_REDIRECT_USER_TASK_ENDPOINT
+      })
+  public void shouldReachV1RedirectWithoutAuthentication(final String endpoint) {
+    // when
+    final MvcTestResult result = mockMvcTester.get().uri("https://localhost" + endpoint).exchange();
+
+    // then
+    assertThat(result).hasStatusOk();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        TestApiController.V1_REDIRECT_TOPOLOGY_ENDPOINT,
+        TestApiController.V1_REDIRECT_USER_TASK_ENDPOINT
+      })
+  public void shouldReachV1RedirectWithValidAuthentication(final String endpoint) {
+    // when
+    final MvcTestResult result =
+        mockMvcTester.get().headers(basicAuthDemo()).uri("https://localhost" + endpoint).exchange();
+
+    // then
+    assertThat(result).hasStatusOk();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        TestApiController.V1_REDIRECT_TOPOLOGY_ENDPOINT,
+        TestApiController.V1_REDIRECT_USER_TASK_ENDPOINT
+      })
+  public void shouldReachV1RedirectWithInvalidAuthentication(final String endpoint) {
+    // when
+    final MvcTestResult result =
+        mockMvcTester
+            .get()
+            .headers(basicAuthInvalid())
+            .uri("https://localhost" + endpoint)
+            .exchange();
+
+    // then
+    assertThat(result).hasStatusOk();
+  }
+
+  @Test
+  public void shouldReachV1RedirectForPostWithoutCsrfToken() {
+    // when
+    final MvcTestResult result =
+        mockMvcTester
+            .post()
+            .headers(basicAuthDemo())
+            .uri("https://localhost" + TestApiController.V1_REDIRECT_USER_TASK_ENDPOINT)
+            .exchange();
+
+    // then
+    assertThat(result).hasStatusOk();
   }
 
   private static HttpHeaders basicAuthDemo() {
