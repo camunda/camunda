@@ -15,6 +15,7 @@ import type {
 const queryKeys = {
   variable: {
     get: (variableKey: string) => ['variable', variableKey],
+    saved: (variableKey: string) => ['savedVariable', variableKey],
   },
   variables: {
     search: () => ['searchVariables'],
