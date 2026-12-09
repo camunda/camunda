@@ -88,6 +88,16 @@ describe('InlineJsonEditor', () => {
 		expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
 	});
 
+	it('should show a copy hint when hovering the value without repeating it in the description', async () => {
+		const screen = await render(<InlineJsonEditor value='"value"' />);
+		const value = screen.getByRole('button', {name: /^Copy value: /});
+
+		await userEvent.hover(value);
+
+		await expect.element(screen.getByRole('tooltip', {name: 'Copy to clipboard'})).toBeVisible();
+		await expect.element(value).not.toHaveAccessibleDescription();
+	});
+
 	describe('editable mode', () => {
 		afterEach(async () => {
 			const monaco = await import('monaco-editor');

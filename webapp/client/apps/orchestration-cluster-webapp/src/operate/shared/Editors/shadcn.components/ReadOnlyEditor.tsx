@@ -7,7 +7,7 @@
  */
 
 import {useState, type ReactNode} from 'react';
-import {Spinner} from '@camunda/design-system';
+import {Spinner, Tooltip, TooltipContent, TooltipTrigger} from '@camunda/design-system';
 import {Copy} from '@camunda/design-system/icons';
 import {useTranslation} from 'react-i18next';
 import {cn} from '#/shared/cn';
@@ -65,23 +65,32 @@ const ReadOnlyEditor = ({value, placeholder, label, height, isInvalid, renderBut
 				isInvalid && INVALID_RING,
 			)}
 		>
-			<pre
-				style={{maxHeight: height}}
-				tabIndex={0}
-				role="button"
-				aria-label={t('operate.shared.editors.copyValue', {label, value: displayedValue})}
-				aria-disabled={isCopying}
-				onClick={handleCopy}
-				onKeyDown={(event) => {
-					if (event.key === 'Enter' || event.key === ' ') {
-						event.preventDefault();
-						void handleCopy();
-					}
-				}}
-				className="m-0 cursor-pointer overflow-y-auto py-[5px] font-mono text-[13px]/5 wrap-anywhere whitespace-pre-wrap [tab-size:2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-			>
-				{displayedValue}
-			</pre>
+			<Tooltip>
+				<TooltipTrigger asChild>
+					<div>
+						<pre
+							style={{maxHeight: height}}
+							tabIndex={0}
+							role="button"
+							aria-label={t('operate.shared.editors.copyValue', {label, value: displayedValue})}
+							aria-disabled={isCopying}
+							onClick={handleCopy}
+							onKeyDown={(event) => {
+								if (event.key === 'Enter' || event.key === ' ') {
+									event.preventDefault();
+									void handleCopy();
+								}
+							}}
+							className="m-0 cursor-pointer overflow-y-auto py-[5px] pr-7 font-mono text-[13px]/5 wrap-anywhere whitespace-pre-wrap [tab-size:2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+						>
+							{displayedValue}
+						</pre>
+					</div>
+				</TooltipTrigger>
+				<TooltipContent side="top" align="end">
+					{t('operate.shared.copyButton.copyToClipboard')}
+				</TooltipContent>
+			</Tooltip>
 			{renderButton?.()}
 			{isCopying ? (
 				<Spinner
@@ -92,7 +101,7 @@ const ReadOnlyEditor = ({value, placeholder, label, height, isInvalid, renderBut
 			) : (
 				<Copy
 					aria-hidden
-					className="pointer-events-none absolute top-2 right-2 size-4 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+					className="pointer-events-none absolute top-2 right-2 size-4 opacity-0 group-focus-within:opacity-100! group-hover:opacity-100!"
 				/>
 			)}
 		</div>
