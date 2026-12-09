@@ -104,6 +104,12 @@ public class NoopBackupManager implements BackupManager {
   }
 
   @Override
+  public ActorFuture<Collection<BackupRangeStatus>> syncMetadata() {
+    return CompletableActorFuture.completedExceptionally(
+        new UnsupportedOperationException(errorMessage));
+  }
+
+  @Override
   public ActorFuture<Void> requestStateClear() {
     return CompletableActorFuture.completedExceptionally(
         new UnsupportedOperationException(errorMessage));

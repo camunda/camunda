@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.backup.metrics;
 
+import static io.camunda.zeebe.backup.metrics.BackupMetadataSyncerMetricsDoc.METADATA_SYNC_BEHIND;
 import static io.camunda.zeebe.backup.metrics.BackupMetadataSyncerMetricsDoc.METADATA_SYNC_DURATION;
 import static io.camunda.zeebe.backup.metrics.BackupMetadataSyncerMetricsDoc.METADATA_SYNC_SERIALIZED_SIZE;
 import static io.camunda.zeebe.backup.metrics.BackupMetadataSyncerMetricsDoc.METADATA_SYNC_TOTAL;
@@ -29,6 +30,7 @@ public final class BackupMetadataSyncerMetrics implements AutoCloseable {
   private final Map<Integer, Map<SyncResult, Counter>> syncCounters = new HashMap<>();
   private final Map<Integer, Timer> uploadDurations = new HashMap<>();
   private final Map<Integer, StatefulGauge> serializedSizes = new HashMap<>();
+  private final Map<Integer, StatefulGauge> behind = new HashMap<>();
 
   public BackupMetadataSyncerMetrics(final MeterRegistry meterRegistry) {
     registry = Objects.requireNonNull(meterRegistry, "meterRegistry cannot be null");
@@ -57,6 +59,10 @@ public final class BackupMetadataSyncerMetrics implements AutoCloseable {
         .increment();
   }
 
+  public void setBehind(final int partitionId, final boolean isBehind) {
+    behind.computeIfAbsent(partitionId, this::registerBehind).set(isBehind);
+  }
+
   private Counter registerSyncCounter(final int partitionId, final SyncResult result) {
     return Counter.builder(METADATA_SYNC_TOTAL.getName())
         .description(METADATA_SYNC_TOTAL.getDescription())
@@ -80,10 +86,18 @@ public final class BackupMetadataSyncerMetrics implements AutoCloseable {
         .register(registry);
   }
 
+  private StatefulGauge registerBehind(final int partitionId) {
+    return StatefulGauge.builder(METADATA_SYNC_BEHIND.getName())
+        .description(METADATA_SYNC_BEHIND.getDescription())
+        .tag(MetricKeyName.PARTITION.asString(), String.valueOf(partitionId))
+        .register(registry);
+  }
+
   @Override
   public void close() {
     syncCounters.values().stream().flatMap(m -> m.values().stream()).forEach(registry::remove);
     uploadDurations.values().forEach(registry::remove);
     serializedSizes.values().forEach(registry::remove);
+    behind.values().forEach(registry::remove);
   }
 }

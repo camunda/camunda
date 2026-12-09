@@ -10,8 +10,6 @@ package io.camunda.zeebe.broker.transport.backupapi;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
-import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
-import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageListener;
 import io.camunda.zeebe.broker.transport.ErrorResponseWriter;
@@ -53,8 +51,6 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
   private final LogStreamWriter logStreamWriter;
   private final BackupManager backupManager;
   private final CheckpointState checkpointState;
-  private final DbCheckpointMetadataState checkpointMetadataState;
-  private final DbBackupRangeState backupRangeState;
   private final CheckpointSnapshotReserver snapshotReserver;
 
   public BackupApiRequestHandler(
@@ -62,8 +58,6 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
       final LogStreamWriter logStreamWriter,
       final BackupManager backupManager,
       final CheckpointState checkpointState,
-      final DbCheckpointMetadataState checkpointMetadataState,
-      final DbBackupRangeState backupRangeState,
       final PersistedSnapshotStore snapshotStore,
       final SnapshotTrigger snapshotTrigger,
       final PartitionId partition,
@@ -73,8 +67,6 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
         logStreamWriter,
         backupManager,
         checkpointState,
-        checkpointMetadataState,
-        backupRangeState,
         snapshotStore,
         snapshotTrigger,
         partition,
@@ -87,8 +79,6 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
       final LogStreamWriter logStreamWriter,
       final BackupManager backupManager,
       final CheckpointState checkpointState,
-      final DbCheckpointMetadataState checkpointMetadataState,
-      final DbBackupRangeState backupRangeState,
       final PersistedSnapshotStore snapshotStore,
       final SnapshotTrigger snapshotTrigger,
       final PartitionId partition,
@@ -98,8 +88,6 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
     this.logStreamWriter = logStreamWriter;
     this.backupManager = backupManager;
     this.checkpointState = checkpointState;
-    this.checkpointMetadataState = checkpointMetadataState;
-    this.backupRangeState = backupRangeState;
     snapshotReserver =
         new CheckpointSnapshotReserver(
             snapshotStore, snapshotTrigger, checkpointState, actor, formatGate);
@@ -254,10 +242,8 @@ public final class BackupApiRequestHandler extends ReadOnlyBackupApiRequestHandl
           final BackupApiResponseWriter responseWriter, final ErrorResponseWriter errorWriter) {
     final ActorFuture<Either<ErrorResponseWriter, BackupApiResponseWriter>> result =
         new CompletableActorFuture<>();
-    final var checkpoints = checkpointMetadataState.getAllCheckpoints();
-    final var ranges = backupRangeState.getAllRanges();
     backupManager
-        .syncMetadata(checkpoints, ranges)
+        .syncMetadata()
         .onComplete(
             (syncedRanges, error) -> {
               if (error == null) {

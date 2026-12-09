@@ -68,10 +68,18 @@ public interface BackupManager extends ReadOnlyBackupManager {
 
   /**
    * Force-write the backup metadata file for this partition using the provided checkpoints and
-   * ranges.
+   * ranges. Callers must pass a snapshot of the state taken on the stream processor, which orders
+   * successive writes.
    */
   ActorFuture<Collection<BackupRangeStatus>> syncMetadata(
       SequencedCollection<Checkpoint> checkpoints, SequencedCollection<BackupRange> ranges);
+
+  /**
+   * Force-write the backup metadata file for this partition using its current checkpoints and
+   * ranges, read by the backup manager itself. Use this outside the stream processor, where a
+   * snapshot read on the caller's thread could be written after a newer one.
+   */
+  ActorFuture<Collection<BackupRangeStatus>> syncMetadata();
 
   /**
    * Clears the backup runtime state for this partition by writing a CLEAR_STATE command to the log.

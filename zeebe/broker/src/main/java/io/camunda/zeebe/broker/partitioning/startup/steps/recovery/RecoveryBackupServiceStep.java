@@ -37,8 +37,7 @@ public record RecoveryBackupServiceStep(PartitionId partitionId)
       return CompletableActorFuture.completed(context.setBackupService(null));
     }
     final var service =
-        new ReadOnlyBackupService(
-            context.getBrokerInfo().getNodeId(), partitionId, store, context.meterRegistry());
+        new ReadOnlyBackupService(context.getBrokerInfo().getNodeId(), partitionId, store);
     return context
         .schedulingService()
         .submitActor(service)
