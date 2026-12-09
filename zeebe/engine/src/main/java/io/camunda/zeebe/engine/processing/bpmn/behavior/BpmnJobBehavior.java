@@ -708,23 +708,12 @@ public final class BpmnJobBehavior {
     };
   }
 
-  /**
-   * Copies the task headers of the model without a {@code linkedResources} header. Only the engine
-   * sets that header, from the element's linked resources: job workers trust it to name resources
-   * the process may use, so a task header of that name must not reach the job.
-   */
-  private static HashMap<String, String> copyTaskHeaders(final Map<String, String> taskHeaders) {
-    final var headers = new HashMap<>(taskHeaders);
-    headers.remove(Protocol.LINKED_RESOURCES_HEADER_NAME);
-    return headers;
-  }
-
   private DirectBuffer encodeHeaders(
       final BpmnElementContext context,
       final Map<String, String> taskHeaders,
       final JobProperties props,
       final ExecutableFlowElement element) {
-    final var headers = copyTaskHeaders(taskHeaders);
+    final var headers = new HashMap<>(taskHeaders);
     final String assignee = props.getAssignee();
     final String candidateGroups = props.getCandidateGroups();
     final String candidateUsers = props.getCandidateUsers();
@@ -751,6 +740,9 @@ public final class BpmnJobBehavior {
     if (formKey != null && !formKey.isEmpty()) {
       headers.put(Protocol.USER_TASK_FORM_KEY_HEADER_NAME, formKey);
     }
+    // Only the engine sets this header, from the element's linked resources: job workers trust it
+    // to name resources the process may use, so a task header of that name must not reach the job.
+    headers.remove(Protocol.LINKED_RESOURCES_HEADER_NAME);
     if (linkedResources != null && !linkedResources.isEmpty()) {
       try {
         final String linkedResourcesJson = OBJECT_MAPPER.writeValueAsString(linkedResources);
@@ -786,7 +778,7 @@ public final class BpmnJobBehavior {
       final List<String> changedAttributes,
       final JobWorkerProperties jobWorkerProperties) {
     final var taskHeaders = jobWorkerProperties.getTaskHeaders();
-    final var headers = copyTaskHeaders(taskHeaders);
+    final var headers = new HashMap<>(taskHeaders);
 
     if (StringUtils.isNotEmpty(userTaskRecord.getAction())) {
       headers.put(Protocol.USER_TASK_ACTION_HEADER_NAME, userTaskRecord.getAction());
