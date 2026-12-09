@@ -79,7 +79,12 @@ decides once per run which path a release takes.
 ### 8.10 patch releases: live
 
 For a real 8.10 patch release (`8.10.N` with N ≥ 1, neither `dryRun` nor `releaseProcessDryRun`)
-the generator replaces zcl (#57714). zcl does not run at all, and there is no zcl fallback.
+whose release branch carries the cutover backport, the generator replaces zcl (#57714). zcl does
+not run at all, and there is no zcl fallback within the run. `release-notes-mode` checks the backport
+with a sparse checkout of the release branch: the label writer (`src/apply/writer.ts`) must exist,
+and the committed generate bundle (`generate/dist/index.js`, the code the action runs) must write
+`release-body.md`. Its job summary states the path taken and why, for example "zcl (release branch
+lacks the cutover backport (no label writer))".
 
 - **`release-notes`** runs the generator with a read-only token, beside the Docker jobs, and uploads
   its output directory as the `release-notes-<version>` artifact. It passes
@@ -93,11 +98,16 @@ the generator replaces zcl (#57714). zcl does not run at all, and there is no zc
   `assign-urgency-to-issue.yml`, which runs on any `labeled` event, and the release App token
   carries far broader scopes than labelling needs. The App token comes back with the comments
   (slice 2), which must start downstream automation. "Released in" comments are not posted here;
-  the weekly `add-release-comments-to-issues.yml` workflow keeps posting them.
+  the weekly `add-release-comments-to-issues.yml` workflow keeps posting them. It needs only the
+  generated notes: the version exists once `release` succeeded (Maven artifacts are published), so
+  the labels are applied as soon as the notes exist, even if a later job (docker, `github`) fails.
+  This is deliberate, so labelling is never lost to an unrelated failure; zcl, by contrast, ran
+  inside `github`, after the docker jobs.
 
-**Rollout.** These jobs run the `generate` and `apply` actions from the release branch checkout. The
-backport of this change to `stable/8.10` must land before the next 8.10 patch branch is cut; a
-`release-8.10.N` branch cut without it gets the pending body and no labels.
+**Rollout.** These jobs run the `generate` and `apply` actions from the release branch checkout, so
+the backport order does not matter for correctness: a `release-8.10.N` branch cut before the
+backport to `stable/8.10` lacks both pieces and simply stays on zcl, changelog, labels and shadow
+run included. The first 8.10 patch branch cut after the backport takes the generator path.
 
 **Neither job can fail the release.** Both carry `continue-on-error`.
 
@@ -106,23 +116,70 @@ backport of this change to `stable/8.10` must land before the next 8.10 patch br
   labels are **not** applied either. A warning and the job summary say so, and the Slack success
   message carries the manual follow-up, the same alert a failed body update raises. To recover,
   generate the notes [locally](#running-it-locally), set the body from `release-body.md`, attach
-  `CHANGELOG-<version>.md`, and apply the labels with a local
-  [apply run](#applying-the-labels-locally) on the generated `labels.json`.
+  `CHANGELOG-<version>.md`, and run the [Release notes labels](#re-applying-the-labels) workflow for
+  the version to apply the labels.
 - When the notes were generated but `github` could not download the `release-notes-<version>`
   artifact, the release is pending the same way, but the messages say so: attach `release-body.md`
   and `CHANGELOG-<version>.md` from that artifact by hand. `release-labels` downloads the artifact
   on its own and still runs.
-- When labelling fails, in part or in full, a warning says so, the job summary lists what was not
-  labelled, and the Slack success message gets a line saying the labels were not (fully) applied.
-- The Slack follow-ups go out only through `notify-on-success`. If another job such as `snyk` or
-  `fossa-release` also fails, only the generic failure alert fires; the warnings and job summaries
-  still show what is pending.
-- **Do not re-run the jobs to recover.** Re-running `release-notes`, or "Re-run failed jobs", also
-  re-runs `github`. Its "Create Github release" step then fails because the release already exists,
-  and Slack gets a false release-failure alert. Fix the release by hand as above instead.
+- When the download succeeded but `CHANGELOG-<version>.md` is missing or empty, or
+  `release-body.md` is missing, the generator gave nothing usable, and the messages say so. The
+  notes were uploaded, so `release-labels` ran on them, and only its own outcome decides whether a
+  label line is added.
+- When the body update fails although the notes were downloaded, the follow-up and the `github`
+  job summary say to set the body from `release-body.md` in the `release-notes-<version>`
+  artifact, not from `CHANGELOG-<version>.md`, which is the full asset with the internal sections.
+- When labelling fails, in part or in full, a warning says so and the job summary lists every item
+  not labelled (the first 100, linked, with the error; `apply-result.json` has all of them). Both
+  Slack messages, success and failure, get a line saying the labels were not (fully) applied, with
+  the count and a link to the [Release notes labels](#re-applying-the-labels) workflow. Once the notes
+  exist, the labels count as missing unless `release-labels` reported success: crashed, timed out
+  and failed all get the line. When the changelog line already says the labels are missing, there
+  is no second line.
+- Both Slack messages carry these follow-ups, from one script
+  (`.github/scripts/release-notes-follow-up.sh`): the success message, and the generic failure
+  message when another job such as `snyk` or `fossa-release` failed, or `github` itself. The
+  generator case is based on the `release-notes` job (it ran and produced no notes), since `github`
+  may not have run to the end. Only a successful `github` job counts as "the release exists": the
+  re-run advice and the "pending body" wording appear only then; otherwise the line says what to do
+  once the release exists. The `github` job's own warning and "Changelog missing" summary follow the
+  same rule: they come from its last step, "Report pending changelog", which checks whether "Create
+  Github release" succeeded. When `release` itself failed, no release-notes line is added
+  at all: the generic failure alert covers it, and the release is redone. Neither job's firing
+  depends on the release-notes jobs; on 8.10 patches they now also wait for `release-notes` and
+  `release-labels` to finish. If the compose step itself fails, the success message falls back to
+  the pre-cutover rule and text (the body-update line on a failed body update), and the failure
+  message adds no line.
+- **Re-run only an unrelated failed job, with "Re-run job" on that job** (for example FOSSA or
+  snyk). "Re-run all jobs" would re-run `release-notes` and `github`, whose "Create Github release"
+  step then fails on the existing release and sends a false release-failure alert. Fix the changelog
+  and labels as above instead.
 
 The shadow run below is skipped for these releases. Widening the cutover to more versions means
 relaxing the version test in `release-notes-mode`.
+
+### Re-applying the labels
+
+Support finds what shipped in a release by its `version:<version>` label, so a release whose
+labelling failed, or never ran, must be fixable without re-running the release. The
+`release-notes-labels.yml` workflow ("Release notes labels", `workflow_dispatch`) does that: give it
+the released version, and optionally the release branch the release workflow used (default
+`release-<version>`, the release workflow's own default; the generator uses it only to name the
+line branches, `stable/X.Y` and `main`).
+
+- It checks out the release **tag**, which exists for every release, survives the deletion of the
+  `release-*` branch, and carries the action code the release ran.
+- A read-only job regenerates the notes from the tag, with the same inputs as the release workflow,
+  and uploads them as the `release-notes-<version>` artifact.
+- A second job, with `GITHUB_TOKEN` scoped to issue and pull request writes, runs the
+  [real apply](#real-label-writes) on that `labels.json` and uploads `apply-result.json`. It is not
+  `continue-on-error`: an item left unlabelled turns the run red, and the job summary lists it.
+- It is idempotent: items that already carry the label are skipped, so it is safe to run any number
+  of times. It never edits the release, posts comments or notifies Slack.
+- It accepts 8.10 patch versions only (`8.10.N`, N ≥ 1). Other release lines are still labelled by
+  zcl, with different semantics, so it refuses them. An 8.10 tag without the cutover backport is
+  refused too, by the same test `release-notes-mode` applies (label writer present, generate bundle
+  writes `release-body.md`): that release ran on zcl, which labelled it.
 
 ### Every other release: shadow mode
 
@@ -861,7 +918,8 @@ fresh build.
 
 ### Applying the labels locally
 
-When the release workflow did not apply the `version:<version>` labels, run the apply action on the
+Use the [Release notes labels](#re-applying-the-labels) workflow first. As a fallback, when it cannot
+run, apply the labels from a local checkout: run the apply action on the
 `labels.json` of a local generate run, with `dry-run=false` and a token that may write issue and
 pull request labels. A re-run is safe: items that already carry the label are skipped.
 

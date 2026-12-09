@@ -3002,6 +3002,8 @@ jobs:
         run: bats .github/scripts/mergeback/mergeback.bats
       - name: Run ESUP backport warning tests
         run: node --test .github/scripts/esup-backport-warning.test.mjs
+      - name: Run release-notes follow-up tests
+        run: bats .github/scripts/release-notes-follow-up.bats
       - name: Observe build status
         if: always()
         continue-on-error: true
